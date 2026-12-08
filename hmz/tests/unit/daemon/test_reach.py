@@ -126,6 +126,16 @@ def test_an_aside_of_an_agent_the_call_chooses_is_never_hers(
     )
 
 
+def test_checking_a_runtime_spelled_out_is_a_write(kept: Conversations) -> None:
+    held = _held(kept, "daemon")
+    named = {"backend": "ssh", "name": "box"}
+
+    assert held.refusal("runtimes.check", named) is None
+    assert held.refusal("runtimes.check", {**named, "fields": {}}) == (
+        "Ai-chan is read-only, and runtimes.check changes things."
+    )
+
+
 def test_a_new_chat_is_a_write(kept: Conversations) -> None:
     held = _held(kept)
 

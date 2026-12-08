@@ -99,7 +99,7 @@ def _leaf(said: dict[str, Any]) -> list[str]:
     missing = sorted(shared - taken)
     if missing:
         names = ", ".join(f"`{name}`" for name in missing)
-        out += [f"Asks no daemon, and takes no {names}.", ""]
+        out += [f"Asks no daemon to do anything, and takes no {names}.", ""]
     if said["examples"]:
         out += _table(
             ("Example", "What it does"),

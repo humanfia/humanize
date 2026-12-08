@@ -18,10 +18,13 @@ Every form also takes *--json* and *--no-color*.
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) that are local: they reach no
-daemon, take no *--daemon*, never exit 3, and read and write only the files of
-the user running them. A file that cannot be read or written is a refusal;
-under *--json* a refusal's code is *0*.
+A group of declared commands (see *hmz*(1)) that are local: they ask no daemon
+to do anything, take no *--daemon*, never exit 3, and read and write only the
+files of the user running them. *add*, *list* and *remove* ask this machine's
+daemon, starting it where none runs, where each harness loads skills from
+(*harnesses.skills*), unless the line gives *--dir* and no *--for*. A file that
+cannot be read or written is a refusal, and so is a daemon not reached; under
+*--json* a refusal's code is *0*, and *503* for a daemon not reached.
 
 The hmz skill is a directory *hmz* holding *SKILL.md*, and *reference.md* where
 *SKILL.md* would be longer than 500 lines. *SKILL.md* begins with YAML front
@@ -79,13 +82,18 @@ answered yes; *1* refused; *2* usage error; *130* interrupted.
 
 # ENVIRONMENT
 
-*HOME*, *XDG_CONFIG_HOME*, and the variable that moves each harness's home
-	Where the skills directories are found.
+*HOME*
+	Where *~* in *--dir* is. The skills directories of the harnesses are where
+	this machine's daemon finds them, under its own *HOME*, *XDG_CONFIG_HOME*
+	and the variable that moves each harness's home.
 
 # FILES
 
 _SKILLS_/hmz/SKILL.md, _SKILLS_/hmz/reference.md
 	Written by *add*, read by *list*, removed by *remove*.
+
+_MDIR_/daemon.sock
+	The socket of this machine's daemon.
 
 # EXAMPLES
 

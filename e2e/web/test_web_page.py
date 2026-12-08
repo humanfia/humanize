@@ -2534,7 +2534,7 @@ def _asks_of(page: Page, session: str) -> None:
 
 def _slow_asides(monkeypatch: pytest.MonkeyPatch) -> None:
     """Makes a side question that says `slowly` take long enough to be seen answering."""
-    from hmz.runtime.watching.btw import Btw, FlowSnapshot
+    from hmz.model.btw import Btw, FlowSnapshot
 
     asks = Btw.ask
 

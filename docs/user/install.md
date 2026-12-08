@@ -108,7 +108,7 @@ On macOS, the app never modifies `hmz`. Update it from the command line.
 hmz update
 ```
 
-This checks PyPI for the newest release and updates `hmz` using the tool that installed it: `uv tool`, `pipx`, or `pip`. If you are already current, it reports that and changes nothing.
+This asks the daemon, which checks PyPI at most once a day, for the newest release and updates `hmz` using the tool that installed it: `uv tool`, `pipx`, or `pip`. If you are already current, it reports that and changes nothing.
 
 ![The command hmz update saying the installed version is the newest release](/shots/user-install-update.svg)
 

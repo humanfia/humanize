@@ -66,12 +66,11 @@ from textual.widgets.option_list import Option
 
 from hmz.daemon import Hmz
 from hmz.model.agents import NativeCommand, read_back, written
+from hmz.model.btw import Btw, FlowSnapshot, Left
 from hmz.model.chat import resolve
 from hmz.model.figures import short
+from hmz.model.watching import tallied
 from hmz.runtime import telemetry
-from hmz.runtime.watching.btw import Btw, FlowSnapshot, Left
-from hmz.runtime.watching.following import Following
-from hmz.runtime.watching.monitor import tallied
 from hmz.runtime.watching.notices import preferences
 from hmz.words import speak, t
 
@@ -81,6 +80,7 @@ from .chats import Resumes
 from .complete import Command, flow_names, hinted, offered, tagged
 from .envs import Reach, opens_env, used
 from .flows import INSTALLED, VERSES, Flows, Lists
+from .followed import Followed
 from .history import History
 from .keyboard import reads_long_reports
 from .monitoring import (
@@ -129,6 +129,7 @@ from .pick import (
     opens_on,
     params_model,
     params_of,
+    ran_of,
     reached,
     reads,
     remotes,
@@ -150,9 +151,10 @@ if TYPE_CHECKING:
     from hmz.daemon import Link
     from hmz.model.budget import Budget
     from hmz.model.chat import Prefer
+    from hmz.model.watching import Figures
     from hmz.runtime.epic import Ran
-    from hmz.runtime.watching.monitor import Monitor
-    from hmz.runtime.watching.tally import Seen, Tally
+
+    from .followed import Opened
 
 # Once, and before any terminal is read: an input method commits what was composed as one key
 # report, and Textual types out any longer than 32 characters as though it were keys.
@@ -330,16 +332,6 @@ def _first(because: str) -> str:
 #: one that gives no kind names it, and as this workspace's flow was
 #: written down while a chat was had in it.
 _OLD_CHAT = "chat"
-
-
-def _a_chat(ran: Ran) -> bool:
-    """Whether an epic as it was written down is a chat: of kind `chat`, or of the old flow.
-
-    Read off what was written: a record that gives no kind is a chat where its flow is the
-    one a chat was, and a record that gives one is believed.
-    """
-    kind = str(getattr(ran, "kind", "") or "")
-    return kind == "chat" if kind else _old_chat(ran.flow)
 
 
 def _old_chat(flow: str) -> bool:
@@ -1190,6 +1182,12 @@ class Humanize(App[None]):
         #: The chat the next line typed carries on, by its id, as `/resume` or `/chat` went
         #: back to it, or None for a line that starts a conversation of its own.
         self._continuing: str | None = None
+        #: How many times a chat has been gone back to: what a chat read off the screen
+        #: checks, so that one gone to since is not undone by it.
+        self._chat_opens = 0
+        #: The lines said to a chat while the daemon is asked which host holds it, in the
+        #: order typed, or None while it is not being asked.
+        self._chat_looking: list[str] | None = None
         #: What `/env` named of a chat no host held yet, and that chat: opened once its host
         #: lists its envs, and forgotten where it is not carried on.
         self._env_wanted: tuple[str, str] | None = None
@@ -1319,10 +1317,11 @@ class Humanize(App[None]):
         #: Where each of those sessions works, as the run said as it opened it: the
         #: environment role it fills, the kind of machine, which one, and where on it.
         self._placed: dict[str, dict[str, Any]] = {}
-        #: The runs as their records tell them: which is in front of us, what it has done so
-        #: far and cost -- the right-hand column -- and the sessions it opened, kept once it is
-        #: over since its transcripts are still on the screen and worth reading back.
-        self._following = Following()
+        #: The runs as their records and the daemon's figures tell them: which is in front of
+        #: us, what it has done so far and cost -- the right-hand column -- and the sessions it
+        #: opened, kept once it is over since its transcripts are still on the screen and
+        #: worth reading back.
+        self._following = Followed()
         #: The flow calls going, as last told: the flow started and whatever it called.
         self._called: list[dict[str, Any]] = []
         #: The run in front of us as it started -- its flow, roles, params, budget, whether
@@ -1544,17 +1543,12 @@ class Humanize(App[None]):
         return self._following.run
 
     @property
-    def _monitor(self) -> Monitor:
+    def _monitor(self) -> Figures:
         """What the run in front of us has done so far: what the right-hand column shows."""
-        return self._following.monitor
+        return self._following.figures
 
     @property
-    def _tally(self) -> Tally:
-        """Who reads that run's agents' own logs into the monitor while it runs."""
-        return self._following.tally
-
-    @property
-    def _seen(self) -> dict[str, Seen]:
+    def _seen(self) -> dict[str, Opened]:
         """That run's sessions, by the key each is read under, in the order they opened."""
         return self._following.seen
 
@@ -1828,8 +1822,10 @@ class Humanize(App[None]):
         if afar is not None:
             from hmz.daemon.link import remote
 
-            return remote(remotes(), afar[0], afar[1], slot)
-        return daemon.attach("tui", workspace=there or self.hmz.workspace, slot=slot)
+            return remote(remotes(), afar[0], afar[1], slot, figures=True)
+        return daemon.attach(
+            "tui", workspace=there or self.hmz.workspace, slot=slot, figures=True
+        )
 
     def leaves_afar(self) -> bool:
         """Comes back from an epic followed on another daemon, for esc: to its list of epics.
@@ -1851,8 +1847,7 @@ class Humanize(App[None]):
         own, and stays.
         """
         self._close_btw()
-        self._following.close()
-        self._following = Following()
+        self._following = Followed()
         self._me = self._named = ""
         self._frontends, self._claims = {}, {}
         self._pending, self._queued, self._given = [], [], []
@@ -2466,7 +2461,7 @@ class Humanize(App[None]):
 
     def _of(self, agent: str) -> list[str]:
         """Every session one agent has opened, by its name, oldest first."""
-        return [key for key, seen in list(self._seen.items()) if seen.id == agent]
+        return [key for key, seen in list(self._seen.items()) if seen.agent == agent]
 
     def _reading(self) -> str | None:
         """The conversation being read, where an agent or one of its conversations is.
@@ -3538,16 +3533,32 @@ class Humanize(App[None]):
         """
 
         def opens(answer: dict[str, Any]) -> None:
-            from .exomyth import Exomyth
-
-            named = str(answer.get("epic") or "")
-            ran = self.hmz.epics.read(self.hmz.epics.under() / named) if named else None
-            if ran is None:
-                self.show(t("The epic has not been written yet."), "dim")
-            else:
-                self.push_screen(Exomyth(ran))
+            self._opens_exomyth(str(answer.get("epic") or ""))
 
         self._asks("status", opens)
+
+    @work(group="exomyth", exclusive=True)
+    async def _opens_exomyth(self, named: str) -> None:
+        """Opens one epic in Exomyth, as the daemon holding it says it whole.
+
+        Read off the screen, of the daemon whose host runs it: this machine's, or the one
+        followed.
+
+        Args:
+          named: The epic, by its name, or "" where its host has written none yet.
+        """
+        from .exomyth import Exomyth
+
+        if not named:
+            self.show(t("The epic has not been written yet."), "dim")
+            return
+        daemon = self._afar[0] if self._afar is not None else LOCAL_DAEMON
+        try:
+            whole = await asyncio.to_thread(_rpc, daemon, "runs.get", {"name": named})
+        except _UNREACHED as why:
+            self.show(f"hmz: {why}", "red")
+            return
+        self.push_screen(Exomyth(ran_of(whole), daemon=daemon))
 
     def _turns_monitor(self, listed: bool) -> None:  # noqa: FBT001 -- what it was turned to
         """Remembers whether the monitor draws a list, for the next time it opens.
@@ -3670,7 +3681,7 @@ class Humanize(App[None]):
     def _agents_seen(self) -> list[str]:
         """The agents the run has opened sessions for, by name, in the order of their roles."""
         named = self._named_by
-        seen = list(dict.fromkeys(one.id for one in list(self._seen.values())))
+        seen = list(dict.fromkeys(one.agent for one in list(self._seen.values())))
         seen.sort(
             key=lambda who: (
                 named.index(role)
@@ -5144,7 +5155,7 @@ class Humanize(App[None]):
             # An epic of this machine, picked up here rather than there.
             self._moves("", None)
         if said.doing == RESUMES and said.epic is not None:
-            self._carries_on(said.epic)
+            self._resumes_epic(said.epic)
 
     def opens_chat(self, chat: str, slot: str | None = None) -> None:
         """Puts one chat of this directory on the log: what picking it on `/resume` does.
@@ -5297,9 +5308,26 @@ class Humanize(App[None]):
         # it was, and this is somebody asking about now.
         # And what it finds is what the list goes by from now, over anything still looking.
         self._resume_looks += 1
-        epic, ran, self._no_resume = self._last_run()
-        if epic is None:
-            self.show(f"hmz: {self._no_resume}", "red")
+        self._resumes_last()
+
+    @work(group="carry", exclusive=True)
+    async def _resumes_last(self) -> None:
+        """Finds the last run here that `/resume` would carry on, off the screen, and carries it on.
+
+        Off the screen because the daemon is asked: which runs this workspace has, and what
+        the flow of each says now. What it finds is what the list goes by, unless a look
+        begun since has already said.
+        """
+        looking = self._resume_looks
+        try:
+            epic, ran, why = await asyncio.to_thread(self._last_run)
+        except _UNREACHED as failed:
+            self.show(f"hmz: {failed}", "red")
+            return
+        if looking == self._resume_looks:
+            self._no_resume = why
+        if epic is None or ran is None:
+            self.show(f"hmz: {why}", "red")
             return
         self._carries_on(epic, ran)
 
@@ -5307,48 +5335,68 @@ class Humanize(App[None]):
         """The last run here that `/resume` would carry on, or why there is none.
 
         Past every run of a flow that neither was nor is one to pick up -- a conversation had
-        since -- and no further: a run of one that was or is, or a record that cannot be
-        read, is the one this settles on, and says for itself what stands in its way.
+        since -- and no further: a run of one that was or is is the one this settles on, and
+        says for itself what stands in its way.
+
+        As the daemon lists this workspace's runs, newest first, a page at a time: never a
+        chat, which is listed among the chats.
 
         Returns:
           The run, by the directory it is written in, what it was, and "" -- or None, None
           and why not, in the words `/resume` says it in.
+
+        Raises:
+          LookupError, OSError, RuntimeError, ValueError: If the daemon was not reached.
         """
-        epics = self.hmz.epics
-        runs = epics.all()  # oldest first, so the last of them is the last run
-        if not runs:
-            return (
-                None,
-                None,
-                t("No flow has run here, so there is nothing to resume."),
+        workspace = str(Path.cwd())
+        resumes: dict[str, bool] = {}
+        found: dict[str, Any] | None = None
+        offset = 0
+        while found is None:
+            said = _rpc(
+                LOCAL_DAEMON,
+                "runs.list",
+                {"workspace": workspace, "offset": offset, "limit": 200},
             )
-        for epic in reversed(runs):
-            ran = epics.read(epic)
-            if ran is not None and _a_chat(ran):
-                continue  # what an earlier hmz kept of a chat, which is read and no more
-            if ran is None or ran.resumable or self._picks_up(ran.flow):
-                break
-        else:
-            return (
-                None,
-                None,
-                t(
-                    "No epic here was of a flow that can be resumed, so there is nothing to resume."
-                ),
-            )
+            page = cast("list[dict[str, Any]]", said.get("runs") or [])
+            if not page and not offset:
+                return (
+                    None,
+                    None,
+                    t("No flow has run here, so there is nothing to resume."),
+                )
+            for row in page:
+                flow = str(row.get("flow") or "")
+                if flow not in resumes:
+                    resumes[flow] = self._picks_up(flow)
+                if row.get("resumable") or resumes[flow]:
+                    found = row
+                    break
+            offset += len(page)
+            if found is None and (not page or offset >= int(said.get("total") or 0)):
+                return (
+                    None,
+                    None,
+                    t(
+                        "No epic here was of a flow that can be resumed, so there is "
+                        "nothing to resume."
+                    ),
+                )
         # Why a run cannot be carried on is settled in one place for both ways in, so that a
         # run walked into on `/epics` is turned down for the same reasons in the same words.
-        ran, why = self._unresumable(epic)
-        return (None, None, why) if why else (epic, ran, "")
+        ran, why = self._unresumable(Path(str(found["name"])))
+        if ran is None or why:
+            return None, None, why
+        return ran.at, ran, ""
 
     @work(group="resume", exclusive=True)
     async def _looks_for_resume(self) -> None:
         """Looks for the run `/resume` would carry on, off the screen, for the list to offer it.
 
-        Off the screen because finding it reads the flow it was of, and reading a flow is
-        running it. Whatever it finds is what the list goes by until it is looked for again.
-        Only the list: a line naming the command looks again for itself, since what this
-        found may be from before a run somebody else started here.
+        Off the screen because finding it asks the daemon, which reads the flow it was of,
+        and reading a flow is running it. Whatever it finds is what the list goes by until it
+        is looked for again. Only the list: a line naming the command looks again for itself,
+        since what this found may be from before a run somebody else started here.
 
         And only if nothing looked since it began: a look that took longer than a later one
         found out less.
@@ -5357,74 +5405,100 @@ class Humanize(App[None]):
         looking = self._resume_looks
         try:
             *_, why = await asyncio.to_thread(self._last_run)
-        except Exception as failed:  # noqa: BLE001 -- a store that cannot be read is said on use
+        except Exception as failed:  # noqa: BLE001 -- a daemon not reached is said on use
             self.log(f"failed to look for an epic to resume: {failed}")
             why = ""
         if looking == self._resume_looks:
             self._no_resume = why
             self._draw()
 
-    def _picks_up(self, flow: str) -> bool:
-        """Whether one flow says now that it can be picked up.
+    @staticmethod
+    def _picks_up(flow: str) -> bool:
+        """Whether one flow says now that it can be picked up, as the daemon sets it up here.
 
         Asked of the flow rather than read off the run, as it is wherever it is said: a flow
         is a file on disk, and one marked resumable since that run is one whose older runs
-        can be carried on now. The same question the runs sheet asks of every row it draws
-        (:meth:`hmz.tui.pick.Epics._picks_up`), which caches it because it asks it of a list;
-        one run is one flow, so this asks it once and keeps nothing.
+        can be carried on now.
 
         Args:
           flow: The flow, as the run named it.
 
         Returns:
           Whether it is resumable, and False for one that will not load at all -- a flow that
-          cannot be read cannot be run, which is what carrying on would come to.
+          cannot be read cannot be run, which is what carrying on would come to -- or that the
+          daemon could not be asked of.
         """
         try:
-            return self.hmz.flows.resumes(flow)
-        except Exception:  # noqa: BLE001 -- a flow is a file, and reading one runs it
+            declared = _rpc(
+                LOCAL_DAEMON, "flows.get", {"workspace": str(Path.cwd()), "name": flow}
+            )
+        except _UNREACHED:
             return False
+        return bool(declared.get("resumable"))
 
-    def _unresumable(self, epic: Path) -> tuple[Ran | None, str]:
+    @staticmethod
+    def _unresumable(epic: Path) -> tuple[Ran | None, str]:
         """What one run was, and what stands in the way of carrying it on, if anything does.
 
+        As the daemon says it: `runs.get` for the run, whether it left anything to pick up
+        and whether it came from another machine, and `flows.get` for whether its flow can
+        be picked up now -- where its flow is on offer here, as `flows.list` says; one given
+        by its path or git ref goes by what the run recorded, and the daemon starting it
+        says the rest. Asked on a thread of its own, never the screen's.
+
         Args:
-          epic: The run, by the directory it is written in.
+          epic: The run, by the directory it is written in, whose name is the epic's.
 
         Returns:
           The run as it was written down, or None where it cannot be read, and why it cannot
           be carried on, or "" where it can.
         """
-        ran = self.hmz.epics.read(epic)
-        if ran is None:
+        try:
+            whole = _rpc(LOCAL_DAEMON, "runs.get", {"name": epic.name})
+        except _UNREACHED:
             return None, t(
                 "{name} cannot be read, so there is nothing to resume.", name=epic.name
             )
-        from hmz.model.budget import FlowException
-
+        ran = ran_of(whole)
+        workspace = str(Path.cwd())
         try:
-            resumes = self.hmz.flows.resumes(ran.flow)
-        except FlowException as why:
-            # Said as the flow API says it rather than as a flow that cannot resume: one
-            # that will not load -- gone, or named before flows were named after an `@`,
-            # which says what it is called now -- is not one that changed its mind.
+            offered = {
+                str(one.get("name") or "")
+                for one in _rpc(
+                    LOCAL_DAEMON, "flows.list", {"workspace": workspace}
+                ).get("flows")
+                or ()
+            }
+            # A flow given by its path or its git ref is on offer nowhere: taken at what the
+            # run recorded of it, it is left to the daemon to load by that as it starts, and
+            # to refuse in its own words where it will not.
+            declared = (
+                _rpc(
+                    LOCAL_DAEMON,
+                    "flows.get",
+                    {"workspace": workspace, "name": ran.flow},
+                )
+                if ran.flow in offered
+                else {"resumable": ran.resumable}
+            )
+        except _UNREACHED as why:
+            # Said as the daemon says it rather than as a flow that cannot resume: one on
+            # offer that will not load is not one that changed its mind.
             return ran, t("{name} cannot be resumed: {why}", name=ran.name, why=why)
-        except Exception:  # noqa: BLE001 -- a flow is a file, and reading one runs it
-            resumes = False
-        if not resumes:
+        if not declared.get("resumable"):
             return ran, t(
                 "{flow} does not support resuming, so {name} cannot be resumed.",
                 flow=ran.flow,
                 name=ran.name,
             )
-        if why := self.hmz.epics.foreign(epic):
+        if why := str(whole.get("foreign") or ""):
             return ran, t(
                 "{name} cannot be resumed here: {why}", name=ran.name, why=why
             )
         # A journal with nothing in it is a run killed before it wrote down where it had got
         # to, and carrying it on would be a run starting from the top wearing a line that
         # says which run it came from -- a record of something that did not happen.
-        if not self.hmz.epics.picks_up(epic):
+        if not whole.get("picks_up"):
             return ran, t(
                 "{name} has no saved state to resume; enter a task to start the flow "
                 "from the beginning.",
@@ -5432,7 +5506,23 @@ class Humanize(App[None]):
             )
         return ran, ""
 
-    def _carries_on(self, epic: Path, ran: Ran | None = None) -> None:
+    @work(group="carry", exclusive=True)
+    async def _resumes_epic(self, epic: Path) -> None:
+        """Carries on one run walked into on `/epics`, once the daemon has said it can be.
+
+        Args:
+          epic: The run, by the directory it is written in.
+        """
+        # Before anything is asked, as `_carries_on` refuses it.
+        if self._mid_run():
+            return
+        ran, why = await asyncio.to_thread(self._unresumable, epic)
+        if ran is None or why:
+            self.show(f"hmz: {why}", "red")
+            return
+        self._carries_on(ran.at, ran)
+
+    def _carries_on(self, epic: Path, ran: Ran) -> None:
         """Runs the flow of one run again, picking up what that run left behind.
 
         Which is a run of its own: a flow's epic is one run and is never reopened -- a chat
@@ -5445,24 +5535,18 @@ class Humanize(App[None]):
         on: picking up a run means running what ran, and an agent swapped under it would be
         a different run wearing its name -- and one the journal would not pick up from.
 
-        What stands in the way of carrying one on is read here and nowhere else, whether the
-        run was named by `/resume` or walked into on `/epics`: two ways in that turned the
-        same run down for different reasons would be two answers to one question.
+        What stands in the way of carrying one on is read by `_unresumable` and nowhere else,
+        whether the run was named by `/resume` or walked into on `/epics`: two ways in that
+        turned the same run down for different reasons would be two answers to one question.
 
         Args:
           epic: The run to pick up, by the directory it is written in.
-          ran: What it was, where `_unresumable` has just said nothing stands in its way --
-            reading it again would be running its flow again -- or None to find out.
+          ran: What it was, where `_unresumable` has just said nothing stands in its way.
         """
-        # Before anything is read, since it is the one refusal that is about now rather than
-        # about the record: a run picked up is a flow started, and there is one going.
+        # Checked again, since it is the one refusal that is about now rather than about the
+        # record: a run picked up is a flow started, and one may have started meanwhile.
         if self._mid_run():
             return
-        if ran is None:
-            ran, why = self._unresumable(epic)
-            if ran is None or why:
-                self.show(f"hmz: {why}", "red")
-                return
         self._set_up_as(ran)
         # Off a chat's own host, to the workspace's, where flows run: `_flow` moves there,
         # and what is said here is said there.
@@ -5625,55 +5709,90 @@ class Humanize(App[None]):
         Args:
           chat: The chat, by its id.
           slot: The host holding it as `chat.list` has just said it, "" for none; or None to
-            ask the hosts of this workspace.
+            ask the daemon.
+        """
+        self._flow_shown = False
+        self._chat_opens += 1
+        if slot:
+            self._goes_to_chat(chat, slot)
+        else:
+            self._reads_chat(chat, self._chat_opens)
+
+    def _goes_to_chat(self, chat: str, held: str) -> None:
+        """Goes to the host holding one chat, which has it as it stands.
+
+        Args:
+          chat: The chat, by its id.
+          held: The host's slot.
+        """
+        # On this machine, whose chat it is, whatever is followed on another daemon.
+        if (held, None) != (self._slot, self._afar):
+            self._forgets_prefer()
+            self._moves(held, None)
+        self._chat_slot, self._chat_id = held, chat
+
+    @work(group="said", exclusive=True)
+    async def _reads_chat(self, chat: str, opened: int) -> None:
+        """Carries on one chat as the daemon says it now: on its host, or from what was said.
+
+        As `chat.get` answers it, read off the screen's thread: which host holds it, if one
+        does; otherwise what it records -- its preference among them -- and then what was
+        said in it, read back out of the log its last session kept, which holds the
+        conversation whole: carrying a chat on forks the session before it. Gone to only
+        while nothing else has been since -- no other chat, and no flow -- and its words
+        drawn only while it is still the one to be carried on, not once a line has carried
+        it on; by the last reading asked for alone, so that one opened twice over is drawn
+        once.
+
+        Args:
+          chat: The chat, by its id.
+          opened: Which going back to a chat this is, as `_chat_opens` counted it.
         """
         from hmz import where
 
-        self._flow_shown = False
-        held = self._holding(chat) if slot is None else slot or None
-        if held is not None:
-            # On this machine, whose chat it is, whatever is followed on another daemon.
-            if (held, None) != (self._slot, self._afar):
-                self._forgets_prefer()
-                self._moves(held, None)
-            self._chat_slot, self._chat_id = held, chat
+        whole: dict[str, Any] | None = None
+        with contextlib.suppress(*_UNREACHED):
+            whole = await asyncio.to_thread(
+                _rpc, LOCAL_DAEMON, "chat.get", {"chat": chat}
+            )
+        if opened != self._chat_opens or self._flow_shown:
             return
-        at = self.hmz.epics.chat(chat)
-        ran = self.hmz.epics.read(at) if at is not None else None
-        if at is None or ran is None:
+        if whole is None:
             self.show(
                 f"hmz: {t('Chat {chat} cannot be read, so it cannot be continued.', chat=chat)}",
                 "red",
             )
             return
+        if held := str(whole.get("slot") or ""):
+            self._goes_to_chat(chat, held)
+            return
         self._forgets_prefer()
-        if ran.prefer in _PREFERS:
+        if (prefer := whole.get("prefer")) in _PREFERS:
             # Its own, as the chat records it, which carrying it on keeps.
-            self._prefer, self._prefer_from = ran.prefer, "chat"
+            self._prefer, self._prefer_from = prefer, "chat"
         self._moves(where.chat(), None)
         self._continuing = chat
         self._chat_slot, self._chat_id = "", chat
-        self._draws_said(at, ran)
+        ran = ran_of(whole)
+        said: list[dict[str, Any]] = []
+        with contextlib.suppress(*_UNREACHED):
+            traced = await asyncio.to_thread(
+                _rpc, LOCAL_DAEMON, "chat.get", {"chat": chat, "trace": True}
+            )
+            said = cast("list[dict[str, Any]]", traced.get("trace") or [])
+        if self._continuing != chat:
+            return
+        self._draws_said(ran, said)
 
-    @work(group="said", exclusive=True)
-    async def _draws_said(self, at: Path, ran: Ran) -> None:
+    def _draws_said(self, ran: Ran, said: list[dict[str, Any]]) -> None:
         """Draws what was said in a chat that has folded away, above what carries it on.
 
-        Read back out of the log its last session kept, which holds the conversation whole:
-        carrying a chat on forks the session before it. Slow, so
-        read off the screen's thread, and drawn only while the chat is still the one to be
-        carried on -- not once a line has carried it on, or another has been gone to -- and
-        by the last reading asked for alone, so that one opened twice over is drawn once.
+        The last session it opened, of those its trace reads back.
 
         Args:
-          at: The chat, by the directory it is written in.
           ran: What the chat records.
+          said: Its trace, as `chat.get` answers it: each session's actions, by its key.
         """
-        said: list[dict[str, Any]] = []
-        with contextlib.suppress(OSError, ValueError):
-            said = await asyncio.to_thread(self.hmz.epics.transcripts, at)
-        if self._continuing != at.name:
-            return
         by_key = {one["key"]: one["actions"] for one in said}
         last = next(
             (
@@ -5782,34 +5901,21 @@ class Humanize(App[None]):
             self._prefer_own = prefer
             takes()
 
-    def _holding(self, chat: str) -> str | None:
-        """Which of this workspace's hosts holds one chat, if one does.
+    @staticmethod
+    def _holding(chat: str) -> str | None:
+        """Which host holds one chat, if one does, as the daemon's `chat.get` says it.
 
         Args:
           chat: The chat, by its id.
 
         Returns:
-          The host's slot, or None where none of them holds it.
+          The host's slot, or None where none holds it, or the daemon was not reached.
         """
-        from hmz import daemon
-
-        found: list[tuple[str, dict[str, Any]]] = []
-        here = str(self.hmz.workspace.resolve())
-        with contextlib.suppress(Exception):
-            for one in daemon.daemons():
-                if str(Path(one.workspace).resolve()) == here:
-                    with contextlib.suppress(Exception):
-                        found.append((one.slot, one.status()))
-        return next(
-            (
-                slot
-                for slot, status in found
-                # Running, or a chat between turns, which its host says by where its turn is.
-                if (status.get("state") == "running" or status.get("turn"))
-                and status.get("chat") == chat
-            ),
-            None,
-        )
+        try:
+            said = _rpc(LOCAL_DAEMON, "chat.get", {"chat": chat})
+        except _UNREACHED:
+            return None
+        return str(said.get("slot") or "") or None
 
     def _on_screen(
         self, doing: Callable[..., None], *said: object, **and_so: object
@@ -6051,6 +6157,9 @@ class Humanize(App[None]):
             self._ran(message)
         elif kind == "usage":
             self._usage = dict(message)
+        elif kind == "figures":
+            # What the run has done and cost, as the daemon holding it works it out.
+            self._following.took(message)
         elif kind == "sessions":
             # How things stand wins over what was read back of how they came to: a turn
             # that began before this interface arrived is working whether or not the record
@@ -6296,7 +6405,7 @@ class Humanize(App[None]):
         Args:
           record: The session, as it opened.
         """
-        if self._following.opened(record) is None:
+        if not self._following.opened(record):
             return
         if record["run"] == self._generation:
             if placed := record.get("env"):
@@ -6383,9 +6492,9 @@ class Humanize(App[None]):
         agent, kind, text = record["agent"], record["kind"], record["text"]
         now: float = record["mono"]
         # First, whatever else happens: showing a line raises once the interface has gone, and
-        # what a watcher raises is swallowed, so accounting after it would be lost. What comes
-        # back is the node the monitor draws that conversation as -- only while the run it is
-        # of is the one in front of us.
+        # what a side question is told of the run would be lost after it. What comes back is
+        # the node the monitor draws that conversation as -- only while the run it is of is the
+        # one in front of us; what the run has cost is the daemon's figures to say.
         numbered = self._following.heard(record)
         ours = record["run"] == self._generation
         if kind == "result":
@@ -6639,6 +6748,10 @@ class Humanize(App[None]):
           text: What was said, as it was typed.
         """
         self._flow_shown = False
+        if self._chat_looking is not None:
+            # Behind a line still waiting on which host holds its chat, in the order typed.
+            self._chat_looking.append(text)
+            return
         held = (
             self._slot
             if self._slot.startswith("chat:") and (self._starting or self._turn)
@@ -6653,12 +6766,42 @@ class Humanize(App[None]):
             # Its chat went on by itself while a flow was on the screen, or ended under it:
             # back to it where a host still holds it, and carried on where none does. Not
             # from an epic followed on another daemon, where this machine's chat is not said
-            # to (`_chat_starts`): `/chat` comes back to it.
-            held = self._holding(self._chat_id)
-            if held is None:
-                self._continuing = self._chat_id
-            elif held != self._slot:
-                self._relinks(held)
+            # to (`_chat_starts`): `/chat` comes back to it. Asked of the daemon off the
+            # screen, and the line said once it has answered.
+            self._chat_looking = [text]
+            self._finds_chat(self._chat_id)
+            return
+        self._says_held(text, held)
+
+    @work(group="holding")
+    async def _finds_chat(self, chat: str) -> None:
+        """Asks which host holds this interface's chat, then says what waited on the answer.
+
+        The first line said as `_says_to_chat` would have said it to that host, or as the
+        turn that carries the chat on where none holds it; each line typed meanwhile after
+        it, as it would have been said then.
+
+        Args:
+          chat: The chat, by its id.
+        """
+        held = await asyncio.to_thread(self._holding, chat)
+        if held is None:
+            self._continuing = chat
+        elif held != self._slot:
+            self._relinks(held)
+        first, *rest = self._chat_looking or [""]
+        self._chat_looking = None
+        self._says_held(first, held)
+        for text in rest:
+            self._says_to_chat(text)
+
+    def _says_held(self, text: str, held: str | None) -> None:
+        """Says one line to a chat: to the host holding it, or as a turn that starts one.
+
+        Args:
+          text: What was said, as it was typed.
+          held: The slot of the host holding the chat, or None for none.
+        """
         if held is None:
             self._said_by_you(text)
             self._chat_starts(text)

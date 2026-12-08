@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.cli import main
+from hmz.runtime import Hmz as Workspace
 from hmz.runtime.epic import logs
 from hmz.sdk import Hmz
 from tests.homes import rehome
@@ -94,7 +95,11 @@ def test_an_epic_exports_whole_with_an_accounts_values_struck_out(
     tmp_path: Path, project: Path
 ) -> None:
     hmz = Hmz(project)
-    hmz.accounts.write("claude", "work", env={"ANTHROPIC_API_KEY": SECRET})
+    # Written where the daemon keeps it, as a key typed into `/settings` is: the SDK is never
+    # handed an account's values, and writes none itself.
+    Workspace(project).accounts.write(
+        "claude", "work", env={"ANTHROPIC_API_KEY": SECRET}
+    )
     ran = hmz_exec(
         "-f",
         "goal",

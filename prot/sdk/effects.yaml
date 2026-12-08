@@ -24,8 +24,7 @@ filesystem:
     - "{workspace}/.hmz/flows/**"
     - "{arg:archive}"  # a .hmzepic to import
   write:
-    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `runtimes`, `workspaces`, under its lock
-    - ${XDG_DATA_HOME}/hmz/providers/**
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `workspaces`, under its lock
     - ${XDG_DATA_HOME}/hmz/flowverses/**
     - ${XDG_DATA_HOME}/hmz/flows/**
     - ${XDG_DATA_HOME}/hmz/epics/**  # traced, bundled, imported, pulled from a backup
@@ -44,7 +43,6 @@ filesystem:
     - ${TMPDIR}/hmz.*/  # a private daemon's home and machine directory
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
   delete:
-    - ${XDG_DATA_HOME}/hmz/providers/**  # an account removed
     - ${XDG_DATA_HOME}/hmz/flowverses/**
     - ${TMPDIR}/hmz.*/
     - /tmp/*/
@@ -57,8 +55,6 @@ network:
     - https://github.com:443/{owner}/{repo}  # a flow's repository, or a skill a flow names, by git
     - git+{settings:flowverses}
     - git+{settings:backup}  # each backup target
-    - ssh://{settings:runtimes}:*  # `Runtimes.check`
-    - docker+{settings:runtimes}
   listen: []
 
 env:
@@ -78,7 +74,6 @@ env:
     - GIT_SSH
   write:
     - TMPDIR  # on the daemon it starts
-    - SSH_ASKPASS_REQUIRE  # `Runtimes.check`
     - GIT_TERMINAL_PROMPT  # `Backups`
     - GIT_SSH_COMMAND  # `Backups`, where neither it nor GIT_SSH is set
 
@@ -86,12 +81,7 @@ subprocess:
   exec:
     - "{python}"  # this machine's daemon, where none is present
     - ssh
-    - docker
-    - container
-    - sinfo
     - git
-    - "{harness:listing}"  # `Accounts.ask`
-    - "{harness:sign-in}"  # `Accounts.sign_in`
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock

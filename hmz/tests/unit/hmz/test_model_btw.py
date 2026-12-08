@@ -1,4 +1,4 @@
-"""`hmz.runtime.watching.btw`: the prompts side questions are asked with, and who asks."""
+"""`hmz.model.btw`: the prompts side questions are asked with, and who asks."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.runtime.watching import btw
-from hmz.runtime.watching.btw import (
+from hmz.model import btw
+from hmz.model.btw import (
     AgentProgress,
     FlowSnapshot,
     Observation,
