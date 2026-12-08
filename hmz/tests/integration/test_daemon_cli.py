@@ -111,7 +111,7 @@ def test_update_says_of_a_daemon_holding_no_host_that_it_runs_the_old_release(
 
 
 @pytest.mark.usefixtures("workspace", "daemon")
-def test_a_daemon_that_never_learned_the_newest_release_asks_before_it_says_hello(
+def test_a_daemon_asked_for_the_newest_release_learns_it_before_it_says_hello(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from hmz.coganchor import releases
@@ -128,9 +128,13 @@ def test_a_daemon_that_never_learned_the_newest_release_asks_before_it_says_hell
     monkeypatch.setattr(releases, "newer", lambda: (learned or [None])[-1])
     monkeypatch.setattr("hmz.daemon.methods._learning", None)
 
-    with Client.local(kind="cli") as client:
+    # Every other client is answered at once, with what was kept.
+    with Client.local(kind="tui") as client:
+        assert client.newer == ""
+    assert learned == []
+    with Client.local(kind="cli", newest=True) as client:
         assert client.newer == "999.0.0"
     # Asked once for the daemon's life: the next hello reads what was kept.
-    with Client.local(kind="cli") as client:
+    with Client.local(kind="cli", newest=True) as client:
         assert client.newer == "999.0.0"
     assert learned == ["999.0.0"]

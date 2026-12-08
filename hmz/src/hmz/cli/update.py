@@ -100,7 +100,7 @@ def _newest() -> str | OSError:
     from hmz.sdk.client import Client
 
     try:
-        with Client.local(kind="cli") as client:
+        with Client.local(kind="cli", newest=True) as client:
             return client.newer
     except OSError as why:
         return why
