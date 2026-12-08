@@ -20,6 +20,7 @@ import shlex
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+import psutil
 import pytest
 
 from hmz import state
@@ -113,6 +114,8 @@ class FakeBackend:
         workdir = req.workdir
         if config.homed and workdir.startswith("~"):
             workdir = config.homed + workdir[1:]
+        if config.limits == "none":
+            return Sandbox(handle=f"{req.name}@{config.home}", target=target, workdir=workdir)
         given = (
             Resources(cpu_count=req.cpu_count or 1, memory=1 << 30)
             if config.limits == "all"
@@ -273,11 +276,12 @@ async def test_a_terminal_here_starts_once_a_host_was_stopped(
     driver = open_env(_spec("t", workspace), _role())
     await asyncio.wait_for(probe(driver), PATIENCE)
     await driver.close()
+    # The workspace opened first: its own host's pipes are not the numbers freed below.
+    here = local_env(workspace)
     found = named("fake")
     assert found is not None
     hosted(found).stop()
 
-    here = local_env(workspace)
     try:
         pty = await here.pty(["/bin/sh", "-c", "echo up"], cols=80, rows=24)
         seen = b""
@@ -311,6 +315,20 @@ async def test_a_backend_whose_sandbox_is_this_machine_works_here(
     assert str(placement.backend) == "fake"
     assert resources == (2, 1 << 30)
     assert log.read_text().splitlines() == ["sweep t", "open t 2", "close t"]
+
+
+async def test_a_sandbox_saying_nothing_of_what_it_has_is_measured_here(
+    workspace: Path,
+) -> None:
+    _saved(t={"way": "local", "limits": "none"})
+    driver = open_env(_spec("t", workspace))
+    await asyncio.wait_for(probe(driver), PATIENCE)
+    had = (driver.cpu_count, driver.memory)
+    await driver.close()
+
+    # What this machine has, as the kernel says it, not what an empty answer would be.
+    assert had[0] >= 1
+    assert had[1] == psutil.virtual_memory().total
 
 
 @pytest.mark.parametrize("way", ["prefix", "bridge"])

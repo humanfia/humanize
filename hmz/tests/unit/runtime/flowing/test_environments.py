@@ -121,6 +121,66 @@ def test_a_local_e_is_a_directory_here(tmp_path: Path) -> None:
     )
 
 
+def test_this_machine_is_opened_by_the_local_backend_before_it_is_handed_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz.runtime.backending import hosting
+
+    opened: list[tuple[str, str]] = []
+    standing = hosting.hosted
+
+    def counted(backend: Any) -> Any:
+        # The stand-in conftest puts there, each machine it opens written down.
+        host = standing(backend)
+        real = host.open
+
+        async def opening(config: Any, req: Any) -> Any:
+            opened.append((backend.id, req.workdir))
+            return await real(config, req)
+
+        monkeypatch.setattr(host, "open", opening)
+        return host
+
+    monkeypatch.setattr(hosting, "hosted", counted)
+
+    driver = local_env(tmp_path)
+
+    assert opened == [("local", str(tmp_path))]
+    # Known at once, as of this machine they always were: nothing awaited yet.
+    assert driver.available
+    assert driver.cpu_count >= 1
+    assert driver.placement().machine is None
+    assert cast("MachineEnvDriver", driver).placement().backend == EnvBackendKind.LOCAL
+
+
+def test_the_workspace_is_humanizes_own_local_whatever_the_project_puts_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz.runtime.backending import hosting
+
+    package = tmp_path / ".hmz" / "backends" / "local"
+    package.mkdir(parents=True)
+    (package / "hmz.toml").write_text(
+        'format = "0"\ntype = "env-backend"\nid = "local"\nname = "Mine"\n'
+        '[backend]\nobject = "mine:Mine"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    hosts: list[str] = []
+    standing = hosting.hosted
+
+    def counted(backend: Any) -> Any:
+        hosts.append(backend.origin)
+        return standing(backend)
+
+    monkeypatch.setattr(hosting, "hosted", counted)
+
+    local_env(tmp_path)
+    open_env(_spec(EnvBackendKind.LOCAL, workdir=str(tmp_path)))
+
+    # The workspace is Humanize's own; an `-e` naming `local` is the project's.
+    assert hosts == ["builtin", "local"]
+
+
 async def test_probing_learns_what_a_machine_has_and_leaves_any_other_driver_alone(
     tmp_path: Path,
 ) -> None:

@@ -10,13 +10,13 @@ machine of any other backend.
 So :class:`BackendMachine` is two things. Brought up the first time anything is asked of it --
 as a docker container is -- it asks its host to take down what runs that died left on its
 runtime, where the backend can, and then to open its machine. Where the sandbox's target is
-`local`, the machine is this one, and everything is done on it directly, as on
-:class:`~.environing_local.LocalMachine` (:class:`~.here.Here`), an agent working there put here
-too. Anywhere else, the target is a coganchor target, and the machine is reached as an ssh
-host is (:class:`~.environing_ssh.SSHMachine`): over an anchor the coganchor controller opens
-there, an agent working there put on that anchor. What the machine has is what the sandbox
-says it was given, and otherwise what it is found to have; closing the root driver closes the
-anchor, and then the sandbox, where the backend brought it up.
+`local`, the machine is this one, and everything is done on it directly (:class:`~.here.Here`),
+an agent working there put here too -- which is what the `local` backend's machine always is,
+and so a run's own workspace. Anywhere else, the target is a coganchor target, and the machine
+is reached as an ssh host is (:class:`~.environing_ssh.SSHMachine`): over an anchor the
+coganchor controller opens there, an agent working there put on that anchor. What the machine
+has is what the sandbox says it was given, and otherwise what it is found to have; closing the
+root driver closes the anchor, and then the sandbox, where the backend brought it up.
 
 A runtime's settings are what `runtimes.<backend>.<runtime>` holds in the settings file, less
 what is Humanize's own -- the runtimes it falls back to and the workdir it was saved with --
@@ -233,13 +233,53 @@ class BackendMachine(SSHMachine):
                 self.sandbox = box
                 if box.target != "local":
                     self.target = box.target
-                if not box.managed:
+                if box.target == "local":
+                    # This machine, whichever backend's: what is held of it -- a temporary
+                    # copy taken, a lock on a path -- is held of the one machine.
+                    self.identity = self._here.identity
+                elif not box.managed:
                     # One the backend did not bring up is the same machine whoever opens
                     # it -- an ssh host two roles name --, and is known by where it is.
                     self.identity = f"{self.backend}:{box.target}"
 
             opening.add_done_callback(landed)
         return await asyncio.shield(opening)
+
+    def open_now(self) -> Sandbox:
+        """Opens the machine before anything is awaited of it, blocking until it is open.
+
+        For a caller that must answer what the machine has and whether its workdir is there
+        -- which nothing asks the network for -- before anything else is done with it: those
+        are known only of a machine open. Done on a thread of its own, with a loop of its
+        own, so that a loop running on this one is no matter; once open, the machine is
+        asked on whichever loop asks it. A caller on a loop of its own calls this off it, as
+        `asyncio.to_thread` does.
+
+        Returns:
+          What the backend said of the machine.
+
+        Raises:
+          EnvError: Why it could not be opened, as the backend said it.
+          ResourceUnmet: Likewise.
+        """
+        box = self.sandbox
+        if box is not None:
+            return box
+        import threading
+        from concurrent.futures import Future
+
+        opened: Future[Sandbox] = Future()
+
+        def opening() -> None:
+            try:
+                opened.set_result(asyncio.run(self._up()))
+            except BaseException as why:  # noqa: BLE001 -- handed to the caller, raised there
+                opened.set_exception(why)
+
+        # A thread nobody waits on at exit: a caller interrupted while it opens is not held
+        # until it is open.
+        threading.Thread(target=opening, name="hmz-open", daemon=True).start()
+        return opened.result()
 
     async def _local(self) -> bool:
         """Whether the machine, opened, is this one."""
@@ -370,7 +410,8 @@ class BackendMachine(SSHMachine):
     # --- what it takes asking
 
     async def probe(self) -> None:
-        if await self._local():
+        box = await self._up()
+        if box.target == "local":
             await self._here.probe()
             return
         await super().probe()

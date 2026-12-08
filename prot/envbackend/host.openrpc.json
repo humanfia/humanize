@@ -90,7 +90,7 @@
     {
       "name": "open",
       "summary": "Bring a machine up for a role, or answer the one up under its name.",
-      "description": "Validates `config` as the backend's `Config` (409 `EnvUnavailable` where it is not) and `request` as an `OpenRequest`, then awaits `open`. While it runs, each line the backend gives `request.progress` is sent as a `progress` notification under the call's token. Where the backend answers a sandbox whose `target` is `exec` and it is a `CanExec`, the sandbox is answered with `target` the `exec://` target whose argv is `<python> -m hmz.envbackends.bridge [--site DIR] PACKAGE RUNTIME HANDLE --`, PACKAGE absolute and RUNTIME `config.name` or `-`, each word percent-encoded; `exec` from any other backend is 409 `EnvError`.",
+      "description": "Validates `config` as the backend's `Config` (409 `EnvUnavailable` where it is not) and `request` as an `OpenRequest`, then awaits `open`. While it runs, each line the backend gives `request.progress` is sent as a `progress` notification under the call's token. Where the backend answers a sandbox whose `target` is `exec` and it is a `CanExec`, the sandbox is answered with `target` the `exec://` target whose argv is `<python> -m hmz.envbackends.bridge [--site DIR] PACKAGE RUNTIME HANDLE --`, PACKAGE absolute and RUNTIME `config.name` or `-`, each word percent-encoded; `exec` from any other backend is 409 `EnvError`. The sandbox is answered as `model_dump(mode=\"json\")` writes it, less `resources` where the backend left that field unset: the opener then finds what the machine has itself.",
       "params": [
         {
           "name": "config",

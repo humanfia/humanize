@@ -50,7 +50,7 @@ hmz chat start -e ssh@build-box/~/shop "what does checkout do?"
 | `slurm/lustre/alex/shop` | A job on the cluster this machine submits to, with the cluster's defaults. |
 | `slurm@hpc/lustre/alex/shop` | A job asked for as the runtime saved as `hpc` says. |
 
-The backend is any env backend there is: the six above, and any other one installed as a package (see `hmz backends`), named by its `id`. One there is none of is refused, listing those there are. Without `@<runtime>`, a backend other than `local` means this machine only where its package says `here-default = true` (`docker`, `swarm`, `apple-container` and `slurm` do); any other one needs a runtime saved for it.
+The backend is any env backend there is: the six above, and any other one installed as a package (see `hmz backends`), named by its `id`. One there is none of is refused, listing those there are. Without `@<runtime>`, a backend means this machine only where its package says `here-default = true` (`local`, `docker`, `swarm`, `apple-container` and `slurm` do); any other one needs a runtime saved for it. `local` takes no runtime at all.
 
 Invalid specs stop `hmz exec` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
 
@@ -89,7 +89,7 @@ A flow naming a backend nobody installed, or two backends at once, or a mixin or
 
 | Backend | What a role gets | Created | Removed |
 | --- | --- | --- | --- |
-| `local` | A directory on the machine the daemon runs on. The directory must exist. | — | — |
+| `local` | A directory on the machine the daemon runs on, worked in directly. The directory must exist. The run's own workspace, which fills every `LocalEnv` role, is one too. | — | — |
 | `ssh` | A directory on a host reached with the system `ssh`. Opened by the built-in `ssh` env backend package. | — | — |
 | `docker` | A container of its own on a docker daemon. The workdir is a directory of the daemon's host, mounted at the same path. | When the run opens its environments | When the run closes it |
 | `swarm` | A service of one task on a docker swarm, placed by the swarm's scheduler. The workdir must exist at the same path on every node. | When the run opens its environments | When the run closes it |

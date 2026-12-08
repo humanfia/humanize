@@ -23,12 +23,11 @@ from .installing import (
     remove,
     site,
 )
-from .known import MIXINS, OWN, Kind, kind, kinds
+from .known import MIXINS, Kind, kind, kinds
 
 __all__ = [
     "MIXINS",
     "ORIGINS",
-    "OWN",
     "RECORD",
     "Backend",
     "Found",

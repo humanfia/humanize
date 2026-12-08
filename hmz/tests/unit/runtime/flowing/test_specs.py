@@ -90,18 +90,26 @@ SSH = package(
 #: The slurm backend: a job asked of the cluster's defaults where no runtime is named.
 SLURM = package("slurm", here=True)
 
+#: Humanize's own other backends, each with a default here: this machine, docker's daemon
+#: here and the swarm this machine manages.
+HERE = (
+    package("local", here=True),
+    package("docker", here=True),
+    package("swarm", here=True),
+)
+
 
 @pytest.fixture(autouse=True)
 def ssh(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The ssh and slurm backends, the packages found."""
-    found = Found((SSH, SLURM))  # pyright: ignore[reportArgumentType]
+    """Humanize's own backends, the packages found."""
+    found = Found((SSH, SLURM, *HERE))  # pyright: ignore[reportArgumentType]
     monkeypatch.setattr(known, "backends", lambda: found)
 
 
 @pytest.fixture
 def toys(monkeypatch: pytest.MonkeyPatch) -> None:
     """Two env backends found as packages: `toy`, with a default here, and `far`, without."""
-    found = Found((package("toy", here=True), package("far"), SSH, SLURM))  # pyright: ignore[reportArgumentType]
+    found = Found((package("toy", here=True), package("far"), SSH, SLURM, *HERE))  # pyright: ignore[reportArgumentType]
     monkeypatch.setattr(known, "backends", lambda: found)
 
 
