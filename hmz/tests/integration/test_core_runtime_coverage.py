@@ -2,11 +2,12 @@
 
 Each unit's `prot/<unit>/effects.yaml` lists the environment variables that unit reads and sets,
 and the destinations it connects to. Read here against the sources of each program hmz ships --
-`hmz` (the daemon, the command line, the terminal interface, `hmz web`, the flow API and the
-SDK), `coganchor` and the desktop application: a `HUMANIZE_*`, `HMZ_*` or `COGANCHOR_*` name a
-program's code spells is one its units' `env` lists, and one an `env` lists is one some code
-spells; a host an `http://` or `https://` literal of the code names is one its units' `network`
-lists, but for the few written down here, each with why nothing connects to it.
+`hmz` (the daemon, the command line, the terminal interface, `hmz web`, the flow API, the
+SDK and the env backend API), `coganchor` and the desktop application: a `HUMANIZE_*`, `HMZ_*`
+or `COGANCHOR_*` name a program's code spells is one its units' `env` lists, and one an `env`
+lists is one some code spells; a host an `http://` or `https://` literal of the code names is
+one its units' `network` lists, but for the few written down here, each with why nothing
+connects to it.
 """
 
 from __future__ import annotations
@@ -25,7 +26,15 @@ PROT = ROOT / "prot"
 #: The sources of every program hmz ships, as source files of each language they are in, each
 #: with the units of `prot/` that program is.
 PROGRAMS = {
-    ROOT / "hmz" / "src" / "hmz": ("daemon", "cli", "tui", "web", "flow", "sdk"),
+    ROOT / "hmz" / "src" / "hmz": (
+        "daemon",
+        "cli",
+        "tui",
+        "web",
+        "flow",
+        "sdk",
+        "envbackend",
+    ),
     # The page `hmz web` serves, a unit of its own beside the package.
     ROOT / "web" / "static": ("web",),
     ROOT / "coganchor" / "src": ("coganchor",),

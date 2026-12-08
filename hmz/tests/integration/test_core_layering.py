@@ -96,6 +96,8 @@ ALLOWED: dict[str, set[str]] = {
     # What a flow imports: nothing above it -- the engine registers itself with the flow API
     # -- and the reflective tools it hands an agent, which are coganchor's own (see FAKING).
     "hmz.flows": {"hmz.coganchor.faking"},
+    # What an env backend imports: the interface, and the flow API's errors it raises as its own.
+    "hmz.envbackends": {"hmz.flows"},
     "hmz.runtime.doing": {
         "hmz.coganchor",
         # The daemons a frontend may switch between, which `Hmz.daemons` and ai-chan hold.

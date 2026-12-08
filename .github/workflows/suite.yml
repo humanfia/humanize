@@ -93,6 +93,8 @@ jobs:
             unit-coganchor: [*unit, hmz/src/hmz/coganchor/**, hmz/tests/unit/coganchor/**]
             # The daemon's tests hold what it serves to the methods of prot/daemon/openrpc.json.
             unit-daemon: [*unit, hmz/src/hmz/daemon/**, hmz/tests/unit/daemon/**, prot/daemon/openrpc.json]
+            # hmz.envbackends re-exports the flow API's errors as its own, which its tests hold.
+            unit-envbackends: [*unit, hmz/src/hmz/envbackends/**, hmz/src/hmz/flows/**, hmz/tests/unit/envbackends/**]
             unit-flows: [*unit, hmz/src/hmz/flows/**, hmz/tests/unit/flows/**]
             unit-runtime: [*unit, hmz/src/hmz/runtime/**, hmz/tests/unit/runtime/**]
             unit-sdk: [*unit, hmz/src/hmz/sdk/**, hmz/tests/unit/sdk/**]
@@ -151,10 +153,11 @@ jobs:
               # and hosts the code names, which it reads in the page, the crate and the desktop
               # app as well as in hmz/src/hmz.
               - prot/*/effects.yaml
-              # test_core_stubs.py holds hmz.flows and hmz.sdk to their stubs, less what
-              # each allowlist names.
+              # test_core_stubs.py holds hmz.flows, hmz.sdk and hmz.envbackends to their
+              # stubs, less what each allowlist names.
               - prot/flow/**
               - prot/sdk/**
+              - prot/envbackend/**
               - hmz/tests/integration/stubtest_allowlist_*.txt
               - coganchor/src/**
               - desktop/src-tauri/src/**
