@@ -53,8 +53,10 @@ from pydantic import (
     model_validator,
 )
 
-from .verses import FLOWS, INSTALLED, OFFICIAL, OWNER, named, under
-from .verses import called as _called
+from hmz.model.verses import FLOWS, INSTALLED, OFFICIAL, RELEASE
+from hmz.model.verses import called as _called
+
+from .verses import OWNER, named, under
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -64,7 +66,6 @@ if TYPE_CHECKING:
 __all__ = [
     "OURS",
     "RECORD",
-    "RELEASE",
     "Index",
     "Installed",
     "Release",
@@ -79,9 +80,6 @@ __all__ = [
     "uninstall",
     "updates",
 ]
-
-#: What one release of one flow is written down as, inside `flows/[<user>/]<flow>/<version>/`.
-RELEASE = "flow.yaml"
 
 #: Who `official` lists flows of bare: Humanize's own organisation on GitHub, which is never a
 #: user anything is listed under -- in any index, so that `@theirs/humanfia/x` is not a way of

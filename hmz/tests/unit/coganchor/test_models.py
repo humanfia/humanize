@@ -182,6 +182,24 @@ def test_an_unreadable_moment_is_stale(asked: object) -> None:
     assert models.stale("codex")
 
 
+@pytest.mark.parametrize(
+    ("ago", "overdue"),
+    [
+        (datetime.timedelta(days=1), False),
+        (models.STALE + datetime.timedelta(minutes=1), True),
+    ],
+)
+def test_a_moment_as_asked_is_overdue_after_a_week(
+    ago: datetime.timedelta, overdue: bool
+) -> None:
+    assert models.overdue(_stamp(datetime.datetime.now(datetime.UTC) - ago)) is overdue
+
+
+@pytest.mark.parametrize("when", ["", "yesterday"])
+def test_never_or_an_unreadable_moment_is_overdue(when: str) -> None:
+    assert models.overdue(when)
+
+
 def test_ask_refuses_a_backend_there_is_not(backend: Callable[..., Ran]) -> None:
     with pytest.raises(ValueError, match="no such coding agent"):
         models.ask("nobody")

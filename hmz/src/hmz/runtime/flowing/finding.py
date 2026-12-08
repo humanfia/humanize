@@ -29,18 +29,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from hmz import here
+from hmz.model.verses import AT, called, renamed, split
 
-from .verses import (
-    AT,
-    called,
-    flowverses,
-    holds,
-    named,
-    nearest,
-    pathed,
-    renamed,
-    split,
-)
+from .verses import flowverses, holds, named, nearest, pathed
 
 if TYPE_CHECKING:
     from .engine import FlowImpl
@@ -386,7 +377,7 @@ def _missing(named_: str) -> str:
     listing = [one.name for one in places if flow in index(one).flows()]
     if listing:
         return f"not installed -- install it from /flow (flowverse {listing[0]})"
-    now = renamed(asked)
+    now = renamed(asked, [one.name for one in flowverses()])
     if now != asked:
         return f"a flow of {asked.partition('/')[0]} is called {now} now"
     if _path(asked):

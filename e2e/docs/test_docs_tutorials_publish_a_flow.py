@@ -142,10 +142,11 @@ def _listed(listing: Path, name: str, version: str, said: dict[str, str]) -> Non
 
 def _official(world: World, tmp_path: Path, *, installed: bool = True) -> None:
     """Stages the official flowverse as a reader has it: fetched, its flows installed or not."""
+    from hmz.model.verses import INDEX, OFFICIAL
     from hmz.runtime.flowing import verses
     from hmz.runtime.flowing.index import kept
 
-    shutil.rmtree(kept(verses.OFFICIAL), ignore_errors=True)
+    shutil.rmtree(kept(OFFICIAL), ignore_errors=True)
     github = tmp_path / "no-github" / "humanfia"
     for name, about in _OFFICIAL.items():
         repo = github / f"{name.replace('_', '-')}-flow"
@@ -167,7 +168,7 @@ def _official(world: World, tmp_path: Path, *, installed: bool = True) -> None:
                 "license": "MIT",
             },
         )
-    at = verses.where(verses.OFFICIAL) / verses.INDEX
+    at = verses.where(OFFICIAL) / INDEX
     at.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         ["git", "clone", "-q", str(github / "flowverse"), str(at)], check=True
