@@ -96,6 +96,15 @@ def test_a_runtime_is_written_checked_and_removed() -> None:
     _refused(404, runtimes.remove, hmz, "ssh", "gpu")
 
 
+def test_a_runtime_given_whole_is_checked_and_written_nowhere() -> None:
+    hmz = _hmz()
+
+    assert runtimes.check(hmz, "ssh", "new", {}) == {"alias": "new", "host": "reached"}
+    assert hmz.runtimes.held == {}
+    _refused(400, runtimes.check, hmz, "ssh", "new", {"port": 1})
+    _refused(400, runtimes.check, hmz, "ssh", "new", {"name": "other"})
+
+
 def test_the_daemons_own_machine_is_always_listed_and_never_a_runtime() -> None:
     hmz = _hmz()
 

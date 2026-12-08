@@ -5563,7 +5563,7 @@
     {
       "name": "flows.backends",
       "summary": "The CLIs installed, their accounts and models.",
-      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}]}} with this machine's own sign-in first as ``, installable, and envs (env kinds, `local` first).",
+      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be picked as a fallback unasked (never litellm; dsh only once its local account is configured); installable; adding {cli: what is missing and the command that adds it} for every CLI hmz drives; and envs (env kinds, `local` first).",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -5573,11 +5573,13 @@
           "required": [
             "clis",
             "installable",
+            "adding",
             "envs"
           ],
           "properties": {
             "clis": {},
             "installable": {},
+            "adding": {},
             "envs": {}
           }
         }
