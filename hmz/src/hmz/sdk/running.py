@@ -32,11 +32,14 @@ if TYPE_CHECKING:
     from hmz.flows import Budget, Flow, FlowParams, Usage
     from hmz.runtime.flowing import AgentDriver, EnvDriver, OutworlderDriver
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
+    from hmz.sdk.accounts import Accounts
     from hmz.sdk.client import Client
     from hmz.sdk.epics import Backups, Epics
     from hmz.sdk.families.epics import Frontend
+    from hmz.sdk.families.flows import Backends, Model
     from hmz.sdk.nous import NousBook
     from hmz.sdk.private import Fakes
+    from hmz.sdk.runtimes import Runtimes
     from hmz.sdk.settings import Settings
 
 __all__ = ["BACKING", "Hmz", "Opened", "Run", "Runner", "backed", "located"]
@@ -380,6 +383,68 @@ class Hmz(Workspace):
             self._book = NousBook()
         return self._book
 
+    #: The SDK's own accounts and runtimes, each made the first time it is asked for.
+    _sdk_accounts: Accounts | None = None
+    _sdk_runtimes: Runtimes | None = None
+
+    @property
+    def accounts(self) -> Accounts:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """The accounts an agent may be run as, as this machine's daemon holds them."""
+        if self._sdk_accounts is None:
+            from hmz.sdk.accounts import Accounts
+
+            self._sdk_accounts = Accounts()
+        return self._sdk_accounts
+
+    @property
+    def runtimes(self) -> Runtimes:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """The runtimes envs are put on, as this machine's daemon has them written down."""
+        if self._sdk_runtimes is None:
+            from hmz.sdk.runtimes import Runtimes
+
+            self._sdk_runtimes = Runtimes()
+        return self._sdk_runtimes
+
+    def installed(self) -> dict[str, tuple[Model, ...]]:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """The harnesses on the daemon's machine, each as the models it last said it runs.
+
+        Returns:
+          One entry per harness installed there, as the models it said it runs as the
+          machine's own sign-in: `()` for one never asked.
+        """
+        return {
+            cli: next((one.models for one in held if not one.name), ())
+            for cli, held in _backends().clis.items()
+        }
+
+    def installable(self) -> dict[str, tuple[Model, ...]]:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """The optional harnesses on the daemon's machine whose Python extra is not there.
+
+        Returns:
+          Each, as the models it will offer once its extra is added.
+        """
+        return dict(_backends().installable)
+
+    def adding(self, backend: str) -> str:
+        """What the daemon's machine is missing for a harness, and the command that adds it.
+
+        Raises:
+          ValueError: For a harness Humanize does not drive.
+        """
+        said: dict[str, str] = _backends().answer.get("adding") or {}
+        if backend not in said:
+            raise ValueError(f"{backend!r} is not a harness Humanize drives.")
+        return said[backend]
+
+    def ready_to_open(self, backend: str) -> bool:
+        """Whether a harness installed on the daemon's machine may be picked unasked.
+
+        Never `litellm`, and `dsh` only once its local account there is configured; False
+        for one not installed there.
+        """
+        clis: dict[str, dict[str, Any]] = _backends().answer.get("clis") or {}
+        return bool((clis.get(backend) or {}).get("ready"))
+
     def runner(
         self,
         flow: str | os.PathLike[str] | Flow | ModuleType,
@@ -515,6 +580,14 @@ class Hmz(Workspace):
             resume=line.resume,
             backup=line.backup,
         ).run()
+
+
+def _backends() -> Backends:
+    """What `flows.backends` of this machine's daemon answers."""
+    from hmz.sdk.client import Client
+
+    with Client.local(kind="sdk") as client:
+        return client.flows.backends()
 
 
 class Run:

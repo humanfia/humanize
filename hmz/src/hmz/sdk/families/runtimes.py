@@ -161,19 +161,34 @@ class Runtimes(Family):
             self._call("runtimes.remove", backend=backend, name=name, idem=idem)
         )
 
-    def check(self, backend: str, name: str, *, wait: float | None = None) -> Checked:
+    def check(
+        self,
+        backend: str,
+        name: str,
+        fields: Mapping[str, Any] | None = None,
+        *,
+        wait: float | None = None,
+    ) -> Checked:
         """Reaches a runtime and says what it has.
 
         Args:
           backend: What it is.
           name: What it is called.
+          fields: A runtime not written down, as `set` takes one, to be checked as it is and
+            written nowhere; None for the one written down under that name.
           wait: How many seconds an answer is waited for, None for as long as it takes.
 
         Raises:
-          hmz.sdk.Refused: If there is no such runtime.
+          hmz.sdk.Refused: If there is no such runtime, or `fields` are not a runtime.
           TimeoutError: If no answer came within `wait`.
         """
-        said = self._call("runtimes.check", backend=backend, name=name, wait=wait)
+        said = self._call(
+            "runtimes.check",
+            backend=backend,
+            name=name,
+            fields=None if fields is None else dict(fields),
+            wait=wait,
+        )
         return Checked(
             bool(said["reached"]),
             str(said["said"] or ""),

@@ -424,6 +424,36 @@ def test_a_check_reaches_no_other_machine_and_takes_specs_as_text() -> None:
     assert targets.value.message == "backup is a list of backup target names."
 
 
+def test_backends_say_which_may_be_picked_unasked_and_what_each_is_missing() -> None:
+    def nothing(*_: str) -> tuple[()]:
+        return ()
+
+    def never(*_: str) -> str:
+        return ""
+
+    def ready(cli: str) -> bool:
+        return cli != "litellm"
+
+    def adding(cli: str) -> str:
+        return f"add {cli}"
+
+    hmz = SimpleNamespace(
+        accounts=SimpleNamespace(models=nothing, all=nothing, asked=never),
+        installed=lambda: {"claude": (), "litellm": ()},
+        installable=dict,
+        ready_to_open=ready,
+        backends=lambda: (SimpleNamespace(name="claude"), SimpleNamespace(name="kimi")),
+        adding=adding,
+        runtimes=SimpleNamespace(kinds=lambda: ["local"]),
+    )
+
+    said = flows.backends(hmz)
+
+    assert said["clis"]["claude"]["ready"] is True
+    assert said["clis"]["litellm"]["ready"] is False
+    assert said["adding"] == {"claude": "add claude", "kimi": "add kimi"}
+
+
 def test_a_fork_refused_says_why() -> None:
     def fork(_: str) -> str:
         raise ValueError("loop is yours already")

@@ -34,16 +34,16 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from hmz.model import Refused
     from hmz.runtime import (
-        Accounts,
         Flows,
         Flowverses,
-        Runtimes,
     )
     from hmz.runtime.flowing.spi import Ask
     from hmz.sdk import faking as fakes
+    from hmz.sdk.accounts import Accounts
     from hmz.sdk.epics import Epics
     from hmz.sdk.nous import NousBook
     from hmz.sdk.running import Hmz, Run
+    from hmz.sdk.runtimes import Runtimes
 
 __all__ = [
     "Accounts",
@@ -63,7 +63,7 @@ __all__ = [
 #: through a daemon. One entry apiece, so that `from hmz.sdk import Hmz` costs the modules
 #: `Hmz` needs rather than every layer Humanize has.
 _WRITTEN = {
-    "Accounts": "hmz.runtime",
+    "Accounts": "hmz.sdk.accounts",
     "Ask": "hmz.runtime.flowing.spi",
     "Epics": "hmz.sdk.epics",
     "Flows": "hmz.runtime",
@@ -72,7 +72,7 @@ _WRITTEN = {
     "NousBook": "hmz.sdk.nous",
     "Refused": "hmz.model",
     "Run": "hmz.sdk.running",
-    "Runtimes": "hmz.runtime",
+    "Runtimes": "hmz.sdk.runtimes",
 }
 
 #: What is offered as a module rather than out of one: the fakes are a kit, used as one.
