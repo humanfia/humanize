@@ -437,6 +437,7 @@ def attach(
     *,
     workspace: str | os.PathLike[str] | None = None,
     slot: str = "",
+    figures: bool = False,
 ) -> Link:
     """Links a frontend to the runs held for a workspace, starting a host where none is.
 
@@ -446,6 +447,7 @@ def attach(
       workspace: The project directory, or None for wherever Humanize is being run.
       slot: Which of its hosts: "" for its own, `chat:<hex>` for a chat's -- a new one is a
         new chat's, started here.
+      figures: Whether to be told the epic's figures as well, as the daemon works them out.
 
     Returns:
       The link, attached.
@@ -462,7 +464,7 @@ def attach(
     for _ in range(_ATTACHES):
         try:
             start()
-            return reached(where.at(), named, name, kind, slot=slot)
+            return reached(where.at(), named, name, kind, slot=slot, figures=figures)
         except OSError as why:
             if why.errno == errno.EADDRINUSE:
                 raise Older(why.strerror or str(why)) from why

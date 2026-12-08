@@ -98,6 +98,8 @@ def _session(ident: str, at: str) -> Any:
         at=at,
         flow="",
         parent="",
+        record="chat.jsonl",
+        where="sessions/claude",
         harness="claude",
     )
 
@@ -330,6 +332,8 @@ def test_a_chat_whole_is_its_row_and_what_it_opened() -> None:
         "at",
         "flow",
         "parent",
+        "record",
+        "where",
         "harness",
     }
     # The sessions it opened before it was last carried on are its earlier ones.

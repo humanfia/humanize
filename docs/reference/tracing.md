@@ -15,7 +15,7 @@ Humanize builds two trace documents from an epic: a Chrome trace file on disk an
 | One process is | One agent and all its sessions | One session, one program, or the flow |
 | Payloads | In every event | Left out, fetched one span at a time |
 | On disk | `<epic>/traces/<YYYYMMDDTHHMMSSZ>.trace.json` | Never |
-| From Python | `Hmz().epics.traced(epic)`, `Hmz().epics.trace(...)` | `Hmz().epics.timeline(epic)` |
+| From Python | `Hmz().epics.traced(epic)` | `Hmz().epics.timeline(epic)` |
 
 ```python
 from hmz.sdk import Hmz
@@ -26,7 +26,7 @@ path, trace = epics.traced(epic)
 timeline = epics.timeline(epic)
 ```
 
-`epics.all()` lists the epics in the current workspace, oldest first. `traced` writes a new trace file and returns its path and document. No `hmz` CLI command gathers a trace.
+`epics.all()` lists the names of the epics in the current workspace, oldest first. `traced` has the daemon write a new trace file and returns its path and document. No `hmz` CLI command gathers a trace.
 
 See the [SDK reference](/reference/sdk) for signatures.
 

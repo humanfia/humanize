@@ -180,7 +180,8 @@ class Hmz:
         `params` is a mapping (text values read as `-p` reads them), a `FlowParams`
         instance, or `None` for the defaults. `budget` is a `Budget` or a mapping
         validated as one, and is required. `resume` is `False`, `True` (the newest epic
-        of the flow here that can be picked up), or an epic directory.
+        of the flow here that can be picked up), an epic's name (a `str` holding no path
+        separator; `Refused` with code 404 for one no epic has), or an epic directory.
         `outworlder=None` sets every `Outworlder` role away. `backup=None` means the
         default targets. Where each harness runs is not a parameter: each turn of the
         flow decides it.
@@ -247,8 +248,8 @@ class Run:
         """Each agent role to the name of its agent, as started, or as checked before."""
 
     @property
-    def epic(self) -> Path | None:
-        """The epic directory, once there is one."""
+    def epic(self) -> str | None:
+        """The epic's name, once there is one."""
 
     @property
     def running(self) -> bool:
@@ -740,103 +741,95 @@ class NousBook:
         """
 
 class Epics:
-    """The epics of a workspace; every `epic` argument is an epic directory."""
+    """The epics of a workspace, as this machine's daemon holds them, by name.
 
-    def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
-    def under(self) -> Path:
-        """The directory this workspace's epics are written in."""
+    Every `epic` argument is an epic's name. Each call is a session with this machine's
+    daemon, started where none runs; the SDK reads no epic's files. Every method but `read`
+    raises `Refused` (code 404) for a name no epic has, and every one raises `OSError`
+    where the daemon cannot be reached or started.
+    """
 
-    def all(self) -> list[Path]:
-        """Every epic of the workspace, oldest first."""
+    def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None:
+        """`workspace` `None` is the current directory at each call."""
 
-    def every(self) -> list[Path]:
-        """Every epic of every workspace on this machine, oldest first."""
+    def all(self) -> list[str]:
+        """The name of every epic of the workspace, oldest first."""
 
-    def read(self, epic: Path) -> Ran | None:
-        """The epic, or `None` for a directory holding none."""
+    def every(self) -> list[str]:
+        """The name of every epic of every workspace the daemon holds, oldest first."""
 
-    def tree(self, epic: Path) -> tuple[Called, ...]:
+    def read(self, epic: str) -> Ran | None:
+        """The epic, or `None` for a name no epic has."""
+
+    def tree(self, epic: str) -> tuple[Called, ...]:
         """Every flow call of the epic, as a tree."""
 
-    def sessions(self, epic: Path) -> list[Session]:
-        """Every session of the epic, across its records."""
+    def sessions(self, epic: str) -> list[Session]:
+        """Every session of the epic, across its records, oldest first."""
 
-    def opened(self, epic: Path) -> dict[str, list[str]]:
+    def opened(self, epic: str) -> dict[str, list[str]]:
         """Each agent's name to the ids of the sessions it opened."""
 
-    def resumed(self, flow: str) -> Path | None:
+    def resumed(self, flow: str) -> str | None:
         """The epic `resume=True` of `flow` would pick up, or `None`."""
 
-    def picks_up(self, epic: Path) -> bool:
+    def picks_up(self, epic: str) -> bool:
         """Whether it holds a journal entry, is not going, and `foreign` is `""`."""
 
-    def foreign(self, epic: Path) -> str:
+    def foreign(self, epic: str) -> str:
         """Why an imported epic cannot be picked up here, or `""`."""
 
-    def going(self, epic: Path) -> bool:
+    def going(self, epic: str) -> bool:
         """Whether the epic is still going, in any process."""
 
-    def ending(self, ran: Ran) -> str:
-        """How the epic ended, or `running`."""
+    def ending(self, epic: str) -> str:
+        """`done`, `failed` or `stopped`; `running` while going, `unfinished` if abandoned."""
 
-    def state(self, epic: Path, flow: str = "") -> dict[str, Any]:
-        """The `ctx.state` kept by the epic's flow, or by the flow of canonical ref `flow`."""
+    def state(self, epic: str) -> dict[str, Any]:
+        """The `ctx.state` the epic's own flow kept, `{}` for none."""
 
     def traced(
         self,
-        epic: Path,
+        epic: str,
         *,
         output: str | os.PathLike[str] | None = None,
         start: str | None = None,
         end: str | None = None,
     ) -> tuple[Path, dict[str, Any]]:
-        """Gather the epic's sessions into a trace; return the path written and its summary.
+        """Have the daemon gather the epic's sessions into a Chrome trace; return path and trace.
 
-        Written to `output`, or into the epic's `traces/`. `start` and `end` take any
-        wording `dateparser` reads.
+        Written to `output` alone, its directories made; for `None`, by the daemon into
+        the epic's `traces/`, the path returned being on the daemon's machine. `start`
+        and `end` take any wording `dateparser` reads.
+
+        Raises:
+            Refused: A time that cannot be read (code 400).
+            OSError: `output` cannot be written.
         """
 
-    def transcripts(self, epic: Path) -> list[dict[str, Any]]:
+    def transcripts(self, epic: str) -> list[dict[str, Any]]:
         """What each session said and did, from its logs; writes nothing."""
 
-    def timeline(self, epic: Path) -> Timeline:
-        """The epic as an Exomyth timeline, from what `traced` gathers; writes nothing."""
+    def timeline(self, epic: str) -> Timeline:
+        """The epic as an Exomyth timeline; writes nothing."""
 
     def bundled(
-        self,
-        epic: Path,
-        *,
-        output: str | os.PathLike[str],
-        transcript: str | None = None,
+        self, epic: str, *, output: str | os.PathLike[str]
     ) -> tuple[Path, dict[str, Any]]:
         """Write the epic, credentials struck out, as one `.hmzepic`; return its path and manifest.
 
-        `output` is the file, or a directory to write it into.
+        `output` is the file, or a directory to write `<name>.hmzepic` into: one there
+        is, or a path ending in a separator. Its directories are made; a file already
+        there is replaced.
         """
 
-    def imported(self, archive: str | os.PathLike[str]) -> Path:
-        """Read a `.hmzepic` back as an epic of the workspace it ran in; return its directory.
+    def imported(self, archive: str | os.PathLike[str]) -> str:
+        """Have the daemon read a `.hmzepic` back as an epic of where it ran; return its name.
 
         Raises:
-            ValueError: Not a `.hmzepic`, an unsafe member, or the epic already present.
-        """
-
-    def trace(
-        self,
-        *,
-        sessions: str | Iterable[str] | None = None,
-        agents: Mapping[str, Iterable[str]] | None = None,
-        output: str | os.PathLike[str] | None = None,
-        start: str | None = None,
-        end: str | None = None,
-        profile: str | os.PathLike[str] | None = None,
-        flow_profile: str | os.PathLike[str] | None = None,
-        kept: Iterable[str | os.PathLike[str]] | None = None,
-    ) -> dict[str, Any]:
-        """Gather a trace of any sessions.
-
-        `sessions=None` is every session of the workspace, an empty iterable none;
-        `kept=None` reads every place hmz keeps sessions.
+            Refused: Not a `.hmzepic` or an unsafe member (code 400), or the epic already
+                present (code 409).
+            OSError: `archive` cannot be read.
         """
 
 # Returned types: not offered names, and not importable from here.
@@ -895,53 +888,84 @@ class OutworlderDriver(Protocol):
 
 @type_check_only
 class Backups:
+    """This machine's daemon's backup targets; every `epic` argument is an epic's name.
+
+    Every method raises `OSError` where the daemon cannot be reached or started.
+    """
+
     def targets(self) -> tuple[Target, ...]:
         """Every backup target in the settings, in order."""
 
     def defaults(self) -> tuple[str, ...]:
         """The names of the default targets."""
 
-    def push(
-        self, ran: Ran | Path, names: Iterable[str] | None = None
-    ) -> tuple[str, ...]:
-        """Queue backups to `names`, else the epic's own targets, else the defaults; return them.
+    def push(self, epic: str, names: Iterable[str] | None = None) -> tuple[str, ...]:
+        """Have the daemon queue backups of the epic; return the targets queued for.
+
+        To `names`, else the epic's own targets, else the defaults; `()` where there is no
+        target at all.
 
         Raises:
-            ValueError: A name no target has.
+            Refused: A name no target has (code 400), or no epic (code 404).
         """
 
-    def state(self, ran: Ran | Path) -> dict[str, dict[str, Any]]:
+    def state(self, epic: str) -> dict[str, dict[str, Any]]:
         """Each target ever used to `at`, `ok`, `error` and `why` of its last backup."""
 
-    def where(self, ran: Ran | Path) -> str:
-        """`<machine>/<workspace>/<epic>`, the epic's place in a target."""
-
     def wait(self, seconds: float | None = None) -> bool:
-        """Wait at most `seconds` for this process's queued backups; return whether none is left."""
+        """Wait at most `seconds` for what `push` queued here; return whether none is left."""
 
     def listed(self, name: str) -> list[Stored]:
-        """Fetch the target and return every epic and chat it holds, oldest first.
+        """Have the daemon fetch the target; return every epic and chat it holds, oldest first.
 
         Raises:
-            ValueError: An unknown target.
+            Refused: An unknown target (code 400).
             OSError: git fails or times out.
         """
 
-    def pulled(self, name: str, key: str) -> Path:
-        """Download the epic (or chat) at `key` as an import does; return its directory.
+    def pulled(self, name: str, key: str) -> str:
+        """Have the daemon download the epic (or chat) at `key`; return its name.
+
+        It lands as an import would.
 
         Raises:
-            ValueError: An unknown target, a key naming nothing, a bad layout, or the
-                epic already present.
+            Refused: An unknown target, a key naming nothing, a bad layout, or the epic
+                already present (code 400).
             OSError: git fails.
         """
 
 @type_check_only
-class Target: ...
+@dataclass(frozen=True)
+class Target:
+    """`policies` of `session`, `interval`, `end`; `every` in minutes."""
+
+    name: str
+    url: str
+    branch: str
+    policies: tuple[str, ...]
+    every: int
+    default: bool
 
 @type_check_only
+@dataclass(frozen=True)
 class Stored:
+    """An epic (or chat) a target holds; `key` is `<machine>/<workspace>/<epic>`.
+
+    `epic` is a chat's name where `chat`; `here` whether the daemon's machine holds it.
+    """
+
+    key: str
+    machine: str
+    workspace: str
+    epic: str
+    flow: str
+    task: str
+    began: str
+    ended: str
+    how: str
+    head: str
     chat: bool
+    here: bool
 
 @type_check_only
 class Daemons:
@@ -1274,7 +1298,12 @@ class Skipped(NamedTuple):
 
 @type_check_only
 class Ran(tuple[Any, ...]):
-    """An epic as its record holds it, a named tuple; `ended` is `""` while going or abandoned."""
+    """An epic as the daemon reads it, a named tuple.
+
+    `at` is its directory on the daemon's machine; `ended` and `how` are `""` while going
+    or abandoned; `spent` has `cost`, `output_tokens` and `seconds`, or is `None`;
+    `backed` is as `Backups.state` says it.
+    """
 
     at: Path
     flow: str
@@ -1294,6 +1323,9 @@ class Ran(tuple[Any, ...]):
     picked_up: str
     profile_flow: bool
     profile_environment: bool
+    spent: dict[str, Any] | None
+    backup: tuple[str, ...]
+    backed: dict[str, dict[str, Any]]
     @property
     def name(self) -> str: ...
 
@@ -1336,7 +1368,15 @@ class Session:
 
 @type_check_only
 class Timeline:
-    """One epic laid out as the daemon's `runs.timeline` answers it; no member is API."""
+    """One epic laid out as the daemon's `runs.timeline` answers it."""
+
+    document: dict[str, Any]
+    def span(self, ident: int | str) -> dict[str, Any]:
+        """One span of this layout, whole.
+
+        Raises:
+            Refused: No such span (code 404), or the epic laid out again since (code 409).
+        """
 
 @type_check_only
 class Runtime:
