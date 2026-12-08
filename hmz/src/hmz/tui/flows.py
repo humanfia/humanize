@@ -129,6 +129,7 @@ __all__ = [
     "newer",
     "offered",
     "ordered",
+    "origin_said",
     "remove",
     "source_of",
     "uninstall",
@@ -283,6 +284,9 @@ class Flowverse:
       fixed: Whether it is always listed and cannot be removed.
       edited: Whether something is written into the clone of it.
       error: Why it lists nothing, or "" for nothing wrong.
+      source: Where it comes from, as the daemon says: `git`, `archive` or `local`, or ""
+        for nowhere.
+      origin: Who named it, as the daemon says: `builtin`, `workspace` or `user`.
     """
 
     name: str
@@ -291,11 +295,19 @@ class Flowverse:
     fixed: bool
     edited: bool = False
     error: str = ""
+    source: str = ""
+    origin: str = ""
 
-    @property
-    def source(self) -> str:
-        """Where it comes from: `git`, `archive` or `local`, or "" for nowhere."""
-        return source_of(self.url)
+
+def origin_said(one: Flowverse) -> str:
+    """Who named a flowverse, in words, or "" where the daemon does not say."""
+    if one.origin == "builtin":
+        return t("Humanize’s own")  # noqa: RUF001 -- the page's
+    if one.origin == "workspace":
+        return t("named in this workspace")
+    if one.origin == "user":
+        return t("named in your flows")
+    return ""
 
 
 @dataclass(frozen=True)
@@ -346,6 +358,8 @@ class Listed:
       path: The directory of the flowverse it is in; "" for a flow-ref.
       default: The version installed when none is named, "" where one has to be.
       versions: Every version: the ones in order newest first, then the rest.
+      entries: Its entry points as its `hmz.toml` declares them, each its key, name and
+        description; none for a flow-ref whose default version the daemon has not fetched.
     """
 
     id: str
@@ -357,6 +371,7 @@ class Listed:
     path: str = ""
     default: str = ""
     versions: tuple[Version, ...] = ()
+    entries: tuple[tuple[str, str, str], ...] = ()
 
     @property
     def source(self) -> str:
@@ -467,6 +482,8 @@ def _verses_of(said: Mapping[str, Any]) -> list[Flowverse]:
             one.get("fixed") is True,
             one.get("edited") is True,
             _text(one, "error"),
+            _text(one, "source"),
+            _text(one, "origin"),
         )
         for one in _rows(said, "verses")
         if _text(one, "name") not in MINE
@@ -497,6 +514,10 @@ def _index_of(said: Mapping[str, Any]) -> Index:
                     commit=_text(each, "commit"),
                 )
                 for each in _rows(one, "versions")
+            ),
+            tuple(
+                (_text(each, "key"), _text(each, "name"), _text(each, "description"))
+                for each in _rows(one, "entries")
             ),
         )
     return Index(
@@ -650,6 +671,13 @@ class Shelf:
                 self._reads("flowverses.get", {"name": verse, **self._here()})
             )
         return held
+
+    def passed(self) -> list[Skipped]:
+        """Every flowverse-ref passed over, its name taken, and why."""
+        return [
+            Skipped(PurePath(_text(one, "at")), _text(one, "why"))
+            for one in _rows(self._listed(), "skipped")
+        ]
 
     def verses(self) -> list[Flowverse]:
         """Every flowverse but your own two, which are places rather than indexes.
@@ -836,17 +864,18 @@ def offered(version: Version, held: Installed | None) -> str:
     return t("Switch to {version}", version=version.version)
 
 
-def where_from(url: str) -> str:
+def where_from(url: str, kind: str = "") -> str:
     """Where a flowverse or a flow-ref is, as a row says it: what kind of place, and its URL.
 
     Args:
       url: Its URL, with nothing signed into it, or "".
+      kind: What kind of place it is, as the daemon says, or "" to read it off the URL.
 
     Returns:
       `git git+https://…`, `archive https://…` or `local /a/path`, plain; or what says that
       nothing names it, for no URL.
     """
-    kind = source_of(url)
+    kind = (kind or source_of(url)) if url else ""
     if not kind:
         return t("no flowverse-ref names it any more")
     return f"{kind} {url}"
@@ -980,6 +1009,22 @@ def about_flow(found: Listed, shelf: Shelf | None = None) -> list[str]:
             + escape(one.name.rpartition(":")[2])
             + (f"  [$text-muted]{escape(one.about)}[/]" if one.about else "")
             for one in entries
+        )
+    elif found.entries and not (
+        shelf is not None
+        and found.called in {one.called for one in shelf.installs().values()}
+    ):
+        # Not installed: what its `hmz.toml` declares, read without importing it.
+        lines.append(escape(t("Entry points:")))
+        lines.extend(
+            "  "
+            + escape(key)
+            + (
+                f"  [$text-muted]{escape(about)}[/]"
+                if (about := " · ".join(part for part in (name, said) if part))
+                else ""
+            )
+            for key, name, said in found.entries
         )
     return lines
 
@@ -2258,12 +2303,17 @@ class Flows(Drafts[Chosen]):
             )
             rows.append(None)
         self._put(rows[:-1] if rows else [], landing)
-        self._tuned(self._said or (t("No flowverse matches.") if not verses else ""))
+        said = self._said or (t("No flowverse matches.") if not verses else "")
+        if not self._typed:
+            said = "\n".join(
+                part for part in (said, *passed_over(self._shelf.passed())) if part
+            )
+        self._tuned(said)
         self._footed(Key("enter", t("Open")))
 
     def _verse_about(self, one: Flowverse) -> str:
-        """What a flowverse's card says: where it is, what it lists, what is installed."""
-        said = [where_from(one.url)]
+        """What a flowverse's card says: where it is, what it lists, and who named it."""
+        said = [where_from(one.url, one.source)]
         if one.error and one.url:
             said.append(one.error)
         elif one.fetched:
@@ -2274,6 +2324,8 @@ class Flows(Drafts[Chosen]):
         newer = [key for key in self._updates() if key[0] == one.name]
         if newer:
             said.append(f"{_NEWER} {t('{n} updates', n=len(newer))}")
+        if origin := origin_said(one):
+            said.append(origin)
         return _DOT.join(said)
 
     def _verse_under(self) -> Flowverse | None:

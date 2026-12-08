@@ -14,6 +14,7 @@ from hmz.runtime.flowing import loading, verses
 from hmz.runtime.flowing.index import (
     CURRENT,
     RECORD,
+    Entry,
     Installed,
     Update,
     Version,
@@ -104,7 +105,13 @@ def checkouts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[str
             (at / "hmz.toml").write_text(manifest("x"))
         return at
 
+    def cached(url: str, commit: str) -> Path | None:
+        del url
+        at = tmp_path / "pinned" / commit
+        return at if at.is_dir() else None
+
     monkeypatch.setattr(loading, "pinned", pinned)
+    monkeypatch.setattr(loading, "cached", cached)
     return fetched
 
 
@@ -132,14 +139,119 @@ def test_a_flow_held_has_one_version_and_a_flow_ref_its_tags(theirs: Path) -> No
         "v1.1.0",
         "v1.0.0",
         "other",
-        "y-v9.0.0",
     ]
-    assert [one.semver for one in x.versions] == [True] * 4 + [False] * 2
+    assert [one.semver for one in x.versions] == [True] * 4 + [False]
     assert x.versions[0].prerelease
     assert x.versions[0].commit == "3" * 40
     chosen = x.default()
     assert chosen is not None
     assert chosen.version == "x-v1.5.0"
+
+
+def test_a_flow_ref_into_a_repository_of_several_lists_no_tag_of_another(
+    theirs: Path, tags: Tags
+) -> None:
+    tags.tagged = [
+        ("a-v1.0.0", "1" * 40),
+        ("b-v2.0.0", "2" * 40),
+        ("v0.1.0", "3" * 40),
+        ("other", "4" * 40),
+    ]
+    ref(theirs / "a", f"git+{REPO}#flows/a", "flow-ref")
+    ref(theirs / "whole", f"git+{REPO}/whole", "flow-ref")
+    listed = index(THEIRS)
+    a, whole = listed.flows
+    assert [one.version for one in a.versions] == ["a-v1.0.0", "v0.1.0", "other"]
+    assert [one.semver for one in a.versions] == [True, True, False]
+    # Without a `#<dir>` the repository is one flow's, and every tag is its.
+    assert [one.version for one in whole.versions] == [
+        "v0.1.0",
+        "a-v1.0.0",
+        "b-v2.0.0",
+        "other",
+    ]
+    assert listed.skipped == ()
+
+
+def test_a_flow_is_listed_with_its_entry_points(
+    theirs: Path, checkouts: list[tuple[str, str]]
+) -> None:
+    del checkouts
+    flow_dir(theirs, "pair", keys=("x", "y"))
+    ref(theirs / "x", f"git+{REPO}#x", "flow-ref")
+    ref(theirs / "far", "https://x.test/far.tar.gz", "flow-ref")
+    listed = index(THEIRS)
+    pair = listed.find("pair")
+    x = listed.find("x")
+    far = listed.find("far")
+    assert pair is not None
+    assert x is not None
+    assert far is not None
+    assert pair.entries == (Entry("x", "", ""), Entry("y", "", ""))
+    # Not fetched to be listed: a flow-ref's are known once its default version is here.
+    assert x.entries == ()
+    assert far.entries == ()
+    install(THEIRS, "x")
+    again = index(THEIRS).find("x")
+    assert again is not None
+    assert again.entries == (Entry("x", "", ""),)
+
+
+def test_a_flow_ref_to_a_path_is_listed_with_its_entry_points(theirs: Path) -> None:
+    flow_dir(theirs.parent.parent / "elsewhere", "near", keys=("one", "two"))
+    ref(theirs / "near", str(theirs.parent.parent / "elsewhere" / "near"), "flow-ref")
+    near = index(THEIRS).find("near")
+    assert near is not None
+    assert [one.key for one in near.entries] == ["one", "two"]
+
+
+def test_a_version_found_bad_while_a_listing_asks_is_kept(
+    theirs: Path,
+    tags: Tags,
+    checkouts: list[tuple[str, str]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del checkouts
+    ref(theirs / "x", f"git+{REPO}#x", "flow-ref")
+    (tmp_path / "pinned" / ("2" * 40)).mkdir(parents=True)
+    inside: list[bool] = []
+
+    def slow(url: str) -> list[tuple[str, str]]:
+        # While this listing waits on the repository, an install finds v1.1.0 holds no x.
+        if not inside:
+            inside.append(True)
+            with pytest.raises(ValueError, match="holds no flow"):
+                install(THEIRS, "x", "v1.1.0")
+        return tags(url)
+
+    monkeypatch.setattr(verses, "tags", slow)
+    index(THEIRS)
+    flow = index(THEIRS).find("x")
+    assert flow is not None
+    assert flow.version("v1.1.0") is None
+
+
+def test_a_ref_found_to_hold_no_flow_is_passed_over_after(
+    theirs: Path, checkouts: list[tuple[str, str]], tmp_path: Path
+) -> None:
+    ref(theirs / "x", f"git+{REPO}@v1.1.0#x", "flow-ref")
+    (tmp_path / "pinned" / ("2" * 40)).mkdir(parents=True)
+    with pytest.raises(ValueError, match="holds no flow"):
+        install(THEIRS, "x")
+    assert len(checkouts) == 1
+    listed = index(THEIRS)
+    flow = listed.find("x")
+    assert flow is not None
+    assert flow.versions == ()
+    assert [one.why.partition(":")[0] for one in listed.skipped] == ["v1.1.0"]
+    with pytest.raises(ValueError, match="no version"):
+        install(THEIRS, "x")
+    assert len(checkouts) == 1
+    fetch(THEIRS)
+    again = index(THEIRS).find("x")
+    assert again is not None
+    assert [one.version for one in again.versions] == ["v1.1.0"]
 
 
 def test_a_flow_ref_naming_a_ref_has_that_one_version(theirs: Path, tags: Tags) -> None:

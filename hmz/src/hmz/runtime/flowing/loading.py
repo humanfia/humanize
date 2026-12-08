@@ -87,6 +87,7 @@ __all__ = [
     "FlowModule",
     "Ref",
     "Remote",
+    "cached",
     "forget",
     "load",
     "module_of",
@@ -1006,6 +1007,29 @@ _FETCHING: dict[str, threading.Lock] = {}
 _FETCHING_LOCK = threading.Lock()
 
 
+def _pins(url: str) -> Path:
+    """Where the checkouts of one repository, one per commit, are kept."""
+    from hmz import machine
+
+    return (
+        machine() / "pinned" / hashlib.blake2b(url.encode(), digest_size=8).hexdigest()
+    )
+
+
+def cached(url: str, commit: str) -> Path | None:
+    """The checkout of a repository at a commit :func:`pinned` made already, or None.
+
+    Nothing is fetched: what is not on this machine yet is None.
+    """
+    if not _SHA.match(commit):
+        return None
+    try:
+        at = _pins(url) / commit
+    except OSError:
+        return None
+    return at if (at / ".git").exists() else None
+
+
 def pinned(url: str, rev: str | None) -> Path:
     """A checkout of a repository at the commit a ref stands at now, cloned if need be.
 
@@ -1018,15 +1042,12 @@ def pinned(url: str, rev: str | None) -> Path:
     Raises:
       FlowNotFound: If it cannot be fetched, or has no such ref.
     """
-    from hmz import machine
-
     try:
-        mine = machine()
+        kept = _pins(url)
     except OSError as error:
         # Somebody else's directory under this user's name in a temporary directory everybody
         # shares, which is a checkout there is nowhere to keep rather than a crash.
         raise FlowNotFound(f"{url} could not be fetched: {error}") from error
-    kept = mine / "pinned" / hashlib.blake2b(url.encode(), digest_size=8).hexdigest()
     with _FETCHING_LOCK:
         lock = _FETCHING.setdefault(str(kept), threading.Lock())
     with lock:

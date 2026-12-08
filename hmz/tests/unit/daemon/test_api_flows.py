@@ -111,7 +111,7 @@ def test_a_directory_lists_folders_first_and_one_not_there_is_not_found(
 
 
 #: The one flowverse a stand-in holds.
-THEIRS = SimpleNamespace(name="theirs", fetched=True, fixed=False)
+THEIRS = SimpleNamespace(name="theirs", fetched=True, fixed=False, kind="path")
 
 
 def _whence(*_: object) -> str:
@@ -124,6 +124,10 @@ def _edited(_: object) -> bool:
 
 def _problem(_: object) -> str:
     return ""
+
+
+def _origin(_: object) -> str:
+    return "workspace"
 
 
 def _find(name: str) -> object:
@@ -143,6 +147,8 @@ def _verses(*, raising: Exception | None = None) -> Any:
         all=lambda: [one],
         installed=list,
         updates=list,
+        skipped=lambda: [SimpleNamespace(at=Path("/w/.hmz/flows/theirs"), why="taken")],
+        origin=_origin,
         whence=_whence,
         edited=_edited,
         problem=_problem,
@@ -159,7 +165,10 @@ def test_a_flowverse_change_waits_for_no_epic_and_says_what_it_did() -> None:
 
     fetched = flowverses.changed(hmz, "fetch", {"name": "theirs"}, running=True)
     assert fetched["said"] == "fetched theirs"
-    assert [one["name"] for one in fetched["verses"]] == ["theirs"]
+    assert [
+        (one["name"], one["source"], one["origin"]) for one in fetched["verses"]
+    ] == [("theirs", "local", "workspace")]
+    assert fetched["skipped"] == [{"at": "/w/.hmz/flows/theirs", "why": "taken"}]
     with pytest.raises(RpcError) as busy:
         flowverses.changed(hmz, "remove", {"name": "theirs"}, running=True)
     assert busy.value.code == Code.CONFLICT
@@ -188,6 +197,7 @@ def test_a_flowverse_is_its_flows_each_with_every_version() -> None:
         path="",
         versions=(version,),
         default=lambda: version,
+        entries=(SimpleNamespace(key="main", name="Review", description="Reviews"),),
     )
     other = SimpleNamespace(
         id="x",
@@ -198,6 +208,7 @@ def test_a_flowverse_is_its_flows_each_with_every_version() -> None:
         path="",
         versions=(),
         default=lambda: None,
+        entries=(),
     )
     held = SimpleNamespace(verse="theirs", id="review", version="v1.0.0")
     hmz = _verses()
@@ -236,8 +247,15 @@ def test_a_flowverse_is_its_flows_each_with_every_version() -> None:
                 "commit": "c" * 40,
             }
         ],
+        "entries": [{"key": "main", "name": "Review", "description": "Reviews"}],
     }
-    assert (x["installed"], x["default"], x["versions"]) == ("", "", [])
+    assert (x["installed"], x["default"], x["versions"], x["entries"]) == (
+        "",
+        "",
+        [],
+        [],
+    )
+    assert (said["source"], said["origin"]) == ("local", "workspace")
     assert said["skipped"] == [{"at": "/f/b", "why": "no"}]
 
 

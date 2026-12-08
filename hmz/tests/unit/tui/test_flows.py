@@ -26,6 +26,7 @@ from hmz.tui.flows import (
     about_flow,
     newer,
     offered,
+    origin_said,
     passed_over,
     source_of,
     standing,
@@ -249,7 +250,24 @@ def test_where_a_flowverse_is_is_said_by_the_kind_of_its_url(
 ) -> None:
     assert source_of(url) == kind
     assert where_from(url) == said
-    assert Flowverse("v", url, fetched=True, fixed=False).source == kind
+    # The daemon's word for where a flowverse comes from is said over what its URL looks like.
+    assert where_from(url, "archive") == (f"archive {url}" if url else said)
+
+
+@pytest.mark.parametrize(
+    ("origin", "said"),
+    [
+        ("builtin", "Humanize’s own"),  # noqa: RUF001 -- the page's
+        ("workspace", "named in this workspace"),
+        ("user", "named in your flows"),
+        ("", ""),
+    ],
+)
+def test_who_named_a_flowverse_is_said_as_the_daemon_says_it(
+    origin: str, said: str
+) -> None:
+    one = Flowverse("v", "/x", fetched=True, fixed=False, source="local", origin=origin)
+    assert origin_said(one) == said
 
 
 @pytest.mark.parametrize(
@@ -340,6 +358,19 @@ def test_a_flow_is_said_with_where_it_is_its_default_and_its_entry_points() -> N
     assert about_flow(ref) == [
         "A flow-ref to git git+https://h/r",
         "No default version; pick one to install.",
+    ]
+    # Not installed: the entry points its hmz.toml declares, as the flowverse lists them.
+    declared = Listed(
+        "d",
+        "@t/d",
+        "flow-ref",
+        url="git+https://h/d",
+        entries=(("x", "Ex", "Does x."), ("y", "", "")),
+    )
+    assert about_flow(declared, shelf)[-3:] == [
+        "Entry points:",
+        "  x  [$text-muted]Ex · Does x.[/]",
+        "  y",
     ]
     assert [one.why for one in shelf.skipped()] == ["bad"]
 

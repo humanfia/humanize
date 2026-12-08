@@ -303,7 +303,7 @@ async def test_flows_are_installed_in_the_terminal(
         reel.tui(app, hold=1.4, keys="enter", caption="into official")
         await onto(pilot, "rlar")
         await pilot.press("enter")
-        await shows(pilot, "Releases of rlar")
+        await shows(pilot, "Versions of rlar")
         await _settled(pilot)
         reel.tui(app, hold=1.6, keys="down enter", caption="its releases")
         await pilot.press("enter")

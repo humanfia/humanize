@@ -302,7 +302,7 @@ def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
     assert 'type = "flowverse-ref"' in ref
     assert url in ref
     shown = _text(capsys, "flowverses", "show", "team").splitlines()
-    assert shown[0] == f"team  {url}"
+    assert shown[0] == f"team  {url}  user"
     assert [line.split()[:2] for line in shown[1:6]] == [
         ["@team/held", "current"],
         ["@team/review", "review-v1.2.0-rc.1"],
@@ -312,11 +312,16 @@ def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
     ]
     assert shown[2].split()[2] == "(pre)"
     assert shown[5].split()[2] == "*"
-    assert shown[6] == "1 skipped"
-    assert "flows/broken" in shown[7]
+    assert shown[6:8] == ["Entry points", "  @team/held"]
+    assert shown[8] == "1 skipped"
+    assert "flows/broken" in shown[9]
     index = _json(capsys, "flowverses", "show", "team")
     assert index["error"] == ""
+    assert (index["source"], index["origin"]) == ("git", "user")
     held, review = index["flows"]
+    assert [one["key"] for one in held["entries"]] == ["held"]
+    # Not fetched to be listed: a flow-ref's are known once its default version is here.
+    assert review["entries"] == []
     assert (held["kind"], held["path"], held["default"]) == (
         "flow",
         "flows/mine/held",
@@ -415,8 +420,22 @@ def test_a_flowverse_is_read_from_an_archive_and_named_by_a_ref_of_yours(
     (near / "hmz.toml").write_text(
         f'format = "0"\ntype = "flowverse-ref"\nurl = "{team}"\n'
     )
-    names = [one["name"] for one in _json(capsys, "flowverses", "list")["verses"]]
+    clash = data() / "flows" / "deep" / "team"
+    clash.mkdir(parents=True)
+    (clash / "hmz.toml").write_text(
+        f'format = "0"\ntype = "flowverse-ref"\nurl = "{team}"\n'
+    )
+    listed = _json(capsys, "flowverses", "list")
+    names = [one["name"] for one in listed["verses"]]
     assert names == ["official", "near", "team", "u"]
+    assert [(one["source"], one["origin"]) for one in listed["verses"]] == [
+        ("git", "builtin"),
+        ("local", "workspace"),
+        ("local", "user"),
+        ("local", "user"),
+    ]
+    assert [one["at"] for one in listed["skipped"]] == [str(clash)]
+    assert "names a flowverse team already" in listed["skipped"][0]["why"]
     assert (
         _text(capsys, "flowverses", "install", "@near/held") == "@near/held current\n"
     )

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from hmz.sdk.families.flowverses import Kept, Verse
 
 __all__ = [
+    "Entry",
     "Flows",
     "Flowverses",
     "Index",
@@ -105,6 +106,21 @@ class Version:
 
 
 @dataclass(frozen=True, slots=True)
+class Entry:
+    """One entry point of a flow, as its `hmz.toml` declares it.
+
+    Attributes:
+      key: What it is called by after the flow's id, `<id>:<key>`.
+      name: What it is shown as, "" where the `hmz.toml` says nothing.
+      description: One line about it, "" where the `hmz.toml` says nothing.
+    """
+
+    key: str
+    name: str = ""
+    description: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Listed:
     """One flow a flowverse lists.
 
@@ -117,6 +133,8 @@ class Listed:
       path: The directory of the flowverse it is in; "" for a flow-ref.
       versions: Every version: the ones in order newest first, then the rest.
       chosen: The version installed when none is named, "" where one has to be.
+      entries: Its entry points, by key; none for a flow-ref whose default version is not
+        on the daemon's machine yet.
     """
 
     id: str
@@ -127,6 +145,7 @@ class Listed:
     path: str
     versions: tuple[Version, ...]
     chosen: str = ""
+    entries: tuple[Entry, ...] = ()
 
     def version(self, said: str) -> Version | None:
         """The version called this, or None."""
@@ -337,12 +356,24 @@ class Flowverses:
                         for each in one.versions
                     ),
                     chosen=one.default,
+                    entries=tuple(
+                        Entry(each.key, each.name, each.description)
+                        for each in one.entries
+                    ),
                 )
                 for one in said.flows
             ),
             tuple(Skipped(Path(one.at), one.why) for one in said.skipped),
             said.error,
         )
+
+    def skipped(self) -> list[Skipped]:
+        """Every flowverse-ref of yours or the workspace's passed over, its name taken, and why."""
+        from pathlib import Path
+
+        with _session() as client:
+            kept = client.flowverses.list(self._where())
+        return [Skipped(Path(one.at), one.why) for one in kept.skipped]
 
     def install(self, flow: str, version: str = "") -> list[Installed]:
         """Installs one version of a flow, switching one installed.

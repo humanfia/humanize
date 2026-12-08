@@ -315,7 +315,7 @@ async def test_the_same_is_done_in_the_terminal(world: World, tmp_path: Path) ->
         await _settled(pilot)
         reel.tui(app, hold=1.6, keys="down enter", caption="into team")
         await pilot.press("enter")
-        await shows(pilot, "Releases of review")
+        await shows(pilot, "Versions of review")
         await _settled(pilot)
         reel.tui(app, hold=1.8, keys="enter", caption="its releases")
         await onto(pilot, "v0.2.0")

@@ -445,6 +445,9 @@ class Flowverses:
     def index(self, name: str) -> Index:
         """What it lists as last fetched; empty for `local`, `user`, unfetched or unknown."""
 
+    def skipped(self) -> list[Skipped]:
+        """Every flowverse-ref of the user's or the workspace's passed over: its name taken."""
+
     def install(self, flow: str, version: str = "") -> list[Installed]:
         """Install a version of a flow; return the one flow installed.
 
@@ -1340,7 +1343,12 @@ class Flowverse:
     """`url` is credential-free, and `""` for `local` and `user`.
 
     `error` is why it lists no flow -- no `hmz.toml` at its root, or one of another type --
-    and `""` for none.
+    and `""` for none. `source` is `git`, `archive` (an `https://` archive) or `local` (a
+    directory or archive on the daemon's machine). `origin` is `builtin` for `official`,
+    `workspace` for one a flowverse-ref in the workspace's `.hmz/flows` names, and `user` for
+    any other: a flowverse-ref in the user's flows, `add`'s or hand-written alike, or one
+    nothing names any more. Both are `""` for `local` and `user`, and `source` for one nothing
+    names any more.
     """
 
     name: str
@@ -1348,6 +1356,8 @@ class Flowverse:
     fetched: bool
     fixed: bool
     error: str
+    source: str
+    origin: str
 
 @type_check_only
 class Index(NamedTuple):
@@ -1364,7 +1374,11 @@ class Listed:
     """A flow a flowverse lists: `kind` is `flow` for one it holds, `flow-ref` for one it points at.
 
     `url` is credential-free; `path` the directory of the flowverse it is in, `""` for a
-    flow-ref. `versions` are the `v<semver>` versions newest first, then the rest.
+    flow-ref. `versions` are the `v<semver>` versions newest first, then the rest; a
+    flow-ref at `#<dir>` without `@<ref>` has no tag `<other>-v<semver>` of another directory.
+    `entries` are the entry points its `hmz.toml` declares, by key: always for a flow it
+    holds, and for a flow-ref only where its default version is on the daemon's machine
+    already, `()` otherwise.
     """
 
     id: str
@@ -1375,8 +1389,17 @@ class Listed:
     path: str
     versions: tuple[Version, ...]
     chosen: str
+    entries: tuple[Entry, ...]
     def version(self, said: str) -> Version | None: ...
     def default(self) -> Version | None: ...
+
+@type_check_only
+class Entry:
+    """An entry point, called `<id>:<key>`; `name` and `description` are `""` where undeclared."""
+
+    key: str
+    name: str
+    description: str
 
 @type_check_only
 class Version:

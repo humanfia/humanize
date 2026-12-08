@@ -3384,13 +3384,15 @@ hmz flowverses list
 | `hmz flowverses list` | List the flowverses and the installed flows. |
 | `hmz flowverses list --json \| jq -r '.updates[] \| "\(.flow) \(.to)"'` | Print each installed flow that has a newer version and that version, with jq. |
 
-Under Flowverses, one line per flowverse: its name, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one.
+Under Flowverses, one line per flowverse: its name, who named it, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one; then the flowverse-refs passed over and why.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `verses` | `list` | The flowverses. |
 | `verses[].name` | `string` | The name of the flowverse. |
 | `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
+| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
+| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's flowverse-refs, `user` for any other. |
 | `verses[].fetched` | `boolean` | Whether it has been fetched. |
 | `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
 | `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
@@ -3409,6 +3411,7 @@ Under Flowverses, one line per flowverse: its name, its URL, how many flows are 
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The version installed. |
 | `updates[].to` | `string` | The newest version. |
+| `skipped` | `list` | The flowverse-refs passed over because their name is taken, each `at` and `why`. |
 
 ### hmz flowverses show
 
@@ -3427,12 +3430,14 @@ hmz flowverses show NAME
 | `hmz flowverses show official` | Show the flows and versions the flowverse `official` lists. |
 | `hmz flowverses show official --json \| jq -r '.flows[] \| select(.installed == "") \| .flow'` | Print the flows of `official` that are not installed, with jq. |
 
-Prints the flowverse's name and URL, or why it lists nothing, then one line per version under each flow, the `v&lt;semver>` ones newest first and the rest marked `*`: the flow as `hmz flowverses install` takes it, the version, whether it is installed, and its description; then what it skipped and why.
+Prints the flowverse's name, URL and who named it, or why it lists nothing, then one line per version under each flow, the `v&lt;semver>` ones newest first and the rest marked `*`: the flow as `hmz flowverses install` takes it, the version, whether it is installed, and its description; then each entry point, and what it skipped and why.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `name` | `string` | The name of the flowverse. |
 | `url` | `string` | Where it is fetched from, without credentials; empty for a local one. |
+| `source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
+| `origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's flowverse-refs, `user` for any other. |
 | `fetched` | `boolean` | Whether it has been fetched. |
 | `fixed` | `boolean` | Whether it is built in and cannot be removed. |
 | `edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
@@ -3448,6 +3453,7 @@ Prints the flowverse's name and URL, or why it lists nothing, then one line per 
 | `flows[].installed` | `string` | The version installed, or empty. |
 | `flows[].default` | `string` | The version installed when none is named, or empty where one must be. |
 | `flows[].versions` | `list` | Every version, the `v&lt;semver>` ones newest first and the rest after, each `version`, `semver`, `prerelease`, `ref` and `commit`. |
+| `flows[].entries` | `list` | Its entry points, each `key`, `name` and `description`; empty for a flow-ref whose default version is not fetched yet. |
 | `skipped` | `list` | What it could not list, each `at` and `why`. |
 
 ### hmz flowverses add
@@ -3476,6 +3482,8 @@ Prints what was done, in one line.
 | `verses` | `list` | The flowverses. |
 | `verses[].name` | `string` | The name of the flowverse. |
 | `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
+| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
+| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's flowverse-refs, `user` for any other. |
 | `verses[].fetched` | `boolean` | Whether it has been fetched. |
 | `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
 | `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
@@ -3494,6 +3502,7 @@ Prints what was done, in one line.
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The version installed. |
 | `updates[].to` | `string` | The newest version. |
+| `skipped` | `list` | The flowverse-refs passed over because their name is taken, each `at` and `why`. |
 
 ### hmz flowverses fetch
 
@@ -3520,6 +3529,8 @@ Prints what was done, in one line.
 | `verses` | `list` | The flowverses. |
 | `verses[].name` | `string` | The name of the flowverse. |
 | `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
+| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
+| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's flowverse-refs, `user` for any other. |
 | `verses[].fetched` | `boolean` | Whether it has been fetched. |
 | `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
 | `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
@@ -3538,6 +3549,7 @@ Prints what was done, in one line.
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The version installed. |
 | `updates[].to` | `string` | The newest version. |
+| `skipped` | `list` | The flowverse-refs passed over because their name is taken, each `at` and `why`. |
 
 ### hmz flowverses remove
 
@@ -3565,6 +3577,8 @@ Prints what was done, in one line.
 | `verses` | `list` | The flowverses. |
 | `verses[].name` | `string` | The name of the flowverse. |
 | `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
+| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
+| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's flowverse-refs, `user` for any other. |
 | `verses[].fetched` | `boolean` | Whether it has been fetched. |
 | `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
 | `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
@@ -3583,6 +3597,7 @@ Prints what was done, in one line.
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The version installed. |
 | `updates[].to` | `string` | The newest version. |
+| `skipped` | `list` | The flowverse-refs passed over because their name is taken, each `at` and `why`. |
 
 | Status | Meaning |
 | --- | --- |
@@ -3615,6 +3630,8 @@ Prints what was done, in one line.
 | `verses` | `list` | The flowverses. |
 | `verses[].name` | `string` | The name of the flowverse. |
 | `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
+| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
+| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's flowverse-refs, `user` for any other. |
 | `verses[].fetched` | `boolean` | Whether it has been fetched. |
 | `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
 | `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
@@ -3633,6 +3650,7 @@ Prints what was done, in one line.
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The version installed. |
 | `updates[].to` | `string` | The newest version. |
+| `skipped` | `list` | The flowverse-refs passed over because their name is taken, each `at` and `why`. |
 
 ### hmz flowverses uninstall
 
@@ -3660,6 +3678,8 @@ Prints what was done, in one line.
 | `verses` | `list` | The flowverses. |
 | `verses[].name` | `string` | The name of the flowverse. |
 | `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
+| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
+| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's flowverse-refs, `user` for any other. |
 | `verses[].fetched` | `boolean` | Whether it has been fetched. |
 | `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
 | `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
@@ -3678,6 +3698,7 @@ Prints what was done, in one line.
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The version installed. |
 | `updates[].to` | `string` | The newest version. |
+| `skipped` | `list` | The flowverse-refs passed over because their name is taken, each `at` and `why`. |
 
 | Status | Meaning |
 | --- | --- |
