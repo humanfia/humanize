@@ -56,7 +56,7 @@ from collections.abc import (
 )
 from typing import Literal, Protocol, TypeAlias, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 from pydantic.json_schema import (
     SkipJsonSchema,  # noqa: TC002 -- pydantic reads it at run time
 )
@@ -236,12 +236,19 @@ class Sandbox(BaseModel):
         :class:`CanExec` may answer `exec` alone, for its machine to be reached through
         :mod:`hmz.envbackends.bridge`, whose `exec://` target Humanize spells in its place.
       workdir: The directory on the machine the environment works in, absolute or `~/…`.
-      resources: What the machine was given, as a flow's resource mixins read it.
+      resources: What the machine was given, as a flow's resource mixins read it. Left
+        unset, it is what the machine is found to have; and so is each of its fields left
+        unset -- a job given CPUs and memory and no word of its node's GPUs' memory, say.
       managed: Whether Humanize brought the machine up and so takes it down on close; False
         for one the runtime names, which close leaves running.
       placement_harness: Where a session working in the environment runs its harness: `env`
         for the one installed on the machine, `machine` for Humanize's own carried there,
         `auto` for whichever the flow and the machine allow.
+      mirrors: An absolute directory on this machine under which an agent working on the
+        machine keeps its mirror of the workdir, one directory apiece, or "" for the mirror
+        at the workdir's own path -- which is the workdir itself where the two machines share
+        a filesystem, as a cluster's nodes and this one do. Humanize makes what it needs
+        under it; the backend removes it on close, and on sweep for a machine it takes down.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -252,6 +259,14 @@ class Sandbox(BaseModel):
     resources: Resources = Resources()
     managed: bool = True
     placement_harness: Literal["auto", "env", "machine"] = "auto"
+    mirrors: str = ""
+
+    @field_validator("mirrors")
+    @classmethod
+    def _absolute(cls, value: str) -> str:
+        if value and not value.startswith("/"):
+            raise ValueError(f"mirrors must be an absolute directory, not {value!r}")
+        return value
 
 
 class Check(BaseModel):
@@ -261,6 +276,9 @@ class Check(BaseModel):
       ok: Whether a machine can be brought up from it now.
       message: One line saying what was found, or why it is not usable.
       resources: What it may hand out all told, where it could be asked; None where not.
+      version: The version of what answered -- a daemon, a scheduler -- or "" for none said.
+      nodes: The machines of it a machine may be put on now, by name, where it is a pool of
+        them -- a swarm's nodes, a cluster's -- or none where it is not, or none may.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -268,6 +286,8 @@ class Check(BaseModel):
     ok: bool
     message: str = ""
     resources: Resources | None = None
+    version: str = ""
+    nodes: tuple[str, ...] = ()
 
 
 @runtime_checkable

@@ -1,0 +1,11 @@
+format = "0"
+type = "env-backend"
+id = "slurm"
+name = "Slurm"
+description = "A job of its own on the Slurm cluster this machine submits to, reached by srun."
+
+[backend]
+object = "hmz.envbackends.builtin.slurm:SlurmBackend"
+env-mixins = ["cpu", "memory", "gpu"]
+pool = "accelerated"
+here-default = true

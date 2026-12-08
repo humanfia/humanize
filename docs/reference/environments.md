@@ -213,6 +213,8 @@ Run `docker inspect` to view the resource labels on a container Humanize starts.
 | `memory` | integer | `0` | Total bytes of memory across jobs. `0` means cluster capacity. |
 | `max_jobs` | integer | `0` | Maximum queued and running jobs. `0` means no limit. |
 | `max_wait` | integer | `0` | Seconds a job waits for a node before failing. `0` waits indefinitely. |
+
+The `slurm` backend is the env backend package shipped with hmz in `envbackends/builtin/slurm/`. While a job waits in the queue, its state and Slurm's reason are logged as the environment's progress. A run given up on while its job waits cancels the job. `hmz runtimes check` asks `sinfo` which nodes of the partition may take a job.
 | `python` | string | `""` | Accepted and ignored. Nodes do not require Python. If set, must be absolute or under `~/`. |
 
 ### Docker endpoints

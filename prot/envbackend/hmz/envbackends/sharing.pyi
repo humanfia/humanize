@@ -7,9 +7,11 @@ dead run left, work out the share (`shared`), and bring the machine up labelled 
 `labels`, all while held. Labels are string key-value pairs a backend stores on a machine
 however its platform allows.
 
-`PID` is the process `labels` is called in. hmz runs a backend in a process of its own
-per hmz process that opens environments of it, which lives exactly as long as that process
-and ends with it: a machine whose `PID` is gone was left by a run that is gone.
+`PID` is the hmz process a machine is brought up for: in a backend's host, the process
+that started the host (its parent as it started); anywhere else, the process `labels` is
+called in. hmz runs a backend in a process of its own per hmz process that opens
+environments of it, which lives exactly as long as that process and ends with it: a machine
+whose `PID` is gone was left by a run that is gone.
 
 Importing it imports no hmz module but `hmz.flows`. `__all__` lists exactly the names
 below.
@@ -138,7 +140,7 @@ def labels(
     """The labels of a machine this process brings up.
 
     `extra` without any of the eight keys above, then `OWNER`, `PROVIDER`, `ROLE`, `HOST`,
-    `PID` of this process, and `CPUS`, `MEMORY`, `GPUS` for what `share` limits.
+    `PID` (see above), and `CPUS`, `MEMORY`, `GPUS` for what `share` limits.
     """
 
 def allocation(name: str, marks: Mapping[str, str]) -> Allocation:

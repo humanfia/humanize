@@ -134,6 +134,12 @@ def _raised(error: RpcError) -> Exception:
     return EnvError(error.message)
 
 
+def _heard(answered: asyncio.Future[Any]) -> None:
+    """Takes what a call given up on was answered with, which nobody waits for."""
+    if not answered.cancelled():
+        answered.exception()
+
+
 class Host:
     """One backend's host process, as this process calls it.
 
@@ -290,10 +296,15 @@ class Host:
                 raise self._gone(why) from None
             except RpcError as why:
                 raise _raised(why) from None
+            # Waited for, never cancelled: the call's own future is settled by the session.
+            answered = asyncio.wrap_future(pending.future)
             try:
-                # Shielded: the call's own future is settled by the session, never cancelled.
-                return await asyncio.shield(asyncio.wrap_future(pending.future))
+                await asyncio.wait({answered})
+                return answered.result()
             except asyncio.CancelledError:
+                # What the call is answered with now -- its being given up, mostly -- is
+                # nobody's to hear: taken, so that it is not logged as never retrieved.
+                answered.add_done_callback(_heard)
                 with contextlib.suppress(Closed):
                     peer.notify("cancel", {"token": token})
                 if method == "open":

@@ -15,10 +15,10 @@ that nothing it says can be taken for a message.
 
 It lives exactly as long as the process that started it: it reads its standard input until
 that ends, which is when its opener closes it or dies, and then gives up every call still
-being carried out and exits. That is what makes the `humanize.pid` label
-:func:`hmz.envbackends.sharing.labels` writes -- this process's number -- name a process alive
-for as long as the run that brought the machine up: a machine whose process is gone was left
-by a run that is gone too.
+being carried out and exits. The `humanize.pid` label :func:`hmz.envbackends.sharing.labels`
+writes here is its opener's number, not its own: a process alive for as long as the run that
+brought the machine up, even across a host of it that died and was started again. A machine
+whose process is gone was left by a run that is gone too.
 
 Every call is carried out as a task of its own on one event loop, so that a backend's methods
 are called concurrently, as :class:`~hmz.envbackends.EnvBackend` says they may be. One that
@@ -54,6 +54,7 @@ from . import (
     Config,
     OpenRequest,
     Sandbox,
+    sharing,
 )
 from ._loaded import loaded, put_first
 
@@ -234,7 +235,8 @@ class _Served:
                 )
             target = bridge(self.package, self.site, config.name, box.handle)
             box = box.model_copy(update={"target": target})
-        return box.model_dump(mode="json")
+        # Only what the backend set: a field it left unset is read as what the machine has.
+        return box.model_dump(mode="json", exclude_unset=True)
 
     async def close(
         self, params: dict[str, Any], progress: Callable[[str], None]
@@ -358,6 +360,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.site:
         put_first(args.site)
+    # What this host brings up is its opener's: labelled with that process, not this one, a
+    # machine outlives a host that died and was started again while its opener goes on.
+    sharing._serves(os.getppid())  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
     # The messages go out of the standard output this was started with, and anything the
     # backend prints out of the standard error instead.
     write = os.dup(1)

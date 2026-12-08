@@ -8,7 +8,7 @@ description: Write the kind of machine environments are brought up on, as a pack
 An env backend is the kind of machine an environment is brought up on: what `-e <backend>@<runtime>/<path>` names before the `@`. This machine, an ssh host, a container on a docker daemon and a job on a Slurm cluster are each one, and a sandbox platform of your own can be one too. A backend is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root, and is written against `hmz.envbackends`.
 
 ::: warning In progress
-hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages; until each has, hmz opens it itself, and a package found under its id opens its environments in its place.
+hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages shipped with hmz (`slurm` already is one); until each has, hmz opens it itself. A package found under the id of one of them opens its environments in its place, a package installed or put in a workspace ahead of the one hmz ships.
 :::
 
 ## The package
@@ -82,7 +82,8 @@ hmz opens a machine the first time a role's environment is used, after asking `s
 
 - A `target` of `local` is this machine. hmz runs commands and reads and writes files here directly, as it does for `local/<path>`, and an agent working there runs here too.
 - Any other `target` is reached through coganchor, which ships its `coganchor` program there and runs an anchor. Files, commands and terminals go over the anchor, and an agent working there is put on it.
-- `resources`, where the sandbox gives it, is what a flow's resource mixins see. Otherwise hmz reads what the machine has.
+- `resources`, where the sandbox gives it, is what a flow's resource mixins see. Otherwise hmz reads what the machine has, and so it does for each field of `resources` the backend leaves unset: a job given CPUs and memory may leave its node's GPU memory to be read.
+- `mirrors`, where the sandbox gives one, is an absolute directory on this machine under which an agent working on the machine keeps its mirror of the workdir. Give one when the machine and this one share a filesystem, as a cluster's nodes do: otherwise the mirror is at the workdir's own path here, which would be the workdir itself. Remove it on `close` and `sweep`.
 
 A backend that runs commands itself answers `target="exec"`:
 
@@ -133,6 +134,10 @@ A runtime that hands out a pool of machines, such as a docker daemon or a cluste
 2. `allocation(name, labels)` reads what each running machine holds off its labels, and `stale(...)` says which of them a run that died left behind.
 3. `shared(asked, has, held, where=..., role=...)` works out the share this machine gets, or raises `ResourceUnmet` naming everything that is short and who holds it.
 4. `labels(provider, role, share)` is what to label the machine with, so that the next run counts it.
+
+## A worked example: `slurm`
+
+hmz's own `slurm` backend is a package of this kind, in `hmz/src/hmz/envbackends/builtin/slurm/`. Its `hmz.toml` says `env-mixins = ["cpu", "memory", "gpu"]`, `pool = "accelerated"` and `here-default = true`, so `slurm/<path>` is a job asked for with the cluster's defaults. Its `Config` is the runtime's fields (`partition`, `account`, `max_jobs`, `max_wait`, …). `open` holds the runtime with `sharing.held_async`, counts the jobs it already has from the labels in their comments, works out the share with `sharing.shared`, and submits a job labelled with `sharing.labels`, then lets go of the lock and waits in the queue, telling `req.progress` each state the job is seen in. Cancelled, or waiting longer than `max_wait`, it cancels the job. Once the job runs it answers the target `slurm://<job>`, the resources it asked for, and a `mirrors` directory, since the job's node shares this machine's filesystem. `sweep` cancels the jobs whose run is gone.
 
 ## Next
 

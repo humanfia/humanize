@@ -5,17 +5,19 @@ from __future__ import annotations
 import json
 import subprocess
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import pytest
 
 from hmz.coganchor import machines, transport
 from hmz.coganchor.machines import apple_container, sshconfig, store, swarm
+from hmz.envbackends import Check
+from hmz.envbackends import Resources as EnvResources
 from hmz.flows import EnvConnectionError
 from hmz.model import machines as kinds
 from hmz.runtime import Runtimes
 from hmz.runtime.doing.runtimes import Checked
-from hmz.runtime.flowing import environing_ssh
+from hmz.runtime.flowing import environing_backend, environing_ssh
 
 if TYPE_CHECKING:
     from tests.unit.runtime.doubles_u12 import Stands
@@ -79,6 +81,7 @@ def test_each_question_about_the_store_is_asked_of_it(
 
 @dataclass
 class SSH:
+    backend: ClassVar[str] = "ssh"
     name: str = "gpu"
     port: int = 0
 
@@ -103,6 +106,7 @@ class Daemon:
 
 @dataclass
 class Docker:
+    backend: ClassVar[str] = "docker"
     cpus: float = 0.0
     memory: int = 0
     gpus: tuple[str, ...] = ()
@@ -116,6 +120,7 @@ class Docker:
 
 @dataclass
 class Swarm:
+    backend: ClassVar[str] = "swarm"
     cpus: float = 0.0
     memory: int = 0
     gpu_resource: str = ""
@@ -126,13 +131,7 @@ class Swarm:
 
 @dataclass
 class Apple:
-    cpus: float = 0.0
-    memory: int = 0
-
-
-@dataclass
-class Slurm:
-    partition: str = ""
+    backend: ClassVar[str] = "apple-container"
     cpus: float = 0.0
     memory: int = 0
 
@@ -172,10 +171,16 @@ def machine(monkeypatch: pytest.MonkeyPatch) -> Machine:
     monkeypatch.setattr(kinds, "SSHRuntime", SSH)
     monkeypatch.setattr(kinds, "SwarmRuntime", Swarm)
     monkeypatch.setattr(kinds, "AppleContainerRuntime", Apple)
-    monkeypatch.setattr(kinds, "SlurmRuntime", Slurm)
     monkeypatch.setattr(store, "daemon", _daemon)
     monkeypatch.setattr(store, "target", _target)
+    # Humanize's own backends that are no package yet, asked by this module itself.
+    monkeypatch.setattr(environing_backend, "packaged", _unpackaged)
     return made
+
+
+def _unpackaged(backend: str) -> bool:
+    del backend
+    return False
 
 
 def _check(runtime: object, seconds: float | None = None) -> Checked:
@@ -563,83 +568,38 @@ def test_apple_containers_that_are_not_running_say_why(
 # ------------------------------------------------------------------ slurm
 
 
-def test_a_slurm_cluster_is_held_up_against_the_nodes_of_its_partition(
-    machine: Machine,
+def _packaged(backend: str) -> bool:
+    return backend == "slurm"
+
+
+def test_a_runtime_of_a_backend_found_as_a_package_is_asked_by_its_check(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    machine.said["sinfo --version"] = (0, "slurm 23.02.4\n", "")
-    machine.said["sinfo"] = (
-        0,
-        (
-            "n1|96|1000|idle\n"
-            "n2|96|1000|mix\n"
-            "n2|96|1000|mix\n"
-            "n3|96|1000|alloc*\n"
-            "n4|96|1000|drain\n"
-            "n5|96|1000|down*\n"
-            "n6|96|1000+|mix~\n"
-        ),
-        "",
+    asked: list[tuple[str, dict[str, Any]]] = []
+
+    async def checked(backend: str, config: dict[str, Any]) -> Check:
+        asked.append((backend, config))
+        if config["partition"] == "gone":
+            return Check(ok=False, message="sinfo: command not found")
+        return Check(
+            ok=config["partition"] == "cpu",
+            message="no node of partition gpu may take a job",
+            resources=EnvResources(cpu_count=96, memory=1000 << 20),
+        )
+
+    monkeypatch.setattr(environing_backend, "checked", checked)
+    monkeypatch.setattr(environing_backend, "packaged", _packaged)
+
+    def saved(partition: str) -> Any:
+        return kinds.new("slurm", "hpc", partition=partition, fallback=["ssh:x"])
+
+    assert _check(saved("cpu")) == Checked(reached=True, cpus=96.0, memory=1000 << 20)
+    assert _check(saved("gpu")).short == ("no node of partition gpu may take a job",)
+    assert _check(saved("gone")) == Checked(
+        reached=False, said="sinfo: command not found"
     )
-
-    said = _check(Slurm(partition="cpu", cpus=96, memory=1000 << 20))
-
-    assert said == Checked(
-        reached=True,
-        cpus=288.0,
-        memory=3000 << 20,
-        version="23.02.4",
-        nodes=("n1", "n2", "n6"),
-    )
-    asked = machine.asked[-1]["argv"]
-    assert asked[asked.index("--partition") + 1] == "cpu"
-
-
-def test_a_slurm_cluster_short_of_everything_says_all_of_it(machine: Machine) -> None:
-    machine.said["sinfo --version"] = (0, "slurm 23.02.4\n", "")
-    machine.said["sinfo"] = (0, "n1|4|10|drain\n", "")
-
-    said = _check(Slurm(partition="gpu", cpus=1, memory=1))
-
-    assert said.short == (
-        "no node of partition gpu may take a job",
-        "it is to hand out 1 CPUs and has 0",
-        "it is to hand out 1 bytes and has 0",
-    )
-    assert _check(Slurm()).short[0] == "no node of the cluster may take a job"
-    assert "--partition" not in machine.asked[-1]["argv"]
-
-
-@pytest.mark.parametrize(
-    ("version", "nodes", "why"),
-    [
-        (
-            (127, "", "sinfo: command not found"),
-            (0, "", ""),
-            "sinfo: command not found",
-        ),
-        ((0, "slurm 23.02.4", ""), (1, "", "slurm_load_partitions error\n"), "error"),
-    ],
-)
-def test_a_slurm_cluster_that_does_not_answer_says_why(
-    machine: Machine,
-    version: tuple[int, str, str],
-    nodes: tuple[int, str, str],
-    why: str,
-) -> None:
-    machine.said["sinfo --version"] = version
-    machine.said["sinfo"] = nodes
-
-    said = _check(Slurm())
-
-    assert said.reached is False
-    assert why in said.said
-
-
-def test_a_slurm_cluster_with_no_time_left_to_list_its_nodes_did_not_answer(
-    machine: Machine,
-) -> None:
-    machine.said["sinfo --version"] = (0, "slurm 23.02.4", "")
-
-    assert _check(Slurm(), 0.0) == Checked(
-        reached=False, said="it did not answer within 0s"
-    )
+    backend, config = asked[0]
+    assert backend == "slurm"
+    assert config["name"] == "hpc"
+    assert "fallback" not in config
+    assert "workdir" not in config

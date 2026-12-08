@@ -7,7 +7,8 @@ The store is :mod:`hmz.coganchor.machines.store` and reading an ssh config is
 :mod:`hmz.coganchor.machines.sshconfig`; both are reached from here, and so is asking one of
 them what it has -- which is the ssh probe a run itself makes, the docker daemon's own
 `docker info`, a swarm manager's `docker info` and `docker node ls`, `container system
-status`, or the cluster's `sinfo` -- so that a runtime written down one way is one every way
+status`, or, for a backend found as a package -- Slurm's --, that backend's own `check`,
+run in its host -- so that a runtime written down one way is one every way
 in offers a moment later, and checked the same way wherever it is checked from.
 """
 
@@ -29,7 +30,6 @@ if TYPE_CHECKING:
         AppleContainerRuntime,
         DockerRuntime,
         Runtime,
-        SlurmRuntime,
         SSHHost,
         SSHRuntime,
         SwarmRuntime,
@@ -225,8 +225,9 @@ class Runtimes:
         a docker daemon is asked `docker info`, and what it was written down as handing out
         is held up against what it has; a swarm's manager is asked `docker info`, whether it
         manages an active swarm, and `docker node ls`, which of its nodes may take a task;
-        Apple's container system is asked whether it is running, and held up against the Mac;
-        and a Slurm cluster is asked `sinfo`, which nodes of its partition may take a job.
+        and Apple's container system is asked whether it is running, and held up against
+        the Mac. A runtime of a backend found as a package -- Slurm's among them -- is asked
+        by that backend's own `check`, in its host.
 
         Args:
           runtime: The runtime.
@@ -238,11 +239,13 @@ class Runtimes:
         """
         from hmz.model.machines import (
             AppleContainerRuntime,
-            SlurmRuntime,
             SSHRuntime,
             SwarmRuntime,
         )
 
+        hosted = _hosted(runtime, seconds)
+        if hosted is not None:
+            return hosted
         try:
             if isinstance(runtime, SSHRuntime):
                 return _ssh(runtime, seconds)
@@ -250,9 +253,8 @@ class Runtimes:
                 return _swarm(runtime, seconds)
             if isinstance(runtime, AppleContainerRuntime):
                 return _apple_container(runtime, seconds)
-            if isinstance(runtime, SlurmRuntime):
-                return _slurm(runtime, seconds)
-            return _docker(runtime, seconds)
+            # Every runtime of Humanize's own but a package's is one of the four above, or this.
+            return _docker(cast("DockerRuntime", runtime), seconds)
         except (ValueError, OSError, RuntimeError) as error:
             return Checked(reached=False, said=str(error))
 
@@ -519,66 +521,62 @@ def _swarm(saved: SwarmRuntime, seconds: float) -> Checked:
     )
 
 
-#: The states of a Slurm node that may be given a job, as `sinfo` names them, less the `~`,
-#: `#`, `!`, `%`, `$`, `@` and `^` it adds for a node powered down, powering up or down,
-#: rebooting or reserved -- but not the `*` of one that is not responding, which may not.
-_TAKING = frozenset(
-    {"idle", "mix", "mixed", "alloc", "allocated", "comp", "completing"}
-)
+#: What a runtime's record holds that is Humanize's and not its backend's `Config`'s.
+_HUMANIZE = frozenset({"backend", "name", "fallback", "workdir"})
 
 
-def _slurm(saved: SlurmRuntime, seconds: float) -> Checked:
-    """A Slurm cluster, asked `sinfo` which nodes of its partition may take a job.
+def _hosted(runtime: Runtime, seconds: float) -> Checked | None:
+    """A runtime, asked by its backend's own `check` in the backend's host.
 
-    `sinfo --version` says whether there is a Slurm here to ask at all; the nodes of the
-    runtime's partition -- the cluster's default where it names none -- and what each has
-    are then held up against what it was written down as handing out.
+    The backend answers whether a machine can be had of it now, in one line, and what it
+    may hand out where it could be asked: one that answered and is short of something is a
+    runtime reached and short of what its line says, one that did not answer one unreached.
+
+    Returns:
+      What it said; or None where no package answers its backend's id, which is one of
+      Humanize's own it still asks itself.
     """
-    began = time.monotonic()
-    status, out, err = _asked(["sinfo", "--version"], seconds)
-    if status:
-        return Checked(reached=False, said=_last(err, status))
-    version = out.strip().removeprefix("slurm").strip()
-    left = seconds - (time.monotonic() - began)
-    if left <= 0:
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    from hmz.flows import EnvError, ResourceUnmet
+    from hmz.runtime.flowing.environing_backend import checked, packaged
+
+    if not packaged(runtime.backend):
+        return None
+    config = {
+        **{key: value for key, value in runtime.held().items() if key not in _HUMANIZE},
+        "name": runtime.name,
+    }
+
+    async def asked() -> Any:
+        return await asyncio.wait_for(checked(runtime.backend, config), seconds)
+
+    try:
+        # On a thread of its own, whose loop is its own: this may be called on a loop's.
+        with ThreadPoolExecutor(1) as pool:
+            said = pool.submit(asyncio.run, asked()).result()
+    except TimeoutError:
         return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
-    partition = ["--partition", saved.partition] if saved.partition else []
-    status, out, err = _asked(
-        ["sinfo", "--noheader", "--Node", *partition, "--format", "%N|%c|%m|%t"], left
-    )
-    if status:
-        return Checked(reached=False, said=_last(err, status))
-    seen: dict[str, tuple[float, int]] = {}
-    for line in out.splitlines():
-        name, cpus, memory, state = [*line.strip().split("|"), "", "", "", ""][:4]
-        if (
-            not name
-            or state.endswith("*")
-            or state.rstrip("~#!%$@^").lower() not in _TAKING
-        ):
-            continue
-        try:
-            seen[name] = (float(cpus), int(memory.rstrip("+")) << 20)
-        except ValueError:
-            continue
-    cpus = sum(one[0] for one in seen.values())
-    memory = sum(one[1] for one in seen.values())
-    short: list[str] = []
-    if not seen:
-        short.append(
-            f"no node of partition {saved.partition} may take a job"
-            if saved.partition
-            else "no node of the cluster may take a job"
+    except (EnvError, ResourceUnmet) as error:
+        return Checked(reached=False, said=str(error))
+    if said is None:
+        return None
+    has = said.resources
+    if has is None:
+        return Checked(
+            reached=said.ok,
+            said="" if said.ok else said.message,
+            version=said.version,
+            nodes=said.nodes,
         )
-    if saved.cpus > cpus:
-        short.append(f"it is to hand out {saved.cpus:g} CPUs and has {cpus:g}")
-    if saved.memory > memory:
-        short.append(f"it is to hand out {saved.memory} bytes and has {memory}")
     return Checked(
         reached=True,
-        cpus=cpus,
-        memory=memory,
-        version=version,
-        short=tuple(short),
-        nodes=tuple(sorted(seen)),
+        version=said.version,
+        nodes=said.nodes,
+        cpus=float(has.cpu_count),
+        memory=has.memory,
+        gpus=tuple(str(one) for one in range(has.gpu_count)),
+        gpu_memory=has.gpu_memory,
+        short=() if said.ok else tuple(said.message.split("; ")),
     )

@@ -152,9 +152,14 @@ class Sandbox(pydantic.BaseModel):
     `slurm://`, `exec://` -- or, from a backend that is a `CanExec`, `exec` alone: the machine
     reached through `python -m hmz.envbackends.bridge`, whose `exec://` target hmz spells and
     answers in its place. `workdir`: absolute or `~/...` on the machine. `resources`: what
-    it was given (default `Resources()`). `managed`: whether `close` takes it down (default
+    it was given (default `Resources()`); left unset, what the machine is found to have, and
+    each of its fields left unset likewise. `managed`: whether `close` takes it down (default
     True). `placement_harness`: where a session's harness runs, `env` (installed on the
-    machine), `machine` (hmz's carried there) or `auto` (default).
+    machine), `machine` (hmz's carried there) or `auto` (default). `mirrors`: an absolute
+    directory on hmz's machine under which an agent working on the machine keeps its mirror
+    of the workdir, one directory per workdir, or "" (default) for the mirror at the
+    workdir's own path; hmz makes what it needs there, and the backend removes it on `close`
+    and `sweep`.
     """
 
     handle: str
@@ -163,17 +168,22 @@ class Sandbox(pydantic.BaseModel):
     resources: Resources
     managed: bool
     placement_harness: Literal["auto", "env", "machine"]
+    mirrors: str
 
 class Check(pydantic.BaseModel):
     """What `EnvBackend.check` found; frozen.
 
     `ok`: a machine can be brought up now. `message`: one line, "" by default.
     `resources`: what the runtime may hand out all told, or None (default) where unknown.
+    `version`: the version of what answered, "" (default) for none. `nodes`: the machines of
+    a pool a machine may be put on now, by name, () by default.
     """
 
     ok: bool
     message: str
     resources: Resources | None
+    version: str
+    nodes: tuple[str, ...]
 
 @runtime_checkable
 class EnvBackend[C: Config](Protocol):

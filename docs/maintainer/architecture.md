@@ -103,6 +103,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `reach.local` | this machine's daemon as a client reaches it: started where none runs, and the hosts it holds asked about and attached to | `reach.link`, `rpc` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports, `model.budget`'s and `model.kinds`' among them | `coganchor.faking` |
 | `envbackends` | the env backend API: the interface a backend implements, and sharing a runtime's machines between runs; and the host process a backend runs in and the bridge an `exec://` target runs commands through | `flows`, `rpc` |
+| `envbackends.builtin` | hmz's own env backends, each a package run in a host as any other is (`slurm`) | `coganchor`, `envbackends`, `flows`, `rpc` |
 | `runtime` | the rest of `runtime/` not named below, `runtime.backending` among it: env backend packages found, installed, and called through the host each runs in | `envbackends`, `flows`, `rpc` |
 | `runtime.kept` | an agent read back off this machine's settings, where a harness's name is no virtual nous | `coganchor.backends` |
 | `runtime.settings` | `settings.toml` | `runtime.kept`, `coganchor.machines.store`, `coganchor.settings` |

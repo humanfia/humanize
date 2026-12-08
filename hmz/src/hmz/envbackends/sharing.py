@@ -14,11 +14,13 @@ runtime it was handed out by (:data:`PROVIDER`), the role it is for (:data:`ROLE
 and process that brought it up (:data:`HOST`, :data:`PID`); and what it holds, as
 :data:`CPUS`, :data:`MEMORY` and :data:`GPUS`. A machine whose process is gone from this host
 is one a run left behind when it died; one brought up from another host, or by another user,
-is never taken for one. The process is the one :func:`labels` is called in: hmz runs a
-backend in a host process of its own per process that opens environments of it -- the
+is never taken for one. The process is the hmz process the machine is brought up for: the one
+:func:`labels` is called in, or, in a backend's host, the process that host serves. hmz runs
+a backend in a host process of its own per process that opens environments of it -- the
 daemon, a run, a worker -- which ends exactly when that process does
-(:mod:`hmz.envbackends.host`), so a machine is stale once the process whose run brought it
-up is gone.
+(:mod:`hmz.envbackends.host`); a host that died is started again for the same process, whose
+machines its first host brought up are still that process's. So a machine is stale once the
+process whose run brought it up is gone.
 
 Importing this module imports nothing of Humanize's but the flow API's errors; taking a lock
 asks `hmz.machine` where the machine directory is.
@@ -301,6 +303,17 @@ def _bytes(amount: int) -> str:
 # ----------------------------------------------------------------------------- the labels
 
 
+#: The hmz process the machines labelled here are brought up for, where this process is a
+#: backend's host serving it; 0 for this process itself.
+_serving = 0
+
+
+def _serves(pid: int) -> None:  # pyright: ignore[reportUnusedFunction] -- the host calls it
+    """Says which hmz process this one -- a backend's host -- brings machines up for."""
+    global _serving  # noqa: PLW0603 -- one per process, set once as the host starts
+    _serving = pid
+
+
 def labels(
     provider: str,
     role: str,
@@ -327,7 +340,7 @@ def labels(
         PROVIDER: provider,
         ROLE: role,
         HOST: socket.gethostname(),
-        PID: str(os.getpid()),
+        PID: str(_serving or os.getpid()),
     }
     if share.cpus is not None:
         said[CPUS] = f"{share.cpus:g}"

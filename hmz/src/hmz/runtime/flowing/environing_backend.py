@@ -26,11 +26,14 @@ handed to the host as they are, for the backend's `Config` to read.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import hashlib
 import logging
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.envbackends import OpenRequest, Sandbox
+from hmz.envbackends import Check, OpenRequest, Sandbox
 from hmz.flows import EnvBackendKind, EnvError
 
 from .environing import Resources
@@ -50,7 +53,7 @@ if TYPE_CHECKING:
     from .environing import Claim, Pty, Running
     from .spi import EnvEntry
 
-__all__ = ["BackendMachine", "settings_of"]
+__all__ = ["BackendMachine", "checked", "packaged", "settings_of"]
 
 _log = logging.getLogger(__name__)
 
@@ -102,6 +105,44 @@ def settings_of(backend: str, runtime: str) -> dict[str, Any] | None:
         **{str(key): value for key, value in said.items() if key not in _HUMANIZE},
         "name": runtime,
     }
+
+
+def packaged(backend: str) -> bool:
+    """Whether an env backend package answers a backend's id: one :func:`checked` asks.
+
+    Raises nothing: a place that cannot be searched holds none.
+    """
+    from hmz.runtime.backending.finding import named
+
+    try:
+        return named(backend) is not None
+    except OSError:
+        return False
+
+
+async def checked(backend: str, config: Mapping[str, Any]) -> Check | None:
+    """Asks an env backend package whether a runtime of it is usable, in its host.
+
+    Args:
+      backend: The backend's id.
+      config: The runtime's settings, as :func:`settings_of` reads them.
+
+    Returns:
+      What the backend's `check` answered; or None where no package answers that id.
+
+    Raises:
+      EnvError: If its host could not be started, or ended under the ask.
+    """
+    from hmz.runtime.backending.finding import named
+    from hmz.runtime.backending.hosting import hosted
+
+    try:
+        found = named(backend)
+    except OSError:
+        return None
+    if found is None:
+        return None
+    return await hosted(found).check(config)
 
 
 def _named(backend: str, runtime: str, role: str) -> str:
@@ -248,14 +289,25 @@ class BackendMachine(SSHMachine):
         box = self.sandbox
         if box is None:
             return Resources()
-        if "resources" in box.model_fields_set:
-            given = box.resources
-            return Resources(
-                given.cpu_count, given.memory, given.gpu_count, given.gpu_memory
-            )
-        if box.target == "local":
-            return self._here.resources(gpus=gpus)
-        return super().resources(gpus=gpus)
+        found = (
+            self._here.resources(gpus=gpus)
+            if box.target == "local"
+            else super().resources(gpus=gpus)
+        )
+        if "resources" not in box.model_fields_set:
+            return found
+        given = box.resources
+        said = given.model_fields_set
+
+        def either(field: str, found: int) -> int:
+            return int(getattr(given, field)) if field in said else found
+
+        return Resources(
+            either("cpu_count", found.cpu_count),
+            either("memory", found.memory),
+            either("gpu_count", found.gpu_count),
+            either("gpu_memory", found.gpu_memory),
+        )
 
     def has(self, tool: str) -> bool | None:
         box = self.sandbox
@@ -273,12 +325,35 @@ class BackendMachine(SSHMachine):
         return super().available(workdir, seen=seen)
 
     def placement(self, workdir: PurePosixPath) -> Placement:
-        """Where an agent working in a workdir on it is put: here, or on its anchor."""
+        """Where an agent working in a workdir on it is put: here, or on its anchor.
+
+        On its anchor, in a mirror of its own under the sandbox's `mirrors` where it names
+        one: one per workdir, named for the workdir as the machine names it.
+        """
         box = self.sandbox
         if box is None or box.target == "local":
             return Placement(self.backend, self.provider, workdir, None)
-        said = super().placement(workdir)
-        return Placement(self.backend, self.provider, workdir, said.machine)
+        from hmz.coganchor.machines import AnchoredConfig
+
+        machine = super().placement(workdir).machine
+        if box.mirrors and isinstance(machine, AnchoredConfig):
+            anchor = machine.anchor
+            # The workdir as the machine names it: the sandbox's, where the backend made it
+            # absolute, so that the mirror is one before the machine says where home is and
+            # after.
+            there = (
+                box.workdir
+                if box.workdir.startswith("/")
+                else anchor.workspace or anchor.remote_path or str(workdir)
+            )
+            mirror = hashlib.blake2b(there.encode(), digest_size=6).hexdigest()
+            machine = dataclasses.replace(
+                machine,
+                anchor=dataclasses.replace(
+                    anchor, shadow=str(Path(box.mirrors) / mirror)
+                ),
+            )
+        return Placement(self.backend, self.provider, workdir, machine)
 
     # --- what it takes asking
 

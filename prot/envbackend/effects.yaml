@@ -28,7 +28,11 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:backend}.{arg:runtime}.lock
     - ${TMPDIR}/hmz-{uid}/.{arg:backend}.{arg:runtime}.lock
-  delete: []
+    - ${TMPDIR}/hmz.*/  # used by hmz's built-in slurm backend: the directory a job's anchor keeps its mirror in
+  delete:
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in slurm backend: that directory, as its job is cancelled
+    - ${XDG_STATE_HOME}/hmz/envs/mirrors/**  # used by hmz's built-in slurm backend: a job's mirrors, on close and sweep
+    - ~/.local/state/hmz/envs/mirrors/**  # used by hmz's built-in slurm backend, where XDG_STATE_HOME names no absolute path
   tmpdir: false
 
 network:
@@ -41,16 +45,23 @@ env:
     - TMPDIR  # where XDG_RUNTIME_DIR names none, as Python's temporary directory is found
     - TEMP
     - TMP
+    - XDG_STATE_HOME  # used by hmz's built-in slurm backend: where a job's mirrors are kept
+    - HOME  # used by hmz's built-in slurm backend: a workdir under ~/, and the state directory without XDG_STATE_HOME
+    - PATH  # used by hmz's built-in slurm backend: where sbatch and squeue are found
   write: []
 
 subprocess:
-  exec: []
+  exec:
+    - sbatch  # used by hmz's built-in slurm backend: a job submitted
+    - squeue  # used by hmz's built-in slurm backend: its jobs, and how one waits
+    - scancel  # used by hmz's built-in slurm backend: a job given up, closed or left by a dead run
+    - sinfo  # used by hmz's built-in slurm backend: check, which nodes may take a job
   ipc:
     - signal:0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent
 
 system:
-  clock: false
-  random: false
+  clock: true  # used by hmz's built-in slurm backend: how long a job has waited, against max_wait
+  random: true  # used by hmz's built-in slurm backend: the 8 hex characters a job's name ends in
   hardware: []
 
 observability:
