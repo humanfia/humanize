@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import launch
 from hmz.coganchor.providers import ENV, add, find, where
-from hmz.coganchor.providers.login import make, sign_in, signing, way_of
+from hmz.coganchor.providers.login import make, signing, way_of
 
 if TYPE_CHECKING:
     from hmz.model.accounts import Way
@@ -109,58 +108,3 @@ def test_a_key_read_off_stdin_is_piped_from_a_variable_never_a_command_line() ->
     assert "sk-typed" not in " ".join(argv)
     assert env["OPENAI_API_KEY"] == "sk-typed"
     assert json.loads(argv[7])["argv"] == list(login.argv)
-
-
-def test_a_way_with_no_command_is_already_signed_in(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def refuse(*_: object, **__: object) -> None:
-        raise AssertionError("nothing should run")
-
-    monkeypatch.setattr(launch, "carried", refuse)
-    made = add("claude", "k", "key", {"ANTHROPIC_API_KEY": "sk"})
-
-    assert sign_in(made, way("claude", "key")) == 0
-
-
-def test_signing_in_runs_the_backends_own_login_under_the_providers_paths(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    ran: list[tuple[launch.Launch, dict[str, Any]]] = []
-
-    def run(argv: launch.Launch, **kwargs: Any) -> int:
-        ran.append((argv, kwargs))
-        return 7
-
-    monkeypatch.setattr(launch, "carried", run)
-    login = way("codex", "key")
-    made = add("codex", "k", "key", {"EXTRA": "1"})
-    (where("codex", "k") / "home").rmdir()
-
-    status = sign_in(made, login, {"OPENAI_API_KEY": "sk-typed"})
-
-    assert status == 7
-    ((argv, kwargs),) = ran
-    assert argv == list(login.argv)
-    assert argv.cred is not None
-    assert argv.cred["map"]
-    assert kwargs["input"] == b"sk-typed\n"
-    assert kwargs["env"]["EXTRA"] == "1"
-    assert (where("codex", "k") / "home").is_dir()
-
-
-def test_a_login_reading_nothing_off_stdin_is_given_none(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    ran: list[dict[str, Any]] = []
-
-    def run(argv: launch.Launch, **kwargs: Any) -> int:
-        del argv
-        ran.append(kwargs)
-        return 0
-
-    monkeypatch.setattr(launch, "carried", run)
-    made = add("claude", "sub", "login")
-
-    assert sign_in(made, way("claude", "login")) == 0
-    assert ran[0]["input"] is None

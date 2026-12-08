@@ -4,15 +4,15 @@ hmz\.sdk\.fakes
 # The modules the offered names are written in: the protocol names no module of the SDK
 # but `hmz.sdk`, and the daemon's own methods (`client`, `daemons`, `families`) are
 # internal to hmz.
-hmz\.sdk\.(client|daemons|faking|families|nous|private|running|settings)(\..+)?
+hmz\.sdk\.(client|daemons|epics|faking|families|nous|private|running|settings)(\..+)?
 # A `Refused` is made by hmz and caught by a program; its constructor is hmz's own, and the
 # CLI and the daemon's clients build one.
 hmz\.sdk\.Refused\.__init__
 # A `NousBook` is reached as `Hmz.nous`; how it reaches the daemon is hmz's own to give it.
 hmz\.sdk\.NousBook\.__init__
-# The chats of a workspace, read by the terminal interface and the daemon's hosts and tested
-# by the runtime's own unit tests; the SDK states epics only.
-hmz\.sdk\.Epics\.chats?
 # What an epic prints, which `hmz exec` follows to draw it; `Hmz.exec` of the SDK draws
 # nothing.
 hmz\.sdk\.Run\.printed
+# The modules `Accounts` and `Runtimes` are written in: the protocol names no module of the
+# SDK but `hmz.sdk`.
+hmz\.sdk\.(accounts|runtimes)(\..+)?

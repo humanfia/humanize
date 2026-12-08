@@ -15,20 +15,20 @@ import json
 import shutil
 import socket
 import tarfile
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz.daemon.api import backups, chats, files, runs
 from hmz.rpc import PROTOCOL, Call, Dispatcher, Peer, RpcError, admit, hello
-from hmz.runtime.epic import Epic
+from hmz.runtime.epic import RESUME, Epic, note
 from hmz.runtime.epic import chats as written_chats
 from tests.integration.doubles_core import install
 from tests.integration.doubles_daemon import old_chat
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 #: How much each chunk of these asks for: small, so that an archive takes several.
 _CHUNK = 4096
@@ -161,6 +161,65 @@ def test_an_epic_is_listed_read_carried_away_in_chunks_and_read_back_in(
     )
     assert (again.code, again.data) == (409, {"name": name})
     assert "is already here" in again.message
+
+
+def test_an_epic_says_what_its_flow_kept_and_where_each_session_is(
+    project: Path, client: Peer
+) -> None:
+    (run,) = client.call("runs.list", {"workspace": str(project)}, timeout=30)["runs"]
+    name = run["name"]
+    at = Path(client.call("runs.get", {"name": name}, timeout=30)["at"])
+    note(
+        at, "opened", agent="a", backend="claude", session="s1", where="sessions/claude"
+    )
+    (at / RESUME).write_text(
+        '{"t": "call", "id": 1, "parent": 0, "ref": "@local/ralph"}\n'
+        '{"t": "set", "id": 1, "key": "turn", "value": 2}\n'
+    )
+
+    one = client.call("runs.get", {"name": name}, timeout=30)
+
+    assert one["state"] == {"turn": 2}
+    (session,) = one["sessions"]
+    assert (session["ident"], session["record"], session["where"]) == (
+        "s1",
+        "epic.jsonl",
+        "sessions/claude",
+    )
+    bundle = client.call("runs.bundle", {"name": name}, timeout=30)
+    assert bundle["manifest"]["run"]["flow"] == "ralph"
+    packed = _members(_pulled(client, bundle["handle"]))
+    assert packed[f"{name}/manifest.json"] == bundle["manifest"] | {"made": ""}
+
+
+def test_an_epics_trace_is_kept_in_it_or_only_handed_over(
+    project: Path, client: Peer
+) -> None:
+    (run,) = client.call("runs.list", {"workspace": str(project)}, timeout=30)["runs"]
+    name = run["name"]
+    at = Path(client.call("runs.get", {"name": name}, timeout=30)["at"])
+
+    kept = client.call("runs.traced", {"name": name}, timeout=60)
+
+    where = Path(kept["at"])
+    assert where.parent == at / "traces"
+    assert where.name == kept["filename"]
+    assert where.name.endswith(".trace.json")
+    sent = _pulled(client, kept["handle"])
+    assert len(sent) == kept["size"]
+    assert sent == where.read_bytes()
+    assert "traceEvents" in json.loads(sent)
+
+    handed = client.call("runs.traced", {"name": name, "keep": False}, timeout=60)
+
+    assert handed["at"] == ""
+    assert "traceEvents" in json.loads(_pulled(client, handed["handle"]))
+    assert list((at / "traces").iterdir()) == [where]
+
+    bad = _refused(client, "runs.traced", {"name": name, "start": "not a time at all"})
+    assert (bad.code, bad.message) == (400, "Cannot parse time: not a time at all.")
+    gone = _refused(client, "runs.traced", {"name": "no-such-epic"})
+    assert gone.code == 404
 
 
 def test_a_chat_an_earlier_hmz_kept_as_an_epic_is_read_back_in_as_a_chat(

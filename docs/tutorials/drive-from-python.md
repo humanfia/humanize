@@ -165,10 +165,10 @@ Add these lines to the end of `drive.py`:
 ```python
 usage = run.usage
 print(f"spent: {usage.output_tokens} output tokens, {usage.duration.total_seconds():.0f}s")
-print("epic:", run.epic.name)
+print("epic:", run.epic)
 ```
 
-Read `run.usage` during or after the run to get `output_tokens`, `cost` in US dollars, and agent turn `duration`. `run.epic` is the directory where the daemon stores the epic's record.
+Read `run.usage` during or after the run to get `output_tokens`, `cost` in US dollars, and agent turn `duration`. `run.epic` is the name the daemon keeps the epic under.
 
 ![The script now ends with two more lines: spent 202 output tokens in 2s, and the epic's name](/shots/tutorials-drive-from-python-spent.svg)
 

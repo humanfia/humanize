@@ -9,23 +9,26 @@ import hmz.runtime
 import hmz.runtime.flowing.fakes
 import hmz.runtime.flowing.spi
 import hmz.sdk
+import hmz.sdk.accounts
+import hmz.sdk.epics
 import hmz.sdk.nous
 import hmz.sdk.running
+import hmz.sdk.runtimes
 
 
 @pytest.mark.parametrize(
     ("name", "layer"),
     [
-        ("Accounts", hmz.runtime),
+        ("Accounts", hmz.sdk.accounts),
         ("Ask", hmz.runtime.flowing.spi),
-        ("Epics", hmz.runtime),
+        ("Epics", hmz.sdk.epics),
         ("NousBook", hmz.sdk.nous),
         ("Flows", hmz.runtime),
         ("Flowverses", hmz.runtime),
         ("Hmz", hmz.sdk.running),
         ("Refused", hmz.model),
         ("Run", hmz.sdk.running),
-        ("Runtimes", hmz.runtime),
+        ("Runtimes", hmz.sdk.runtimes),
     ],
 )
 def test_each_name_is_the_object_its_layer_holds(name: str, layer: object) -> None:

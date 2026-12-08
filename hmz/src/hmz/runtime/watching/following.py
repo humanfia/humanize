@@ -14,7 +14,8 @@ import time
 from collections import deque
 from typing import TYPE_CHECKING, Any
 
-from .btw import AgentProgress, FlowSnapshot, Observation, compact
+from hmz.model.btw import FlowSnapshot, Observation, compact, observed, snapshot
+
 from .monitor import Monitor
 from .tally import Seen, Tally
 
@@ -25,13 +26,6 @@ __all__ = ["Following"]
 
 #: How many of what a run did a side question is shown, the newest kept.
 _OBSERVED = 80
-
-#: What a run does that a side question is told of: what it can see happen, and not the
-#: thinking behind it -- a side question needs where the run has got to, not a second copy
-#: of an agent's private reasoning.
-_OBSERVABLE = frozenset(
-    {"begins", "ends", "failed", "asks", "notice", "tool", "text", "result"}
-)
 
 
 class Following:
@@ -187,15 +181,9 @@ class Following:
                 self.monitor.finished(
                     agent, record["whose"], about or named, session=numbered
                 )
-        if ours and kind in _OBSERVABLE:
-            said = (
-                text.split("\n\n", 1)[0]
-                if kind == "begins"
-                else "turn ended"
-                if kind == "ends"
-                else text
-            )
-            self._observe(agent, kind, said)
+        if ours and (observation := observed(record)) is not None:
+            with self._observing:
+                self._observed.append(observation)
         return numbered
 
     def printed(self, text: str) -> None:
@@ -208,15 +196,12 @@ class Following:
           text: What was printed.
         """
         if text.strip():
-            self._observe("", "flow", text)
-
-    def _observe(self, agent: str, kind: str, text: str) -> None:
-        with self._observing:
-            self._observed.append(
-                Observation(
-                    agent=agent, kind=kind, text=compact(text), at=time.monotonic()
+            with self._observing:
+                self._observed.append(
+                    Observation(
+                        agent="", kind="flow", text=compact(text), at=time.monotonic()
+                    )
                 )
-            )
 
     def snapshot(
         self,
@@ -241,50 +226,24 @@ class Following:
         Returns:
           The snapshot.
         """
-        shape = self.monitor.shape()
-        moment = time.monotonic()
-        ended = self.monitor.until
         # One per agent, however many sessions it opened: an agent is what is watched, each of
         # its sessions only a conversation of it, and the role it fills is said beside it.
-        driven = {seen.id: seen for seen in list(self.seen.values()) if seen.id}
+        driven = {
+            seen.id: (seen.model, seen.role)
+            for seen in list(self.seen.values())
+            if seen.id
+        }
         with self._observing:
             observations = tuple(self._observed)
-        return FlowSnapshot(
+        return snapshot(
+            self.monitor,
+            driven,
+            observations,
             flow=flow,
             task=task,
             workspace=workspace,
-            elapsed=(ended if ended is not None else moment) - self.monitor.began,
-            finished=not going,
-            agents=tuple(
-                AgentProgress(
-                    agent=who,
-                    model=seen.model,
-                    turns=shape.turns.get(who, 0),
-                    working=who in shape.working,
-                    role=seen.role,
-                )
-                for who, seen in driven.items()
-            ),
-            handovers=tuple(
-                sorted(
-                    (sender, receiver, count)
-                    for (sender, receiver), count in shape.handovers.items()
-                    if count > 0
-                )
-            ),
-            observations=observations,
+            going=going,
             waiting=waiting,
-            spent=tuple(
-                (entry.model, entry.tokens, entry.rate, entry.dollars)
-                for entry in self.monitor.spending(now=ended or moment)
-            ),
-            # Beside the spending rather than inside it: the kinds are the run's rather than
-            # any one model's, a bill being made of them whichever model bought them, and
-            # each says whether the figure is the whole of what went on that kind.
-            kinds=tuple(
-                (one.kind, one.tokens, one.whole)
-                for one in self.monitor.reckoning(now=ended or moment)
-            ),
             waiting_for_input=waiting_for_input,
         )
 

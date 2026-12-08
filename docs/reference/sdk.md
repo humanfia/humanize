@@ -67,12 +67,10 @@ class Hmz:
 | `runner(flow, *, ...)` | `Runner` | Runs the same check without `task` and `outworlder`. Returns a `Runner`, whose contents are internal. |
 | `read(argv)` | `Line` | Parses an `hmz exec` argument list (without `exec`). Loads no flow. Raises `SystemExit(2)` if argparse rejects the line or an `-a`, `-e` or `-p` value cannot be read. |
 | `exec(argv)` | what the flow returned | Calls `read(argv)`, `run(...)`, then `Run.run()`. Draws nothing and installs no signal handlers. |
-| `backends()` | tuple of `Profile` | Every coding agent CLI Humanize drives, installed or not. |
-| `installed()` | dict of name to tuple of `Model` | Installed backends mapped to their last reported models: an empty tuple for a backend never queried. |
-| `installable()` | dict of name to tuple of `Model` | Optional backends with an installed binary but missing Python extra. |
-| `adding(backend)` | `str` | What is missing for an optional backend and the command to add it. |
-| `serves(backend, role)` | `bool` | Whether a backend can fill an agent role in a flow declaration. `role=None` checks a flowless agent. |
-| `ready_to_open(backend)` | `bool` | Whether an installed backend can be auto-selected here. |
+| `installed()` | dict of name to tuple of `Model` | Backends installed on the daemon's machine, mapped to the models they last reported for its own sign-in: an empty tuple for a backend never queried. |
+| `installable()` | dict of name to tuple of `Model` | Optional backends with an installed binary but a missing Python extra on the daemon's machine. |
+| `adding(backend)` | `str` | What the daemon's machine is missing for a backend and the command to add it. Raises `ValueError` for a backend Humanize does not drive. |
+| `ready_to_open(backend)` | `bool` | Whether a backend installed on the daemon's machine can be auto-selected: never `litellm`, and `dsh` only once its account there is configured. |
 | `reports()` | `bool` | Starts error reporting if previously enabled. Returns whether reporting is active. Never prompts. |
 
 ### Hmz.run {#hmz-run}
@@ -107,7 +105,7 @@ This machine's daemon holds the epic, starting first if needed. If you pass a dr
 | `budget` | `Budget` or valid mapping: `{"cost": 5}`, `{"output_tokens": 20000}`, `{"duration": 3600}`, `{"duration": "PT1H"}`. `"1h"` is rejected. `None` is refused because every epic requires a budget. |
 | `profile_flow` | Sample the flow's Python code while running, like `--profile-flow`. |
 | `profile_environment` | Profile programs started by agents, like `--profile-environment`. |
-| `resume` | `False` starts fresh. `True` resumes the newest resumable epic of this flow here. A path resumes that specific epic. |
+| `resume` | `False` starts fresh. `True` resumes the newest resumable epic of this flow here. An epic's name, or its directory, resumes that specific epic. |
 | `outworlder` | [Driver](#ask) that answers `Outworlder` roles. `None` marks all such roles away, as in `hmz exec`. |
 | `backup` | Backup target names for the epic. Empty means none. `None` uses the settings defaults. |
 
@@ -155,7 +153,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `usage` | `Usage` | Spend so far (`duration`, `cost`, `output_tokens`). Live during the run. |
 | `agents` | tuple of `Opened` | Open sessions, oldest first. |
 | `names` | `dict` | Agent name filling each role, keyed by role. |
-| `epic` | `Path` or `None` | Epic directory once assigned by the daemon. |
+| `epic` | `str` or `None` | The epic's name once the daemon assigns one. |
 | `running` | `bool` | True from `start()` until the epic ends. |
 | `raised` | exception or `None` | Exception set when the epic ends. See the endings table below. |
 | `result` | any | JSON return value of the flow once ended. |
@@ -309,51 +307,47 @@ Access via `Hmz().verses`. Pass flow names as offered: `<flow>` or `<user>/<flow
 
 ## Accounts {#accounts}
 
-Access via `Hmz().accounts`. `cli` accepts any backend name or alias. The account name `""` refers to the machine's default login.
+Access via `Hmz().accounts`. Every member asks this machine's daemon, starting it if none runs, except `asks` and `env`, which compute locally. `cli` is a backend's name. The account name `""` refers to the default login of the daemon's machine. No member returns the value of an account's variable: a `Provider` names the variables it sets.
 
 | Member | Returns | What it does |
 | --- | --- | --- |
-| `all(cli="")` | list of `Provider` | All accounts, or those for one backend. |
-| `find(cli, name)` | `Provider` or `None` | Looks up one account. |
+| `all(cli="")` | list of `Provider` | All accounts, or those for one backend, sorted by backend then name. |
+| `find(cli, name)` | `Provider` or `None` | Looks up one account. `name=""` finds the default login of any backend the daemon drives. |
 | `ways(cli)` | tuple of `Way` | Sign-in methods for the backend, in offer order. |
 | `way(cli, name)` | `Way` or `None` | Looks up one sign-in method. |
 | `asks(way, given)` | list of `str` | Variables still required by `way`. |
-| `make(cli, name, way, answers=None)` | `Provider` | Creates an account from `way` answers. Raises `ValueError` for invalid backend or name, or `OSError`. |
-| `sign_in(provider, way, answers=None)` | `int` | Runs the backend's sign-in command using the account's paths and returns its exit code. |
-| `write(cli, name, way="", env=None, args=())` | `Provider` | Overwrites an account's configuration while keeping its credentials. Runs nothing. |
-| `where(cli, name)` | `Path` | Credentials directory. Raises `ValueError` for unknown backend or invalid name. |
+| `make(cli, name, way, answers=None)` | `Provider` | Creates an account from a sign-in method, or its name, and its answers. Raises `Refused` (code 400) for an unknown method, one with `terminal` set, an unanswered variable or an invalid name, and (code 409) for a name taken. |
+| `correct(cli, name, answers=None)` | `Provider` | Rewrites an account with new answers; variables not answered keep their values. Raises `Refused` (code 404) for no such account. |
+| `sign_in(provider, way, answers=None)` | `int` | Signs an account in by the backend's own sign-in on this process's terminal: the daemon makes the account if needed and says what the sign-in runs (`accounts.login`), which runs here. Returns its exit status, or `0` for a way that is not `terminal`. Raises `Refused` for an unknown way, a missing answer, an invalid name (code 400) or a name taken by another way (409). |
 | `serves(one)` | tuple of `str` | Other backends compatible with this account's credentials. |
-| `copies(one, cli, name="")` | `Provider` | Copies the account to another compatible backend. Raises `ValueError` if incompatible. |
-| `remove(cli, name)` | `bool` | Deletes an account and its credentials. Raises `ValueError` for `""`. |
+| `copies(one, cli)` | `Provider` | Copies the account, under the same name, to another compatible backend. Raises `Refused` if incompatible. |
+| `remove(cli, name)` | `bool` | Deletes an account and its credentials. Raises `Refused` for `""`. |
 | `env(said)` | `dict` | Parses `NAME=VALUE` lines. |
-| `environ(provider)` | `dict` | Environment variables for a turn under this account, or `{}` for `None`. |
 | `models(cli, provider="")` | tuple of `Model` | Models last reported for this account, or empty if never queried. |
 | `asked(cli, provider="")` | `str` | Timestamp of the last model query, or `""`. |
 | `stale(cli, provider="")` | `bool` | True if never queried or queried over seven days ago. |
-| `ask(cli, provider="", seconds=None)` | tuple of `Model` | Queries the backend for available models and caches the result. |
+| `ask(cli, provider="", seconds=None)` | tuple of `Model` | Has the daemon query the backend for its models and keep the result. Empty if the backend does not answer within `seconds`. |
 | `wants(cli)` | `str` | Command that installs the LiteLLM extra for a backend that would gain sign-in ways from it, else `""`. |
 | `GATEWAY` | `str` | `"LiteLLM"`. |
 
-See [Agents and harnesses](/reference/agents) for each CLI's sign-in methods.
+A sign-in method with `terminal` set runs the backend's own sign-in, which needs a terminal: use `/settings` in `hmz` for it. See [Agents and harnesses](/reference/agents) for each CLI's sign-in methods.
 
 ## Runtimes {#runtimes}
 
-Access via `Hmz().runtimes`. `backend` is `ssh`, `docker`, `swarm`, `apple-container`, or `slurm`. See [Environments and runtimes](/reference/environments) for runtime fields.
+Access via `Hmz().runtimes`. Every member asks this machine's daemon, starting it if none runs: the SSH config read and every runtime reached are the daemon machine's. `backend` is `ssh`, `docker`, `swarm`, `apple-container`, or `slurm`. See [Environments and runtimes](/reference/environments) for runtime fields.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
 | `kinds()` | list of `str` | Environment backends as spelled in `-e`, with `local` first. |
 | `all(backend="")` | list of `Runtime` | Saved runtimes, sorted by backend then name. |
 | `find(backend, name)` | `Runtime` or `None` | Looks up one runtime. |
-| `saved(backend, name)` | `bool` | Whether a runtime with that name exists. Raises `ValueError` for invalid backend or name. |
-| `new(backend, name, **fields)` | `Runtime` | Validates and constructs a runtime without saving. Raises `ValueError` for unknown fields or invalid values. |
-| `add(runtime)` | `Runtime` | Saves a new runtime. Raises `ValueError` if the name is taken. |
+| `new(backend, name, **fields)` | `Runtime` | Constructs a runtime without saving; fields not given take the backend's defaults. Raises `ValueError` for an unknown backend or field. The daemon checks values when the runtime is saved or checked. |
+| `add(runtime)` | `Runtime` | Saves a new runtime. Raises `Refused` (code 409) if the name is taken, (code 400) for an invalid value. |
 | `write(runtime)` | `Runtime` | Saves a runtime, overwriting any existing entry with the same name. |
 | `remove(backend, name)` | `bool` | Deletes a runtime and returns whether it existed. |
-| `hosts(config=None)` | list of `SSHHost` | Hosts resolved from an SSH config via `ssh -G`. Raises `OSError` if `ssh` is missing or the config is unreadable. |
-| `import_ssh(config=None, names=None, *, update=False)` | list of `SSHRuntime` | Saves an SSH runtime for each host, skipping existing ones unless `update` is true. Raises `ValueError` if a requested name is not in the config. |
-| `resolve(runtime)` | `SSHHost` | Resolves an SSH runtime locally via `ssh` without connecting. |
-| `check(runtime, seconds=30.0)` | `Checked` | Connects to the runtime and probes its resources. Never raises. |
+| `hosts()` | list of `SSHHost` | Hosts of the daemon machine's `~/.ssh/config`, resolved via `ssh -G`. Raises `OSError` if the config is unreadable. |
+| `import_ssh(names=None, *, update=False)` | list of `Runtime` | Saves an SSH runtime for each host, or each named host, skipping existing ones unless `update` is true. Raises `Refused` if a requested name is not in the config. |
+| `check(runtime, seconds=30.0)` | `Checked` | Has the daemon connect to the runtime as given, saved or not, and probe its resources. Reports a runtime that does not answer, or is invalid, as unreached rather than raising. |
 
 ## NousBook {#nousbook}
 
@@ -386,48 +380,45 @@ Nous are stored by this machine's daemon. Each member that reads or writes them 
 
 ## Epics {#epics}
 
-Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by their directory path.
+Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by name. Every call asks this machine's daemon, starting it if needed; the SDK reads no epic files itself. Every method except `read` raises `Refused` (code 404) for an unknown name, and every method raises `OSError` if the daemon is unreachable.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
-| `under()` | `Path` | Epics directory for this workspace. |
-| `all()` | list of `Path` | Epics in this workspace, oldest first. |
-| `every()` | list of `Path` | Epics across all workspaces on this machine. |
-| `chats()` | list of `Path` | Chats in this workspace, oldest first. |
-| `chat(said)` | `Path` or `None` | Looks up a chat by name. |
-| `read(epic)` | `Ran` or `None` | Reads run metadata, or `None` if the directory holds no run. |
-| `ending(ran)` | `str` | Outcome of the run, or `running` if still active. |
+| `all()` | list of `str` | Names of the epics in this workspace, oldest first. |
+| `every()` | list of `str` | Names of the epics in all workspaces the daemon holds. |
+| `read(epic)` | `Ran` or `None` | The epic's record, or `None` if no epic has that name. |
+| `ending(epic)` | `str` | `done`, `failed`, `stopped`, `running`, or `unfinished` if abandoned. |
 | `going(epic)` | `bool` | Whether the epic is currently running in any process. |
 | `sessions(epic)` | list of `Session` | Sessions opened by the epic. |
 | `opened(epic)` | `dict` | Session IDs grouped by agent name. |
 | `tree(epic)` | tuple of `Called` | Call tree of flows invoked during the epic. |
-| `resumed(flow)` | `Path` or `None` | Epic that `--resume` would select. |
+| `resumed(flow)` | `str` or `None` | Name of the epic that `--resume` would select. |
 | `picks_up(epic)` | `bool` | Whether the epic can be resumed. |
 | `foreign(epic)` | `str` | Reason an imported run cannot be resumed here, or `""`. |
-| `state(epic, flow="")` | `dict` | Saved state of a resumable flow. |
-| `traced(epic, *, output=None, start=None, end=None)` | `(Path, dict)` | Writes a Chrome trace of the run (defaults to the epic's `traces/` directory). |
-| `trace(*, sessions=None, agents=None, output=None, start=None, end=None, profile=None, flow_profile=None, kept=None)` | `dict` | Collects trace data for specific sessions, or all workspace sessions if `sessions=None`. |
+| `state(epic)` | `dict` | Saved `ctx.state` of the epic's own flow. |
+| `traced(epic, *, output=None, start=None, end=None)` | `(Path, dict)` | Gathers a Chrome trace of the run and returns its path and content. Written to `output` if given; otherwise the daemon writes it into the epic's `traces/` directory and the path is on the daemon's machine. |
 | `transcripts(epic)` | list of `dict` | Transcripts for each session (`key`, `agent`, `actions`). Slow; writes nothing. |
-| `timeline(epic)` | `Timeline` | Exomyth timeline (`document`, `details`, `span(id)`). Writes nothing. |
-| `bundled(epic, *, output, transcript=None)` | `(Path, dict)` | Writes a `.hmzepic` archive with credentials redacted. Returns the archive path and manifest. |
-| `imported(archive)` | `Path` | Imports a `.hmzepic` archive into its original workspace. Raises `ValueError` if invalid or already present. |
+| `timeline(epic)` | `Timeline` | Exomyth timeline: `document`, and `span(id)` for one span whole. Writes nothing. |
+| `bundled(epic, *, output)` | `(Path, dict)` | Writes a `.hmzepic` archive with credentials redacted to `output`: a file, or a directory that exists or ends in a separator. Returns the archive path and manifest. |
+| `imported(archive)` | `str` | Sends a `.hmzepic` archive to the daemon, which imports it into its original workspace. Returns the epic's name. Raises `Refused` if invalid (400) or already present (409). |
+
+`Ran` has `at` (the epic's directory on the daemon's machine), `name`, `flow`, `task`, `workspace`, `began`, `ended`, `how`, `agents`, `sessions`, `called`, `resumable`, `ref`, `envs`, `params`, `budget`, `picked_up`, `profile_flow`, `profile_environment`, `spent`, `backup` and `backed`. `ended` and `how` are `""` while the epic runs.
 
 See [Trace formats](/reference/tracing) and [Export and import a run](/user/export).
 
 ### Backups {#backups}
 
-Access via `Hmz().backups`. See [Back up to git](/user/backups).
+Access via `Hmz().backups`. The daemon does every backup and fetch. See [Back up to git](/user/backups).
 
 | Method | Returns | What it does |
 | --- | --- | --- |
-| `targets()` | tuple of `Target` | Configured backup targets. |
+| `targets()` | tuple of `Target` | Configured backup targets: `name`, `url`, `branch`, `policies`, `every`, `default`. |
 | `defaults()` | tuple of `str` | Default target names for new epics. |
-| `push(ran, names=None)` | tuple of `str` | Queues an epic backup and returns immediately. Raises `ValueError` for unknown targets. |
-| `wait(seconds=None)` | `bool` | Waits for backups queued by this process to finish. |
-| `state(ran)` | `dict` | Status of the last backup per target: `at`, `ok`, `error`, `why`. |
-| `where(ran)` | `str` | Path in the target repository: `<machine>/<workspace>/<epic>`. |
-| `listed(name)` | list of `Stored` | Fetches and lists all epics stored in a target. Blocks. |
-| `pulled(name, key)` | `Path` | Downloads a stored epic into local storage. |
+| `push(epic, names=None)` | tuple of `str` | Has the daemon queue a backup of the epic and returns immediately; `()` if there is no target. Raises `Refused` for unknown targets. |
+| `wait(seconds=None)` | `bool` | Waits for the backups `push` queued on this object to finish. |
+| `state(epic)` | `dict` | Status of the last backup per target: `at`, `ok`, `error`, `why`. |
+| `listed(name)` | list of `Stored` | Has the daemon fetch a target and list every epic and chat it holds, oldest first. Blocks. Raises `OSError` if the target is unreachable. |
+| `pulled(name, key)` | `str` | Has the daemon download a stored epic, and returns its name. |
 
 ## fakes {#fakes}
 
@@ -503,11 +494,13 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `Release` | `name`, `version`, `description`, `repo`, `ref`, `commit`, `subdir`, `license`, `dependencies`, `owner`; properties `listed`, `owned`, `semver`, `url` |
 | `Installed` | `verse`, `name`, `version`, `commit`, `repo`, `ref`, `subdir`, `dependencies`, `skills`, `owner`; properties `listed`, `called`, `at` |
 | `Update` | `installed`, `version` |
-| `Provider` | `cli`, `name`, `way`, `env`, `args`, `made`; property `at`; methods `held()`, `command(argv)`, `swaps()` |
-| `Way` | `name`, `about`, `argv`, `asks`, `sets`, `args`, `stdin` |
-| `Model` | `name`, `efforts`, `swarms` |
+| `Provider` | `cli`, `name`, `way`, `sets` (variable names, never values), `made`, `models` (model names), `asked`, `serves` |
+| `Way` | `name`, `about`, `group` (`"LiteLLM"` or `""`), `terminal`, `asks` |
+| `Asked` | `env`, `about`, `secret`, `fixed` |
+| `Model` | `name`, `efforts` |
+| `Runtime` | `backend`, `name`, `made`, `fields` |
 | `Checked` | `reached`, `said`, `home`, `cpus`, `memory`, `gpus`, `usable`, `gpu_memory`, `runtimes`, `version`, `short`, `nodes` |
-| `SSHHost` | `alias`, `host`, `user`, `port`, `identity_files`, `proxy_jump` |
+| `SSHHost` | `alias`, `host`, `user`, `port`, `saved` |
 | `Nous` | `name`, `tries`, `policy`, `timeout`, `graph`, `then`; property `virtual` |
 | `Graph` | `start`, `nodes`; methods `node(id)`, `names()`, `chained()` |
 | `Node` | `id`, `use`, `balance`, `among`, `spread`, `on` |

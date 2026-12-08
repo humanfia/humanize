@@ -91,7 +91,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `atomic` | a file written whole, beside itself and then moved over itself | nothing |
 | `where` | where this machine's daemon is, and what is written down beside it | nothing |
 | `page` | where the page's files are: the checkout's `web/static`, else the wheel's copy; `web` serves them and `words` reads their catalogs | nothing |
-| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors and how one flag's items are split, `parse_duration`; `model.agents`, an agent written down and what a chat may type at its prompt; `model.figures`, how tokens, time, money and bytes are said; `model.budget`, what a run may spend and has spent, the errors a spent budget raises, and `-p` read into params and a budget; `model.kinds`, which harness an agent is and which backend an environment; `model.verses`, what a flow and a flowverse are called; `model.chat`, what a line typed in a chat is; `model.accounts`, an account, the ways into a CLI and what each still asks, a model and its efforts; `model.board`, whose a board line is -- types and pure functions only | nothing |
+| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors and how one flag's items are split, `parse_duration`; `model.agents`, an agent written down and what a chat may type at its prompt; `model.figures`, how tokens, time, money and bytes are said; `model.budget`, what a run may spend and has spent, the errors a spent budget raises, and `-p` read into params and a budget; `model.kinds`, which harness an agent is and which backend an environment; `model.verses`, what a flow and a flowverse are called; `model.chat`, what a line typed in a chat is; `model.watching`, a run's graph and bill, and a run read off the figures the daemon tells (`Figures`); `model.btw`, the snapshot a side question is asked with, and `Btw`, which asks it through the calls it is handed; `model.accounts`, an account, the ways into a CLI and what each still asks, a model and its efforts; `model.board`, whose a board line is -- types and pure functions, and objects that hold only what they are told and touch nothing else | nothing |
 | `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
@@ -104,7 +104,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `runtime.settings` | `settings.toml` | `runtime.kept`, `coganchor.machines.store`, `coganchor.settings` |
 | `runtime.telemetry` | | `runtime.settings` |
 | `runtime.tracing` | a backend's logs read back as a trace | `coganchor` |
-| `runtime.watching` | a run as it happens, for every interface: who is working, what it has cost | `coganchor` |
+| `runtime.watching` | a run as it happens, worked out where the daemon holds it -- who is working, what it has cost -- and told every interface as figures | `coganchor` |
 | `runtime.epic` | what a run writes down | `coganchor`, `runtime.tracing` |
 | `runtime.exporting` | | `coganchor`, `runtime.epic`, `runtime.telemetry`, `runtime.tracing` |
 | `runtime.backing` | an epic backed up to git repositories | `runtime.epic`, `runtime.exporting`, `runtime.settings` |
@@ -123,8 +123,9 @@ Naming a layer covers every module inside it, but in `cli`'s `CLI_EDGES`, which 
 module alone, and a module's layer is the longest one it is under. `atomic`, `where`, `page`
 and `model`, the modules at the top of `hmz/src/hmz/`, are under every layer: any layer may import them,
 as it may `hmz` itself, and they import nothing of Humanize's but `hmz`. A type or a pure
-function two layers would each name goes in `model` rather than in the higher of them; anything
-that keeps state or reaches a file beyond its own stays in its layer. The test also holds that:
+function two layers would each name goes in `model` rather than in the higher of them, and so
+does an object that holds only what it is told; anything that keeps state of its own or reaches a
+file beyond its own stays in its layer. The test also holds that:
 
 - **No two layers name each other**, and no import, however lazy, closes a cycle across
   layers. `flows` hands `flow`, `load`, `current_env` and `Outworlder.new` to an engine it

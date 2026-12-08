@@ -66,8 +66,8 @@ def test_what_a_run_was_asked_to_profile_is_written_and_laid_out(
     said = epics.read(epic)
     assert said is not None
     assert (said.profile_flow, said.profile_environment) == (flow, environment)
-    assert (epic / FLOW_PROFILE).is_file() is flow
-    assert (epic / PROFILE).is_file() is environment
+    assert (said.at / FLOW_PROFILE).is_file() is flow
+    assert (said.at / PROFILE).is_file() is environment
 
     document = epics.timeline(epic).document
     strings = document["strings"]

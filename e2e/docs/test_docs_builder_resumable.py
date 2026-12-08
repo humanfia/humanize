@@ -89,7 +89,7 @@ from hmz.sdk import Hmz
 
 hmz = Hmz()
 epic = hmz.epics.resumed("@local/in_rounds")
-print("picks up:", epic.name)
+print("picks up:", epic)
 print("rounds done:", hmz.epics.state(epic)["done"])
 
 run = hmz.run(

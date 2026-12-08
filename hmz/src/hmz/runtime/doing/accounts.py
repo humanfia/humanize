@@ -180,29 +180,6 @@ class Accounts:
 
         return login.make(cli, name, way, answers)
 
-    def sign_in(
-        self, provider: Provider, way: Way, answers: Mapping[str, str] | None = None
-    ) -> int:
-        """Runs a backend's own way in, under this account's paths.
-
-        Args:
-          provider: The account, which must already have been made.
-          way: The way in, whose own command is what runs.
-          answers: What was answered, for a command that takes one on its standard input.
-
-        Returns:
-          What the backend's own command exited with, which is zero for a sign-in that worked.
-        """
-        from hmz.coganchor.providers import login
-
-        return login.sign_in(provider, way, answers)
-
-    def asks(self, way: Way, given: Mapping[str, str]) -> list[str]:
-        """What a way in still has to be told before it can be used."""
-        from hmz.model.accounts import asks
-
-        return asks(way, given)
-
     def serves(self, one: Provider) -> tuple[str, ...]:
         """The other backends this account's credentials could run, in the order they are listed."""
         from hmz.coganchor import providers
@@ -246,12 +223,6 @@ class Accounts:
         from hmz.coganchor import providers
 
         return providers.remove(cli, name)
-
-    def env(self, said: str) -> dict[str, str]:
-        """Reads `NAME=VALUE` lines into what a turn under an account is run with."""
-        from hmz.model.accounts import env
-
-        return env(said)
 
     def environ(self, provider: Provider | None) -> dict[str, str]:
         """What a turn under this account is run with, and nothing for no account at all."""

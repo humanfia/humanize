@@ -13,11 +13,9 @@ under. Both kinds end up as one provider, and a turn run under it cannot tell wh
 
 from __future__ import annotations
 
-import os
 import re
 from typing import TYPE_CHECKING
 
-from hmz.coganchor import launch
 from hmz.coganchor.launch import spawnable
 
 from . import redirect
@@ -28,7 +26,7 @@ if TYPE_CHECKING:
 
     from hmz.model.accounts import Provider, Way
 
-__all__ = ["make", "sign_in", "signing", "way_of"]
+__all__ = ["make", "signing", "way_of"]
 
 #: What a shell takes for the name of a variable.
 _VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -83,44 +81,6 @@ def make(
         way=way.name,
         env=env,
         args=tuple(filled(one, said) for one in way.args),
-    )
-
-
-def sign_in(
-    provider: Provider, way: Way, answers: Mapping[str, str] | None = None
-) -> int:
-    """Runs a backend's own way in, under this provider's paths, on this process's terminal.
-
-    The terminal is the backend's: a login opens a browser, prints a code, waits to be told
-    something. What it writes lands in the provider's directory, because every path it would
-    have written to is answered by one there.
-
-    Args:
-      provider: The provider being signed in, which must already have been made.
-      way: The way in, whose own command is what runs.
-      answers: What was answered, for a command that takes one of them on its standard input
-        or inside its arguments.
-
-    Returns:
-      The command's exit status, or zero for a way that has no command -- one that is only
-      answers is already done, having been written down. A CLI that is not installed is a
-      status like any other: what is spawned is the supervisor, which says which program it
-      could not run and exits 127, the way a shell does.
-    """
-    if not way.argv:
-        return 0
-    said = {one.env: one.fixed for one in way.asks if one.fixed} | dict(answers or {})
-    # Again, in case the provider was made before whatever it is signing into was: a login
-    # writes where it reads, and it reads a path that has to be there to be written to.
-    ready(provider)
-    argv = [filled(one, said) for one in way.argv]
-    spawned = redirect.command(swaps(provider), argv)
-    fed = said.get(way.stdin, "") if way.stdin else ""
-    # On this process's own terminal: a login opens a browser, prints a code, waits.
-    return launch.carried(
-        spawned,
-        input=f"{fed}\n".encode() if way.stdin else None,
-        env={**os.environ, **provider.env},
     )
 
 

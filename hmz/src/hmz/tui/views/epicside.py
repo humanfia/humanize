@@ -992,7 +992,7 @@ def _made(app: App[None]) -> Side:
     """
     if len(app.screen_stack) > 1:
         raise SkipAction
-    from hmz.runtime.watching.monitor import tallied
+    from hmz.model.watching import tallied
 
     host = cast("Humanize", app)
 

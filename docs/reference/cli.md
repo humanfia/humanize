@@ -280,15 +280,15 @@ hmz update
 | --- | --- | --- |
 | Already current | `hmz <version> is the newest release` | `0` |
 | Updated | `Updated hmz to <new>` | `0` |
-| Run from source, installed from a URL, installer missing or failed, PyPI not reached | A line starting `hmz update: ` on stderr. | `1` |
+| Run from source, installed from a URL, installer missing or failed, daemon not reached | A line starting `hmz update: ` on stderr. | `1` |
 
-The newest release is asked of PyPI, or of the URL or file the setting [`releases`](/reference/settings) names. If that setting is `false` or empty, the command exits 1 with `hmz update: PyPI could not be asked for the newest release`.
+The newest release is the one this machine's daemon has learned, which it starts where none runs: the daemon asks PyPI, or the URL or file the setting [`releases`](/reference/settings) names, at most once a day, and before it answers where it never learned one. If that setting is `false` or empty, the daemon knows of no newer release and the command changes nothing.
 
 Running daemons continue on the old release until restarted. See [Install and update](/user/install).
 
 ## Declared commands {#declared-commands}
 
-Every command but `exec`, `web`, `daemon` (`daemon secrets` aside), `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skills` are clients of the daemon; a command that asks no daemon takes no `--daemon`, exits 1 when it refuses, and never exits 3.
+Every command but `exec`, `web`, `daemon` (`daemon secrets` aside), `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skills` are clients of the daemon; a command that asks no daemon to do anything takes no `--daemon`, exits 1 when it refuses, and never exits 3. `hmz skills` asks this machine's daemon only where each harness keeps its skills, and writes the skill itself.
 
 | Option | What it does |
 | --- | --- |
@@ -3049,7 +3049,9 @@ Under Installed, one line per harness, account and model, written as `-a` takes 
 | `clis.&lt;harness>.accounts[].name` | `string` | The account's name; empty for this machine's own sign-in. |
 | `clis.&lt;harness>.accounts[].models` | `list` | The models the harness runs as that account, each `name` and `efforts`. |
 | `clis.&lt;harness>.accounts[].asked` | `string` | When the harness was last asked for its models, or empty if never. |
+| `clis.&lt;harness>.ready` | `boolean` | Whether the harness may be picked to fall back on without anyone picking it. |
 | `installable` | `object` | The harnesses that can be installed, by name, each a list of models with `name` and `efforts`. |
+| `adding` | `object` | Every harness hmz drives, by name, to what is missing for it and the command that adds it. |
 | `envs` | `list` | The backends an environment can be put on, as `-e` writes each. |
 
 ### hmz flows check
@@ -3488,7 +3490,7 @@ hmz help [COMMAND...] [options]
 | `COMMAND` | The command to read about, as its words after `hmz`; or `completions` and a shell. |
 | `--all` | Print the full help of every command, one after another. |
 
-Asks no daemon, and takes no `--daemon`.
+Asks no daemon to do anything, and takes no `--daemon`.
 
 | Example | What it does |
 | --- | --- |
@@ -5176,7 +5178,7 @@ hmz skills add [options]
 | `--for HARNESS` | Install for this harness only, by the name `hmz skills list` prints (such as claude or codex), whether or not it is installed. May be given more than once. |
 | `--dir PATH` | A skills folder to use instead of any harness's own; the skill is the folder `hmz` inside it. |
 
-Asks no daemon, and takes no `--daemon`.
+Asks no daemon to do anything, and takes no `--daemon`.
 
 | Example | What it does |
 | --- | --- |
@@ -5207,7 +5209,7 @@ hmz skills list [options]
 | `--for HARNESS` | Only this harness, by the name `hmz skills list` prints. May be given more than once. |
 | `--dir PATH` | A skills folder to use instead of any harness's own; the skill is the folder `hmz` inside it. |
 
-Asks no daemon, and takes no `--daemon`.
+Asks no daemon to do anything, and takes no `--daemon`.
 
 | Example | What it does |
 | --- | --- |
@@ -5241,7 +5243,7 @@ hmz skills remove [options]
 | `--dir PATH` | A skills folder to use instead of any harness's own; the skill is the folder `hmz` inside it. |
 | `-y, --yes` | Do it without asking first. |
 
-Asks no daemon, and takes no `--daemon`.
+Asks no daemon to do anything, and takes no `--daemon`.
 
 | Example | What it does |
 | --- | --- |
@@ -5264,7 +5266,7 @@ Print the `SKILL.md` that `hmz skills add` would write.
 hmz skills show
 ```
 
-Asks no daemon, and takes no `--daemon`.
+Asks no daemon to do anything, and takes no `--daemon`.
 
 | Example | What it does |
 | --- | --- |
