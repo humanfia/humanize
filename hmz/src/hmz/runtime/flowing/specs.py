@@ -1,52 +1,35 @@
-"""What a command line says a run is given: its agents, environments, params and budget.
+"""What a command line says a run is given: its agents and environments.
 
-Three flags, each taking any number of occurrences and each occurrence a comma-separated
-list::
+Two flags, each taking any number of occurrences and each occurrence a comma-separated list,
+split as :func:`hmz.model.flag_items` splits them::
 
     -a coder=claude/opus:high,reviewer=codex@work/gpt-5:medium
     -e repo=ssh@gpu-box/home/me/repo -e scratch=local/tmp/scratch
     -e box=docker/srv/x -e far=ssh@[me@far.host:2222]/srv/x
-    -p rounds=3 -p tags=a,b,c
-    -p budget.duration=1h30m,budget.cost=5 -p budget.output_tokens=200k
 
-A comma separates two items only where what follows it -- spaces aside -- is a key and `=`,
-so a value may hold commas of its own -- `tags=a,b,c` is one param -- and may not hold
-`,<key>=`. What a run may spend is given as params too, one `budget.<limit>` apiece, which is
-why no flow may have a param called `budget`.
+The third, `-p`, the run's params and its budget, needs nothing of the runtime to read, and
+is read by :mod:`hmz.model.budget`.
 """
 
 from __future__ import annotations
 
-import decimal
-import math
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-import pydantic
-
-from hmz.flows import Budget, EnvBackendKind, Graceful, HarnessKind
-from hmz.model import (
-    AgentSpecError,
-    BudgetSpecError,
-    EnvSpecError,
-    ParamSpecError,
-    SpecError,
-    parse_duration,
-)
+from hmz.model import AgentSpecError, EnvSpecError, flag_items
+from hmz.model.kinds import EnvBackendKind, HarnessKind
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Sequence
 
 __all__ = [
     "AgentSpec",
     "EnvSpec",
     "fallbacks",
     "parse_agents",
-    "parse_budget",
     "parse_envs",
-    "parse_params",
     "spelled",
     "where",
 ]
@@ -112,22 +95,6 @@ class EnvSpec:
         return f"{self.role}={where(self.backend, self.provider, self.workdir)}"
 
 
-#: The param a run's budget is given under, a limit apiece as `budget.<limit>`: the run's,
-#: and so never a flow's.
-BUDGET = "budget"
-
-#: What a key is: a param's, or one limit of the budget, or whether one limit is graceful.
-_WORD = rf"(?:{BUDGET}\.(?:graceful\.)?)?[A-Za-z_][\w-]*"
-
-#: Where one item of a flag ends and the next begins: a comma followed by a key and `=`,
-#: with any spaces between them, which are the separator's rather than the next item's. A
-#: comma inside `[...]` is never one: cursor-agent's models carry their own `key=value`
-#: lists there, as `gemini-4-carbon[context=1m,reasoning_effort=high]`.
-_ITEMS = re.compile(rf",(?![^\[\]]*\])\s*(?={_WORD}=)")
-
-#: What a key is, which is what `_ITEMS` splits before.
-_KEY = re.compile(_WORD)
-
 #: `-e` read whole: the role, the backend, the provider after an `@` -- a name, or a host in
 #: brackets, which may hold an `@` of its own as `user@host` does --, and the workdir from the
 #: first `/` after it.
@@ -156,19 +123,6 @@ _HERES = (
 )
 
 
-def _items(values: Sequence[str], flag: str, refused: type[SpecError]) -> Iterator[str]:
-    """Every item of every occurrence of one flag, in the order they were written.
-
-    Raises:
-      SpecError: `refused`, for an empty item.
-    """
-    for value in values:
-        for item in _ITEMS.split(value):
-            if not item.strip():
-                raise refused(f"{flag} {value!r}: an item is empty")
-            yield item
-
-
 def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
     """Reads every `-a`.
 
@@ -187,7 +141,7 @@ def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
     harnesses = {kind.value for kind in HarnessKind} - {HarnessKind.ACP.value}
     specs: list[AgentSpec] = []
     roles: set[str] = set()
-    for item in _items(values, "-a", AgentSpecError):
+    for item in flag_items(values, "-a", AgentSpecError):
         said = item.strip()
         role, written, _ = said.partition("=")
         if not written or not role.strip():
@@ -259,7 +213,7 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
     specs: list[EnvSpec] = []
     roles: set[str] = set()
     backends = ", ".join(kind.value for kind in EnvBackendKind)
-    for item in _items(values, "-e", EnvSpecError):
+    for item in flag_items(values, "-e", EnvSpecError):
         said = item.strip()
         read = _ENV.fullmatch(said)
         if read is None:
@@ -467,158 +421,3 @@ def fallbacks(spec: EnvSpec) -> list[EnvSpec]:
             )
         )
     return onward
-
-
-def parse_params(values: Sequence[str]) -> dict[str, str]:
-    """Reads every `-p` that is a param of the flow's.
-
-    Args:
-      values: What each `-p` was given.
-
-    Returns:
-      Each key and its value, exactly as written after the `=`. What the value means is the
-      flow's params model's to say. A `budget.<limit>` is the run's rather than the flow's,
-      and is left to :func:`parse_budget`.
-
-    Raises:
-      ParamSpecError: For an item that is not `<key>=<value>`, for `budget` with no limit,
-        and for a key given twice.
-    """
-    return {
-        key: value
-        for key, value in _params(values).items()
-        if not key.startswith(f"{BUDGET}.")
-    }
-
-
-def _params(values: Sequence[str]) -> dict[str, str]:
-    """Every `-p`, the flow's params and the budget's limits alike, by key.
-
-    Raises:
-      ParamSpecError: For an item that is not `<key>=<value>`, for `budget` with no limit,
-        and for a key given twice.
-    """
-    params: dict[str, str] = {}
-    for item in _items(values, "-p", ParamSpecError):
-        key, written, value = item.partition("=")
-        key = key.strip()
-        if not written or not _KEY.fullmatch(key):
-            raise ParamSpecError(f"-p {item!r}: expected <key>=<value>")
-        if key == BUDGET:
-            raise ParamSpecError(
-                f"-p {item!r}: a budget is given a limit at a time, as budget.cost=5"
-            )
-        if key in params:
-            raise ParamSpecError(f"-p: {key!r} is given twice")
-        params[key] = value
-    return params
-
-
-#: The limits a budget sets.
-_LIMITS = ("duration", "cost", "output_tokens")
-
-#: What a budget takes, each as `-p budget.<name>=`, and nothing else: its limits, whether
-#: every limit is graceful, and whether one limit is, which overrides that.
-_BUDGET = (*_LIMITS, "graceful", *(f"graceful.{one}" for one in _LIMITS))
-
-#: A count of tokens, as `200000`, `200_000`, `200k` or `1.5m`.
-_TOKENS = re.compile(r"(\d+(?:\.\d+)?)([km]?)")
-
-_YES = frozenset({"1", "true", "yes", "on"})
-_NO = frozenset({"0", "false", "no", "off"})
-
-
-def _cost(text: str) -> float:
-    """A cost in USD, with or without a `$`, `inf` for no limit."""
-    try:
-        cost = float(text.strip().removeprefix("$"))
-    except ValueError:
-        raise ValueError(f"{text!r} is not a valid USD cost") from None
-    if math.isnan(cost) or cost < 0:
-        raise ValueError(f"{text!r} is not a valid USD cost")
-    return cost
-
-
-def _tokens(text: str) -> int:
-    """A count of tokens: a whole number, or thousands and millions as `k` and `m`."""
-    said = text.strip().lower().replace("_", "")
-    read = _TOKENS.fullmatch(said)
-    if read is None:
-        raise ValueError(
-            f"{text!r} is not a valid token count: expected a number like 200000 "
-            "or 200k"
-        )
-    # Decimal rather than float, so that 1.001k is 1001 and a long count stays exact.
-    count = decimal.Decimal(read[1]) * {"": 1, "k": 1_000, "m": 1_000_000}[read[2]]
-    if count != count.to_integral_value():
-        raise ValueError(f"{text!r} must be a whole number of tokens")
-    return int(count)
-
-
-def _flag(text: str) -> bool:
-    """A yes or no."""
-    said = text.strip().lower()
-    if said in _YES:
-        return True
-    if said in _NO:
-        return False
-    raise ValueError(f"{text!r} must be true or false")
-
-
-def parse_budget(values: Sequence[str]) -> Budget | None:
-    """Reads every `-p budget.<limit>=` into one budget.
-
-    Args:
-      values: What each `-p` was given: of which `budget.duration=`, `budget.cost=`,
-        `budget.output_tokens=`, `budget.graceful=` and `budget.graceful.<limit>=` are
-        read, each at most once across all of them, and the flow's own params left alone.
-
-    Returns:
-      The budget, or None where no `-p` named a limit.
-
-    Raises:
-      ParamSpecError: For a `-p` that cannot be read at all.
-      BudgetSpecError: For an unknown limit, a value that cannot be read, or a budget that
-        limits nothing.
-    """
-    said = {
-        key.removeprefix(f"{BUDGET}."): value
-        for key, value in _params(values).items()
-        if key.startswith(f"{BUDGET}.")
-    }
-    if not said:
-        return None
-    for key in said:
-        if key not in _BUDGET:
-            raise BudgetSpecError(
-                f"-p {BUDGET}.{key}: not a limit; one of "
-                f"{', '.join(f'{BUDGET}.{one}' for one in _BUDGET)}"
-            )
-    readers = {
-        "duration": parse_duration,
-        "cost": _cost,
-        "output_tokens": _tokens,
-        "graceful": _flag,
-    }
-    fields: dict[str, Any] = {}
-    graces: dict[str, bool] = {}
-    for key, value in said.items():
-        _, graceful, limit = key.partition("graceful.")
-        try:
-            if graceful:
-                graces[limit] = _flag(value)
-            else:
-                fields[key] = readers[key](value)
-        except ValueError as error:
-            raise BudgetSpecError(f"-p {BUDGET}.{key}: {error}") from error
-    if graces:
-        every = fields.get("graceful", True)
-        fields["graceful"] = Graceful.model_validate(
-            dict.fromkeys(_LIMITS, every) | graces
-        )
-    try:
-        return Budget.model_validate(fields)
-    except pydantic.ValidationError as error:
-        raise BudgetSpecError(
-            f"-p {BUDGET}.*: {'; '.join(one['msg'] for one in error.errors())}"
-        ) from error

@@ -1275,7 +1275,7 @@ def _meters(
       has gone, what may go, and those two as a row says them. Nothing for an epic with no
       limit, which is what a conversation's infinite cost is.
     """
-    from hmz.flows import Budget, Usage
+    from hmz.model.budget import Budget, Usage
 
     try:
         budget = Budget.model_validate(epic.get("budget"))
@@ -1335,7 +1335,7 @@ def details(
             )
         )
     if meters:
-        from hmz.flows import Budget
+        from hmz.model.budget import Budget
 
         # Of the limits it sets, which cut a turn off at once, by the name its meter has.
         graces = Budget.model_validate(epic.get("budget")).graces

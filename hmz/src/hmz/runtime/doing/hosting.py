@@ -71,7 +71,8 @@ if TYPE_CHECKING:
         SessionBase,
     )
     from hmz.coganchor.agents.native import NativeCommand
-    from hmz.runtime.chatting import Prefer, Role
+    from hmz.model.chat import Prefer
+    from hmz.runtime.chatting import Role
     from hmz.runtime.doing.core import Hmz, Holding
     from hmz.runtime.doing.running import Chatting, Run
     from hmz.runtime.flowing.spi import Placement
@@ -1650,7 +1651,7 @@ class Host:
 
     def _chat_say(self, by: str, client: str, said: dict[str, Any]) -> dict[str, Any]:
         """Says one line to the chat: the next message, an answer, or the end of it."""
-        from hmz.runtime.chatting import resolve
+        from hmz.model.chat import resolve
 
         text = said.get("text")
         if not isinstance(text, str):
@@ -1741,7 +1742,7 @@ class Host:
     ) -> dict[str, Any]:
         """What a line of the chat here can start with, and what its `$` names prefer."""
         del by, client, said
-        from hmz.runtime.chatting import RESERVED
+        from hmz.model.chat import RESERVED
 
         with self._lock:
             going = self._chatting()

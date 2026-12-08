@@ -13,9 +13,15 @@ duration ran out, and `except FileNotFoundError` catches a file an environment d
 Every class here is raised with its message as its only argument, so each one pickles and
 copies as itself and crosses a process boundary intact. A child flow's exception is never
 wrapped: it reaches the caller with the class it was raised with.
+
+`FlowException`, `FlowRuntimeError` and `BudgetExceeded` are written in
+:mod:`hmz.model.budget`, where a frontend catching a spent budget names them without the flow
+API; these are those very classes, so either spelling catches the other.
 """
 
 from __future__ import annotations
+
+from hmz.model.budget import BudgetExceeded, FlowException, FlowRuntimeError
 
 __all__ = [
     "BudgetExceeded",
@@ -68,19 +74,7 @@ __all__ = [
 ]
 
 
-class FlowException(Exception):
-    """The root of every exception the flow API raises.
-
-    Catching it catches everything a flow, its agents or its environments can fail with,
-    and nothing else: a bug in the flow's own code is still the `KeyError` it was.
-    """
-
-
 # ----------------------------------------------------------------------------- the runtime
-
-
-class FlowRuntimeError(FlowException):
-    """Humanize refused something, or something it holds a run to ran out."""
 
 
 class FlowNotFound(FlowRuntimeError):
@@ -159,21 +153,6 @@ class ParamsError(FlowRuntimeError, ValueError):
 
 class FlowDepthExceeded(FlowRuntimeError, RecursionError):
     """Flows called flows deeper than the runtime allows, usually through runaway recursion."""
-
-
-class BudgetExceeded(FlowRuntimeError):
-    """A flow's budget, or the budget of a flow above it, is spent.
-
-    Sticky: once a flow's budget is spent, every later turn of that flow and its children
-    raises again rather than spending more.
-
-    Attributes:
-      own: Whether `run` raised it for the turn's own `budget` while every budget above the
-        turn still has some left -- a turn cut short that the flow may go on from -- rather
-        than for a budget of the flow or one above it, which every later turn would hit too.
-    """
-
-    own: bool = False
 
 
 class DurationExceeded(BudgetExceeded, TimeoutError):
