@@ -47,6 +47,7 @@ from hmz.flows import (
 
 __all__ = [
     "NEEDS",
+    "CanAddress",
     "CanDiscover",
     "CanExec",
     "CanSweep",
@@ -225,8 +226,29 @@ class CanSweep[C: Config](Protocol):
 class CanDiscover[C: Config](Protocol):
     """A backend that may also be asked for runtimes set up already on this machine."""
 
-    async def discover(self) -> list[C]:
-        """The runtimes found, each with the `name` it is offered to be kept under."""
+    async def discover(self, source: str = "") -> list[C]:
+        """The runtimes found, each with the `name` it is offered to be kept under.
+
+        `source` is where to look, as the backend reads it -- for ssh, an ssh config
+        file -- and "" for where it looks by default. hmz passes it only where somebody
+        named one, so a backend that looks in one place alone may take no argument.
+        """
+
+@runtime_checkable
+class CanAddress[C: Config](Protocol):
+    """A backend that may also reach a machine nobody saved a runtime for.
+
+    `-e <id>@[<address>]/<path>` names such a machine where the package's `[backend]
+    address`, a regular expression, matches the whole address; hmz refuses brackets after
+    the id of a backend whose package says none.
+    """
+
+    async def address(self, address: str) -> C:
+        """The runtime `address` is, `name` "": opened as a saved runtime would be.
+
+        Raises:
+            EnvUnavailable: `address` is not one of this backend.
+        """
 
 @runtime_checkable
 class CanExec(Protocol):

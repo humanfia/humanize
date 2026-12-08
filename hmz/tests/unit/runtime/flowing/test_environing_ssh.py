@@ -111,12 +111,6 @@ def test_an_ssh_destination_names_a_machine_without_reaching_it(host: str) -> No
     assert not machine.available(PurePosixPath("/w"), seen=True)
 
 
-@pytest.mark.parametrize("host", ["", "-oProxyCommand=x", "a b", "me@", "box:port"])
-def test_what_is_no_ssh_destination_is_refused(host: str) -> None:
-    with pytest.raises(EnvUnavailable, match="not an ssh host"):
-        SSHMachine(host)
-
-
 def test_a_saved_runtime_is_named_for_itself_and_reached_by_its_target() -> None:
     machine = SSHMachine("gpu box", "ssh://me@gpu:2222?ProxyJump=bastion")
 

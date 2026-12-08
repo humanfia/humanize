@@ -2,7 +2,7 @@
 # {source:name} is a value known only at run time: {arg:backend} and {arg:runtime} what a
 # backend passes `sharing.held`, {label:pid} the `humanize.pid` label of a machine it passes
 # `sharing.stale`, {arg:package} and {arg:site} the PACKAGE and --site DIR the host and the
-# bridge are started with.
+# bridge are started with, {rpc:source} the `source` a host's `discover` call is given.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # These are the effects of hmz.envbackends itself, run inside a backend's process: the host
 # (`python -m hmz.envbackends.host`, hmz-envbackend-host(1)), the bridge
@@ -20,10 +20,15 @@ filesystem:
     - "{arg:package}/hmz.toml"  # the host and the bridge, for [backend] object
     - "{arg:package}/**"  # the backend's modules, imported
     - "{arg:site}/**"  # what it depends on, imported, and the .pth files there
+    - ${HOME}/.ssh/config  # used by hmz's built-in ssh backend: discover, and the files it includes; never an identity file
+    - "{rpc:source}"  # used by hmz's built-in ssh backend: the ssh config discover is given, and the files it includes
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # used by hmz's built-in ssh backend: ssh_reuse, whether check's ssh shares a connection
   write:
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:backend}.{arg:runtime}.lock  # sharing.held: opened to append, nothing written, flock'd
     - ${TMPDIR}/hmz-{uid}/.{arg:backend}.{arg:runtime}.lock
   create:
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh backend: check's ssh ControlPath directory, mode 0700
+    - /tmp/hmz-ssh-{uid}/  # used by hmz's built-in ssh backend: the same, where XDG_RUNTIME_DIR leaves too short a socket path
     - ${XDG_RUNTIME_DIR}/hmz/  # the machine directory, mode 0700, where missing
     - ${TMPDIR}/hmz-{uid}/
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:backend}.{arg:runtime}.lock
@@ -41,10 +46,13 @@ env:
     - TMPDIR  # where XDG_RUNTIME_DIR names none, as Python's temporary directory is found
     - TEMP
     - TMP
-  write: []
+    - HOME  # used by hmz's built-in ssh backend: ~ of an ssh config, as ssh reads it
+  write:
+    - SSH_ASKPASS_REQUIRE  # used by hmz's built-in ssh backend: "never", in check's ssh only
 
 subprocess:
-  exec: []
+  exec:
+    - ssh  # used by hmz's built-in ssh backend: check, one sh script down the runtime's target, in a session of its own
   ipc:
     - signal:0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent
 
