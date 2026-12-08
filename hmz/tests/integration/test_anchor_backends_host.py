@@ -19,6 +19,7 @@ import shlex
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+import psutil
 import pytest
 
 from hmz.coganchor import settings
@@ -79,6 +80,7 @@ class FakeConfig(Config):
     home: str = ""
     cpus: int = 4
     log: str = ""
+    unsaid: bool = False
 
 
 def _logged(config, line):
@@ -104,6 +106,8 @@ class FakeBackend:
             "prefix": f"exec://{req.name}?argv={quote(config.prefix, safe='/')}",
             "bridge": "exec",
         }[config.way]
+        if config.unsaid:
+            return Sandbox(handle=f"{req.name}@{config.home}", target=target, workdir=req.workdir)
         return Sandbox(
             handle=f"{req.name}@{config.home}",
             target=target,
@@ -292,6 +296,20 @@ async def test_a_backend_whose_sandbox_is_this_machine_works_here(
     assert str(placement.backend) == "fake"
     assert resources == (2, 1 << 30)
     assert log.read_text().splitlines() == ["sweep t", "open t 2", "close t"]
+
+
+async def test_a_sandbox_saying_nothing_of_what_it_has_is_measured_here(
+    workspace: Path,
+) -> None:
+    _saved(t={"way": "local", "unsaid": True})
+    driver = open_env(_spec("t", workspace))
+    await asyncio.wait_for(probe(driver), PATIENCE)
+    had = (driver.cpu_count, driver.memory)
+    await driver.close()
+
+    # What this machine has, as the kernel says it, not what an empty answer would be.
+    assert had[0] >= 1
+    assert had[1] == psutil.virtual_memory().total
 
 
 @pytest.mark.parametrize("way", ["prefix", "bridge"])

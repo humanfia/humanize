@@ -234,7 +234,10 @@ class _Served:
                 )
             target = bridge(self.package, self.site, config.name, box.handle)
             box = box.model_copy(update={"target": target})
-        return box.model_dump(mode="json")
+        # What the machine was given, only where the backend said it: left out, it is the
+        # opener's to find, as it finds what any machine has.
+        unsaid = None if "resources" in box.model_fields_set else {"resources"}
+        return box.model_dump(mode="json", exclude=unsaid)
 
     async def close(
         self, params: dict[str, Any], progress: Callable[[str], None]

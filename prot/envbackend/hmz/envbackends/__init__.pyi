@@ -152,7 +152,8 @@ class Sandbox(pydantic.BaseModel):
     `slurm://`, `exec://` -- or, from a backend that is a `CanExec`, `exec` alone: the machine
     reached through `python -m hmz.envbackends.bridge`, whose `exec://` target hmz spells and
     answers in its place. `workdir`: absolute or `~/...` on the machine. `resources`: what
-    it was given (default `Resources()`). `managed`: whether `close` takes it down (default
+    it was given (default `Resources()`); left unset, it is not said at all, and hmz finds what
+    the machine has itself. `managed`: whether `close` takes it down (default
     True). `placement_harness`: where a session's harness runs, `env` (installed on the
     machine), `machine` (hmz's carried there) or `auto` (default).
     """

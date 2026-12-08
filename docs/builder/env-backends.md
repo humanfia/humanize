@@ -82,7 +82,7 @@ hmz opens a machine the first time a role's environment is used, after asking `s
 
 - A `target` of `local` is this machine. hmz runs commands and reads and writes files here directly, and an agent working there runs here too.
 - Any other `target` is reached through coganchor, which ships its `coganchor` program there and runs an anchor. Files, commands and terminals go over the anchor, and an agent working there is put on it.
-- `resources`, where the sandbox gives it, is what a flow's resource mixins see. Otherwise hmz reads what the machine has.
+- `resources`, where the sandbox sets it, is what a flow's resource mixins see. Left unset, it is not sent at all, and hmz reads what the machine has.
 
 A backend that runs commands itself answers `target="exec"`:
 
@@ -124,7 +124,7 @@ pool = "none"
 here-default = true
 ```
 
-Its `Config` declares no field, since this machine has no settings. `open` brings nothing up: it answers `target="local"`, the workdir as it was asked, `managed=False`, and as `resources` the whole machine, read as hmz reads this machine (the CPUs the process may run on, its memory, and the GPUs `nvidia-smi` lists, narrowed by `CUDA_VISIBLE_DEVICES`). `close` does nothing, and `check` is always ok. Everything else is hmz's: commands inherit hmz's environment, temporary copies are held with `flock`, and an agent working there runs on this machine, through no anchor. hmz opens the workspace as soon as a run starts, so that what it has is known before the flow asks; a process of hmz's starts the `local` host once, and nothing done in the workspace goes through it.
+Its `Config` declares no field, since this machine has no settings. `open` brings nothing up: it answers `target="local"`, the workdir as it was asked, and `managed=False`, and leaves `resources` unset, so hmz reads what this machine has where a flow asks (the CPUs the process may run on and its memory, and only once GPUs are asked about, what `nvidia-smi` lists, narrowed by `CUDA_VISIBLE_DEVICES`). `close` does nothing, and `check` is always ok. Everything else is hmz's: commands inherit hmz's environment, temporary copies are held with `flock`, and an agent working there runs on this machine, through no anchor. hmz opens the workspace as soon as a run starts, so that what it has is known before the flow asks; a process of hmz's starts the `local` host once, and nothing done in the workspace goes through it.
 
 ## Runtimes
 

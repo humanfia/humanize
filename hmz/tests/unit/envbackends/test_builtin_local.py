@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 import tomllib
 from pathlib import Path
 
@@ -17,18 +16,9 @@ from hmz.envbackends import (
     Config,
     EnvBackend,
     OpenRequest,
+    Sandbox,
 )
-from hmz.envbackends.builtin.local.local_backend import (
-    LocalBackend,
-    LocalConfig,
-    gpus_of,
-)
-
-
-def _nowhere(name: str, *_: object, **__: object) -> None:
-    """No program on PATH: no `nvidia-smi` to run."""
-    del name
-
+from hmz.envbackends.builtin.local.local_backend import LocalBackend, LocalConfig
 
 #: Where the package is, as Humanize ships it.
 PACKAGE = Path(hmz.__file__).parent / "envbackends" / "builtin" / "local"
@@ -61,53 +51,21 @@ def test_a_runtime_of_it_has_no_settings() -> None:
         LocalConfig.model_validate({"host": "box"})
 
 
-async def test_it_opens_this_machine_in_the_directory_asked_given_all_of_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(shutil, "which", _nowhere)
+async def test_it_opens_this_machine_in_the_directory_asked_leaving_resources_unsaid() -> (
+    None
+):
     asked = OpenRequest(name="hmz-env-1", runtime="", workdir="~/repo", cpu_count=64)
 
     box = await LocalBackend().open(LocalConfig(), asked)
 
-    assert (box.handle, box.target, box.workdir, box.managed) == (
-        "hmz-env-1",
-        "local",
-        "~/repo",
-        False,
+    assert box == Sandbox(
+        handle="hmz-env-1", target="local", workdir="~/repo", managed=False
     )
-    # The whole machine, whatever the role asked; with no nvidia-smi, no GPUs.
-    assert box.resources.cpu_count >= 1
-    assert box.resources.memory > 0
-    assert (box.resources.gpu_count, box.resources.gpu_memory) == (0, 0)
+    # What this machine has is found where it is asked, as it always was: not said here.
+    assert "resources" not in box.model_fields_set
 
 
-LISTED = [
-    "0, GPU-aaaa, 81920",
-    "1, GPU-bbbb, 40960",
-    "2, GPU-cccc, 81920",
-]
-
-
-@pytest.mark.parametrize(
-    ("visible", "seen"),
-    [
-        (None, (3, 40960 << 20)),
-        ("0,2", (2, 81920 << 20)),
-        ("GPU-bb", (1, 40960 << 20)),
-        ("2,x,0", (1, 81920 << 20)),
-        ("", (0, 0)),
-    ],
-)
-def test_the_gpus_seen_are_those_cuda_visible_devices_leaves(
-    visible: str | None, seen: tuple[int, int]
-) -> None:
-    assert gpus_of(LISTED, visible) == seen
-
-
-async def test_closing_and_checking_it_ask_nothing_of_anyone(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(shutil, "which", _nowhere)
+async def test_closing_and_checking_it_ask_nothing_of_anyone() -> None:
     backend = LocalBackend()
     box = await backend.open(LocalConfig(), OpenRequest(name="n", runtime=""))
 

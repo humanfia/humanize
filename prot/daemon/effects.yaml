@@ -312,6 +312,7 @@ subprocess:
     - "{target:argv}"  # the first word of an exec:// target's argv, a command run on it
     - scancel
     - git
+    - nvidia-smi  # this machine's GPUs, where an environment here is asked for them
     - uv  # `uv pip install --target`, for an env backend's dependencies
     - wslpath
   ipc:
