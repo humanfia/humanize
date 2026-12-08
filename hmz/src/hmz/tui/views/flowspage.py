@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import os
 from functools import partial
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from rich.markup import escape
@@ -107,7 +109,8 @@ def _fetched(one: Flowverse) -> str:
     Read off the clone's own git files, which no call of the daemon answers: said of this
     machine's flowverses alone, and "" for one never fetched.
     """
-    from hmz.runtime.flowing.verses import INDEX, where
+    from hmz.model.verses import INDEX
+    from hmz.runtime.flowing.verses import where
 
     for stamped in ("FETCH_HEAD", "HEAD"):
         try:
@@ -376,8 +379,11 @@ class FlowsPage(Screen[None]):
 
     def _verses(self) -> tuple[list[tuple[str, Callable[[bool], str]]], str]:
         """Every flowverse: how it stands, when it was fetched, and what it holds."""
-        from hmz.runtime.flowing.verses import tilded, under
+        from hmz.model.verses import tilded
+        from hmz.runtime.flowing.verses import under
 
+        # Not `Path.home()`, which raises where there is no home: `~` is then as it is.
+        home = Path(os.path.expanduser("~"))  # noqa: PTH111
         verses = self._shelf.verses()
         wide = min(max((len(one.name) for one in verses), default=0), _NAMED)
         installs, updates = self._shelf.installs(), self._shelf.updates()
@@ -415,7 +421,7 @@ class FlowsPage(Screen[None]):
         return rows, t(
             "Indexes of flows to install, cloned under {path}. Fetching, adding and "
             "removing one happen at once.",
-            path=escape(tilded(under())),
+            path=escape(tilded(under(), home)),
         )
 
     def _verse_flows(self) -> tuple[list[tuple[str, Callable[[bool], str]]], str]:
@@ -689,7 +695,7 @@ class FlowsPage(Screen[None]):
         held = self._shelf.installs().get((verse, flow))
         if (held is not None and held.version == version) or self._refused():
             return
-        from hmz.runtime.flowing.verses import called
+        from hmz.model.verses import called
 
         self._does(
             t(
@@ -703,7 +709,7 @@ class FlowsPage(Screen[None]):
     @work
     async def _takes_away(self) -> None:
         """Uninstalls a flow or removes a flowverse, once asked whether to, by name."""
-        from hmz.runtime.flowing.verses import called
+        from hmz.model.verses import called
 
         if self._page == VERSES:
             one = self._flowverse(self._row())
@@ -739,7 +745,7 @@ class FlowsPage(Screen[None]):
     @work
     async def _adds(self) -> None:
         """Asks where a flowverse is and what to call it here, and clones its index."""
-        from hmz.runtime.flowing.verses import plain
+        from hmz.model.verses import plain
 
         said = await self._interface().push_screen_wait(flows.Fetches())
         if said is None:
@@ -784,7 +790,7 @@ class FlowsPage(Screen[None]):
 
     async def _done(self, how: Callable[[], str]) -> None:
         """Waits for what :meth:`_does` started, and says what came of it."""
-        from hmz.runtime.flowing.verses import plain
+        from hmz.model.verses import plain
 
         app = self._interface()
         try:

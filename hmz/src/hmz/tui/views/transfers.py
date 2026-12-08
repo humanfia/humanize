@@ -34,6 +34,7 @@ from textual.screen import Screen
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
+from hmz.model.verses import plain
 from hmz.tui import humanfia, stored
 from hmz.tui.pick import (
     LOCAL_DAEMON,
@@ -126,14 +127,12 @@ def moves(
     moving(app).append(one)
 
     async def goes() -> None:
-        from hmz.daemon import Hmz
-
         try:
             one.said = await asyncio.to_thread(how)
         except Exception as why:  # noqa: BLE001 -- whatever stopped it, it has stopped
             # Scrubbed, as everywhere git's own words are drawn: a target is added with a
             # token in its URL.
-            one.said, one.failed = Hmz().verses.plain(str(why) or repr(why)), True
+            one.said, one.failed = plain(str(why) or repr(why)), True
         one.took, one.done = time.monotonic() - one.began, True
         show = getattr(app, "show", None)
         if callable(show):
@@ -401,15 +400,13 @@ class Download(Transfer):
     @work(group="held", exclusive=True)
     async def _fetches(self) -> None:
         """Reads what the target holds off the event loop, which is a `git fetch`."""
-        from hmz.daemon import Hmz
-
         target, self._held = self._target, None
         self._said = escape(t("Fetching {target}…", target=target))
         self._fill()
         try:
             self._held, self._here = await asyncio.to_thread(stored.held, target)
         except (LookupError, OSError, RuntimeError, ValueError) as why:
-            said = stored.failed(target, Hmz().verses.plain(str(why)))
+            said = stored.failed(target, plain(str(why)))
             self._held, self._said = [], f"[$error]{escape(said)}[/]"
         else:
             self._said = ""

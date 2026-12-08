@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path, PurePath
@@ -376,7 +377,7 @@ def _installed_of(said: Mapping[str, Any]) -> list[Installed]:
 
 def _verses_of(said: Mapping[str, Any]) -> list[Flowverse]:
     """The flowverses a `flowverses.*` answer lists, but your own two, which are places."""
-    from hmz.runtime.flowing.verses import MINE
+    from hmz.model.verses import MINE
 
     return [
         Flowverse(
@@ -562,7 +563,7 @@ class Shelf:
         A module that holds several flows offers `<flow>:<inside>` for each but the one named
         after it, and all of them are the one install.
         """
-        from hmz.runtime.flowing.verses import split
+        from hmz.model.verses import split
 
         return split(offer.name.partition(":")[0])
 
@@ -592,7 +593,7 @@ class Shelf:
           LookupError, OSError, RuntimeError, ValueError: If it could not be installed,
             saying why.
         """
-        from hmz.runtime.flowing.verses import called
+        from hmz.model.verses import called
 
         asked = called(verse, flow)
         before = {
@@ -633,7 +634,7 @@ class Shelf:
           LookupError, OSError, RuntimeError, ValueError: If it could not be, saying why --
             another flow needs it.
         """
-        from hmz.runtime.flowing.verses import called
+        from hmz.model.verses import called
 
         named = called(verse, flow)
         self.asks("flowverses.uninstall", {"flow": named}, writes=True)
@@ -840,8 +841,11 @@ class Fetches(Form[tuple[str, str]]):
 
     def _ask(self) -> None:
         """Says what a flowverse is."""
-        from hmz.runtime.flowing.verses import tilded, under
+        from hmz.model.verses import tilded
+        from hmz.runtime.flowing.verses import under
 
+        # Not `Path.home()`, which raises where there is no home: `~` is then as it is.
+        home = Path(os.path.expanduser("~"))  # noqa: PTH111
         self.query_one("#asked", Label).update(t("Add flowverse"))
         self.query_one("#about", Label).update(
             escape(
@@ -850,7 +854,7 @@ class Fetches(Form[tuple[str, str]]):
                     "flows/[<user>/]<flow>/<version>/flow.yaml, one manifest per release. "
                     "Its index is cloned under {path}. Flows installed from it are offered "
                     "as @<name>/[<user>/]<flow>.",
-                    path=tilded(under()),
+                    path=tilded(under(), home),
                 )
             )
         )
@@ -1295,8 +1299,11 @@ class Flows(Drafts[Chosen]):
 
     def _about(self) -> str:
         """What the page open is for, in a line."""
-        from hmz.runtime.flowing.verses import tilded, under
+        from hmz.model.verses import tilded
+        from hmz.runtime.flowing.verses import under
 
+        # Not `Path.home()`, which raises where there is no home: `~` is then as it is.
+        home = Path(os.path.expanduser("~"))  # noqa: PTH111
         if self._page == HOME:
             return t("Flows to run, and the flowverses more are installed from.")
         if self._page == INSTALLED:
@@ -1313,7 +1320,7 @@ class Flows(Drafts[Chosen]):
             return t(
                 "Indexes of flows to install, cloned under {path}. Fetching, adding and "
                 "removing one happen at once.",
-                path=escape(tilded(under())),
+                path=escape(tilded(under(), home)),
             )
         if self._page == VERSE:
             return t(
@@ -1504,7 +1511,7 @@ class Flows(Drafts[Chosen]):
 
     def _copies(self) -> bool:
         """Whether the flow under the cursor is one to copy here: not one of this project's."""
-        from hmz.runtime.flowing import LOCAL
+        from hmz.model.verses import LOCAL
 
         one = self._under_cursor()
         return one is not None and one.whose != LOCAL
@@ -2125,8 +2132,7 @@ class Flows(Drafts[Chosen]):
 
     def _nothing_listed(self, listed: Index, shown: bool) -> str:  # noqa: FBT001
         """What to say under a flowverse's flows: why there are none, and what did not read."""
-        from hmz.runtime.flowing.index import RELEASE
-        from hmz.runtime.flowing.verses import FLOWS
+        from hmz.model.verses import FLOWS, RELEASE
 
         said: list[str] = []
         one = self._verse_under()
@@ -2290,7 +2296,7 @@ class Flows(Drafts[Chosen]):
           flow: The flow, as its index lists it.
           version: The release.
         """
-        from hmz.runtime.flowing.verses import called as calling
+        from hmz.model.verses import called as calling
 
         #: Every flow the install came to, the ones it needs as well as the one asked for.
         touched: set[str] = set()
@@ -2321,7 +2327,7 @@ class Flows(Drafts[Chosen]):
           verse: The flowverse it was installed out of.
           flow: The flow, as its index lists it.
         """
-        from hmz.runtime.flowing.verses import called as calling
+        from hmz.model.verses import called as calling
 
         called = calling(verse, flow)
         doing = t("Uninstalling {name}…", name=called)
@@ -2359,7 +2365,7 @@ class Flows(Drafts[Chosen]):
         if said is None:
             return
         url, name = said
-        from hmz.runtime.flowing.verses import plain
+        from hmz.model.verses import plain
 
         def adding() -> str:
             said, self._aim = self._shelf.add(url, name)

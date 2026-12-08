@@ -66,9 +66,9 @@ from textual.widgets.option_list import Option
 
 from hmz.daemon import Hmz
 from hmz.model.agents import NativeCommand, read_back, written
+from hmz.model.chat import resolve
 from hmz.model.figures import short
 from hmz.runtime import telemetry
-from hmz.runtime.chatting import resolve
 from hmz.runtime.watching.btw import Btw, FlowSnapshot, Left
 from hmz.runtime.watching.following import Following
 from hmz.runtime.watching.monitor import tallied
@@ -150,7 +150,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.backends import Model
     from hmz.daemon import Link
     from hmz.model.budget import Budget
-    from hmz.runtime.chatting import Prefer
+    from hmz.model.chat import Prefer
     from hmz.runtime.epic import Ran
     from hmz.runtime.watching.monitor import Monitor
     from hmz.runtime.watching.tally import Seen, Tally
@@ -4677,11 +4677,14 @@ class Humanize(App[None]):
             # Said the way `/nosuchcommand` is: the sigil was meant, and the name after it is
             # the half to correct. A path is not one of the answers -- it would swallow the
             # prose after it -- so `/flow` is where a flow of your own by path is reached.
-            from hmz.runtime.flowing.verses import renamed
+            from hmz.model.verses import renamed
 
             # And a name said the way it was before the `@` is told what it is now, as `-f`
             # tells it.
-            now, whose = renamed(named), named.partition("/")[0]
+            there = await asyncio.to_thread(
+                lambda: [one.name for one in self.hmz.verses.all()]
+            )
+            now, whose = renamed(named, there), named.partition("/")[0]
             said = (
                 t(
                     "No such flow: {name}; a flow of {whose} is called {now} now.",
