@@ -122,6 +122,10 @@ def _edited(_: object) -> bool:
     return False
 
 
+def _problem(_: object) -> str:
+    return ""
+
+
 def _find(name: str) -> object:
     return THEIRS if name == "theirs" else None
 
@@ -141,6 +145,7 @@ def _verses(*, raising: Exception | None = None) -> Any:
         updates=list,
         whence=_whence,
         edited=_edited,
+        problem=_problem,
         find=_find,
         add=changes,
         fetch=changes,
@@ -168,6 +173,72 @@ def test_a_flowverse_change_waits_for_no_epic_and_says_what_it_did() -> None:
         flowverses.index(hmz, "nowhere")
     assert missing.value.code == Code.NOT_FOUND
     assert missing.value.message == "There is no flowverse nowhere."
+
+
+def test_a_flowverse_is_its_flows_each_with_every_version() -> None:
+    version = SimpleNamespace(
+        version="v1.0.0", semver=True, prerelease=False, ref="v1.0.0", commit="c" * 40
+    )
+    flow = SimpleNamespace(
+        id="review",
+        kind="flow-ref",
+        name="review",
+        description="",
+        url="git+https://t:secret@example.com/r#review",
+        path="",
+        versions=(version,),
+        default=lambda: version,
+    )
+    other = SimpleNamespace(
+        id="x",
+        kind="flow-ref",
+        name="x",
+        description="",
+        url="git+https://example.com/x",
+        path="",
+        versions=(),
+        default=lambda: None,
+    )
+    held = SimpleNamespace(verse="theirs", id="review", version="v1.0.0")
+    hmz = _verses()
+
+    def index(_: str) -> SimpleNamespace:
+        return listed
+
+    listed = SimpleNamespace(
+        error="",
+        flows=(flow, other),
+        skipped=(SimpleNamespace(at=Path("/f/b"), why="no"),),
+    )
+    hmz.flows.verses.index = index
+    hmz.flows.verses.installed = lambda: [held]
+
+    said = flowverses.index(hmz, "theirs")
+
+    assert said["error"] == ""
+    review, x = said["flows"]
+    assert review == {
+        "id": "review",
+        "flow": "@theirs/review",
+        "kind": "flow-ref",
+        "name": "review",
+        "description": "",
+        "url": "git+https://***@example.com/r#review",
+        "path": "",
+        "installed": "v1.0.0",
+        "default": "v1.0.0",
+        "versions": [
+            {
+                "version": "v1.0.0",
+                "semver": True,
+                "prerelease": False,
+                "ref": "v1.0.0",
+                "commit": "c" * 40,
+            }
+        ],
+    }
+    assert (x["installed"], x["default"], x["versions"]) == ("", "", [])
+    assert said["skipped"] == [{"at": "/f/b", "why": "no"}]
 
 
 def _flows(*names: str) -> Any:
@@ -210,7 +281,7 @@ def test_a_running_call_names_the_one_that_made_it_by_its_place() -> None:
     first, second = call("first", 1), call("second", 0)
     going = [first, second, call("inner", 0, second)]
     hmz = SimpleNamespace(
-        flows=SimpleNamespace(all=list, running=lambda: going),
+        flows=SimpleNamespace(all=list, running=lambda: going, skipped=list),
         settings=SimpleNamespace(flow=""),
     )
 
@@ -222,6 +293,29 @@ def test_a_running_call_names_the_one_that_made_it_by_its_place() -> None:
         ("inner", 0, 1),
     ]
     assert [one["resumable"] for one in listed] == [True, True, False]
+
+
+def test_a_flow_is_named_bare_nearest_first_and_by_one_of_its_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def declared(_: object, name: str) -> dict[str, str]:
+        return {"name": name}
+
+    monkeypatch.setattr(flows, "declared", declared)
+    hmz = _flows("@local/multi:x", "@local/multi:y", "@user/one", "two")
+    hmz.flows.verses = SimpleNamespace(
+        nearest=lambda: [
+            SimpleNamespace(name=one) for one in ("local", "user", "official")
+        ]
+    )
+    with pytest.raises(RpcError) as several:
+        flows.offered(hmz, "multi")
+    assert (
+        several.value.message
+        == "multi has 2 entry points, x, y; name one as multi:<key>."
+    )
+    for name in ("multi:x", "one", "one:main", "two:main"):
+        assert flows.offered(hmz, name)["name"] == name
 
 
 def test_a_flow_not_on_offer_is_not_found() -> None:
@@ -249,7 +343,7 @@ def _offering(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
         ]
         return SimpleNamespace(
             workspace=str(at),
-            flows=SimpleNamespace(all=lambda: offers, running=list),
+            flows=SimpleNamespace(all=lambda: offers, running=list, skipped=list),
             settings=SimpleNamespace(flow="theirs"),
         )
 
@@ -359,6 +453,8 @@ def test_an_environment_role_says_the_one_backend_that_can_fill_it(
             cpu_count=1,
             memory=0,
             gpu_count=0,
+            gpu_memory=0,
+            capabilities=frozenset(),
             image="",
             backend=backend,
         )

@@ -14,7 +14,7 @@ Write a `for` or `while` loop around `run`. Flows are async Python, so there is 
 Run an agent in a loop until your check passes. In this flow, each round spawns a fresh session, runs the coder, and then runs the project's tests to check the exit status.
 
 ```python
-# .hmz/flows/until_green/__init__.py
+# .hmz/flows/until_green/__init__.py, its entry point until_green declared in .hmz/flows/until_green/hmz.toml
 from hmz.flows import (
     Agent,
     AgentCollection,

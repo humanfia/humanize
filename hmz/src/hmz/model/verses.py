@@ -1,9 +1,10 @@
 """What a flow is called, and what the places flows come from are called and laid out as.
 
-A flowverse is an index: a git repository of `flows/<flow>/<version>/flow.yaml` for the flows
-it lists bare and `flows/<user>/<flow>/<version>/flow.yaml` for the ones it lists under their
-owner. Humanize's own are said as `official` lists them -- `ralph_loop`, `alice/kernel` -- and
-every other place's after an `@` and its name: `@theirs/review`, `@local/scheduler`.
+A flowverse is a directory or an archive described by an `hmz.toml`, listing flows it holds
+and flows it points at. Humanize's own are said bare, by the `id` their `hmz.toml` gives
+them -- `ralph_loop` -- and every other place's after an `@` and its name: `@theirs/review`,
+`@local/scheduler`. A flow with several entry points names one after a colon:
+`humanize1:gen-plan`.
 
 Here, at the bottom, because every end spells them: the interface draws a flow's name and
 reads one typed back, a command line takes one after `-f`, the daemon answers with them, and
@@ -30,7 +31,6 @@ __all__ = [
     "MINE",
     "NAMED",
     "OFFICIAL",
-    "RELEASE",
     "USER",
     "called",
     "plain",
@@ -51,14 +51,10 @@ USER = "user"
 #: And the two, nearest first.
 MINE = (LOCAL, USER)
 
-#: The directory an index keeps its manifests in, `flows/<flow>/<version>/flow.yaml`, and the
-#: only one read for them: an index is a repository, with a README and a CI of its own beside.
+#: The directory of Humanize's data directory the flows of your own are kept in.
 FLOWS = "flows"
 
-#: What one release of one flow is written down as, inside `flows/[<user>/]<flow>/<version>/`.
-RELEASE = "flow.yaml"
-
-#: The two directories a flowverse's own directory holds: the clone of its index, and the flows
+#: The two directories a flowverse's own directory holds: what was fetched of it, and the flows
 #: installed out of it. Beside each other rather than one inside the other, so that a fetch,
 #: which resets the clone to what its repository says now, never reaches what was installed.
 INDEX = "index"
@@ -94,8 +90,8 @@ def called(verse: str, flow: str) -> str:
 
     Args:
       verse: The flowverse.
-      flow: The flow as it lists it -- `review`, `alice/kernel` -- and `:<inside>` after it for
-        one of the other flows of its module.
+      flow: The flow as it lists it, its id -- `review` -- and `:<key>` after it for one entry
+        point of a flow that has several.
 
     Returns:
       The name as it is for `official`, and after `@<flowverse>/` for every other one.
@@ -107,15 +103,14 @@ def split(name: str) -> tuple[str, str]:
     """A flow's name, as :func:`called` makes one, into its flowverse and what that one calls it.
 
     Args:
-      name: `[@<flowverse>/][<user>/]<flow>`, without the `:<inside>`.
+      name: `[@<flowverse>/]<flow>`, without the `:<key>`.
 
     Returns:
-      The two: `@theirs/alice/kernel` is `theirs` and `alice/kernel`, and a name with no `@` is
+      The two: `@theirs/review` is `theirs` and `review`, and a name with no `@` is
       `official`'s.
 
     Raises:
-      ValueError: For what is no such name: a part empty or hidden, or one too many -- your
-        own places keep flows by name alone, so a `<user>/` is one too many in either.
+      ValueError: For what is no such name: a part empty or hidden, or one too many.
     """
     verse, flow = OFFICIAL, name
     if name.startswith(AT):
@@ -124,11 +119,9 @@ def split(name: str) -> tuple[str, str]:
     if (
         not NAMED.match(verse)
         or any(not one or one.startswith(".") for one in parts)
-        or len(parts) > (1 if verse in MINE else 2)
+        or len(parts) > 1
     ):
-        raise ValueError(
-            f"{name!r} is not a flow's name, [@<flowverse>/][<user>/]<flow>"
-        )
+        raise ValueError(f"{name!r} is not a flow's name, [@<flowverse>/]<flow>")
     return verse, flow
 
 

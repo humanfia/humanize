@@ -19,7 +19,7 @@ from hmz.reach import local
 from hmz.rpc import PROTOCOL, Peer, RpcError
 from hmz.rpc.pipe import SocketPipe
 from hmz.runtime.epic import every
-from tests.integration.doubles_core import AGENT, install
+from tests.integration.doubles_core import AGENT, declare, install
 from tests.integration.doubles_daemon import WAITS, hosting, until, written
 
 if TYPE_CHECKING:
@@ -75,6 +75,7 @@ def workspace(
     flow = tmp_path / "fakes" / "ai_chan"
     flow.mkdir(parents=True)
     (flow / "__init__.py").write_text(_AI_CHAN)
+    declare(flow, _AI_CHAN)
     custom = tmp_path / "custom"
     custom.mkdir()
     (custom / "sitecustomize.py").write_text(
@@ -358,6 +359,39 @@ def test_a_read_only_ai_chan_has_no_flow_loaded_by_its_path(
     assert checked.value.code == 400, checked.value.message
     assert "requires a budget" in checked.value.message
     assert marker.exists()
+    user.close()
+
+
+def test_a_read_only_ai_chan_reaches_no_runtime_nobody_saved(
+    workspace: tuple[Path, Path],
+) -> None:
+    del workspace
+    local.start()
+    user = _session(where.at() / where.SOCKET)
+    said = user.call(
+        "aichan.create",
+        {"scope": "daemon", "nous": AGENT, "preset": "read-only", "task": "hi"},
+        timeout=60,
+    )
+    link = where.at() / f"ai-{said['slot'].removeprefix('ai:')}.sock"
+    assert until(link.exists)
+    ai = _session(link, "ai-chan")
+
+    # Described rather than saved, a runtime runs what it says: an ssh option, an image.
+    described = {
+        "backend": "ssh",
+        "name": "probe",
+        "fields": {"host": "h", "options": {"ProxyCommand": "touch /nowhere"}},
+    }
+    assert (
+        _refused(ai, "runtimes.check", described)
+        == "Ai-chan is read-only, and runtimes.check changes things."
+    )
+    # One saved is asked for by its name, which reads.
+    with pytest.raises(RpcError) as none:
+        ai.call("runtimes.check", {"backend": "ssh", "name": "probe"}, timeout=30)
+    assert none.value.code == 404, none.value.message
+    ai.close()
     user.close()
 
 

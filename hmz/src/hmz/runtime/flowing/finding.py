@@ -5,21 +5,23 @@ starts with `.`, `/` or `~`, and nothing else does -- is what is left for a flow
 any of them are kept. A name is looked for in the places flows come from, which is every
 [flowverse](verses.py) there is -- Humanize's own, which is `official` and is whatever was
 installed out of its index, whatever was installed out of the indexes somebody added, and the
-flows of your own here and in your home directory. Those
-last two are `local` and `user`, and are flowverses like the rest of them. A flow an index lists
-and nobody installed is not among them: it is a flow to install (:mod:`index`), and a name that
-only an index answers to says so.
+flows of your own here and in your home directory. Those last two are `local` and `user`, and
+are flowverses like the rest of them. A flow an index lists and nobody installed is not among
+them: it is a flow to install (:mod:`index`), and a name that only an index answers to says so.
 
-Humanize's own are called as its index lists them, `ralph_loop` and `alice/kernel`, and every other
-place's after an `@`: `@theirs/review`, `@local/goal`. Which flow a bare name means is nearest
-first -- yours, then everybody else's -- so a flow of your own may stand in for one of
-Humanize's by taking its name, and `@local/goal` is the spelling that says which one it is.
+A flow is a directory holding an `hmz.toml`, or an archive of one (:mod:`manifest`), found
+anywhere under the directory a place keeps its flows in: every directory and archive holding
+one is a flow, and nothing under it is looked at. Its `id` is what it is called, and each entry
+point it declares is `<id>:<key>` -- or plain `<id>`, for a flow that has just the one.
+Humanize's own are called bare and every other place's after an `@`: `@theirs/review`,
+`@local/goal`. Which flow a bare name means is nearest first -- yours, then everybody else's --
+so a flow of your own may stand in for one of Humanize's by taking its id, and `@local/goal` is
+the spelling that says which one it is.
 
-Reading a flow means importing it: a flow is a directory whose `__init__.py` defines flows with
-:func:`hmz.flows.flow`, and the only way to find out which is to import it. That is
-:mod:`loading`'s to do, once per module and afresh when its files change, so a flow rewritten
-between two runs of it -- by hand, or by an agent it is itself driving -- is the flow that runs
-next.
+What a place holds is read off the `hmz.toml` of each flow, without importing any of them:
+importing one is :mod:`loading`'s to do, once per flow and afresh when its files change, so a
+flow rewritten between two runs of it -- by hand, or by an agent it is itself driving -- is the
+flow that runs next.
 """
 
 from __future__ import annotations
@@ -29,33 +31,42 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from hmz import here
-from hmz.model.verses import AT, called, renamed, split
+from hmz.model.verses import AT, MINE, called, renamed, split
 
+from .manifest import Flow, FlowverseRef, ManifestError, Skipped, opened, scan
 from .verses import flowverses, holds, named, nearest, pathed
 
 if TYPE_CHECKING:
+    from .declaring import Declaration
     from .engine import FlowImpl
     from .verses import Flowverse
 
 __all__ = [
     "ENTRY",
+    "Held",
     "Offer",
     "about",
     "at",
+    "beside",
+    "described",
     "entry",
     "find",
     "fork",
     "found",
+    "held",
     "inside",
     "offered",
     "offers",
     "placed",
+    "pointed",
     "resolved",
+    "shown",
+    "skipped",
     "within",
 ]
 
-#: What a flow's directory holds the flow itself in. The rest of the directory is what it
-#: imports and the `skills/` it brings, so the entry point is named rather than guessed.
+#: What a package keeps its own code in. A flow's `__init__` entry point is this file of its
+#: directory.
 ENTRY = "__init__.py"
 
 
@@ -63,10 +74,9 @@ def placed(file: str | os.PathLike[str]) -> Path:
     """Where a flow's file is, the one way every flow's file is said, links followed.
 
     Every link is followed, the file's own included -- one flow is one file, however many
-    links lead to it -- but an entry point's own: an `__init__.py` is what makes its directory
-    a flow, which is what that directory's `skills/` and everything beside it are found by,
-    and a link standing in for one leads to a file of some other name in some other directory.
-    So for one, only the directory it is in is followed.
+    links lead to it -- but an `__init__.py`'s own: that is what makes its directory a
+    package, and a link standing in for one leads to a file of some other name in some other
+    directory. So for one, only the directory it is in is followed.
 
     Args:
       file: The file, as found or as the code defined in it says.
@@ -80,8 +90,7 @@ def placed(file: str | os.PathLike[str]) -> Path:
     return Path(os.path.realpath(file.parent)) / ENTRY
 
 
-#: What a flow's own name is separated from the one inside it by. A module that holds one
-#: visible flow is named by itself; one that holds three names the others after it.
+#: What a flow's id is separated from the key of one of its entry points by.
 _INSIDE = ":"
 
 
@@ -91,7 +100,8 @@ class Offer(NamedTuple):
     Attributes:
       whose: Where it came from: a flowverse by name, or `local` and `user` for the flows of
         this project and of yours.
-      name: What to call it, which is what `-f` takes: `ralph_loop`, `alice/kernel`, `@local/x`.
+      name: What to call it, which is what `-f` takes: `ralph_loop`, `humanize1:gen-plan`,
+        `@local/x`.
       about: The line it says about itself, or "" for one that says nothing.
     """
 
@@ -100,177 +110,232 @@ class Offer(NamedTuple):
     about: str = ""
 
 
+class Held(NamedTuple):
+    """What one directory of flows holds.
+
+    Attributes:
+      flows: Every flow in it, each where it is -- the directory holding its `hmz.toml`, or
+        the archive -- and what its `hmz.toml` says; the first of an id where two share one.
+      refs: Every flowverse-ref in it, likewise: only in a directory of your own.
+      skipped: Everything in it that looked like one of those and is not taken, with why.
+    """
+
+    flows: list[tuple[Path, Flow]]
+    refs: list[tuple[Path, FlowverseRef]]
+    skipped: list[Skipped]
+
+
+def held(under: Path, *, mine: bool = False) -> Held:
+    """What one directory of flows holds, searched all the way down, nothing imported.
+
+    Args:
+      under: The directory, which may not be there at all.
+      mine: Whether it is one of your own, `local` or `user`, which may hold flowverse-refs
+        beside flows. An installed flowverse's holds flows alone.
+
+    Returns:
+      Its flows, its flowverse-refs and what was skipped, each in the order searched.
+    """
+    allowed = ("flow", "flow-ref", "flowverse-ref") if mine else ("flow",)
+    found, skipped = scan(under, allowed)
+    flows: list[tuple[Path, Flow]] = []
+    refs: list[tuple[Path, FlowverseRef]] = []
+    ids: dict[str, Path] = {}
+    for one in found:
+        said = one.manifest
+        if isinstance(said, Flow):
+            first = ids.get(said.id)
+            if first is not None:
+                skipped.append(
+                    Skipped(one.at, f"{first} is a flow called {said.id} already")
+                )
+                continue
+            ids[said.id] = one.at
+            flows.append((one.at, said))
+        elif isinstance(said, FlowverseRef):
+            refs.append((one.at, said))
+        else:
+            skipped.append(
+                Skipped(one.at, "a flow-ref is followed only inside a flowverse")
+            )
+    return Held(flows, refs, skipped)
+
+
 def found() -> list[Offer]:
     """Every flow there is to run, and where each came from.
 
     Every place asked the same question, which is :func:`offers`, and asked it in the order
     they are offered in: the ones installed out of Humanize's own index, then the ones installed
-    out of whatever flowverses have been added, then this project's own
-    flows and yours. One place works out what a flow is called and one place lists them,
-    because two of either is two things to drift apart -- and a name that has drifted is a name
-    `-f` will not take.
+    out of whatever flowverses have been added, then this project's own flows and yours.
 
     Returns:
-      One per flow there is to run, which is never one an index merely lists. One of
-      Humanize's is called as its index lists it -- `ralph_loop`, `alice/kernel` -- and every other
-      by `@<where it came from>/<name>` -- `@local/scheduler`, `@theirs/loop` -- so a flow of
-      yours that happens to share a name with one of Humanize's is a different flow here
-      rather than the same one, and is written down, offered and remembered under a name of
-      its own. A file that holds several says so, `<name>:<inside>` apiece.
+      One per entry point of every flow there is to run, which is never one an index merely
+      lists: `<id>` for a flow with one entry point and `<id>:<key>` apiece for one with
+      several -- Humanize's own bare and every other after `@<where it came from>/`, so a
+      flow of yours that happens to share an id with one of Humanize's is a different flow
+      here rather than the same one.
     """
     return [one for verse in flowverses() for one in offers(verse)]
 
 
-def entry(under: Path, name: str) -> Path | None:
-    """The file to run for the flow of that name in one directory of flows.
-
-    A flow is a module, and there are two shapes of one: a directory with an `__init__.py` in
-    it -- which is what a flow that brings skills or imports what came with it has to be --
-    and a single `.py` file, which is what a flow that is one function still is. The directory
-    wins where both are there, being the one that says most about itself.
+def entry(under: Path, name: str, *, mine: bool = False) -> Path | None:
+    """The directory of the flow called `name` in one directory of flows.
 
     Args:
       under: The directory the flows are in.
-      name: The flow, by the name it is offered under.
+      name: The flow's id.
+      mine: Whether it is one of your own, as :func:`held` takes it.
 
     Returns:
-      The path to run, or None where there is no such flow.
+      The directory holding its `hmz.toml` -- for an archive, the one it was unpacked into --
+      or None where there is no such flow, or its archive cannot be unpacked.
     """
-    beside = under / name / ENTRY
-    if beside.is_file():
-        return beside
-    alone = under / f"{name}.py"
-    return alone if alone.is_file() else None
+    for at_, said in held(under, mine=mine).flows:
+        if said.id == name:
+            try:
+                return opened(at_)
+            except ManifestError:
+                return None
+    return None
 
 
 def within(one: Flowverse, name: str) -> Path | None:
-    """The file to run for the flow of that name in one flowverse, wherever it keeps them.
+    """The directory of the flow called `name` in one flowverse, wherever it keeps it.
 
     Args:
       one: The flowverse.
-      name: The flow, by the name it is offered under.
+      name: The flow's id.
 
     Returns:
-      The path to run, or None where the flowverse holds no such flow.
+      The directory, or None where the flowverse holds no such flow.
     """
-    return entry(holds(one), name)
+    return entry(holds(one), name, mine=one.name in MINE)
 
 
-def offered(under: Path) -> list[str]:
+def beside(at_: Path, name: str) -> Path | None:
+    """The flow a name means from inside one flow: one of the same place, by its id.
+
+    Args:
+      at_: The directory of the flow asking.
+      name: The flow's id.
+
+    Returns:
+      Its directory: of the flow of that id in the place the flow asking is in, or -- for a
+      flow in no place, one named by its path -- of a flow directory of that id beside it.
+      None where there is neither.
+    """
+    from hmz import cache
+
+    real = Path(os.path.realpath(at_))
+    for verse in flowverses():
+        root = Path(os.path.realpath(holds(verse)))
+        if real.is_relative_to(root):
+            return within(verse, name)
+    if real.parent == Path(os.path.realpath(cache() / "archives")):
+        # Unpacked out of an archive: what is beside it is other archives, nothing of its.
+        return None
+    return _sibling(real.parent, name)
+
+
+def _sibling(under: Path, name: str) -> Path | None:
+    """The flow directory of that id directly inside one directory, its others unsearched."""
+    from .manifest import FILE, read
+
+    try:
+        children = sorted(under.iterdir())
+    except OSError:
+        return None
+    for child in children:
+        if child.name.startswith((".", "_")):
+            continue
+        try:
+            if not (child / FILE).is_file():
+                continue
+            said = read(child)
+        except (OSError, ManifestError):
+            continue
+        if isinstance(said, Flow) and said.id == name:
+            return child
+    return None
+
+
+def _names(said: Flow) -> list[tuple[str, str]]:
+    """What each entry point of a flow is offered as, and the line it says about itself."""
+    keys = sorted(said.entries)
+    if len(keys) == 1:
+        only = said.entries[keys[0]]
+        return [(said.id, only.description or said.description)]
+    return [(f"{said.id}{_INSIDE}{key}", said.entries[key].description) for key in keys]
+
+
+def offered(under: Path, *, mine: bool = False) -> list[str]:
     """Every flow in one directory of flows, by the name each is offered under.
 
     Args:
       under: The directory the flows are in, which may not be there at all.
+      mine: Whether it is one of your own, as :func:`held` takes it.
 
     Returns:
-      One name apiece, alphabetically and without repeating a name that is there both ways.
-      A name starting with an underscore is not a flow but something the flows beside it
-      import; nor is a directory with no entry point in it. Nor is a hidden one -- a `._x.py`
-      a macOS archive left behind, a flow put away as `.old` -- which no name may start with,
-      so listing one would be offering what `-f` refuses. Nothing at all where there is no
-      such directory.
+      One name per entry point, alphabetically: `<id>` for a flow with one, `<id>:<key>`
+      for one with several. Nothing at all where there is no such directory.
     """
-    found_: list[str] = []
-    try:
-        held = sorted(under.iterdir())
-    except OSError:
-        return []
-    for path in held:
-        name = path.name.removesuffix(".py")
-        if name.startswith(("_", ".")) or name in found_:
-            continue
-        if (path / ENTRY).is_file() or (path.is_file() and path.suffix == ".py"):
-            found_.append(name)
-    return found_
+    return sorted(
+        name for _, said in held(under, mine=mine).flows for name, _ in _names(said)
+    )
 
 
 def offers(one: Flowverse) -> list[Offer]:
     """Every flow one flowverse offers, and the name each is offered by.
 
     The one place that rule is written down. :func:`found` asks this of every flowverse in
-    turn, and so does anything that wants a single one's -- two places working out what a flow
-    is called is two places to drift, and a name that drifts is a name `-f` will not take.
+    turn, and so does anything that wants a single one's.
 
     Args:
       one: The flowverse.
 
     Returns:
-      One per flow, by directory, alphabetically: `@<flowverse>/<flow>`, except for Humanize's
-      own, which are called as its index lists them, `rlar` and `alice/kernel`. Yours are named
-      the same way as anybody else's -- `@local/scheduler`,
-      `@user/scheduler` -- so that a flow of yours sharing a name with one of Humanize's is
-      listed beside it under a name of its own rather than instead of it. One an index listed
-      under a user is called after the user too, `@theirs/alice/kernel`. The flow a bare ref
-      names -- the one named
-      after its directory, else the only visible one -- is listed by the directory's name, and every
-      other visible flow of the module as `<flow>:<inside>`; hidden flows are not listed, and a
-      directory that holds none is not among them -- a directory of flows has directories
-      beside them that are not one.
-
-      Nothing at all for a flowverse nothing has been installed out of, `official` included.
-
-    Note:
-      Reading a flow means importing it, so the entry point of every flow in the directory
-      the flowverse holds its flows in is imported to find out what it holds -- and nothing
-      outside them, which is what those directories are for. Whoever installed a flow is
-      trusting its repository with this machine; this is where that trust is spent.
+      One per entry point, alphabetically: `@<flowverse>/<id>[:<key>]`, except for
+      Humanize's own, which are called bare. The line each says is its entry point's
+      `description` in the flow's `hmz.toml`, or the flow's own for a flow with one entry
+      point. Nothing is imported to say so. Nothing at all for a flowverse nothing has been
+      installed out of, `official` included.
     """
-    from .verses import flows
+    return sorted(
+        (
+            Offer(one.name, called(one.name, name), said)
+            for _, flow in held(holds(one), mine=one.name in MINE).flows
+            for name, said in _names(flow)
+        ),
+        key=lambda offer: offer.name,
+    )
 
+
+def skipped() -> list[tuple[str, Skipped]]:
+    """Everything in a place flows are kept in that looks like a flow and is not taken.
+
+    Returns:
+      Each with the flowverse it is in, in the order the places are offered: a directory or
+      archive whose `hmz.toml` cannot be read, is of a type not taken there, or repeats an id.
+    """
     return [
-        Offer(one.name, called(one.name, name), said)
-        for base in flows(one)
-        if (at_ := within(one, base)) is not None
-        for name, said in _named(at_, base)
+        (verse.name, one)
+        for verse in flowverses()
+        for one in held(holds(verse), mine=verse.name in MINE).skipped
     ]
 
 
-def _named(at: Path, called: str) -> list[tuple[str, str]]:
-    """What each flow in one module is called, given what the module itself is called.
-
-    Args:
-      at: The module's entry point.
-      called: What the module is called where it was found.
+def pointed() -> list[tuple[str, str]]:
+    """Every flowverse-ref among your own flows, here and in your home directory.
 
     Returns:
-      One `(name, what it says about itself)` pair per visible flow: the module's own name for
-      the one a bare ref names, and `<called>:<inside>` for each of the rest. Nothing at all
-      for a module that defines no flow -- a directory of flows has files beside them that are
-      not one -- but just the module's name for one that could not be imported: a file that
-      will not import is still a flow somebody named, and saying so where they pick it is
-      better than leaving it off the list.
+      Each as the name of the directory it is in and the URL it holds, nearest first.
     """
-    from hmz.flows import FlowException
-
-    from .loading import module_of, pick
-
-    try:
-        module = module_of(at, None)
-        flows = module.flows()
-    except (FlowException, OSError):
-        return [(called, "")]
-    visible = [one for one in flows.values() if not one.hidden]
-    try:
-        bare = pick(module, "", called)
-    except FlowException:
-        bare = None
-    said: list[tuple[str, str]] = []
-    if bare is not None and not bare.hidden:
-        # The module's own docstring where the flow it is named for says nothing: a module
-        # that is one flow is documented as that flow, and its first line is what it does.
-        said.append((called, bare.description or _first(module.module.__doc__)))
-    said.extend(
-        (f"{called}{_INSIDE}{one.name}", one.description or "")
-        for one in sorted(visible, key=lambda one: one.name)
-        if one is not bare
-    )
-    return said
-
-
-def _first(doc: str | None) -> str:
-    """The first line of a docstring, or "" for none."""
-    said = (doc or "").strip().splitlines()
-    return said[0].strip() if said else ""
+    return [
+        (at_.name, said.url)
+        for verse in flowverses()
+        if verse.name in MINE
+        for at_, said in held(holds(verse), mine=True).refs
+    ]
 
 
 def about(named_: str) -> str:
@@ -280,7 +345,7 @@ def about(named_: str) -> str:
       named_: What the flow is called, as :func:`found` calls it.
 
     Returns:
-      The line, or "" for a flow that says nothing or cannot be read.
+      What :func:`shown` says it says; "" for a flow that says nothing or cannot be read.
     """
     from hmz.flows import FlowException
 
@@ -288,19 +353,62 @@ def about(named_: str) -> str:
         flow = resolved(named_)
     except (FlowException, OSError):
         return ""
-    if flow.description or inside(named_) or flow.home is None:
+    home = flow.home
+    if home is None:
         return flow.description or ""
-    # The module's own docstring where the flow a bare name means says nothing, as the list
-    # of flows says it: a module that is one flow is documented as that flow.
-    return _first(flow.home.module.__doc__)
+    return shown(flow)[1]
+
+
+def described(named_: str) -> Declaration:
+    """Everything the flow a name comes to declares, named and described as it is shown.
+
+    Args:
+      named_: What the flow is called, as :func:`resolved` takes it.
+
+    Returns:
+      Its declaration, with the name and line :func:`shown` gives it.
+
+    Raises:
+      FlowException: As :func:`resolved` raises it, or describing it does.
+    """
+    import dataclasses
+
+    flow = resolved(named_)
+    name, line = shown(flow)
+    return dataclasses.replace(flow.describe(), name=name, description=line or None)
+
+
+def shown(flow: FlowImpl) -> tuple[str, str]:
+    """What a flow is shown as, and the line it says: its `hmz.toml`'s, over `@flow`'s.
+
+    The line is what a list of flows shows too: the entry point's `description`, else -- for
+    a flow with one entry point -- the flow's own, and only then the one `@flow` gives it,
+    which a list does not import the flow to read.
+
+    Args:
+      flow: The flow, loaded.
+
+    Returns:
+      The `name` of the entry point its `hmz.toml` declares it as, else the one `@flow` gives
+      it; and the line.
+    """
+    home = flow.home
+    said = (
+        None
+        if home is None
+        else home.manifest.entries.get(flow.ref.rpartition(_INSIDE)[2])
+    )
+    if home is None or said is None:
+        return flow.name, flow.description or ""
+    own = home.manifest.description if len(home.manifest.entries) == 1 else ""
+    return said.name or flow.name, said.description or own or flow.description or ""
 
 
 def resolved(named_: str) -> FlowImpl:
     """The flow a name comes to, loaded, as a way in runs it.
 
     Anything :func:`hmz.flows.load` takes where no flow is asking: a bare name nearest first,
-    `[@<flowverse>/][<user>/]<flow>`, either with `:<inside>`, a path, or a
-    `git+<url>[#<subdir>]` ref,
+    `[@<flowverse>/]<id>`, either with `:<key>`, a path, or a `git+<url>[#<subdir>]` ref,
     which is fetched here, on this thread.
 
     Args:
@@ -317,7 +425,7 @@ def resolved(named_: str) -> FlowImpl:
       FlowDefinitionError: If what it names is written wrong or will not import.
       FlowLoadConflict: If loading it would replace a module a run going now uses.
     """
-    from hmz.flows import FlowNotFound
+    from hmz.flows import FlowNotFound, FlowRefError
 
     from .engine import FlowImpl
     from .loading import load
@@ -333,6 +441,15 @@ def resolved(named_: str) -> FlowImpl:
         if not why:
             raise
         raise FlowNotFound(f"{named_}: {why}") from missing
+    except FlowRefError:
+        # A name said the way names were before the `@` is no name now, and is told what is.
+        asked = _split(named_)[0]
+        now = renamed(asked, [one.name for one in flowverses()])
+        if now == asked:
+            raise
+        raise FlowNotFound(
+            f"{named_}: a flow of {asked.partition('/')[0]} is called {now} now"
+        ) from None
     if isinstance(found_, FlowImpl):
         flow = found_
     else:
@@ -347,8 +464,8 @@ def resolved(named_: str) -> FlowImpl:
 def _missing(named_: str) -> str:
     """Why a flow that was named is not there, where something other than a typo is why.
 
-    An index lists flows nobody has installed, so "no such flow" would be the answer to a name
-    that is right, given by the one thing that knows where it could be had. And an index is
+    A flowverse lists flows nobody has installed, so "no such flow" would be the answer to a name
+    that is right, given by the one thing that knows where it could be had. And a flowverse is
     offered before it is fetched -- `official` is there from the start -- so a name could be
     right about an index that has not been downloaded yet. A name that said which place it came
     from is a question about that place alone; a bare one is asked of every one of them. And
@@ -368,13 +485,15 @@ def _missing(named_: str) -> str:
         whose, flow = split(asked)
     except ValueError:
         return ""
-    outright = asked.startswith(AT) or "/" in flow
+    outright = asked.startswith(AT)
     places = [
         one
         for one in flowverses()
         if one.url and (one.name == whose if outright else True)
     ]
-    listing = [one.name for one in places if flow in index(one).flows()]
+    listing = [
+        one.name for one in places if index(one, resolve=False).find(flow) is not None
+    ]
     if listing:
         return f"not installed -- install it from /flow (flowverse {listing[0]})"
     now = renamed(asked, [one.name for one in flowverses()])
@@ -407,19 +526,19 @@ def _split(named_: str) -> tuple[str, str]:
 
 
 def find(named_: str) -> str:
-    """Where the entry point of the flow called this is.
+    """Where the flow called this is.
 
     Args:
-      named_: A flow's name -- `ralph_loop`, `alice/kernel`, `@local/scheduler`,
-        `humanize1:gen-plan` -- or the path to a flow, which starts with `.`, `/` or `~`: its
-        directory, or the file to run outright.
+      named_: A flow's name -- `ralph_loop`, `@local/scheduler`, `humanize1:gen-plan` -- or
+        the path to a flow, which starts with `.`, `/` or `~`: its directory, or an archive
+        of it.
 
     Returns:
-      The path to run: the flow the flowverse named holds, else the nearest flow of a bare
-      name, else what the path names -- and "" if nothing answers to it, which is never a
-      file: a name that happens to be a file where this runs, `demo.py`, is a name and not
-      a path, so nothing a name comes back as is mistaken for a flow. Resolved, since a
-      flow is free to change the working directory the name was resolved against.
+      The directory holding its `hmz.toml` -- for an archive, the one it was unpacked into:
+      the flow the flowverse named holds, else the nearest flow of a bare name, else the
+      directory the path names, whatever it holds -- and "" if nothing answers to it. A name
+      that happens to be a directory where this runs is a name and not a path. Resolved,
+      since a flow is free to change the working directory the name was resolved against.
     """
     at_, _ = _split(named_)
     if pathed(at_):
@@ -428,36 +547,38 @@ def find(named_: str) -> str:
         whose, flow = split(at_)
     except ValueError:
         return ""
-    if at_.startswith(AT) or "/" in flow:
-        # Named outright -- `@local/scheduler`, `alice/kernel` -- which is the spelling that
-        # says which place it came from, and so the one that cannot be stood in for.
+    if at_.startswith(AT):
+        # Named outright -- `@local/scheduler` -- which is the spelling that says which place
+        # it came from, and so the one that cannot be stood in for.
         verse = named(whose)
         places = [] if verse is None else [verse]
     else:
         # Nearest wins: this project, then yours, then whatever there is to run -- so a flow
-        # of your own may stand in for one of Humanize's by taking its name.
+        # of your own may stand in for one of Humanize's by taking its id.
         places = nearest()
     for verse in places:
-        beside = within(verse, flow)
-        if beside is not None:
-            return str(placed(beside))
+        found_ = within(verse, flow)
+        if found_ is not None:
+            return os.path.realpath(found_)
     return ""
 
 
 def _path(said: str) -> str:
-    """The file a path names a flow by, or "" for one that names none.
+    """The directory a path names a flow by, or "" for one that names none.
 
-    In both the shapes a flow is: the directory it is, the file it is for whoever points at one
-    outright -- a flow being written, a file a test wrote out -- and the `.py` beside a path
-    with the extension left off, which is how a single-file flow is written down anywhere its
-    name is not what it is called by. A relative one is read from the workspace
-    :func:`hmz.working_in` names, where there is one, rather than from wherever the process
-    serving that workspace happens to be run in.
+    A directory, whatever it holds -- loading one with no `hmz.toml` says so -- or an archive,
+    unpacked. A relative one is read from the workspace :func:`hmz.working_in` names, where
+    there is one, rather than from wherever the process serving that workspace happens to be
+    run in.
     """
-    said = os.path.join(here().parent, said)
-    for shape in (os.path.join(said, ENTRY), said, f"{said}.py"):
-        if os.path.isfile(shape):
-            return str(placed(shape))
+    path = Path(os.path.join(here().parent, said))
+    if path.is_dir():
+        return os.path.realpath(path)
+    if path.is_file():
+        try:
+            return os.path.realpath(opened(path))
+        except ManifestError:
+            return ""
     return ""
 
 
@@ -468,14 +589,9 @@ def at(named_: str) -> str:
       named_: A flow's name, as :func:`find` takes it.
 
     Returns:
-      The directory its `__init__.py` is in, and "" for a name nothing answers to -- and for
-      a flow that is a single file, which has no directory of its own: what is beside such a
-      flow is the other flows, and none of it came with this one.
+      The directory its `hmz.toml` is in, and "" for a name nothing answers to.
     """
-    found_ = find(named_)
-    if os.path.basename(found_) != ENTRY:
-        return ""
-    return os.path.dirname(found_)
+    return find(named_)
 
 
 def inside(named_: str) -> str:
@@ -493,11 +609,12 @@ def inside(named_: str) -> str:
 def fork(named_: str, into: str | os.PathLike[str] | None = None) -> str:
     """Copies one flow into this project's own, to be changed however you like.
 
-    A flow is a directory, which is what makes this a copy rather than a rewrite: the entry
-    point, whatever it imports beside it and the `skills/` it brings all come across, and what
-    lands is a flow of yours under the name it already had. Yours are looked in first, so from
-    then on that name means the copy -- `@theirs/rlar` forked is `@local/rlar`, and `-f rlar`
-    runs what you have since made of it.
+    A flow is a directory, which is what makes this a copy rather than a rewrite: its
+    `hmz.toml`, its entry points, whatever they import beside them and the `skills/` it brings
+    all come across, and what lands is a flow of yours under the id it already had. Yours are
+    looked in first, so from then on that id means the copy -- `@theirs/rlar` forked is
+    `@local/rlar`, and `-f rlar` runs what you have since made of it. A flow that came as an
+    archive lands as the directory it unpacks to.
 
     Which is the way to change a flow at all: an installed flow is somebody else's release and
     is installed again over whatever was written into it, so an edit made there is an edit
@@ -511,29 +628,38 @@ def fork(named_: str, into: str | os.PathLike[str] | None = None) -> str:
       The directory it was copied to.
 
     Raises:
-      ValueError: If there is no such flow, or there is already one of that name there --
+      ValueError: If there is no such flow, or there is already something of its id there --
         which is a copy to edit, run or take away rather than one to write over.
     """
     import shutil
     import tempfile
 
     from .index import RECORD
+    from .manifest import read
 
     found_ = find(named_)
     if not found_:
         raise ValueError(f"there is no flow called {named_} to copy")
-    beside = os.path.dirname(found_)
-    whole = os.path.basename(found_) == ENTRY
-    name = os.path.basename(beside) if whole else os.path.basename(found_)
+    try:
+        said = read(Path(found_))
+    except ManifestError as why:
+        raise ValueError(f"{named_} is no flow to copy: {why}") from None
+    if not isinstance(said, Flow):
+        raise ValueError(f"{named_} is a {said.type}, not a flow to copy")  # noqa: TRY004
+    name = said.id
+    mine_ = (
+        Path(os.path.expanduser(str(into))) if into is not None else here() / "flows"
+    )
+    for at_, other in held(mine_, mine=True).flows:
+        if other.id == name:
+            raise ValueError(
+                f"there is already a flow of your own called {name}, at {at_}"
+            )
     # This project's own through its directory, which moves one kept under the name it had
     # before: a copy made into a new `.hmz/` would hide every flow still in the old one.
     mine = os.path.expanduser(str(into)) if into is not None else str(here() / "flows")
     at_ = os.path.join(mine, name)
-    # Both shapes of the name, whichever this one is: a flow is a directory or a file, the
-    # directory wins the name where there is one of each, and a copy that landed beside a
-    # flow of yours would take that flow's name away without touching the file it is in.
-    stem = at_.removesuffix(".py")
-    if os.path.exists(stem) or os.path.exists(stem + ".py"):
+    if os.path.lexists(at_):
         raise ValueError(f"there is already a flow of your own at {at_}")
     os.makedirs(mine, exist_ok=True)
     # Copied beside and then moved into place: a copy that fails partway -- a disk that filled,
@@ -541,17 +667,14 @@ def fork(named_: str, into: str | os.PathLike[str] | None = None) -> str:
     # is a flow that will not run, cannot be forked again, and hides the one it was copied from.
     holding = tempfile.mkdtemp(dir=mine, prefix=f".{name}.")
     try:
-        held = os.path.join(holding, name)
-        if whole:
-            # The whole directory: what a flow is made of travels with it, which is what makes
-            # a copy of one a flow rather than half of one. Not the record an installed one
-            # carries, which would say the copy is a release of somebody else's.
-            shutil.copytree(beside, held, ignore=shutil.ignore_patterns(RECORD))
-        else:
-            # A flow that is one file is copied as one: a flow is a module, and this is the
-            # shape that module has.
-            shutil.copy2(found_, held)
-        os.replace(held, at_)
+        held_ = os.path.join(holding, name)
+        # The whole directory: what a flow is made of travels with it, which is what makes a
+        # copy of one a flow rather than half of one. Not the record an installed one carries,
+        # which would say the copy is a release of somebody else's.
+        shutil.copytree(
+            found_, held_, ignore=shutil.ignore_patterns(RECORD, "__pycache__")
+        )
+        os.replace(held_, at_)
     finally:
         shutil.rmtree(holding, ignore_errors=True)
     return at_

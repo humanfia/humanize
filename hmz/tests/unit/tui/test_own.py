@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.tui import own
+from hmz.tui import own, pick
 from hmz.tui.own import Kept
 
 if TYPE_CHECKING:
@@ -16,26 +16,34 @@ if TYPE_CHECKING:
 
 
 class _Settings:
-    """`hmz.coganchor.settings`, as much of it as is asked: one mapping, read and changed."""
+    """This machine's daemon, as much of it as is asked: `settings.set` of `look`.
+
+    What it writes is held as `settings.toml` holds it, under `tui`, beside the rest.
+    """
 
     def __init__(self) -> None:
         self.held: dict[str, Any] = {}
         self.fails = False
 
-    def read(self) -> dict[str, Any]:
-        return dict(self.held)
-
-    def changes(self, change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+    def keeps_here(self, workspace: str, **said: Any) -> dict[str, Any]:
+        del workspace
         if self.fails:
-            raise OSError("read-only")
-        change(self.held)
-        return dict(self.held)
+            raise OSError("not reached")
+        now: object = self.held.get("tui")
+        beside = cast("dict[str, Any]", now) if isinstance(now, dict) else {}
+        written: dict[str, Any] = {**beside, **said["look"]}
+        self.held["tui"] = written
+        return {"look": dict(written)}
+
+    def look(self) -> object:
+        """`look`, as `settings.get` answers it."""
+        return self.held.get("tui")
 
 
 @pytest.fixture
 def settings(monkeypatch: pytest.MonkeyPatch) -> _Settings:
     held = _Settings()
-    monkeypatch.setattr(own, "settings", held)
+    monkeypatch.setattr(pick, "keeps_here", held.keeps_here)
     return held
 
 
@@ -75,8 +83,7 @@ def test_the_language_is_the_one_kept_or_else_the_systems(
 
 
 def test_nothing_written_is_every_default(settings: _Settings) -> None:
-    del settings
-    assert own.read() == Kept("humanize", "auto", "")
+    assert own.kept(settings.look()) == Kept("humanize", "auto", "")
 
 
 def test_what_is_chosen_is_kept_under_tui_and_the_rest_left(
@@ -94,7 +101,7 @@ def test_what_is_chosen_is_kept_under_tui_and_the_rest_left(
         "details": True,
         "tui": {"theme": "devoted-pink", "appearance": "light", "language": ""},
     }
-    assert own.read() == Kept("devoted-pink", "light", "")
+    assert own.kept(settings.look()) == Kept("devoted-pink", "light", "")
 
 
 def test_what_else_is_under_the_key_is_left_beside_what_is_kept(
@@ -127,10 +134,10 @@ def test_a_key_not_named_is_left_as_it_was_written_however_it_reads(
 
 def test_what_is_kept_and_not_known_is_read_as_not_there(settings: _Settings) -> None:
     settings.held["tui"] = {"theme": "gone", "appearance": 3, "language": "tlh"}
-    assert own.read() == Kept()
+    assert own.kept(settings.look()) == Kept()
 
     settings.held["tui"] = "dark"
-    assert own.read() == Kept()
+    assert own.kept(settings.look()) == Kept()
 
 
 def test_what_cannot_be_written_is_kept_for_as_long_as_this_runs(
@@ -142,12 +149,12 @@ def test_what_cannot_be_written_is_kept_for_as_long_as_this_runs(
     assert own.keep(language="zh-Hans") == Kept("surviving-jade", "auto", "zh-Hans")
 
     assert settings.held == {}
-    assert own.read() == Kept("surviving-jade", "auto", "zh-Hans")
+    assert own.kept(settings.look()) == Kept("surviving-jade", "auto", "zh-Hans")
 
     # Written once it can be, with what was only held until then.
     settings.fails = False
     assert own.keep(appearance="dark") == Kept("surviving-jade", "dark", "zh-Hans")
-    assert own.read() == Kept("surviving-jade", "dark", "zh-Hans")
+    assert own.kept(settings.look()) == Kept("surviving-jade", "dark", "zh-Hans")
     assert settings.held["tui"]["theme"] == "surviving-jade"
 
 

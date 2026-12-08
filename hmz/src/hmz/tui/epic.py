@@ -48,7 +48,7 @@ from .pick import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from hmz.runtime.epic import Called, Ran, Session
+    from hmz.model.epics import Called, Ran, Session
 
 __all__ = ["Graph", "SessionRead"]
 

@@ -1,7 +1,8 @@
 # ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
 # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
 # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
-# {env:...}, {flow:...}, {harness:...}, {account:...} what an env, a flow, a harness or an account names.
+# {env:...}, {flow:...}, {harness:...}, {account:...} what an env, a flow, a harness or an account names;
+# {flowverse:url} and {flow-ref:url} the url of a flowverse-ref, a flowverse's hmz.toml or a flow-ref.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: daemon
@@ -19,6 +20,7 @@ filesystem:
     - ${HOME}/.hmz/**
     - ${HOME}/.cache/humanize/litellm/**
     - ${HOME}/.ssh/config  # and the files it includes; never an identity file
+    - "{rpc:config}"  # an ssh config runtimes.hosts or runtimes.import names, and the files it includes
     - "{harness:home}/**"  # each harness's real home: ~/.claude, ~/.claude.json, ~/.codex, ~/.dsh, ~/.grok, ~/.kimi-code, ~/.pi/agent, ~/.omp/agent, ~/.qwen, ~/.local/share/opencode, ~/.local/share/mimocode, ~/.cursor, ~/.minimax, ~/.gemini/antigravity-cli, or where its variable moves it
     # Managed settings of the harnesses:
     - /Library/Managed Preferences/com.anthropic.claudecode.plist
@@ -36,6 +38,8 @@ filesystem:
     - ${QWEN_CODE_TRUSTED_FOLDERS_PATH}
     - "{workspace}/**"
     - "{flow:dir}/**"
+    - "{flowverse:url}/**"  # a flowverse, or an archive of one, a flowverse-ref names by its path, read in place
+    - "{flow-ref:url}/**"  # a flow, or an archive of one, a flow-ref names by its path
     - "{import:archive}"  # a .hmzepic a client uploads
     - bin/*/coganchor  # the builds beside the package hmz.coganchor
   write:
@@ -46,6 +50,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
     - "{workspace}/**"  # through a local env, and <workspace>/.hmz/flows/
+    - ${XDG_CACHE_HOME}/hmz/archives/**  # a flow archive unpacked, by its SHA-256
     - "{harness:home}/{harness:kept-paths}"  # a session forked or carried on, not kept in an epic
   create:
     - ${XDG_CONFIG_HOME}/hmz/**
@@ -62,6 +67,7 @@ filesystem:
     - "{workspace}/**"
   delete:
     - ${XDG_DATA_HOME}/hmz/**
+    - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
     - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
@@ -79,9 +85,10 @@ network:
     - https://openllmprices.com:443/data/prices.json
     - https://{settings:prices}
     - https://o4511914126344192.ingest.us.sentry.io:443
-    - https://github.com:443/humanfia/flowverse
+    - git+https://github.com:443/humanfia/flowverse  # the official flowverse: git ls-remote, clone, fetch
     - https://github.com:443/{owner}/{repo}  # a flow's repository, or a skill a flow names
-    - git+{settings:flowverses}  # an added flowverse, over https or ssh
+    - "{flowverse:url}"  # git+<repository> (ls-remote, shallow clone, fetch) or an https:// archive, downloaded through no proxy
+    - "{flow-ref:url}"  # git+<repository> (ls-remote --tags, clone of the version installed) or an https:// archive
     - git+{flow:repository}
     - git+{settings:backup}  # each backup target
     - ssh://{settings:runtimes}:*  # ssh runtimes and targets, docker ssh endpoints, swarm nodes

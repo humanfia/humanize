@@ -18,7 +18,7 @@ Write a flow that sends one task to three agent sessions at once. Each session w
 
 ## 1. Declare what the flow needs
 
-Create `.hmz/flows/best_of/__init__.py` in your project and declare its roles and settings:
+Create `.hmz/flows/best_of/__init__.py` (with an `hmz.toml` beside it declaring the entry point `best_of`, as in [Anatomy of a flow](/builder/flow#write-a-flow)) in your project and declare its roles and settings:
 
 ```python
 import asyncio

@@ -14,7 +14,7 @@ An environment is a working directory on a machine. A flow declares one role for
 Subclass `EnvCollection` with one key per role. Type each role as `Env` or `LocalEnv`, and add mixins for the methods the flow calls on it.
 
 ```python
-# .hmz/flows/tested/__init__.py
+# .hmz/flows/tested/__init__.py, its entry point tested declared in .hmz/flows/tested/hmz.toml
 from hmz.flows import (
     Agent,
     AgentCollection,

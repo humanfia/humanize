@@ -119,6 +119,9 @@ def _talks() -> str:
     at = Path(tempfile.mkdtemp(prefix="hmz-talk-")) / "talk"
     at.mkdir()
     (at / "__init__.py").write_text(TALK)
+    from tests.integration.doubles_core import declare
+
+    declare(at, TALK)
     return str(at)
 
 
@@ -366,6 +369,9 @@ def own_flow(workspace: Path, source: str = WRITES) -> None:
     flow = workspace / ".hmz" / "flows" / "writes"
     flow.mkdir(parents=True)
     (flow / "__init__.py").write_text(source)
+    from tests.integration.doubles_core import declare
+
+    declare(flow, source)
 
 
 async def set_up_own_flow(pilot: Pilot[None]) -> None:

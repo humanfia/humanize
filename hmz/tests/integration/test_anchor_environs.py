@@ -31,6 +31,7 @@ from hmz.flows import (
     EnvUnavailable,
     ResourceUnmet,
 )
+from hmz.model import machines
 from hmz.runtime.flowing.environing import MachineEnvDriver
 from hmz.runtime.flowing.environing_docker import HOST, PID, PROVIDER
 from hmz.runtime.flowing.environments import local_env, open_env, probe
@@ -334,8 +335,8 @@ async def test_a_docker_environment_works_in_a_running_container_and_leaves_it_r
     far.answer("inspect", "true\n")
     user = f"{os.getuid()}:{os.getgid()}"
     store.write(
-        store.new(
-            store.DOCKER,
+        machines.new(
+            machines.DOCKER,
             "kept",
             container="kept-box",
             exec_user=user,
@@ -371,7 +372,7 @@ async def test_a_running_container_a_runtime_names_that_is_not_is_unavailable(
     far: Fakes, work: Path
 ) -> None:
     far.answer("inspect", "false\n")
-    store.write(store.new(store.DOCKER, "kept", container="kept-box"))
+    store.write(machines.new(machines.DOCKER, "kept", container="kept-box"))
     driver = _opened(f"work=docker@kept{work}")
     try:
         with pytest.raises(
@@ -486,7 +487,7 @@ async def _probed(driver: MachineEnvDriver) -> None:
 async def test_a_docker_runtime_naming_a_prefix_starts_its_containers_under_it(
     far: Fakes, work: Path
 ) -> None:
-    store.write(store.new(store.DOCKER, "team", name_prefix="team-a"))
+    store.write(machines.new(machines.DOCKER, "team", name_prefix="team-a"))
 
     await _probed(_opened(f"work=docker@team{work}"))
 
@@ -497,7 +498,7 @@ async def test_a_swarm_runtime_naming_a_prefix_creates_its_services_under_it(
     far: Fakes, work: Path
 ) -> None:
     _swarm(far)
-    store.write(store.new(store.SWARM, "team", name_prefix="team-a"))
+    store.write(machines.new(machines.SWARM, "team", name_prefix="team-a"))
 
     await _probed(_opened(f"work=swarm@team{work}"))
 
@@ -553,7 +554,7 @@ async def test_swarm_environments_past_their_runtimes_task_limit_are_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, work: Path
 ) -> None:
     manager = swarm(tmp_path, monkeypatch, starting=1.0)
-    store.write(store.new(store.SWARM, "team", max_tasks=1))
+    store.write(machines.new(machines.SWARM, "team", max_tasks=1))
     first, second = (_opened(f"{role}=swarm@team{work}") for role in ("one", "two"))
     try:
         said = await asyncio.gather(probe(first), probe(second), return_exceptions=True)
@@ -776,7 +777,7 @@ def test_a_placement_anchors_the_agent_to_the_machine_it_names(
 def cluster(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fakes:
     """A cluster of one node, this machine, saved as `hpc` with this interpreter on it."""
     made = slurm(tmp_path, monkeypatch)
-    store.write(store.new(store.SLURM, "hpc", python=sys.executable, max_jobs=2))
+    store.write(machines.new(machines.SLURM, "hpc", python=sys.executable, max_jobs=2))
     return made
 
 
@@ -785,7 +786,7 @@ def cluster(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fakes:
 async def test_a_slurm_environment_works_on_a_job_of_its_own(
     cluster: Fakes, work: Path, via: str
 ) -> None:
-    store.write(store.new(store.SLURM, "hpc", python=sys.executable, via=via))
+    store.write(machines.new(machines.SLURM, "hpc", python=sys.executable, via=via))
     driver = _opened(f"work=slurm@hpc{work}")
     try:
         await probe(driver)

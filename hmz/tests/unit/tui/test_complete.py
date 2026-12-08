@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import os
+import time
 import types
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pytest
 
-import hmz.runtime.flowing
 from hmz.model.agents import NativeCommand
 from hmz.tui import complete
 from hmz.tui.complete import VIEWS, Command, hinted, offered, paths, tagged
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Callable, Iterator
 
 
 def _does(app: object, words: list[str]) -> None:
@@ -31,18 +33,31 @@ COMMANDS = (
 )
 
 
+def _daemon(listed: Callable[[], list[str]]) -> Any:
+    """This machine's daemon, answering `flows.list` with the flows `listed` names."""
+    peer = mock.MagicMock()
+
+    def call(method: str, params: dict[str, Any], **_: object) -> dict[str, Any]:
+        assert method == "flows.list"
+        assert params["workspace"] == str(Path.cwd())
+        return {"flows": [{"whose": "user", "name": one} for one in listed()]}
+
+    peer.call.side_effect = call
+    return mock.patch("hmz.reach.link.dialed", return_value=(peer, None))
+
+
 @pytest.fixture(autouse=True)
-def flows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
-    """The flows there are, as `hmz.runtime.flowing` would list them."""
+def flows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[list[str]]:
+    """The flows there are, as this machine's daemon would list them."""
     names = ["chat", "rlar", "rlar2", "review"]
     # A directory of the test's own, since a reading of the flows is kept per directory.
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        hmz.runtime.flowing,
-        "found",
-        lambda: [types.SimpleNamespace(name=one) for one in names],
-    )
-    return names
+    with (
+        mock.patch("hmz.reach.local.start"),
+        mock.patch("hmz.where.at"),
+        _daemon(lambda: names),
+    ):
+        yield names
 
 
 def test_a_command_is_offered_in_every_view_by_default() -> None:
@@ -136,18 +151,40 @@ def test_the_flows_are_read_once_for_a_moment_of_typing(
 ) -> None:
     reads: list[None] = []
 
-    def found() -> list[types.SimpleNamespace]:
+    def listed() -> list[str]:
         reads.append(None)
-        return [types.SimpleNamespace(name="once")]
+        return ["once"]
 
-    monkeypatch.setattr(hmz.runtime.flowing, "found", found)
     # One moment of the clock, so that every keystroke here falls inside it.
     monkeypatch.setattr(complete, "time", types.SimpleNamespace(monotonic=lambda: 7.0))
 
-    for typed in ("$", "$o", "$on"):
-        assert offered(typed, COMMANDS) == ["$once"]
+    with _daemon(listed):
+        for typed in ("$", "$o", "$on"):
+            assert offered(typed, COMMANDS) == ["$once"]
 
     assert len(reads) == 1
+
+
+def test_a_daemon_not_reached_is_asked_again_a_moment_later_off_the_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [7.0]
+    monkeypatch.setattr(
+        complete, "time", types.SimpleNamespace(monotonic=lambda: now[0])
+    )
+    with mock.patch("hmz.reach.link.dialed", side_effect=OSError("not up")) as dial:
+        assert offered("$", COMMANDS) == []
+        # Not at every keystroke of the same moment.
+        assert offered("$r", COMMANDS) == []
+        assert dial.call_count == 1
+
+    now[0] = 9.5
+    # The moment has passed: asked again off the loop, the last answer standing meanwhile.
+    assert offered("$r", COMMANDS) == []
+    deadline = time.monotonic() + 10
+    while not offered("$r", COMMANDS) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert offered("$r", COMMANDS) == ["$rlar", "$rlar2", "$review"]
 
 
 @pytest.mark.parametrize(

@@ -51,8 +51,9 @@ from textual.widgets import Input, Label, OptionList
 from textual.widgets.option_list import Option
 
 from hmz.model.agents import Runs, read_back, written
-from hmz.runtime.telemetry import KEPT, SENT
-from hmz.runtime.watching.notices import KINDS, prefer, preferences
+from hmz.model.look import APPEARANCES
+from hmz.model.notices import KINDS, preferences
+from hmz.model.reports import KEPT, SENT
 from hmz.words import LANGUAGES, speak, t
 
 from . import humanfia, own
@@ -92,6 +93,7 @@ from .pick import (
     agents_here,
     bad,
     complete,
+    keeps_here,
     kept_here,
     switched,
 )
@@ -381,9 +383,10 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         #: The agent a new chat in this directory talks to, or None where none was chosen.
         self._chat_agent: Runs | None = None
         self._chat_agent_was: Runs | None = None
-        #: Which kinds of notice are told, and whether the system shows them too: kept with the
-        #: web interface's, under `notifications` in this machine's `settings.toml`.
-        wanted = preferences()
+        #: Which kinds of notice are told, and whether the system shows them too: kept by this
+        #: machine's daemon, under `notifications` in its `settings.toml`, and read with the
+        #: Workspace page (:meth:`_read_workspace`).
+        wanted = preferences({})
         self._kinds: dict[str, bool] = dict(wanted["kinds"])
         self._kinds_was = dict(self._kinds)
         self._system: bool = wanted["system"]
@@ -399,6 +402,10 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         #: Whether the Daemon group is being read off a daemon just picked, or saved.
         self._switching = self._saving = False
         self._offered = dict(agents)
+        #: How this person's interface is drawn and what it is written in, as it is kept:
+        #: what the cursor is on is shown, and this is what is put back. Read with the
+        #: Workspace page, off this machine's daemon.
+        self._kept = own.kept(None)
         try:
             self._read_general()
             self._read_workspace()
@@ -409,9 +416,6 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         self._tab = _TABS[PAGES[page or 0]]
         #: The row each page's cursor was last on, by id, for when it is gone back into.
         self._cursors: dict[int, str] = {}
-        #: How this person's interface is drawn and what it is written in, as it is kept:
-        #: what the cursor is on is shown, and this is what is put back.
-        self._kept = own.read()
         self._was = self._arrives(self._tab)
 
     def _ask(self) -> None:
@@ -446,6 +450,13 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         Nothing is written down here as far as a daemon not reached says.
         """
         said = kept_here(self._workspace)
+        # This interface's own, which are this machine's whichever daemon is aimed at.
+        self._kept = own.kept(said.get("look"))
+        wanted = said.get("notifications")
+        if isinstance(wanted, dict):
+            held = preferences({"notifications": wanted})
+            self._kinds, self._system = held["kinds"], held["system"]
+            self._kinds_was, self._system_was = dict(self._kinds), self._system
         chat = str(said.get("chat") or "")
         self._chat_agent = self._chat_agent_was = read_back(chat) if chat else None
         self._flow = str(said.get("flow") or "")
@@ -654,9 +665,19 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         Args:
           row: The row, by id.
         """
-        chosen = self._candidate(row)
-        self._kept = own.keep(
-            theme=chosen.theme, appearance=chosen.appearance, language=chosen.language
+        self._kept = self._candidate(row)
+        self._keeping(self._kept)
+
+    @work(group="look", exclusive=True)
+    async def _keeping(self, chosen: own.Kept) -> None:
+        """Writes down what was just kept, off the event loop, and says it was saved."""
+        import asyncio
+
+        self._kept = await asyncio.to_thread(
+            own.keep,
+            theme=chosen.theme,
+            appearance=chosen.appearance,
+            language=chosen.language,
         )
         self._said = escape(t("Saved"))
         self._fill()
@@ -1050,7 +1071,7 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         listing = self.query_one("#choices", OptionList)
         self._follows(listing)
         kept, used = self._kept, t("In use")
-        rows = [f"{_MODE}{one}" for one in own.APPEARANCES]
+        rows = [f"{_MODE}{one}" for one in APPEARANCES]
         rows += [f"{_PAIR}{one}" for one in humanfia.PRESETS]
         landing = self._lands(rows)
         options = [self._heading(t("Appearance"))]
@@ -1690,18 +1711,24 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
 
         told = list(self._told)
         local = await asyncio.to_thread(self._writes, told)
+        notifications: dict[str, Any] | None = None
         if self._pending(_NOTIFICATIONS):
+            # What was changed here alone: another interface may have changed the rest.
+            changed: dict[str, Any] = {
+                "kinds": {
+                    kind: on
+                    for kind, on in self._kinds.items()
+                    if on != self._kinds_was[kind]
+                }
+            }
+            if self._system != self._system_was:
+                changed["system"] = self._system
             try:
-                # What was changed here alone: the web interface may have changed the rest.
-                prefer(
-                    {
-                        kind: on
-                        for kind, on in self._kinds.items()
-                        if on != self._kinds_was[kind]
-                    },
-                    system=self._system if self._system != self._system_was else None,
+                written = await asyncio.to_thread(
+                    keeps_here, self._workspace, notifications=changed
                 )
-            except OSError as why:
+                notifications = dict(written.get("notifications") or {})
+            except _UNREACHED as why:
                 told.append(_unsaved(t("Notifications"), why))
         self.dismiss(
             Adjusted(
@@ -1713,6 +1740,7 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
                 details=self._details
                 if local and self._details != self._details_was
                 else None,
+                notifications=notifications,
                 told=tuple(told),
                 corrected=tuple(self._corrected),
             )

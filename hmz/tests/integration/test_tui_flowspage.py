@@ -1,7 +1,7 @@
 """The Flows page and the transfer pages of the real interface, against real git on this machine.
 
 A flowverse here is a real one, as `hmz web`'s own test makes one: a repository holding a flow,
-and an index -- another repository -- listing two releases of it. The page adds the index,
+tagged twice, and a flowverse -- another repository -- pointing at it. The page adds the index,
 installs out of it, updates and uninstalls, as somebody would with the keys; an epic is
 exported to a file and read back in, and one is downloaded out of a backup target.
 """
@@ -15,7 +15,6 @@ from typing import Any
 
 import pytest
 import tomlkit
-import yaml
 from textual.widgets import OptionList
 
 from hmz import config
@@ -27,6 +26,7 @@ from hmz.tui.pick import Exporting, ImportingEpic
 from hmz.tui.views.flowspage import FlowsPage
 from hmz.tui.views.transfers import Download, Export, Import, moving
 from tests.homes import QUIET
+from tests.integration.doubles_core import declare
 from tests.integration.doubles_tui import (
     OWN,
     SIZE,
@@ -42,7 +42,7 @@ from tests.integration.doubles_tui import (
 #: Every epic here is held by a daemon of the test's own, in this process.
 pytestmark = [pytest.mark.usefixtures("daemon", "loops"), pytest.mark.timeout(180)]
 
-#: The flow the index lists: one agent, one turn.
+#: The flow the flowverse points at: one agent, one turn.
 _FLOW = '''
 from hmz.flows import (
     Agent, AgentCollection, EnvCollection, FlowContext, FlowParams, LocalEnv, flow,
@@ -92,29 +92,26 @@ def _git(at: Path, *argv: str) -> str:
 
 @pytest.fixture
 def index(tmp_path: Path) -> Path:
-    """An index on this machine listing `solo` 1.0.0 and 1.1.0, each a commit of one flow."""
+    """A flowverse on this machine pointing at `solo`, a repository tagged v1.0.0 and v1.1.0."""
     flow = tmp_path / "solo"
     flow.mkdir()
     (flow / "__init__.py").write_text(_FLOW)
+    declare(flow, _FLOW)
     _git(flow, "init", "-q")
     _git(flow, "add", ".")
     _git(flow, "commit", "-qm", "solo")
-    commit = _git(flow, "rev-parse", "HEAD")
+    _git(flow, "tag", "v1.0.0")
+    (flow / "__init__.py").write_text(_FLOW + "\n# again\n")
+    _git(flow, "commit", "-qam", "again")
+    _git(flow, "tag", "v1.1.0")
     listing = tmp_path / "theirs"
-    for version in ("1.0.0", "1.1.0"):
-        at = listing / "flows" / "solo" / version
-        at.mkdir(parents=True)
-        (at / "flow.yaml").write_text(
-            yaml.safe_dump(
-                {
-                    "name": "solo",
-                    "version": version,
-                    "description": f"one agent, one turn, {version}",
-                    "repo": flow.as_uri(),
-                    "commit": commit,
-                }
-            )
-        )
+    (listing / "flows" / "solo").mkdir(parents=True)
+    (listing / "hmz.toml").write_text(
+        'format = "0"\ntype = "flowverse"\nname = "Theirs"\nflows = "flows"\n'
+    )
+    (listing / "flows" / "solo" / "hmz.toml").write_text(
+        f'format = "0"\ntype = "flow-ref"\nurl = "git+{flow.as_uri()}"\n'
+    )
     _git(listing, "init", "-q")
     _git(listing, "add", ".")
     _git(listing, "commit", "-qm", "index")
@@ -165,16 +162,16 @@ async def test_a_flow_is_installed_updated_and_uninstalled_from_the_flows_page(
         # The older of its two releases is installed out of it.
         await _onto(pilot, app, "theirs")
         await pilot.press("enter")
-        await shows(pilot, "solo", "1.1.0", "I Install")
+        await shows(pilot, "solo", "v1.1.0", "I Install")
         await pilot.press("enter")
         await shows(pilot, "Releases of solo")
-        await _onto(pilot, app, "1.0.0")
+        await _onto(pilot, app, "v1.0.0")
         await pilot.press("enter")
-        await shows(pilot, "@theirs/solo 1.0.0 is installed.")
+        await shows(pilot, "@theirs/solo v1.0.0 is installed.")
 
         # Under Installed it is first, marked as having a newer release, and counted.
         await pilot.press("escape", "escape", "tab")
-        await shows(pilot, "▸ INSTALLED", "1 flow has a newer release", "↑ 1.1.0")
+        await shows(pilot, "▸ INSTALLED", "1 flow has a newer release", "↑ v1.1.0")
         assert _rows(app)[0] == "@theirs/solo"
 
         # Opened: what it says of itself, and what it declares.
@@ -183,7 +180,7 @@ async def test_a_flow_is_installed_updated_and_uninstalled_from_the_flows_page(
         await shows(pilot, "One agent, one turn.", "AGENTS", "solo", "U Update")
 
         await pilot.press("u")
-        await shows(pilot, "@theirs/solo 1.1.0 is installed.")
+        await shows(pilot, "@theirs/solo v1.1.0 is installed.")
         assert "newer release" not in screen(app)
 
         # Uninstalling asks first, by name; walking out of the question keeps it.
@@ -234,21 +231,14 @@ async def test_a_release_listed_since_the_last_fetch_is_said_as_it_opens(
     workspace: Path, index: Path
 ) -> None:
     Hmz().verses.add(str(index), "theirs")
-    Hmz().verses.install("@theirs/solo", "1.0.0")
-    # The index lists one more release after it was fetched, which opening fetches.
-    newest = index / "flows" / "solo" / "1.2.0"
-    newest.mkdir(parents=True)
-    said = yaml.safe_load(
-        (index / "flows" / "solo" / "1.1.0" / "flow.yaml").read_text()
-    )
-    (newest / "flow.yaml").write_text(yaml.safe_dump({**said, "version": "1.2.0"}))
-    _git(index, "add", ".")
-    _git(index, "commit", "-qm", "1.2.0")
+    Hmz().verses.install("@theirs/solo", "v1.0.0")
+    # The flow is tagged once more after the flowverse was fetched, which opening fetches.
+    _git(index.parent / "solo", "tag", "v1.2.0")
 
     async with Humanize().run_test(size=SIZE) as pilot:
         await shows(
             pilot,
-            "Flow updates available: @theirs/solo 1.0.0 ↑ 1.2.0; install them from `/flow`.",
+            "Flow updates available: @theirs/solo v1.0.0 ↑ v1.2.0; install them from `/flow`.",
         )
 
 

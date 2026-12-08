@@ -39,6 +39,7 @@ from hmz.flows import (
     EnvUnavailable,
     ResourceUnmet,
 )
+from hmz.model import machines
 
 from .environing import Resources
 from .environing_docker import (
@@ -64,7 +65,7 @@ if TYPE_CHECKING:
     from pathlib import PurePosixPath
 
     from hmz.coganchor.machines import Allocation, AppleContainer
-    from hmz.coganchor.machines.store import AppleContainerRuntime
+    from hmz.model.machines import AppleContainerRuntime
 
     from .declaring import EnvRole
 
@@ -156,7 +157,7 @@ class AppleContainerMachine(SSHMachine):
           EnvUnavailable: If there is no `container` here, or the container cannot be started.
           EnvConnectionError: If Apple's container system cannot be asked.
         """
-        from hmz.coganchor.machines import AppleContainerConfig, store
+        from hmz.coganchor.machines import AppleContainerConfig
         from hmz.coganchor.machines.apple_container import (
             CONTAINER,
             allocations,
@@ -166,7 +167,7 @@ class AppleContainerMachine(SSHMachine):
 
         where = self.spelled
         stored = self.stored
-        with _held(self.provider, store.APPLE_CONTAINER):
+        with _held(self.provider, machines.APPLE_CONTAINER):
             if shutil.which(CONTAINER) is None:
                 raise EnvUnavailable(
                     f"{where}: Apple's container was not found on this machine"

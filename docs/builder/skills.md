@@ -14,7 +14,7 @@ Set `skills` and `permission` on a role class to give its sessions skills and co
 In this flow, the coder can edit the project except `vendor/` and stays offline, while the reviewer is read-only and carries a flow skill.
 
 ```python
-# .hmz/flows/guarded/__init__.py
+# .hmz/flows/guarded/__init__.py, its entry point guarded declared in .hmz/flows/guarded/hmz.toml
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -244,7 +244,7 @@ Fakes record the permission without enforcing it. See [Test a flow](/builder/tes
 - Coding agents always keep access to their own state, sign-in and temporary files, regardless of rules.
 - `cursor-agent` and `mcode` cannot fill a role with `network=False` because their web search runs on vendor servers: opening the session raises `HarnessSandboxed`. So does a custom CLI that declares no `hosts` (see [Gateways, LiteLLM and custom CLIs](/user/gateways)).
 - `litellm` and custom CLIs ignore skills. Roles filled by them run without the flow's skills. `dsh` gets them, except when its harness is on another machine (see [Where the harness runs](/builder/turns#where-the-harness-runs)).
-- A single-file flow (`.hmz/flows/name.py`) has no `skills/` folder. Convert it to a directory to bundle skills.
+- `skills/` is read from the flow's directory, the one holding its `hmz.toml`.
 - A human (`Outworlder`) has no skills. Calling `derive` with a non-empty `skills` on an `Outworlder` raises `CapabilityNotGranted`.
 - When calling a subflow, the agent you pass must hold at least the permission the callee's role declares, or the call raises `PermissionTooNarrow`. See [Call another flow](/builder/calling-flows).
 - Copying a flow into a project copies its skills too. See [Publish and version a flow](/builder/publishing).

@@ -70,9 +70,9 @@ from hmz.model.agents import NativeCommand, read_back, written
 from hmz.model.btw import Btw, FlowSnapshot, Left
 from hmz.model.chat import resolve
 from hmz.model.figures import short
+from hmz.model.notices import preferences
 from hmz.model.watching import tallied
 from hmz.runtime import telemetry
-from hmz.runtime.watching.notices import preferences
 from hmz.words import speak, t
 
 from . import humanfia, own
@@ -120,9 +120,12 @@ from .pick import (
     ai_scope,
     asking,
     asks,
-    budget_of,
+    budget_from,
     daemon_names,
+    declaration,
     declared_of,
+    forget_declared,
+    keeps_here,
     kept_here,
     let_go,
     named_as,
@@ -134,6 +137,7 @@ from .pick import (
     reached,
     reads,
     remotes,
+    sets_up_here,
     settled,
 )
 from .selecting import Choices, Transcript
@@ -151,9 +155,10 @@ if TYPE_CHECKING:
     from hmz.model.accounts import Model
     from hmz.model.budget import Budget
     from hmz.model.chat import Prefer
+    from hmz.model.epics import Ran
+    from hmz.model.flows import Declaration
     from hmz.model.watching import Figures
     from hmz.reach.link import Link
-    from hmz.runtime.epic import Ran
 
     from .followed import Opened
 
@@ -367,6 +372,68 @@ _CHAT_NAMED = frozenset(
 def _prefer_of(kept: Mapping[str, Any]) -> Prefer:
     """What `$<name>` in a chat prefers, as `settings.get` answered: `native` unless `flow`."""
     return "flow" if kept.get("prefer") == "flow" else "native"
+
+
+def _by_path(flow: str) -> bool:
+    """Whether a flow is named by its path, which no daemon offers to set up (`flows.setup`)."""
+    return "/" in flow and Path(flow).expanduser().exists()
+
+
+def _remembered_of(said: Declaration | str) -> dict[str, Any]:
+    """What a workspace last set a flow up with, as `flows.get` answered it, or nothing.
+
+    Args:
+      said: What the daemon said the flow declares (:func:`hmz.tui.pick.declaration`), or
+        why it would not say.
+    """
+    return {} if isinstance(said, str) else dict(said.remembered or {})
+
+
+class _Remembered(NamedTuple):
+    """What a workspace last set one flow up with, as `flows.get` answers it under `remembered`.
+
+    Nothing at all for a flow it never set up, one not on offer there, and a daemon not
+    reached.
+    """
+
+    agents: dict[str, Runs] = {}  # noqa: RUF012 -- a NamedTuple's default, never changed
+    envs: dict[str, str] = {}  # noqa: RUF012
+    params: dict[str, Any] = {}  # noqa: RUF012
+    budget: dict[str, Any] = {}  # noqa: RUF012
+    profile_flow: bool = False
+    profile_environment: bool = False
+    backup: tuple[str, ...] | None = None
+
+    @classmethod
+    def of(cls, said: Mapping[str, Any]) -> _Remembered:
+        """Reads what the daemon answered, anything it does not know read as not there.
+
+        Args:
+          said: `remembered`, as `flows.get` answers it.
+
+        Returns:
+          It, the agents as nothing at all where one of them does not read back as an agent:
+          half of what was set up is not what was set up.
+        """
+        agents: dict[str, Runs] = {}
+        for role, spec in dict(said.get("agents") or {}).items():
+            runs = read_back(spec)
+            if runs is None:
+                agents = {}
+                break
+            agents[str(role)] = runs
+        backup: object = said.get("backup")
+        return cls(
+            agents,
+            {str(k): str(v) for k, v in dict(said.get("envs") or {}).items()},
+            dict(said.get("params") or {}),
+            dict(said.get("budget") or {}),
+            said.get("profile_flow") is True,
+            said.get("profile_environment") is True,
+            tuple(str(one) for one in cast("list[object]", backup))
+            if isinstance(backup, list)
+            else None,
+        )
 
 
 def _chats(
@@ -1155,9 +1222,13 @@ class Humanize(App[None]):
         self.register_theme(_TERMINAL)
         for theme in humanfia.THEMES.values():
             self.register_theme(theme)
+        #: What this machine's daemon keeps of Humanize's settings and this workspace's, as
+        #: `settings.get` answered as this was made: read once, before anything is drawn and
+        #: before the event loop runs, and nothing at all of a daemon not reached.
+        self._opened_on = kept_here(str(Path.cwd()))
         # What Settings > Themes and Language keep comes after those two, and the language
         # before anything is drawn (`own.py`).
-        kept = own.read()
+        kept = own.kept(self._opened_on.get("look"))
         self.theme = humanfia.chosen(os.environ, self.available_themes, kept.looks())
         speak(kept.speaks(os.environ))
         own.hears_focus(self)
@@ -1388,10 +1459,13 @@ class Humanize(App[None]):
         #: of the runtime; the runs themselves are asked of through the link instead. A
         #: command line holds the same object, reached the short way.
         self.hmz = Hmz()
-        #: What this workspace was last set up to run, so that opening it again finds it
-        #: that way rather than back at the default.
-        self.settings = self.hmz.settings
-        self._details = self.settings.details
+        #: Whether the working of each turn is shown, as this machine keeps it.
+        self._details = self._opened_on.get("details") is True
+        #: Which notices are told, and whether the system is told of them too: as this machine
+        #: keeps them, read as this was made and again as `/settings` changes them.
+        self._wanted = preferences(
+            {"notifications": self._opened_on.get("notifications")}
+        )
         #: The agent a chat started here talks to: the one this workspace remembers, or the
         #: first agent there is to talk to. So the first thing you say
         #: starts something rather than being told to pick a flow first: a flow is what you
@@ -1407,45 +1481,45 @@ class Humanize(App[None]):
         self._prefer_own: Prefer | None = None
         #: The flow to run and what each of its roles is given: the one this workspace last
         #: set up, held ready for `/flow` and a `$` line, whatever is on the screen.
-        self._flow_named = flow or self.settings.flow or ""
+        self._flow_named = flow or str(self._opened_on.get("flow") or "")
         #: What the flow declares, kept rather than read off the flow each time the line
         #: above the prompt is drawn: that means importing the flow, and this is drawn twice
         #: a second. None for a flow that will not load.
         self._declared: Declared | None = (
             declared_of(self._flow_named) if self._flow_named else None
         )
-        # A role nothing was remembered for falls back on what is installed here, which the
+        # What this workspace last set it up with, as the daemon keeps it (`flows.get`). A
+        # role nothing was remembered for falls back on what is installed here, which the
         # daemon is asked for as this is mounted (`_reads_here`).
-        remembered = (
-            dict(agents)
-            if agents is not None
-            else self.settings.agents(self._flow_named)
+        set_up = (
+            self._remembered(self._flow_named) if self._flow_named else _Remembered()
         )
+        remembered = dict(agents) if agents is not None else set_up.agents
         self._models: dict[str, Runs] = (
             settled(remembered, self._declared.agents)
             if self._declared is not None
             else remembered
         )
         #: Where each environment role is, as `-e` says it.
-        self._envs: dict[str, str] = self.settings.envs(self._flow_named)
+        self._envs: dict[str, str] = set_up.envs
         #: What the flow itself is set up with, for a flow that takes params at all: an
         #: instance of its model, or None. Read back from what this workspace last ran, so a
         #: flow of many params opens the way it was left.
         self._params: BaseModel | None = params or params_of(
-            self._flow_named, self.settings.params(self._flow_named)
+            self._flow_named, set_up.params
         )
         #: What a run of it here may spend, or None for none yet. Beside the params and not
         #: inside them: it is a setting of the run rather than one of the flow's own.
-        self._budget: Budget | None = budget_of(self._flow_named)
+        self._budget: Budget | None = budget_from(set_up.budget)
         #: Whether a run of it here profiles the flow's own Python, and the programs its
         #: agents start, as well as tracing them. Beside the budget, and remembered with it:
         #: like what a run may spend, each is a thing about a run of this flow rather than
         #: one of its params.
-        self._profile_flow = self.settings.profile_flow(self._flow_named)
-        self._profile_environment = self.settings.profile_environment(self._flow_named)
+        self._profile_flow = set_up.profile_flow
+        self._profile_environment = set_up.profile_environment
         #: The backup targets an epic of it here goes to, by name, or None for the defaults
         #: as it starts: chosen on `/flow`, and remembered with the budget per flow.
-        self._backup = self.settings.backup(self._flow_named)
+        self._backup = set_up.backup
         #: Where each agent's harness went in the run going, by its name: what the runtime it works
         #: on came to, which only the machine could say.
         self._harnessed: dict[str, str] = {}
@@ -1492,6 +1566,15 @@ class Humanize(App[None]):
         #: from, compared at every redraw so that both change the moment what they are drawn
         #: from does, rather than at the next keystroke.
         self._standing: tuple[object, ...] = ()
+
+    @property
+    def settings(self) -> Any:
+        """What this workspace was last set up to run, as the runtime reads it in this process.
+
+        Read only where it is asked for: everything this interface opens on is the daemon's
+        (`settings.get`, `flows.get`).
+        """
+        return self.hmz.settings
 
     def _kept_here(self) -> dict[str, Any]:
         """What this machine's daemon has written down for this workspace: `settings.get`."""
@@ -1673,6 +1756,8 @@ class Humanize(App[None]):
         threading.Thread(
             target=self._requested, daemon=True, name="humanize-requests"
         ).start()
+        # The flows a `$` or `/flow` offers, read off the loop before the first is typed.
+        threading.Thread(target=flow_names, daemon=True, name="flows-offered").start()
         self._draw()
         self.shell.starts()
         self.set_interval(_REFRESH, self._draw)
@@ -3730,11 +3815,7 @@ class Humanize(App[None]):
                 workdir=str(placed.get("workdir") or ""),
                 given=given.get(role, ""),
                 anchored=bool(placed.get("anchored")),
-                grants=tuple(
-                    sorted(
-                        one.__name__.removesuffix("EnvMixin") for one in of.capabilities
-                    )
-                )
+                grants=tuple(one.removesuffix("EnvMixin") for one in of.capabilities)
                 if of is not None
                 else (),
                 needs=needs(of) if of is not None else (),
@@ -4211,6 +4292,9 @@ class Humanize(App[None]):
         except (LookupError, OSError, RuntimeError, ValueError) as why:
             self.show(f"hmz: /ai: {why}", "red")
             return
+        # The nous the last conversation was made with, which the daemon wrote down as it
+        # made it: the one a new conversation is offered.
+        last = (await asyncio.to_thread(self._kept_here)).get("ai_chan")
         asked = await self.push_screen_wait(
             AiChanNew(
                 nouses,
@@ -4218,7 +4302,7 @@ class Humanize(App[None]):
                 # The epic going or last on this directory's host, where it follows one of
                 # this machine's: a scope names an epic of this daemon.
                 epic=self._epic_now if self._ai is None and self._afar is None else "",
-                nous=self.settings.ai_chan,
+                nous=last if isinstance(last, str) else "",
             )
         )
         if asked is None:
@@ -4340,8 +4424,8 @@ class Humanize(App[None]):
                 self._ai_new = asked
                 self._draw()
             return
-        # The daemon wrote its nous down as the one last used: the next form opens on it.
-        self.settings.ai_chan = asked.nous
+        # The daemon wrote its nous down as the one last used (`ai_chan` of `settings.get`):
+        # the next form opens on it.
         one = {
             **asked._asdict(),
             "id": made["id"],
@@ -4600,8 +4684,10 @@ class Humanize(App[None]):
         # is nothing installed to set it up as.
         agents, unavailable = await asyncio.to_thread(agents_here)
         agents.update(unavailable)
+        kept = await asyncio.to_thread(self._kept_here)
+        set_up = await asyncio.to_thread(self._set_up_here, kept)
         # The backup targets there are, read once here: the menu draws them on every key.
-        backups = (await asyncio.to_thread(self._kept_here)).get("backup")
+        backups = kept.get("backup")
         # What is in hand is what is in hand for the flow the interface is set up on. A menu
         # opened straight into another flow is handed none, and reads what that one was last
         # set up with here -- which is what turning to it would have read.
@@ -4610,13 +4696,18 @@ class Humanize(App[None]):
         going = self._run.flow if running and self._run is not None else ""
         flow = named or going or self._flow_named
         holding = flow == self._flow_named
+        # What every flow declares is asked afresh for the menu, and the one it opens on
+        # asked now, off the event loop, for the menu to find it answered.
+        forget_declared()
+        if flow:
+            await asyncio.to_thread(declared_of, flow)
         chosen = await self.push_screen_wait(
             Flows(
                 flow,
                 self._models if holding else {},
                 self._params if holding else None,
                 agents,
-                self.settings.flows(),
+                set_up,
                 envs=self._envs if holding else None,
                 budget=self._budget if holding else None,
                 profile_flow=self._profile_flow if holding else False,
@@ -4717,7 +4808,9 @@ class Humanize(App[None]):
                 f"hmz: {t('A flow cannot be chosen while one is running.')}", "red"
             )
             return
-        chosen = self._remembered_for(named)
+        chosen = await asyncio.to_thread(
+            lambda: self._remembered_for(named, self._remembered(named))
+        )
         if chosen is None:
             chosen = await self._chooses(named, running=False)
             if chosen is None:
@@ -4729,11 +4822,53 @@ class Humanize(App[None]):
                 return
         self._took_flow(chosen, running=False, starting=task)
 
-    def _remembered_for(self, flow: str) -> Chosen | None:
+    def _set_up_here(self, kept: Mapping[str, Any]) -> dict[str, Any]:
+        """What every flow this workspace has set up was last set up with, by flow.
+
+        Asked of the daemon -- what each was set up with (`flows.get`) -- off the event loop,
+        as the flow menu opens.
+
+        Args:
+          kept: What the daemon answered `settings.get` with just now, which names the flows.
+        """
+        names: object = kept.get("flows")
+        if not isinstance(names, list):
+            return {}
+        return {
+            str(name): self.settings.flows().get(str(name)) or {}
+            if _by_path(str(name))
+            else _remembered_of(declaration(str(name)))
+            for name in cast("list[object]", names)
+        }
+
+    def _remembered(self, flow: str) -> _Remembered:
+        """What this workspace last set one flow up with.
+
+        Asked of the daemon (`flows.get`), which sets up only the flows on offer: one named by
+        its path is read where it is written, in this process.
+
+        Args:
+          flow: The flow, by its name or its path.
+        """
+        if not _by_path(flow):
+            return _Remembered.of(_remembered_of(declaration(flow)))
+        held = self.settings
+        return _Remembered(
+            held.agents(flow),
+            held.envs(flow),
+            held.params(flow),
+            held.budget(flow),
+            held.profile_flow(flow),
+            held.profile_environment(flow),
+            held.backup(flow),
+        )
+
+    def _remembered_for(self, flow: str, set_up: _Remembered) -> Chosen | None:
         """What one flow would run as here, or None for one this workspace must be asked about.
 
         Args:
           flow: The flow, by the name it is offered under.
+          set_up: What this workspace last set it up with, as the daemon keeps it.
 
         Returns:
           The flow, what its roles are given and how it is set up -- exactly what the menu
@@ -4745,8 +4880,7 @@ class Humanize(App[None]):
           than a run to start on half an answer.
         """
         declared = declared_of(flow)
-        agents = self.settings.agents(flow)
-        envs = self.settings.envs(flow)
+        agents, envs = set_up.agents, set_up.envs
         if declared is None:
             # A flow that will not load says nothing about what it declares, so nothing here
             # can tell whether it is set up. Running it is where that is said, exactly as it
@@ -4755,23 +4889,23 @@ class Humanize(App[None]):
                 flow,
                 agents,
                 envs,
-                budget=budget_of(flow),
-                profile_flow=self.settings.profile_flow(flow),
-                profile_environment=self.settings.profile_environment(flow),
-                backup=self.settings.backup(flow),
+                budget=budget_from(set_up.budget),
+                profile_flow=set_up.profile_flow,
+                profile_environment=set_up.profile_environment,
+                backup=set_up.backup,
             )
         if set(agents) != set(declared.roles):
             return None
         if any(role.required and role.name not in envs for role in declared.envs):
             return None
-        written_ = self.settings.params(flow)
+        written_ = set_up.params
         params = params_of(flow, written_)
         if written_ and params is None and params_model(flow) is not None:
             # Set up with params this flow no longer accepts, which is one that has dropped,
             # renamed or retyped a param since. Nothing here can guess what the answer that no
             # longer reads was meant to say, so it is asked where it is asked.
             return None
-        budget = budget_of(flow)
+        budget = budget_from(set_up.budget)
         if budget is None:
             # Every flow is given one to be set up: the one that ran
             # without was the chat, which is no flow now.
@@ -4782,9 +4916,9 @@ class Humanize(App[None]):
             envs,
             params,
             budget,
-            self.settings.profile_flow(flow),
-            self.settings.profile_environment(flow),
-            self.settings.backup(flow),
+            set_up.profile_flow,
+            set_up.profile_environment,
+            set_up.backup,
         )
 
     def _took_flow(self, chosen: Chosen, *, running: bool, starting: str = "") -> None:
@@ -4832,24 +4966,39 @@ class Humanize(App[None]):
         self._profile_flow = chosen.profile_flow
         self._profile_environment = chosen.profile_environment
         self._backup = chosen.backup
-        self.settings.remember(
-            chosen.flow,
-            self._models,
-            self._envs,
-            # As JSON, which is what a settings file holds and reads back through the model.
-            json.loads(chosen.params.model_dump_json())
-            if chosen.params is not None
-            else None,
-            # And a budget of nothing written down as nothing, which is how a flow that
-            # needs none is told apart from one that was given one.
-            json.loads(chosen.budget.model_dump_json())
-            if chosen.budget is not None
-            else {},
-            profile_flow=chosen.profile_flow,
-            profile_environment=chosen.profile_environment,
-            # None is the defaults, left for whatever they are when an epic starts.
-            backup=chosen.backup,
-        )
+        if _by_path(chosen.flow):
+            # No flow on offer for the daemon to set up: written where it is read.
+            self.settings.remember(
+                chosen.flow,
+                self._models,
+                self._envs,
+                json.loads(chosen.params.model_dump_json())
+                if chosen.params is not None
+                else None,
+                json.loads(chosen.budget.model_dump_json())
+                if chosen.budget is not None
+                else {},
+                profile_flow=chosen.profile_flow,
+                profile_environment=chosen.profile_environment,
+                backup=chosen.backup,
+            )
+        else:
+            self._sets_up(
+                chosen.flow,
+                agents={role: written(runs) for role, runs in self._models.items()},
+                envs=self._envs,
+                # As JSON, which is what a settings file holds and reads back through the model.
+                params=json.loads(chosen.params.model_dump_json())
+                if chosen.params is not None
+                else None,
+                budget=json.loads(chosen.budget.model_dump_json())
+                if chosen.budget is not None
+                else None,
+                profile_flow=chosen.profile_flow,
+                profile_environment=chosen.profile_environment,
+                # None is the defaults, left for whatever they are when an epic starts.
+                backup=list(chosen.backup) if chosen.backup is not None else None,
+            )
         if running:
             self._reconfigured()
         elif not same and not starting:
@@ -4858,6 +5007,25 @@ class Humanize(App[None]):
         if starting:
             # Said already, `$` and all, so it starts rather than being written down twice.
             self._starts(starting)
+
+    @work(group="sets-up", exclusive=True)
+    async def _sets_up(self, flow: str, **said: Any) -> None:
+        """Writes down what this workspace runs a flow with, on the daemon (`flows.setup`).
+
+        Off the event loop, and after it is in hand here: what is held is what runs next,
+        whatever the daemon says. Where it was not written -- a daemon not reached, a set-up
+        it refused -- that is said.
+
+        Args:
+          flow: The flow, by the name it is offered under.
+          **said: What it is set up with, as `flows.setup` takes it.
+        """
+        try:
+            await asyncio.to_thread(sets_up_here, str(self.hmz.workspace), flow, **said)
+            # What the daemon said this workspace last set the flow up with is that no longer.
+            forget_declared(flow)
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            self.show("[dim]" + escape(t("Not saved: {why}", why=str(why))) + "[/dim]")
 
     @staticmethod
     def _task_wanted(flow: str) -> str:
@@ -4922,15 +5090,29 @@ class Humanize(App[None]):
         what the interface knows about the machine is said here either way, so that a report
         made later carries it: registered rather than gathered, so nothing is looked at on a
         machine that reports nothing.
+
+        The answer is this machine's daemon's to keep (`reports` of `settings.*`); what this
+        process reports is its own, started or stopped here on what the daemon keeps.
         """
         telemetry.about("machine", _machine)
-        if telemetry.enabled() is not None:
-            telemetry.start()
+        answer: object = self._opened_on.get("reports")
+        if isinstance(answer, bool):
+            telemetry.answered(enable_sentry=answer)
+            return
+        if "reports" not in self._opened_on:
+            # A daemon not reached says nothing of what was answered: not a question to put.
             return
         said = await self.push_screen_wait(Reports())
         if said is None:
             return  # asked again next time: walking away is not an answer
-        telemetry.asked(enable_sentry=said == "on")
+        try:
+            await asyncio.to_thread(
+                keeps_here, str(self.hmz.workspace), reports=said == "on"
+            )
+        except (LookupError, OSError, RuntimeError, ValueError) as why:
+            self.show(f"hmz: {escape(str(why))}", "red")
+            return  # not written down, so asked again next time
+        telemetry.answered(enable_sentry=said == "on")
         told = (
             t("Error reporting is enabled, and `/settings` turns it off.")
             if said == "on"
@@ -5006,18 +5188,19 @@ class Humanize(App[None]):
                 self._prefer = _prefer_of(kept)
             self._draw()
         if said.enable_sentry is not None:
-            # Through the same road the first-start question takes, so that the answer is
-            # written down, what was read is forgotten, and reporting starts or stops now
-            # rather than at the next start.
-            telemetry.asked(enable_sentry=said.enable_sentry)
+            # Written down by the menu, on the daemon; reporting from this process starts or
+            # stops now rather than at the next start.
+            telemetry.answered(enable_sentry=said.enable_sentry)
             told = (
                 t("Error reporting is enabled.")
                 if said.enable_sentry
                 else t("Error reporting is disabled.")
             )
             self.show(f"[dim]{told}[/dim]")
+        if said.notifications is not None:
+            self._wanted = preferences({"notifications": said.notifications})
         if said.details is not None:
-            self.settings.detailing(on=said.details)
+            # Written down by the menu, on the daemon.
             self._details = said.details
             told = (
                 t("Details are on: tool calls, thinking and backend output are shown.")
@@ -5026,9 +5209,9 @@ class Humanize(App[None]):
             )
             self.show(f"[dim]{told}[/dim]")
             self._draw()  # and the status line says which mode this is in from now on
-        if said.forget and self.settings.forget():
-            # What this interface opened on is already in hand, so it is the next one that
-            # opens without it.
+        if said.forget:
+            # Forgotten by the menu, on the daemon. What this interface opened on is already
+            # in hand, so it is the next one that opens without it.
             self.show(
                 "[dim]"
                 + t(
@@ -5200,13 +5383,17 @@ class Humanize(App[None]):
     def _hears_notice(self, daemon: str, notice: dict[str, Any]) -> None:
         """Hands a notice of a kind wanted, as a daemon tells it on a thread, to the screen.
 
-        What is wanted is read here, off the screen's thread: it is a file.
+        What is wanted is asked of this machine's daemon here, off the screen's thread, as
+        another interface may have changed it; or, where it is not reached, what it last said.
 
         Args:
           daemon: The daemon that told it, "" for this machine's.
           notice: The notice, as the daemon said it.
         """
-        wanted = preferences()
+        said = self._kept_here().get("notifications")
+        if isinstance(said, dict):
+            self._wanted = preferences({"notifications": said})
+        wanted = self._wanted
         if not self._quitting and wanted["kinds"].get(str(notice.get("kind")), True):
             told = {**notice, "daemon": daemon}
             self.call_from_thread(self._notified, told, system=wanted["system"])

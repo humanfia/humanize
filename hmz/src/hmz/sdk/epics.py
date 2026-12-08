@@ -7,8 +7,9 @@ the typed calls of :mod:`hmz.sdk.families` (`runs.*`, `backups.*`, `files.*`); w
 to this machine as a file -- an archive, a trace -- is read through a file handle and written
 only where the caller said.
 
-What is read back is a record of its own (:class:`Ran`, :class:`Session`, :class:`Called`,
-:class:`Drove`), built out of what `runs.get` answers.
+What is read back is an epic as every layer holds one (:class:`hmz.model.epics.Ran`, with its
+:class:`~hmz.model.epics.Session`, :class:`~hmz.model.epics.Called` and
+:class:`~hmz.model.epics.Drove`), built out of what `runs.get` answers.
 """
 
 from __future__ import annotations
@@ -19,9 +20,10 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any
 
 from hmz.model import Refused
+from hmz.model.epics import Called, Drove, Ran, Session
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable
@@ -29,7 +31,7 @@ if TYPE_CHECKING:
     from hmz.sdk.client import Client
     from hmz.sdk.families.backups import Stored, Target
 
-__all__ = ["Backups", "Called", "Drove", "Epics", "Ran", "Session", "Timeline"]
+__all__ = ["Backups", "Epics", "Timeline"]
 
 #: How many epics one page of `runs.list` is asked for: as many as it holds.
 _PAGE = 200
@@ -48,140 +50,6 @@ _LOOKING = 0.5
 
 #: The endings an epic that has not ended is listed by.
 _UNENDED = ("running", "unfinished")
-
-
-class Session(NamedTuple):
-    """One session an epic opened, as the epic wrote it down.
-
-    Attributes:
-      agent: Whose it was, by the name the flow calls that agent.
-      backend: The coding agent CLI that took its turns.
-      provider: The account those turns ran as, `local` for the machine's own.
-      ident: The id the backend gave it.
-      name: What the epic calls it.
-      at: When it was opened.
-      flow: The flow it was opened inside, as that flow was asked for.
-      parent: The id of the conversation it was forked from, or "".
-      record: The record of the epic it was written into: which call of its flow opened it.
-      where: Where it is kept, as the epic says it.
-      harness: Where its harness ran: `local`, `env`, `<backend>[@<provider>]`, or "" for
-        the daemon's machine.
-    """
-
-    agent: str
-    backend: str
-    provider: str
-    ident: str
-    name: str
-    at: str = ""
-    flow: str = ""
-    parent: str = ""
-    record: str = ""
-    where: str = ""
-    harness: str = ""
-
-
-class Drove(NamedTuple):
-    """One agent an epic was given.
-
-    Attributes:
-      agent: The role the flow calls it by.
-      backend: The CLI it drives.
-      model: What that CLI was asked to run.
-      effort: How hard it was asked to think, "" for the CLI's own default.
-      provider: The account it ran as, or "" for the machine's own.
-      name: What the agent is called; "" in old epics.
-    """
-
-    agent: str
-    backend: str
-    model: str
-    effort: str
-    provider: str = ""
-    name: str = ""
-
-    @property
-    def spec(self) -> str:
-        """What it runs, spelled the way `-a` spells one after the role."""
-        cli = f"{self.backend}@{self.provider}" if self.provider else self.backend
-        return f"{cli}/{self.model}:{self.effort or 'auto'}"
-
-
-class Called(NamedTuple):
-    """One flow an epic called, with what that call called in turn.
-
-    Attributes:
-      flow: The flow, as it was asked for.
-      task: What it was called with.
-      record: The record of the epic it was written to.
-      began: When it was called.
-      ended: When it returned, or "" for a call that never did.
-      how: How the call ended, or "".
-      calls: What it called in turn.
-    """
-
-    flow: str
-    task: str
-    record: str
-    began: str = ""
-    ended: str = ""
-    how: str = ""
-    calls: tuple[Called, ...] = ()
-
-
-class Ran(NamedTuple):
-    """One epic as the daemon read it back.
-
-    Attributes:
-      at: Its directory on the daemon's machine.
-      flow: The flow, as it was named.
-      task: Its whole task.
-      workspace: The workspace it ran in.
-      began: When it began.
-      ended: When it ended, "" while it is going or where it was abandoned.
-      how: How it ended -- `done`, `failed`, `stopped` -- "" where it has not.
-      agents: The agents it was given.
-      sessions: Every session it opened, oldest first.
-      called: Every flow it called, as a tree.
-      resumable: Whether it was run as one that can be picked up.
-      ref: The flow's canonical ref.
-      envs: Each environment it was given, as `-e` spells one.
-      params: The flow's params.
-      budget: What it was allowed to spend, or None.
-      picked_up: The epic it picked up, or "".
-      profile_flow: Whether it sampled the flow's own Python.
-      profile_environment: Whether it profiled the programs its agents started.
-      spent: What it spent -- `cost`, `output_tokens`, `seconds` -- or None for nothing said.
-      backup: The backup targets it was started with.
-      backed: How its last backup to each target went: `at`, `ok`, `error`, `why`.
-    """
-
-    at: Path
-    flow: str
-    task: str
-    workspace: str
-    began: str
-    ended: str
-    how: str
-    agents: tuple[Drove, ...]
-    sessions: tuple[Session, ...]
-    called: tuple[Called, ...]
-    resumable: bool
-    ref: str
-    envs: tuple[str, ...]
-    params: dict[str, Any]
-    budget: dict[str, Any] | None
-    picked_up: str
-    profile_flow: bool
-    profile_environment: bool
-    spent: dict[str, Any] | None
-    backup: tuple[str, ...]
-    backed: dict[str, dict[str, Any]]
-
-    @property
-    def name(self) -> str:
-        """The epic's name, which everything here asks for it by."""
-        return self.at.name
 
 
 class Timeline:

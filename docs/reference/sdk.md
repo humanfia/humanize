@@ -282,21 +282,21 @@ for offer in Hmz().flows.all():
 
 ## Flowverses {#flowverses}
 
-Access via `Hmz().verses`. Pass flow names as offered: `<flow>` or `<user>/<flow>` for `official`, or `@<flowverse>/<flow>` for others. Every call but `plain` and `whence` asks this machine's daemon through `flowverses.*`, and raises `OSError` if it cannot be reached; what the daemon refuses raises `Refused`, a `ValueError`.
+Access via `Hmz().verses`. Pass flow names as offered: `<id>` for `official`, or `@<flowverse>/<id>` for others. Every call but `plain` and `whence` asks this machine's daemon through `flowverses.*`, and raises `OSError` if it cannot be reached; what the daemon refuses raises `Refused`, a `ValueError`.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
-| `all()` | list of `Flowverse` | Listed in offer order: `official`, added flowverses alphabetically, `local`, `user`. |
+| `all()` | list of `Flowverse` | Listed in offer order: `official`, the flowverses flowverse-refs name alphabetically, `local`, `user`. |
 | `nearest()` | list of `Flowverse` | Listed in name lookup order: `local`, `user`, then the rest. |
 | `find(name)` | `Flowverse` or `None` | Flowverse with that name. |
-| `add(url, name="")` | `Flowverse` | Clones the index from a URL, path, or GitHub `owner/repo` without installing flows. Raises `Refused` for taken, reserved, or invalid names, or if cloning fails. |
-| `fetch(name)` | `Flowverse` | Fetches or updates the index. Raises `Refused` for unknown or unfetchable flowverses, or if git fails. |
-| `remove(name)` | `bool` | Deletes the index and all flows installed from it. Raises `Refused` for `official`, `local`, `user`, and (409) while an epic runs. |
-| `index(name)` | `Index` | Releases from the last fetched index, or empty if unfetched or unknown. |
-| `install(flow, version="")` | list of `Installed` | Installs a release and its dependencies, or switches version if already installed. `""` selects the newest non-prerelease. The requested flow is last in the returned list. Raises `Refused` for missing flows/releases, dependency cycles, conflicts, or a failed fetch or copy, and (409) while an epic runs. |
-| `uninstall(flow)` | `bool` | Removes an installed flow. Raises `Refused` if another installed flow depends on it, and (409) while an epic runs. |
-| `installed()` | list of `Installed` | Installed flows and their releases. |
-| `updates()` | list of `Update` | Installed flows with a newer release in the index. |
+| `add(url, name="")` | `Flowverse` | Writes a flowverse-ref to `url` (`git+<url>[@<ref>][#<dir>]`, an `https://` archive URL, or an absolute path to a directory or archive) into the daemon's user flows and fetches it, installing nothing. `""` names it after the end of `url`. Raises `Refused` for another `url`, taken, reserved, or invalid names, a failed fetch, or no `hmz.toml` of type `flowverse` at its root. |
+| `fetch(name)` | `Flowverse` | Fetches it again: a clone reset, an archive downloaded, its flow-refs' tags asked again. Raises `Refused` for unknown or unfetchable flowverses, or if the fetch fails. |
+| `remove(name)` | `bool` | Deletes its flowverse-ref, what was fetched, and all flows installed from it. Raises `Refused` for `official`, `local`, `user`, and (409) while an epic runs. |
+| `index(name)` | `Index` | Its flows and every version of each, as last fetched, or empty if unfetched or unknown. |
+| `install(flow, version="")` | list of `Installed` | Installs a version, or switches to it if installed. `""` selects the newest `v<semver>` tag that is not a prerelease, else the newest prerelease, else the one version there is. Returns the one flow. Raises `Refused` for missing flows or versions, a version holding no flow of that id, or a failed fetch or copy, and (409) while an epic runs. |
+| `uninstall(flow)` | `bool` | Removes an installed flow. Raises (409) while an epic runs. |
+| `installed()` | list of `Installed` | Installed flows and their versions. |
+| `updates()` | list of `Update` | Installed flows at a `v<semver>` tag whose flow-ref's repository has a newer one. |
 | `holds(one)` | list of `Offer` | The flows on offer from that flowverse. |
 | `edited(one)` | `bool` | Whether the clone has local changes that a fetch would overwrite. |
 | `plain(url)` | `str` | URL with credentials stripped. |
@@ -488,10 +488,11 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `DeclaredAgent` | `name`, `required`, `auto`, `harness`, `permission`, `skills`, `clis` |
 | `DeclaredEnv` | `name`, `required`, `auto`, `cpu`, `memory`, `gpu`, `image`, `pool`, `max_cpu`, `total_cpu`, `max_memory`, `total_memory`, `max_gpu`, `total_gpu`, `max_gpu_memory`, `backend` |
 | `LiveCall` | `ref`, `name`, `depth`, `since` (the daemon's monotonic seconds), `id`, `parent`, `task`, `resumable` |
-| `Flowverse` | `name`, `url`, `fetched`, `fixed` |
-| `Index` | `verse`, `releases`, `skipped`; methods `flows()`, `versions(flow)`, `release(flow, version)`, `newest(flow, spec="")` |
-| `Release` | `name`, `version`, `description`, `repo`, `ref`, `commit`, `subdir`, `license`, `dependencies`, `owner`; properties `listed`, `owned`, `semver`, `url` |
-| `Installed` | `verse`, `name`, `version`, `commit`, `repo`, `ref`, `subdir`, `dependencies`, `skills`, `owner`, `called`; property `listed` |
+| `Flowverse` | `name`, `url`, `fetched`, `fixed`, `error` (why it lists nothing, `""` for none) |
+| `Index` | `verse`, `flows` (`Listed`), `skipped`, `error`; method `find(id)` |
+| `Listed` | `id`, `kind` (`flow` or `flow-ref`), `name`, `description`, `url`, `path`, `versions` (`Version`), `chosen`; methods `version(name)`, `default()` |
+| `Version` | `version` (a tag, a ref, or `current`), `semver`, `prerelease`, `ref`, `commit` |
+| `Installed` | `verse`, `id`, `version`, `commit`, `url`, `path`, `skills`, `called` |
 | `Update` | `installed`, `version` |
 | `Provider` | `cli`, `name`, `way`, `sets` (variable names, never values), `made`, `models` (model names), `asked`, `serves` |
 | `Way` | `name`, `about`, `group` (`"LiteLLM"` or `""`), `terminal`, `asks` |

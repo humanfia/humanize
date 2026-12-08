@@ -805,7 +805,7 @@
   "URL copied": "已複製網址",
   "Add flowverse": "新增流程庫",
   "Fetched {name}.": "已擷取 {name}。",
-  "owner/repo or URL": "owner/repo 或網址",
+  "git+URL, archive URL or path": "git+URL、封存網址或路徑",
   "URL": "網址",
   "Name (optional)": "名稱（選填）",
   "Remove {name} and every flow installed out of it?": "要移除 {name} 以及從中安裝的所有流程嗎？",

@@ -11,7 +11,7 @@ import pytest
 from hmz.tui import pick
 
 if TYPE_CHECKING:
-    from hmz.runtime.epic import Ran
+    from hmz.model.epics import Ran
 
 
 #: What every epic offers last: copying what it is called, what it was asked, and where it is.

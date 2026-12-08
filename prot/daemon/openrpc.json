@@ -5548,7 +5548,7 @@
     {
       "name": "flows.list",
       "summary": "The flows on offer, with those of a workspace where one is named.",
-      "description": "workspace may be absent or not exist. Answers flows [{whose, name, about}], flow (last set up there, ``) and running [{ref, name, depth (1 for an epic's own flow), since (the daemon's monotonic seconds), id (0 for none), parent (the index in running of the call that made it, null for none), task, resumable}]; absent, project flows are left out.",
+      "description": "workspace may be absent or not exist. Answers flows [{whose, name, about}], one per entry point of every flow on offer, read off each flow's hmz.toml without loading it: name is [@verse/]id for a flow declaring one entry point and [@verse/]id:key for each of one declaring several, about the entry point's description (the flow's for a flow of one entry point); skipped [{whose, at, why}], every directory or archive where flows are kept whose hmz.toml cannot be read, is of a type not taken there, or repeats an id; flow (last set up there, ``) and running [{ref, name, depth (1 for an epic's own flow), since (the daemon's monotonic seconds), id (0 for none), parent (the index in running of the call that made it, null for none), task, resumable}]; absent, project flows are left out.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5565,11 +5565,13 @@
           "required": [
             "flows",
             "flow",
+            "skipped",
             "running"
           ],
           "properties": {
             "flows": {},
             "flow": {},
+            "skipped": {},
             "running": {}
           }
         }
@@ -5606,7 +5608,7 @@
     {
       "name": "flows.get",
       "summary": "What a flow declares.",
-      "description": "What the flow declares: name, ref, description, resumable, resumes, agents, envs (environment roles, then pool roles), params (JSON Schema) and remembered. A name not on offer is 404; never loads a flow by path or repository.",
+      "description": "What the flow declares: name, ref (id:key), description (the entry point's name and description in hmz.toml over the flow function's), resumable, resumes, agents, envs (environment roles, then pool roles; each with gpu_memory, the least memory of each GPU in bytes, 0 for none, and capabilities, the environment mixins it asks for by class name, sorted), params (JSON Schema) and remembered. A bare name is the nearest flow on offer of that id, as hmz exec finds it; a name not on offer, or without :key for a flow of several entry points, is 404; never loads a flow by path or repository.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5661,9 +5663,16 @@
     {
       "name": "flows.backends",
       "summary": "The CLIs installed, their accounts and models.",
-      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be picked as a fallback unasked (never litellm; dsh only once its local account is configured); installable; adding {cli: what is missing and the command that adds it} for every CLI hmz drives; and envs (env kinds, `local` first).",
+      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be picked as a fallback unasked in workspace (the user's home where absent; never litellm; dsh only once its local account there is configured); installable; adding {cli: what is missing and the command that adds it} for every CLI hmz drives; and envs (env kinds, `local` first).",
       "paramStructure": "by-name",
-      "params": [],
+      "params": [
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        }
+      ],
       "result": {
         "name": "backends",
         "schema": {
@@ -5697,6 +5706,9 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
         }
       ],
       "x-hmz-reach": {
@@ -6004,7 +6016,7 @@
     {
       "name": "flows.fork",
       "summary": "Copy a flow into the workspace.",
-      "description": "Copies the flow, its imported files and skills into the workspace's `.hmz/flows/`; answers said and at. 400 for no such flow, one already there, or a failed copy.",
+      "description": "Copies the flow's whole directory, hmz.toml, imported files and skills included, into the workspace's `.hmz/flows/<id>` (an archive lands unpacked); answers said and at. 400 for no such flow, one already there, or a failed copy.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6247,9 +6259,16 @@
     {
       "name": "flowverses.list",
       "summary": "Every flowverse and installed flow.",
-      "description": "verses (name, url without credentials, fetched, fixed, edited, installed), installed (flow, verse, name, listed, owner, version, commit, repo, ref, subdir, dependencies, skills), updates (flow, from, to).",
+      "description": "verses (name, url without credentials, fetched, fixed, edited, installed, error: why it lists no flow, `` for none), installed (flow, verse, id, version: a tag, a ref or `current`, commit, url without credentials, path, skills), updates (flow, from, to): an installed flow at a `v<semver>` or `<id>-v<semver>` tag whose flow-ref's repository tags a newer one, a prerelease only for one on a prerelease. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
-      "params": [],
+      "params": [
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        }
+      ],
       "result": {
         "name": "list",
         "schema": {
@@ -6281,7 +6300,7 @@
     {
       "name": "flowverses.get",
       "summary": "One flowverse.",
-      "description": "name, url, fetched, fixed, edited, flows (listed, flow, installed, releases newest first, each {name, owner, version, description, prerelease, license, repo, ref, commit, subdir, dependencies}), skipped. Unknown name 404.",
+      "description": "name, url, fetched, fixed, edited, error (why it lists no flow: no hmz.toml at its root, or one of another type; `` for none), flows (id, flow as flowverses.install takes it, kind `flow` or `flow-ref`, name, description, url without credentials, path in the flowverse, installed version or ``, default version or `` where one must be named, versions: the `v<semver>` and `<id>-v<semver>` tags newest first then the other tags, or the one ref a flow-ref's url names, or `current` for a flow it holds, each {version, semver, prerelease, ref, commit}), skipped [{at, why}]: every entry whose hmz.toml cannot be read or repeats an id, every flow-ref whose repository cannot be reached, every version found to hold no flow of its id, and for local and user every directory or archive whose hmz.toml cannot be read, is not a flow or flowverse-ref, or repeats an id, and every flowverse-ref whose name is taken. Asks each flow-ref's repository for its tags once per fetch. Unknown name 404. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6289,6 +6308,12 @@
           "required": true,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
           }
         }
       ],
@@ -6302,6 +6327,7 @@
             "fetched",
             "fixed",
             "edited",
+            "error",
             "flows",
             "skipped"
           ],
@@ -6311,6 +6337,7 @@
             "fetched": {},
             "fixed": {},
             "edited": {},
+            "error": {},
             "flows": {},
             "skipped": {}
           }
@@ -6344,7 +6371,7 @@
     {
       "name": "flowverses.add",
       "summary": "Add a flowverse.",
-      "description": "Clones the index at url (URL, path or GitHub owner/repo) under name (`` = the repository's name); installs nothing. Answers said and what flowverses.list answers. 400 for a taken or reserved name (official, local, user).",
+      "description": "Writes a flowverse-ref `<name>/hmz.toml` holding url into the user's flows (${XDG_DATA_HOME}/hmz/flows) and fetches it; installs nothing. url is `git+<url>[@<ref>][#<dir>]`, an https:// URL of a .zip, .tar, .tar.gz, .tgz or .tar.xz, or an absolute path to a directory or such an archive; name `` is the name the url ends in. Answers said and what flowverses.list answers. 400 for another url, a taken or reserved name (official, local, user), a fetch that fails, or what has no hmz.toml of type flowverse at its root; nothing is left written. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6358,6 +6385,12 @@
           "name": "name",
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
           }
         },
         {
@@ -6414,7 +6447,7 @@
     {
       "name": "flowverses.fetch",
       "summary": "Fetch a flowverse's index.",
-      "description": "Fetches the index again, discarding local changes; changes no installed flow.",
+      "description": "Fetches the flowverse again -- a repository cloned or reset to its remote, discarding local changes; an archive downloaded again; a path read in place -- and forgets the tags its flow-refs' repositories were asked for; changes no installed flow. 400 for local, user, or one nothing names. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6422,6 +6455,12 @@
           "required": true,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
           }
         },
         {
@@ -6478,7 +6517,7 @@
     {
       "name": "flowverses.remove",
       "summary": "Remove a flowverse and what was installed from it.",
-      "description": "Deletes the index and every flow installed from it. 409 while an epic is going on this machine.",
+      "description": "Deletes the flowverse-ref naming it, what was fetched of it and every flow installed from it. 400 for official, local and user; 409 while an epic is going on this machine. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6486,6 +6525,12 @@
           "required": true,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
           }
         },
         {
@@ -6545,7 +6590,7 @@
     {
       "name": "flowverses.install",
       "summary": "Install a release of a flow.",
-      "description": "Installs the release (version `` = newest non-prerelease, else newest prerelease) and its dependencies. Answers said, touched (every flow the install came to, as installed lists each, the asked-for one last) and what flowverses.list answers. 409 while an epic is going; 400 for unknown, unfetched, cyclic or unsatisfiable.",
+      "description": "Installs a version of a flow (version `` = the default: the newest `v<semver>` tag that is not a prerelease, else the newest prerelease, else the one version there is) into the flowverse's installed flows, switching one installed. Answers said, touched (the flow installed, as installed lists it) and what flowverses.list answers. 409 while an epic is going; 400 for an unknown or unfetched flowverse, flow or version, a version with no hmz.toml of type flow and that id, or a fetch that fails. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6559,6 +6604,12 @@
           "name": "version",
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
           }
         },
         {
@@ -6625,7 +6676,7 @@
     {
       "name": "flowverses.uninstall",
       "summary": "Uninstall a flow.",
-      "description": "Removes an installed flow; 400 where another depends on it; 409 while an epic is going.",
+      "description": "Removes an installed flow; answers said and what flowverses.list answers. 409 while an epic is going. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6633,6 +6684,12 @@
           "required": true,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
           }
         },
         {
@@ -6888,7 +6945,7 @@
     {
       "name": "settings.get",
       "summary": "The settings of the daemon's machine, and of a workspace.",
-      "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, reports (null where never answered), flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true).",
+      "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, every_epic, reports (null where never answered), notifications, look, flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6933,7 +6990,7 @@
     {
       "name": "settings.set",
       "summary": "Write settings.",
-      "description": "Writes the given keys (reports as enable_sentry, chat as the workspace's chat.agent, prefer as chat.prefer); listen changes open and close listeners without restart. A credential of true, or a backup url equal to the credential-free one answered, keeps what is written; a url still holding `***@` otherwise is 400. A bad value is 400 and nothing is written. Answers as settings.get.",
+      "description": "Writes the given keys (reports as enable_sentry, chat as the workspace's chat.agent, prefer as chat.prefer; ai_chan, a nous or an agent spec or `` for none, as the nous a new Ai-chan conversation is offered, as aichan.create records it; notifications and look change only the keys they carry, beside the rest under `tui`); listen changes open and close listeners without restart. A credential of true, or a backup url equal to the credential-free one answered, keeps what is written; a url still holding `***@` otherwise is 400. A bad value is 400 and nothing is written. Answers as settings.get.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7001,6 +7058,79 @@
         },
         {
           "name": "harness_sessions",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "ai_chan",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "notifications",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "kinds": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "boolean"
+                  },
+                  "failed": {
+                    "type": "boolean"
+                  },
+                  "stopped": {
+                    "type": "boolean"
+                  },
+                  "asked": {
+                    "type": "boolean"
+                  },
+                  "listening": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "system": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "look",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "theme": {
+                "type": "string"
+              },
+              "appearance": {
+                "enum": [
+                  "auto",
+                  "light",
+                  "dark",
+                  "terminal"
+                ]
+              },
+              "language": {
+                "enum": [
+                  "",
+                  "en",
+                  "zh-Hans",
+                  "zh-Hant"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "every_epic",
           "schema": {
             "type": "boolean"
           }
@@ -8165,7 +8295,7 @@
     {
       "name": "runtimes.check",
       "summary": "Reach a runtime and say what it has.",
-      "description": "Reaches the runtime without a password prompt and answers reached, said, home, cpus, memory, gpus, usable, gpu_memory, runtimes, version, short, nodes; an unreachable runtime is reached false, not an error. fields, where given, is a runtime not written down, as runtimes.set takes it, checked as it is and written nowhere: backend or name inside fields, or an invalid runtime, is 400. A call with fields counts as x-hmz-writes for an Ai-chan reach.",
+      "description": "Reaches the runtime without a password prompt and answers reached, said, home, cpus, memory, gpus, usable, gpu_memory, runtimes, version, short, nodes; an unreachable runtime is reached false, not an error. With fields, the runtime they describe is reached as described and saved nowhere, which counts as x-hmz-writes for an Ai-chan reach; backend or name inside fields, or an invalid runtime, is 400.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8254,9 +8384,16 @@
     {
       "name": "runtimes.hosts",
       "summary": "The hosts of the ssh configuration.",
-      "description": "hosts: every Host of the ssh configuration (alias, host, user, port, identity_files, proxy_jump, saved); unreadable config 503.",
+      "description": "hosts: every Host of the ssh configuration (alias, host, user, port, identity_files, proxy_jump, saved): config, a path on the daemon's machine, or the user's own; unreadable config 503.",
       "paramStructure": "by-name",
-      "params": [],
+      "params": [
+        {
+          "name": "config",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "result": {
         "name": "hosts",
         "schema": {
@@ -8297,7 +8434,7 @@
     {
       "name": "runtimes.import",
       "summary": "Save an ssh runtime per host.",
-      "description": "Saves an ssh runtime per name (update true overwrites); empty or unknown 400. Answers as runtimes.list.",
+      "description": "Saves an ssh runtime per name of the ssh configuration: config, a path on the daemon's machine, or the user's own (update true overwrites); empty or unknown 400. Answers as runtimes.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8314,6 +8451,12 @@
           "name": "update",
           "schema": {
             "type": "boolean"
+          }
+        },
+        {
+          "name": "config",
+          "schema": {
+            "type": "string"
           }
         },
         {
@@ -10741,7 +10884,9 @@
           "listen",
           "ice_servers",
           "chat",
-          "prefer"
+          "prefer",
+          "notifications",
+          "look"
         ],
         "properties": {
           "workspace": {},
@@ -10764,6 +10909,15 @@
           },
           "harness_sessions": {
             "type": "boolean"
+          },
+          "every_epic": {
+            "type": "boolean"
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/Notifications"
+          },
+          "look": {
+            "$ref": "#/components/schemas/Look"
           }
         }
       },
@@ -11262,6 +11416,79 @@
           },
           "trace": {}
         }
+      },
+      "Notifications": {
+        "type": "object",
+        "required": [
+          "kinds",
+          "system"
+        ],
+        "properties": {
+          "kinds": {
+            "type": "object",
+            "required": [
+              "done",
+              "failed",
+              "stopped",
+              "asked",
+              "listening"
+            ],
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "failed": {
+                "type": "boolean"
+              },
+              "stopped": {
+                "type": "boolean"
+              },
+              "asked": {
+                "type": "boolean"
+              },
+              "listening": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "system": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Which notices the terminal interface tells of, by kind (a Notice's kind), and whether it asks the system to show them too; a kind or system never written is true."
+      },
+      "Look": {
+        "type": "object",
+        "required": [
+          "theme",
+          "appearance",
+          "language"
+        ],
+        "properties": {
+          "theme": {
+            "type": "string"
+          },
+          "appearance": {
+            "enum": [
+              "auto",
+              "light",
+              "dark",
+              "terminal"
+            ]
+          },
+          "language": {
+            "enum": [
+              "",
+              "en",
+              "zh-Hans",
+              "zh-Hant"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "description": "How the terminal interface looks, kept under `tui` in settings.toml: its preset (`` where none is kept: the interface's first), which side of it is drawn (auto where none is kept), and the language its texts are said in (`` for the system's)."
       }
     },
     "errors": {

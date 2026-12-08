@@ -44,6 +44,7 @@ def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 class _Settings:
     flow, ai_chan, details, enable_sentry = "ralph", "", False, None
     harness_sessions = False
+    every_epic = False
 
     def __init__(self) -> None:
         self.forgot = False
@@ -150,6 +151,19 @@ def test_listing_harness_sessions_is_off_until_it_is_set(held: dict[str, Any]) -
 
     assert hmz.settings.harness_sessions is True
     assert settings.write(hmz, {"details": True})["harness_sessions"] is True
+
+
+def test_listing_every_epic_is_off_until_it_is_set(held: dict[str, Any]) -> None:
+    del held
+    hmz = _hmz()
+    assert settings.read(hmz)["every_epic"] is False
+
+    assert settings.write(hmz, {"every_epic": True})["every_epic"] is True
+
+    assert hmz.settings.every_epic is True
+    with pytest.raises(RpcError, match=r"every_epic is true or false\."):
+        settings.write(hmz, {"every_epic": "yes"})
+    assert hmz.settings.every_epic is True
 
 
 def test_forgetting_says_whether_there_was_anything(held: dict[str, Any]) -> None:

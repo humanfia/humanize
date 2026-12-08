@@ -337,10 +337,14 @@ def _shown(flow: Declared) -> list[str]:
 
 def _list(call: Call) -> None:
     offered = call.client.flows.list(workspace(call))
-    call.answers(
-        offered.answer,
-        table([[one.name, one.whose, one.about] for one in offered.flows]),
-    )
+    lines = table([[one.name, one.whose, one.about] for one in offered.flows])
+    skipped: list[dict[str, str]] = offered.answer.get("skipped") or []
+    if skipped:
+        lines.append(t("{n} skipped", n=len(skipped)))
+        lines.extend(
+            f"  {line}" for line in table([[one["at"], one["why"]] for one in skipped])
+        )
+    call.answers(offered.answer, lines)
     if not offered.flows and not call.json:
         said = t("No flows installed yet.") + t(
             " A flow is what an epic runs. Install one from a flowverse."

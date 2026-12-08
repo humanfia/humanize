@@ -16,7 +16,7 @@ A face changes how a question looks, not what it asks. Humanize validates the su
 Pass the face to `spawn`. Humanize mounts it for the whole session: every question in the session uses the same face, preserving its state between turns.
 
 ```python
-# .hmz/flows/gate/__init__.py
+# .hmz/flows/gate/__init__.py, its entry point gate declared in .hmz/flows/gate/hmz.toml
 """Gate: an agent does the task, and you review the change in a face."""
 
 from typing import Literal

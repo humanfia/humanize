@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 304" role="img">
-  <title>A flowverse index holds one flow.yaml per release, listed bare or under a user; each names a commit in the flow's own repository</title>
+  <title>A flowverse's hmz.toml names its flows directory, which holds flows of its own and flow-refs; a flow-ref points at a repository whose v-semver tags are the flow's versions</title>
   <rect width="760" height="304" rx="12" fill="#172026"/>
   <defs>
     <marker id="h" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
@@ -8,35 +8,34 @@
   </defs>
   <g font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="14" fill="#e8f0f2">
     <rect x="24" y="24" width="320" height="256" rx="8" fill="#12343b" stroke="#4fd8ea" stroke-width="1.5"/>
-    <text x="40" y="50" font-weight="600">Flowverse index</text>
+    <text x="40" y="50" font-weight="600">Flowverse</text>
     <text x="40" y="70" font-size="12" fill="#b3c3c8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">alex/flowverse</text>
     <g font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
-      <text x="40" y="104">flows/</text>
-      <text x="56" y="128">review/0.1.0/flow.yaml</text>
-      <text x="56" y="152">review/0.2.0/flow.yaml</text>
-      <text x="56" y="212">alex/kernel/1.2.0/flow.yaml</text>
+      <text x="40" y="100">hmz.toml  type = "flowverse"</text>
+      <text x="40" y="124">flows/</text>
+      <text x="56" y="148">review/hmz.toml</text>
+      <text x="56" y="208">tools/lint/hmz.toml</text>
     </g>
-    <text x="56" y="172" font-size="12" fill="#9aa9b0">listed bare</text>
-    <text x="56" y="232" font-size="12" fill="#9aa9b0">listed under a user</text>
-    <text x="40" y="264" font-size="12" fill="#b3c3c8">Manifests only, no code</text>
+    <text x="56" y="168" font-size="12" fill="#9aa9b0">a flow-ref: url, no code</text>
+    <text x="56" y="228" font-size="12" fill="#9aa9b0">a flow it holds: one version, current</text>
+    <text x="40" y="264" font-size="12" fill="#b3c3c8">Searched all the way down from flows/</text>
 
-    <rect x="448" y="24" width="288" height="136" rx="8" fill="#0f161a" stroke="#435058" stroke-width="1.5"/>
+    <rect x="448" y="24" width="288" height="172" rx="8" fill="#0f161a" stroke="#435058" stroke-width="1.5"/>
     <text x="464" y="50" font-weight="600">Flow repository</text>
     <text x="464" y="70" font-size="12" fill="#b3c3c8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">alex/review-flow</text>
     <rect x="464" y="84" width="256" height="24" rx="8" fill="#27351a" stroke="#a5d84a" stroke-width="1.5"/>
-    <text x="476" y="100" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">v0.1.0 · commit 356837f…</text>
+    <text x="476" y="100" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">tag v0.2.0 · default</text>
     <rect x="464" y="120" width="256" height="24" rx="8" fill="#27351a" stroke="#a5d84a" stroke-width="1.5"/>
-    <text x="476" y="136" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">v0.2.0 · commit 7c22857…</text>
+    <text x="476" y="136" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">tag v0.1.0</text>
+    <rect x="464" y="156" width="256" height="24" rx="8" fill="#0f161a" stroke="#435058" stroke-width="1.5"/>
+    <text x="476" y="172" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">tag nightly · by name only</text>
 
-    <rect x="448" y="176" width="288" height="104" rx="8" fill="#0f161a" stroke="#435058" stroke-width="1.5"/>
-    <text x="464" y="202" font-weight="600">Flow repository</text>
-    <text x="464" y="222" font-size="12" fill="#b3c3c8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">alex/kernel-flow</text>
-    <rect x="464" y="236" width="256" height="24" rx="8" fill="#27351a" stroke="#a5d84a" stroke-width="1.5"/>
-    <text x="476" y="252" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">v1.2.0 · commit 9a1c04e…</text>
+    <rect x="448" y="212" width="288" height="68" rx="8" fill="#0f161a" stroke="#435058" stroke-width="1.5"/>
+    <text x="464" y="238" font-weight="600">Installed</text>
+    <text x="464" y="258" font-size="12" fill="#b3c3c8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">installed/review/ at a tag</text>
 
-    <line x1="224" y1="124" x2="462" y2="97" stroke="#9aa9b0" stroke-width="1.5" marker-end="url(#h)"/>
-    <line x1="224" y1="148" x2="462" y2="133" stroke="#9aa9b0" stroke-width="1.5" marker-end="url(#h)"/>
-    <line x1="260" y1="208" x2="462" y2="247" stroke="#9aa9b0" stroke-width="1.5" marker-end="url(#h)"/>
-    <text x="396" y="84" font-size="12" fill="#9aa9b0" text-anchor="middle">repo + commit</text>
+    <line x1="184" y1="144" x2="462" y2="97" stroke="#9aa9b0" stroke-width="1.5" marker-end="url(#h)"/>
+    <line x1="592" y1="196" x2="592" y2="210" stroke="#9aa9b0" stroke-width="1.5" marker-end="url(#h)"/>
+    <text x="330" y="104" font-size="12" fill="#9aa9b0" text-anchor="middle">git+url#dir</text>
   </g>
 </svg>

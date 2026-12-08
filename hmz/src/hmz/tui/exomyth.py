@@ -55,7 +55,7 @@ if TYPE_CHECKING:
     from textual.app import App, ComposeResult
     from textual.timer import Timer
 
-    from hmz.runtime.epic import Ran
+    from hmz.model.epics import Ran
 
 __all__ = [
     "Cell",

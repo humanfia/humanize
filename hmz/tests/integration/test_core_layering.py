@@ -133,6 +133,8 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.reach.routes",
         "hmz.rpc",
         "hmz.runtime",
+        # The languages `settings.set` takes the terminal interface's to be said in.
+        "hmz.words",
     },
     # The carriers to a daemon: ssh as the anchor reaches it, the socket of this machine's
     # daemon where `hmz.where` says it is, and the one pipe each of them is.

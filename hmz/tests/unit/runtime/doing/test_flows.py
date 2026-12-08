@@ -22,6 +22,7 @@ class Verse:
     name: str
     url: str = ""
     at: Path = Path("/verses/x")
+    kind: str = "git"
 
 
 ONE = cast("Any", Verse("theirs"))
@@ -42,16 +43,17 @@ ONE = cast("Any", Verse("theirs"))
         ("install", ("aot",), index, "install", ("official", "aot", "")),
         (
             "install",
-            ("@theirs/alice/k", "1.2"),
+            ("@theirs/k", "v1.2"),
             index,
             "install",
-            ("theirs", "alice/k", "1.2"),
+            ("theirs", "k", "v1.2"),
         ),
         ("uninstall", ("@theirs/k",), index, "uninstall", ("theirs", "k")),
         ("installed", (), index, "installed", ()),
         ("updates", (), index, "updates", ()),
         ("edited", (ONE,), verses, "edited", (Path("/verses/x"),)),
         ("standing", (ONE,), verses, "standing", (Path("/verses/x"),)),
+        ("problem", (ONE,), verses, "problem", (ONE,)),
         ("where", ("theirs",), verses, "where", ("theirs",)),
     ],
 )
@@ -143,11 +145,11 @@ def test_what_a_flow_declares_is_read_off_it_loaded(
 ) -> None:
     named: list[str] = []
 
-    def resolved(name: str) -> Impl:
+    def described(name: str) -> Declared:
         named.append(name)
-        return Impl(Declared(resumable=name == "ralph"))
+        return Impl(Declared(resumable=name == "ralph")).describe()
 
-    monkeypatch.setattr(flowing, "resolved", resolved, raising=False)
+    monkeypatch.setattr(flowing, "described", described, raising=False)
     flows = Flows()
 
     assert flows.declared("aot") == Declared(resumable=False)

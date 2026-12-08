@@ -31,10 +31,15 @@ beginning *./* or *../* is sent as an absolute path read against the current
 directory; any other is sent as written.
 
 *list*
-	Every flow on offer in the workspace.
+	Every flow on offer in the workspace: one name per entry point, _ID_ for a
+	flow that declares one and _ID_*:*_KEY_ for each of one that declares
+	several, read off each flow's *hmz.toml* without loading it; then every
+	directory or archive where flows are kept that is skipped, and why.
 
 *show*
-	What the flow declares, and what the workspace last set it up with.
+	What the flow declares, and what the workspace last set it up with. A _NAME_
+	without *:*_KEY_ of a flow that declares several entry points is refused
+	with the keys it declares.
 
 *backends*
 	The harnesses with their accounts and models, and the envs on offer.
@@ -50,7 +55,8 @@ directory; any other is sent as written.
 	its text reads as one.
 
 *fork*
-	Forks the flow into the workspace.
+	Copies the flow's whole directory, its *hmz.toml* included, into the
+	workspace's *.hmz/flows/*_ID_; a flow that is an archive lands unpacked.
 
 *-a*, *-e*, *-p*, *--profile-flow*, *--profile-environment* and *--backup* are
 read as *hmz exec*(1) reads them; agents and envs are passed on unread. A
@@ -108,4 +114,5 @@ None.
 ```
 hmz flows list
 hmz flows check ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5
+hmz flows show humanize1:gen-plan
 ```

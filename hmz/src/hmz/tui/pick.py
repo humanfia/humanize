@@ -90,8 +90,8 @@ from hmz.model.figures import lasting, money, thousands
 from hmz.model.nous import DEFAULT, Graph, Node, Nous, graph_of, loops, names_of
 from hmz.model.nous import shown as graph_shown
 from hmz.model.nous import spec as nous_spec
+from hmz.model.reports import KEPT, SENT
 from hmz.model.verses import plain
-from hmz.runtime.telemetry import KEPT, SENT
 from hmz.words import known, t
 
 from . import humanfia
@@ -108,20 +108,20 @@ if TYPE_CHECKING:
     from textual.widgets.button import ButtonVariant
 
     from hmz.coganchor.agents import AgentBase
-    from hmz.coganchor.machines.sshconfig import SSHHost
-    from hmz.coganchor.machines.store import (
+    from hmz.daemon import Hmz
+    from hmz.model.epics import Ran
+    from hmz.model.flows import AgentRole, Declaration, EnvRole
+    from hmz.model.machines import (
         AppleContainerRuntime,
         DockerRuntime,
         Runtime,
         SlurmRuntime,
+        SSHHost,
         SSHRuntime,
         SwarmRuntime,
     )
-    from hmz.daemon import Hmz
     from hmz.reach.daemons import Daemons as Registry
     from hmz.reach.routes import Route
-    from hmz.runtime.epic import Ran
-    from hmz.runtime.flowing import AgentRole, EnvRole
 
 
 __all__ = [
@@ -170,20 +170,27 @@ __all__ = [
     "Signs",
     "Speaks",
     "Targets",
+    "adding",
     "agents_here",
     "ai_chan",
     "ai_scope",
     "asks",
+    "budget_from",
     "budget_of",
     "called",
     "catalogued",
     "chatting",
     "complete",
+    "declaration",
     "declared_of",
+    "declared_soon",
     "exported",
+    "flows_here",
+    "forget_declared",
     "handed_over",
     "hinted",
     "imported",
+    "keeps_here",
     "kept",
     "kept_here",
     "made",
@@ -193,9 +200,11 @@ __all__ = [
     "params_model",
     "params_of",
     "ran_of",
+    "read_machines",
     "reads",
     "runs_of",
     "serves",
+    "sets_up_here",
     "setting",
     "settled",
     "signed",
@@ -2138,14 +2147,16 @@ class Chosen(NamedTuple):
 
 
 class Declared(NamedTuple):
-    """What a flow declares that the menu asks about, read once per flow.
+    """What a flow declares that the menu asks about, as this machine's daemon says it.
 
     Attributes:
       agents: The agent roles somebody chooses an agent for, in the order the flow declares
         them. An `Outworlder` role is whoever is at this prompt, and is not among them.
-      envs: The environment roles somebody names a place for. A `LocalEnv` role is the
-        workspace a run is started in, and is not among them either.
-      params: What the flow can be set up with.
+      envs: The environment roles somebody names a place for, and then the pools, which are
+        given a place as an environment role is. A `LocalEnv` role is the workspace a run is
+        started in, and is not among them either.
+      params: What the flow can be set up with, read back out of the schema the daemon
+        answers it as.
       resumable: Whether a run of it can be picked up where it left off.
       outworlders: The `Outworlder` roles, by name, in the order the flow declares them:
         whoever is at this prompt, once apiece, each with a transcript of what it asks.
@@ -2168,35 +2179,150 @@ class Declared(NamedTuple):
         return tuple(one.name for one in self.envs)
 
 
-def declared_of(flow: str) -> Declared | None:
+#: What a daemon answered `flows.get` with for each flow, by the daemon, the workspace it was
+#: asked in and the flow -- or why it refused to, in its words. Kept while a page is open on
+#: it: what a flow declares is read once, never as something is drawn, and read again when a
+#: page opens or lands something that may change it (:func:`forget_declared`).
+_DECLARED: dict[tuple[str, str, str], Declaration | str] = {}
+
+
+def forget_declared(flow: str | None = None) -> None:
+    """Lets go of what was answered of a flow, for it to be asked of the daemon again.
+
+    Called where a page opens on flows and where something lands that may have changed one --
+    an install, an update, an edit, a set-up saved -- rather than on a clock.
+
+    Args:
+      flow: The flow, by the name it is offered under, or None for every flow.
+    """
+    for key in list(_DECLARED):
+        if flow is None or key[2] == flow:
+            _DECLARED.pop(key, None)
+
+
+def declaration(flow: str, daemon: str | None = None) -> Declaration | str:
+    """What a daemon says a flow declares, or why it will not say.
+
+    Asked once per flow and kept (:data:`_DECLARED`), so called off the event loop the first
+    time and anywhere after. Only the daemon's 404 is kept as the flow's refusal: a daemon
+    that could not be reached, or failed to answer, is asked again next time, rather than
+    the flow being held broken.
+
+    Args:
+      flow: The flow, by the name it is offered under.
+      daemon: The daemon, by name: this machine's, in the workspace the interface runs in,
+        unless another is named, in its user's home. None for this machine's.
+
+    Returns:
+      The declaration, or why the daemon refused it -- a flow not on offer there, or one that
+      will not load -- in its words, or why it could not be asked.
+    """
+    daemon = daemon or LOCAL_DAEMON
+    within = _machine_wide(daemon)
+    key = (daemon, within.get("workspace", ""), flow)
+    held = _DECLARED.get(key)
+    if held is not None:
+        return held
+    from hmz.model.flows import Declaration
+    from hmz.rpc import Code, RpcError
+
+    try:
+        said = _rpc(daemon, "flows.get", {**within, "name": flow})
+    except _UNREACHED as why:
+        refused = why.__cause__
+        if not isinstance(refused, RpcError) or refused.code != Code.NOT_FOUND:
+            # Not a refusal of the flow, but of this call: asked again next time.
+            return str(why)
+        held = str(why).removeprefix(f"{flow} cannot be set up: ")
+    else:
+        held = Declaration.read(cast("Mapping[str, Any]", said or {}))
+    _DECLARED[key] = held
+    return held
+
+
+#: The flows being asked of this machine's daemon off the event loop by :func:`declared_soon`.
+_ASKING_DECLARED: set[str] = set()
+_ASKING_LOCK = threading.Lock()
+
+
+def declared_soon(flow: str) -> Declaration | str | None:
+    """What this machine's daemon has said a flow declares, without waiting for it to say.
+
+    For what is drawn: a flow not yet asked about is asked off the event loop, once at a time,
+    and is answered at the next drawing.
+
+    Args:
+      flow: The flow, by the name it is offered under.
+
+    Returns:
+      What :func:`declaration` answered, or None while it has not yet.
+    """
+    within = _machine_wide(LOCAL_DAEMON)
+    held = _DECLARED.get((LOCAL_DAEMON, within.get("workspace", ""), flow))
+    if held is not None:
+        return held
+    with _ASKING_LOCK:
+        if flow in _ASKING_DECLARED:
+            return None
+        _ASKING_DECLARED.add(flow)
+
+    def asks() -> None:
+        try:
+            declaration(flow)
+        finally:
+            with _ASKING_LOCK:
+                _ASKING_DECLARED.discard(flow)
+
+    threading.Thread(target=asks, name="flow-declared", daemon=True).start()
+    return None
+
+
+def declared_of(flow: str, daemon: str | None = None) -> Declared | None:
     """What a flow declares, or None for a flow that will not load.
 
     Args:
       flow: The flow, by the name it was offered under -- not by the file that name resolves
         to, since a module may hold several and which of them was asked for is the half after
         the colon.
+      daemon: The daemon to ask, as :func:`declaration` takes it.
 
     Returns:
-      Its roles, params and marks, and None where reading the flow raised at all -- which is
-      a flow to report rather than a reason for a menu not to draw.
+      Its roles, params and marks, and None where the daemon would not say -- which is a flow
+      to report rather than a reason for a menu not to draw.
     """
-    from hmz.runtime.flowing import resolved
+    from hmz.model.flows import params_model as modelled
 
+    said = declaration(flow, daemon)
+    if isinstance(said, str):
+        return None
     try:
-        said = resolved(flow).describe()
-    except Exception:  # noqa: BLE001 -- a flow that will not load is still not a crash
+        params = modelled(said.params or {})
+    except Exception:  # noqa: BLE001 -- a schema nothing here reads is a flow to report
         return None
     return Declared(
         tuple(one for one in said.agents if not one.auto),
         tuple(one for one in said.envs if not one.auto),
-        said.params,
+        params,
         resumable=said.resumable,
         outworlders=tuple(one.name for one in said.agents if one.auto),
     )
 
 
+#: What this machine's daemon last said of each CLI as `flows.backends` answered it: whether
+#: it may be fallen back on in this workspace, what is missing for each and the line that
+#: adds it, and which are still to install. Written wherever that is asked
+#: (:func:`agents_here`), and read beside what was answered with it.
+_READY: dict[str, bool] = {}
+_INSTALLS: dict[str, str] = {}
+_UNINSTALLED: set[str] = set()
+
+
 def serves(backend: str, role: AgentRole | None) -> bool:
     """Whether one CLI could fill an agent role, as a run of the flow would ask it.
+
+    As the daemon said: it names, for each role, the CLIs installed there that could. One not
+    installed yet is held only to the harness the role names, which is all that can be said
+    of a CLI that is not there to ask.
 
     Args:
       backend: The CLI.
@@ -2207,9 +2333,21 @@ def serves(backend: str, role: AgentRole | None) -> bool:
       False for a CLI that is not the harness the role names, or that cannot do what the
       role declares it must; True otherwise.
     """
-    from hmz.runtime.flowing import serves as serving
+    if role is None or backend in role.clis:
+        return True
+    return backend in _UNINSTALLED and role.harness in ("", backend)
 
-    return serving(backend, role)
+
+def adding(backend: str) -> str:
+    """The line that installs a CLI whose extra is missing, as the daemon last said it.
+
+    Args:
+      backend: The CLI.
+
+    Returns:
+      What is missing and the command that adds it, or "" for a CLI it said nothing of.
+    """
+    return _INSTALLS.get(backend, "")
 
 
 def opens_on(
@@ -2224,7 +2362,9 @@ def opens_on(
     on the day it was written.
 
     Args:
-      agents: The backends there are, and what each of them says it runs.
+      agents: The backends there are, and what each of them says it runs, as
+        :func:`agents_here` answered them -- which is also what says which of them may be
+        opened without further setup.
       role: What the flow declared of the role, or None for any.
 
     Returns:
@@ -2232,7 +2372,7 @@ def opens_on(
       can be opened without further setup.
     """
     for backend, found in agents.items():
-        if found and serves(backend, role) and _hmz().ready_to_open(backend):
+        if found and serves(backend, role) and _READY.get(backend, False):
             # Not the hardest effort, which is where the cursor starts: that is the one to
             # reach for, and this is the one to spend before anybody has asked for anything.
             # `high` where the model takes it, which is nearly always -- and the least it
@@ -2248,34 +2388,28 @@ def opens_on(
     return []
 
 
-def why_not(flow: str) -> str:
+def why_not(flow: str, daemon: str | None = None) -> str:
     """Why a flow will not load, in the words of whatever refused it.
 
     "will not load" on its own is a dead end: the reasons are nothing alike -- a flowverse
     that has not been fetched, a module the flow imports that is not installed, a syntax
     error somebody just wrote, a module holding several flows and none of them named -- and
-    each is fixed somewhere else. So the reason is read off the exception rather than
-    swallowed, and shown where the flow is picked.
-
-    Read by loading the flow again, which only happens on the path where it has already
-    failed: the answer is worth one more read of a file that did not work.
+    each is fixed somewhere else. So the reason is what the daemon refused the flow with,
+    and shown where the flow is picked.
 
     Args:
       flow: The flow, by the name it was offered under.
+      daemon: The daemon to ask, as :func:`declaration` takes it.
 
     Returns:
-      The first line of what was raised, as the type and what it said -- or "" for a flow
-      that loads, this being asked only of one that did not.
+      The first line of what the daemon said -- or "" for a flow that loads, this being
+      asked only of one that did not.
     """
-    try:
-        _hmz().flows.declared(flow)
-    except Exception as why:  # noqa: BLE001 -- the reason is the answer here
-        said = str(why).strip().splitlines()
-        first = said[0].strip() if said else ""
-        # Its type where it said nothing of its own: `KeyError` alone is thin, and thinner
-        # still is a blank line after a colon.
-        return first or type(why).__name__
-    return ""
+    said = declaration(flow, daemon)
+    if not isinstance(said, str):
+        return ""
+    lines = said.strip().splitlines()
+    return lines[0].strip() if lines else ""
 
 
 def bad(said: str) -> str:
@@ -2311,12 +2445,12 @@ def params_model(flow: str) -> type[BaseModel] | None:
     """What a flow can be set up with, where it takes anything at all.
 
     Args:
-      flow: The flow, by name or as a path.
+      flow: The flow, by the name it is offered under.
 
     Returns:
-      Its params model, or None for a flow whose params have no fields -- a sheet with
-      nothing on it is not a question -- and for one that will not load, which is a flow to
-      report where it is run rather than here.
+      Its params model, read back out of the schema the daemon answers, or None for a flow
+      whose params have no fields -- a sheet with nothing on it is not a question -- and for
+      one that will not load, which is a flow to report where it is run rather than here.
     """
     declared = declared_of(flow)
     if declared is None or not declared.params.model_fields:
@@ -2420,11 +2554,31 @@ def budget_of(flow: str) -> Budget | None:
       flow: The flow.
 
     Returns:
-      The budget, or None for a flow nobody has set one for here. What was written down is
-      read back rather than trusted, so a settings file somebody edited by hand into
-      something that is not a budget is one that asks again.
+      The budget, as this machine's daemon says the workspace last set it, or None for a
+      flow nobody has set one for here. A flow the daemon says nothing of -- one named by
+      its path, which `flows.get` never loads, or one that will not load -- is read where
+      the workspace keeps it. What was written down is read back rather than trusted, so a
+      settings file somebody edited by hand into something that is not a budget is one that
+      asks again.
     """
-    kept = _hmz().settings.budget(flow)
+    said = declaration(flow)
+    return budget_from(
+        _hmz().settings.budget(flow)
+        if isinstance(said, str)
+        else (said.remembered or {}).get("budget")
+    )
+
+
+def budget_from(kept: object) -> Budget | None:
+    """A budget as it was written down, read back rather than trusted.
+
+    Args:
+      kept: What was written down, as `flows.get` says it under `remembered`.
+
+    Returns:
+      The budget, or None for none, and for one somebody edited by hand into something that
+      is not a budget -- which is one that asks again.
+    """
     if not kept:
         return None
     try:
@@ -5834,7 +5988,7 @@ class Clis(Picks):
                 (
                     backend,
                     backend,
-                    t("Not installed")
+                    adding(backend)
                     if backend in self._unavailable
                     else t("{n} models", n=len(self._agents[backend]))
                     if self._agents[backend]
@@ -5848,15 +6002,11 @@ class Clis(Picks):
         if self._rows:
             return ""
         role = self._role
-        if role is not None and (role.harness is not None or role.capabilities):
-            asked = [
-                *([str(role.harness)] if role.harness is not None else []),
-                *sorted(one.__name__ for one in role.capabilities),
-            ]
+        if role is not None and role.harness:
             return t(
                 "the role {role} needs {needs}, and no CLI installed here has that",
                 role=escape(role.name),
-                needs=escape(", ".join(asked)),
+                needs=escape(role.harness),
             )
         return t("No harness installed here can fill it.")
 
@@ -9415,24 +9565,99 @@ def _through(one: Runtime, host: str) -> bool:
     )
 
 
-async def _checked(one: Runtime) -> _Had | str:
-    """Asks a runtime what it has, off the loop: what it said, or why asking went wrong.
+async def _checked(daemon: str, one: Runtime, *, saved: bool = False) -> _Had | str:
+    """Asks a daemon to reach a runtime, off the loop: what it has, or why asking went wrong.
+
+    Args:
+      daemon: The daemon whose machine reaches it, by name.
+      one: The runtime.
+      saved: Whether it is the one saved under its name, asked for by that name; otherwise
+        it is reached as it is described here, and saved nowhere.
 
     Returns:
-      What it has, or -- where asking raised rather than answering, as a TLS directory under
-      a `~somebody` nobody is does -- why, in words.
+      What it has, or -- where asking raised rather than answering, as a daemon not reached
+      or a TLS directory under a `~somebody` nobody is does -- why, in words.
     """
     import asyncio
 
-    envs = _hmz().runtimes
+    params: dict[str, Any] = {"backend": one.backend, "name": one.name}
+    if not saved:
+        params["fields"] = _fields_of(one)
     try:
-        return await asyncio.to_thread(envs.check, one)
-    except (OSError, ValueError, RuntimeError) as why:
+        said = await asyncio.to_thread(_rpc, daemon, "runtimes.check", params)
+    except _UNREACHED as why:
         return t(
             "{name} could not be checked: {why}",
             name=f"{one.backend}/{one.name}",
             why=why,
         )
+    return _had_of(said)
+
+
+def _fields_of(one: Runtime) -> dict[str, Any]:
+    """What a runtime says besides its backend and its name, as `runtimes.set` takes it."""
+    return {
+        key: value
+        for key, value in one.held().items()
+        if key not in ("backend", "name")
+    }
+
+
+def _sets_runtime(daemon: str, one: Runtime, *, replace: bool) -> None:
+    """Writes one runtime down on a daemon, in place of its own where it replaces it.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If it was refused, saying why.
+    """
+    _rpc(
+        daemon,
+        "runtimes.set",
+        {
+            "backend": one.backend,
+            "name": one.name,
+            "fields": _fields_of(one),
+            "replace": replace,
+        },
+        writes=True,
+    )
+
+
+def _machines_of(daemon: str) -> list[Runtime]:
+    """Every runtime a daemon has, as `runtimes.list` answers them.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If it was not reached, saying why.
+    """
+    listed = _rpc(daemon, "runtimes.list")
+    return [
+        one
+        for each in listed.get("runtimes") or ()
+        if (one := _runtime_of(each)) is not None
+    ]
+
+
+async def read_machines(daemon: str) -> list[Runtime] | None:
+    """Every runtime a daemon has, read off the loop, or None where it was not reached.
+
+    What a role's machine is chosen out of, which is read once as its sheet opens: a daemon
+    that does not answer has nothing to choose from, and says why when it is asked to save.
+
+    Args:
+      daemon: The daemon, by name.
+    """
+    import asyncio
+
+    try:
+        return await asyncio.to_thread(_machines_of, daemon)
+    except _UNREACHED:
+        return None
+
+
+def _among(saved: Sequence[Runtime], backend: str, name: str) -> Runtime | None:
+    """The runtime of a backend saved under a name, of those a daemon has, or None."""
+    return next(
+        (one for one in saved if one.backend == backend and one.name == name), None
+    )
 
 
 def _failed(said: _Had) -> str:
@@ -9480,16 +9705,16 @@ def _runtime_of(said: Mapping[str, Any]) -> Runtime | None:
     """
     import dataclasses
 
-    from hmz.coganchor.machines import store
+    from hmz.model import machines
 
     kinds: dict[str, type[Runtime]] = {
         one.backend: one
         for one in (
-            store.SSHRuntime,
-            store.DockerRuntime,
-            store.SwarmRuntime,
-            store.AppleContainerRuntime,
-            store.SlurmRuntime,
+            machines.SSHRuntime,
+            machines.DockerRuntime,
+            machines.SwarmRuntime,
+            machines.AppleContainerRuntime,
+            machines.SlurmRuntime,
         )
     }
     backend, name = str(said.get("backend") or ""), str(said.get("name") or "")
@@ -9498,7 +9723,7 @@ def _runtime_of(said: Mapping[str, Any]) -> Runtime | None:
         return None
     known = {one.name for one in dataclasses.fields(kind)} - {"backend", "name"}
     try:
-        return store.new(
+        return machines.new(
             backend, name, **{key: said[key] for key in said if key in known}
         )
     except ValueError:
@@ -9533,34 +9758,45 @@ def _had_of(said: Mapping[str, Any]) -> _Had:
 
 
 async def _formed(
-    host: App[None], backend: str, one: Runtime | None = None
+    host: App[None],
+    daemon: str,
+    backend: str,
+    one: Runtime | None,
+    saved: Sequence[Runtime],
 ) -> Runtime | None:
     """Asks for a runtime of a backend on the form it is written on, saving nothing.
 
     Args:
       host: The interface, which the form is pushed onto.
+      daemon: The daemon it is for, by name, which reaches it where the form asks it what it
+        has.
       backend: `ssh`, `docker`, `swarm`, `apple-container` or `slurm`.
       one: The runtime as it is written now, for one being corrected, or None for a new one.
+      saved: Every runtime the daemon has, which a new one is not called after.
 
     Returns:
       What the form answered, or None for a form walked out of.
     """
     form: Form[Runtime] = (
-        Hosting(cast("SSHRuntime | None", one))
+        Hosting(cast("SSHRuntime | None", one), saved=saved)
         if backend == _SSH
-        else Swarming(cast("SwarmRuntime | None", one))
+        else Swarming(cast("SwarmRuntime | None", one), daemon=daemon, saved=saved)
         if backend == _DOCKER_SWARM
-        else Containing(cast("AppleContainerRuntime | None", one))
+        else Containing(
+            cast("AppleContainerRuntime | None", one), daemon=daemon, saved=saved
+        )
         if backend == _APPLE
-        else Slurming(cast("SlurmRuntime | None", one))
+        else Slurming(cast("SlurmRuntime | None", one), saved=saved)
         if backend == _SLURM
-        else Docking(cast("DockerRuntime | None", one))
+        else Docking(cast("DockerRuntime | None", one), daemon=daemon, saved=saved)
     )
     return await host.push_screen_wait(form)
 
 
-async def provided(host: App[None], backend: str) -> tuple[Runtime | None, str]:
-    """Asks for a runtime on the one form that makes one, and saves it.
+async def provided(
+    host: App[None], daemon: str, backend: str, saved: Sequence[Runtime]
+) -> tuple[Runtime | None, str]:
+    """Asks for a runtime on the one form that makes one, and saves it on a daemon.
 
     Here rather than beside either place that asks: the runtimes page of `/settings`,
     and the list a role's machine is chosen from on `/flow` -- which is where somebody finds
@@ -9568,21 +9804,23 @@ async def provided(host: App[None], backend: str) -> tuple[Runtime | None, str]:
 
     Args:
       host: The interface, which the form is pushed onto.
+      daemon: The daemon it is saved on, by name.
       backend: `ssh`, `docker`, `swarm`, `apple-container` or `slurm`.
+      saved: Every runtime the daemon has.
 
     Returns:
       The runtime, saved -- or None, and why not: "" for a form walked out of.
     """
-    one = await _formed(host, backend)
+    import asyncio
+
+    one = await _formed(host, daemon, backend, None, saved)
     if one is None:
         return None, ""
     try:
-        return _hmz().runtimes.add(one), ""
-    except (
-        OSError,
-        ValueError,
-    ) as why:  # saved meanwhile, or a directory that will not do
+        await asyncio.to_thread(_sets_runtime, daemon, one, replace=False)
+    except _UNREACHED as why:  # saved meanwhile, or a directory that will not do
         return None, str(why)
+    return one, ""
 
 
 #: The rows of the form an ssh host is written on, by the field each answers.
@@ -9630,16 +9868,20 @@ class Hosting(Form["Runtime"]):
     config is asked its `Host` as well, which is what `ssh` resolves it through.
     """
 
-    def __init__(self, one: SSHRuntime | None = None) -> None:
+    def __init__(
+        self, one: SSHRuntime | None = None, *, saved: Sequence[Runtime] = ()
+    ) -> None:
         """Initializes the form on a host, or on nothing for one being added.
 
         Args:
           one: The host being corrected, or None to add one.
+          saved: Every runtime the daemon it is saved on has.
         """
         super().__init__()
         self._one = one
-        #: What ssh hosts are saved as, read once: the name is written in per keystroke.
-        self._taken = frozenset(each.name for each in _hmz().runtimes.all(_SSH))
+        self._saved = tuple(saved)
+        #: What ssh hosts are saved as: the name is written in per keystroke.
+        self._taken = frozenset(each.name for each in saved if each.backend == _SSH)
         if one is None:
             self._typed_in = {_HOST: ""}
             self._names()
@@ -9834,10 +10076,11 @@ class Hosting(Form["Runtime"]):
 
     def action_done(self) -> None:
         """Answers with the host, once `ssh` could be told everything it says."""
-        envs = _hmz().runtimes
+        from hmz.model import machines
+
         typed = {key: value.strip() for key, value in self._typed_in.items()}
         name = self._one.name if self._one is not None else typed.get(_CALLED, "")
-        if self._one is None and envs.find(_SSH, name) is not None:
+        if self._one is None and _among(self._saved, _SSH, name) is not None:
             self._wrong = t(
                 "A runtime {name} is there already; edit it from "
                 "its row, or pick another name.",
@@ -9846,7 +10089,7 @@ class Hosting(Form["Runtime"]):
             self._fill()
             return
         try:
-            made = envs.new(_SSH, name, **self._fields(typed))
+            made = machines.new(_SSH, name, **self._fields(typed))
         except ValueError as why:
             self._wrong = str(why)
             self._fill()
@@ -9934,20 +10177,26 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
     #: The rows detecting writes into, in the order it walks through them.
     DETECTED: ClassVar[tuple[str, ...]] = (_CPUS, _MEMORY)
 
-    def __init__(self, one: T | None = None) -> None:
+    def __init__(
+        self, one: T | None = None, *, daemon: str, saved: Sequence[Runtime] = ()
+    ) -> None:
         """Initializes the form on one, or on nothing for one being added.
 
         Args:
           one: The one being corrected, or None to add one.
+          daemon: The daemon it is saved on, by name, which detecting asks.
+          saved: Every runtime that daemon has.
         """
         super().__init__()
         self._one = one
-        self._taken = frozenset(each.name for each in _hmz().runtimes.all(self.BACKEND))
+        self._daemon = daemon
+        self._saved = tuple(saved)
+        self._taken = frozenset(
+            each.name for each in saved if each.backend == self.BACKEND
+        )
         #: What to say under the form, as markup: what detecting found, or that it is asking.
         self._noted = ""
         self._detecting = False
-        #: The ssh hosts the `on` row has named, read once apiece: it is redrawn per key.
-        self._vias: dict[str, Runtime | None] = {}
         if one is None:
             self._typed_in = {_ENDPOINT: "local"}
             self._names()
@@ -10014,9 +10263,7 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
     def _via_host(self) -> Runtime | None:
         """The saved ssh host the `on` row names, or None where it names none."""
         via = self._typed_in.get(_VIA, "")
-        if via not in self._vias:
-            self._vias[via] = _hmz().runtimes.find(_SSH, via) if via else None
-        return self._vias[via]
+        return _among(self._saved, _SSH, via) if via else None
 
     def _endpoint(self) -> str:
         """Where the daemon is, spelled as a runtime spells it."""
@@ -10171,15 +10418,22 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
         )
         try:
             chosen = await showing.push_screen_wait(
-                Hosts(_SSH, self._typed_in.get(_VIA, ""))
+                Hosts(
+                    _SSH,
+                    self._typed_in.get(_VIA, ""),
+                    daemon=self._daemon,
+                    saved=self._saved,
+                )
             )
         finally:
             self.opened()
         if chosen is None:
             return
+        if _among(self._saved, _SSH, chosen) is None:
+            # Added on the way, and so saved on the daemon since its runtimes were read.
+            self._saved = tuple(await read_machines(self._daemon) or ())
         if chosen != self._typed_in.get(_VIA):
             self._typed_in[_VIA], self._wrong = chosen, ""
-            self._vias.clear()  # one may have been added on the way
             self._names()
             self.changed()
         self.kept(_VIA)
@@ -10215,11 +10469,12 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
         what somebody wants is usually less than all of it, and now they can see how much all
         of it is.
         """
+        from hmz.model import machines
+
         if self._detecting:
             return
-        envs = _hmz().runtimes
         try:
-            probe = envs.new(
+            probe = machines.new(
                 self.BACKEND,
                 self.BACKEND,
                 endpoint=self._endpoint(),
@@ -10234,7 +10489,7 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
         self._detecting, self._wrong = True, ""
         self._noted = t("detecting resources on {name}…", name=escape(self._endpoint()))
         self._fill()
-        said = await _checked(probe)
+        said = await _checked(self._daemon, probe)
         self._detecting, self._noted = False, ""
         if isinstance(said, str) or not said.reached:
             self._wrong = (
@@ -10349,10 +10604,11 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
 
     def action_done(self) -> None:
         """Answers with it, once everything said of it reads."""
-        envs = _hmz().runtimes
+        from hmz.model import machines
+
         typed = {key: value.strip() for key, value in self._typed_in.items()}
         name = self._one.name if self._one is not None else typed.get(_CALLED, "")
-        if self._one is None and envs.find(self.BACKEND, name) is not None:
+        if self._one is None and _among(self._saved, self.BACKEND, name) is not None:
             self._wrong = t(
                 "A runtime {name} is there already; edit it from "
                 "its row, or pick another name.",
@@ -10361,7 +10617,7 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
             self._fill()
             return
         try:
-            made = envs.new(self.BACKEND, name, **self._fields(typed))
+            made = machines.new(self.BACKEND, name, **self._fields(typed))
         except ValueError as why:
             self._wrong = str(why)
             self._fill()
@@ -10646,20 +10902,30 @@ class Containing(Form["Runtime"]):
     #: The rows detecting writes into, in the order it walks through them.
     DETECTED: ClassVar[tuple[str, ...]] = (_CPUS, _MEMORY)
 
-    def __init__(self, one: AppleContainerRuntime | None = None) -> None:
+    def __init__(
+        self,
+        one: AppleContainerRuntime | None = None,
+        *,
+        daemon: str,
+        saved: Sequence[Runtime] = (),
+    ) -> None:
         """Initializes the form on one, or on nothing for one being added.
 
         Args:
           one: The one being corrected, or None to add one.
+          daemon: The daemon it is saved on, by name, which detecting asks.
+          saved: Every runtime that daemon has.
         """
         super().__init__()
         self._one = one
+        self._daemon = daemon
+        self._saved = tuple(saved)
         #: What to say under the form, as markup: what detecting found, or that it is asking.
         self._noted = ""
         self._detecting = False
         if one is None:
             # Called `local` unless that is taken, as a docker host here is.
-            taken = frozenset(each.name for each in _hmz().runtimes.all(_APPLE))
+            taken = frozenset(each.name for each in saved if each.backend == _APPLE)
             self._typed_in = {_CALLED: _unique("local", taken)}
             self._fresh.add(_CALLED)
             return
@@ -10726,12 +10992,14 @@ class Containing(Form["Runtime"]):
     @work
     async def _detects(self) -> None:
         """Asks what the Mac has, off the loop, and writes it in to be typed over."""
+        from hmz.model import machines
+
         if self._detecting:
             return
         self._detecting, self._wrong = True, ""
         self._noted = t("detecting resources on this Mac…")
         self._fill()
-        said = await _checked(_hmz().runtimes.new(_APPLE, "local"))
+        said = await _checked(self._daemon, machines.new(_APPLE, "local"))
         self._detecting, self._noted = False, ""
         if isinstance(said, str) or not said.reached:
             self._wrong = (
@@ -10837,10 +11105,11 @@ class Containing(Form["Runtime"]):
 
     def action_done(self) -> None:
         """Answers with it, once everything said of it reads."""
-        envs = _hmz().runtimes
+        from hmz.model import machines
+
         typed = {key: value.strip() for key, value in self._typed_in.items()}
         name = self._one.name if self._one is not None else typed.get(_CALLED, "")
-        if self._one is None and envs.find(_APPLE, name) is not None:
+        if self._one is None and _among(self._saved, _APPLE, name) is not None:
             self._wrong = t(
                 "A runtime {name} is there already; edit it from "
                 "its row, or pick another name.",
@@ -10849,7 +11118,7 @@ class Containing(Form["Runtime"]):
             self._fill()
             return
         try:
-            made = envs.new(_APPLE, name, **self._fields(typed))
+            made = machines.new(_APPLE, name, **self._fields(typed))
         except ValueError as why:
             self._wrong = str(why)
             self._fill()
@@ -10894,16 +11163,20 @@ class Slurming(Form["Runtime"]):
     #: What one is called, after `a`.
     KIND: ClassVar[str] = t("Slurm cluster")
 
-    def __init__(self, one: SlurmRuntime | None = None) -> None:
+    def __init__(
+        self, one: SlurmRuntime | None = None, *, saved: Sequence[Runtime] = ()
+    ) -> None:
         """Initializes the form on one, or on nothing for one being added.
 
         Args:
           one: The one being corrected, or None to add one.
+          saved: Every runtime the daemon it is saved on has.
         """
         super().__init__()
         self._one = one
-        #: What Slurm clusters are saved as, read once: the name is written in per keystroke.
-        self._taken = frozenset(each.name for each in _hmz().runtimes.all(_SLURM))
+        self._saved = tuple(saved)
+        #: What Slurm clusters are saved as: the name is written in per keystroke.
+        self._taken = frozenset(each.name for each in saved if each.backend == _SLURM)
         if one is None:
             self._typed_in = {_VIA: "srun"}
             self._names()
@@ -11122,10 +11395,11 @@ class Slurming(Form["Runtime"]):
 
     def action_done(self) -> None:
         """Answers with it, once everything said of it reads."""
-        envs = _hmz().runtimes
+        from hmz.model import machines
+
         typed = {key: value.strip() for key, value in self._typed_in.items()}
         name = self._one.name if self._one is not None else typed.get(_CALLED, "")
-        if self._one is None and envs.find(_SLURM, name) is not None:
+        if self._one is None and _among(self._saved, _SLURM, name) is not None:
             self._wrong = t(
                 "A runtime {name} is there already; edit it from "
                 "its row, or pick another name.",
@@ -11134,7 +11408,7 @@ class Slurming(Form["Runtime"]):
             self._fill()
             return
         try:
-            made = envs.new(_SLURM, name, **self._fields(typed))
+            made = machines.new(_SLURM, name, **self._fields(typed))
         except ValueError as why:
             self._wrong = str(why)
             self._fill()
@@ -11167,11 +11441,12 @@ _HOSTED = "host:"
 class Importing(Form[Imported]):
     """The hosts an ssh config names, each switched on or off, saved from the button that answers.
 
-    Read as `ssh -G` reads them -- the machine, the login, the port, the key, the jump host,
-    `Include` and `Match` and all -- off the drawing path: it is a program. Each is switched
-    on unless it is saved already, so bringing in a config's new hosts is the one row. The
-    config is the user's own unless the first row says another, and nothing here writes to
-    it: a host imported goes on reading it, so the config stays the one place it is written.
+    Read by the daemon as `ssh -G` reads them -- the machine, the login, the port, the key,
+    the jump host, `Include` and `Match` and all -- off the drawing path: it is a program.
+    Each is switched on unless it is saved already, so bringing in a config's new hosts is
+    the one row. The config is the user's own on the daemon's machine unless the first row
+    says another file there, and nothing here writes to it: a host imported goes on reading
+    it, so the config stays the one place it is written.
     """
 
     def __init__(self, daemon: str, saved: Sequence[Runtime]) -> None:
@@ -11179,8 +11454,7 @@ class Importing(Form[Imported]):
 
         Args:
           daemon: The daemon the hosts are saved on, by name, whose machine's own ssh config
-            is the one read unless another is typed -- which is a file on this machine, read
-            only where the daemon is this machine's.
+            is the one read unless another file of that machine is typed.
           saved: The runtimes saved on it already.
         """
         super().__init__()
@@ -11206,7 +11480,13 @@ class Importing(Form[Imported]):
             RuntimeError
         ):  # `~somebody` nobody is: a path that reads nothing, said so
             own = False
-        return None if own else said
+        if own:
+            return None
+        if self._daemon == LOCAL_DAEMON and not said.startswith("~"):
+            # Typed in this terminal, where a relative path is under its directory: the
+            # daemon reading it was started somewhere else.
+            return str(Path(said).absolute())
+        return said
 
     def _standing(self, found: Sequence[SSHHost]) -> dict[str, str]:
         """Why each host that starts switched off does, by its `Host`.
@@ -11215,12 +11495,12 @@ class Importing(Form[Imported]):
         made a dash -- since that name is what it would be saved under: a host saved under it
         already, one typed in under it, and one an earlier host takes it from.
         """
-        from hmz.coganchor.machines.store import IMPORTED
+        from hmz.model.machines import IMPORTED, imported_as
 
         off: dict[str, str] = {}
         taken: dict[str, str] = {}
         for one in found:
-            name = re.sub(r"[^A-Za-z0-9._-]", "-", one.alias).lstrip("._-")
+            name = imported_as(one.alias)
             saved = self._saved.get(name)
             if not name:
                 off[one.alias] = t("That name is not allowed.")
@@ -11241,19 +11521,19 @@ class Importing(Form[Imported]):
         return off
 
     def _hosts_named(self) -> list[SSHHost]:
-        """The hosts of the config the first row names, as `ssh -G` reads them.
+        """The hosts of the config the first row names, as the daemon's `ssh -G` reads them.
 
         Raises:
           LookupError, OSError, RuntimeError, ValueError: If it could not be read, saying why.
         """
-        from hmz.coganchor.machines.sshconfig import SSHHost
+        from hmz.model.machines import SSHHost
 
         config = self._config()
-        if config is not None:
-            if self._daemon != LOCAL_DAEMON:
-                raise OSError(t(_LOCAL_ONLY, what=t("SSH config")))
-            return _hmz().runtimes.hosts(config)
-        listed = _rpc(self._daemon, "runtimes.hosts")
+        listed = _rpc(
+            self._daemon,
+            "runtimes.hosts",
+            {"config": config} if config is not None else {},
+        )
         return [
             SSHHost(
                 str(one.get("alias") or ""),
@@ -11472,7 +11752,13 @@ class Hosts(Picks):
     """
 
     def __init__(
-        self, backend: str, current: str = "", *, unsaved: bool = False
+        self,
+        backend: str,
+        current: str = "",
+        *,
+        unsaved: bool = False,
+        daemon: str,
+        saved: Sequence[Runtime],
     ) -> None:
         """Initializes the choosing.
 
@@ -11480,10 +11766,14 @@ class Hosts(Picks):
           backend: The backend whose runtimes these are.
           current: The one chosen now, which the tick goes against.
           unsaved: Whether a host nobody saved may be named instead.
+          daemon: The daemon they are saved on, by name, where one added is saved.
+          saved: Every runtime that daemon has.
         """
         super().__init__(current)
         self._backend = backend
         self._unsaved = unsaved
+        self._daemon = daemon
+        self._saved = tuple(saved)
         self._said = ""
         self.adds = t("Add runtime") if backend in _KINDS else ""
         self.asked = t(
@@ -11502,7 +11792,8 @@ class Hosts(Picks):
         """Every runtime of the backend saved here, each with what reaches it."""
         return [
             (one.name, one.name, _machine_line(one))
-            for one in _hmz().runtimes.all(self._backend)
+            for one in self._saved
+            if one.backend == self._backend
         ]
 
     def actions(self) -> list[Action]:
@@ -11540,7 +11831,7 @@ class Hosts(Picks):
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
         try:
-            one, why = await provided(showing, self._backend)
+            one, why = await provided(showing, self._daemon, self._backend, self._saved)
         finally:
             self.opened()
         if one is None:
@@ -11648,22 +11939,6 @@ def _spelled(role: str, spec: str) -> tuple[str, str, str] | None:
     return one.backend.value, one.provider, str(one.workdir) if kept else ""
 
 
-def _saved_as(backend: str, name: str) -> bool:
-    """Whether a runtime of a backend is written down under a name, whether or not it reads.
-
-    Args:
-      backend: The backend.
-      name: The name, which may be no name a runtime could have.
-
-    Returns:
-      Whether something is kept there.
-    """
-    try:
-        return _hmz().runtimes.saved(backend, name)
-    except ValueError:
-        return False  # a name no runtime may have, which a host like `me@box` is
-
-
 #: The rows of the form an environment role is placed on, besides its workdir.
 _BACKEND, _PROVIDER, _SPELLED = "backend", "provider", "spelled"
 
@@ -11698,7 +11973,15 @@ class Placing(Form[str]):
     have to take it apart to say it here.
     """
 
-    def __init__(self, role: str, spec: str = "", backend: str = "") -> None:
+    def __init__(
+        self,
+        role: str,
+        spec: str = "",
+        backend: str = "",
+        *,
+        daemon: str,
+        saved: Sequence[Runtime] | None = (),
+    ) -> None:
         """Initializes the form on where the role is now.
 
         Args:
@@ -11707,6 +11990,9 @@ class Placing(Form[str]):
             which starts on the first backend anything is saved for.
           backend: The only backend the role may be filled by, typed as that backend's own,
             or "" for any.
+          daemon: The daemon the role's flow runs on, by name, whose runtimes these are.
+          saved: Every runtime that daemon has, read once as the form opens, or None where
+            it could not be read -- which leaves every name the rows hold as it is written.
         """
         from hmz.model.kinds import EnvBackendKind
 
@@ -11714,7 +12000,9 @@ class Placing(Form[str]):
         self._role = role
         self._local = EnvBackendKind.LOCAL.value
         self._kinds = [backend] if backend else [kind.value for kind in EnvBackendKind]
-        envs = _hmz().runtimes
+        self._daemon = daemon
+        self._known = saved is not None
+        self._saved = tuple(saved or ())
         read = _spelled(role, spec) if spec else None
         if read is not None and read[0] not in self._kinds:
             read = None
@@ -11722,13 +12010,15 @@ class Placing(Form[str]):
         raw = spec if read is None else ""
         if read is None:
             backend = next(
-                (one for one in self._kinds if one in _KINDS and envs.all(one)),
+                (
+                    one
+                    for one in self._kinds
+                    if one in _KINDS
+                    and any(each.backend == one for each in self._saved)
+                ),
                 self._kinds[0],
             )
             read = (backend, "", "")
-        #: The runtimes looked up by the rows, by backend and name, read once apiece: the
-        #: form is redrawn per keystroke, and which one the rows name is read off them.
-        self._finds: dict[tuple[str, str], Runtime | None] = {}
         self._reads_in(read)
         if raw:
             self._typed_in[_SPELLED] = raw
@@ -11750,10 +12040,8 @@ class Placing(Form[str]):
 
     def _machine(self) -> Runtime | None:
         """The runtime the rows name, where one is saved under that name."""
-        key = (self._typed_in.get(_BACKEND, ""), self._typed_in.get(_PROVIDER, ""))
-        if key not in self._finds:
-            self._finds[key] = _hmz().runtimes.find(*key) if key[1] else None
-        return self._finds[key]
+        backend, name = (self._typed_in.get(one, "") for one in (_BACKEND, _PROVIDER))
+        return _among(self._saved, backend, name) if name else None
 
     def _composed(self) -> str:
         """The rows, as `-e` spells them after `<role>=`, or "" where they say too little.
@@ -11778,10 +12066,12 @@ class Placing(Form[str]):
         elif (
             backend == _SSH
             and not provider.startswith("[")
-            and not _saved_as(backend, provider)
+            and found is None
+            and self._known
         ):
-            # Saved means written down, read or not, as `-e` asks it: one that cannot be read
-            # is said to be so when it is opened, never dialled as a host of that name.
+            # A name the daemon has no ssh runtime under is a host nobody saved, which `-e`
+            # takes in brackets; where its runtimes could not be read, no name is taken for
+            # one nobody saved.
             provider = f"[{provider}]"
         if _WORKDIR in self._fresh and found is not None and workdir == found.workdir:
             workdir = ""
@@ -11928,15 +12218,23 @@ class Placing(Form[str]):
         try:
             chosen = await showing.push_screen_wait(
                 Hosts(
-                    backend, self._typed_in.get(_PROVIDER, ""), unsaved=backend == _SSH
+                    backend,
+                    self._typed_in.get(_PROVIDER, ""),
+                    unsaved=backend == _SSH,
+                    daemon=self._daemon,
+                    saved=self._saved,
                 )
             )
         finally:
             self.opened()
         if chosen is None:
             return
+        if not chosen.startswith("[") and _among(self._saved, backend, chosen) is None:
+            # Added on the way, and so saved on the daemon since its runtimes were read.
+            again = await read_machines(self._daemon)
+            self._known = again is not None
+            self._saved = tuple(again or ())
         if chosen != self._typed_in.get(_PROVIDER):
-            self._finds.clear()  # one may have been added on the way
             self._takes(chosen)
             self._wrong = ""
             self.changed()
@@ -12027,7 +12325,10 @@ class Placing(Form[str]):
                 if missing
                 else t("No environment is written yet.")
             )
-        elif spec:
+        elif spec and self._daemon == LOCAL_DAEMON:
+            # Read as `-e` reads it against the runtimes saved here, which are another
+            # machine's daemon's only where it is this one: that daemon reads it as a start
+            # is checked (`flows.check`).
             self._wrong = placed(self._role, spec)
         if self._wrong:
             self._fill()
@@ -12078,62 +12379,15 @@ class Machines(Pages):
     def _read_machines(self) -> None:
         """Asks the daemon for every runtime, which is what the rows are drawn from."""
         try:
-            listed = _rpc(self._target, "runtimes.list")
+            self._saved_machines = _machines_of(self._target)
         except _UNREACHED as why:
             self._saved_machines = []
             self._tell(_MACHINES, bad(escape(str(why))))
-            return
-        self._saved_machines = [
-            one
-            for each in listed.get("runtimes") or ()
-            if (one := _runtime_of(each)) is not None
-        ]
-
-    def _sets_machine(self, one: Runtime, *, replace: bool) -> None:
-        """Writes one runtime down on the daemon, in place of its own where it replaces it.
-
-        Raises:
-          LookupError, OSError, RuntimeError, ValueError: If it was refused, saying why.
-        """
-        _rpc(
-            self._target,
-            "runtimes.set",
-            {
-                "backend": one.backend,
-                "name": one.name,
-                "fields": {
-                    key: value
-                    for key, value in one.held().items()
-                    if key not in ("backend", "name")
-                },
-                "replace": replace,
-            },
-            writes=True,
-        )
 
     @staticmethod
     def _machine_key(one: Runtime) -> str:
         """One runtime as it is keyed here: by its backend and its name."""
         return f"{one.backend}/{one.name}"
-
-    async def _checked(self, one: Runtime) -> _Had | str:
-        """Asks the daemon to reach one runtime: what it has, or why asking went wrong."""
-        import asyncio
-
-        try:
-            said = await asyncio.to_thread(
-                _rpc,
-                self._target,
-                "runtimes.check",
-                {"backend": one.backend, "name": one.name},
-            )
-        except _UNREACHED as why:
-            return t(
-                "{name} could not be checked: {why}",
-                name=self._machine_key(one),
-                why=why,
-            )
-        return _had_of(said)
 
     def _machine_actions(self) -> list[Action]:
         """What is done about the machines: adding one of any kind, importing, and searching.
@@ -12279,25 +12533,26 @@ class Machines(Pages):
         import asyncio
 
         try:
-            one = await _formed(showing, backend)
+            one = await _formed(
+                showing, self._target, backend, None, self._saved_machines
+            )
         finally:
             self.opened()
         if one is None:
             return
         try:
-            await asyncio.to_thread(self._sets_machine, one, replace=False)
+            await asyncio.to_thread(_sets_runtime, self._target, one, replace=False)
         except _UNREACHED as why:  # saved meanwhile, or a directory that will not do
             self._said = bad(escape(str(why)))
             self._fill()
             return
+        named = escape(self._machine_key(one))
         self._told.append(
             "[dim]"
-            + t(
-                "{name} saved to {path}",
-                name=escape(self._machine_key(one)),
-                path=escape(
-                    str(one.at) if self._target == LOCAL_DAEMON else self._target
-                ),
+            + (
+                t("{name} saved", name=named)
+                if self._target == LOCAL_DAEMON
+                else t("{name} saved to {path}", name=named, path=escape(self._target))
             )
             + "[/dim]"
         )
@@ -12318,11 +12573,13 @@ class Machines(Pages):
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
-        fixed = await _formed(showing, one.backend, one)
+        fixed = await _formed(
+            showing, self._target, one.backend, one, self._saved_machines
+        )
         if fixed is None or fixed == one:
             return  # walked out, or nothing changed
         try:
-            await asyncio.to_thread(self._sets_machine, fixed, replace=True)
+            await asyncio.to_thread(_sets_runtime, self._target, fixed, replace=True)
         except _UNREACHED as why:
             self._said = bad(escape(str(why)))
             self._fill()
@@ -12437,23 +12694,14 @@ class Machines(Pages):
 
         The ones imported again first: the one that is refused -- a host somebody typed in
         under that name -- is then refused before anything is written. Another ssh config
-        than the daemon's machine's own is a file on this machine, read here alone.
+        than the user's own is a file of the daemon's machine, which the daemon reads.
 
         Raises:
           LookupError, OSError, RuntimeError, ValueError: If it was refused, saying why.
         """
         import asyncio
 
-        if chosen.config is not None:
-            envs = _hmz().runtimes
-            return [
-                *(
-                    envs.import_ssh(chosen.config, chosen.again, update=True)
-                    if chosen.again
-                    else ()
-                ),
-                *envs.import_ssh(chosen.config, chosen.names),
-            ]
+        config = {"config": chosen.config} if chosen.config is not None else {}
         listed: Mapping[str, Any] = {}
         for names, update in ((chosen.again, True), (chosen.names, False)):
             if names:
@@ -12461,7 +12709,7 @@ class Machines(Pages):
                     _rpc,
                     self._target,
                     "runtimes.import",
-                    {"names": list(names), "update": update},
+                    {"names": list(names), "update": update, **config},
                     writes=True,
                 )
         imported = {*chosen.again, *chosen.names}
@@ -12490,7 +12738,7 @@ class Machines(Pages):
         turn = self._checking[keyed] = object()
         self._tell(_MACHINES, t("checking {name}…", name=escape(keyed)))
         self._fill()
-        said = await self._checked(one)
+        said = await _checked(self._target, one, saved=True)
         if self._checking.get(keyed) is not turn:
             return
         del self._checking[keyed]
@@ -13252,12 +13500,18 @@ def agents_here() -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, 
     nobody chose; nothing at all for a daemon that was not reached, as for one with nothing
     installed.
 
+    Which of them may be fallen back on in this workspace, and the line that installs each
+    of the rest, are kept as it answered them, for :func:`opens_on` and :func:`adding`.
+
     Returns:
       The CLIs installed, and apart from them the ones whose extra is missing, each as the
       models it will offer once added.
     """
     try:
-        said = cast("dict[str, Any]", _rpc(LOCAL_DAEMON, "flows.backends") or {})
+        said = cast(
+            "dict[str, Any]",
+            _rpc(LOCAL_DAEMON, "flows.backends", _machine_wide(LOCAL_DAEMON)) or {},
+        )
     except (LookupError, OSError, RuntimeError, ValueError):
         return {}, {}
 
@@ -13284,10 +13538,47 @@ def agents_here() -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, 
 
     clis = cast("dict[str, Any]", said.get("clis") or {})
     installable = cast("dict[str, Any]", said.get("installable") or {})
+    _READY.clear()
+    _READY.update(
+        {
+            cli: bool(cast("dict[str, Any]", held or {}).get("ready"))
+            for cli, held in clis.items()
+        }
+    )
+    _UNINSTALLED.clear()
+    _UNINSTALLED.update(str(cli) for cli in installable)
+    _INSTALLS.clear()
+    _INSTALLS.update(
+        {
+            str(cli): str(line)
+            for cli, line in cast("dict[str, Any]", said.get("adding") or {}).items()
+        }
+    )
     return (
         {cli: models(cli, own(held)) for cli, held in clis.items()},
         {cli: models(cli, listed) for cli, listed in installable.items()},
     )
+
+
+def flows_here(workspace: str) -> tuple[str, ...] | None:
+    """The flows on offer in a workspace, by name, as this machine's daemon lists them.
+
+    Args:
+      workspace: The workspace, which need not exist: its own flows are among them.
+
+    Returns:
+      Their names, in the order `flows.list` answers them, or None for a daemon that was not
+      reached.
+    """
+    try:
+        said = cast(
+            "dict[str, Any]",
+            _rpc(LOCAL_DAEMON, "flows.list", {"workspace": workspace}) or {},
+        )
+    except _UNREACHED:
+        return None
+    listed = cast("list[dict[str, Any]]", said.get("flows") or [])
+    return tuple(str(one.get("name") or "") for one in listed)
 
 
 def kept_here(workspace: str) -> dict[str, Any]:
@@ -13303,6 +13594,48 @@ def kept_here(workspace: str) -> dict[str, Any]:
         return dict(_rpc(LOCAL_DAEMON, "settings.get", {"workspace": workspace}) or {})
     except (LookupError, OSError, RuntimeError, ValueError):
         return {}
+
+
+def keeps_here(workspace: str, **said: Any) -> dict[str, Any]:
+    """Writes settings on this machine's daemon, as `settings.set` takes them.
+
+    Args:
+      workspace: The workspace, which must be a directory.
+      **said: What to write, by its name in `settings.set`.
+
+    Returns:
+      What `settings.get` answers afterwards.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If the daemon was not reached or
+        refused it, saying why.
+    """
+    return dict(
+        _rpc(
+            LOCAL_DAEMON, "settings.set", {"workspace": workspace, **said}, writes=True
+        )
+        or {}
+    )
+
+
+def sets_up_here(workspace: str, flow: str, **said: Any) -> None:
+    """Writes down what a workspace runs a flow with, as `flows.setup` takes it.
+
+    Args:
+      workspace: The workspace.
+      flow: The flow, by the name it is offered under.
+      **said: Its `agents` as `-a` spells them, and the rest as `flows.setup` takes them.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If the daemon was not reached or
+        refused it, saying why: a flow not on offer there, or a role it needs left out.
+    """
+    _rpc(
+        LOCAL_DAEMON,
+        "flows.setup",
+        {"workspace": workspace, "flow": flow, **said},
+        writes=True,
+    )
 
 
 class Daemons(Pages):
@@ -13699,6 +14032,8 @@ class Adjusted(NamedTuple):
       enable_sentry: Whether Humanize reports its own failures from now on, or None where
         that was not touched.
       details: Whether the working of each turn is shown, or None where that was not touched.
+      notifications: Which notifications are wanted from now on, as `settings.set` answered
+        them, or None where they were not touched.
       forget: Whether to forget what this workspace was set up to run.
       told: What the pages that write for themselves -- the accounts, the runtimes and the
         nous -- did, as lines for the transcript.
@@ -13709,6 +14044,7 @@ class Adjusted(NamedTuple):
 
     enable_sentry: bool | None = None
     details: bool | None = None
+    notifications: Mapping[str, Any] | None = None
     forget: bool = False
     told: tuple[str, ...] = ()
     corrected: tuple[tuple[str, str], ...] = ()
@@ -14110,7 +14446,7 @@ class Exporting(Form[str]):
 
     def asked(self) -> list[Question]:
         """Where it goes."""
-        from hmz.runtime.exporting import BUNDLE
+        from hmz.model.epics import BUNDLE
 
         return [
             Question(
@@ -14173,7 +14509,7 @@ class ImportingEpic(Form[str]):
 
     def asked(self) -> list[Question]:
         """Which file."""
-        from hmz.runtime.exporting import BUNDLE
+        from hmz.model.epics import BUNDLE
 
         return [
             Question(
@@ -14284,13 +14620,17 @@ class Epics(Sheet[Doing]):
           elsewhere: Whether that epic ran in another directory, which lists this machine's.
         """
         super().__init__()
-        from hmz.daemon import Hmz
-
         #: The daemon whose epics these are: this machine's, read as another's is.
         self._daemon = LOCAL_DAEMON
-        self._settings = Hmz(workspace).settings
-        #: Whether the list is of every epic on this machine rather than of this directory's.
-        self._every = self._settings.every_epic or (bool(at) and elsewhere)
+        #: Whether the list is of every epic on this machine rather than of this directory's:
+        #: so for an epic gone straight into that ran elsewhere, and otherwise as the daemon
+        #: remembers it was last asked for, once that is read.
+        self._every = bool(at) and elsewhere
+        #: Whether what the daemon remembers of that has been read yet: off the event loop,
+        #: with the list.
+        self._scoped = False
+        #: What the daemon is told the scope is under, one telling at a time.
+        self._scoping = threading.Lock()
         #: The epic gone straight into as the sheet opens, by name, or "" for none.
         self._straight = at
         #: This directory, whole, as the daemon says the workspace of each epic: which tells
@@ -14317,6 +14657,12 @@ class Epics(Sheet[Doing]):
         #: Whether each flow says now that it can be picked up, by flow: reading one means
         #: running its file, so it is asked once and only for the flows asked about.
         self._resumes: dict[str, bool] = {}
+        #: The flows on offer here, as `flows.list` says them, once asked: only those are
+        #: asked whether they resume, and a run of any other goes by what it recorded.
+        self._offered: set[str] | None = None
+        #: Whether each epic of this directory that might be picked up has a flow that says
+        #: so now, by name.
+        self._resumable: dict[str, bool] = {}
         #: What is worth saying in the transcript once this sheet is done with.
         self._told: list[str] = []
         self._unseen = unseen if unseen is not None else set[str]()
@@ -14382,6 +14728,11 @@ class Epics(Sheet[Doing]):
         could = [one.name for one in ran if self._ours(one) and self._might(one)]
         if could:
             with _session(self._daemon) as client:
+                self._resumable |= {
+                    one.name: self._picks_up(one, client)
+                    for one in ran
+                    if one.name in could
+                }
                 self._picks |= {
                     name: bool(
                         client.call("runs.get", {"name": name}, seconds=_ASKING).get(
@@ -14397,10 +14748,14 @@ class Epics(Sheet[Doing]):
         """Reads the list again for the scope it is now, off the event loop."""
         import asyncio
 
-        every, was, start = self._every, self._was, self._from
+        was, start = self._was, self._from
         self._ran = []
         self._reading = True
         self._fill()
+        if not self._scoped:
+            remembered = await asyncio.to_thread(self._remembered)
+            self._every, self._scoped = self._every or remembered, True
+        every = self._every
         try:
             ran, counts = await asyncio.to_thread(self._read, every=every)
         except (LookupError, OSError, RuntimeError, ValueError) as why:
@@ -14419,11 +14774,40 @@ class Epics(Sheet[Doing]):
     def action_scope(self) -> None:
         """Turns the list between this directory's epics and this whole machine's."""
         self._every = not self._every
-        self._settings.every_epic = self._every
+        self._remembers()
         self._said = ""
         self._by.pop(_BY_WORKSPACE, None)
         self._from = 0
         self._rereads()
+
+    def _remembered(self) -> bool:
+        """Whether the daemon remembers the list was last asked for of this whole machine.
+
+        False for a daemon that was not reached, as for one never told: the epics somebody
+        opens the list for are mostly the ones run here.
+        """
+        try:
+            said = _rpc(self._daemon, "settings.get", _machine_wide(self._daemon))
+        except _UNREACHED:
+            return False
+        return bool(cast("dict[str, Any]", said or {}).get("every_epic"))
+
+    @work(group="scope", thread=True)
+    def _remembers(self) -> None:
+        """Has the daemon remember which the list was last asked for, off the event loop.
+
+        One write at a time, each of the scope as it is by then: turned twice quickly, the
+        last word the daemon has is how the list was left. Nothing is said of a daemon that
+        was not reached: the list turned all the same, and all that is lost is how it opens
+        next time.
+        """
+        with self._scoping, contextlib.suppress(*_UNREACHED):
+            _rpc(
+                self._daemon,
+                "settings.set",
+                {**_machine_wide(self._daemon), "every_epic": self._every},
+                writes=True,
+            )
 
     def _scope(self) -> Action:
         """The button the list is turned between this directory and this machine from."""
@@ -14569,7 +14953,7 @@ class Epics(Sheet[Doing]):
         """
         from collections import Counter
 
-        from hmz.runtime.epic import ENDINGS
+        from hmz.model.epics import ENDINGS
 
         counts = Counter(self._value(one, row) for one in self._ran)
         values = list(ENDINGS) if row == _BY_HOW else sorted(counts)
@@ -14609,7 +14993,7 @@ class Epics(Sheet[Doing]):
 
     def _finds(self, ran: Ran) -> bool:
         """Whether one epic is one the rows above the list and the search leave in it."""
-        from hmz.runtime.epic import found
+        from hmz.model.epics import found
 
         how = self._by.get(_BY_HOW, "")
         return (
@@ -14913,7 +15297,7 @@ class Epics(Sheet[Doing]):
         """
         return (
             self._ours(ran)
-            and self._picks_up(ran.flow)
+            and self._resumable.get(ran.name, False)
             and self._picks.get(ran.name, False)
         )
 
@@ -14926,26 +15310,50 @@ class Epics(Sheet[Doing]):
         """
         return not chatting(ran) and ran.resumable and ran.how != "running"
 
-    def _picks_up(self, flow: str) -> bool:
-        """Whether one flow says now that it can be picked up.
+    def _picks_up(self, ran: Ran, client: Any = None) -> bool:
+        """Whether one run's flow says now that it can be picked up, as its daemon says it.
 
-        Asked of the flow rather than of the run that recorded it: a flow is a directory on
-        disk and may have been rewritten since, and what can happen next is what it says now.
-        Asked once per flow, since reading one means importing it.
+        Asked of the flow rather than of the run that recorded it, where the flow is on offer
+        here as `flows.list` says: a flow is a directory on disk and may have been rewritten
+        since, and what can happen next is what it says now. Asked once per flow
+        (`flows.get`), since reading one means importing it -- a call, so off the event loop.
+        A flow given by its path or its git ref is on offer nowhere: taken at what the run
+        recorded of it, it is left to the daemon to load by that as the run is picked up, and
+        to refuse in its own words where it will not.
 
         Args:
-          flow: The flow, as the run named it.
+          ran: The run.
+          client: A session with the daemon to ask on, or None for one of its own.
 
         Returns:
-          Whether it is resumable, and False for one that will not load at all -- a flow that
-          cannot be read cannot be run, which is what carrying on would come to.
+          Whether it is resumable, and False for a flow on offer that will not load at all --
+          a flow that cannot be read cannot be run, which is what carrying on would come to --
+          as for a daemon that was not reached.
         """
-        if flow not in self._resumes:
+
+        def call(method: str, params: dict[str, Any]) -> dict[str, Any]:
+            said = (
+                client.call(method, params, seconds=_ASKING)
+                if client is not None
+                else _rpc(self._daemon, method, params)
+            )
+            return cast("dict[str, Any]", said or {})
+
+        if self._offered is None:
             try:
-                self._resumes[flow] = _hmz().flows.resumes(flow)
-            except Exception:  # noqa: BLE001 -- a flow is a file, and reading one runs it
-                self._resumes[flow] = False
-        return self._resumes[flow]
+                listed = call("flows.list", {"workspace": self._here}).get("flows")
+            except _UNREACHED:
+                return False
+            self._offered = {str(one.get("name") or "") for one in listed or ()}
+        if ran.flow not in self._offered:
+            return ran.resumable
+        if ran.flow not in self._resumes:
+            try:
+                said = call("flows.get", {"workspace": self._here, "name": ran.flow})
+            except _UNREACHED:
+                said = {}
+            self._resumes[ran.flow] = bool(said.get("resumable"))
+        return self._resumes[ran.flow]
 
     @on(OptionList.OptionSelected)
     def _took(self, event: OptionList.OptionSelected) -> None:
@@ -14985,14 +15393,17 @@ class Epics(Sheet[Doing]):
                 self._fill()
                 return
             ran = ran_of(whole)
+            # Of another directory, what it recorded: a flow named here is not necessarily
+            # the one it ran, and carrying it on is refused anyway.
+            resumable = (
+                await asyncio.to_thread(self._picks_up, ran)
+                if self._ours(ran)
+                else ran.resumable
+            )
             said = await showing.push_screen_wait(
                 Does(
                     ran,
-                    # Of another directory, what it recorded: a flow named here is not
-                    # necessarily the one it ran, and carrying it on is refused anyway.
-                    resumable=self._picks_up(ran.flow)
-                    if self._ours(ran)
-                    else ran.resumable,
+                    resumable=resumable,
                     # Of this directory but brought from elsewhere: why it cannot go on here.
                     foreign=str(whole.get("foreign") or "") if self._ours(ran) else "",
                     uploads=bool(targets),
@@ -15916,9 +16327,34 @@ def exported(daemon: str, name: str, to: str) -> tuple[Path, int]:
     Raises:
       LookupError, OSError, RuntimeError, ValueError: If it could not be written, saying why.
     """
-    from hmz.runtime.exporting import lands
+    return _brought(daemon, name, _lands_at(name, to))
 
-    return _brought(daemon, name, lands(name, to))
+
+def _lands_at(name: str, to: str) -> Path:
+    """Where one epic's archive is written here, out of what was asked for.
+
+    Args:
+      name: What the epic is called, which is what its archive is called after.
+      to: A file, or a directory to put it in under its own name, from the home a leading
+        `~` names where it starts with one.
+
+    Returns:
+      The file to write, whole rather than relative: what is shown is a path somebody is
+      about to attach something to, and a relative one is a path they then have to remember
+      which directory they were standing in for.
+
+    Raises:
+      RuntimeError: If it starts from a home directory there is not.
+    """
+    from hmz.model.epics import BUNDLE
+
+    asked = Path(to).expanduser().absolute()
+    # A trailing separator as well as a directory that is already there: `out/` where `out/`
+    # has not been made yet is a directory somebody means to fill, and answering it with an
+    # extensionless file called `out` would have the next export write over the last.
+    if asked.is_dir() or to.endswith(("/", os.sep)):
+        return asked / BUNDLE.format(epic=name)
+    return asked
 
 
 def imported(daemon: str, source: str) -> dict[str, Any]:
@@ -16035,8 +16471,8 @@ def ran_of(said: Mapping[str, Any]) -> Ran:
     Returns:
       The run.
     """
-    from hmz.runtime.epic import FLOW, Called, Drove, Session
-    from hmz.runtime.epic import Ran as Run
+    from hmz.model.epics import FLOW, Called, Drove, Session
+    from hmz.model.epics import Ran as Run
 
     def text(one: Mapping[str, Any], key: str) -> str:
         return str(one.get(key) or "")

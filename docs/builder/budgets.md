@@ -40,7 +40,7 @@ Set `graceful=False` on a turn's budget. A graceful limit lets the current turn 
 This flow sets a time limit on each turn and stops early when few tokens remain:
 
 ```python
-# .hmz/flows/capped/__init__.py
+# .hmz/flows/capped/__init__.py, its entry point capped declared in .hmz/flows/capped/hmz.toml
 import datetime
 
 from hmz.flows import (
@@ -113,7 +113,7 @@ hmz exec -f @local/capped -a coder=claude/claude-haiku-4-5 \
 Pass `budget=` when you call a flow. The called flow runs under the tighter of that budget and your remaining budget. Its `duration` is a deadline counted from the start of the call. Its cost and token spending also count against your flow and the epic.
 
 ```python
-# .hmz/flows/drafted/__init__.py
+# .hmz/flows/drafted/__init__.py, its entry point drafted declared in .hmz/flows/drafted/hmz.toml
 @flow(agents=Agents, envs=Envs, params=FlowParams, hidden=True)
 async def polish(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext

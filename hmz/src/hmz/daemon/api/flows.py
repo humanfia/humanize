@@ -55,6 +55,8 @@ def listed(hmz: Any, *, own: bool = True) -> dict[str, Any]:
       own: Whether the workspace's own flows are among them: not where no workspace was
         named, the home's own being the user's, which are listed as theirs already.
     """
+    from hmz.model.verses import LOCAL
+
     going = hmz.flows.running()
     # Each call by where it is listed: an id is its own epic's, and an epic keeping no journal
     # numbers none, so the call that made one is named by its place in the list instead.
@@ -65,6 +67,11 @@ def listed(hmz: Any, *, own: bool = True) -> dict[str, Any]:
             for one in _on_offer(hmz, own=own)
         ],
         "flow": hmz.settings.flow,
+        "skipped": [
+            {"whose": whose, "at": str(one.at), "why": one.why}
+            for whose, one in hmz.flows.skipped()
+            if own or whose != LOCAL
+        ],
         "running": [
             {
                 "ref": one.ref,
@@ -95,9 +102,41 @@ def offered(hmz: Any, name: str, *, own: bool = True) -> dict[str, Any]:
     Raises:
       RpcError: 404, if it is not on offer there or will not load.
     """
-    if name not in {one.name for one in _on_offer(hmz, own=own)}:
+    names = {one.name for one in _on_offer(hmz, own=own)}
+    meant = _nearest(hmz, name, names)
+    # A flow of one entry point is offered bare, and named by its key as well: its ref.
+    if meant not in names and meant.rpartition(":")[0] not in names:
+        # A flow of several entry points is offered as each of them, and named by one.
+        keys = sorted(
+            key
+            for flow, colon, key in (one.rpartition(":") for one in names)
+            if colon and flow == meant
+        )
+        if keys:
+            raise RpcError(
+                Code.NOT_FOUND,
+                f"{name} has {len(keys)} entry points, {', '.join(keys)}; "
+                f"name one as {name}:<key>.",
+            )
         raise RpcError(Code.NOT_FOUND, f"{name} is not a flow on offer here.")
     return declared(hmz, name)
+
+
+def _nearest(hmz: Any, name: str, names: set[str]) -> str:
+    """What a bare name is offered as: the nearest flow of that id, as a name finds one.
+
+    A name said outright, or that nothing offered answers to, is as it was.
+    """
+    from hmz.model.verses import AT, called
+
+    if name in names or name.startswith((AT, ".", "/", "~", "git+")) or "#" in name:
+        return name
+    flow = name.partition(":")[0]
+    for verse in hmz.flows.verses.nearest():
+        whole = called(verse.name, flow)
+        if whole in names or any(one.startswith(f"{whole}:") for one in names):
+            return called(verse.name, name)
+    return name
 
 
 def declared(hmz: Any, name: str) -> dict[str, Any]:
@@ -151,6 +190,9 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
                     "cpu": role.cpu_count,
                     "memory": role.memory,
                     "gpu": role.gpu_count,
+                    "gpu_memory": role.gpu_memory,
+                    # The environment mixins it asks for, by class name, sorted.
+                    "capabilities": sorted(one.__name__ for one in role.capabilities),
                     "image": role.image,
                     "backend": str(role.backend or ""),
                     "pool": False,
@@ -167,6 +209,10 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
                     "cpu": pool.env.cpu_count,
                     "memory": pool.env.memory,
                     "gpu": pool.env.gpu_count,
+                    "gpu_memory": pool.env.gpu_memory,
+                    "capabilities": sorted(
+                        one.__name__ for one in pool.env.capabilities
+                    ),
                     "image": pool.env.image,
                     "backend": str(pool.env.backend or ""),
                     "pool": True,
@@ -273,13 +319,19 @@ def remembers(hmz: Any, said: Mapping[str, Any]) -> Callable[[], None]:
     return writes
 
 
-def backends(hmz: Any) -> dict[str, Any]:
+def backends(hmz: Any, here: Any = None) -> dict[str, Any]:
     """The CLIs installed here, each account they run as and its models, and those to install.
 
     Each CLI installed says whether it may be picked as the agent to fall back on with nobody
     picking it, and every CLI Humanize drives what it is missing and the line that adds it.
+
+    Args:
+      hmz: Humanize, for the user's home.
+      here: Humanize for the workspace a CLI would be opened in, for whether each may be
+        fallen back on there; None for the home.
     """
     accounts = hmz.accounts
+    here = hmz if here is None else here
 
     def models(cli: str, name: str) -> list[dict[str, Any]]:
         return [
@@ -299,14 +351,15 @@ def backends(hmz: Any) -> dict[str, Any]:
                 }
                 for name in names
             ],
-            "ready": hmz.ready_to_open(cli),
+            "ready": here.ready_to_open(cli),
         }
 
+    installable = hmz.installable()
     return {
         "clis": {cli: held(cli) for cli in hmz.installed()},
         "installable": {
             cli: [{"name": one.name, "efforts": list(one.efforts)} for one in found]
-            for cli, found in hmz.installable().items()
+            for cli, found in installable.items()
         },
         "adding": {
             profile.name: hmz.adding(profile.name) for profile in hmz.backends()
@@ -510,12 +563,14 @@ def _get(call: Call) -> dict[str, Any]:
     return offered(hmz, call.params["name"], own=own)
 
 
-def _backends(_: Call) -> dict[str, Any]:
+def _backends(call: Call) -> dict[str, Any]:
     from pathlib import Path
 
     from hmz.runtime import Hmz
 
-    return backends(Hmz(Path.home()))
+    said = call.params.get("workspace")
+    home = Hmz(Path.home())
+    return backends(home, None if said is None else Hmz(place(said, made=True)))
 
 
 #: Each method of the family, by name.

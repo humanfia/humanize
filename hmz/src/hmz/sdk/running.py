@@ -230,35 +230,31 @@ def _params(params: Mapping[str, Any] | FlowParams | None) -> Any:
 
 
 def _imported_from(namespace: Mapping[str, Any]) -> str | None:
-    """Where a module was imported from, as a flow is loaded: its package's directory, or file.
+    """The flow a module was imported out of, as a daemon loads it: the directory of its flow.
 
-    The directory of the package a module is in, where it is in one, since a module of a
-    flow's directory is loaded with the package it is part of; None for a module of
-    `__main__` or with no file, which a daemon cannot load.
+    The nearest directory above the module's file holding an `hmz.toml`; None for a module of
+    `__main__`, with no file, or in no flow's directory, which a daemon cannot load.
     """
-    import sys
-
-    from hmz.runtime.flowing.finding import ENTRY, placed
+    from hmz.runtime.flowing.finding import placed
+    from hmz.runtime.flowing.manifest import FILE
 
     said = namespace.get("__file__")
     if namespace.get("__name__") == "__main__" or not isinstance(said, str):
         return None
-    at = placed(said)
-    if at.name == ENTRY:
-        return str(at.parent)
-    package = sys.modules.get(namespace.get("__package__") or "")
-    held = getattr(package, "__file__", None)
-    if isinstance(held, str) and placed(held).name == ENTRY:
-        return str(placed(held).parent)
-    return str(at)
+    return next(
+        (str(one) for one in placed(said).parents if (one / FILE).is_file()), None
+    )
 
 
 def located(flow: object) -> str:
     """The ref a flow is sent to a daemon as: a ref as it is, a `Flow` or module where it is.
 
+    A module is sent as the directory of the flow it is in, and a `Flow` as that directory and
+    the key of the entry point its `hmz.toml` declares it as.
+
     Raises:
-      Refused: For a `Flow` or module a daemon cannot load from a file, and for anything
-        else that is not a flow.
+      Refused: For a `Flow` or module a daemon cannot load from a flow's directory, and for
+        anything else that is not a flow.
     """
     if isinstance(flow, (str, os.PathLike)):
         return os.fspath(flow)
@@ -269,18 +265,44 @@ def located(flow: object) -> str:
                 f"{flow.__name__} is not imported from a file a daemon can load"
             )
         return where
+    from pathlib import Path
+
     from hmz.runtime.flowing.engine import FlowImpl
     from hmz.runtime.flowing.loading import home_of
+    from hmz.runtime.flowing.manifest import Flow, ManifestError, read
 
     if type(flow) is not FlowImpl:
         raise Refused(f"{flow!r} is not a flow")
     home = flow.home or home_of(flow)
     if home is not None:
-        return f"{home.at}:{flow.name}"
-    where = None if flow.locals is not flow.globals else _imported_from(flow.globals)
-    if where is None:
-        raise Refused(f"{flow.ref} is not imported from a file a daemon can load")
-    return f"{where}:{flow.name}"
+        where, said = str(home.at), home.manifest
+    else:
+        where = (
+            None if flow.locals is not flow.globals else _imported_from(flow.globals)
+        )
+        if where is None:
+            raise Refused(f"{flow.ref} is not imported from a file a daemon can load")
+        try:
+            said = read(Path(where))
+        except ManifestError as why:
+            raise Refused(f"{flow.ref}: {why}") from None
+        if not isinstance(said, Flow):
+            raise Refused(f"{flow.ref}: {where} holds a {said.type}, not a flow")
+    key = _entry_key(flow, said)
+    if key is None:
+        raise Refused(f"{flow.ref}: {where}'s hmz.toml declares no entry point of it")
+    return f"{where}:{key}"
+
+
+def _entry_key(flow: Any, said: Any) -> str | None:
+    """The key of the entry point a flow's `hmz.toml` declares it as, or None for none."""
+    key = flow.ref.rpartition(":")[2]
+    if flow.home is not None and key in said.entries:
+        return key
+    return next(
+        (one for one, entry in said.entries.items() if entry.attr == flow.fn.__name__),
+        None,
+    )
 
 
 def checked(

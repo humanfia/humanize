@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+from pathlib import Path
 from types import SimpleNamespace as Said
 from typing import Any
 from unittest import mock
@@ -48,8 +49,21 @@ def test_the_flowverses_and_what_is_installed_are_listed_under_headings(
 ) -> None:
     verses.list.return_value = _kept(
         verses=(
-            Said(name="official", url="https://x/official", installed=2, fetched=True),
-            Said(name="team", url="", installed=0, fetched=False),
+            Said(
+                name="official",
+                url="https://x/official",
+                installed=2,
+                fetched=True,
+                error="",
+            ),
+            Said(name="team", url="", installed=0, fetched=False, error=""),
+            Said(
+                name="odd",
+                url="/srv/odd",
+                installed=0,
+                fetched=True,
+                error="/srv/odd has no hmz.toml",
+            ),
         ),
         installed=(
             Said(flow="ralph", version="1.0.0", verse="official"),
@@ -64,6 +78,7 @@ def test_the_flowverses_and_what_is_installed_are_listed_under_headings(
         "Flowverses",
         "  official  https://x/official  2",
         "  team      local               0  Not fetched yet.",
+        "  odd       /srv/odd            0  /srv/odd has no hmz.toml",
         "Installed",
         "  ralph         1.0.0  official  1.1.0 out",
         "  @team/review  0.2.0  team",
@@ -93,6 +108,7 @@ def _index(**said: Any) -> Said:
         "url": "https://x/team",
         "fetched": True,
         "edited": False,
+        "error": "",
         "flows": (),
         "skipped": (),
         "answer": {"name": "team"},
@@ -100,7 +116,7 @@ def _index(**said: Any) -> Said:
     return Said(**(held | said))
 
 
-def test_a_flowverse_is_shown_a_release_a_line(
+def test_a_flowverse_is_shown_a_version_a_line(
     verses: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     verses.get.return_value = _index(
@@ -108,14 +124,22 @@ def test_a_flowverse_is_shown_a_release_a_line(
         flows=(
             Said(
                 flow="@team/review",
-                installed="1.0.0",
-                releases=(
-                    Said(version="1.1.0-rc.1", prerelease=True, description="Newer"),
-                    Said(version="1.0.0", prerelease=False, description="Reviews"),
+                installed="v1.0.0",
+                description="Reviews",
+                versions=(
+                    Said(version="v1.1.0-rc.1", prerelease=True, semver=True),
+                    Said(version="v1.0.0", prerelease=False, semver=True),
+                    Said(version="main", prerelease=False, semver=False),
                 ),
             ),
+            Said(
+                flow="@team/held",
+                installed="",
+                description="",
+                versions=(Said(version="current", prerelease=False, semver=False),),
+            ),
         ),
-        skipped=(Said(at="flows/x/flow.yaml", why="unreadable"),),
+        skipped=(Said(at="flows/x", why="unreadable"),),
     )
 
     assert main(["flowverses", "show", "team"]) == 0
@@ -123,12 +147,14 @@ def test_a_flowverse_is_shown_a_release_a_line(
     assert capsys.readouterr().out.splitlines() == [
         "team  https://x/team",
         "Something is written into it: fetching resets it to what its repository says.",
-        "@team/review  1.1.0-rc.1 (pre)  -          Newer",
-        "@team/review  1.0.0             Installed  Reviews",
+        "@team/review  v1.1.0-rc.1 (pre)  -          Reviews",
+        "@team/review  v1.0.0             Installed  Reviews",
+        "@team/review  main *             -          Reviews",
+        "@team/held    current            -",
         "1 skipped",
-        "  flows/x/flow.yaml  unreadable",
+        "  flows/x  unreadable",
     ]
-    verses.get.assert_called_once_with("team")
+    verses.get.assert_called_once_with("team", str(Path.cwd()))
 
     assert main(["flowverses", "show", "team", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"name": "team"}
@@ -148,17 +174,30 @@ def test_a_flowverse_listing_nothing_says_why(
     assert capsys.readouterr().out.splitlines() == ["team  local", says]
 
 
+def test_a_flowverse_that_is_none_says_why(
+    verses: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    verses.get.return_value = _index(error="/srv/x has no hmz.toml")
+
+    assert main(["flowverses", "show", "team"]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "team  https://x/team",
+        "/srv/x has no hmz.toml",
+    ]
+
+
 @pytest.mark.parametrize(
     ("line", "change", "given"),
     [
-        (["add", "acme/flows"], "add", ("acme/flows", None)),
-        (["add", "acme/flows", "--name", "team"], "add", ("acme/flows", "team")),
+        (["add", "git+https://x/f"], "add", ("git+https://x/f", None)),
+        (["add", "/srv/f.zip", "--name", "team"], "add", ("/srv/f.zip", "team")),
         (["fetch", "team"], "fetch", ("team",)),
         (["install", "@team/review"], "install", ("@team/review", None)),
         (
-            ["install", "@team/review", "--version", "1.1.0"],
+            ["install", "@team/review", "--version", "v1.1.0"],
             "install",
-            ("@team/review", "1.1.0"),
+            ("@team/review", "v1.1.0"),
         ),
         (["remove", "team", "-y"], "remove", ("team",)),
         (["uninstall", "@team/review", "--yes"], "uninstall", ("@team/review",)),
@@ -177,7 +216,7 @@ def test_a_change_says_what_the_daemon_said_it_did(
 
     assert main(["flowverses", *line]) == 0
     assert capsys.readouterr().out == "done it\n"
-    getattr(verses, change).assert_called_once_with(*given)
+    getattr(verses, change).assert_called_once_with(*given, workspace=str(Path.cwd()))
 
     assert main(["flowverses", *line, "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"said": "done it"} | ANSWER
@@ -216,7 +255,7 @@ def test_removing_asks_first_and_takes_only_a_yes(
     said = capsys.readouterr()
     assert said.out == "gone\n"
     assert said.err == asks
-    getattr(verses, change).assert_called_once_with(line[1])
+    getattr(verses, change).assert_called_once_with(line[1], workspace=str(Path.cwd()))
 
 
 def test_nobody_at_a_terminal_is_not_asked_and_nothing_is_removed(

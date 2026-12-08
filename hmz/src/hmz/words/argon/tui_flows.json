@@ -17,9 +17,9 @@
    "text": "keeps the flowverse"
   },
   {
-   "wants": "what finishing the Add flowverse form does: clones the flowverse's index; flows are installed from it next",
+   "wants": "what finishing the Add flowverse form does: fetches the flowverse; flows are installed from it next",
    "where": "one line under a form, lower case, no full stop",
-   "text": "clones the flowverse's index; flows are installed from it next"
+   "text": "fetches the flowverse; flows are installed from it next"
   },
   {
    "wants": "what a flowverse is, said on the Add flowverse form: a git repository indexing flows as flows/[<user>/]<flow>/<version>/flow.yaml, one manifest per release; its index is cloned under {path}; flows installed from it are offered as @<name>/[<user>/]<flow>. Keep the two path patterns and {path} exactly",

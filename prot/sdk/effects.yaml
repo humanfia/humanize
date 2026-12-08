@@ -1,7 +1,8 @@
 # ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
 # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
 # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
-# {arg:...} what the calling program passes a member.
+# {arg:...} what the calling program passes a member, {flow:dir} the directory of a flow it
+# passes or names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # A private daemon runs in the calling process with the effects of prot/daemon/effects.yaml,
 # its home and machine directory under ${TMPDIR}/hmz.*.
@@ -17,11 +18,14 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/daemon.json
     - ${HOME}/.ssh/config  # and the files it includes
     - "{arg:archive}"  # a .hmzepic to import
+    - "{flow:dir}/**"  # its hmz.toml, and a flow `hmz.sdk.fakes.run_fake` loads in the calling process
+    - ${XDG_CACHE_HOME}/hmz/archives/**
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `workspaces`, under its lock
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
     - ${TMPDIR}/hmz-{uid}/daemon.log
     - "{arg:destination}"  # what a member is told to write, as the `output` of `Epics.bundled` and `Epics.traced`
+    - ${XDG_CACHE_HOME}/hmz/archives/**  # a flow archive run_fake loads, unpacked by its SHA-256
   create:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_DATA_HOME}/hmz/
@@ -30,8 +34,11 @@ filesystem:
     - ${TMPDIR}/hmz.*/  # a private daemon's home and machine directory
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
     - "{arg:destination}/"  # the directories an `output` of `Epics.bundled` or `Epics.traced` is in
+    - ${XDG_CACHE_HOME}/hmz/
+    - ${XDG_CACHE_HOME}/hmz/archives/**
   delete:
     - ${TMPDIR}/hmz.*/
+    - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
     - /tmp/*/
   tmpdir: true
 
