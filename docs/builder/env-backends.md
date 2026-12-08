@@ -8,7 +8,7 @@ description: Write the kind of machine environments are brought up on, as a pack
 An env backend is the kind of machine an environment is brought up on: what `-e <backend>@<runtime>/<path>` names before the `@`. This machine, an ssh host, a container on a docker daemon and a job on a Slurm cluster are each one, and a sandbox platform of your own can be one too. A backend is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root, and is written against `hmz.envbackends`.
 
 ::: warning In progress
-The interface below is in place, and hmz's own backends are moving onto it. Until that is done, hmz does not yet find or run backend packages, and `-e` names only its built-in backends.
+hmz finds backend packages and opens environments through them, and its own backends are moving onto them. Until that is done, `-e` reads only the ids of hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`): a package found under one of those ids opens its environments in place of hmz's own.
 :::
 
 ## The package
@@ -28,7 +28,7 @@ here-default = false
 
 `object` is `<module>:<attr>`, the module a dotted path from the package's root. It names a class whose instance made with no arguments is an `EnvBackend`, or such an instance. `env-mixins` says which machine mixins of `hmz.flows` an environment role on this backend may declare, and `pool` which pool roles it can fill. The whole format is `prot/envbackend/schemas/env-backend.schema.json`.
 
-hmz never imports a backend into its daemon. Each backend runs in a process of its own, on hmz's interpreter, with what `dependencies` lists installed into a site of its own.
+hmz never imports a backend into its daemon. Each backend runs in a process of its own, its host, on hmz's interpreter, with what `dependencies` lists installed into a site of its own. Every hmz process that opens environments of a backend (the daemon, a run, a worker) starts one host of that backend as its child, and calls it over the host's standard input and output. The host lives exactly as long as that process, so a machine labelled with the host's process id by `sharing.labels` is stale once the run that brought it up is gone. Anything the backend prints goes to the host's standard error, which hmz logs.
 
 ## The interface
 
@@ -44,7 +44,7 @@ A backend may also have:
 
 - `sweep(config)`, which takes down machines that runs which died left behind.
 - `discover() -> list[Config]`, which finds runtimes already set up on this machine, such as the hosts of an ssh config.
-- `exec(handle, argv, stdin, stdout, stderr) -> int`, which runs a command on a machine no command line reaches. Its sandboxes' target is `exec://`.
+- `exec(handle, argv, stdin, stdout, stderr) -> int`, which runs a command on a machine no command line reaches. Its sandboxes' target is `exec`: hmz reaches such a machine through a bridge, a process that loads the backend and calls `exec` for each command coganchor runs there.
 
 ```python [sandbox_backend.py]
 from pydantic import Field
@@ -76,9 +76,54 @@ class SandboxBackend:
         return Check(ok=True, message=f"{config.host} answers")
 ```
 
+## How hmz uses a sandbox
+
+hmz opens a machine the first time a role's environment is used, after asking `sweep` (where the backend has it) to take down what dead runs left on the runtime. It closes it when the run lets go of the environment, where `managed` is true.
+
+- A `target` of `local` is this machine. hmz runs commands and reads and writes files here directly, as it does for `local/<path>`, and an agent working there runs here too.
+- Any other `target` is reached through coganchor, which ships its `coganchor` program there and runs an anchor. Files, commands and terminals go over the anchor, and an agent working there is put on it.
+- `resources`, where the sandbox gives it, is what a flow's resource mixins see. Otherwise hmz reads what the machine has.
+
+A backend that runs commands itself answers `target="exec"`:
+
+```python [sandbox_backend.py]
+import asyncio
+
+from hmz.envbackends import Sandbox
+
+
+class SandboxBackend:
+    ...
+
+    async def open(self, config, req):
+        box = await my_sdk.create(name=req.name)
+        return Sandbox(handle=box.id, target="exec", workdir=req.workdir)
+
+    async def exec(self, handle, argv, stdin, stdout, stderr):
+        run = await my_sdk.run(handle, argv)
+        feeding = asyncio.ensure_future(run.feed(stdin))
+        async for stream, chunk in run.output():
+            await (stdout if stream == "out" else stderr)(chunk)
+        feeding.cancel()
+        return await run.status()
+```
+
 ## Runtimes
 
 A runtime is one set of settings of a backend, kept under `runtimes.<backend>.<runtime>` and read as the backend's `Config` subclass. A key the model does not declare is refused. The model's JSON Schema is the form the terminal interface and the page draw, and `hints(...)` as a field's `json_schema_extra` says how to draw it: `label`, `order`, `secret`, `file` and `textarea`.
+
+Two keys of a runtime are hmz's, and are not handed to the backend: `fallback`, the runtimes an environment moves to in order when this one cannot hold it, each `<backend>:<runtime>`; and `workdir`, the directory an `-e` naming the runtime with no path works in.
+
+```toml [settings.toml]
+[runtimes.sandbox.small]
+host = "sandbox.example.com"
+fallback = ["sandbox:big"]
+
+[runtimes.sandbox.big]
+host = "big.sandbox.example.com"
+```
+
+An `-e` naming no runtime, `sandbox/<path>`, opens with the `Config`'s defaults.
 
 ## Sharing a runtime between runs
 

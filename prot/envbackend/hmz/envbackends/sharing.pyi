@@ -7,8 +7,9 @@ dead run left, work out the share (`shared`), and bring the machine up labelled 
 `labels`, all while held. Labels are string key-value pairs a backend stores on a machine
 however its platform allows.
 
-`PID` is the process `labels` is called in. hmz runs each backend in one process that
-lives as long as the daemon that started it and ends with it.
+`PID` is the process `labels` is called in. hmz runs a backend in a process of its own
+per hmz process that opens environments of it, which lives exactly as long as that process
+and ends with it: a machine whose `PID` is gone was left by a run that is gone.
 
 Importing it imports no hmz module but `hmz.flows`. `__all__` lists exactly the names
 below.

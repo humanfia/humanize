@@ -15,8 +15,10 @@ and process that brought it up (:data:`HOST`, :data:`PID`); and what it holds, a
 :data:`CPUS`, :data:`MEMORY` and :data:`GPUS`. A machine whose process is gone from this host
 is one a run left behind when it died; one brought up from another host, or by another user,
 is never taken for one. The process is the one :func:`labels` is called in: hmz runs a
-backend in one process for as long as the daemon that started it, and ends it with the
-daemon, so a machine is stale once the daemon whose run brought it up is gone.
+backend in a host process of its own per process that opens environments of it -- the
+daemon, a run, a worker -- which ends exactly when that process does
+(:mod:`hmz.envbackends.host`), so a machine is stale once the process whose run brought it
+up is gone.
 
 Importing this module imports nothing of Humanize's but the flow API's errors; taking a lock
 asks `hmz.machine` where the machine directory is.

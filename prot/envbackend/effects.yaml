@@ -1,16 +1,25 @@
 # ${NAME} is an environment variable; ${TMPDIR} stands for its default (/tmp) where unset.
 # {source:name} is a value known only at run time: {arg:backend} and {arg:runtime} what a
 # backend passes `sharing.held`, {label:pid} the `humanize.pid` label of a machine it passes
-# `sharing.stale`.
+# `sharing.stale`, {arg:package} and {arg:site} the PACKAGE and --site DIR the host and the
+# bridge are started with.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
-# These are the effects of hmz.envbackends itself, run inside a backend's process. What a
-# backend does with them -- the commands it runs, the hosts it reaches -- is that backend's,
-# and is in no manifest of hmz's; the process hmz runs it in is in prot/daemon/effects.yaml.
+# These are the effects of hmz.envbackends itself, run inside a backend's process: the host
+# (`python -m hmz.envbackends.host`, hmz-envbackend-host(1)), the bridge
+# (`python -m hmz.envbackends.bridge`, hmz-envbackend-bridge(1)) and what a backend calls of
+# it. What a backend does -- the commands it runs, the hosts it reaches -- is that backend's,
+# and is in no manifest of hmz's; starting the host is in prot/daemon/effects.yaml, and the
+# bridge is an exec:// target's {target:argv} in prot/coganchor/effects.yaml. The host's
+# standard input and output carry host.openrpc.json, and the bridge's those of its command:
+# both are inbound interfaces, not observability.
 version: 1
 unit: envbackend
 
 filesystem:
-  read: []
+  read:
+    - "{arg:package}/hmz.toml"  # the host and the bridge, for [backend] object
+    - "{arg:package}/**"  # the backend's modules, imported
+    - "{arg:site}/**"  # what it depends on, imported, and the .pth files there
   write:
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:backend}.{arg:runtime}.lock  # sharing.held: opened to append, nothing written, flock'd
     - ${TMPDIR}/hmz-{uid}/.{arg:backend}.{arg:runtime}.lock
@@ -46,5 +55,5 @@ system:
 
 observability:
   stdout: false
-  stderr: false
+  stderr: true  # the host: a backend that cannot be loaded, and whatever the backend prints; the bridge: why it could not run a command
   endpoints: []

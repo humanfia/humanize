@@ -6,8 +6,11 @@ An env backend is the object an `hmz.toml` of `type = "env-backend"` names by it
 instance satisfying `EnvBackend`, or a class whose instance made with no arguments does.
 Its `id` is the backend `-e <id>@<runtime>/<path>` names. hmz never imports it into the
 daemon: it runs in a process of its own on hmz's interpreter, the package's root and the
-site its `dependencies` are installed into first on its path, and is called there. That
-process is one per backend, lives as long as the daemon that started it, and ends with it.
+site its `dependencies` are installed into first on its path, and is called there
+(`python -m hmz.envbackends.host`, `host.openrpc.json`). That process is one per backend per
+hmz process that opens environments of it -- the daemon, a run, a worker -- is that
+process's child, and lives exactly as long as it: it ends once its standard input does,
+which is when that process closes it or dies.
 
 What crosses between hmz and the backend -- every argument and result of the methods
 below but `OpenRequest.progress` and the streams of `CanExec.exec` -- is a pydantic model,
@@ -146,7 +149,9 @@ class Sandbox(pydantic.BaseModel):
     `handle`: everything `close` and `exec` need to find the machine, in any process of the
     backend. `target`: how coganchor reaches it, one of its target spellings -- `local`
     (this machine, reached without coganchor), `ssh://`, `docker://`, `apple-container://`,
-    `slurm://`, `exec://`. `workdir`: absolute or `~/...` on the machine. `resources`: what
+    `slurm://`, `exec://` -- or, from a backend that is a `CanExec`, `exec` alone: the machine
+    reached through `python -m hmz.envbackends.bridge`, whose `exec://` target hmz spells and
+    answers in its place. `workdir`: absolute or `~/...` on the machine. `resources`: what
     it was given (default `Resources()`). `managed`: whether `close` takes it down (default
     True). `placement_harness`: where a session's harness runs, `env` (installed on the
     machine), `machine` (hmz's carried there) or `auto` (default).
@@ -225,7 +230,11 @@ class CanDiscover[C: Config](Protocol):
 
 @runtime_checkable
 class CanExec(Protocol):
-    """A backend whose `Sandbox.target` is `exec://`: hmz runs commands there through it."""
+    """A backend whose machines hmz runs commands on through it, its `Sandbox.target` `exec`.
+
+    Each command is run by `python -m hmz.envbackends.bridge`, which loads the backend into
+    a process of its own and calls `exec` there.
+    """
 
     async def exec(
         self,

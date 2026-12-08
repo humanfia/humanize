@@ -55,6 +55,7 @@ from hmz.flows import (
 from hmz.flows.collecting import RoleCollection
 from hmz.model import BUDGET
 
+from .manifest import NAME
 from .spi import AGENT_CAPABILITIES, ENV_CAPABILITIES, capabilities_of
 
 if TYPE_CHECKING:
@@ -76,9 +77,6 @@ __all__ = [
     "signature_of",
 ]
 
-#: What a flow may be called: what a ref names it by after the colon, so nothing a ref
-#: spells anything else with -- no `:`, `#`, `/`, `@` or whitespace.
-NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
 
 #: The permission an environment's grant carries, which nothing reads: environments are
 #: granted capabilities and resources, and permission is an agent's.

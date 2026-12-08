@@ -107,6 +107,14 @@ class Pending:
         self._peer = peer
         self._future = future
 
+    @property
+    def future(self) -> Future[Any]:
+        """What the answer settles: its result, or the error it raises as :meth:`result` does.
+
+        Settled by the session alone; one cancelled by whoever waits on it is never answered.
+        """
+        return self._future
+
     def result(self, timeout: float | None = None) -> Any:
         """Waits for the answer.
 

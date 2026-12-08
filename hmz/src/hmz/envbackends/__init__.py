@@ -20,9 +20,10 @@ here::
 
 The object is an :class:`EnvBackend`: an instance of a class that has its methods, or a class
 whose instance made with no arguments is one. Humanize never imports it into the daemon: it
-runs in a process of its own, on Humanize's interpreter, and is called over a pipe, so what
-crosses between them -- every argument and every result below but a callback -- is a pydantic
-model that reads back from its JSON as itself.
+runs in a process of its own, on Humanize's interpreter (:mod:`hmz.envbackends.host`), one
+per process of Humanize's that opens environments of it and living exactly as long, and is
+called over a pipe, so what crosses between them -- every argument and every result below
+but a callback -- is a pydantic model that reads back from its JSON as itself.
 
 What a backend does is the lifecycle of one machine and no more. :meth:`EnvBackend.open`
 brings a machine up for a role of a run -- or finds the one it brought up under that name --
@@ -231,7 +232,9 @@ class Sandbox(BaseModel):
         the backend other than the one that opened it.
       target: How coganchor reaches the machine, as any of its targets is spelled:
         `local`, `ssh://…`, `docker://…`, `apple-container://…`, `slurm://…`, or `exec://…`.
-        `local` is this machine, reached without coganchor.
+        `local` is this machine, reached without coganchor. A backend that is a
+        :class:`CanExec` may answer `exec` alone, for its machine to be reached through
+        :mod:`hmz.envbackends.bridge`, whose `exec://` target Humanize spells in its place.
       workdir: The directory on the machine the environment works in, absolute or `~/…`.
       resources: What the machine was given, as a flow's resource mixins read it.
       managed: Whether Humanize brought the machine up and so takes it down on close; False
@@ -358,8 +361,9 @@ class CanDiscover[C: Config](Protocol):
 class CanExec(Protocol):
     """A backend whose machines no command line reaches, whose commands it runs itself.
 
-    Its :attr:`Sandbox.target` is an `exec://` target, which coganchor reaches by running a
-    bridge that calls this method.
+    Its :attr:`Sandbox.target` is `exec`, which Humanize spells as an `exec://` target whose
+    prefix is :mod:`hmz.envbackends.bridge`: coganchor reaches the machine by running that
+    bridge, which loads the backend into a process of its own and calls this method.
     """
 
     async def exec(

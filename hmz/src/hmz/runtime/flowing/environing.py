@@ -4,7 +4,7 @@ An environment is a working directory on a machine, and everything a flow asks o
 down to a handful of things done on that machine: start a program, read or write a file,
 make or remove a directory, copy a tree, add a git worktree. So the driver is written once,
 here -- :class:`MachineEnvDriver`, against a :class:`Machine` -- and each backend is a
-machine: :mod:`.environing_local` for this one and :mod:`.environing_ssh` for one reached over
+machine: :mod:`.here` for this one and :mod:`.environing_ssh` for one reached over
 ssh. Everything a driver derives -- a subdirectory, a worktree, a temporary copy, a scratch
 directory -- is another driver on the same machine object, so they share its connection.
 
