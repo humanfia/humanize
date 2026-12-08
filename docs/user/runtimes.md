@@ -145,8 +145,9 @@ Repeat `--set` for each item of a list field (`--set gpus=0 --set gpus=1`), and 
 ### Env backends
 
 Each backend, such as `docker` or `ssh`, is an env backend package: a folder whose `hmz.toml`
-says `type = "env-backend"`. Humanize ships its own, and you can add others, such as one for a
-cloud sandbox service:
+says `type = "env-backend"`. Humanize ships its own (`hmz backends list` shows `ssh` as
+`builtin`; it also reads the hosts `hmz runtimes hosts` lists from your SSH config, and checks
+an SSH host), and you can add others, such as one for a cloud sandbox service:
 
 ```sh
 hmz backends list

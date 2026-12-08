@@ -70,6 +70,7 @@ from hmz.flows import (
 
 __all__ = [
     "NEEDS",
+    "CanAddress",
     "CanDiscover",
     "CanExec",
     "CanSweep",
@@ -348,11 +349,41 @@ class CanSweep[C: Config](Protocol):
 class CanDiscover[C: Config](Protocol):
     """A backend that can find runtimes already set up on this machine, to offer as new ones."""
 
-    async def discover(self) -> list[C]:
+    async def discover(self, source: str = "") -> list[C]:
         """The runtimes found -- the hosts of an ssh config, say -- each named.
+
+        Args:
+          source: Where to look, as the backend reads it -- another ssh config file, say --,
+            or "" for where it looks by default. Humanize passes it only where somebody
+            named one, so a backend that looks in one place alone may take no argument.
 
         Returns:
           Each runtime, its :attr:`Config.name` what it would be kept under.
+        """
+        ...
+
+
+@runtime_checkable
+class CanAddress[C: Config](Protocol):
+    """A backend that can reach a machine no runtime was saved for, written in brackets.
+
+    `-e <id>@[<address>]/<path>` names such a machine, where the package's `[backend]
+    address` says what an address may be -- `[user@]host[:port]` for ssh -- as a regular
+    expression the whole of it must match. Humanize hands the address to :meth:`address`,
+    and opens what it answers as it opens a saved runtime.
+    """
+
+    async def address(self, address: str) -> C:
+        """The runtime an address is, as though somebody had saved it.
+
+        Args:
+          address: What was written between the brackets, which `[backend] address` matched.
+
+        Returns:
+          The runtime, its :attr:`Config.name` "".
+
+        Raises:
+          EnvUnavailable: If it is not an address of this backend.
         """
         ...
 

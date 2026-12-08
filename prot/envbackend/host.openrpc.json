@@ -12,7 +12,7 @@
     {
       "name": "describe",
       "summary": "Say what the backend does besides open, close and check.",
-      "description": "Answers `can`, each of `sweep`, `discover` and `exec` the backend is (`CanSweep`, `CanDiscover`, `CanExec`).",
+      "description": "Answers `can`, each of `sweep`, `discover`, `exec` and `address` the backend is (`CanSweep`, `CanDiscover`, `CanExec`, `CanAddress`).",
       "params": [
         {
           "name": "token",
@@ -281,8 +281,17 @@
     {
       "name": "discover",
       "summary": "The runtimes set up already on this machine.",
-      "description": "Awaits `discover` where the backend is a `CanDiscover`, answering each runtime's settings with its `name`; answers an empty list for one that is not.",
+      "description": "Awaits `discover` where the backend is a `CanDiscover`, answering each runtime's settings with its `name`; answers an empty list for one that is not. With `source`, awaits `discover(source)`; without, or with \"\", awaits `discover()` with no argument.",
       "params": [
+        {
+          "name": "source",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "default": ""
+          },
+          "description": "Where the backend is to look, as it reads it -- for ssh, an ssh config file; \"\" or absent for where it looks by default."
+        },
         {
           "name": "token",
           "required": false,
@@ -299,6 +308,53 @@
           "items": {
             "$ref": "#/components/schemas/Config"
           }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/MethodNotFound"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/BackendError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "address",
+      "summary": "The runtime a machine nobody saved is.",
+      "description": "Awaits `address` where the backend is a `CanAddress`, answering the runtime's settings with `name` \"\": what `-e <id>@[<address>]/<path>` is opened with, as a saved runtime's settings are. Answers 409 `EnvUnavailable` for a backend that is not a `CanAddress`, and for an address the backend refuses.",
+      "params": [
+        {
+          "name": "address",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "What `-e` wrote between the brackets, which the package's `[backend] address` matched whole."
+        },
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Token"
+          },
+          "description": "What a `cancel` notification names this call by, and a `progress` notification is sent under."
+        }
+      ],
+      "result": {
+        "name": "runtime",
+        "schema": {
+          "$ref": "#/components/schemas/Config"
         }
       },
       "errors": [
@@ -367,7 +423,7 @@
       },
       "Config": {
         "type": "object",
-        "description": "A runtime's settings as `runtimes.<backend>.<runtime>` keeps them, less `fallback` and `workdir`, with `name` the runtime's name (\"\" for none); validated as the backend's `Config`, which refuses a key it does not declare.",
+        "description": "A runtime's settings as `runtimes.<backend>.<runtime>` keeps them, less `fallback` and `workdir` (and `harness` and `affinity`, which an earlier hmz wrote), with `name` the runtime's name (\"\" for none); validated as the backend's `Config`, which refuses a key it does not declare.",
         "properties": {
           "name": {
             "type": "string"
@@ -517,7 +573,8 @@
               "enum": [
                 "sweep",
                 "discover",
-                "exec"
+                "exec",
+                "address"
               ]
             }
           }

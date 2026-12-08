@@ -67,6 +67,11 @@
           "type": "boolean",
           "default": false,
           "description": "Whether -e <id>/<path>, naming no runtime, is one on this machine that no runtime has to be written down for."
+        },
+        "address": {
+          "type": "string",
+          "format": "regex",
+          "description": "What -e <id>@[<address>]/<path> may hold between its brackets, for a machine nobody saved a runtime for: a Python regular expression the whole address must match. The backend must be an hmz.envbackends.CanAddress, which reads the address as a runtime. Absent: the backend takes no address, and brackets after its id are refused."
         }
       }
     }

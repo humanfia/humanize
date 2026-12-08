@@ -14,6 +14,8 @@ from.
 
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import json
 import os
 import subprocess
@@ -24,8 +26,9 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz.model import machines
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Awaitable, Callable, Iterable
 
+    from hmz.envbackends import Check
     from hmz.model.machines import (
         DockerRuntime,
         Runtime,
@@ -33,6 +36,7 @@ if TYPE_CHECKING:
         SSHHost,
         SSHRuntime,
     )
+    from hmz.runtime.backending.hosting import Host
 
 __all__ = ["Checked", "Runtimes"]
 
@@ -162,8 +166,41 @@ class Runtimes:
 
         return store.remove(backend, name)
 
+    def discovered(
+        self, backend: str, source: str | os.PathLike[str] | None = None
+    ) -> list[dict[str, Any]]:
+        """The runtimes an env backend finds set up on this machine, each its settings.
+
+        Args:
+          backend: The backend's id.
+          source: Where it is to look, as it reads it -- for ssh, an ssh config file --, or
+            None for where it looks by default.
+
+        Returns:
+          Each runtime's settings, its name under `name`; none for a backend that finds none.
+
+        Raises:
+          OSError: If the backend cannot be found or started, or failed looking.
+        """
+        from hmz.flows import EnvError
+
+        where = os.fspath(source) if source is not None else ""
+
+        async def finding(host: Host) -> list[dict[str, Any]]:
+            if "discover" not in await host.can():
+                return []
+            return await host.discover(where)
+
+        try:
+            return _hosted(backend, finding)
+        except EnvError as why:
+            raise OSError(str(why)) from why
+
     def hosts(self, config: str | os.PathLike[str] | None = None) -> list[SSHHost]:
         """Every host an ssh config names, each as `ssh -G` resolves it: what may be imported.
+
+        Which hosts there are is what the ssh backend discovers; what each comes to is asked
+        of `ssh -G`, under that config.
 
         Args:
           config: The config file, or None for the user's own.
@@ -173,7 +210,13 @@ class Runtimes:
         """
         from hmz.coganchor.machines import sshconfig
 
-        return sshconfig.hosts(config)
+        found = self.discovered(machines.SSH, config)
+        flags = ("-F", os.path.expanduser(config)) if config is not None else ()  # noqa: PTH111
+        return [
+            sshconfig.resolve(alias, flags, alias=alias)
+            for alias in (str(one.get("alias") or "") for one in found)
+            if alias
+        ]
 
     def import_ssh(
         self,
@@ -184,6 +227,9 @@ class Runtimes:
     ) -> list[SSHRuntime]:
         """Writes an ssh runtime down for each host an ssh config names.
 
+        The hosts are what the ssh backend discovers in the config, each as it says to save
+        it; which of them are written, and over what, is the store's to say.
+
         Args:
           config: The config file, or None for the user's own.
           names: The hosts to import, by their `Host`, or None for all of them.
@@ -193,12 +239,16 @@ class Runtimes:
           What was written, in the order the config names them.
 
         Raises:
-          ValueError: If `names` names a host the config does not.
-          OSError: If one cannot be written.
+          ValueError: If `names` names a host the config does not, or the config is under a
+            home there is none of.
+          OSError: If one cannot be written, or the config cannot be read.
         """
         from hmz.coganchor.machines import store
 
-        return store.imports(config, names, update=update)
+        if config is not None:
+            machines.expanded(os.fspath(config), "the config")
+        found = self.discovered(machines.SSH, config)
+        return store.imports(found, names, update=update)
 
     def resolve(self, runtime: SSHRuntime) -> SSHHost:
         """What `ssh` makes of an ssh runtime -- machine, login, port, keys -- reaching nothing.
@@ -219,13 +269,13 @@ class Runtimes:
     def check(self, runtime: Runtime, seconds: float = CHECKING) -> Checked:
         """Asks a runtime what it has, waiting at most so long for it to answer.
 
-        An ssh host is asked what a run asks one when it is first reached -- its home, CPUs,
-        memory and GPUs -- down the road a run takes to it, with nobody to type a password;
-        a docker daemon is asked `docker info`, and what it was written down as handing out
+        A docker daemon is asked `docker info`, and what it was written down as handing out
         is held up against what it has; and a Slurm cluster is asked `sinfo`, which nodes of
-        its partition may take a job. A runtime of a backend that is a package -- a docker
-        swarm's and Apple's containers' among them -- is checked by that backend's own
-        `check`, in this process's host of it.
+        its partition may take a job. A runtime of a backend that is a package -- an ssh
+        host's, a docker swarm's and Apple's containers' among them -- is checked by that
+        backend's own `check`, in this process's host of it: an ssh host is asked what a run
+        asks one when it is first reached -- its home, CPUs, memory and GPUs -- with nobody
+        to type a password.
 
         Args:
           runtime: The runtime.
@@ -239,7 +289,14 @@ class Runtimes:
 
         try:
             if isinstance(runtime, SSHRuntime):
-                return _ssh(runtime, seconds)
+                # The ssh backend says where home is as `home: <path>`, which the settings
+                # page shows beside what the host has.
+                checked, message = _checked(runtime, seconds)
+                if checked.reached and message.startswith("home: "):
+                    return dataclasses.replace(
+                        checked, home=message.removeprefix("home: ")
+                    )
+                return checked
             if isinstance(runtime, SlurmRuntime):
                 return _slurm(runtime, seconds)
             if isinstance(runtime, DockerRuntime):
@@ -280,30 +337,88 @@ def _last(said: str, status: int) -> str:
     return lines[-1].strip() if lines else f"exit status {status}"
 
 
-def _ssh(runtime: SSHRuntime, seconds: float) -> Checked:
-    """An ssh host, asked what a run asks it on the way in."""
-    from hmz.coganchor.machines import store
-    from hmz.coganchor.transport import Road, Target
-    from hmz.flows import EnvConnectionError
-    from hmz.runtime.flowing.environing_ssh import PROBE_SCRIPT, facts_of
+def _hosted[T](backend: str, asking: Callable[[Host], Awaitable[T]]) -> T:
+    """Asks the host of the env backend of an id something, from a thread that may wait.
 
-    road = Road.to(Target.parse(store.target(runtime)))
-    status, out, err = _asked(road.line(["/bin/sh", "-c", PROBE_SCRIPT]), seconds)
-    if status:
-        return Checked(reached=False, said=_last(err, status))
+    On a loop of its own, on a thread of its own, so that it is the same from a thread a loop
+    runs on as from any other.
+
+    Raises:
+      EnvUnavailable: If no backend of that id is found, or its host cannot be started.
+      EnvError: What the backend raised.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    from hmz.flows import EnvUnavailable
+    from hmz.runtime.backending.finding import named
+    from hmz.runtime.backending.hosting import hosted
+
     try:
-        facts = facts_of(out)
-    except EnvConnectionError as error:
-        return Checked(reached=False, said=str(error))
-    held = facts.resources
+        found = named(backend)
+    except OSError as why:
+        raise EnvUnavailable(
+            f"the env backend {backend} cannot be found: {why}"
+        ) from why
+    if found is None:
+        raise EnvUnavailable(f"there is no env backend {backend}")
+    host = hosted(found)
+
+    async def asked() -> T:
+        return await asking(host)
+
+    with ThreadPoolExecutor(1, thread_name_prefix=f"hmz-{backend}") as pool:
+        return pool.submit(asyncio.run, asked()).result()
+
+
+def _settings(runtime: Runtime) -> dict[str, Any]:
+    """A runtime's settings as its backend's `Config` reads them: what Humanize keeps aside.
+
+    Its name, and none of what is Humanize's own -- the runtimes it falls back to and the
+    workdir it was saved with -- as a run hands them to the backend.
+    """
+    return {
+        **{
+            key: value
+            for key, value in runtime.held().items()
+            if key not in ("backend", "name", "fallback", "workdir")
+        },
+        "name": runtime.name,
+    }
+
+
+def _checked(runtime: Runtime, seconds: float) -> tuple[Checked, str]:
+    """A runtime of a backend that is a package, reached or not as its own `check` says.
+
+    Where :func:`_packaged` reads a check as what the runtime hands out, this reads it as
+    whether the machine answered: `ok` is reached, and what it found is what it has.
+
+    Returns:
+      What it said, and the line the backend said it in.
+    """
+    from hmz.flows import EnvError
+
+    async def checking(host: Host) -> Check:
+        return await asyncio.wait_for(host.check(_settings(runtime)), seconds + 5)
+
+    try:
+        said = _hosted(runtime.backend, checking)
+    except TimeoutError:
+        why = f"it did not answer within {seconds:g}s"
+        return Checked(reached=False, said=why), why
+    except EnvError as error:
+        return Checked(reached=False, said=str(error)), str(error)
+    if not said.ok:
+        return Checked(reached=False, said=said.message), said.message
+    held = said.resources
+    if held is None:
+        return Checked(reached=True), said.message
     return Checked(
         reached=True,
-        home=str(facts.home),
         cpus=float(held.cpu_count),
         memory=held.memory,
         gpus=tuple(str(one) for one in range(held.gpu_count)),
         gpu_memory=held.gpu_memory,
-    )
+    ), said.message
 
 
 def _docker(saved: DockerRuntime, seconds: float) -> Checked:

@@ -182,16 +182,16 @@ async def test_an_ssh_host_is_reached_only_once_asked(
     driver = _opened(f"work=ssh@[{host}]{work}")
     try:
         assert driver.backend is EnvBackendKind.SSH
-        assert driver.provider == host
+        assert driver.provider == f"[{host}]"
         assert not driver.available
-        placement = driver.placement()
-        assert isinstance(placement.machine, AnchoredConfig)
-        assert placement.machine.anchor.target == f"ssh://{host}"
         assert not far.calls("ssh")
 
         await probe(driver)
 
         assert driver.available
+        placement = driver.placement()
+        assert isinstance(placement.machine, AnchoredConfig)
+        assert placement.machine.anchor.target == f"ssh://{host}"
         assert driver.cpu_count >= 1
         await _uses(driver, work)
         assert far.calls("ssh")

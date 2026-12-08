@@ -63,6 +63,7 @@ name = "Fake"
 object = "fake_backend:FakeBackend"
 env-mixins = ["cpu", "memory"]
 pool = "compute"
+address = 'log-[a-z]+'
 """
 
 #: A backend whose machines are this one, reached one of three ways, and which keeps a log of
@@ -135,6 +136,12 @@ class FakeBackend:
 
     async def sweep(self, config):
         _logged(config, f"sweep {config.name}")
+
+    async def discover(self, source=""):
+        return [FakeConfig(name=f"found-{source or 'here'}")]
+
+    async def address(self, address):
+        return FakeConfig(log=os.environ["FAKE_LOG"], home=address)
 
     async def exec(self, handle, argv, stdin, stdout, stderr):
         env = dict(os.environ)
@@ -407,6 +414,34 @@ async def test_a_runtime_short_of_what_a_role_asks_falls_back_down_its_list(
         "open big 2",
         "close big",
     ]
+
+
+async def test_a_machine_nobody_saved_is_the_runtime_its_address_is(
+    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = tmp_path / "backend.log"
+    monkeypatch.setenv("FAKE_LOG", str(log))
+    (spec,) = parse_envs([f"box=fake@[log-it]{workspace}"])
+    assert spec.provider == "[log-it]"
+    driver = open_env(spec, _role())
+
+    out = await asyncio.wait_for(_worked(driver), PATIENCE)
+    await driver.close()
+
+    assert out[0] == platform.system()
+    # Opened as a saved runtime is, of none: what the address said, named "".
+    assert log.read_text().splitlines() == ["sweep ", "open  2", "close "]
+
+
+async def test_a_backend_discovers_where_it_is_told_to_look(workspace: Path) -> None:
+    found = named("fake")
+    assert found is not None
+    host = hosted(found)
+
+    assert "address" in await host.can()
+    assert [one["name"] for one in await host.discover()] == ["found-here"]
+    assert [one["name"] for one in await host.discover("there")] == ["found-there"]
+    del workspace
 
 
 async def test_a_runtime_nobody_saved_is_refused(workspace: Path) -> None:

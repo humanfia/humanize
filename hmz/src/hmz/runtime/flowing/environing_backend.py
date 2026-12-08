@@ -61,6 +61,10 @@ _log = logging.getLogger(__name__)
 #: naming it with none works in -- and, read raw, where it falls back to and where it is.
 _HUMANIZE = frozenset({"fallback", "workdir", "backend", "name"})
 
+#: Where a harness ran was once a runtime of Humanize's own backends' to say too, as `harness`
+#: or, earlier, `affinity`: now a flow's, and read past where an older Humanize left it.
+_HARNESS = frozenset({"harness", "affinity"})
+
 #: What a machine's own name may hold; anything else in a role's name is dropped from it.
 _UNNAMED = re.compile(r"[^a-z0-9-]+")
 
@@ -101,8 +105,9 @@ def settings_of(backend: str, runtime: str) -> dict[str, Any] | None:
     if not isinstance(held, dict):
         return None
     said = cast("dict[str, Any]", held)
+    past = _HUMANIZE | _HARNESS if backend in BACKENDS else _HUMANIZE
     return {
-        **{str(key): value for key, value in said.items() if key not in _HUMANIZE},
+        **{str(key): value for key, value in said.items() if key not in past},
         "name": runtime,
     }
 
@@ -141,17 +146,20 @@ class BackendMachine(SSHMachine):
         *,
         role: EnvRole | None = None,
         named: str = "",
+        address: str = "",
     ) -> None:
         """Initializes a machine that has not been opened.
 
         Args:
           backend: The backend, as it was found.
-          runtime: The runtime's name, or "" for none.
+          runtime: The runtime's name, "" for none, or an address in brackets.
           config: Its settings, as :func:`settings_of` read them.
           workdir: The directory the environment works in there: absolute, or `~/...`.
           role: What the machine is for, whose resources and image it is opened with; None
             asks for nothing.
           named: The role's name, where there is no role to read it off.
+          address: A machine nobody saved, as `-e` wrote it in brackets, whose settings the
+            backend is asked for in place of `config` when it is opened; "" for none.
         """
         # A target is known once the machine is open; until then it reaches nothing.
         super().__init__(runtime, f"exec://{backend.id}")
@@ -163,10 +171,12 @@ class BackendMachine(SSHMachine):
         self.package = backend
         self.host: Host = hosted(backend)
         self.config = dict(config)
+        self.address = address
         role_name = role.name if role is not None else named
         self.request = OpenRequest(
             name=_named(backend.id, runtime, role_name),
-            runtime=runtime,
+            # A machine nobody saved is of no runtime, whatever `-e` wrote in brackets.
+            runtime="" if address else runtime,
             role=role_name,
             workdir=str(workdir),
             cpu_count=role.cpu_count if role is not None else 0,
@@ -194,6 +204,8 @@ class BackendMachine(SSHMachine):
     async def _brought_up(self) -> Sandbox:
         """Sweeps the runtime where the backend can, and opens the machine."""
         host = self.host
+        if self.address:
+            self.config = await host.address(self.address)
         # Never from a host started again after one of this process's ended: the machines
         # the first brought up carry its number, gone, and are this process's still.
         if "sweep" in await host.can() and not host.replaced:
@@ -221,6 +233,10 @@ class BackendMachine(SSHMachine):
                 self.sandbox = box
                 if box.target != "local":
                     self.target = box.target
+                if not box.managed:
+                    # One the backend did not bring up is the same machine whoever opens
+                    # it -- an ssh host two roles name --, and is known by where it is.
+                    self.identity = f"{self.backend}:{box.target}"
 
             opening.add_done_callback(landed)
         return await asyncio.shield(opening)
