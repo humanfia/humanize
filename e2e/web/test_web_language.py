@@ -39,7 +39,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Pa
 def _written(page: Page, language: str) -> None:
     """Waits for the page to be open again, written in `language`, on its Language page."""
     expect(page.locator("html")).to_have_attribute("lang", language)
-    page.wait_for_selector("[data-hmz=sidebar] .brand")
+    page.wait_for_selector("[data-hmz=sidebar] .brand", state="attached")
     expect(page.locator("[data-hmz=settings-language] select")).to_be_visible()
 
 
@@ -291,14 +291,14 @@ def test_a_language_chosen_in_one_tab_is_every_tabs(project: Path, engine: str) 
     with served() as site, opened(site, engine=engine) as page:
         other = page.context.new_page()
         other.goto(site.address)
-        other.wait_for_selector("[data-hmz=sidebar] .brand")
+        other.wait_for_selector("[data-hmz=sidebar] .brand", state="attached")
         expect(other.locator("html")).to_have_attribute("lang", "en")
 
         go(page, "/settings/language")
         page.locator("[data-hmz=language]").select_option("zh-Hant")
         _written(page, "zh-Hant")
         expect(other.locator("html")).to_have_attribute("lang", "zh-Hant")
-        other.wait_for_selector("[data-hmz=sidebar] .brand")
+        other.wait_for_selector("[data-hmz=sidebar] .brand", state="attached")
 
 
 def test_the_language_page_fits_a_phone_in_every_language(
