@@ -257,11 +257,10 @@ def rpc(socket_: WebSocket) -> None:
 
     The daemon is started where none runs.
     """
-    from hmz import daemon
-    from hmz.reach import dial
+    from hmz.reach import dial, local
 
     try:
-        pipe = dial("unix:", start=daemon.start)
+        pipe = dial("unix:", start=local.start)
     except (OSError, ValueError) as why:
         socket_.close(_FAILED, f"The daemon cannot be reached: {why}")
         return

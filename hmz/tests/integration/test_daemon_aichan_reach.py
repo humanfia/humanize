@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import daemon, data, where
+from hmz import data, where
+from hmz.reach import local
 from hmz.rpc import PROTOCOL, Peer, RpcError
 from hmz.rpc.pipe import SocketPipe
 from hmz.runtime.epic import every
@@ -124,8 +125,8 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
     project, other = workspace
     written(project, "waits", WAITS)
     written(other, "waits", WAITS)
-    ours = daemon.attach("sdk", workspace=project)
-    theirs = daemon.attach("sdk", workspace=other)
+    ours = local.attach("sdk", workspace=project)
+    theirs = local.attach("sdk", workspace=other)
     try:
         ours.start("./waits", "ours", budget={"cost": 1})
         theirs.start("./waits", "theirs", budget={"cost": 1})
@@ -299,7 +300,7 @@ def test_a_read_only_ai_chan_has_no_flow_loaded_by_its_path(
     workspace: tuple[Path, Path], tmp_path: Path
 ) -> None:
     project, other = workspace
-    daemon.start()
+    local.start()
     user = _session(where.at() / where.SOCKET)
 
     def made(preset: str) -> tuple[Peer, Path]:
@@ -398,7 +399,7 @@ def test_an_epic_scoped_ai_chan_reaches_her_epic_alone(
 ) -> None:
     project, _ = workspace
     written(project, "waits", WAITS)
-    with daemon.attach("sdk", workspace=project) as ours:
+    with local.attach("sdk", workspace=project) as ours:
         ours.start("./waits", "ours", budget={"cost": 1})
         assert until(lambda: ours.asked({"do": "status"})["epic"])
         epic = ours.asked({"do": "status"})["epic"]
@@ -442,7 +443,7 @@ def test_an_epic_scoped_ai_chan_reaches_her_epic_alone(
 
 def test_a_conversation_is_made_only_as_said(workspace: tuple[Path, Path]) -> None:
     project, _ = workspace
-    with daemon.attach("sdk", workspace=project):
+    with local.attach("sdk", workspace=project):
         user = _session(where.at() / where.SOCKET)
 
         def refused(**said: Any) -> str:

@@ -54,6 +54,7 @@ __all__ = [
     "Unreached",
     "carried",
     "said",
+    "secret",
     "secured",
 ]
 
@@ -640,6 +641,23 @@ def _entry(name: str) -> dict[str, Any] | None:
     return Daemons().find(name)
 
 
+def secret(text: str) -> str:
+    """A daemon's secret as the user typed it, as it is written down beside the daemon.
+
+    Args:
+      text: It, with or without its spaces, `-` and capitals.
+
+    Returns:
+      It as it is shown and typed: `abcd-efgh-...`, eight groups of four.
+
+    Raises:
+      ValueError: If it is not a secret.
+    """
+    from hmz.trust.secrets import Secret
+
+    return Secret.read(text).text
+
+
 def said(lines: Sequence[str]) -> dict[str, str]:
     """What a host answered the probe with, by what each line says it is."""
     found: dict[str, str] = {}
@@ -694,6 +712,7 @@ class _Session:
         client: str = "",
         kind: Kind = "sdk",
         until: float | None = None,
+        newest: bool = False,
     ) -> None:
         """Opens the session over a carrier secured.
 
@@ -706,6 +725,7 @@ class _Session:
           kind: What this client is.
           until: When, on the monotonic clock, the 30 seconds its carrier was started with
             end; 30 seconds from now where it is `None`.
+          newest: Whether hello asks the daemon to learn the newest release first.
 
         Raises:
           _Failed: If the daemon refused hello or did not answer it by then, or the carrier
@@ -723,7 +743,7 @@ class _Session:
         try:
             left = OPENING if until is None else max(until - time.monotonic(), 0)
             here = client or socket.gethostname().split(".")[0]
-            self.said = hello(self.peer, here, kind, timeout=left)
+            self.said = hello(self.peer, here, kind, timeout=left, newest=newest)
         except RpcError as why:
             self.peer.close()
             raise _Failed(why.message) from why
@@ -795,13 +815,17 @@ class Client:
         self._closed = False
 
     @classmethod
-    def over(cls, pipe: Pipe, *, name: str = "", kind: Kind = "sdk") -> Self:
+    def over(
+        cls, pipe: Pipe, *, name: str = "", kind: Kind = "sdk", newest: bool = False
+    ) -> Self:
         """A client of a session of its own, over a trusted pipe to a daemon: hello said.
 
         Args:
           pipe: The pipe: this machine's daemon's socket, or a socket pair to a private one.
           name: What this client is called, `""` for this machine's host name.
           kind: What it is: `sdk`, `cli`, `tui`.
+          newest: Whether hello asks the daemon to learn the newest release first, where it
+            never did: what `newer` is to be read for, waiting a few seconds at most.
 
         Raises:
           OSError: If the daemon refused hello or did not answer it -- `EADDRINUSE`, saying
@@ -814,7 +838,12 @@ class Client:
 
         try:
             session = _Session(
-                pipe, Route.parse("unix:"), "this daemon", client=name, kind=kind
+                pipe,
+                Route.parse("unix:"),
+                "this daemon",
+                client=name,
+                kind=kind,
+                newest=newest,
             )
         except _Failed as why:
             cause = why.__cause__

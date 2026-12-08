@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import daemon, where
+from hmz import where
+from hmz.reach import local
 from hmz.runtime.epic import chats, every, read
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
@@ -31,6 +32,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from hmz.reach.link import Link
+
 pytestmark = [pytest.mark.timeout(180)]
 
 
@@ -43,10 +46,10 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
         yield at
 
 
-def _chatted(workspace: Path) -> tuple[daemon.Link, str, str, str]:
+def _chatted(workspace: Path) -> tuple[Link, str, str, str]:
     """A chat that has answered once: its link, slot, name and the session it opened."""
     slot = where.chat()
-    link = daemon.attach("sdk", workspace=workspace, slot=slot)
+    link = local.attach("sdk", workspace=workspace, slot=slot)
     heard = Heard()
     link.heard(heard)
     started = link.chat(AGENT, "remember papaya")
@@ -62,7 +65,7 @@ def _asked(client: Client, workspace: Path, **said: Any) -> dict[str, Any]:
 
 def _kinds(slot: str) -> list[str]:
     """The kinds of frontend attached to one slot's host, or [] where none is held."""
-    for one in daemon.daemons():
+    for one in local.daemons():
         if one.slot == slot:
             return [str(each["kind"]) for each in one.status()["clients"]]
     return []
@@ -70,7 +73,7 @@ def _kinds(slot: str) -> list[str]:
 
 def _state(slot: str) -> str:
     """How one slot's host stands, or "" where none is held."""
-    for one in daemon.daemons():
+    for one in local.daemons():
         if one.slot == slot:
             return str(one.status()["state"])
     return ""
@@ -139,7 +142,7 @@ def test_a_resting_chat_is_asked_on_the_workspace_host_and_outlives_a_new_epic(
     link, slot, chat, key = _chatted(workspace)
     link.close()
     # Folded: no host holds the chat any longer, and it is no epic of the workspace's.
-    assert until(lambda: daemon.running(workspace, slot=slot) is None)
+    assert until(lambda: local.running(workspace, slot=slot) is None)
     assert ([one.name for one in chats()], every()) == ([chat], [])
 
     written(workspace, "waits", WAITS)
@@ -151,7 +154,7 @@ def test_a_resting_chat_is_asked_on_the_workspace_host_and_outlives_a_new_epic(
         assert "btw" in _kinds("")
 
         # An epic starting on the host the aside is asked on does not end it.
-        with daemon.attach("sdk", workspace=workspace) as flow:
+        with local.attach("sdk", workspace=workspace) as flow:
             flow.start("./waits", "forever", budget={"cost": 1})
             try:
                 assert until(lambda: _state("") == "running")
@@ -170,18 +173,18 @@ def test_a_resting_chat_is_asked_on_the_workspace_host_and_outlives_a_new_epic(
 def test_a_chat_carried_on_is_asked_of_every_session_it_opened(workspace: Path) -> None:
     link, slot, chat, _ = _chatted(workspace)
     link.close()
-    assert until(lambda: daemon.running(workspace, slot=slot) is None)
+    assert until(lambda: local.running(workspace, slot=slot) is None)
     (at,) = [one for one in chats() if one.name == chat]
 
     # Carried on as the agent it was, then folded again.
     again = where.chat()
-    link = daemon.attach("sdk", workspace=workspace, slot=again)
+    link = local.attach("sdk", workspace=workspace, slot=again)
     heard = Heard()
     link.heard(heard)
     assert link.chat("", "what was it?", resume=chat)["chat"] == chat
     assert until(lambda: any(one.get("mode") == "listen" for one in heard.of("asked")))
     link.close()
-    assert until(lambda: daemon.running(workspace, slot=again) is None)
+    assert until(lambda: local.running(workspace, slot=again) is None)
 
     ran = read(at)
     assert ran is not None

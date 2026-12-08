@@ -14,7 +14,7 @@ import pytest
 
 from hmz.cli import main
 from hmz.runtime import Hmz as Workspace
-from hmz.runtime.epic import logs
+from hmz.runtime.epic import logs, sessions
 from hmz.sdk import Hmz
 from tests.homes import rehome
 from tests.integration.doubles_core import AGENT, hmz_exec, install, started
@@ -64,7 +64,7 @@ def test_resume_carries_on_from_what_the_newest_run_kept(project: Path) -> None:
     assert second != first
     ran = epics.read(second)
     assert ran is not None
-    assert ran.picked_up == first.name
+    assert ran.picked_up == first
     assert set(epics.state(second)) == {"turn"}
 
 
@@ -119,7 +119,7 @@ def test_an_epic_exports_whole_with_an_accounts_values_struck_out(
     landed, manifest = hmz.epics.bundled(epic, output=out)
 
     # A directory is written into, under the run's own name.
-    assert landed == out / f"{epic.name}.hmzepic"
+    assert landed == out / f"{epic}.hmzepic"
     with tarfile.open(landed) as bundle:
         names = bundle.getnames()
         said = b"".join(
@@ -127,12 +127,10 @@ def test_an_epic_exports_whole_with_an_accounts_values_struck_out(
             for member in bundle.getmembers()
             if member.isfile() and (got := bundle.extractfile(member)) is not None
         )
-    assert f"{epic.name}/manifest.json" in names
-    assert f"{epic.name}/epic.jsonl" in names
+    assert f"{epic}/manifest.json" in names
+    assert f"{epic}/epic.jsonl" in names
     # The session's own log goes in under the session it is a log of.
-    assert any(
-        name.startswith(f"{epic.name}/sessions/{session.name}/") for name in names
-    )
+    assert any(name.startswith(f"{epic}/sessions/{session.name}/") for name in names)
     assert SECRET.encode() not in said
     assert b"[redacted]" in said
     assert manifest["run"]["flow"] == "goal"
@@ -157,24 +155,23 @@ def test_an_exported_epic_imports_on_another_machine_and_picks_up_where_it_can(
     back = Hmz().epics.imported(landed)
 
     assert epics.all() == [back]
-    assert back.name == first.name
+    assert back == first
     assert before is not None
     # The stand-in keeps its sessions in its own home, which is the other machine's: here
     # they are kept in the epic, as a session a turn kept would be.
     after = epics.read(back)
     assert after is not None
     assert after == before._replace(
-        at=back,
+        # This machine's home, not the other's.
+        at=after.at,
         sessions=tuple(
             one._replace(where=f"sessions/{one.backend}") for one in before.sessions
         ),
-        # Last written as it was read in here.
-        updated=after.updated,
     )
-    assert after.updated >= before.updated
-    for was, now in zip(before.sessions, epics.sessions(back), strict=True):
-        assert set(logs(back, now)) == set(logs(first, was))
-        assert logs(back, now)
+    assert after.at.name == back
+    for was, now in zip(sessions(before.at), sessions(after.at), strict=True):
+        assert set(logs(after.at, now)) == set(logs(before.at, was))
+        assert logs(after.at, now)
     assert epics.picks_up(back)
     assert epics.resumed("flame_chase") == back
     with pytest.raises(ValueError, match="already here"):

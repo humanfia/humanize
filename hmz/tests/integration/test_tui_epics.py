@@ -415,7 +415,7 @@ async def test_an_epic_imported_from_epics_is_listed_with_the_cursor_on_it(
 def _held() -> list[str]:
     """The epics this machine's daemon holds, by name, as another client of it reads them."""
     from hmz import where
-    from hmz.daemon.link import dialed
+    from hmz.reach.link import dialed
 
     peer, _ = dialed(where.at(), kind="sdk")
     try:

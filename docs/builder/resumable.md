@@ -134,7 +134,7 @@ Humanize keeps the temporary clones and scratch directories of a resumable epic 
 
 ## Resume from Python
 
-Pass `resume=True` to `Hmz().run` to pick up the newest epic, or pass an epic's directory to pick up a specific one. Use `Hmz().epics` to inspect saved state without running the flow.
+Pass `resume=True` to `Hmz().run` to pick up the newest epic, or pass an epic's name to pick up a specific one. Use `Hmz().epics` to inspect saved state without running the flow.
 
 ```python
 # carry_on.py
@@ -142,7 +142,7 @@ from hmz.sdk import Hmz
 
 hmz = Hmz()
 epic = hmz.epics.resumed("@local/in_rounds")
-print("picks up:", epic.name)
+print("picks up:", epic)
 print("rounds done:", hmz.epics.state(epic)["done"])
 
 run = hmz.run(
@@ -160,7 +160,7 @@ print("returned:", run.run())
 | Call | Returns |
 | --- | --- |
 | `hmz.flows.resumes(name)` | Whether the flow is resumable. |
-| `hmz.epics.resumed(flow)` | The epic `--resume` would pick up, or `None`. |
+| `hmz.epics.resumed(flow)` | The name of the epic `--resume` would pick up, or `None`. |
 | `hmz.epics.picks_up(epic)` | Whether that epic can be picked up. |
 | `hmz.epics.state(epic)` | The state the epic's flow kept, as a dict. |
 

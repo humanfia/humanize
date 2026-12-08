@@ -12737,11 +12737,11 @@ def _session(daemon: str) -> Generator[Any]:
         with remotes().client(daemon) as client:
             yield client
         return
-    from hmz import daemon as here
     from hmz import where
-    from hmz.daemon.link import dialed
+    from hmz.reach.link import dialed
+    from hmz.reach.local import start
 
-    here.start()
+    start()
     peer, _ = dialed(where.at(), kind="tui")
     try:
         yield _Here(peer)

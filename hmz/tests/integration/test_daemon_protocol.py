@@ -16,8 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import daemon, where
-from hmz.daemon.link import reached
+from hmz import where
+from hmz.reach import local
+from hmz.reach.link import reached
 from hmz.rpc import LONGEST, PROTOCOL, Lines, encode
 from tests.integration.doubles_daemon import hosting, project, standing, until
 
@@ -38,8 +39,8 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
 
 
 @pytest.fixture
-def held(workspace: Path) -> daemon.Daemon:
-    return daemon.host()
+def held(workspace: Path) -> local.Daemon:
+    return local.host()
 
 
 def _bare() -> socket.socket:
@@ -70,7 +71,7 @@ _HELLO = {
 
 
 def test_the_daemon_lists_the_workspaces_it_holds(
-    held: daemon.Daemon, workspace: Path
+    held: local.Daemon, workspace: Path
 ) -> None:
     with _bare() as one:
         _, said = _said(one, _HELLO, {"id": 1, "method": "hosts.list"})
@@ -82,7 +83,7 @@ def test_the_daemon_lists_the_workspaces_it_holds(
 
 
 def test_a_question_about_a_workspace_is_answered_by_its_host(
-    held: daemon.Daemon,
+    held: local.Daemon,
 ) -> None:
     said = held.asked({"do": "status"})
 
@@ -90,7 +91,7 @@ def test_a_question_about_a_workspace_is_answered_by_its_host(
 
 
 def test_a_workspace_no_host_holds_is_said_to_be_held_by_nobody(
-    held: daemon.Daemon, tmp_path: Path
+    held: local.Daemon, tmp_path: Path
 ) -> None:
     del held
     nowhere = tmp_path / "nowhere"
@@ -109,16 +110,16 @@ def test_a_workspace_no_host_holds_is_said_to_be_held_by_nobody(
 
 
 def test_a_chat_whose_host_has_gone_is_not_held_again(workspace: Path) -> None:
-    chat = daemon.host(workspace, slot="chat:0a")
+    chat = local.host(workspace, slot="chat:0a")
     assert chat.kill()
-    assert until(lambda: daemon.running(workspace, slot="chat:0a") is None)
+    assert until(lambda: local.running(workspace, slot="chat:0a") is None)
 
     with pytest.raises(OSError, match=r"This chat has folded away\."):
         reached(where.at(), chat.workspace, slot="chat:0a")
 
 
 def test_a_line_too_long_is_closed_on_and_nobody_else_notices(
-    held: daemon.Daemon,
+    held: local.Daemon,
 ) -> None:
     with _bare() as one:
         one.sendall(b" " * (LONGEST + 1))
@@ -127,7 +128,7 @@ def test_a_line_too_long_is_closed_on_and_nobody_else_notices(
     assert held.status()["state"] == "idle"
 
 
-def test_a_hello_arriving_in_pieces_is_still_answered(held: daemon.Daemon) -> None:
+def test_a_hello_arriving_in_pieces_is_still_answered(held: local.Daemon) -> None:
     del held
     line = encode({"jsonrpc": "2.0", **_HELLO})
     with _bare() as one:
@@ -143,14 +144,12 @@ def test_a_hello_arriving_in_pieces_is_still_answered(held: daemon.Daemon) -> No
 def test_runs_held_by_an_older_humanize_are_left_alone(workspace: Path) -> None:
     del workspace
     with standing(where.at(), {}):
-        found = daemon.running()
+        found = local.running()
         assert found is not None
         assert found.protocol == ""
-        assert [(one.pid, one.protocol) for one in daemon.daemons()] == [
-            (found.pid, "")
-        ]
+        assert [(one.pid, one.protocol) for one in local.daemons()] == [(found.pid, "")]
         with pytest.raises(OSError, match="older Humanize"):
-            daemon.host()
+            local.host()
         with pytest.raises(OSError, match="did not say hello"):
             found.link()
 
@@ -171,27 +170,27 @@ def test_a_socket_a_dead_daemon_left_behind_is_taken_over(workspace: Path) -> No
     dead = _dead_pid()
     where.wrote(at, {"pid": dead, "started": where.now(), "protocol": PROTOCOL})
 
-    assert daemon.running() is None
-    assert daemon.daemons() == []
-    found = daemon.host()
+    assert local.running() is None
+    assert local.daemons() == []
+    found = local.host()
 
     assert found.alive
     assert where.held(at)["pid"] not in (dead, os.getpid())
-    assert daemon.running() == found
+    assert local.running() == found
 
 
-def test_a_host_that_went_is_started_again(held: daemon.Daemon) -> None:
+def test_a_host_that_went_is_started_again(held: local.Daemon) -> None:
     assert held.kill()
 
-    again = daemon.host()
+    again = local.host()
 
     assert again.alive
     assert again.pid != held.pid
-    assert daemon.running() == again
+    assert local.running() == again
 
 
 def test_the_daemon_going_closes_the_runs_it_was_the_way_to(
-    held: daemon.Daemon,
+    held: local.Daemon,
 ) -> None:
     machine = where.held(where.at())["pid"]
     gone: list[str] = []
@@ -204,8 +203,8 @@ def test_the_daemon_going_closes_the_runs_it_was_the_way_to(
 
         assert until(lambda: not held.alive)
         assert until(lambda: gone)
-        assert daemon.running() is None
-        again = daemon.host()
+        assert local.running() is None
+        again = local.host()
         assert again.pid != held.pid
         assert where.held(where.at())["pid"] != machine
     finally:

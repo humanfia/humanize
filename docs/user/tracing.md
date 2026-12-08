@@ -193,7 +193,7 @@ where, trace = epics.traced(epics.all()[-1])
 print(where)
 ```
 
-Each call writes a timestamped file under `traces/` in the epic, keeping earlier exports intact. See [The Python SDK](/builder/sdk).
+The daemon gathers the trace and writes a timestamped file under `traces/` in the epic, keeping earlier exports intact. Pass `output=` to write it to a file of your own instead. See [The Python SDK](/builder/sdk).
 
 In the app, **Export** packs only the trace files the epic already has. It does not gather a new one.
 

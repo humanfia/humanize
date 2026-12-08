@@ -1,4 +1,4 @@
-"""This machine's daemon as :func:`hmz.daemon.detaching.spawns` starts it, or one host's worker.
+"""This machine's daemon as :func:`hmz.reach.local.start` starts it, or one host's worker.
 
 Run as `python -Pm hmz.daemon.detached <telling> daemon`, `telling` the descriptor to say it is
 listening on; or, under a `coganchor host` of its own, as `... worker <workspace> <slot>`, which
