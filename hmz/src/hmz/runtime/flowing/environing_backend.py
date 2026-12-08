@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.envbackends import OpenRequest, Sandbox
@@ -41,7 +42,6 @@ from .spi import Placement
 if TYPE_CHECKING:
     import builtins
     from collections.abc import Mapping, Sequence
-    from pathlib import PurePosixPath
 
     from hmz.runtime.backending.finding import Backend
     from hmz.runtime.backending.hosting import Host
@@ -277,8 +277,26 @@ class BackendMachine(SSHMachine):
         box = self.sandbox
         if box is None or box.target == "local":
             return Placement(self.backend, self.provider, workdir, None)
-        said = super().placement(workdir)
-        return Placement(self.backend, self.provider, workdir, said.machine)
+        there = self._there(workdir)
+        said = super().placement(there)
+        return Placement(self.backend, self.provider, there, said.machine)
+
+    def _there(self, path: PurePosixPath) -> PurePosixPath:
+        """A path under a `~/...` workdir, under the absolute one the sandbox says it is.
+
+        A backend may say where the workdir it was asked for is -- `~` read as the home of
+        this machine's user, whose directory a container holds, rather than the home of the
+        user the container runs commands as -- and what it says is what it is. Any other path
+        is left as it is, for the machine to read.
+        """
+        box = self.sandbox
+        asked = PurePosixPath(self.request.workdir)
+        if box is None or asked.parts[:1] != ("~",):
+            return path
+        given = PurePosixPath(box.workdir)
+        if not given.is_absolute() or not path.is_relative_to(asked):
+            return path
+        return given / path.relative_to(asked)
 
     # --- what it takes asking
 
@@ -290,8 +308,8 @@ class BackendMachine(SSHMachine):
 
     async def absolute(self, path: PurePosixPath) -> PurePosixPath:
         if await self._local():
-            return await self._here.absolute(path)
-        return await super().absolute(path)
+            return await self._here.absolute(self._there(path))
+        return await super().absolute(self._there(path))
 
     async def state(self) -> PurePosixPath:
         if await self._local():

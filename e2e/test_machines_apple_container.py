@@ -9,7 +9,7 @@ as Humanize can supervise one on a Mac.
 from __future__ import annotations
 
 import json
-import os
+import socket
 import subprocess
 from typing import TYPE_CHECKING, Any
 
@@ -23,14 +23,15 @@ from e2e.doubles_machines import (
     run,
     supervisable,
 )
-from hmz.runtime.flowing.environing_docker import IMAGE, PID
+from hmz.envbackends.builtin.apple_container import IMAGE
+from hmz.envbackends.sharing import HOST, PROVIDER
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
 def _left() -> list[str]:
-    """Every container of this process's that Apple's `container` still has, running or not."""
+    """Every container of the test's runtime that Apple's `container` still has, running or not."""
     said = subprocess.run(
         ["container", "list", "--all", "--format", "json"],
         capture_output=True,
@@ -42,7 +43,8 @@ def _left() -> list[str]:
     return [
         one["configuration"]["id"]
         for one in listed
-        if one["configuration"].get("labels", {}).get(PID) == str(os.getpid())
+        if one["configuration"].get("labels", {}).get(PROVIDER) == "mac"
+        and one["configuration"]["labels"].get(HOST) == socket.gethostname()
     ]
 
 

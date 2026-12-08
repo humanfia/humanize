@@ -26,7 +26,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from hmz.model.machines import (
-        AppleContainerRuntime,
         DockerRuntime,
         Runtime,
         SlurmRuntime,
@@ -249,7 +248,7 @@ class Runtimes:
             if isinstance(runtime, SwarmRuntime):
                 return _swarm(runtime, seconds)
             if isinstance(runtime, AppleContainerRuntime):
-                return _apple_container(runtime, seconds)
+                return _packaged(runtime, seconds)
             if isinstance(runtime, SlurmRuntime):
                 return _slurm(runtime, seconds)
             return _docker(runtime, seconds)
@@ -436,33 +435,51 @@ def _answering(
     return tuple(one for one in gpus if one in known)
 
 
-def _apple_container(saved: AppleContainerRuntime, seconds: float) -> Checked:
-    """This Mac's Apple containers, asked `container system status`, and held up against it.
+def _packaged(runtime: Runtime, seconds: float) -> Checked:
+    """A runtime of a backend that is a package, asked through its host what `check` says.
+
+    Its settings are what it is written down as, less what is Humanize's own -- where it
+    falls back to and the workdir it was saved with -- its name under `name`, as an
+    environment opened on it hands them. Given up on after `seconds`.
 
     Raises:
-      OSError: If the container system could not be asked, or is not running.
+      OSError: If no package answers its backend.
+      RuntimeError: If its host could not be asked.
     """
-    from hmz.coganchor.machines.apple_container import capacity, status
+    import asyncio
+    import concurrent.futures
 
-    said = status(seconds)
-    cpus, memory = capacity(said)
-    short: list[str] = []
-    if saved.cpus > cpus:
-        short.append(f"it is to hand out {saved.cpus:g} CPUs and has {cpus:g}")
-    if saved.memory > memory:
-        short.append(f"it is to hand out {saved.memory} bytes and has {memory}")
-    server = said.get("server")
-    version = (
-        cast("dict[str, Any]", server).get("version")
-        if isinstance(server, dict)
-        else ""
-    )
+    from hmz.runtime.backending.finding import named
+    from hmz.runtime.backending.hosting import hosted
+
+    found = named(runtime.backend)
+    if found is None:
+        raise OSError(f"there is no env backend {runtime.backend}")
+    config = {
+        key: value
+        for key, value in runtime.held().items()
+        if key not in ("backend", "fallback", "workdir")
+    }
+    host = hosted(found)
+    try:
+        # A loop of its own, in a thread of its own where this one already runs one.
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            said = pool.submit(
+                asyncio.run, asyncio.wait_for(host.check(config), seconds)
+            ).result()
+    except TimeoutError:
+        return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
+    except Exception as error:
+        raise RuntimeError(str(error)) from error
+    has = said.resources
+    if has is None:
+        return Checked(reached=False, said=said.message or "it is not usable")
     return Checked(
         reached=True,
-        cpus=cpus,
-        memory=memory,
-        version=str(version or ""),
-        short=tuple(short),
+        cpus=float(has.cpu_count),
+        memory=has.memory,
+        version=said.message if said.ok else "",
+        short=() if said.ok else (said.message,),
     )
 
 
