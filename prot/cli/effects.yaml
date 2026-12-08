@@ -27,6 +27,10 @@ filesystem:
     - "{arg:destination}"  # the archive `hmz runs export` writes, mode 0600
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.web.plist  # `hmz server install`
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-web.service
+    - ${HOME}/Library/Logs/hmz-web.log  # appended by the service; `install` makes it, mode 0600
+    - ${HOME}/.local/state/humanize/hmz-web.log
   create:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_RUNTIME_DIR}/hmz/
@@ -40,6 +44,10 @@ filesystem:
     - "{arg:dir}/hmz/.*.new"
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.web.plist  # `hmz server install`
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-web.service
+    - ${HOME}/Library/Logs/hmz-web.log  # `install` makes it, mode 0600
+    - ${HOME}/.local/state/humanize/hmz-web.log
   delete:
     - "{arg:destination-dir}/.*.new"
     - "{harness:skills}/hmz/SKILL.md"  # `hmz skills remove`, and the folder hmz once empty
@@ -50,6 +58,11 @@ filesystem:
     - "{arg:dir}/hmz/"
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz daemon uninstall`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.web.plist  # `hmz server uninstall`
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-web.service
+    - ${HOME}/.config/systemd/user/hmz-web.service  # where an earlier hmz wrote it
+    - ${HOME}/.config/systemd/user/default.target.wants/hmz-web.service
+    - ${XDG_CONFIG_HOME}/systemd/user/default.target.wants/hmz-web.service
   tmpdir: false
 
 network:

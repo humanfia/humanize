@@ -29,7 +29,7 @@ Where the first argument is a command, every later argument, *-h* and *--help*
 included, is handed to that command unchanged. Any other first argument is a
 usage error. _COMMAND_ is one of: *accounts*, *ai*, *backup*, *btw*, *chat*,
 *daemon*, *daemons*, *env*, *epic*, *exec*, *flows*, *flowverses*, *help*,
-*hosts*, *internal*, *notices*, *nous*, *runs*, *runtimes*, *settings*,
+*hosts*, *internal*, *notices*, *nous*, *runs*, *runtimes*, *server*, *settings*,
 *skills*, *update*, *web*, *workspaces*. Each has its page *hmz-*_COMMAND_(1),
 except *internal*, which Humanize runs itself and which is no interface.
 
