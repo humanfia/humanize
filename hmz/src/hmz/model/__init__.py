@@ -1,7 +1,7 @@
 """What every layer of Humanize says to every other, and nothing that does any of it.
 
-The refusals a run is turned away with and the durations a person writes are read by the
-command line, the terminal interface, the SDK and the daemon alike, and made by the runtime.
+The refusals a run is turned away with, the flags and durations a person writes, are read by
+the command line, the terminal interface, the SDK and the daemon alike, and made by the runtime.
 Written here, at the bottom, a client names them without reaching up into the runtime that
 raises them: each is a type or a pure function, holding no state and touching no file.
 """
@@ -15,15 +15,20 @@ import re
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+
     import pydantic
 
 __all__ = [
+    "BUDGET",
+    "KEY",
     "AgentSpecError",
     "BudgetSpecError",
     "EnvSpecError",
     "ParamSpecError",
     "Refused",
     "SpecError",
+    "flag_items",
     "parse_duration",
 ]
 
@@ -65,6 +70,48 @@ class ParamSpecError(SpecError):
 
 class BudgetSpecError(ParamSpecError):
     """A `-p budget.<limit>=` that is not a budget."""
+
+
+#: The param a run's budget is given under, a limit apiece as `budget.<limit>`: the run's,
+#: and so never a flow's.
+BUDGET = "budget"
+
+#: What a key is: a param's, or one limit of the budget, or whether one limit is graceful.
+_WORD = rf"(?:{BUDGET}\.(?:graceful\.)?)?[A-Za-z_][\w-]*"
+
+#: Where one item of a flag ends and the next begins: a comma followed by a key and `=`,
+#: with any spaces between them, which are the separator's rather than the next item's. A
+#: comma inside `[...]` is never one: cursor-agent's models carry their own `key=value`
+#: lists there, as `gemini-4-carbon[context=1m,reasoning_effort=high]`.
+_ITEMS = re.compile(rf",(?![^\[\]]*\])\s*(?={_WORD}=)")
+
+#: What a key is, which is what `_ITEMS` splits before.
+KEY = re.compile(_WORD)
+
+
+def flag_items(
+    values: Sequence[str], flag: str, refused: type[SpecError]
+) -> Iterator[str]:
+    """Every item of every occurrence of one flag, in the order they were written.
+
+    Each of `-a`, `-e` and `-p` takes any number of occurrences, and each occurrence a
+    comma-separated list. A comma separates two items only where what follows it -- spaces
+    aside -- is a key and `=`, so a value may hold commas of its own -- `tags=a,b,c` is one
+    param -- and may not hold `,<key>=`.
+
+    Args:
+      values: What each occurrence of the flag was given.
+      flag: The flag, as a refusal names it.
+      refused: What an empty item is refused as.
+
+    Raises:
+      SpecError: `refused`, for an empty item.
+    """
+    for value in values:
+        for item in _ITEMS.split(value):
+            if not item.strip():
+                raise refused(f"{flag} {value!r}: an item is empty")
+            yield item
 
 
 #: What each unit of a written duration is, in seconds.

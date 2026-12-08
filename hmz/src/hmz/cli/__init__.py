@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, MutableMapping
 
     from hmz.sdk import Run
-    from hmz.tui import Humanize
 
 __all__ = ["COMMANDS", "INTERNAL", "main", "many", "opens", "summaries"]
 
@@ -51,9 +50,6 @@ _FORCING = 5.0
 
 #: How often `hmz exec` asks whether the backups of its epic are done.
 _LOOKING = 0.5
-
-#: How long the interface waits, once it is closed, for the backups it queued itself.
-_CLOSING = 15.0
 
 
 def many(count: int | str, thing: str) -> str:
@@ -144,9 +140,9 @@ def _executes(argv: list[str]) -> int:
     hmz.reports()
     line = hmz.read(argv)
     # Only now that the line is known to name a flow: `--help` has already exited inside the
-    # reading above, and a line that runs nothing must not pay for the flow API to learn the
-    # name of what a run that spent its budget raises.
-    from hmz.flows import BudgetExceeded
+    # reading above, and a line that runs nothing must not pay for a validation library to
+    # learn the name of what a run that spent its budget raises.
+    from hmz.model.budget import BudgetExceeded
 
     with Out(as_json=line.as_json) as out, Shown(out) as shown:
         try:
@@ -554,38 +550,10 @@ def opens() -> int:
         return 1
     from hmz.tui import Humanize
 
-    return _closes(Humanize(link=link))
-
-
-def _closes(app: Humanize) -> int:
-    """Runs the interface, then lets the backups this process queued finish, for so long.
-
-    An epic backed up from `/epics`, or one whose runs this process held, is backed up by
-    nothing but this process: going at once would drop it, and waiting for ever on a remote
-    that does not answer would hold up a terminal somebody has finished with.
-
-    Args:
-      app: The interface.
-
-    Returns:
-      What it closed with.
-    """
-    from hmz.runtime import Hmz
-
+    app = Humanize(link=link)
+    # The epics it backs up are the daemon's, which pushes and waits for their backups
+    # itself: nothing is queued in this process for it to wait on as it closes.
     app.run()
-    backups = Hmz().backups
-    if not backups.wait(0):
-        print("hmz: backing epics up", file=sys.stderr)
-        try:
-            done = backups.wait(_CLOSING)
-        except KeyboardInterrupt:  # not waited for, which is leaving them as well
-            done = False
-        if not done:
-            print(
-                f"hmz: a backup took longer than {_CLOSING:.0f}s and was left; "
-                "`hmz backup run EPIC` sends it again",
-                file=sys.stderr,
-            )
     return app.return_code or 0
 
 

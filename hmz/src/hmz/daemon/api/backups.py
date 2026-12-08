@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from hmz.daemon.api.runs import CHATS, RUNS, Runs, reason, resolved
+from hmz.model.verses import plain
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
@@ -33,7 +34,7 @@ def stored(runs: Runs, target: str, chats: Runs | None = None) -> dict[str, Any]
       RpcError: 400 for a target there is not, 502 where it cannot be reached.
     """
     hmz = runs.hmz()
-    held = _fetched(hmz, target, lambda: hmz.backups.listed(target))
+    held = _fetched(target, lambda: hmz.backups.listed(target))
     # Here is an epic of that name run in that workspace, as a download would land it.
     here = {
         (resolved(one.workspace), one.name)
@@ -59,18 +60,18 @@ def pulled(runs: Runs, target: str, key: str) -> dict[str, Any]:
       RpcError: 400 for a target or a key there is not, 502 where it cannot be reached.
     """
     hmz = runs.hmz()
-    at = _fetched(hmz, target, lambda: hmz.backups.pulled(target, key))
+    at = _fetched(target, lambda: hmz.backups.pulled(target, key))
     return {"name": at.name}
 
 
-def _fetched[T](hmz: Any, target: str, fetch: Callable[[], T]) -> T:
+def _fetched[T](target: str, fetch: Callable[[], T]) -> T:
     """What a backup target answered, or a refusal saying why not, with nothing signed in."""
     try:
         return fetch()
     except ValueError as why:
-        raise RpcError(Code.REFUSED, reason(hmz.verses.plain(str(why)))) from why
+        raise RpcError(Code.REFUSED, reason(plain(str(why)))) from why
     except OSError as why:
-        said = hmz.verses.plain(str(why))
+        said = plain(str(why))
         raise RpcError(Code.UPSTREAM, reason(f"{target}: {said}")) from why
 
 

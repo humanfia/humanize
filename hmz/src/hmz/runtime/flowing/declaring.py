@@ -53,8 +53,8 @@ from hmz.flows import (
     ReflectiveTool,
 )
 from hmz.flows.collecting import RoleCollection
+from hmz.model import BUDGET
 
-from .specs import BUDGET
 from .spi import AGENT_CAPABILITIES, ENV_CAPABILITIES, capabilities_of
 
 if TYPE_CHECKING:
