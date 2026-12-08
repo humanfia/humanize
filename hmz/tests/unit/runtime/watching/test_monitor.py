@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor import prices
-from hmz.runtime.watching.monitor import Counted, Monitor, Shape, Spend, Under
+from hmz.model.watching import Counted, Shape, Spend, Under
+from hmz.runtime.watching.monitor import Monitor
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

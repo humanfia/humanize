@@ -204,7 +204,7 @@ def test_no_command_opens_the_interface_on_the_runs_held_here(
 ) -> None:
     app.return_code = code
     assert main([]) == status
-    attach.assert_called_once_with("tui")
+    attach.assert_called_once_with("tui", figures=True)
     assert app.made == [{"link": attach.return_value}]
 
 
@@ -268,7 +268,7 @@ def test_a_clock_is_up_while_the_runs_are_reached_and_down_before_the_interface(
         said.append(says and says())
 
     monkeypatch.setattr(output.Out, "spins", spins)
-    attach.side_effect = lambda _: said.append("attached")  # pyright: ignore[reportUnknownLambdaType]
+    attach.side_effect = lambda _, **__: said.append("attached")  # pyright: ignore[reportUnknownLambdaType]
     assert opens() == 0
     assert said == ["connecting to the runs held here", "attached", None]
     assert len(app.made) == 1

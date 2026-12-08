@@ -265,8 +265,16 @@ def test_attach_starts_the_daemon_and_attaches_through_it(
         reached.reached.return_value
     )
     reached.reached.assert_called_once_with(
-        tmp_path, where.workspace(tmp_path), "browser", "web", slot=""
+        tmp_path, where.workspace(tmp_path), "browser", "web", slot="", figures=False
     )
+
+
+def test_attach_asks_for_figures_where_told_to(
+    reached: mock.Mock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(where, "at", lambda: tmp_path)
+    local.attach("tui", workspace=tmp_path, figures=True)
+    assert reached.reached.call_args.kwargs["figures"] is True
 
 
 def test_attach_refuses_runs_held_by_an_older_humanize(reached: mock.Mock) -> None:

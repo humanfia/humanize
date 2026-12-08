@@ -486,6 +486,7 @@ def reached(
     *,
     replay: bool = True,
     slot: str = "",
+    figures: bool = False,
 ) -> Link:
     """A frontend of runs a host is holding, reached through this machine's daemon.
 
@@ -500,6 +501,7 @@ def reached(
       kind: What it is: `tui`, `cli`, `web` or `sdk`.
       replay: Whether to be told the run so far, or only what happens from here.
       slot: Which of the workspace's hosts: "" for its own, `chat:<hex>` for a chat's.
+      figures: Whether to be told the epic's figures as well, as the daemon works them out.
 
     Returns:
       The link, attached.
@@ -581,7 +583,12 @@ def reached(
     try:
         attached: Any = peer.call(
             "epic.attach",
-            {"workspace": workspace, "slot": slot, "replay": replay},
+            {
+                "workspace": workspace,
+                "slot": slot,
+                "replay": replay,
+                **({"figures": True} if figures else {}),
+            },
             # Starting a host is a fork and its handshake, each given as long.
             timeout=_PATIENCE * 3,
         )
@@ -613,7 +620,14 @@ class Remotes(Protocol):
         ...
 
 
-def remote(remotes: Remotes, daemon: str, workspace: str, slot: str = "") -> Link:
+def remote(
+    remotes: Remotes,
+    daemon: str,
+    workspace: str,
+    slot: str = "",
+    *,
+    figures: bool = False,
+) -> Link:
     """A frontend of the runs of one workspace on another machine, through its daemon.
 
     The session the daemons of other machines are reached by (`Remotes.client`), and
@@ -625,6 +639,7 @@ def remote(remotes: Remotes, daemon: str, workspace: str, slot: str = "") -> Lin
       daemon: Which, by name.
       workspace: The workspace there whose runs these are.
       slot: Which of its hosts: "" for its own, `chat:<hex>` for a chat's.
+      figures: Whether to be told the epic's figures as well, as that daemon works them out.
 
     Returns:
       The link, attached.
@@ -699,7 +714,12 @@ def remote(remotes: Remotes, daemon: str, workspace: str, slot: str = "") -> Lin
     try:
         attached: Any = client.call(
             "epic.attach",
-            {"workspace": workspace, "slot": slot, "replay": True},
+            {
+                "workspace": workspace,
+                "slot": slot,
+                "replay": True,
+                **({"figures": True} if figures else {}),
+            },
             seconds=_PATIENCE * 3,
         )
     except (Refused, TimeoutError) as why:
