@@ -269,43 +269,6 @@ def _swarm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
     return MachineEnvDriver(machine, workdir)
 
 
-def _apple_container_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
-    """The driver for an Apple container of its own on this Mac.
-
-    Raises:
-      EnvUnavailable: If no runtime of that backend is written down under that name -- none
-        named being this Mac's containers with nothing saved.
-    """
-    from hmz.coganchor.machines import store
-
-    from .environing_apple_container import LOCAL, AppleContainerMachine
-
-    stored = store.find(machines.APPLE_CONTAINER, spec.provider)
-    if stored is not None and not isinstance(stored, machines.AppleContainerRuntime):
-        stored = None
-    if stored is None and spec.provider:
-        if _unreadable(spec.provider, machines.APPLE_CONTAINER):
-            raise EnvUnavailable(
-                f"the {spec.backend} host {spec.provider!r} cannot be read; fix or "
-                f"remove it: {_kept(machines.APPLE_CONTAINER, spec.provider)}"
-            )
-        raise EnvUnavailable(
-            f"{spec.backend} host {spec.provider!r} not found: add one, or name none "
-            f"for this Mac's own, as {spec.backend}/<workdir>"
-        )
-    # Under the home of this machine's user, which is the one the containers run on.
-    workdir = PurePosixPath(Path(str(tidy_workdir(spec.workdir))).expanduser())
-    machine = AppleContainerMachine(
-        spec.provider or LOCAL,
-        workdir,
-        stored=stored,
-        role=role,
-        named=spec.role,
-        traced=True,
-    )
-    return MachineEnvDriver(machine, workdir)
-
-
 def _slurm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
     """The driver for a job of its own on the Slurm cluster this machine submits to.
 
@@ -344,7 +307,6 @@ _LEGACY: dict[str, Callable[[EnvSpec, EnvRole | None], EnvDriver]] = {
     EnvBackendKind.SSH.value: _ssh_env,
     EnvBackendKind.DOCKER.value: _docker_env,
     EnvBackendKind.SWARM.value: _swarm_env,
-    EnvBackendKind.APPLE_CONTAINER.value: _apple_container_env,
     EnvBackendKind.SLURM.value: _slurm_env,
 }
 

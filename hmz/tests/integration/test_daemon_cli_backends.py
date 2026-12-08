@@ -90,7 +90,7 @@ def test_a_backend_is_installed_hidden_by_the_projects_and_removed(
     (mine / "bad").mkdir()
     (mine / "bad" / "hmz.toml").write_text('format = "0"\ntype = "env-backend"\n')
     listed = _json(capsys, "backends", "list")
-    # Beside Humanize's own, which ship in it.
+    # Humanize's own, found as `builtin`, are listed beside it.
     assert [
         (one["id"], one["origin"])
         for one in listed["backends"]
@@ -132,4 +132,4 @@ def test_an_archive_is_installed_and_the_sdk_sees_it(
     assert found.installed.url == str(archive)
     assert backends.find("nope") is None
     assert backends.remove("boxed") is True
-    assert [one.id for one in backends.all()] == ["local"]
+    assert [one for one in backends.all() if one.origin != "builtin"] == []
