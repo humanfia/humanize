@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import math
 import os
 import sys
 import threading
@@ -459,7 +458,7 @@ class Shown:
             kind=said["kind"],
             text=said["text"],
             whose=said["whose"],
-            # A cost in money goes here, for whoever is holding the prices.
+            # Not the price the daemon put on it, `cost` and `money`: never in this stream.
             tokens=said["tokens"],
             spent=said["spent"],
         )
@@ -525,24 +524,22 @@ class Shown:
         """What the turn cost, under the turn, for a backend that says.
 
         In money as well as in tokens, since nobody is watching a token count for its own
-        sake. Blank rather than nought where the model is one nobody lists -- which is the
-        ordinary case, the list being a few dozen models and Humanize driving whatever CLI is
-        installed: `$0.00` beside a turn that cost something would be a claim about a bill,
-        and a wrong one.
+        sake. The money is the daemon's, as it priced the turn: blank rather than nought
+        where the model is one nobody lists -- which is the ordinary case, the list being a
+        few dozen models and Humanize driving whatever CLI is installed: `$0.00` beside a
+        turn that cost something would be a claim about a bill, and a wrong one.
 
         Args:
           said: The turn's `result`, as recorded.
         """
-        from hmz.coganchor.prices import PriceError, cost
-        from hmz.model.figures import KINDS, money
+        from hmz.model.figures import KINDS
 
         spent: dict[str, float] = said["spent"]
         model, whose = str(said["model"]), str(said["agent"])
         if not spent:
             return
         # The model the turn ran on, where the backend named one, over the one the agent was
-        # configured with: a turn a fallback carried to another place was spent there, and
-        # priced as the place it left it would be a bill for a model that never answered.
+        # configured with, which is the model the daemon priced it as.
         if len(ran := tuple(said["tokens"])) == 1:
             model = str(ran[0])
         # In the one order every reader of these is shown them: what went in, what came out,
@@ -558,11 +555,8 @@ class Shown:
                 ),
             )
         )
-        try:
-            bill = cost(spent, model)
-        except PriceError:
-            bill = math.inf  # a bill nobody can read, which `money` says as `$?`
-        priced = f"{money(bill)}{_DOT}" if bill is not None else ""
+        bill = str(said.get("money") or "")
+        priced = f"{bill}{_DOT}" if bill else ""
         self._out.line(
             (f"{_WORKED} ", "dim"),
             (f"{counted}{_DOT}{priced}{model}{_DOT}{whose}", "dim"),
