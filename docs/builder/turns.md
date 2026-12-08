@@ -13,8 +13,9 @@ Open a session with `spawn` and take a turn in it with `run`. A session is one c
 
 Call `spawn()` on an agent, then pass that session to `run`. The agent remembers earlier turns in the same session, so your second prompt needs no repeated context.
 
-```python
-# .hmz/flows/finish/__init__.py, its entry point finish declared in .hmz/flows/finish/hmz.toml
+::: code-group
+
+```python [.hmz/flows/finish/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -45,6 +46,18 @@ async def finish(
     line = await coder.run("Say what you changed in one line.", session=session)
     return f"{line} ({session.usage.output_tokens} tokens written)"
 ```
+
+```toml [.hmz/flows/finish/hmz.toml]
+format = "0"
+type = "flow"
+id = "finish"
+name = "Finish"
+
+[entries.finish]
+function = "__init__:finish"
+```
+
+:::
 
 `spawn()` takes no arguments and starts nothing; the agent's CLI starts on the session's first turn. `run` takes:
 
@@ -101,8 +114,9 @@ A turn can be held in its environment when that machine can fence the role's per
 
 `env.machine` is the machine an environment is on, without its directory. `envs["workspace"].machine` is this machine, where the harness gets every feature: the fence, hooks and resumable sessions.
 
-```python
-# .hmz/flows/review/__init__.py, its entry point review declared in .hmz/flows/review/hmz.toml
+::: code-group
+
+```python [.hmz/flows/review/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -136,6 +150,18 @@ async def review(
         task, session=session, env=box, harness_runtime=envs["workspace"].machine
     )
 ```
+
+```toml [.hmz/flows/review/hmz.toml]
+format = "0"
+type = "flow"
+id = "review"
+name = "Review"
+
+[entries.review]
+function = "__init__:review"
+```
+
+:::
 
 - A session's first turn decides where its harness runs. A later turn that asks for another place raises `UnsupportedOperation`.
 - What fails, such as `HarnessNotInstalled` or `HarnessSandboxed`, fails at the turn, not before the epic starts. Catch it like any other [turn error](#handle-turn-errors).

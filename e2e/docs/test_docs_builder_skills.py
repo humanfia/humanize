@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, cast
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -114,7 +114,7 @@ def _own(world: World, source: str = _GUARDED, *, skill: bool = True) -> None:
     """Puts the flow among the project's own, as `@local/guarded`, with its skill."""
     flow = world.workspace / ".hmz" / "flows" / "guarded"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(source.lstrip())
+    write_flow(flow, source.lstrip())
     if skill:
         at = flow / "skills" / "house-style"
         at.mkdir(parents=True)

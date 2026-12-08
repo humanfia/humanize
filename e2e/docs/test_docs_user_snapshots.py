@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
+from e2e.docs.conftest import flow_files
 from e2e.web.doubles_browser import go
 from hmz.tui.envs import Envs, Snapshots, Sure
 from tests.integration.doubles_tui import on, shows
@@ -129,7 +130,7 @@ _ROUNDS = {
 def _waiting(world: World) -> str:
     """An epic of the flow, both rounds done and snapshotted, waiting on its person."""
     world.committed(
-        "Add the checkpointed flow", {".hmz/flows/checkpointed/__init__.py": _FLOW}
+        "Add the checkpointed flow", flow_files(".hmz/flows/checkpointed", _FLOW)
     )
     world.says(_ROUNDS)
     return world.epic("@local/checkpointed", _TASK, until="asked")

@@ -39,8 +39,9 @@ Catch `FlowException` or one of its subclasses to handle errors from the flow AP
 
 Catch a leaf class for a specific failure, a branch for a category, or `FlowException` for everything. This flow gives the coder a second try in a new session when the harness fails:
 
-```python
-# .hmz/flows/second_try/__init__.py, its entry point second_try declared in .hmz/flows/second_try/hmz.toml
+::: code-group
+
+```python [.hmz/flows/second_try/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -74,6 +75,18 @@ async def second_try(
         answer = await coder.run(again, session=await coder.spawn())
     return f"{answer} ({ctx.usage.output_tokens} output tokens)"
 ```
+
+```toml [.hmz/flows/second_try/hmz.toml]
+format = "0"
+type = "flow"
+id = "second_try"
+name = "Second try"
+
+[entries.second_try]
+function = "__init__:second_try"
+```
+
+:::
 
 Here is the full exception tree, including the Python builtins that leaf classes inherit from:
 
@@ -166,8 +179,9 @@ Use a `try`/`finally` block to run cleanup code when someone stops an epic via *
 
 This flow writes a status file in the workspace and updates it on exit:
 
-```python
-# .hmz/flows/tidy/__init__.py, its entry point tidy declared in .hmz/flows/tidy/hmz.toml
+::: code-group
+
+```python [.hmz/flows/tidy/__init__.py]
 import asyncio
 
 from hmz.flows import (
@@ -212,6 +226,18 @@ async def tidy(
     finally:
         await workspace.write("STATUS", status)
 ```
+
+```toml [.hmz/flows/tidy/hmz.toml]
+format = "0"
+type = "flow"
+id = "tidy"
+name = "Tidy"
+
+[entries.tidy]
+function = "__init__:tidy"
+```
+
+:::
 
 Re-raise `CancelledError` if you catch it, or the flow will not stop. Keep cleanup fast because the user is waiting; Humanize gives its own session and directory cleanup 30 seconds before moving on. A resumable flow keeps its temporary clones and scratch directories for the next run (see [Worktrees, clones and scratch](/builder/worktrees)). Any file an agent was editing when interrupted stays as it was at that moment.
 

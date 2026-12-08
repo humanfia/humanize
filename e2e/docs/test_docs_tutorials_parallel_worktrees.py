@@ -17,7 +17,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from hmz.runtime.kept import Runs
 from tests.integration.doubles_tui import shows
@@ -317,7 +317,7 @@ def _own(world: World) -> None:
     """Puts the page's flow among the project's own, as `@local/best_of`."""
     flow = world.workspace / ".hmz" / "flows" / "best_of"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_FLOW)
+    write_flow(flow, _FLOW)
 
 
 _EXEC = [

@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from e2e.docs import shots
+from e2e.docs.conftest import write_flow
 
 if TYPE_CHECKING:
     from e2e.docs.conftest import World
@@ -141,7 +142,7 @@ asyncio_mode = "auto"
 def test_the_tests_of_a_flow_pass_on_fakes(world: World) -> None:
     flow = world.workspace / ".hmz" / "flows" / "fix"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_FIX)
+    write_flow(flow, _FIX)
     with (world.workspace / "pyproject.toml").open("a") as project:
         project.write(_ASYNC)
     (world.workspace / "tests" / "test_fix.py").write_text(_TESTS)

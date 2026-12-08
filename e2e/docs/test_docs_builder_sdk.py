@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
+from e2e.docs.conftest import write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -139,7 +140,7 @@ print(run.run())
 print(worker.sessions[0].prompts)
 """
 
-#: The project's own flow `fake.py` runs, `.hmz/flows/tidy.py`: one worker, one turn.
+#: The project's own flow `fake.py` runs, `.hmz/flows/tidy/`: one worker, one turn.
 _TIDY = """
 from hmz.flows import (
     Agent,
@@ -250,6 +251,6 @@ def test_the_scripts_no_picture_is_taken_of_work(world: World) -> None:
     said = _ran(world, "setup.py", _SETUP)
     for printed in ("['worker']", "['work']", "['careful']"):
         assert printed in said, said
-    (world.workspace / ".hmz" / "flows" / "tidy.py").write_text(_TIDY)
+    write_flow(world.workspace / ".hmz" / "flows" / "tidy", _TIDY)
     said = _ran(world, "fake.py", _FAKE)
     assert said == "Added WELCOME10.\n['Add a coupon code to checkout']\n", said

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -185,7 +185,7 @@ def _own(world: World) -> None:
     """Puts the page's flow among the project's own, as `@local/triage`."""
     flow = world.workspace / ".hmz" / "flows" / "triage"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_TRIAGE)
+    write_flow(flow, _TRIAGE)
 
 
 def _really(world: World) -> None:

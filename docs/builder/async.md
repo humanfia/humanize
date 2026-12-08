@@ -13,8 +13,9 @@ A flow is an `async def` function, so you run several turns at once with standar
 
 Open a session per turn with `spawn()` and pass the coroutines to `asyncio.gather`. This flow has one reviewer read three files at the same time, then sum up the reviews in a fourth turn.
 
-```python
-# .hmz/flows/review_parts/__init__.py, its entry point review_parts declared in .hmz/flows/review_parts/hmz.toml
+::: code-group
+
+```python [.hmz/flows/review_parts/__init__.py]
 import asyncio
 
 from hmz.flows import (
@@ -57,6 +58,18 @@ async def review_parts(
         session=await reviewer.spawn(),
     )
 ```
+
+```toml [.hmz/flows/review_parts/hmz.toml]
+format = "0"
+type = "flow"
+id = "review_parts"
+name = "Review parts"
+
+[entries.review_parts]
+function = "__init__:review_parts"
+```
+
+:::
 
 `asyncio.gather` starts the three turns together and returns their answers in the order of `PARTS`, whichever turn finishes first.
 

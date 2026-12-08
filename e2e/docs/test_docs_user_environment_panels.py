@@ -19,7 +19,7 @@ from playwright.sync_api import expect
 from textual.widgets import OptionList
 
 from e2e.docs import shots
-from e2e.docs.conftest import MODEL
+from e2e.docs.conftest import MODEL, write_flow
 from e2e.web.doubles_browser import go
 from hmz.tui.envs import Changes, Diff, Editing, Envs, Files
 from tests.integration.doubles_tui import on, shows
@@ -360,7 +360,7 @@ def test_the_environments_of_an_epic_while_it_runs(world: World) -> None:
     _prompted(world)
     flow = world.workspace / ".hmz" / "flows" / "two_tries"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_TWO_TRIES)
+    write_flow(flow, _TWO_TRIES)
     world.says({"discount": {**_WORK, "after": 60}})
     name = world.epic("@local/two_tries", _TASK, until=None)
     with world.page(desktop=True) as page:

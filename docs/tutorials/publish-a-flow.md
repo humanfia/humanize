@@ -154,12 +154,12 @@ Open Humanize Desktop or the `hmz web` page:
 Adding a flowverse writes a flowverse-ref to it into your own flows and clones it, without running code. Installing copies the flow at its newest tag onto your machine.
 
 ::: warning
-Flows are Python code that Humanize imports when listing flows. Install flows only from repositories you trust.
+Flows are Python code that Humanize imports when it shows, checks or runs one. Install flows only from repositories you trust.
 :::
 
 Open the **Installed** tab to see `@team/review`. Click the card to view its declarations, and click **New epic** to start it.
 
-![The Installed tab with the card @team/review 0.1.0 open: its description, its agent reviewer and its environment workspace](/shots/tutorials-publish-a-flow-installed.svg)
+![The Installed tab with the card @team/review v0.1.0 open: its description, its agent reviewer and its environment workspace](/shots/tutorials-publish-a-flow-installed.svg)
 
 Run the installed flow by name from the command line:
 
@@ -173,7 +173,7 @@ Edit the flow, commit, and tag `v0.2.0` as in step 2. The flowverse needs no cha
 
 In the app, go to **Flows** > **Flowverses** > `team` and click the **Fetch** arrow beside the name. The page shows `1 update`, and the card on the **Installed** tab shows `v0.2.0 out`. Open the card and click **Update to v0.2.0**.
 
-![The Installed tab after a fetch: a banner says 1 update, the card says 0.2.0 out, and the pointer is on Update to 0.2.0](/shots/tutorials-publish-a-flow-update.svg)
+![The Installed tab after a fetch: a banner says 1 update, the card says v0.2.0 out, and the pointer is on Update to v0.2.0](/shots/tutorials-publish-a-flow-update.svg)
 
 Fetching asks the flow's repository for its tags again. Your installed flow stays at its version until you click update.
 
@@ -181,7 +181,7 @@ Fetching asks the flow's repository for its tags again. Your installed flow stay
 
 Open the **Flowverses** tab, select `team`, pick `v0.1.0` in the version list next to `review`, and click **Switch**.
 
-![The team flowverse: review has 0.2.0 installed, 0.1.0 is picked in the release list, and the pointer is on Switch](/shots/tutorials-publish-a-flow-switch.svg)
+![The team flowverse: review has v0.2.0 installed, v0.1.0 is picked in the release list, and the pointer is on Switch](/shots/tutorials-publish-a-flow-switch.svg)
 
 ## 7. Manage flows in the terminal
 
@@ -202,7 +202,7 @@ hmz flowverses add git+https://github.com/alex/flowverse --name team
 hmz flowverses install @team/review --version v0.1.0
 ```
 
-![In the terminal: /flow lists @team/review at 0.1.0 with 0.2.0 available; Browse Flowverses opens the flowverses, then team, then the releases of review, and enter on 0.2.0 installs it](/shots/tutorials-publish-a-flow-terminal.svg)
+![In the terminal: /flow lists @team/review at v0.1.0 with v0.2.0 available; Browse Flowverses opens the flowverses, then team, then the releases of review, and enter on v0.2.0 installs it](/shots/tutorials-publish-a-flow-terminal.svg)
 
 ## What you did
 

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -117,7 +117,7 @@ def _staged(world: World) -> None:
     _runs_commands()
     flows = world.workspace / ".hmz" / "flows"
     flows.mkdir(parents=True, exist_ok=True)
-    (flows / "offline.py").write_text(_FLOW)
+    write_flow(flows / "offline", _FLOW)
     world.says(
         {
             "NOTES": {
