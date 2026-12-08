@@ -41,6 +41,7 @@ from tests.integration.doubles_tui import (
     stand_in,
     typed,
     until,
+    worked,
     wrapped,
 )
 
@@ -233,6 +234,8 @@ async def test_a_flow_saved_without_choosing_backup_follows_the_defaults(
         await gives_a_budget(pilot)
         await leaves(pilot)
         await shows(pilot, f"◉ {RUNS}")
+        # Shown as soon as it is held here; written down on the daemon a moment after.
+        await worked(pilot, "sets-up")
 
     assert Hmz().settings.profile_environment("goal")
     assert Hmz().settings.backup("goal") is None

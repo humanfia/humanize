@@ -5716,7 +5716,7 @@ The options of `coganchor cog`, which the controller's `turns.start` also takes 
 | `--check` | | Queries the target identity and exits. |
 | `--log-level` | `debug`, `info`, `warning`, `error` | Default `warning`. |
 
-`--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `tcp://HOST:PORT` or `local[:DIR]`.
+`--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `exec://NAME?argv=WORD&...`, `tcp://HOST:PORT` or `local[:DIR]`. See [Target spellings](/reference/environments#target-spellings).
 
 ### internal cred, internal fence, hook, tools and cli options
 

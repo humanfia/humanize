@@ -1,0 +1,50 @@
+# ${NAME} is an environment variable; ${TMPDIR} stands for its default (/tmp) where unset.
+# {source:name} is a value known only at run time: {arg:backend} and {arg:runtime} what a
+# backend passes `sharing.held`, {label:pid} the `humanize.pid` label of a machine it passes
+# `sharing.stale`.
+# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+# These are the effects of hmz.envbackends itself, run inside a backend's process. What a
+# backend does with them -- the commands it runs, the hosts it reaches -- is that backend's,
+# and is in no manifest of hmz's; the process hmz runs it in is in prot/daemon/effects.yaml.
+version: 1
+unit: envbackend
+
+filesystem:
+  read: []
+  write:
+    - ${XDG_RUNTIME_DIR}/hmz/.{arg:backend}.{arg:runtime}.lock  # sharing.held: opened to append, nothing written, flock'd
+    - ${TMPDIR}/hmz-{uid}/.{arg:backend}.{arg:runtime}.lock
+  create:
+    - ${XDG_RUNTIME_DIR}/hmz/  # the machine directory, mode 0700, where missing
+    - ${TMPDIR}/hmz-{uid}/
+    - ${XDG_RUNTIME_DIR}/hmz/.{arg:backend}.{arg:runtime}.lock
+    - ${TMPDIR}/hmz-{uid}/.{arg:backend}.{arg:runtime}.lock
+  delete: []
+  tmpdir: false
+
+network:
+  outbound: []
+  listen: []
+
+env:
+  read:
+    - XDG_RUNTIME_DIR  # sharing.held, for the machine directory
+    - TMPDIR  # where XDG_RUNTIME_DIR names none, as Python's temporary directory is found
+    - TEMP
+    - TMP
+  write: []
+
+subprocess:
+  exec: []
+  ipc:
+    - signal:0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent
+
+system:
+  clock: false
+  random: false
+  hardware: []
+
+observability:
+  stdout: false
+  stderr: false
+  endpoints: []

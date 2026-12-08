@@ -1,8 +1,9 @@
 //! How a command is run on a target. Port of `Road` in `hmz.coganchor.transport`. [Unit 7]
 //!
 //! `ssh` (with connection reuse under a private control directory), `docker exec -i` (with the
-//! endpoint, user, variables and wrapper words the target names), `container exec -i`, and an
-//! `srun` step sharing a Slurm job's allocation; `local` has no prefix.
+//! endpoint, user, variables and wrapper words the target names), `container exec -i`, an
+//! `srun` step sharing a Slurm job's allocation, and for an `exec://` target the argv prefix
+//! it names; `local` has no prefix.
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
@@ -18,7 +19,7 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 
 use crate::transport::Target;
-use crate::transport::target::{APPLE, Endpoint, SLURM, ssh_flags};
+use crate::transport::target::{APPLE, EXEC, Endpoint, SLURM, ssh_flags};
 
 /// Where coganchor is cached on a target reached over ssh or srun: `hmz` in that user's
 /// XDG cache directory, `$XDG_CACHE_HOME` and `$HOME` expanded by the far side's shell, rather
@@ -86,11 +87,12 @@ impl Road {
     }
 
     /// The full command line that runs `argv` on the target. Port of `Road.line`: argv
-    /// through as it is, or for ssh one string, `exec` and every word shell-quoted, which
-    /// the login shell there reads back into the same words.
+    /// through as it is, or for ssh, and for an `exec://` target saying `quote=1`, one
+    /// string, `exec` and every word shell-quoted, which the shell there reads back into the
+    /// same words.
     pub fn try_line(&self, argv: &[OsString]) -> io::Result<Vec<OsString>> {
         let mut line = self.prefix()?;
-        if self.target.scheme != "ssh" {
+        if !self.quotes() {
             line.extend(argv.iter().cloned());
             return Ok(line);
         }
@@ -101,6 +103,28 @@ impl Road {
         }
         line.push(OsString::from_vec(joined));
         Ok(line)
+    }
+
+    /// Whether the far side reads the line through a shell, so that [`Road::try_line`] hands
+    /// it one quoted string. `Road.quotes`.
+    pub fn quotes(&self) -> bool {
+        match self.target.scheme.as_str() {
+            "ssh" => true,
+            EXEC => self.said("quote").is_some(),
+            _ => false,
+        }
+    }
+
+    /// The value an `exec://` target gives the option `key`, where it gives one.
+    fn said(&self, key: &str) -> Option<String> {
+        if self.target.scheme != EXEC {
+            return None;
+        }
+        self.target
+            .options
+            .iter()
+            .find(|(said, _)| said == key)
+            .map(|(_, value)| value.clone())
     }
 
     /// What goes in front of a command to send it there. The prefixes of `Road.to`.
@@ -153,6 +177,14 @@ impl Road {
                 "--export=HOME,USER".to_owned(),
                 "--chdir=/".to_owned(),
             ],
+            // Whatever the one who named it says reaches it, in the order said: with none,
+            // a command is run here as it is.
+            EXEC => target
+                .options
+                .iter()
+                .filter(|(key, _)| key == "argv")
+                .map(|(_, word)| word.clone())
+                .collect(),
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -167,6 +199,9 @@ impl Road {
     pub fn cache(&self) -> String {
         match self.target.scheme.as_str() {
             "ssh" | SLURM => REMOTE_CACHE.to_owned(),
+            EXEC => self
+                .said("cache")
+                .unwrap_or_else(|| REMOTE_CACHE.to_owned()),
             "docker" => CONTAINER_CACHE.to_owned() + &self.own(),
             APPLE => CONTAINER_CACHE.to_owned(),
             _ => String::new(),
@@ -177,6 +212,9 @@ impl Road {
     pub fn mirrors(&self) -> String {
         match self.target.scheme.as_str() {
             "ssh" | SLURM => REMOTE_MIRRORS.to_owned(),
+            EXEC => self
+                .said("mirrors")
+                .unwrap_or_else(|| REMOTE_MIRRORS.to_owned()),
             "docker" => CONTAINER_MIRRORS.to_owned() + &self.own(),
             APPLE => CONTAINER_MIRRORS.to_owned(),
             _ => String::new(),
@@ -184,9 +222,10 @@ impl Road {
     }
 
     /// Whether [`Road::cache`] and [`Road::mirrors`] have to be checked to be the far side's
-    /// user's alone before anything goes in them: a docker target naming a `user`. `Road.owned`.
+    /// user's alone before anything goes in them: a docker target naming a `user`, and an
+    /// `exec://` target saying `owned=1`.
     pub fn owned(&self) -> bool {
-        self.target.scheme == "docker" && !self.user().is_empty()
+        (self.target.scheme == "docker" && !self.user().is_empty()) || self.said("owned").is_some()
     }
 
     /// The uid a docker target's `user` names, or "".
@@ -682,6 +721,30 @@ mod tests {
         let road = Road::to(&Target::parse("ssh://h").unwrap());
         assert_eq!(road.cache(), "${XDG_CACHE_HOME:-$HOME/.cache}/hmz");
         assert!(!road.owned());
+    }
+
+    #[test]
+    fn an_exec_target_runs_under_its_own_prefix() {
+        assert_eq!(
+            line("exec://box?argv=/bin/run&argv=--in&argv=a b", &["x", "y z"]),
+            ["/bin/run", "--in", "a b", "x", "y z"]
+        );
+        assert_eq!(
+            line("exec://box?argv=/bin/run&quote=1", &["x", "it's"]),
+            ["/bin/run", "exec x 'it'\"'\"'s'"]
+        );
+        assert_eq!(line("exec://box", &["x", "y"]), ["x", "y"]);
+        let road = Road::to(&Target::parse("exec://box?argv=/bin/run").unwrap());
+        assert!(!road.quotes());
+        assert_eq!(road.cache(), REMOTE_CACHE);
+        assert_eq!(road.mirrors(), REMOTE_MIRRORS);
+        assert!(!road.owned());
+        let road = Road::to(
+            &Target::parse("exec://box?argv=/bin/run&cache=/c&mirrors=/m&owned=1").unwrap(),
+        );
+        assert_eq!(road.cache(), "/c");
+        assert_eq!(road.mirrors(), "/m");
+        assert!(road.owned());
     }
 
     #[test]

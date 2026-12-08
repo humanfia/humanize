@@ -760,15 +760,15 @@
  },
  {
   "said": "docker://c1@",
-  "error": "unsupported target 'docker://c1@'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'docker://c1@'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "docker://@local",
-  "error": "unsupported target 'docker://@local'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'docker://@local'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "docker://",
-  "error": "unsupported target 'docker://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'docker://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "docker://c1@unix:///var/run/docker.sock",
@@ -1359,19 +1359,19 @@
  },
  {
   "said": "apple-container://",
-  "error": "unsupported target 'apple-container://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'apple-container://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "apple-container://a/b",
-  "error": "unsupported target 'apple-container://a/b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'apple-container://a/b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "apple-container://a@b",
-  "error": "unsupported target 'apple-container://a@b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'apple-container://a@b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "apple-container://a?b",
-  "error": "unsupported target 'apple-container://a?b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'apple-container://a?b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "slurm://12345",
@@ -1491,11 +1491,356 @@
  },
  {
   "said": "slurm://12x",
-  "error": "unsupported target 'slurm://12x'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'slurm://12x'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "slurm://",
-  "error": "unsupported target 'slurm://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'slurm://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
+ },
+ {
+  "said": "exec://t",
+  "describe": "exec://t",
+  "scheme": "exec",
+  "host": "t",
+  "port": 0,
+  "path": "",
+  "options": [],
+  "cache": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
+  "mirrors": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
+  "owned": false,
+  "line": [
+   "prog",
+   "a b",
+   "it's"
+  ]
+ },
+ {
+  "said": "exec://t?",
+  "describe": "exec://t",
+  "scheme": "exec",
+  "host": "t",
+  "port": 0,
+  "path": "",
+  "options": [],
+  "cache": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
+  "mirrors": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
+  "owned": false,
+  "line": [
+   "prog",
+   "a b",
+   "it's"
+  ]
+ },
+ {
+  "said": "exec://t?argv=/bin/run",
+  "describe": "exec://t?argv=/bin/run",
+  "scheme": "exec",
+  "host": "t",
+  "port": 0,
+  "path": "",
+  "options": [
+   [
+    "argv",
+    "/bin/run"
+   ]
+  ],
+  "cache": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
+  "mirrors": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
+  "owned": false,
+  "line": [
+   "/bin/run",
+   "prog",
+   "a b",
+   "it's"
+  ]
+ },
+ {
+  "said": "exec://t?argv=/bin/run&argv=--in&argv=a%20b&argv=a+b",
+  "describe": "exec://t?argv=/bin/run&argv=--in&argv=a%20b&argv=a%20b",
+  "scheme": "exec",
+  "host": "t",
+  "port": 0,
+  "path": "",
+  "options": [
+   [
+    "argv",
+    "/bin/run"
+   ],
+   [
+    "argv",
+    "--in"
+   ],
+   [
+    "argv",
+    "a b"
+   ],
+   [
+    "argv",
+    "a b"
+   ]
+  ],
+  "cache": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
+  "mirrors": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
+  "owned": false,
+  "line": [
+   "/bin/run",
+   "--in",
+   "a b",
+   "a b",
+   "prog",
+   "a b",
+   "it's"
+  ]
+ },
+ {
+  "said": "exec://t?argv=/bin/run&quote=1",
+  "describe": "exec://t?argv=/bin/run&quote=1",
+  "scheme": "exec",
+  "host": "t",
+  "port": 0,
+  "path": "",
+  "options": [
+   [
+    "argv",
+    "/bin/run"
+   ],
+   [
+    "quote",
+    "1"
+   ]
+  ],
+  "cache": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
+  "mirrors": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
+  "owned": false,
+  "line": [
+   "/bin/run",
+   "exec prog 'a b' 'it'\"'\"'s'"
+  ]
+ },
+ {
+  "said": "exec://t?argv=env&argv=A=1&argv=x%40y&cache=/c/hmz&mirrors=/c/m",
+  "describe": "exec://t?argv=env&argv=A%3D1&argv=x@y&cache=/c/hmz&mirrors=/c/m",
+  "scheme": "exec",
+  "host": "t",
+  "port": 0,
+  "path": "",
+  "options": [
+   [
+    "argv",
+    "env"
+   ],
+   [
+    "argv",
+    "A=1"
+   ],
+   [
+    "argv",
+    "x@y"
+   ],
+   [
+    "cache",
+    "/c/hmz"
+   ],
+   [
+    "mirrors",
+    "/c/m"
+   ]
+  ],
+  "cache": "/c/hmz",
+  "mirrors": "/c/m",
+  "owned": false,
+  "line": [
+   "env",
+   "A=1",
+   "x@y",
+   "prog",
+   "a b",
+   "it's"
+  ]
+ },
+ {
+  "said": "exec://t?argv=/bin/run&owned=1",
+  "describe": "exec://t?argv=/bin/run&owned=1",
+  "scheme": "exec",
+  "host": "t",
+  "port": 0,
+  "path": "",
+  "options": [
+   [
+    "argv",
+    "/bin/run"
+   ],
+   [
+    "owned",
+    "1"
+   ]
+  ],
+  "cache": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
+  "mirrors": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
+  "owned": true,
+  "line": [
+   "/bin/run",
+   "prog",
+   "a b",
+   "it's"
+  ]
+ },
+ {
+  "said": "exec://t?argv=caf%C3%A9",
+  "describe": "exec://t?argv=caf%C3%A9",
+  "scheme": "exec",
+  "host": "t",
+  "port": 0,
+  "path": "",
+  "options": [
+   [
+    "argv",
+    "café"
+   ]
+  ],
+  "cache": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
+  "mirrors": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
+  "owned": false,
+  "line": [
+   "café",
+   "prog",
+   "a b",
+   "it's"
+  ]
+ },
+ {
+  "said": "exec://host.name:1?argv=/bin/run",
+  "describe": "exec://host.name:1?argv=/bin/run",
+  "scheme": "exec",
+  "host": "host.name:1",
+  "port": 0,
+  "path": "",
+  "options": [
+   [
+    "argv",
+    "/bin/run"
+   ]
+  ],
+  "cache": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
+  "mirrors": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
+  "owned": false,
+  "line": [
+   "/bin/run",
+   "prog",
+   "a b",
+   "it's"
+  ]
+ },
+ {
+  "said": "exec://t?argv=",
+  "error": "malformed target 'exec://t?argv='; argv='' is not an exec option"
+ },
+ {
+  "said": "exec://t?argv=a%0Ab",
+  "error": "malformed target 'exec://t?argv=a%0Ab'; argv='a\\nb' is not an exec option"
+ },
+ {
+  "said": "exec://t?argv=a%00b",
+  "error": "malformed target 'exec://t?argv=a%00b'; argv='a\\x00b' is not an exec option"
+ },
+ {
+  "said": "exec://t?cache=rel",
+  "error": "malformed target 'exec://t?cache=rel'; cache='rel' is not an exec option"
+ },
+ {
+  "said": "exec://t?mirrors=~/m",
+  "error": "malformed target 'exec://t?mirrors=~/m'; mirrors='~/m' is not an exec option"
+ },
+ {
+  "said": "exec://t?cache=/a&cache=/b",
+  "error": "malformed target 'exec://t?cache=/a&cache=/b'; cache='/b' is not an exec option"
+ },
+ {
+  "said": "exec://t?quote=yes",
+  "error": "malformed target 'exec://t?quote=yes'; quote='yes' is not an exec option"
+ },
+ {
+  "said": "exec://t?quote=1",
+  "error": "malformed target 'exec://t?quote=1'; quote='1' is not an exec option"
+ },
+ {
+  "said": "exec://t?quote=1&argv=/x",
+  "error": "malformed target 'exec://t?quote=1&argv=/x'; quote='1' is not an exec option"
+ },
+ {
+  "said": "exec://t?argv=/x&cache=/a%24b",
+  "error": "malformed target 'exec://t?argv=/x&cache=/a%24b'; cache='/a$b' is not an exec option"
+ },
+ {
+  "said": "exec://t?argv=/x&mirrors=/a%60b",
+  "error": "malformed target 'exec://t?argv=/x&mirrors=/a%60b'; mirrors='/a`b' is not an exec option"
+ },
+ {
+  "said": "exec://t?argv=/x&cache=/a%5Cb",
+  "error": "malformed target 'exec://t?argv=/x&cache=/a%5Cb'; cache='/a\\\\b' is not an exec option"
+ },
+ {
+  "said": "exec://t?argv=/x&cache=/a%20b",
+  "describe": "exec://t?argv=/x&cache=/a%20b",
+  "scheme": "exec",
+  "host": "t",
+  "port": 0,
+  "path": "",
+  "options": [
+   [
+    "argv",
+    "/x"
+   ],
+   [
+    "cache",
+    "/a b"
+   ]
+  ],
+  "cache": "/a b",
+  "mirrors": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
+  "owned": false,
+  "line": [
+   "/x",
+   "prog",
+   "a b",
+   "it's"
+  ]
+ },
+ {
+  "said": "exec://t?owned=1&owned=1",
+  "error": "malformed target 'exec://t?owned=1&owned=1'; owned='1' is not an exec option"
+ },
+ {
+  "said": "exec://t?shell=sh",
+  "error": "malformed target 'exec://t?shell=sh'; shell='sh' is not an exec option"
+ },
+ {
+  "said": "exec://t?argv",
+  "error": "malformed target 'exec://t?argv'; expected exec://NAME?argv=WORD&...&cache=DIR&mirrors=DIR&quote=1&owned=1"
+ },
+ {
+  "said": "exec://t?argv=a&&argv=b",
+  "error": "malformed target 'exec://t?argv=a&&argv=b'; expected exec://NAME?argv=WORD&...&cache=DIR&mirrors=DIR&quote=1&owned=1"
+ },
+ {
+  "said": "exec://",
+  "error": "unsupported target 'exec://'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
+ },
+ {
+  "said": "exec://?argv=x",
+  "error": "unsupported target 'exec://?argv=x'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
+ },
+ {
+  "said": "exec://a/b",
+  "error": "unsupported target 'exec://a/b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
+ },
+ {
+  "said": "exec://a@b",
+  "error": "unsupported target 'exec://a@b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
+ },
+ {
+  "said": "exec://a#b",
+  "error": "unsupported target 'exec://a#b'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "tcp://127.0.0.1:7000",
@@ -1538,18 +1883,18 @@
  },
  {
   "said": "http://x",
-  "error": "unsupported target 'http://x'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'http://x'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "",
-  "error": "unsupported target ''; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target ''; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "box",
-  "error": "unsupported target 'box'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'box'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  },
  {
   "said": "SSH://box",
-  "error": "unsupported target 'SSH://box'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+  "error": "unsupported target 'SSH://box'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID[?python=PATH], exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
  }
 ]
