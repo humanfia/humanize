@@ -151,6 +151,9 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
                     "cpu": role.cpu_count,
                     "memory": role.memory,
                     "gpu": role.gpu_count,
+                    "gpu_memory": role.gpu_memory,
+                    # The environment mixins it asks for, by class name, sorted.
+                    "capabilities": sorted(one.__name__ for one in role.capabilities),
                     "image": role.image,
                     "backend": str(role.backend or ""),
                     "pool": False,
@@ -167,6 +170,10 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
                     "cpu": pool.env.cpu_count,
                     "memory": pool.env.memory,
                     "gpu": pool.env.gpu_count,
+                    "gpu_memory": pool.env.gpu_memory,
+                    "capabilities": sorted(
+                        one.__name__ for one in pool.env.capabilities
+                    ),
                     "image": pool.env.image,
                     "backend": str(pool.env.backend or ""),
                     "pool": True,
@@ -273,13 +280,19 @@ def remembers(hmz: Any, said: Mapping[str, Any]) -> Callable[[], None]:
     return writes
 
 
-def backends(hmz: Any) -> dict[str, Any]:
+def backends(hmz: Any, here: Any = None) -> dict[str, Any]:
     """The CLIs installed here, each account they run as and its models, and those to install.
 
     Each CLI installed says whether it may be picked as the agent to fall back on with nobody
     picking it, and every CLI Humanize drives what it is missing and the line that adds it.
+
+    Args:
+      hmz: Humanize, for the user's home.
+      here: Humanize for the workspace a CLI would be opened in, for whether each may be
+        fallen back on there; None for the home.
     """
     accounts = hmz.accounts
+    here = hmz if here is None else here
 
     def models(cli: str, name: str) -> list[dict[str, Any]]:
         return [
@@ -299,14 +312,15 @@ def backends(hmz: Any) -> dict[str, Any]:
                 }
                 for name in names
             ],
-            "ready": hmz.ready_to_open(cli),
+            "ready": here.ready_to_open(cli),
         }
 
+    installable = hmz.installable()
     return {
         "clis": {cli: held(cli) for cli in hmz.installed()},
         "installable": {
             cli: [{"name": one.name, "efforts": list(one.efforts)} for one in found]
-            for cli, found in hmz.installable().items()
+            for cli, found in installable.items()
         },
         "adding": {
             profile.name: hmz.adding(profile.name) for profile in hmz.backends()
@@ -510,12 +524,14 @@ def _get(call: Call) -> dict[str, Any]:
     return offered(hmz, call.params["name"], own=own)
 
 
-def _backends(_: Call) -> dict[str, Any]:
+def _backends(call: Call) -> dict[str, Any]:
     from pathlib import Path
 
     from hmz.runtime import Hmz
 
-    return backends(Hmz(Path.home()))
+    said = call.params.get("workspace")
+    home = Hmz(Path.home())
+    return backends(home, None if said is None else Hmz(place(said, made=True)))
 
 
 #: Each method of the family, by name.
