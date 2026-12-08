@@ -96,9 +96,9 @@ class _Daemon:
 def daemon() -> Generator[_Daemon]:
     peer = _Daemon({"accounts.list": _LISTED, "flows.backends": _BACKENDS})
     with (
-        mock.patch("hmz.daemon.start"),
+        mock.patch("hmz.reach.local.start"),
         mock.patch("hmz.where.at"),
-        mock.patch("hmz.daemon.link.dialed", return_value=(peer, None)),
+        mock.patch("hmz.reach.link.dialed", return_value=(peer, None)),
         mock.patch("hmz.coganchor.backends.named", return_value=None),
     ):
         yield peer

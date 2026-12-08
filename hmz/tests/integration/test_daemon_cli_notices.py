@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cli, config, daemon, where
+from hmz import cli, config, where
 from hmz.coganchor.fence import BWRAP, able
+from hmz.reach import local
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
 from tests.homes import QUIET
@@ -26,6 +27,8 @@ from tests.integration.doubles_daemon import Heard, hosting, until
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from hmz.reach.link import Link
 
 pytestmark = [pytest.mark.timeout(240)]
 
@@ -37,9 +40,9 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
         yield at
 
 
-def _chatted(workspace: Path) -> tuple[daemon.Link, str, str]:
+def _chatted(workspace: Path) -> tuple[Link, str, str]:
     """A chat that has answered once: its link, its name and the session it opened."""
-    link = daemon.attach("sdk", workspace=workspace, slot=where.chat())
+    link = local.attach("sdk", workspace=workspace, slot=where.chat())
     heard = Heard()
     link.heard(heard)
     started = link.chat(AGENT, "remember papaya")

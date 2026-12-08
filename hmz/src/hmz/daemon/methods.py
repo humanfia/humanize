@@ -214,7 +214,7 @@ class _Methods:
             "protocol": PROTOCOL,
             "machine": socket.gethostname().split(".")[0],
             "wsl": os.environ.get("WSL_DISTRO_NAME") or None,
-            "newer": _newer(),
+            "newer": _newer(learning=call.params.get("newest") is True),
             "device": session.device,
         }
 
@@ -793,18 +793,20 @@ _learning: threading.Thread | None = None
 _LEARNS = threading.Lock()
 
 
-def _newer() -> str:
+def _newer(*, learning: bool = False) -> str:
     """A newer release of hmz, as the daemon last learned it, or "".
 
-    Where it never learned one -- a daemon of a machine nothing was kept on -- it asks first,
-    once for the process, and the hello waits on that asking a few seconds at most: "" would
-    otherwise say this is the newest release, which nobody asked.
+    Args:
+      learning: Whether a client asked for it to be learned first (`newest`): where it never
+        was -- a daemon of a machine nothing was kept on -- it is asked once for the process,
+        and the hello waits on that asking a few seconds at most, "" otherwise saying this is
+        the newest release, which nobody asked. Every other hello is answered at once.
     """
     global _learning  # noqa: PLW0603 -- one asking per process, held beside it
     with contextlib.suppress(Exception):
         from hmz.coganchor import releases
 
-        if releases.latest() is None:
+        if learning and releases.latest() is None:
             with _LEARNS:
                 if _learning is None:
                     _learning = threading.Thread(

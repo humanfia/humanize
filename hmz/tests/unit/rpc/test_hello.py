@@ -72,6 +72,20 @@ def test_hello_says_the_protocol_and_the_client(
     assert seen == [{"protocol": PROTOCOL, "client": {"name": "laptop", "kind": "tui"}}]
 
 
+def test_hello_asks_for_the_newest_release_only_where_told_to(
+    daemon: tuple[Peer, list[Any]],
+) -> None:
+    client, seen = daemon
+    hello(client, "laptop", "cli", timeout=5, newest=True)
+    assert seen == [
+        {
+            "protocol": PROTOCOL,
+            "client": {"name": "laptop", "kind": "cli"},
+            "newest": True,
+        }
+    ]
+
+
 def test_hello_from_another_major_is_refused_426(
     daemon: tuple[Peer, list[Any]],
 ) -> None:

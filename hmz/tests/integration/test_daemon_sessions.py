@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import daemon, where
+from hmz import where
 from hmz.reach import SocketPipe, dial
+from hmz.reach.local import running, start
 from hmz.rpc import PROTOCOL, Code, Peer, RpcError, hello
 from hmz.trust import psk
 from hmz.trust.secrets import Secret
@@ -108,7 +109,7 @@ def secured(port: int, secret: str) -> Client:
 def test_a_session_says_hello_first_and_is_local_on_the_socket(
     workspace: Path,
 ) -> None:
-    daemon.start()
+    start()
     pipe = dial("unix:")
     peer = Peer(pipe)
     with pytest.raises(RpcError) as first:
@@ -125,7 +126,7 @@ def test_a_session_says_hello_first_and_is_local_on_the_socket(
 
 
 def test_a_newer_client_is_refused_with_the_daemons_protocol(workspace: Path) -> None:
-    daemon.start()
+    start()
     peer = Peer(dial("unix:"))
     newer = f"{int(PROTOCOL.split('.')[0]) + 1}.0.0"
     with pytest.raises(RpcError) as refused:
@@ -136,7 +137,7 @@ def test_a_newer_client_is_refused_with_the_daemons_protocol(workspace: Path) ->
 
 
 def test_a_family_of_methods_is_served_beside_the_daemons_own(workspace: Path) -> None:
-    daemon.start()
+    start()
     client = local()
     listens("tcp://127.0.0.1:0")
     # `settings.get` of the settings family, as the real daemon serves it.
@@ -152,7 +153,7 @@ def test_a_host_is_still_reached_once_its_directory_is_removed(
     del workspace
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    daemon.start()
+    start()
     near = local()
     near.call("hosts.open", workspace=str(scratch))
     shutil.rmtree(scratch)
@@ -163,7 +164,7 @@ def test_a_host_is_still_reached_once_its_directory_is_removed(
         near.call("hosts.env.list", workspace=str(scratch))
     assert env.value.message == "no flow is running, so no env is open"
     assert near.call("hosts.stop", workspace=str(scratch)) == {}
-    assert until(lambda: daemon.running(scratch) is None)
+    assert until(lambda: running(scratch) is None)
     with pytest.raises(RpcError) as nobody:
         near.call("hosts.status", workspace=str(scratch))
     assert (nobody.value.code, nobody.value.message) == (
@@ -181,7 +182,7 @@ def test_a_tcp_listener_opens_once_a_secret_exists_and_admits_under_its_name(
 ) -> None:
     port = free()
     listens(f"tcp://127.0.0.1:{port}")
-    daemon.start()
+    start()
     near = local()
     # No secret yet, so nothing listens.
     assert not until(lambda: opens(port), seconds=1)
@@ -220,7 +221,7 @@ def test_a_tcp_listener_opens_once_a_secret_exists_and_admits_under_its_name(
 
 def test_a_secret_call_is_refused_with_why(workspace: Path) -> None:
     del workspace
-    daemon.start()
+    start()
     near = local()
     near.call("secrets.generate", name="laptop")
     for method, name, code, message in [
@@ -242,7 +243,7 @@ def test_a_secret_call_is_refused_with_why(workspace: Path) -> None:
 def test_listeners_open_and_close_as_the_setting_changes(workspace: Path) -> None:
     del workspace
     port = free()
-    daemon.start()
+    start()
     near = local()
     near.call("secrets.generate", name="laptop")
     listens(f"tcp://127.0.0.1:{port}")
