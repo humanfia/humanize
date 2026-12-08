@@ -54,6 +54,7 @@ __all__ = [
     "Unreached",
     "carried",
     "said",
+    "secret",
     "secured",
 ]
 
@@ -638,6 +639,23 @@ def _entry(name: str) -> dict[str, Any] | None:
     if name == LOCAL:  # This machine, whatever is written down.
         return None
     return Daemons().find(name)
+
+
+def secret(text: str) -> str:
+    """A daemon's secret as the user typed it, as it is written down beside the daemon.
+
+    Args:
+      text: It, with or without its spaces, `-` and capitals.
+
+    Returns:
+      It as it is shown and typed: `abcd-efgh-...`, eight groups of four.
+
+    Raises:
+      ValueError: If it is not a secret.
+    """
+    from hmz.trust.secrets import Secret
+
+    return Secret.read(text).text
 
 
 def said(lines: Sequence[str]) -> dict[str, str]:

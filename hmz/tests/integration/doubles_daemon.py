@@ -17,7 +17,8 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
-from hmz import daemon, where
+from hmz import where
+from hmz.reach import local
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from hmz.daemon import Link
+    from hmz.reach.link import Link
 
 #: How long a test waits for something another process is doing.
 PATIENCE = 30.0
@@ -372,7 +373,7 @@ def hosting() -> Generator[None]:
     try:
         yield
     finally:
-        for one in daemon.daemons():
+        for one in local.daemons():
             if one.protocol and one.alive:
                 one.kill(seconds=5)
         with contextlib.suppress(OSError):

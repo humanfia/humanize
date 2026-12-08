@@ -246,7 +246,7 @@ class _Local:
 
     def __init__(self) -> None:
         from hmz import where
-        from hmz.daemon.link import dialed
+        from hmz.reach.link import dialed
 
         self._listener: Callable[[str, dict[str, Any]], None] | None = None
         self._peer, _ = dialed(

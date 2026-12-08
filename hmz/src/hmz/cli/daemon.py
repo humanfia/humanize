@@ -188,15 +188,14 @@ def _connect(route: str | None) -> int:
             signal.signal(signal.SIGINT, interrupted)
             held = True
     try:
-        from hmz import daemon
-        from hmz.reach import SYNC, Route, dial, splice, stdio
+        from hmz.reach import SYNC, Route, dial, local, splice, stdio
         from hmz.reach.daemons import secured
 
         try:
             parsed = Route.parse(route or "unix:")
             if parsed == Route("unix"):
                 # This machine's daemon, started where none runs.
-                pipe = dial(parsed, start=daemon.start)
+                pipe = dial(parsed, start=local.start)
             else:
                 pipe = secured(parsed, "" if parsed.trusted else _secret())
         except OSError as why:

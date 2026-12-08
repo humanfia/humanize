@@ -20,9 +20,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz import config
-from hmz import daemon as daemons
 from hmz.daemon.reach import Conversations
 from hmz.model.epics import Ran
+from hmz.reach import local
 from hmz.runtime.epic import chats, epics, read
 from hmz.runtime.settings import Settings
 from hmz.tui import Humanize
@@ -824,10 +824,8 @@ async def test_a_line_another_frontend_says_in_a_chat_is_drawn_in_it(
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await chatting(pilot, "one")
-        (slot,) = [
-            one.slot for one in daemons.daemons() if one.slot.startswith("chat:")
-        ]
-        link = daemons.attach("sdk", workspace=workspace, slot=slot)
+        (slot,) = [one.slot for one in local.daemons() if one.slot.startswith("chat:")]
+        link = local.attach("sdk", workspace=workspace, slot=slot)
         try:
             link.chat_say("from elsewhere")
 

@@ -102,7 +102,7 @@ def listening(*, port: int = 0, origin: str = "") -> Generator[Site]:
       The server.
 
     Raises:
-      hmz.daemon.Older: If this machine's daemon is one of an older Humanize.
+      hmz.reach.local.Older: If this machine's daemon is one of an older Humanize.
       OSError: If the daemon cannot be reached, or the port cannot be listened on.
       ValueError: If the origin is not one.
     """
@@ -120,18 +120,18 @@ def _reaches() -> None:
     """Reaches this machine's daemon, starting it where none runs.
 
     Raises:
-      hmz.daemon.Older: If it is one of an older Humanize.
+      hmz.reach.local.Older: If it is one of an older Humanize.
       OSError: If it cannot be reached.
     """
     import errno
 
-    from hmz import daemon
+    from hmz.reach import local
 
     try:
-        daemon.start()
+        local.start()
     except OSError as why:
         if why.errno == errno.EADDRINUSE:
-            raise daemon.Older(why.strerror or str(why)) from why
+            raise local.Older(why.strerror or str(why)) from why
         raise
 
 
@@ -173,7 +173,7 @@ def serve(
       opened: What opens that address in a browser, or None to leave that to whoever reads it.
 
     Raises:
-      hmz.daemon.Older: If this machine's daemon is one of an older Humanize.
+      hmz.reach.local.Older: If this machine's daemon is one of an older Humanize.
       OSError: If the daemon cannot be reached, or the port cannot be listened on.
       ValueError: If the origin is not one.
     """

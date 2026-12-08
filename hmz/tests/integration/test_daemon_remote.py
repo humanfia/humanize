@@ -25,8 +25,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz import config, where
-from hmz.daemon import link
-from hmz.reach import SocketPipe
+from hmz.reach import SocketPipe, link
 from hmz.reach.daemons import Daemons, Remotes, Unreached
 from hmz.trust import psk
 from hmz.trust.secrets import Secret

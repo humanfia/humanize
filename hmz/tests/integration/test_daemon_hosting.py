@@ -1,6 +1,6 @@
 """A workspace's runs held by a host of their own, reached through the machine's one daemon.
 
-`hmz.daemon.host()` starts them for real: a daemon per machine, a host per workspace, each
+`hmz.reach.local.host()` starts them for real: a daemon per machine, a host per workspace, each
 found again by `running()`, `daemons()` and `hmz.sdk.daemons.Daemons`, and each gone once nothing is
 left for it to hold.
 """
@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import daemon, where
+from hmz import where
+from hmz.reach import local
 from hmz.rpc import PROTOCOL
 from hmz.sdk.daemons import Daemons
 from tests.integration.doubles_daemon import (
@@ -41,34 +42,34 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
 
 
 @pytest.fixture
-def held(workspace: Path) -> daemon.Daemon:
-    return daemon.host()
+def held(workspace: Path) -> local.Daemon:
+    return local.host()
 
 
 def test_nothing_is_held_before_a_host_is_asked_for(workspace: Path) -> None:
-    assert daemon.running() is None
-    assert daemon.daemons() == []
+    assert local.running() is None
+    assert local.daemons() == []
     assert Daemons().here(workspace) is None
     assert Daemons().all() == []
 
 
 def test_a_host_is_found_again_rather_than_started_twice(
-    held: daemon.Daemon, workspace: Path
+    held: local.Daemon, workspace: Path
 ) -> None:
     assert held.alive
     assert held.workspace == where.workspace(workspace)
     assert held.protocol == PROTOCOL
-    found = daemon.running()
+    found = local.running()
     assert found is not None
     assert found.pid == held.pid
-    assert daemon.host().pid == held.pid
+    assert local.host().pid == held.pid
     assert Daemons().host().pid == held.pid
     assert [one.pid for one in Daemons().all()] == [held.pid]
     # The machine's daemon is a process apart from the host it routes to.
     assert where.held(where.at())["pid"] not in (held.pid, 0)
 
 
-def test_status_says_who_is_reading_and_that_nothing_runs(held: daemon.Daemon) -> None:
+def test_status_says_who_is_reading_and_that_nothing_runs(held: local.Daemon) -> None:
     status = held.status()
     assert (status["kind"], status["attached"], status["state"]) == ("host", 0, "idle")
     assert status["pid"] == held.pid
@@ -83,7 +84,7 @@ def test_status_says_who_is_reading_and_that_nothing_runs(held: daemon.Daemon) -
 
 
 def test_detach_lets_every_frontend_go_and_keeps_the_run_going(
-    held: daemon.Daemon, workspace: Path
+    held: local.Daemon, workspace: Path
 ) -> None:
     written(workspace, "waits", WAITS)
     heard = Heard()
@@ -99,19 +100,19 @@ def test_detach_lets_every_frontend_go_and_keeps_the_run_going(
         link.close()
 
 
-def test_a_host_nobody_reads_and_nothing_runs_in_goes(held: daemon.Daemon) -> None:
+def test_a_host_nobody_reads_and_nothing_runs_in_goes(held: local.Daemon) -> None:
     with held.link(name="passing"):
         assert held.status()["attached"] == 1
 
     assert until(lambda: not held.alive)
-    assert daemon.running() is None
+    assert local.running() is None
 
 
 def test_an_exec_host_whose_epic_ended_with_nobody_attached_goes(
     workspace: Path,
 ) -> None:
     written(workspace, "waits", WAITS)
-    held = daemon.host(slot="exec:0a1b2c3d4e5f")
+    held = local.host(slot="exec:0a1b2c3d4e5f")
     try:
         link = held.link(name="starter")
         link.start("./waits", "forever", budget={"duration": 2})
@@ -122,7 +123,7 @@ def test_an_exec_host_whose_epic_ended_with_nobody_attached_goes(
         held.kill()
 
 
-def test_stopping_the_host_tells_every_frontend_why(held: daemon.Daemon) -> None:
+def test_stopping_the_host_tells_every_frontend_why(held: local.Daemon) -> None:
     heard = Heard()
     link = held.link(name="watching")
     link.heard(heard)
@@ -136,9 +137,9 @@ def test_stopping_the_host_tells_every_frontend_why(held: daemon.Daemon) -> None
         link.close()
 
 
-def test_killing_the_host_leaves_nothing_held(held: daemon.Daemon) -> None:
+def test_killing_the_host_leaves_nothing_held(held: local.Daemon) -> None:
     assert held.kill()
-    assert daemon.running() is None
+    assert local.running() is None
     # Once its last host has gone, the machine's daemon goes too.
     assert until(lambda: not where.alive(int(where.held(where.at()).get("pid") or 0)))
 
@@ -150,10 +151,10 @@ def test_one_daemon_holds_every_workspace_and_each_run_writes_its_own_epic(
     other.mkdir()
     for one in (workspace, other):
         written(one, "says", SAYS)
-    first, second = daemon.host(workspace), daemon.host(other)
+    first, second = local.host(workspace), local.host(other)
     machine = where.held(where.at())["pid"]
     assert len({first.pid, second.pid, machine}) == 3
-    assert [one.workspace for one in daemon.daemons()] == [
+    assert [one.workspace for one in local.daemons()] == [
         where.workspace(workspace),
         where.workspace(other),
     ]
@@ -196,7 +197,7 @@ def test_the_daemon_ends_on_a_terminate_whatever_forked_it_made_of_one(
     # A frontend that ignores a terminate, which a process started from it inherits.
     was = signal.signal(signal.SIGTERM, signal.SIG_IGN)
     try:
-        daemon.host()
+        local.host()
     finally:
         signal.signal(signal.SIGTERM, was)
     at = where.at()

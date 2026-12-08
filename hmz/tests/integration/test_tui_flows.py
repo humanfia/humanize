@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz import config
-from hmz.daemon.link import Link
+from hmz.reach.link import Link
 from hmz.runtime.flowing import index
 from hmz.tui import Humanize
 from hmz.tui.flows import Flows, Shelf

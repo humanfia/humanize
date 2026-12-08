@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from textual.widgets import OptionList
 
-import hmz.daemon
+import hmz.reach.local
 from hmz.coganchor import settings
 from hmz.daemon import linked, routing
 from hmz.runtime import Holding, Host
@@ -77,7 +77,7 @@ def _held(
     other.mkdir()
     host = Host(Holding(other), slot=slot)
     held = SimpleNamespace(workspace=str(other), slot=slot, status=host.status)
-    monkeypatch.setattr(hmz.daemon, "daemons", lambda: [held])
+    monkeypatch.setattr(hmz.reach.local, "daemons", lambda: [held])
     try:
         yield other, host
     finally:
@@ -181,13 +181,15 @@ async def test_a_chat_the_daemon_holds_is_told_by_its_notices_with_no_host_asked
     del workspace
     # The daemon asks its own hosts how they stand; the interface asks none.
     monkeypatch.setattr(routing, "serving", daemon)
-    monkeypatch.setattr(hmz.daemon, "daemons", list)
+    monkeypatch.setattr(hmz.reach.local, "daemons", list)
     other = tmp_path / "elsewhere"
     other.mkdir()
     app = Humanize()
     async with app.run_test(size=SIZE, notifications=True) as pilot:
         await opened(pilot)
-        with hmz.daemon.attach("sdk", workspace=other, slot="chat:0a1b2c3d4e5f") as one:
+        with hmz.reach.local.attach(
+            "sdk", workspace=other, slot="chat:0a1b2c3d4e5f"
+        ) as one:
             one.chat(RUNS, "hello there")
             await until(pilot, lambda: heard(other) == ["hello there"], "its turn")
             await shows(pilot, "chat · elsewhere")

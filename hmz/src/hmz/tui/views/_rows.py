@@ -105,9 +105,9 @@ def local(method: str, **params: Any) -> dict[str, Any]:
     """
     given = {name: value for name, value in params.items() if value is not None}
     if method == STOP:
-        from hmz import daemon
+        from hmz.reach.local import attach
 
-        link = daemon.attach(
+        link = attach(
             "tui", workspace=str(given["workspace"]), slot=str(given.get("slot") or "")
         )
         try:
