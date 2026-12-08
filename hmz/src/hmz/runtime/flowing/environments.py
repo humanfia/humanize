@@ -2,10 +2,10 @@
 
 :func:`open_env` makes the driver for an `-e`, and :func:`local_env` the one for the workspace
 a run was started in, which is what fills a `LocalEnv` role. Both are
-:class:`~hmz.runtime.flowing.environing.MachineEnvDriver`, over this machine, over a host
-reached with ssh, over a container of its own on a docker daemon, over an Apple container of
-its own on this Mac, over the node of a job of its own on a Slurm cluster, or over a machine an
-env backend package opens (:mod:`.environing_backend`) -- a docker swarm's task among them --,
+:class:`~hmz.runtime.flowing.environing.MachineEnvDriver`, over this machine, over the node of
+a job of its own on a Slurm cluster, or over a machine an env backend package opens
+(:mod:`.environing_backend`) -- a host reached with ssh, a container of its own on a docker
+daemon, a docker swarm's task and an Apple container of its own on this Mac among them --,
 and all serve every environment capability. Which one an `-e` gets is its backend's: the env
 backend package that id is answered by (:mod:`hmz.runtime.backending.finding`) where there is
 one, and otherwise the one Humanize opens itself, one line of :data:`_LEGACY` apiece until each
@@ -166,56 +166,6 @@ def _local_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
     return local_env(Path(spec.workdir).expanduser())
 
 
-def _docker_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
-    """The driver for a container of its own on a docker runtime's daemon.
-
-    Raises:
-      EnvUnavailable: If no docker runtime is written down under that name -- none named
-        being docker's default here -- or the workdir is not a path of its host.
-    """
-    from hmz.coganchor.machines import store
-
-    from .environing_docker import LOCAL, DockerMachine
-
-    stored = store.find(machines.DOCKER, spec.provider)
-    if stored is not None and not isinstance(stored, machines.DockerRuntime):
-        stored = None
-    if stored is None and spec.provider:
-        if _unreadable(spec.provider, machines.DOCKER):
-            raise EnvUnavailable(
-                f"the docker host {spec.provider!r} cannot be read; fix or "
-                f"remove it: {_kept(machines.DOCKER, spec.provider)}"
-            )
-        raise EnvUnavailable(
-            f"docker host {spec.provider!r} not found: add one, or name none for "
-            "docker's default here, as docker/<workdir>"
-        )
-    workdir = tidy_workdir(spec.workdir)
-    if not workdir.is_absolute():
-        # Under the home of this machine's user, where the daemon's host is this machine;
-        # anywhere else, nobody here knows whose home it would be.
-        from hmz.coganchor.transport import Endpoint
-
-        try:
-            here = (store.daemon(stored) if stored is not None else Endpoint()).here
-        except ValueError:
-            here = False
-        if not here:
-            raise EnvUnavailable(
-                f"{workdir} is on a remote docker host, so it must be an absolute path"
-            )
-        workdir = PurePosixPath(Path(str(workdir)).expanduser())
-    machine = DockerMachine(
-        spec.provider or LOCAL,
-        workdir,
-        stored=stored,
-        role=role,
-        named=spec.role,
-        traced=True,
-    )
-    return MachineEnvDriver(machine, workdir)
-
-
 def _slurm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
     """The driver for a job of its own on the Slurm cluster this machine submits to.
 
@@ -252,7 +202,6 @@ def _slurm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
 #: own: an id an env backend package answers is opened by that package instead.
 _LEGACY: dict[str, Callable[[EnvSpec, EnvRole | None], EnvDriver]] = {
     EnvBackendKind.LOCAL.value: _local_env,
-    EnvBackendKind.DOCKER.value: _docker_env,
     EnvBackendKind.SLURM.value: _slurm_env,
 }
 

@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import machines, transport
+from hmz.coganchor import transport
 from hmz.coganchor.machines import sshconfig, store
 from hmz.envbackends import Check
 from hmz.envbackends import Resources as Has
@@ -304,144 +303,7 @@ def test_what_ssh_makes_of_a_runtime_is_asked_of_ssh_reaching_nothing(
     ]
 
 
-# ------------------------------------------------------------------ docker
-
-
-def _info(**more: Any) -> str:
-    return json.dumps(
-        {
-            "ServerVersion": "27.0",
-            "NCPU": 8,
-            "MemTotal": 1000,
-            "Runtimes": {"runc": {}, "nvidia": {}},
-            "DefaultRuntime": "nvidia",
-            **more,
-        }
-    )
-
-
-@pytest.fixture
-def gpus(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    asked: list[dict[str, Any]] = []
-
-    def listed(devices: list[Any]) -> tuple[str, ...]:
-        return tuple(str(one["ID"]) for one in devices)
-
-    def usable(
-        daemon: str, image: str, devices: list[Any], *, seconds: float, fresh: bool
-    ) -> tuple[tuple[str, str], ...]:
-        asked.append({"daemon": daemon, "image": image, "fresh": fresh})
-        return (("gpu0", "GPU-uuid-0"),)
-
-    monkeypatch.setattr(machines, "gpus_listed", listed)
-    monkeypatch.setattr(machines, "gpus_usable", usable)
-    return asked
-
-
-def test_a_docker_daemon_is_held_up_against_what_it_hands_out(
-    machine: Machine, gpus: list[dict[str, Any]]
-) -> None:
-    machine.said["docker"] = (
-        0,
-        _info(DiscoveredDevices=[{"ID": "gpu0"}, {"ID": "gpu1"}]),
-        "",
-    )
-    saved = Docker(
-        cpus=16, memory=2000, gpus=("gpu0", "gpu1", "gpu9"), runtime="kata", image="img"
-    )
-
-    said = _check(saved)
-
-    assert said.reached is True
-    assert (said.cpus, said.memory, said.version) == (8.0, 1000, "27.0")
-    assert said.runtimes == ("nvidia", "runc")
-    assert said.gpus == ("gpu0", "gpu1")
-    assert said.usable == ("gpu0",)
-    assert said.short == (
-        "it is to hand out 16 CPUs and has 8",
-        "it is to hand out 2000 bytes and has 1000",
-        "it has no GPU gpu9",
-        "GPU gpu1 does not answer",
-        "it has no OCI runtime kata",
-    )
-    assert gpus == [{"daemon": "unix:///docker.sock", "image": "img", "fresh": True}]
-    assert machine.asked[0]["argv"] == ["docker", "info", "--format", "{{json .}}"]
-
-
-def test_a_docker_daemon_with_room_and_no_gpus_is_short_of_nothing(
-    machine: Machine, gpus: list[dict[str, Any]]
-) -> None:
-    machine.said["docker"] = (0, _info(), "")
-
-    said = _check(Docker(cpus=2, memory=10))
-
-    assert said.short == ()
-    assert said.gpus == ()
-    assert said.usable is None
-    assert gpus == []
-
-
-@pytest.mark.parametrize(
-    ("answer", "why"),
-    [
-        (
-            (1, "", "Cannot connect to the Docker daemon\n"),
-            "Cannot connect to the Docker daemon",
-        ),
-        ((0, json.dumps({"ServerErrors": ["a", "b"]}), ""), "a; b"),
-        ((0, "not json", ""), "exit status 0"),
-        ((0, "[1, 2]", ""), "exit status 0"),
-    ],
-)
-def test_a_docker_daemon_that_does_not_answer_says_why(
-    answer: tuple[int, str, str], why: str, machine: Machine
-) -> None:
-    machine.said["docker"] = answer
-
-    assert _check(Docker()) == Checked(reached=False, said=why)
-
-
-@pytest.mark.parametrize(
-    ("answer", "said"),
-    [
-        (
-            (0, "true\n", ""),
-            Checked(reached=True, cpus=8.0, memory=1000, version="27.0"),
-        ),
-        (
-            (0, "false\n", ""),
-            Checked(reached=False, said="the container build-box is not running"),
-        ),
-        (
-            (1, "", "Error: No such container: build-box\n"),
-            Checked(reached=False, said="Error: No such container: build-box"),
-        ),
-    ],
-    ids=["running", "stopped", "missing"],
-)
-def test_a_daemon_naming_a_running_container_is_asked_only_whether_it_runs(
-    answer: tuple[int, str, str],
-    said: Checked,
-    machine: Machine,
-    gpus: list[dict[str, Any]],
-) -> None:
-    machine.said["docker"] = (0, _info(DiscoveredDevices=[{"ID": "gpu0"}]), "")
-    machine.said["docker inspect"] = answer
-
-    assert _check(Docker(container="build-box")) == said
-    assert [one["argv"] for one in machine.asked][1] == [
-        "docker",
-        "inspect",
-        "--type",
-        "container",
-        "--format",
-        "{{.State.Running}}",
-        "build-box",
-    ]
-    assert gpus == []
-
-
-# ------------------------------------------------------------- a package (apple, swarm)
+# ------------------------------------------------------- a package (apple, docker, swarm)
 
 
 @dataclass
@@ -488,6 +350,47 @@ def test_a_runtime_of_a_package_is_checked_by_it_with_its_own_settings(
         reached=True, cpus=10.0, memory=64, version="0.5"
     )
     assert host.asked == [{"name": "mac", "cpus": 4, "memory": 32}]
+
+
+@dataclass
+class Kept:
+    """A docker runtime, which Humanize's own `docker` package checks."""
+
+    backend: str = "docker"
+    name: str = "gpubox"
+
+    def held(self) -> dict[str, Any]:
+        return {"backend": self.backend, "name": self.name, "workdir": "/srv"}
+
+
+@pytest.mark.usefixtures("machine")
+def test_what_else_a_package_found_is_what_the_check_says(host: Host) -> None:
+    host.said = Check(
+        ok=True,
+        message="docker 29.1",
+        resources=Has(cpu_count=8, memory=1000, gpu_count=2, gpu_memory=7),
+        details={
+            "version": "29.1",
+            "runtimes": ["nvidia", "runc"],
+            "gpus": ["0", "1"],
+            "usable": ["0"],
+            "short": ["it has no GPU 9"],
+            "else": {"read": "past"},
+        },
+    )
+
+    assert _check(Kept()) == Checked(
+        reached=True,
+        cpus=8.0,
+        memory=1000,
+        gpus=("0", "1"),
+        usable=("0",),
+        gpu_memory=7,
+        runtimes=("nvidia", "runc"),
+        version="29.1",
+        short=("it has no GPU 9",),
+    )
+    assert host.asked == [{"name": "gpubox"}]
 
 
 @pytest.mark.usefixtures("machine")

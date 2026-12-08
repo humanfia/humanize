@@ -330,10 +330,17 @@ class BackendMachine(SSHMachine):
         there = self._there(workdir)
         said = super().placement(there).machine
         on = said.anchor.workspace if isinstance(said, AnchoredConfig) else None
-        if box.managed and isinstance(said, AnchoredConfig) and on is not None:
+        if (
+            (box.managed or box.mirrored)
+            and isinstance(said, AnchoredConfig)
+            and on is not None
+        ):
             # A machine brought up for this run alone is reached by a target of its own, so a
             # mirror kept between turns under the cache by that target would outlive it: it
-            # is kept with the machine instead, and goes when it closes.
+            # is kept with the machine instead, and goes when it closes. So is one the
+            # backend says must be mirrored apart -- a running container holding this
+            # machine's own directory at the same path, whose mirror at that path would be
+            # the directory itself.
             mirror = hashlib.blake2b(on.encode(), digest_size=6).hexdigest()
             said = dataclasses.replace(
                 said,
