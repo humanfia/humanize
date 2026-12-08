@@ -11925,6 +11925,12 @@ class Machines(Pages):
         if self.opening():
             return
         try:
+            if not self._backends:
+                # Pressed before the daemon said which there are: asked now, and waited on.
+                import asyncio
+
+                with contextlib.suppress(*_UNREACHED):
+                    self._backends = await asyncio.to_thread(_backends_of, self._target)
             picked = await self._dropped_over(
                 _ACT_ADD,
                 t("Add runtime"),

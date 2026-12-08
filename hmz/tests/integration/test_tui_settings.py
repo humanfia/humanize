@@ -615,6 +615,8 @@ async def test_hosts_of_an_ssh_config_are_imported_and_one_by_hand_is_left(
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await into_settings(pilot, "runtimes")
+        # There once the daemon has said a backend discovers, which it says off the loop.
+        await until(pilot, lambda: bool(app.screen.query("#act-imports")), "Import")
         await pilot.click("#act-imports")
         await shows(pilot, "Import · SSH")
         await onto(pilot, "source")
