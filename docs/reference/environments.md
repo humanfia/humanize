@@ -164,6 +164,8 @@ Set `host` or `alias`. Configured fields override your ssh config.
 
 If you set `container`, do not set `image`, `runtime`, `run_args`, `name_prefix`, `cpus`, `memory`, `gpus`, `gpu_memory`, or `max_containers`.
 
+These fields are the `Config` of the `docker` env backend package Humanize ships, which `hmz backends list` shows as `builtin`. Its runtimes are read from `runtimes.docker.<name>` as before.
+
 Run `docker inspect` to view the resource labels on a container Humanize starts. Each is set only when the environment was given that resource. Humanize reads these labels to total the resources a runtime has allocated:
 
 | Label | Value |

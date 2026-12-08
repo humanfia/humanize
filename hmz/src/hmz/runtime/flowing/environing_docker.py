@@ -1,73 +1,40 @@
-"""A container of its own on a docker daemon, as an environment driver does its work in it.
+"""What the container backends that are not packages yet share with docker's: kept for them.
 
-One container per environment a run is given: brought up from the image the role declares --
-else the runtime's, else :data:`IMAGE` -- on the daemon a docker runtime names, holding the
-workdir at the path it has on the daemon's host, and given exactly the CPUs, memory and GPUs
-the role declares as hard limits. Everything derived from that environment -- a subdirectory, a
-worktree, a temporary copy, a scratch directory -- is inside the same container; what is not
-under the workdir is the container's own, and goes with it.
-
-It is reached the way an ssh host is (:mod:`.environing_ssh`), over coganchor's road: the
-controller puts an anchor in the container and starts it with `docker exec`, which is all an image
-needs besides `/bin/sh` -- no sshd, and no Python -- and an agent working here is anchored to the
-same container, supervised on this machine with every command it runs landing in there.
-
-What a runtime may hand out is shared between every run on this machine by a lock on the
-runtime: what its running containers already hold is read off their labels, what the role
-asks is checked against what is left, and the container that takes it is running -- labelled
-with what it took -- before the next run is let ask. A run that died without taking its
-containers down leaves them labelled with its host and pid, and the next run on that runtime
-takes down any whose process is gone. A daemon that stops answering is given up on rather than
-waited for, as a daemon that cannot be reached; a container it goes on to make after all is
-looked for by its name, and taken down where it is this run's.
-
-Or a container already running, where the runtime names one: every environment put there works
-in it, as whatever user, with whatever variables and under whatever wrapper the runtime says.
-Nothing of the above is done to it -- it is not started, held against what the runtime may hand
-out, labelled, taken down or stopped -- and what an environment was given is what the
-container says it has. Each environment keeps its mirrors apart from every other one's, and
-closing it removes those alone.
+Docker's own backend is the `docker` env backend package
+(`hmz/src/hmz/envbackends/builtin/docker/`), which shares a runtime out through
+:mod:`hmz.envbackends.sharing`. The swarm, Apple container and Slurm machines still share
+theirs through what is left here -- the same labels, lock files and accounting, so that each
+tells a container of another's apart as it always did -- until each is a package of its own,
+when this goes.
 """
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import fcntl
-import hashlib
 import json
-import math
 import os
 import secrets
 import shutil
 import socket
 import subprocess
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.flows import (
-    EnvBackendKind,
     EnvConnectionError,
-    EnvError,
     EnvUnavailable,
     ResourceUnmet,
 )
 from hmz.model import machines
 
-from .environing import Resources
-from .environing_ssh import SSHMachine
-from .spi import Placement
-
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping, Sequence
-    from pathlib import Path, PurePosixPath
+    from pathlib import Path
 
-    from hmz.coganchor import AnchorConfig
-    from hmz.coganchor.machines import Allocation, Docker
+    from hmz.coganchor.machines import Allocation
     from hmz.coganchor.transport import Endpoint
-    from hmz.model.machines import DockerRuntime
 
-    from .declaring import EnvRole
 
 __all__ = [
     "HOST",
@@ -77,10 +44,8 @@ __all__ = [
     "PROVIDER",
     "ROLE",
     "Asked",
-    "DockerMachine",
     "Has",
     "Share",
-    "has_of",
     "shared",
 ]
 
@@ -176,84 +141,6 @@ class Share:
     cpus: float | None
     memory: int | None
     gpus: tuple[str, ...]
-
-
-def has_of(
-    runtime: DockerRuntime | None,
-    info: Mapping[str, Any],
-    usable: Sequence[tuple[str, str]] | None = None,
-) -> Has:
-    """What a runtime may hand out: as written down, the daemon's own for what is 0.
-
-    Args:
-      runtime: The runtime, or None for docker's default here, which may hand out all of
-        what its daemon has.
-      info: What `docker info` said of the daemon.
-      usable: The GPUs of its host that answer, as
-        :func:`~hmz.coganchor.machines.gpus_usable` says them, or None where nobody asked --
-        which leaves every GPU listed to be handed out.
-    """
-    from hmz.coganchor.machines.docker import CDI, gpus_listed
-
-    cpus = float(info.get("NCPU") or 0)
-    memory = int(info.get("MemTotal") or 0)
-    # NVIDIA's alone, being the one kind a container is handed a GPU of.
-    devices = cast("list[Any]", info.get("DiscoveredDevices") or [])
-    named = runtime.gpus if runtime is not None and runtime.gpus else ()
-    named = named or gpus_listed(devices, CDI)
-    if usable is not None and not named:
-        # A daemon that lists none by name, but hands a container every GPU it is asked
-        # for: what answers there is what it has.
-        named = tuple(name for name, _ in usable)
-    gpus, known = (named, {}) if usable is None else _answering(named, usable, devices)
-    listed = None if usable is None else len(named)
-    if runtime is None:
-        return Has(cpus, memory, gpus, listed=listed, known=known)
-    return Has(
-        runtime.cpus or cpus,
-        runtime.memory or memory,
-        gpus,
-        runtime.gpu_memory,
-        runtime.max_containers,
-        listed=listed,
-        known=known,
-    )
-
-
-def _answering(
-    named: Sequence[str], usable: Sequence[tuple[str, str]], devices: Sequence[Any]
-) -> tuple[tuple[str, ...], dict[str, str]]:
-    """Which of the GPUs named answer, each by the id it is handed out by, and its aliases.
-
-    A GPU that answered under a CDI name is handed out by that name, which a container was
-    just given it by; one the daemon lists no name for is handed out by its UUID, the one id
-    that is the same GPU however `nvidia-smi` numbers them by then.
-
-    Args:
-      named: The GPUs the runtime may hand out, by name or by UUID.
-      usable: The GPUs that answer, as `(name, uuid)`.
-      devices: `DiscoveredDevices`, as `docker info` says it.
-
-    Returns:
-      Those that answer, in the order named, and every id each is known by, mapped to the
-      one it is handed out by.
-    """
-    from hmz.coganchor.machines.docker import CDI, gpus_listed
-
-    listed = set(gpus_listed(devices, CDI))
-    by_name = dict(usable)
-    at = {uuid: name for name, uuid in usable}
-    gpus: list[str] = []
-    known: dict[str, str] = {}
-    for one in named:
-        uuid = one if one in at else by_name.get(one)
-        if uuid is None or uuid in known:
-            continue
-        name = at[uuid]
-        handed = name if name in listed else uuid
-        gpus.append(handed)
-        known.update({name: handed, uuid: handed, one: handed})
-    return tuple(gpus), known
 
 
 def shared(
@@ -397,7 +284,8 @@ def _held(provider: str, backend: str = "") -> Generator[None]:
         yield
 
 
-def _info(endpoint: Endpoint, where: str) -> dict[str, Any]:
+# Imported by the swarm, Apple container and Slurm machines.
+def _info(endpoint: Endpoint, where: str) -> dict[str, Any]:  # pyright: ignore[reportUnusedFunction]
     """What a daemon says of itself, asked for so long at most.
 
     Raises:
@@ -414,48 +302,8 @@ def _info(endpoint: Endpoint, where: str) -> dict[str, Any]:
         raise EnvConnectionError(f"could not connect to {where}: {error}") from error
 
 
-def _running(endpoint: Endpoint, container: str, where: str) -> None:
-    """Refuses a container a runtime names that its daemon is not running.
-
-    Raises:
-      EnvUnavailable: If there is no `docker` here, or the daemon has no such container or
-        has it stopped.
-      EnvConnectionError: If the daemon could not be asked, or did not answer in time.
-    """
-    _info(endpoint, where)
-    try:
-        said = subprocess.run(
-            endpoint.docker(
-                "inspect",
-                "--type",
-                "container",
-                "--format",
-                "{{.State.Running}}",
-                container,
-            ),
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=_ASKING,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise EnvConnectionError(f"could not connect to {where}: {error}") from error
-    if said.returncode != 0 or said.stdout.strip() != "true":
-        why = said.stderr.strip() or "it is not running"
-        raise EnvUnavailable(
-            f"{where}: cannot work in the container {container}: {why}"
-        )
-
-
-class _Attached:
-    """The running container a runtime names, which was not started here and is not stopped."""
-
-    def stop(self) -> None:
-        """Leaves it running, as it was found."""
-
-
-def _mirrors(name: str) -> Path:
+# Imported by the swarm, Apple container and Slurm machines.
+def _mirrors(name: str) -> Path:  # pyright: ignore[reportUnusedFunction]
     """Where the agents working in a container keep their mirrors of it, on this machine.
 
     Under Humanize's state directory rather than the system's temporary directory, so that
@@ -469,7 +317,8 @@ def _mirrors(name: str) -> Path:
     return state() / ENVS / "mirrors" / name
 
 
-def _called(provider: str, role: str, prefix: str = "") -> str:
+# Imported by the swarm, Apple container and Slurm machines.
+def _called(provider: str, role: str, prefix: str = "") -> str:  # pyright: ignore[reportUnusedFunction]
     """A name of its own for the container, service or job brought up for a role.
 
     `<prefix>-<role>-<8 hex>`, the prefix being the runtime's `name_prefix` where it says
@@ -479,7 +328,8 @@ def _called(provider: str, role: str, prefix: str = "") -> str:
     return "-".join(one for one in (*head, role, secrets.token_hex(4)) if one)
 
 
-def _stale(one: Allocation) -> bool:
+# Imported by the swarm, Apple container and Slurm machines.
+def _stale(one: Allocation) -> bool:  # pyright: ignore[reportUnusedFunction]
     """Whether a container was left by a process of this user's on this host that is gone."""
     said = one.labels
     if not _here(said):
@@ -571,282 +421,3 @@ def _unmade(endpoint: Endpoint, name: str, *, service: bool) -> None:
                 timeout=_ASKING,
                 check=False,
             )
-
-
-class DockerMachine(SSHMachine):
-    """A container of its own, started the first time something is asked of it.
-
-    Reached as an ssh host is, over an anchor the controller opens, with `docker exec` for the road
-    there: :class:`~.environing_ssh.SSHMachine` is all of that, and this adds bringing the
-    container up first, what it was given, where an agent working in it is put, and taking it
-    down again. Or the running container its runtime names, which it only finds running.
-    """
-
-    backend = EnvBackendKind.DOCKER
-
-    over = "docker exec"
-
-    def __init__(
-        self,
-        provider: str,
-        workdir: PurePosixPath,
-        *,
-        stored: DockerRuntime | None = None,
-        role: EnvRole | None = None,
-        named: str = "",
-        traced: bool = False,
-    ) -> None:
-        """Initializes a machine whose container has not been started.
-
-        Args:
-          provider: The docker runtime's name, or :data:`LOCAL` for docker's default here.
-          workdir: The directory of the daemon's host the container holds, absolute.
-          stored: The runtime as it is written down, or None for docker's default here.
-          role: What the container is for, whose image and resources it is started with;
-            None asks for nothing.
-          named: The role's name, where there is no role to read it off.
-          traced: Whether a harness runs in it, which starts it with :data:`TRACING`.
-
-        Raises:
-          EnvUnavailable: If the runtime's endpoint cannot be reached as it is written.
-        """
-        from hmz.coganchor.machines import store
-        from hmz.coganchor.transport import Endpoint, Target
-
-        try:
-            endpoint = store.daemon(stored) if stored is not None else Endpoint()
-        except ValueError as error:
-            raise EnvUnavailable(f"docker@{provider}: {error}") from error
-        role_name = role.name if role is not None else named
-        attached = stored.container if stored is not None else ""
-        name = attached or _called(
-            provider, role_name, stored.name_prefix if stored is not None else ""
-        )
-        reached = Target.parse(f"docker://{name}@{endpoint}")
-        if stored is not None:
-            reached = replace(reached, options=stored.exec_options())
-        super().__init__(provider, reached.describe())
-        self.identity = self.target
-        self.endpoint = endpoint
-        self.name = name
-        #: The running container the runtime names, worked in and never started or
-        #: stopped here; "" for a container of its own.
-        self.attached = attached
-        self.workdir = workdir
-        self.stored = stored
-        #: What a message calls it, as `-e` names it: by the runtime's name, or by no
-        #: name at all for docker's default here.
-        self.spelled = f"docker@{provider}" if stored is not None else "docker"
-        self.role = role_name
-        self.asked = (
-            Asked(role.cpu_count, role.memory, role.gpu_count, role.gpu_memory)
-            if role is not None
-            else Asked()
-        )
-        image = (role.image if role is not None else "") or (
-            stored.image if stored is not None else ""
-        )
-        self.image = image or IMAGE
-        self.traced = traced
-        self._docker: Docker | _Attached | None = None
-        self._share: Share | None = None
-        self._starting: asyncio.Future[tuple[Docker | _Attached, Share]] | None = None
-        # One of its own in a container others work in too: every environment there lets go
-        # of its mirrors alone, whenever it closes.
-        self._mirrors = _mirrors(f"{name}-{secrets.token_hex(4)}" if attached else name)
-
-    # --- bringing it up
-
-    def _brought_up(self) -> tuple[Docker | _Attached, Share]:
-        """Works out its share and starts it, holding the runtime while it does.
-
-        A container the runtime names is only found running: it holds no share of the
-        runtime's, and nothing here is started, counted or taken down.
-
-        Raises:
-          ResourceUnmet: If the runtime has not got what the role asks left.
-          EnvUnavailable: If the container cannot be started there, or the one the runtime
-            names is not running.
-          EnvConnectionError: If the daemon cannot be asked, or does not answer in time.
-        """
-        from hmz.coganchor.machines import DockerConfig, allocations
-
-        where = self.spelled
-        endpoint = self.endpoint
-        stored = self.stored
-        if self.attached:
-            _running(endpoint, self.attached, where)
-            return _Attached(), Share(None, None, ())
-        with _held(self.provider):
-            info = _info(endpoint, where)
-            try:
-                held = allocations(
-                    str(endpoint), {PROVIDER: self.provider}, seconds=_ASKING
-                )
-            except OSError as error:
-                raise EnvConnectionError(
-                    f"could not connect to {where}: {error}"
-                ) from error
-            live: list[Allocation] = []
-            for one in held:
-                if _stale(one):
-                    with contextlib.suppress(subprocess.TimeoutExpired):
-                        subprocess.run(
-                            endpoint.docker("rm", "--force", one.name),
-                            capture_output=True,
-                            timeout=_ASKING,
-                            check=False,
-                        )
-                    shutil.rmtree(_mirrors(one.name), ignore_errors=True)
-                else:
-                    live.append(one)
-            share = shared(
-                self.asked,
-                has_of(stored, info, self._usable(info) if self.asked.gpus else None),
-                live,
-                where=where,
-                role=self.role or "the environment",
-            )
-            docker = DockerConfig(
-                image=self.image,
-                workspace=str(self.workdir),
-                endpoint=str(endpoint),
-                name=self.name,
-                cpus=share.cpus,
-                memory=share.memory,
-                gpus=share.gpus,
-                runtime=(stored.runtime if stored is not None else "") or None,
-                run_args=(
-                    *(TRACING if self.traced else ()),
-                    *(stored.run_args if stored is not None else ()),
-                ),
-                labels={
-                    PROVIDER: self.provider,
-                    ROLE: self.role,
-                    HOST: socket.gethostname(),
-                    PID: str(os.getpid()),
-                },
-            ).create()
-            try:
-                with _unanswered(endpoint, self.name):
-                    docker.start()
-            except TimeoutError as error:
-                raise EnvConnectionError(
-                    f"could not connect to {where}: {error}"
-                ) from error
-            except FileNotFoundError as error:
-                raise EnvUnavailable(
-                    f"{where} has no {error.filename or 'docker'} to run a "
-                    f"container: {error.strerror or error}"
-                ) from error
-            except (RuntimeError, ValueError) as error:
-                raise EnvUnavailable(f"{where}: {error}") from error
-            except OSError as error:
-                raise EnvConnectionError(f"{where}: {error}") from error
-        return docker, share
-
-    def _usable(self, info: Mapping[str, Any]) -> tuple[tuple[str, str], ...] | None:
-        """The GPUs of the daemon's host that answer, or None where it could not be asked.
-
-        Asked only for a role that asks for a GPU, and of a container of the image this one
-        is started from, which is pulled for it anyway.
-        """
-        from hmz.coganchor.machines import gpus_usable
-
-        devices = cast("list[Any]", info.get("DiscoveredDevices") or [])
-        return gpus_usable(str(self.endpoint), self.image, devices, seconds=_ASKING)
-
-    async def _up(self) -> None:
-        """Brings the container up where it is not yet, once however many ask at once."""
-        if self._docker is not None:
-            return
-        if self.closed:
-            raise EnvError(f"the {self.spelled} container was stopped")
-        starting = self._starting
-        if starting is None:
-            starting = asyncio.ensure_future(asyncio.to_thread(self._brought_up))
-            self._starting = starting
-
-            def landed(task: asyncio.Future[tuple[Docker | _Attached, Share]]) -> None:
-                if task.cancelled() or task.exception() is not None:
-                    if self._starting is task:
-                        self._starting = None  # asked again, it is tried again
-                    return
-                self._docker, self._share = task.result()
-
-            starting.add_done_callback(landed)
-        await asyncio.shield(starting)
-
-    async def _connected(self) -> Any:
-        await self._up()
-        return await super()._connected()
-
-    async def close(self) -> None:
-        """Lets go of the connection and takes the container down, leaving the workdir.
-
-        A container the runtime names is left running, and only this environment's mirrors
-        are removed.
-        """
-        await super().close()
-        starting = self._starting
-        if starting is not None and not starting.done():
-            await asyncio.wait({starting})
-        docker, self._docker = self._docker, None
-        if (
-            docker is None
-            and starting is not None
-            and starting.done()
-            and not starting.cancelled()
-            and starting.exception() is None
-        ):
-            docker = starting.result()[0]
-        self._starting = None
-        if docker is not None:
-            await asyncio.to_thread(docker.stop)
-        await asyncio.to_thread(shutil.rmtree, self._mirrors, ignore_errors=True)
-
-    # --- what is known without asking
-
-    def resources(self, *, gpus: bool) -> Resources:
-        """What the container was given, and what it sees where it was given no limit.
-
-        For a container the runtime names, what it sees: it was given nothing here.
-        """
-        if self.attached:
-            return super().resources(gpus=gpus)
-        del gpus
-        share, facts = self._share, self._facts
-        if share is None or facts is None:
-            return Resources()
-        seen = facts.resources
-        memory = self.stored.gpu_memory if self.stored is not None else 0
-        return Resources(
-            cpu_count=max(1, math.floor(share.cpus)) if share.cpus else seen.cpu_count,
-            memory=share.memory or seen.memory,
-            gpu_count=len(share.gpus),
-            gpu_memory=(memory or seen.gpu_memory) if share.gpus else 0,
-        )
-
-    def placement(self, workdir: PurePosixPath) -> Placement:
-        """An anchored machine at the container, whose workspace is the workdir in it.
-
-        The agent itself runs on this machine, supervised, in a mirror of the workdir of its
-        own -- which is never the workdir, even where the daemon is this machine's and the
-        two are one path -- and everything it runs lands in the container.
-        """
-        from hmz.coganchor import AnchorConfig
-        from hmz.coganchor.machines import AnchoredConfig
-
-        facts = self._facts
-        there = workdir
-        if not there.is_absolute() and facts is not None:
-            there = facts.home.joinpath(*there.parts[1:])
-        mirror = hashlib.blake2b(str(there).encode(), digest_size=6).hexdigest()
-        anchor: AnchorConfig = AnchorConfig(
-            target=self.target,
-            workspace=str(there),
-            shadow=str(self._mirrors / mirror),
-        )
-        return Placement(
-            EnvBackendKind.DOCKER, self.provider, workdir, AnchoredConfig(anchor=anchor)
-        )

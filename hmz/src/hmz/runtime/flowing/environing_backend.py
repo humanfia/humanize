@@ -26,8 +26,12 @@ handed to the host as they are, for the backend's `Config` to read.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import hashlib
 import logging
 import re
+import shutil
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.envbackends import OpenRequest, Sandbox
@@ -41,7 +45,6 @@ from .spi import Placement
 if TYPE_CHECKING:
     import builtins
     from collections.abc import Mapping, Sequence
-    from pathlib import PurePosixPath
 
     from hmz.runtime.backending.finding import Backend
     from hmz.runtime.backending.hosting import Host
@@ -50,7 +53,7 @@ if TYPE_CHECKING:
     from .environing import Claim, Pty, Running
     from .spi import EnvEntry
 
-__all__ = ["BackendMachine", "settings_of"]
+__all__ = ["BackendMachine", "config_of", "settings_of"]
 
 _log = logging.getLogger(__name__)
 
@@ -97,11 +100,40 @@ def settings_of(backend: str, runtime: str) -> dict[str, Any] | None:
         held = dict(found.config) if found is not None else None
     if not isinstance(held, dict):
         return None
-    said = cast("dict[str, Any]", held)
+    return config_of(cast("dict[str, Any]", held), runtime)
+
+
+def config_of(held: Mapping[str, Any], runtime: str) -> dict[str, Any]:
+    """A runtime's entry as its backend's `Config` is to read it: less what is Humanize's.
+
+    Args:
+      held: Its entry, as the settings file holds it or a runtime of the store says it.
+      runtime: Its name.
+
+    Returns:
+      Its config but what is Humanize's own -- the runtimes it falls back to, the workdir it
+      was saved with, its backend -- its name under `name`.
+    """
     return {
-        **{str(key): value for key, value in said.items() if key not in _HUMANIZE},
+        **{str(key): value for key, value in held.items() if key not in _HUMANIZE},
         "name": runtime,
     }
+
+
+def _mirrors(box: Sandbox) -> Path | None:
+    """The directory a sandbox keeps its mirrors in, where it is one Humanize may delete.
+
+    Only one under Humanize's state directory, as an absolute path: whatever else a backend
+    names is never deleted here.
+    """
+    from hmz import state
+
+    if not box.mirrors:
+        return None
+    named, under = Path(box.mirrors), state().absolute()
+    if not named.is_absolute() or ".." in named.parts:
+        return None
+    return named if named != under and named.is_relative_to(under) else None
 
 
 def _named(backend: str, runtime: str, role: str) -> str:
@@ -222,7 +254,8 @@ class BackendMachine(SSHMachine):
         """Lets go of the anchor, and closes the machine where the backend brought it up.
 
         One still being opened is given up -- the backend's open cancelled -- and closed
-        if it came up regardless.
+        if it came up regardless. The mirrors the agents working there kept here go too,
+        whether or not the backend brought the machine up.
         """
         await super().close()
         opening, self._bringing = self._bringing, None
@@ -238,24 +271,40 @@ class BackendMachine(SSHMachine):
         ):
             box = opening.result()
         self.sandbox = None
-        if box is not None and box.managed:
-            await self.host.close(box)
+        if box is None:
+            return
+        try:
+            if box.managed:
+                await self.host.close(box)
+        finally:
+            if mirrors := _mirrors(box):
+                await asyncio.to_thread(shutil.rmtree, mirrors, ignore_errors=True)
 
     # --- what is known without asking
 
     def resources(self, *, gpus: bool) -> Resources:
-        """What the backend says the machine was given; what it has where it says nothing."""
+        """What the backend says the machine was given; what it has where it says nothing.
+
+        Amount by amount: one the backend left unset -- no limit given -- is what the machine
+        is found to have.
+        """
         box = self.sandbox
         if box is None:
             return Resources()
-        if "resources" in box.model_fields_set:
-            given = box.resources
-            return Resources(
-                given.cpu_count, given.memory, given.gpu_count, given.gpu_memory
+        seen = (
+            self._here.resources(gpus=gpus)
+            if box.target == "local"
+            else super().resources(gpus=gpus)
+        )
+        if "resources" not in box.model_fields_set:
+            return seen
+        given, told = box.resources, box.resources.model_fields_set
+        return Resources(
+            *(
+                getattr(given if one in told else seen, one)
+                for one in ("cpu_count", "memory", "gpu_count", "gpu_memory")
             )
-        if box.target == "local":
-            return self._here.resources(gpus=gpus)
-        return super().resources(gpus=gpus)
+        )
 
     def has(self, tool: str) -> bool | None:
         box = self.sandbox
@@ -277,8 +326,36 @@ class BackendMachine(SSHMachine):
         box = self.sandbox
         if box is None or box.target == "local":
             return Placement(self.backend, self.provider, workdir, None)
-        said = super().placement(workdir)
-        return Placement(self.backend, self.provider, workdir, said.machine)
+        there = self._there(workdir)
+        said = super().placement(there).machine
+        if box.mirrors and said is not None:
+            # The agent runs here in a mirror of its own under the sandbox's, never at the
+            # path the workdir has there: that may be this machine's own same directory.
+            from hmz.coganchor.machines import AnchoredConfig
+
+            anchor = cast("AnchoredConfig", said).anchor
+            named = anchor.workspace or str(there)
+            mirror = hashlib.blake2b(named.encode(), digest_size=6).hexdigest()
+            said = AnchoredConfig(
+                anchor=dataclasses.replace(
+                    anchor, shadow=str(Path(box.mirrors) / mirror)
+                )
+            )
+        return Placement(self.backend, self.provider, workdir, said)
+
+    def _there(self, path: PurePosixPath) -> PurePosixPath:
+        """A path under the workdir the machine was asked for, as under the one it says.
+
+        A backend may answer the workdir asked for at another path: `~/…` under this user's
+        home, where the machine holds a directory of this one. Anything else is as it is.
+        """
+        box = self.sandbox
+        if box is None:
+            return path
+        asked, given = PurePosixPath(self.request.workdir), PurePosixPath(box.workdir)
+        if asked == given or not path.is_relative_to(asked):
+            return path
+        return given / path.relative_to(asked)
 
     # --- what it takes asking
 
@@ -289,7 +366,9 @@ class BackendMachine(SSHMachine):
         await super().probe()
 
     async def absolute(self, path: PurePosixPath) -> PurePosixPath:
-        if await self._local():
+        local = await self._local()
+        path = self._there(path)
+        if local:
             return await self._here.absolute(path)
         return await super().absolute(path)
 

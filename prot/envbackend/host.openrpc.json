@@ -467,7 +467,8 @@
             "type": "string"
           },
           "resources": {
-            "$ref": "#/components/schemas/Resources"
+            "$ref": "#/components/schemas/Resources",
+            "description": "What the machine was given; an amount left out is what the machine is found to have once reached."
           },
           "managed": {
             "type": "boolean"
@@ -478,6 +479,10 @@
               "env",
               "machine"
             ]
+          },
+          "mirrors": {
+            "type": "string",
+            "description": "A directory of this machine under which an agent anchored to the machine keeps a mirror of each workdir, deleted once hmz is done with the machine where it is absolute and under ${XDG_STATE_HOME}/hmz/ (never otherwise); \"\" for a mirror at the workdir's own path."
           }
         }
       },
@@ -502,6 +507,10 @@
                 "type": "null"
               }
             ]
+          },
+          "details": {
+            "type": "object",
+            "description": "What else was found, by name: `version` (string), `short`, `gpus`, `runtimes`, `nodes` (arrays of strings), `usable` (array of strings, or null) and `home` (string) are shown by the settings page; anything else is ignored."
           }
         }
       },

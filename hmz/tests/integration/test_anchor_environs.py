@@ -256,12 +256,22 @@ async def test_a_docker_environment_works_in_a_container_of_its_own(
         await probe(driver)
         assert driver.available
         await _uses(driver, work)
+        placement = driver.placement()
     finally:
         await driver.close()
 
     run = _run_of(far)
+    # Labelled with this process, which opened it through the backend's host.
     assert {f"{PROVIDER}=local", f"{PID}={os.getpid()}"} <= _labels(run)
     assert any(one[:2] == ["rm", "--force"] for one in far.calls("docker"))
+    assert placement.workdir == PurePosixPath(work)
+    assert isinstance(placement.machine, AnchoredConfig)
+    anchor = placement.machine.anchor
+    assert anchor.target.startswith(f"docker://{_name_of(run)}")
+    assert anchor.workspace == str(work)
+    assert anchor.shadow is not None
+    assert f"/mirrors/{_name_of(run)}/" in anchor.shadow
+    assert not Path(anchor.shadow).parent.exists()
 
 
 @not_linux
@@ -607,9 +617,10 @@ def bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     """Has every question for a daemon, and every container or service made, wait `BOUND`."""
     from hmz.coganchor.machines import docker as docker_machine
     from hmz.coganchor.machines import swarm as swarm_machine
+    from hmz.envbackends.builtin.docker import docker_backend
     from hmz.runtime.flowing import environing_docker, environing_swarm
 
-    for module in (docker_machine, environing_docker, environing_swarm):
+    for module in (docker_machine, docker_backend, environing_docker, environing_swarm):
         monkeypatch.setattr(module, "_ASKING", BOUND)
     for module in (docker_machine, swarm_machine):
         monkeypatch.setattr(module, "_MAKING", BOUND)
@@ -624,20 +635,24 @@ async def test_a_container_a_stalled_daemon_makes_after_all_is_removed_only_if_i
     monkeypatch: pytest.MonkeyPatch,
     theirs: bool,
 ) -> None:
+    from hmz.envbackends import OpenRequest
+    from hmz.envbackends.builtin.docker.docker_backend import (
+        DockerBackend,
+        DockerConfig,
+    )
+
     far.stall(
         monkeypatch, "run", labels={PID: str(os.getpid() + 1_000_000)} if theirs else {}
     )
-    driver = _opened(f"work=docker{work}")
+    # The backend itself, in this process: what bounds it here is what it is bound by.
+    asked = OpenRequest(name="hmz-work", runtime="", role="work", workdir=str(work))
     began = time.monotonic()
-    try:
-        with pytest.raises(
-            EnvConnectionError,
-            match=r"could not connect to docker: .*did not answer within 1\.5s",
-        ):
-            await probe(driver)
-        took = time.monotonic() - began
-    finally:
-        await driver.close()
+    with pytest.raises(
+        EnvConnectionError,
+        match=r"could not connect to docker: .*did not answer within 1\.5s",
+    ):
+        await DockerBackend().open(DockerConfig(), asked)
+    took = time.monotonic() - began
 
     assert took < WITHIN
     name = _name_of(_run_of(far))
@@ -697,14 +712,20 @@ async def test_a_service_a_stalled_manager_creates_after_all_is_removed_only_if_
 async def test_a_daemon_that_does_not_take_a_container_down_does_not_hold_up_closing(
     far: Fakes, work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    driver = _opened(f"work=docker{work}")
-    try:
-        await probe(driver)
-    finally:
-        far.stall(monkeypatch, "rm")
-        began = time.monotonic()
-        await driver.close()
-        took = time.monotonic() - began
+    from hmz.envbackends import OpenRequest
+    from hmz.envbackends.builtin.docker.docker_backend import (
+        DockerBackend,
+        DockerConfig,
+    )
+
+    # The backend itself, in this process: what bounds it here is what it is bound by.
+    backend = DockerBackend()
+    asked = OpenRequest(name="hmz-work", runtime="", role="work", workdir=str(work))
+    box = await backend.open(DockerConfig(), asked)
+    far.stall(monkeypatch, "rm")
+    began = time.monotonic()
+    await backend.close(box)
+    took = time.monotonic() - began
 
     assert took < WITHIN
     assert [one for one in far.calls("docker") if one[:2] == ["rm", "--force"]]
@@ -766,10 +787,9 @@ def test_a_placement_anchors_the_agent_to_the_machine_it_names(
 
     placement = driver.placement()
 
+    # Where it is reached is the backend's to say once it brings the container up.
     assert placement.workdir == PurePosixPath(work)
-    assert isinstance(placement.machine, AnchoredConfig)
-    assert placement.machine.anchor.target.startswith("docker://humanize-local-work-")
-    assert placement.machine.anchor.workspace == str(work)
+    assert placement.machine is None
     assert not far.calls("docker")
 
 

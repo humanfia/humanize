@@ -196,11 +196,40 @@ def test_an_ssh_workdir_neither_absolute_nor_under_home_is_unavailable(
         open_env(_spec(EnvBackendKind.SSH, "gpu", workdir))
 
 
-# -------------------------------------------------------------- docker, swarm, Apple, Slurm
+# ---------------------------------------------------------------------------------- docker
+
+
+def test_docker_is_opened_by_its_package_on_a_runtime_saved_or_the_default_here() -> (
+    None
+):
+    settings.changes(
+        lambda kept: (
+            kept.setdefault("runtimes", {})
+            .setdefault("docker", {})
+            .update(box={"endpoint": "local", "workdir": "/srv", "fallback": []})
+        )
+    )
+
+    named = open_env(_spec(EnvBackendKind.DOCKER, "box"))
+    default = open_env(_spec(EnvBackendKind.DOCKER, workdir="~/repo"))
+
+    assert isinstance(named, MachineEnvDriver)
+    assert (named.backend, named.provider, named.workdir) == (
+        EnvBackendKind.DOCKER,
+        "box",
+        PurePosixPath("/srv/x"),
+    )
+    # Where `~` is, is the backend's to say once it brings the container up.
+    assert (default.provider, default.workdir) == ("", PurePosixPath("~/repo"))
+    assert not named.available
+    with pytest.raises(EnvUnavailable, match="no docker runtime is saved as 'nobody'"):
+        open_env(_spec(EnvBackendKind.DOCKER, "nobody"))
+
+
+# --------------------------------------------------------------- swarm, Apple, Slurm
 
 
 _RUNTIMES = [
-    (EnvBackendKind.DOCKER, machines.DOCKER, "docker host"),
     (EnvBackendKind.SWARM, machines.SWARM, "docker swarm"),
     (EnvBackendKind.APPLE_CONTAINER, machines.APPLE_CONTAINER, "apple-container host"),
     (EnvBackendKind.SLURM, machines.SLURM, "Slurm cluster"),
@@ -241,10 +270,7 @@ def test_a_runtime_nobody_saved_or_that_cannot_be_read_is_unavailable(
         open_env(_spec(backend, "broken"))
 
 
-@pytest.mark.parametrize(
-    ("backend", "kind"),
-    [(EnvBackendKind.DOCKER, machines.DOCKER), (EnvBackendKind.SWARM, machines.SWARM)],
-)
+@pytest.mark.parametrize(("backend", "kind"), [(EnvBackendKind.SWARM, machines.SWARM)])
 def test_a_home_workdir_is_only_for_a_daemon_on_this_machine(
     saved: dict[tuple[str, str], Runtime], backend: EnvBackendKind, kind: str
 ) -> None:

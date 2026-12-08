@@ -8,7 +8,7 @@ description: Write the kind of machine environments are brought up on, as a pack
 An env backend is the kind of machine an environment is brought up on: what `-e <backend>@<runtime>/<path>` names before the `@`. This machine, an ssh host, a container on a docker daemon and a job on a Slurm cluster are each one, and a sandbox platform of your own can be one too. A backend is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root, and is written against `hmz.envbackends`.
 
 ::: warning In progress
-hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages; until each has, hmz opens it itself, and a package found under its id opens its environments in its place.
+hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages; until each has, hmz opens it itself, and a package found under its id opens its environments in its place. `docker` already is one: [`hmz/src/hmz/envbackends/builtin/docker/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/envbackends/builtin/docker) is a worked example of a backend that shares a runtime between runs, sweeps what dead runs left and checks a runtime for the settings page.
 :::
 
 ## The package
@@ -36,7 +36,7 @@ A backend has three methods, each `async`:
 
 - `open(config, req) -> Sandbox` brings a machine up for a role, or answers the one already up under `req.name`. It may wait as long as the machine takes, and report how it goes through `req.progress`. It raises `ResourceUnmet` when the runtime has not got what the role asks, `EnvUnavailable` when no machine can be had, and `EnvConnectionError` when what the runtime names cannot be reached.
 - `close(sandbox)` takes the machine down. Closing one already gone is not an error.
-- `check(config) -> Check` says whether a runtime is usable, as the settings page's check does.
+- `check(config) -> Check` says whether a runtime is usable, as the settings page's check does. Its `details` may carry what else it found for the page to show: `version`, `short` (what the runtime is set to hand out and has not got), `gpus`, `usable`, `runtimes`, `home` and `nodes`.
 
 A `Sandbox` says how hmz reaches the machine. Its `target` is any target coganchor reads: `local`, `ssh://…`, `docker://…`, `apple-container://…`, `slurm://…`, or `exec://…`. Files, commands and terminals there are then coganchor's, the same on every backend.
 
@@ -82,7 +82,9 @@ hmz opens a machine the first time a role's environment is used, after asking `s
 
 - A `target` of `local` is this machine. hmz runs commands and reads and writes files here directly, as it does for `local/<path>`, and an agent working there runs here too.
 - Any other `target` is reached through coganchor, which ships its `coganchor` program there and runs an anchor. Files, commands and terminals go over the anchor, and an agent working there is put on it.
-- `resources`, where the sandbox gives it, is what a flow's resource mixins see. Otherwise hmz reads what the machine has.
+- `resources`, where the sandbox gives it, is what a flow's resource mixins see, amount by amount: one the backend leaves unset, such as the CPUs of a container given no CPU limit, is what hmz finds the machine to have.
+- `workdir` is where the environment works on the machine. A backend may answer another path than the one asked, such as `~/repo` resolved to this user's home for a container that mounts it; hmz then works in that path.
+- `mirrors`, where a backend sets it, is a directory on this machine under which an agent anchored to the machine keeps its mirror of each workdir. Set it when the machine's files may be this machine's own at the same paths, as a container of a local daemon with the workdir mounted. hmz deletes it when it closes the machine, whether or not `managed` is true.
 
 A backend that runs commands itself answers `target="exec"`:
 

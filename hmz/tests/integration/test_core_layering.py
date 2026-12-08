@@ -106,8 +106,19 @@ ALLOWED: dict[str, set[str]] = {
     # What an env backend imports: the interface, and the flow API's errors it raises as its own.
     # Its host serves it over a pipe in JSON-RPC, which `rpc` is and names nothing.
     "hmz.envbackends": {"hmz.flows", "hmz.rpc"},
+    # Humanize's own backends, packages its host loads as any other's: besides the interface,
+    # the machines coganchor brings up and reaches, which are what they drive.
+    "hmz.envbackends.builtin": {
+        "hmz.coganchor",
+        "hmz.envbackends",
+        "hmz.flows",
+        "hmz.rpc",
+    },
     "hmz.runtime.doing": {
         "hmz.coganchor",
+        # A runtime of an env backend package checked as the backend checks one, in its host.
+        "hmz.envbackends",
+        "hmz.runtime.backending",
         # The daemons a frontend may switch between, which `Hmz.daemons` and ai-chan hold.
         "hmz.reach.daemons",
         "hmz.rpc",

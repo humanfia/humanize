@@ -155,8 +155,9 @@ hmz backends install @team/e2b
 hmz backends remove e2b
 ```
 
-A backend in your project's `.hmz/backends/` hides one of the same id that you installed, which
-hides one from a flowverse, which hides Humanize's own. `hmz backends install` also installs the
+`hmz backends list` shows Humanize's own as `builtin`; `docker` is one of them. A backend in
+your project's `.hmz/backends/` hides one of the same id that you installed, which hides one
+from a flowverse, which hides Humanize's own. `hmz backends install` also installs the
 Python packages the backend depends on, with `uv`. See
 [env-backend](/reference/hmz-toml#env-backend) and the
 [CLI reference](/reference/cli#hmz-backends).

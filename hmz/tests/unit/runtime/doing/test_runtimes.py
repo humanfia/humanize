@@ -9,11 +9,14 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import machines, transport
+from hmz.coganchor import transport
 from hmz.coganchor.machines import apple_container, sshconfig, store, swarm
-from hmz.flows import EnvConnectionError
+from hmz.envbackends import Check
+from hmz.envbackends import Resources as EnvResources
+from hmz.flows import EnvConnectionError, EnvUnavailable
 from hmz.model import machines as kinds
 from hmz.runtime import Runtimes
+from hmz.runtime.backending import finding, hosting
 from hmz.runtime.doing.runtimes import Checked
 from hmz.runtime.flowing import environing_ssh
 
@@ -320,125 +323,120 @@ def _info(**more: Any) -> str:
     )
 
 
+@dataclass
+class Kept:
+    """A runtime of a backend that is an env backend package, as the store reads one."""
+
+    backend: str = "docker"
+    name: str = "gpubox"
+    endpoint: str = "local"
+
+    def held(self) -> dict[str, Any]:
+        return {
+            "backend": self.backend,
+            "name": self.name,
+            "endpoint": self.endpoint,
+            "workdir": "/srv",
+            "fallback": [],
+        }
+
+
+@dataclass
+class Host:
+    """A backend's host, answering every check with `said`, or raising `raises`."""
+
+    said: Check | None = None
+    raises: BaseException | None = None
+    asked: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+
+    async def check(self, config: dict[str, Any]) -> Check:
+        self.asked.append(dict(config))
+        if self.raises is not None:
+            raise self.raises
+        assert self.said is not None
+        return self.said
+
+
 @pytest.fixture
-def gpus(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    asked: list[dict[str, Any]] = []
+def host(monkeypatch: pytest.MonkeyPatch) -> Host:
+    """Every backend a package of the id asked for, run in this one host."""
+    made = Host()
 
-    def listed(devices: list[Any]) -> tuple[str, ...]:
-        return tuple(str(one["ID"]) for one in devices)
+    def named(backend: str) -> object | None:
+        return None if backend == "nobody" else ONE
 
-    def usable(
-        daemon: str, image: str, devices: list[Any], *, seconds: float, fresh: bool
-    ) -> tuple[tuple[str, str], ...]:
-        asked.append({"daemon": daemon, "image": image, "fresh": fresh})
-        return (("gpu0", "GPU-uuid-0"),)
+    monkeypatch.setattr(finding, "named", named)
 
-    monkeypatch.setattr(machines, "gpus_listed", listed)
-    monkeypatch.setattr(machines, "gpus_usable", usable)
-    return asked
+    def hosted(backend: object) -> Host:
+        del backend
+        return made
+
+    monkeypatch.setattr(hosting, "hosted", hosted)
+    return made
 
 
-def test_a_docker_daemon_is_held_up_against_what_it_hands_out(
-    machine: Machine, gpus: list[dict[str, Any]]
-) -> None:
-    machine.said["docker"] = (
-        0,
-        _info(DiscoveredDevices=[{"ID": "gpu0"}, {"ID": "gpu1"}]),
-        "",
+def test_a_packaged_backends_runtime_is_checked_by_the_package(host: Host) -> None:
+    host.said = Check(
+        ok=True,
+        message="docker 29.1",
+        resources=EnvResources(cpu_count=8, memory=1000, gpu_count=2, gpu_memory=7),
+        details={
+            "version": "29.1",
+            "runtimes": ["nvidia", "runc"],
+            "gpus": ["0", "1"],
+            "usable": ["0"],
+            "short": ["it has no GPU 9"],
+            "else": {"read": "past"},
+        },
     )
-    saved = Docker(
-        cpus=16, memory=2000, gpus=("gpu0", "gpu1", "gpu9"), runtime="kata", image="img"
+
+    said = _check(Kept())
+
+    assert host.asked == [{"name": "gpubox", "endpoint": "local"}]
+    assert said == Checked(
+        reached=True,
+        cpus=8.0,
+        memory=1000,
+        gpus=("0", "1"),
+        usable=("0",),
+        gpu_memory=7,
+        runtimes=("nvidia", "runc"),
+        version="29.1",
+        short=("it has no GPU 9",),
     )
 
-    said = _check(saved)
 
-    assert said.reached is True
-    assert (said.cpus, said.memory, said.version) == (8.0, 1000, "27.0")
-    assert said.runtimes == ("nvidia", "runc")
-    assert said.gpus == ("gpu0", "gpu1")
-    assert said.usable == ("gpu0",)
-    assert said.short == (
-        "it is to hand out 16 CPUs and has 8",
-        "it is to hand out 2000 bytes and has 1000",
-        "it has no GPU gpu9",
-        "GPU gpu1 does not answer",
-        "it has no OCI runtime kata",
+def test_a_packaged_backends_runtime_that_is_not_usable_says_why(host: Host) -> None:
+    host.said = Check(ok=False, message="Cannot connect to the Docker daemon")
+
+    assert _check(Kept()) == Checked(
+        reached=False, said="Cannot connect to the Docker daemon"
     )
-    assert gpus == [{"daemon": "unix:///docker.sock", "image": "img", "fresh": True}]
-    assert machine.asked[0]["argv"] == ["docker", "info", "--format", "{{json .}}"]
-
-
-def test_a_docker_daemon_with_room_and_no_gpus_is_short_of_nothing(
-    machine: Machine, gpus: list[dict[str, Any]]
-) -> None:
-    machine.said["docker"] = (0, _info(), "")
-
-    said = _check(Docker(cpus=2, memory=10))
-
-    assert said.short == ()
-    assert said.gpus == ()
-    assert said.usable is None
-    assert gpus == []
 
 
 @pytest.mark.parametrize(
-    ("answer", "why"),
+    ("raises", "why"),
     [
-        (
-            (1, "", "Cannot connect to the Docker daemon\n"),
-            "Cannot connect to the Docker daemon",
-        ),
-        ((0, json.dumps({"ServerErrors": ["a", "b"]}), ""), "a; b"),
-        ((0, "not json", ""), "exit status 0"),
-        ((0, "[1, 2]", ""), "exit status 0"),
+        (EnvUnavailable("the runtime gpubox cannot be read"), "cannot be read"),
+        (TimeoutError(), "it did not answer within 45s"),
     ],
+    ids=["refused", "late"],
 )
-def test_a_docker_daemon_that_does_not_answer_says_why(
-    answer: tuple[int, str, str], why: str, machine: Machine
+def test_a_packaged_backends_check_that_fails_says_why(
+    host: Host, raises: BaseException, why: str
 ) -> None:
-    machine.said["docker"] = answer
+    host.raises = raises
 
-    assert _check(Docker()) == Checked(reached=False, said=why)
+    said = _check(Kept())
+
+    assert not said.reached
+    assert why in said.said
 
 
-@pytest.mark.parametrize(
-    ("answer", "said"),
-    [
-        (
-            (0, "true\n", ""),
-            Checked(reached=True, cpus=8.0, memory=1000, version="27.0"),
-        ),
-        (
-            (0, "false\n", ""),
-            Checked(reached=False, said="the container build-box is not running"),
-        ),
-        (
-            (1, "", "Error: No such container: build-box\n"),
-            Checked(reached=False, said="Error: No such container: build-box"),
-        ),
-    ],
-    ids=["running", "stopped", "missing"],
-)
-def test_a_daemon_naming_a_running_container_is_asked_only_whether_it_runs(
-    answer: tuple[int, str, str],
-    said: Checked,
-    machine: Machine,
-    gpus: list[dict[str, Any]],
-) -> None:
-    machine.said["docker"] = (0, _info(DiscoveredDevices=[{"ID": "gpu0"}]), "")
-    machine.said["docker inspect"] = answer
+def test_a_runtime_of_no_backend_there_is_says_so(host: Host) -> None:
+    said = _check(Kept(backend="nobody"))
 
-    assert _check(Docker(container="build-box")) == said
-    assert [one["argv"] for one in machine.asked][1] == [
-        "docker",
-        "inspect",
-        "--type",
-        "container",
-        "--format",
-        "{{.State.Running}}",
-        "build-box",
-    ]
-    assert gpus == []
+    assert said == Checked(reached=False, said="there is no env backend nobody here")
 
 
 # ------------------------------------------------------------------ swarm

@@ -236,12 +236,21 @@ class Sandbox(BaseModel):
         :class:`CanExec` may answer `exec` alone, for its machine to be reached through
         :mod:`hmz.envbackends.bridge`, whose `exec://` target Humanize spells in its place.
       workdir: The directory on the machine the environment works in, absolute or `~/…`.
-      resources: What the machine was given, as a flow's resource mixins read it.
+      resources: What the machine was given, as a flow's resource mixins read it: each amount
+        it sets; one it leaves unset -- a CPU count where the machine was given no limit --
+        is what the machine is found to have once it is reached.
       managed: Whether Humanize brought the machine up and so takes it down on close; False
         for one the runtime names, which close leaves running.
       placement_harness: Where a session working in the environment runs its harness: `env`
         for the one installed on the machine, `machine` for Humanize's own carried there,
         `auto` for whichever the flow and the machine allow.
+      mirrors: A directory of this machine an agent anchored to the machine keeps its
+        mirrors of the workdir under, one per workdir, and which Humanize removes once it is
+        done with the machine, managed or not -- where it is an absolute path under Humanize's
+        state directory (`hmz.state()`); one anywhere else is used and never removed. "" for
+        a mirror at the path the workdir has on the machine. What a machine whose files may
+        be this machine's own at the same paths -- a container of a daemon here, the workdir
+        mounted into it -- needs: a mirror there would be the workdir itself.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -252,6 +261,7 @@ class Sandbox(BaseModel):
     resources: Resources = Resources()
     managed: bool = True
     placement_harness: Literal["auto", "env", "machine"] = "auto"
+    mirrors: str = ""
 
 
 class Check(BaseModel):
@@ -261,6 +271,12 @@ class Check(BaseModel):
       ok: Whether a machine can be brought up from it now.
       message: One line saying what was found, or why it is not usable.
       resources: What it may hand out all told, where it could be asked; None where not.
+      details: What else was found, each by name, for whoever shows the check: the settings
+        page shows `version` (the platform's own, as a string), `short` (what the runtime is
+        to hand out and has not got, a list of lines), `gpus` (every GPU listed, by id),
+        `usable` (those of them that answer, or null where nobody could ask), `runtimes`
+        (what a machine may be run under, the default first), `home` (the login's home) and
+        `nodes` (the hosts that may take a machine), and reads past anything else.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -268,6 +284,7 @@ class Check(BaseModel):
     ok: bool
     message: str = ""
     resources: Resources | None = None
+    details: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
 
 
 @runtime_checkable

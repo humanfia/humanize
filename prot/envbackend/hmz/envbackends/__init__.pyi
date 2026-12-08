@@ -151,10 +151,16 @@ class Sandbox(pydantic.BaseModel):
     (this machine, reached without coganchor), `ssh://`, `docker://`, `apple-container://`,
     `slurm://`, `exec://` -- or, from a backend that is a `CanExec`, `exec` alone: the machine
     reached through `python -m hmz.envbackends.bridge`, whose `exec://` target hmz spells and
-    answers in its place. `workdir`: absolute or `~/...` on the machine. `resources`: what
-    it was given (default `Resources()`). `managed`: whether `close` takes it down (default
-    True). `placement_harness`: where a session's harness runs, `env` (installed on the
-    machine), `machine` (hmz's carried there) or `auto` (default).
+    answers in its place. `workdir`: absolute or `~/...` on the machine; where it differs
+    from the request's, every path under the request's is taken to be under it. `resources`:
+    what it was given (default `Resources()`); an amount the backend leaves unset (absent from
+    the JSON the host answers `open` with) is what hmz finds the machine to have once reached.
+    `managed`: whether `close` takes it down (default True). `placement_harness`: where a
+    session's harness runs, `env` (installed on the machine), `machine` (hmz's carried there)
+    or `auto` (default). `mirrors`: a directory of this machine under which an agent anchored
+    to the machine keeps a mirror of each workdir, which hmz deletes once done with the
+    machine, `managed` or not, where it is absolute and under `${XDG_STATE_HOME}/hmz/` (and
+    never deletes otherwise); "" (default) for a mirror at the workdir's own path.
     """
 
     handle: str
@@ -163,17 +169,22 @@ class Sandbox(pydantic.BaseModel):
     resources: Resources
     managed: bool
     placement_harness: Literal["auto", "env", "machine"]
+    mirrors: str
 
 class Check(pydantic.BaseModel):
     """What `EnvBackend.check` found; frozen.
 
     `ok`: a machine can be brought up now. `message`: one line, "" by default.
     `resources`: what the runtime may hand out all told, or None (default) where unknown.
+    `details`: what else was found, by name, JSON values (default empty); hmz's
+    `runtimes.check` answers `version` (string), `short`, `gpus`, `usable` (or null),
+    `runtimes`, `nodes` (lists of strings) and `home` (string) from it, and ignores any other.
     """
 
     ok: bool
     message: str
     resources: Resources | None
+    details: dict[str, pydantic.JsonValue]
 
 @runtime_checkable
 class EnvBackend[C: Config](Protocol):

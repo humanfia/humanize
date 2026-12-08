@@ -59,6 +59,23 @@ def _held(record: Path) -> bool:
 
 
 @pytest.fixture(autouse=True)
+def _backend_hosts_end_with_their_test() -> Iterator[None]:
+    """Ends the host every env backend a test opened an environment of runs in.
+
+    A host lives as long as the process that started it, which is the whole run of tests: one
+    left running would answer the next test with what the environment of this one was -- a
+    stand-in `docker` on a `PATH` that test is done with -- rather than start afresh in its.
+    """
+    yield
+    from hmz.runtime.backending.finding import backends
+    from hmz.runtime.backending.hosting import hosted
+
+    with contextlib.suppress(OSError):
+        for one in backends().backends:
+            hosted(one).stop()
+
+
+@pytest.fixture(autouse=True)
 def _controllers_end_with_their_test(_machine_temp: None) -> Iterator[None]:
     """Ends every `coganchor controller` a test left running under its own `TMPDIR`.
 

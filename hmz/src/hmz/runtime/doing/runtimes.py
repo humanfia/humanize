@@ -5,10 +5,11 @@ Slurm cluster this machine submits to, written down under a name, which an `-e` 
 instead of spelling out how it is reached.
 The store is :mod:`hmz.coganchor.machines.store` and reading an ssh config is
 :mod:`hmz.coganchor.machines.sshconfig`; both are reached from here, and so is asking one of
-them what it has -- which is the ssh probe a run itself makes, the docker daemon's own
-`docker info`, a swarm manager's `docker info` and `docker node ls`, `container system
-status`, or the cluster's `sinfo` -- so that a runtime written down one way is one every way
-in offers a moment later, and checked the same way wherever it is checked from.
+them what it has -- which is the ssh probe a run itself makes, a swarm manager's `docker info`
+and `docker node ls`, `container system status`, or the cluster's `sinfo`; or, for a backend
+that is an env backend package -- docker's among them -- the package's own check, in the host
+it runs in -- so that a runtime written down one way is one every way in offers a moment
+later, and checked the same way wherever it is checked from.
 """
 
 from __future__ import annotations
@@ -25,20 +26,25 @@ from hmz.model import machines
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from hmz.envbackends import Check
     from hmz.model.machines import (
         AppleContainerRuntime,
-        DockerRuntime,
         Runtime,
         SlurmRuntime,
         SSHHost,
         SSHRuntime,
         SwarmRuntime,
     )
+    from hmz.runtime.backending.finding import Backend
 
 __all__ = ["Checked", "Runtimes"]
 
 #: How long a runtime is given to answer when it is checked.
 CHECKING = 30.0
+
+#: How long beyond that an env backend's host is given to start and carry the check: a
+#: backend checks a runtime in its own time, the host's being no part of it.
+_HOSTING = 15.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,11 +228,13 @@ class Runtimes:
 
         An ssh host is asked what a run asks one when it is first reached -- its home, CPUs,
         memory and GPUs -- down the road a run takes to it, with nobody to type a password;
-        a docker daemon is asked `docker info`, and what it was written down as handing out
-        is held up against what it has; a swarm's manager is asked `docker info`, whether it
-        manages an active swarm, and `docker node ls`, which of its nodes may take a task;
-        Apple's container system is asked whether it is running, and held up against the Mac;
-        and a Slurm cluster is asked `sinfo`, which nodes of its partition may take a job.
+        a swarm's manager is asked `docker info`, whether it manages an active swarm, and
+        `docker node ls`, which of its nodes may take a task; Apple's container system is
+        asked whether it is running, and held up against the Mac; and a Slurm cluster is
+        asked `sinfo`, which nodes of its partition may take a job. A runtime of any other
+        backend is its env backend package's to check -- a docker daemon is Humanize's own
+        `docker` package's, which asks `docker info` and holds what the runtime was written
+        down as handing out up against it -- in the host the package runs in.
 
         Args:
           runtime: The runtime.
@@ -252,9 +260,89 @@ class Runtimes:
                 return _apple_container(runtime, seconds)
             if isinstance(runtime, SlurmRuntime):
                 return _slurm(runtime, seconds)
-            return _docker(runtime, seconds)
         except (ValueError, OSError, RuntimeError) as error:
             return Checked(reached=False, said=str(error))
+        found = _package(runtime.backend)
+        if found is None:
+            return Checked(
+                reached=False, said=f"there is no env backend {runtime.backend} here"
+            )
+        return _packaged(found, runtime, seconds)
+
+
+def _package(backend: str) -> Backend | None:
+    """The env backend package a backend's id is answered by, or None for none."""
+    from hmz.runtime.backending.finding import named
+
+    try:
+        return named(backend)
+    except OSError:
+        return None
+
+
+def _packaged(found: Backend, runtime: Runtime, seconds: float) -> Checked:
+    """A runtime of an env backend package, asked as the backend checks one.
+
+    Through the host the backend runs in for this process, and given so long: what it found
+    is what a check says, the amounts it may hand out among it, and what else it found by
+    name -- the version, what it is short of, its GPUs -- where the backend said so.
+    """
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    from hmz.runtime.backending.hosting import hosted
+    from hmz.runtime.flowing.environing_backend import config_of
+
+    config = config_of(runtime.held(), runtime.name)
+
+    async def asked() -> Check:
+        # Its own time, and the host's to start and answer besides.
+        return await asyncio.wait_for(hosted(found).check(config), seconds + _HOSTING)
+
+    def run() -> Check:
+        # Not `asyncio.run`, which would wait on a host still starting once given up on.
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(asked())
+        finally:
+            loop.close()
+
+    # On a loop of its own, in a thread of its own: this may be called from one running.
+    with ThreadPoolExecutor(1) as one:
+        try:
+            said = one.submit(run).result()
+        except TimeoutError:
+            return Checked(
+                reached=False, said=f"it did not answer within {seconds + _HOSTING:g}s"
+            )
+        except Exception as error:  # noqa: BLE001 -- whatever it was is why it said nothing
+            return Checked(reached=False, said=str(error) or type(error).__name__)
+    if not said.ok:
+        return Checked(reached=False, said=said.message)
+    details = said.details
+    has = said.resources
+
+    def listed(key: str) -> tuple[str, ...]:
+        value = details.get(key)
+        return (
+            tuple(str(one) for one in cast("list[Any]", value))
+            if isinstance(value, list)
+            else ()
+        )
+
+    return Checked(
+        reached=True,
+        home=str(details.get("home") or ""),
+        cpus=float(has.cpu_count) if has is not None else 0.0,
+        memory=has.memory if has is not None else 0,
+        gpus=listed("gpus"),
+        usable=listed("usable") if isinstance(details.get("usable"), list) else None,
+        gpu_memory=has.gpu_memory if has is not None else 0,
+        runtimes=listed("runtimes"),
+        version=str(details.get("version") or ""),
+        short=listed("short"),
+        nodes=listed("nodes"),
+    )
 
 
 def _asked(argv: list[str], seconds: float) -> tuple[int, str, str]:
@@ -312,128 +400,6 @@ def _ssh(runtime: SSHRuntime, seconds: float) -> Checked:
         gpus=tuple(str(one) for one in range(held.gpu_count)),
         gpu_memory=held.gpu_memory,
     )
-
-
-def _docker(saved: DockerRuntime, seconds: float) -> Checked:
-    """A docker daemon, asked `docker info`, and held up against what it was given.
-
-    And, where it lists a GPU, which of them answer: a GPU that has failed since the daemon's
-    CDI specs were written is listed still, and is handed to nobody -- asked of containers of
-    the runtime's image, as a run asks before it hands one out. A runtime naming a running
-    container hands out nothing and starts nothing, so it is asked only whether that
-    container is running.
-    """
-    from hmz.coganchor.machines import gpus_listed, gpus_usable, store
-    from hmz.runtime.flowing.environing_docker import IMAGE
-
-    began = time.monotonic()
-    asking = store.daemon(saved).docker("info", "--format", "{{json .}}")
-    status, out, err = _asked(asking, seconds)
-    try:
-        said: object = json.loads(out) if out.strip() else {}
-    except ValueError:
-        said = {}
-    info = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
-    errors = [str(one) for one in cast("list[Any]", info.get("ServerErrors") or [])]
-    if status or errors or not info.get("ServerVersion"):
-        return Checked(reached=False, said="; ".join(errors) or _last(err, status))
-    if saved.container:
-        left = seconds - (time.monotonic() - began)
-        if left <= 0:
-            return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
-        return _attached(saved, info, left)
-    runtimes = [str(one) for one in cast("dict[str, Any]", info.get("Runtimes") or {})]
-    default = str(info.get("DefaultRuntime") or "")
-    if default in runtimes:
-        runtimes.remove(default)
-        runtimes.insert(0, default)
-    devices = cast("list[Any]", info.get("DiscoveredDevices") or [])
-    gpus = gpus_listed(devices)
-    # Asked afresh, in what is left of the time it was given: somebody checking may have
-    # just seen to a GPU a run was told had failed.
-    left = seconds - (time.monotonic() - began)
-    answered = (
-        gpus_usable(
-            str(store.daemon(saved)),
-            saved.image or IMAGE,
-            devices,
-            seconds=left,
-            fresh=True,
-        )
-        if gpus and left > 0
-        else None
-    )
-    usable = None if answered is None else _answering(gpus, answered)
-    cpus, memory = float(info.get("NCPU") or 0), int(info.get("MemTotal") or 0)
-    short: list[str] = []
-    if saved.cpus > cpus:
-        short.append(f"it is to hand out {saved.cpus:g} CPUs and has {cpus:g}")
-    if saved.memory > memory:
-        short.append(f"it is to hand out {saved.memory} bytes and has {memory}")
-    if gpus and (missing := [one for one in saved.gpus if one not in gpus]):
-        short.append(f"it has no GPU {', '.join(missing)}")
-    if usable is not None and (
-        failed := [one for one in saved.gpus if one in gpus and one not in usable]
-    ):
-        short.append(
-            f"GPU {', '.join(failed)} "
-            + ("does not answer" if len(failed) == 1 else "do not answer")
-        )
-    if saved.runtime and saved.runtime not in runtimes:
-        short.append(f"it has no OCI runtime {saved.runtime}")
-    return Checked(
-        reached=True,
-        cpus=cpus,
-        memory=memory,
-        gpus=gpus,
-        usable=usable,
-        runtimes=tuple(runtimes),
-        version=str(info.get("ServerVersion") or ""),
-        short=tuple(short),
-    )
-
-
-def _attached(saved: DockerRuntime, info: dict[str, Any], seconds: float) -> Checked:
-    """A runtime naming a running container, whose daemon answered: whether it is running."""
-    from hmz.coganchor.machines import store
-
-    status, out, err = _asked(
-        store.daemon(saved).docker(
-            "inspect",
-            "--type",
-            "container",
-            "--format",
-            "{{.State.Running}}",
-            saved.container,
-        ),
-        seconds,
-    )
-    if status or out.strip() != "true":
-        return Checked(
-            reached=False,
-            said=_last(err, status)
-            if status
-            else f"the container {saved.container} is not running",
-        )
-    return Checked(
-        reached=True,
-        cpus=float(info.get("NCPU") or 0),
-        memory=int(info.get("MemTotal") or 0),
-        version=str(info.get("ServerVersion") or ""),
-    )
-
-
-def _answering(
-    gpus: tuple[str, ...], answered: tuple[tuple[str, str], ...]
-) -> tuple[str, ...]:
-    """Which of the GPUs a daemon lists answer, by the ids it lists them by.
-
-    Args:
-      gpus: What it lists, by CDI name or UUID.
-      answered: What answers, as `(name, uuid)`.
-    """
-    known = {id_ for pair in answered for id_ in pair}
-    return tuple(one for one in gpus if one in known)
 
 
 def _apple_container(saved: AppleContainerRuntime, seconds: float) -> Checked:

@@ -2,15 +2,16 @@
 # {source:name} is a value known only at run time: {arg:backend} and {arg:runtime} what a
 # backend passes `sharing.held`, {label:pid} the `humanize.pid` label of a machine it passes
 # `sharing.stale`, {arg:package} and {arg:site} the PACKAGE and --site DIR the host and the
-# bridge are started with.
+# bridge are started with; {settings:runtimes} a runtime's endpoint, as settings.toml keeps it.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # These are the effects of hmz.envbackends itself, run inside a backend's process: the host
 # (`python -m hmz.envbackends.host`, hmz-envbackend-host(1)), the bridge
 # (`python -m hmz.envbackends.bridge`, hmz-envbackend-bridge(1)) and what a backend calls of
 # it. What a backend does -- the commands it runs, the hosts it reaches -- is that backend's,
-# and is in no manifest of hmz's; starting the host is in prot/daemon/effects.yaml, and the
-# bridge is an exec:// target's {target:argv} in prot/coganchor/effects.yaml. The host's
-# standard input and output carry host.openrpc.json, and the bridge's those of its command:
+# and is in no manifest of hmz's, but for hmz's own built-in backends, whose lines below say
+# so; starting the host is in prot/daemon/effects.yaml, and the bridge is an exec:// target's
+# {target:argv} in prot/coganchor/effects.yaml. The host's standard input and output carry
+# host.openrpc.json, and the bridge's those of its command:
 # both are inbound interfaces, not observability.
 version: 1
 unit: envbackend
@@ -20,19 +21,30 @@ filesystem:
     - "{arg:package}/hmz.toml"  # the host and the bridge, for [backend] object
     - "{arg:package}/**"  # the backend's modules, imported
     - "{arg:site}/**"  # what it depends on, imported, and the .pth files there
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # used by hmz's built-in docker backend: the ssh runtime an ssh:<name> endpoint names, and the setting coganchor
+    - bin/*/coganchor  # used by hmz's built-in docker backend: the build shipped into a container, beside the package hmz.coganchor
   write:
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:backend}.{arg:runtime}.lock  # sharing.held: opened to append, nothing written, flock'd
     - ${TMPDIR}/hmz-{uid}/.{arg:backend}.{arg:runtime}.lock
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker backend: a container's private mirror and the --cidfile docker writes
+    - ${XDG_RUNTIME_DIR}/hmz/**  # used by hmz's built-in docker backend: the coganchor controller it asks a new container of, started where none runs
+    - ${TMPDIR}/hmz-{uid}/**
   create:
     - ${XDG_RUNTIME_DIR}/hmz/  # the machine directory, mode 0700, where missing
     - ${TMPDIR}/hmz-{uid}/
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:backend}.{arg:runtime}.lock
     - ${TMPDIR}/hmz-{uid}/.{arg:backend}.{arg:runtime}.lock
-  delete: []
-  tmpdir: false
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker backend: a container's private mirror and the --cidfile docker writes
+    - ${XDG_RUNTIME_DIR}/hmz/**  # used by hmz's built-in docker backend: the coganchor controller it asks a new container of, started where none runs
+    - ${TMPDIR}/hmz-{uid}/**
+  delete:
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker backend: a container's private mirror, with the container
+    - ${XDG_STATE_HOME}/hmz/envs/mirrors/**  # used by hmz's built-in docker backend: the mirrors of a container a dead run left
+  tmpdir: true  # used by hmz's built-in docker backend: a container's private mirror, hmz.* in it
 
 network:
-  outbound: []
+  outbound:
+    - docker+{settings:runtimes}  # used by hmz's built-in docker backend: a runtime's daemon, tcp://, ssh://, a context or a Unix socket, dialled by `docker`
   listen: []
 
 env:
@@ -41,12 +53,28 @@ env:
     - TMPDIR  # where XDG_RUNTIME_DIR names none, as Python's temporary directory is found
     - TEMP
     - TMP
-  write: []
+    - XDG_STATE_HOME  # used by hmz's built-in docker backend: where the mirrors of its containers are kept
+    - XDG_CONFIG_HOME  # used by hmz's built-in docker backend: where settings.toml is
+    - HOME  # used by hmz's built-in docker backend: a ~/ workdir on docker's default here
+    - PATH  # used by hmz's built-in docker backend: where `docker` is, and the front of it a daemon's ssh shim goes on
+  write:
+    - SSH_ASKPASS_REQUIRE  # used by hmz's built-in docker backend: never, for the `docker` that checks a runtime, so an ssh endpoint fails rather than asks
+    - PATH  # used by hmz's built-in docker backend: an ssh shim first on it, for a daemon reached over ssh with options
+    - DOCKER_HOST  # used by hmz's built-in docker backend: removed by `env -u`, for a daemon other than the default
+    - DOCKER_CONTEXT
+    - DOCKER_TLS
+    - DOCKER_TLS_VERIFY
+    - DOCKER_CERT_PATH
 
 subprocess:
-  exec: []
+  exec:
+    - docker  # used by hmz's built-in docker backend: info, ps, inspect, run, rm; and run --entrypoint nvidia-smi, asking which GPUs answer
+    - env  # used by hmz's built-in docker backend: `env -u DOCKER_HOST ... docker`, for a daemon other than the default
+    - coganchor  # used by hmz's built-in docker backend: the controller, started where none runs, which checks a container it brought up
+
   ipc:
     - signal:0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent
+    - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock  # used by hmz's built-in docker backend: the coganchor controller, asked to reach a new container
 
 system:
   clock: false
