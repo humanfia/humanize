@@ -212,11 +212,11 @@ CLI_EDGES: set[str] = {
     # Named by nothing any more: `hmz skills` and `hmz update` read their version off the
     # installed metadata, as `__version__` did.
     "hmz.coganchor",
-    # `hmz skills`: where each agent finds its user's skills.
+    # No longer named: `hmz skills` asks the daemon's `harnesses.skills`.
     "hmz.coganchor.backends",
-    # Printing a run: `PriceError`, `cost`.
+    # No longer named: a run's `result` events carry the daemon's `cost` and `money`.
     "hmz.coganchor.prices",
-    # `hmz update`: the newest release.
+    # No longer named: `hmz update` reads `newer` off `session.hello`.
     "hmz.coganchor.releases",
 }
 ALLOWED["hmz.cli"] |= CLI_EDGES

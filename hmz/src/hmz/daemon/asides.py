@@ -7,7 +7,7 @@ host holds, carried on from where it kept the session. The daemon opens them as 
 own, of kind `btw`, attached to a host only while a `btw.*` call asks something of it or it
 holds a side conversation open, and lets go of it once neither has happened for a minute. Each
 side conversation is kept per workspace and per `aside`, the name a client gives it, the same
-for every session: :class:`hmz.runtime.watching.btw.Btw` is what asks, here as in the
+for every session: :class:`hmz.model.btw.Btw` is what asks, here as in the
 terminal interface.
 """
 
@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 
     from hmz.daemon.hosts import Subscription
     from hmz.daemon.routing import Router
+    from hmz.model.btw import Btw, FlowSnapshot
     from hmz.rpc import Call
-    from hmz.runtime.watching.btw import Btw, FlowSnapshot
     from hmz.runtime.watching.following import Following
 
 __all__ = ["Asides"]
@@ -288,7 +288,7 @@ class _Workspace:
         Raises:
           RpcError: 404 for a session there is none of.
         """
-        from hmz.runtime.watching.btw import Btw
+        from hmz.model.btw import Btw
 
         host = self.holding(epic) if epic else self.host("")
         seen = False
@@ -412,7 +412,7 @@ class Asides:
     def ask(self, call: Call) -> dict[str, Any]:
         """`btw.ask`: one side question, in the aside it names, opened the first time."""
         from hmz.model import Refused
-        from hmz.runtime.watching.btw import Left
+        from hmz.model.btw import Left
 
         named = workspace(call.params["workspace"])
         question = " ".join(str(call.params["question"]).split())
@@ -477,8 +477,8 @@ def _named(epic: str) -> Any:
 
 def _recalled(epic: str) -> tuple[FlowSnapshot, Callable[[str], dict[str, Any]]]:
     """An epic written down, as side questions about its sessions are asked."""
+    from hmz.model.btw import AgentProgress, FlowSnapshot
     from hmz.runtime.epic import where
-    from hmz.runtime.watching.btw import AgentProgress, FlowSnapshot
 
     ran = _named(epic)
     drove = {one.name or one.agent: one for one in ran.agents}

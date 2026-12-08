@@ -137,13 +137,30 @@ def remove(hmz: Any, backend: str, name: str) -> dict[str, Any]:
     return listed(hmz)
 
 
-def check(hmz: Any, backend: str, name: str) -> dict[str, Any]:
+def check(
+    hmz: Any, backend: str, name: str, fields: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """Reaches a runtime and says what it has, each field by name.
 
+    Args:
+      hmz: Humanize.
+      backend: What the runtime is.
+      name: What it is called.
+      fields: A runtime not written down, as :func:`write` would write it, to be checked as
+        it is and written nowhere; None for the one written down under that name.
+
     Raises:
-      RpcError: 404 for no such runtime.
+      RpcError: 404 for no such runtime, and 400 for fields that are not a runtime.
     """
-    return dataclasses.asdict(hmz.runtimes.check(_found(hmz, backend, name)))
+    if fields is None:
+        return dataclasses.asdict(hmz.runtimes.check(_found(hmz, backend, name)))
+    if taken := sorted({"backend", "name"} & set(fields)):
+        raise _refused(f"Say {', '.join(taken)} beside fields, not among them.")
+    try:
+        made = hmz.runtimes.new(backend, name, **fields)
+    except ValueError as why:
+        raise _refused(str(why)) from why
+    return dataclasses.asdict(hmz.runtimes.check(made))
 
 
 def hosts(hmz: Any) -> dict[str, Any]:
@@ -212,7 +229,7 @@ METHODS: Mapping[str, Handler] = {
         _hmz(), call.params["backend"], call.params["name"]
     ),
     "runtimes.check": lambda call: check(
-        _hmz(), call.params["backend"], call.params["name"]
+        _hmz(), call.params["backend"], call.params["name"], call.params.get("fields")
     ),
     "runtimes.hosts": lambda _: hosts(_hmz()),
     "runtimes.import": lambda call: imports(
