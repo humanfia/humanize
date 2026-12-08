@@ -55,6 +55,10 @@ def listed(hmz: Any, *, own: bool = True) -> dict[str, Any]:
       own: Whether the workspace's own flows are among them: not where no workspace was
         named, the home's own being the user's, which are listed as theirs already.
     """
+    going = hmz.flows.running()
+    # Each call by where it is listed: an id is its own epic's, and an epic keeping no journal
+    # numbers none, so the call that made one is named by its place in the list instead.
+    at = {id(one): n for n, one in enumerate(going)}
     return {
         "flows": [
             {"whose": one.whose, "name": one.name, "about": one.about}
@@ -67,9 +71,12 @@ def listed(hmz: Any, *, own: bool = True) -> dict[str, Any]:
                 "name": one.name,
                 "depth": one.depth,
                 "since": one.since,
+                "id": one.id,
+                "parent": None if one.parent is None else at.get(id(one.parent)),
                 "task": one.task,
+                "resumable": one.resumable,
             }
-            for one in hmz.flows.running()
+            for one in going
         ],
     }
 

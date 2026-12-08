@@ -5548,7 +5548,7 @@
     {
       "name": "flows.list",
       "summary": "The flows on offer, with those of a workspace where one is named.",
-      "description": "workspace may be absent or not exist. Answers flows [{whose, name, about}], flow (last set up there, ``) and running [{ref, name, depth, since, task}]; absent, project flows are left out.",
+      "description": "workspace may be absent or not exist. Answers flows [{whose, name, about}], flow (last set up there, ``) and running [{ref, name, depth (1 for an epic's own flow), since (the daemon's monotonic seconds), id (0 for none), parent (the index in running of the call that made it, null for none), task, resumable}]; absent, project flows are left out.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6247,7 +6247,7 @@
     {
       "name": "flowverses.list",
       "summary": "Every flowverse and installed flow.",
-      "description": "verses (name, url without credentials, fetched, fixed, edited, installed), installed (flow, verse, listed, version, repo, ref), updates (flow, from, to).",
+      "description": "verses (name, url without credentials, fetched, fixed, edited, installed), installed (flow, verse, name, listed, owner, version, commit, repo, ref, subdir, dependencies, skills), updates (flow, from, to).",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -6281,7 +6281,7 @@
     {
       "name": "flowverses.get",
       "summary": "One flowverse.",
-      "description": "name, url, fetched, fixed, edited, flows (listed, flow, installed, releases newest first), skipped. Unknown name 404.",
+      "description": "name, url, fetched, fixed, edited, flows (listed, flow, installed, releases newest first, each {name, owner, version, description, prerelease, license, repo, ref, commit, subdir, dependencies}), skipped. Unknown name 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6545,7 +6545,7 @@
     {
       "name": "flowverses.install",
       "summary": "Install a release of a flow.",
-      "description": "Installs the release (version `` = newest non-prerelease, else newest prerelease) and its dependencies. 409 while an epic is going; 400 for unknown, unfetched, cyclic or unsatisfiable.",
+      "description": "Installs the release (version `` = newest non-prerelease, else newest prerelease) and its dependencies. Answers said, touched (every flow the install came to, as installed lists each, the asked-for one last) and what flowverses.list answers. 409 while an epic is going; 400 for unknown, unfetched, cyclic or unsatisfiable.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6578,10 +6578,17 @@
             {
               "type": "object",
               "required": [
-                "said"
+                "said",
+                "touched"
               ],
               "properties": {
-                "said": {}
+                "said": {},
+                "touched": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
               }
             }
           ]
@@ -7667,6 +7674,115 @@
         "scope": "daemon"
       },
       "x-hmz-writes": true
+    },
+    {
+      "name": "nous.check",
+      "summary": "Check a nous, whole, without writing it.",
+      "description": "Checks everything nous.set checks, writing nothing; answers as nous.list would once it was written, the nous checked in the place nous.set would put it, its name and the nous its graphs name spelled as written. Refused 400 with the reason nous.set would be refused with.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "tries",
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "policy",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "timeout",
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "graph",
+          "schema": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "object"
+              }
+            ]
+          }
+        },
+        {
+          "name": "then",
+          "schema": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "object"
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "check",
+        "schema": {
+          "$ref": "#/components/schemas/NousList"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "any"
+      },
+      "x-hmz-writes": false
     },
     {
       "name": "nous.rename",

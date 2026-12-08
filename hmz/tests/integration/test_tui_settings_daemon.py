@@ -24,6 +24,7 @@ from tests.integration.doubles_tui import (
     shows,
     stand_in,
     typed,
+    worked,
 )
 
 if TYPE_CHECKING:
@@ -58,7 +59,9 @@ async def into(pilot: Pilot[None], page: str) -> Adjusts:
     """Opens `/settings` on one page."""
     await opened(pilot)
     await typed(pilot, f"/settings {page}")
-    return await on(pilot, Adjusts)
+    adjusts = await on(pilot, Adjusts)
+    await worked(pilot, "nous")
+    return adjusts
 
 
 async def test_an_account_the_daemon_has_is_listed_and_removed_through_it(

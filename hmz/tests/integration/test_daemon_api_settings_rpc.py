@@ -350,3 +350,55 @@ def test_the_hosts_of_an_ssh_config_named_are_listed_and_imported(
         for one in _call(client, "runtimes.hosts", config=str(config))["hosts"]
     ] == [True, False]
     _refused(client, 400, "runtimes.import", names=["gamma"], config=str(config))
+
+
+def test_a_nous_is_checked_as_it_would_be_written_and_nothing_is_written(
+    client: Peer,
+) -> None:
+    _call(client, "nous.set", name="claude/opus", tries=1)
+    written = _file()
+
+    checked = _call(
+        client,
+        "nous.check",
+        name="smart",
+        graph=["claude-code/sonnet:auto", "codex/gpt"],
+        then="claude/opus",
+    )
+
+    assert [one["name"] for one in checked["nous"]] == ["claude/opus", "smart"]
+    smart = checked["nous"][1]
+    assert smart["virtual"] is True
+    assert [one["use"] for one in smart["graph"]["nodes"]] == [
+        "claude/sonnet",
+        "codex/gpt",
+    ]
+    assert smart["then"]["nodes"][0]["use"] == "claude/opus"
+    assert set(checked) == set(_call(client, "nous.list"))
+    assert _file() == written
+    assert [one["name"] for one in _call(client, "nous.list")["nous"]] == [
+        "claude/opus"
+    ]
+    # One that says nothing is answered gone, as writing it would take it away.
+    assert _call(client, "nous.check", name="claude/opus")["nous"] == []
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"name": "opus"},
+        {"name": "claude/opus", "tries": -1},
+        {"name": "claude/opus", "policy": "never"},
+        {"name": "smart", "graph": {"start": "x", "nodes": []}},
+        {"name": "claude/opus", "then": ["ghost"]},
+        {"name": "claude/opus", "then": ["claude/opus"]},
+        {"name": "smart", "graph": 7},
+    ],
+)
+def test_a_nous_is_refused_by_the_check_as_the_write_refuses_it(
+    client: Peer, said: dict[str, Any]
+) -> None:
+    why = _refused(client, 400, "nous.check", **said)
+
+    assert _refused(client, 400, "nous.set", **said) == why
+    assert _call(client, "nous.list")["nous"] == []
