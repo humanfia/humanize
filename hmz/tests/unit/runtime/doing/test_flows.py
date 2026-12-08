@@ -22,6 +22,7 @@ class Verse:
     name: str
     url: str = ""
     at: Path = Path("/verses/x")
+    kind: str = "git"
 
 
 ONE = cast("Any", Verse("theirs"))
@@ -42,16 +43,17 @@ ONE = cast("Any", Verse("theirs"))
         ("install", ("aot",), index, "install", ("official", "aot", "")),
         (
             "install",
-            ("@theirs/alice/k", "1.2"),
+            ("@theirs/k", "v1.2"),
             index,
             "install",
-            ("theirs", "alice/k", "1.2"),
+            ("theirs", "k", "v1.2"),
         ),
         ("uninstall", ("@theirs/k",), index, "uninstall", ("theirs", "k")),
         ("installed", (), index, "installed", ()),
         ("updates", (), index, "updates", ()),
         ("edited", (ONE,), verses, "edited", (Path("/verses/x"),)),
         ("standing", (ONE,), verses, "standing", (Path("/verses/x"),)),
+        ("problem", (ONE,), verses, "problem", (ONE,)),
         ("where", ("theirs",), verses, "where", ("theirs",)),
     ],
 )

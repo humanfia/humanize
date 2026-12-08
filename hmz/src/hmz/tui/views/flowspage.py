@@ -488,7 +488,7 @@ class FlowsPage(Screen[None]):
             marks: list[str] = []
             if held is not None and held.version == one.version:
                 marks.append(_shade("$primary", t("Installed"), here=here))
-            if one.semver.prerelease:
+            if one.prerelease:
                 marks.append(t("prerelease"))
             said = [one.ref or "", one.commit[:12], one.license]
             said.extend(

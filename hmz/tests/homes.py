@@ -546,15 +546,26 @@ def _clones_nothing_elsewhere() -> Iterator[None]:
     outlive the test that started it.
     """
     verses = hmz.runtime.flowing.verses
-    clones = verses.clone
+    clones, tags = verses.clone, verses.tags
 
-    def only_from_here(url: str, at: Path) -> None:
-        whence = verses._url_of(url)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        if _elsewhere(whence):
-            raise OSError(f"the suite does not clone {whence}")
-        clones(whence, at)
+    def only_from_here(url: str, at: Path, ref: str | None = None) -> None:
+        if _elsewhere(url):
+            raise OSError(f"the suite does not clone {url}")
+        clones(url, at, ref)
 
-    with unittest.mock.patch.object(verses, "clone", only_from_here):
+    def tags_from_here(url: str) -> list[tuple[str, str]]:
+        if _elsewhere(url):
+            raise OSError(f"the suite does not ask {url} for its tags")
+        return tags(url)
+
+    def downloads_nothing(url: str, at: Path) -> None:
+        raise OSError(f"the suite does not download {url} to {at}")
+
+    with (
+        unittest.mock.patch.object(verses, "clone", only_from_here),
+        unittest.mock.patch.object(verses, "tags", tags_from_here),
+        unittest.mock.patch.object(verses, "download", downloads_nothing),
+    ):
         yield
 
 

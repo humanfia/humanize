@@ -26,7 +26,7 @@ Press <kbd>enter</kbd> to send a line. `hmz` reads the line in this order and ta
 
 `hmz` splits command arguments the way a shell splits words and refuses unbalanced quotes.
 
-Write a flow name in a `$` line as `<flow>`, `<user>/<flow>`, `@<flowverse>/<flow>` or `@<flowverse>/<user>/<flow>`. Add `:<name>` to pick one flow of a file that holds several. If the flow is not set up here yet, the flow menu opens holding the task.
+Write a flow name in a `$` line as `<id>` or `@<flowverse>/<id>`. Add `:<key>` to pick one entry point of a flow that declares several. If the flow is not set up here yet, the flow menu opens holding the task.
 
 ## Slash commands
 
@@ -382,17 +382,17 @@ Exomyth has three views: Timeline, Flame and Slices. See [Trace a run with Exomy
 | Either tab | <kbd>tab</kbd> | Turns to the other tab: **Installed** or **Flowverses**. |
 | Installed | <kbd>enter</kbd> | Opens the flow: what it says of itself, its agents, environments and params. |
 | Installed, or a flow opened | <kbd>n</kbd> | Starts a new epic of the flow. |
-| Installed, or a flow opened | <kbd>u</kbd> | Updates to the newest release its flowverse lists. |
-| Installed, or a flow opened | <kbd>s</kbd> | Lists its releases; <kbd>enter</kbd> installs or switches to one. |
+| Installed, or a flow opened | <kbd>u</kbd> | Updates to the newest `v<semver>` version its flowverse lists. |
+| Installed, or a flow opened | <kbd>s</kbd> | Lists its versions; <kbd>enter</kbd> installs or switches to one. |
 | Installed, or a flow opened | <kbd>x</kbd> | Uninstalls it, after asking. |
 | Flowverses | <kbd>enter</kbd> | Lists the flows the flowverse lists. |
-| Flowverses | <kbd>a</kbd> | Adds a flowverse: a URL or `owner/repo`, and an optional name. |
-| Flowverses, or its flows | <kbd>f</kbd> | Fetches its index. |
+| Flowverses | <kbd>a</kbd> | Adds a flowverse: `git+<url>`, an archive's `https://` URL or a path, and an optional name. |
+| Flowverses, or its flows | <kbd>f</kbd> | Fetches it again. |
 | Flowverses | <kbd>x</kbd> | Removes it and every flow installed out of it, after asking. |
-| A flowverse's flows | <kbd>i</kbd> | Installs the newest release of the flow. |
-| A flowverse's flows | <kbd>enter</kbd> | Lists the flow's releases. |
-| A flowverse's flows, releases | <kbd>x</kbd> | Uninstalls the flow, after asking. |
-| Releases | <kbd>enter</kbd> | Installs the release, or switches to it. |
+| A flowverse's flows | <kbd>i</kbd> | Installs the default version of the flow. |
+| A flowverse's flows | <kbd>enter</kbd> | Lists the flow's versions. |
+| A flowverse's flows, versions | <kbd>x</kbd> | Uninstalls the flow, after asking. |
+| Versions | <kbd>enter</kbd> | Installs the version, or switches to it. |
 | Anywhere on the page | <kbd>esc</kbd> | Goes back one list, then closes the page. |
 
 Nothing is installed, updated or uninstalled while an epic is going; the page says so.

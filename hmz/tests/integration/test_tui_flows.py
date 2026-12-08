@@ -168,17 +168,15 @@ async def test_the_cli_and_model_pickers_offer_what_the_installed_agent_said_it_
 async def test_the_flows_with_a_newer_release_are_counted_on_the_status_line(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    held = index.Installed(
-        verse="official", name="kernel", version="1.0.0", commit="", repo=""
-    )
-    newer = [index.Update(held, "1.1.0")]
+    held = index.Installed(verse="official", id="kernel", version="v1.0.0")
+    newer = [index.Update(held, "v1.1.0")]
     monkeypatch.setattr(index, "updates", lambda: newer)
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await opened(pilot)
         await shows(
             pilot,
-            "kernel 1.0.0 ↑ 1.1.0; install them from `/flow`.",
+            "kernel v1.0.0 ↑ v1.1.0; install them from `/flow`.",
             "1 flow update · ",
         )
 

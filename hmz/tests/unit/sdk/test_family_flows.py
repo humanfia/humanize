@@ -21,10 +21,10 @@ from hmz.sdk.families.flowverses import (
     Flowverses,
     Installed,
     Listed,
-    Release,
     Skipped,
     Update,
     Verse,
+    Version,
 )
 from hmz.sdk.families.paths import Entry, Paths
 from hmz.sdk.families.workspaces import Workspace, Workspaces
@@ -70,19 +70,22 @@ KEPT: dict[str, Any] = {
             "fixed": False,
             "edited": False,
             "installed": 1,
+            "error": "",
         }
     ],
     "installed": [
         {
             "flow": "@team/review",
             "verse": "team",
-            "listed": "review",
-            "version": "1.0.0",
-            "repo": "acme/review",
-            "ref": "abc",
+            "id": "review",
+            "version": "v1.0.0",
+            "commit": "abc",
+            "url": "git+https://x/review",
+            "path": "",
+            "skills": {},
         }
     ],
-    "updates": [{"flow": "@team/review", "from": "1.0.0", "to": "1.1.0"}],
+    "updates": [{"flow": "@team/review", "from": "v1.0.0", "to": "v1.1.0"}],
 }
 
 KNOWN: dict[str, Any] = {
@@ -336,15 +339,17 @@ def test_the_flowverses_are_listed_with_what_is_installed_and_newer(
         ),
     )
     assert kept.installed == (
-        Installed("@team/review", "team", "review", "1.0.0", "acme/review", "abc"),
+        Installed(
+            "@team/review", "team", "review", "v1.0.0", "abc", "git+https://x/review"
+        ),
     )
-    assert kept.updates == (Update("@team/review", "1.0.0", "1.1.0"),)
+    assert kept.updates == (Update("@team/review", "v1.0.0", "v1.1.0"),)
     assert kept.said == ""
     assert kept.answer == KEPT
     client.call.assert_called_once_with("flowverses.list", {}, idem=None, seconds=None)
 
 
-def test_one_flowverse_is_every_flow_it_lists_and_every_release(
+def test_one_flowverse_is_every_flow_it_lists_and_every_version(
     client: mock.Mock,
 ) -> None:
     client.call.return_value = {
@@ -353,53 +358,65 @@ def test_one_flowverse_is_every_flow_it_lists_and_every_release(
         "fetched": True,
         "fixed": False,
         "edited": True,
+        "error": "",
         "flows": [
             {
-                "listed": "review",
+                "id": "review",
                 "flow": "@team/review",
-                "installed": "1.0.0",
-                "releases": [
+                "kind": "flow-ref",
+                "name": "Review",
+                "description": "Reviews",
+                "url": "git+https://x/review",
+                "path": "",
+                "installed": "v1.0.0",
+                "default": "v1.0.0",
+                "versions": [
                     {
-                        "version": "1.1.0-rc.1",
-                        "description": "Reviews",
+                        "version": "v1.1.0-rc.1",
+                        "semver": True,
                         "prerelease": True,
-                        "license": "MIT",
-                        "repo": "acme/review",
-                        "dependencies": {"plan": ">=1"},
+                        "ref": "v1.1.0-rc.1",
+                        "commit": "c" * 40,
                     }
                 ],
             }
         ],
-        "skipped": [{"at": "flows/x/flow.yaml", "why": "unreadable"}],
+        "skipped": [{"at": "flows/x", "why": "unreadable"}],
     }
 
     index = Flowverses(client).get("team")
 
-    assert (index.name, index.url, index.fetched, index.fixed, index.edited) == (
-        "team",
-        "",
-        True,
-        False,
-        True,
-    )
+    assert (
+        index.name,
+        index.url,
+        index.fetched,
+        index.fixed,
+        index.edited,
+        index.error,
+    ) == ("team", "", True, False, True, "")
     assert index.flows == (
         Listed(
             "review",
             "@team/review",
-            "1.0.0",
+            "flow-ref",
+            "Review",
+            "Reviews",
+            "git+https://x/review",
+            "",
+            "v1.0.0",
+            "v1.0.0",
             (
-                Release(
-                    "1.1.0-rc.1",
-                    "Reviews",
+                Version(
+                    "v1.1.0-rc.1",
+                    semver=True,
                     prerelease=True,
-                    license="MIT",
-                    repo="acme/review",
-                    dependencies={"plan": ">=1"},
+                    ref="v1.1.0-rc.1",
+                    commit="c" * 40,
                 ),
             ),
         ),
     )
-    assert index.skipped == (Skipped("flows/x/flow.yaml", "unreadable"),)
+    assert index.skipped == (Skipped("flows/x", "unreadable"),)
     client.call.assert_called_once_with(
         "flowverses.get", {"name": "team"}, idem=None, seconds=None
     )
@@ -408,8 +425,8 @@ def test_one_flowverse_is_every_flow_it_lists_and_every_release(
 @pytest.mark.parametrize(
     ("change", "given", "sent"),
     [
-        ("add", ("acme/flows",), {"url": "acme/flows"}),
-        ("add", ("acme/flows", "team"), {"url": "acme/flows", "name": "team"}),
+        ("add", ("git+https://x/f",), {"url": "git+https://x/f"}),
+        ("add", ("/srv/f", "team"), {"url": "/srv/f", "name": "team"}),
         ("fetch", ("team",), {"name": "team"}),
         ("remove", ("team",), {"name": "team"}),
         ("install", ("@team/review",), {"flow": "@team/review"}),

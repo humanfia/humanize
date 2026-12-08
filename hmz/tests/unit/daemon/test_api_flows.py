@@ -122,6 +122,10 @@ def _edited(_: object) -> bool:
     return False
 
 
+def _problem(_: object) -> str:
+    return ""
+
+
 def _find(name: str) -> object:
     return THEIRS if name == "theirs" else None
 
@@ -141,6 +145,7 @@ def _verses(*, raising: Exception | None = None) -> Any:
         updates=list,
         whence=_whence,
         edited=_edited,
+        problem=_problem,
         find=_find,
         add=changes,
         fetch=changes,
@@ -168,6 +173,72 @@ def test_a_flowverse_change_waits_for_no_epic_and_says_what_it_did() -> None:
         flowverses.index(hmz, "nowhere")
     assert missing.value.code == Code.NOT_FOUND
     assert missing.value.message == "There is no flowverse nowhere."
+
+
+def test_a_flowverse_is_its_flows_each_with_every_version() -> None:
+    version = SimpleNamespace(
+        version="v1.0.0", semver=True, prerelease=False, ref="v1.0.0", commit="c" * 40
+    )
+    flow = SimpleNamespace(
+        id="review",
+        kind="flow-ref",
+        name="review",
+        description="",
+        url="git+https://t:secret@example.com/r#review",
+        path="",
+        versions=(version,),
+        default=lambda: version,
+    )
+    other = SimpleNamespace(
+        id="x",
+        kind="flow-ref",
+        name="x",
+        description="",
+        url="git+https://example.com/x",
+        path="",
+        versions=(),
+        default=lambda: None,
+    )
+    held = SimpleNamespace(verse="theirs", id="review", version="v1.0.0")
+    hmz = _verses()
+
+    def index(_: str) -> SimpleNamespace:
+        return listed
+
+    listed = SimpleNamespace(
+        error="",
+        flows=(flow, other),
+        skipped=(SimpleNamespace(at=Path("/f/b"), why="no"),),
+    )
+    hmz.flows.verses.index = index
+    hmz.flows.verses.installed = lambda: [held]
+
+    said = flowverses.index(hmz, "theirs")
+
+    assert said["error"] == ""
+    review, x = said["flows"]
+    assert review == {
+        "id": "review",
+        "flow": "@theirs/review",
+        "kind": "flow-ref",
+        "name": "review",
+        "description": "",
+        "url": "git+https://***@example.com/r#review",
+        "path": "",
+        "installed": "v1.0.0",
+        "default": "v1.0.0",
+        "versions": [
+            {
+                "version": "v1.0.0",
+                "semver": True,
+                "prerelease": False,
+                "ref": "v1.0.0",
+                "commit": "c" * 40,
+            }
+        ],
+    }
+    assert (x["installed"], x["default"], x["versions"]) == ("", "", [])
+    assert said["skipped"] == [{"at": "/f/b", "why": "no"}]
 
 
 def _flows(*names: str) -> Any:

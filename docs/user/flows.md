@@ -5,7 +5,7 @@ description: Install flows from a flowverse, keep them up to date, add your own,
 
 # Find and install flows
 
-Humanize ships with no flows. Install flows from a flowverse (a git repository that lists flows and their releases) or keep your own in a local folder.
+Humanize ships with no flows. Install flows from a flowverse (a directory or archive, usually a git repository, whose `hmz.toml` lists flows and where they are) or keep your own in a local folder.
 
 ![Where flows come from and what each is called](/diagrams/user-flows-1.svg)
 
@@ -14,7 +14,7 @@ Humanize ships with no flows. Install flows from a flowverse (a git repository t
 | Source | What it is | Name of a flow in it |
 | --- | --- | --- |
 | `official` | The official flowverse, `humanfia/flowverse`. Always listed and cannot be removed. Browse its catalogue at [humanfia.ai/flows](https://humanfia.ai/flows/). | `goal` |
-| A flowverse you add | Any other index repository under a name you choose. | `@team/review` |
+| A flowverse you add | Any other flowverse, under a name you choose. Adding one writes a flowverse-ref, `<name>/hmz.toml`, into your home's flows folder; a flowverse-ref you put in `.hmz/flows` or in your home's flows folder yourself adds the flowverse under its folder's name. | `@team/review` |
 | `local` | Flows in `.hmz/flows/` of the project. | `@local/review` |
 | `user` | Flows in `~/.local/share/hmz/flows/`. | `@user/review` |
 
@@ -29,8 +29,8 @@ Click **Flows** in the sidebar to see the **Installed** and **Flowverses** tabs.
 ### Install a flow
 
 1. Open the **Flowverses** tab. It opens on the **Official** flowverse.
-2. Pick a release next to the flow. The list defaults to the newest stable release and marks pre-releases with `(pre)`.
-3. Click **Install**. Humanize installs the release and its dependencies, then shows the installed version on the row.
+2. Pick a version next to the flow. The list defaults to the newest stable `v<semver>` tag and marks pre-releases with `(pre)`. A flow the flowverse holds itself has one version, `current`.
+3. Click **Install**. Humanize installs that version, then shows it on the row.
 
 ![The Flowverses tab: Install is clicked on rlar, which then shows on the Installed tab](/shots/user-flows-install.svg)
 
@@ -38,16 +38,16 @@ Installed flows appear as cards on the **Installed** tab. Click a card to view i
 
 When no flows are installed, the tab shows `No flows installed yet.` with a **Browse Flowverses** button.
 
-### Update, switch release or uninstall
+### Update, switch version or uninstall
 
-When a flowverse lists a newer release for an installed flow, the sidebar **Flows** item shows a badge, the page shows `1 update`, and the flow card shows `0.2.0 out`.
+When a flowverse lists a newer `v<semver>` version for an installed flow, the sidebar **Flows** item shows a badge, the page shows `1 update`, and the flow card shows `v0.2.0 out`. Other tags, and `current`, are never offered as updates.
 
 ![The Installed tab with a flow open and the Update button](/shots/user-flows-installed.svg)
 
 | To | Do this |
 | --- | --- |
 | Update | Open the card and click **Update to 0.2.0**, or right-click the card and select it from the menu. |
-| Switch to another release | On the **Flowverses** tab, select the release next to the flow and click **Switch**. A `✓` marks the installed release. |
+| Switch to another version | On the **Flowverses** tab, select the version next to the flow and click **Switch**. A `✓` marks the installed version. |
 | Uninstall | Click **Uninstall** on the open card or on the **Flowverses** tab, then confirm. |
 | Copy a flow's name | Right-click the card and select **Copy name**. The menu also offers **New epic** and **Show**. |
 | Copy a flow into a folder | Click **New epic**, pick the folder with the **Folder** chip under the message box, open the **Flow** menu beside it, and select **Copy here**. The flow goes into the folder's `.hmz/flows/` and the form switches to the copy. The **Flows** page belongs to no folder, so it has no **Copy here**. |
@@ -57,14 +57,14 @@ When a flowverse lists a newer release for an installed flow, the sidebar **Flow
 ### Add, fetch or remove a flowverse
 
 1. On the **Flowverses** tab, click **Add flowverse** (the plus icon next to the tabs).
-2. Enter the repository in **URL** as `owner/repo` for GitHub or as a full URL. Leave **Name** blank to use the repository name, or type your own.
+2. Enter where the flowverse is in **URL**: `git+https://github.com/owner/repo` (optionally `@<ref>` and `#<folder>`), the `https://` URL of an archive, or a folder or archive on the daemon's machine. Leave **Name** blank to use the name the URL ends in, or type your own.
 3. Click **Add**. A new tab appears listing the flowverse's flows.
 
 ![A flowverse is added by its repository and lists its flow](/shots/user-flows-add.svg)
 
-Click **Fetch** (the round arrow next to the flowverse name) to reload the index and check for new releases. Click **Remove** and confirm to delete the flowverse and uninstall all flows from it. Right-click a flowverse tab for **Open**, **Fetch**, and **Copy URL**.
+Click **Fetch** (the round arrow next to the flowverse name) to fetch the flowverse again and check for new versions. Click **Remove** and confirm to delete the flowverse and uninstall all flows from it. Right-click a flowverse tab for **Open**, **Fetch**, and **Copy URL**.
 
-An unfetched flowverse displays `Not fetched yet.` with a **Fetch** button. If the index contains invalid entries, expand the `skipped` line to see each entry and why it failed.
+An unfetched flowverse displays `Not fetched yet.` with a **Fetch** button. One with no `hmz.toml` of type `flowverse` at its root says so instead of listing flows. If it contains invalid entries, expand the `skipped` line to see each entry and why it failed.
 
 ## In the terminal
 
@@ -73,12 +73,12 @@ Type `/flow` and press <kbd>enter</kbd>. The menu opens on **Installed**, groupi
 ### Install a flow
 
 1. Press <kbd>tab</kbd>, then press <kbd>enter</kbd> on **Browse Flowverses** to list flowverses.
-2. Press <kbd>enter</kbd> on a flowverse, then on a flow. Releases appear newest first with their licence and the flows each needs.
-3. Press <kbd>enter</kbd> on a release to install it and its dependencies immediately.
+2. Press <kbd>enter</kbd> on a flowverse, then on a flow. Versions appear newest first with their ref and commit.
+3. Press <kbd>enter</kbd> on a version to install it immediately.
 
 ![The terminal: /flow, Browse Flowverses, the official flowverse, rlar's releases, installed](/shots/user-flows-terminal.svg)
 
-Press <kbd>enter</kbd> on a different release of an installed flow to switch versions.
+Press <kbd>enter</kbd> on a different version of an installed flow to switch to it.
 
 ### Update, uninstall or copy
 
@@ -87,7 +87,7 @@ Select a flow on the **Installed** screen and use the action buttons.
 | Button | What it does |
 | --- | --- |
 | **Browse Flowverses** | Opens the flowverse list. |
-| **Update** | Installs the newest available release, if one exists. |
+| **Update** | Installs the newest available version, if one exists. |
 | **Uninstall** | Removes the installed flow. |
 | **Copy here** | Copies the flow into the project's `.hmz/flows/` folder for editing. Disabled for project flows, and refused if the project already has a flow of that name. |
 | **Search** | Filters the list. |
@@ -100,7 +100,7 @@ Use **Copy here** to customize an installed flow without losing your changes on 
 
 ### Add, fetch or remove a flowverse
 
-Open **Browse Flowverses** to manage flowverses. **Add flowverse** prompts for `URL` and `Name`. **Fetch** reloads the index for the selected flowverse. **Remove** prompts `Remove <name> and every flow installed out of it?` and deletes the flowverse along with any flows installed from it.
+Open **Browse Flowverses** to manage flowverses. **Add flowverse** prompts for `URL` and `Name`. **Fetch** fetches the selected flowverse again. **Remove** prompts `Remove <name> and every flow installed out of it?` and deletes the flowverse along with any flows installed from it.
 
 All flow and flowverse actions take effect immediately. **Save** only saves the role configuration for the flow you are setting up to run. **Save setup**, on a flow's roles, saves that configuration for the folder without choosing the flow or starting an epic, as `hmz flows setup` does.
 
@@ -108,8 +108,8 @@ All flow and flowverse actions take effect immediately. **Save** only saves the 
 
 Press <kbd>ctrl+l</kbd> for the same flows on one page with two tabs, as in the app.
 
-- **Installed** lists every flow you can run. A flow with a newer release is first, marked `↑` with that release, and counted above the list. Press <kbd>enter</kbd> to open a flow and read its agents, environments and params, <kbd>n</kbd> to start a new epic of it, <kbd>u</kbd> to update it, <kbd>s</kbd> to switch to another release and <kbd>x</kbd> to uninstall it.
-- **Flowverses** (press <kbd>tab</kbd>) lists each flowverse with when it was fetched. Press <kbd>a</kbd> to add one, <kbd>f</kbd> to fetch it, <kbd>x</kbd> to remove it and <kbd>enter</kbd> to list its flows. On a flow, <kbd>i</kbd> installs the newest release and <kbd>enter</kbd> lists every release.
+- **Installed** lists every flow you can run. A flow with a newer version is first, marked `↑` with that version, and counted above the list. Press <kbd>enter</kbd> to open a flow and read its agents, environments and params, <kbd>n</kbd> to start a new epic of it, <kbd>u</kbd> to update it, <kbd>s</kbd> to switch to another version and <kbd>x</kbd> to uninstall it.
+- **Flowverses** (press <kbd>tab</kbd>) lists each flowverse with when it was fetched. Press <kbd>a</kbd> to add one, <kbd>f</kbd> to fetch it, <kbd>x</kbd> to remove it and <kbd>enter</kbd> to list its flows. On a flow, <kbd>i</kbd> installs the default version and <kbd>enter</kbd> lists every version.
 
 Uninstalling a flow and removing a flowverse ask first and name what goes. While an epic is going, the page says `An epic is going; flows are installed, updated and uninstalled once it ends.` and installs nothing.
 
@@ -150,13 +150,13 @@ Install flows using the app, the terminal, `hmz flowverses install`, or [The Pyt
 `hmz flows` and `hmz flowverses` do what the **Flows** page does.
 
 ```bash
-hmz flowverses list                          # flowverses, installed flows, newer releases
-hmz flowverses add acme/flows --name team    # add a flowverse
-hmz flowverses show team                     # its flows and every release
-hmz flowverses install @team/review          # install, or update to the newest release
-hmz flowverses install @team/review --version 1.2.0   # switch release
+hmz flowverses list                          # flowverses, installed flows, newer versions
+hmz flowverses add git+https://github.com/acme/flows --name team   # add a flowverse
+hmz flowverses show team                     # its flows and every version
+hmz flowverses install @team/review          # install, or update to the newest version
+hmz flowverses install @team/review --version v1.2.0  # switch version
 hmz flowverses uninstall @team/review        # asks first; -y skips the question
-hmz flowverses fetch team                    # check for new releases
+hmz flowverses fetch team                    # check for new versions
 hmz flowverses remove team                   # asks first; -y skips the question
 ```
 
@@ -186,11 +186,11 @@ hmz workspaces complete '~/co'   # complete a partly typed path
 ## Good to know
 
 - Flows are Python code, and Humanize loads the code of every installed flow to list it. Only install flows from repositories you trust.
-- Fetching updates the list of available releases without changing your installed flows, and overwrites any local changes in the index cache.
+- Fetching updates the list of available versions without changing your installed flows, and overwrites any local changes in the clone of a git flowverse.
 - You cannot uninstall a flow while another installed flow depends on it. Uninstall the dependent flow first.
 - In the app and from `hmz flowverses`, installing, switching, uninstalling and removing a flowverse are refused while an epic is running on the machine: `An epic is running: flows change once none is.`
 - A flowverse name starts with a letter or digit, uses letters, digits, `.`, `-` and `_`, and cannot be `official`, `local` or `user`.
 - While a flow is running in the terminal, `/flow` only opens that flow's roles, and `$` returns `hmz: A flow cannot be chosen while one is running.`.
-- Opening the terminal fetches all flowverses in the background without installing updates, skipping any index you have edited by hand. When updates are available, the status line shows `1 flow update`.
+- Opening the terminal fetches all flowverses in the background without installing updates, skipping any clone you have edited by hand. When updates are available, the status line shows `1 flow update`.
 - Flows that fail to load appear in red in the terminal along with the error message.
 - To publish your own flows or host a flowverse, see [Publish and version a flow](/builder/publishing).

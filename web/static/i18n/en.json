@@ -832,7 +832,7 @@
   "URL copied": "URL copied",
   "Add flowverse": "Add flowverse",
   "Fetched {name}.": "Fetched {name}.",
-  "owner/repo or URL": "owner/repo or URL",
+  "git+URL, archive URL or path": "git+URL, archive URL or path",
   "URL": "URL",
   "Name (optional)": "Name (optional)",
   "Remove {name} and every flow installed out of it?": "Remove {name} and every flow installed out of it?",

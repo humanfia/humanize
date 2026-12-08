@@ -53,11 +53,10 @@ def test_split_reads_a_flows_name(name: str, expected: tuple[str, str]) -> None:
     assert split(name) == expected
 
 
-def test_split_takes_an_owner_only_where_asked() -> None:
-    assert split("alice/kernel", owned=True) == (OFFICIAL, "alice/kernel")
-    assert split("@theirs/alice/kernel", owned=True) == ("theirs", "alice/kernel")
-    with pytest.raises(ValueError, match="is not a flow's name"):
-        split("@local/a/b", owned=True)
+def test_split_takes_no_owner() -> None:
+    for name in ("alice/kernel", "@theirs/alice/kernel", "@local/a/b"):
+        with pytest.raises(ValueError, match="is not a flow's name"):
+            split(name)
 
 
 @pytest.mark.parametrize(
