@@ -13739,6 +13739,12 @@ class Epics(Sheet[Doing]):
         #: Whether each flow says now that it can be picked up, by flow: reading one means
         #: running its file, so it is asked once and only for the flows asked about.
         self._resumes: dict[str, bool] = {}
+        #: The flows on offer here, as `flows.list` says them, once asked: only those are
+        #: asked whether they resume, and a run of any other goes by what it recorded.
+        self._offered: set[str] | None = None
+        #: Whether each epic of this directory that might be picked up has a flow that says
+        #: so now, by name.
+        self._resumable: dict[str, bool] = {}
         #: What is worth saying in the transcript once this sheet is done with.
         self._told: list[str] = []
         self._unseen = unseen if unseen is not None else set[str]()
@@ -13804,8 +13810,11 @@ class Epics(Sheet[Doing]):
         could = [one.name for one in ran if self._ours(one) and self._might(one)]
         if could:
             with _session(self._daemon) as client:
-                for flow in {one.flow for one in ran if one.name in could}:
-                    self._picks_up(flow, client)
+                self._resumable |= {
+                    one.name: self._picks_up(one, client)
+                    for one in ran
+                    if one.name in could
+                }
                 self._picks |= {
                     name: bool(
                         client.call("runs.get", {"name": name}, seconds=_ASKING).get(
@@ -14370,7 +14379,7 @@ class Epics(Sheet[Doing]):
         """
         return (
             self._ours(ran)
-            and self._resumes.get(ran.flow, False)
+            and self._resumable.get(ran.name, False)
             and self._picks.get(ran.name, False)
         )
 
@@ -14383,37 +14392,50 @@ class Epics(Sheet[Doing]):
         """
         return not chatting(ran) and ran.resumable and ran.how != "running"
 
-    def _picks_up(self, flow: str, client: Any = None) -> bool:
-        """Whether one flow says now that it can be picked up, as its daemon says it.
+    def _picks_up(self, ran: Ran, client: Any = None) -> bool:
+        """Whether one run's flow says now that it can be picked up, as its daemon says it.
 
-        Asked of the flow rather than of the run that recorded it: a flow is a directory on
-        disk and may have been rewritten since, and what can happen next is what it says now.
-        Asked once per flow (`flows.get`), since reading one means importing it -- a call, so
-        off the event loop.
+        Asked of the flow rather than of the run that recorded it, where the flow is on offer
+        here as `flows.list` says: a flow is a directory on disk and may have been rewritten
+        since, and what can happen next is what it says now. Asked once per flow
+        (`flows.get`), since reading one means importing it -- a call, so off the event loop.
+        A flow given by its path or its git ref is on offer nowhere: taken at what the run
+        recorded of it, it is left to the daemon to load by that as the run is picked up, and
+        to refuse in its own words where it will not.
 
         Args:
-          flow: The flow, as the run named it.
+          ran: The run.
           client: A session with the daemon to ask on, or None for one of its own.
 
         Returns:
-          Whether it is resumable, and False for one not on offer here or that will not load
-          at all -- a flow that cannot be read cannot be run, which is what carrying on would
-          come to -- as for a daemon that was not reached.
+          Whether it is resumable, and False for a flow on offer that will not load at all --
+          a flow that cannot be read cannot be run, which is what carrying on would come to --
+          as for a daemon that was not reached.
         """
-        if flow not in self._resumes:
-            asked = {"workspace": self._here, "name": flow}
+
+        def call(method: str, params: dict[str, Any]) -> dict[str, Any]:
+            said = (
+                client.call(method, params, seconds=_ASKING)
+                if client is not None
+                else _rpc(self._daemon, method, params)
+            )
+            return cast("dict[str, Any]", said or {})
+
+        if self._offered is None:
             try:
-                said = (
-                    client.call("flows.get", asked, seconds=_ASKING)
-                    if client is not None
-                    else _rpc(self._daemon, "flows.get", asked)
-                )
+                listed = call("flows.list", {"workspace": self._here}).get("flows")
+            except _UNREACHED:
+                return False
+            self._offered = {str(one.get("name") or "") for one in listed or ()}
+        if ran.flow not in self._offered:
+            return ran.resumable
+        if ran.flow not in self._resumes:
+            try:
+                said = call("flows.get", {"workspace": self._here, "name": ran.flow})
             except _UNREACHED:
                 said = {}
-            self._resumes[flow] = bool(
-                cast("dict[str, Any]", said or {}).get("resumable")
-            )
-        return self._resumes[flow]
+            self._resumes[ran.flow] = bool(said.get("resumable"))
+        return self._resumes[ran.flow]
 
     @on(OptionList.OptionSelected)
     def _took(self, event: OptionList.OptionSelected) -> None:
@@ -14456,7 +14478,7 @@ class Epics(Sheet[Doing]):
             # Of another directory, what it recorded: a flow named here is not necessarily
             # the one it ran, and carrying it on is refused anyway.
             resumable = (
-                await asyncio.to_thread(self._picks_up, ran.flow)
+                await asyncio.to_thread(self._picks_up, ran)
                 if self._ours(ran)
                 else ran.resumable
             )
