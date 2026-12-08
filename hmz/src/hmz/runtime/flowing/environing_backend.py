@@ -30,7 +30,7 @@ import dataclasses
 import hashlib
 import logging
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.envbackends import Check, OpenRequest, Sandbox
@@ -44,7 +44,6 @@ from .spi import Placement
 if TYPE_CHECKING:
     import builtins
     from collections.abc import Mapping, Sequence
-    from pathlib import PurePosixPath
 
     from hmz.runtime.backending.finding import Backend
     from hmz.runtime.backending.hosting import Host
@@ -335,25 +334,42 @@ class BackendMachine(SSHMachine):
             return Placement(self.backend, self.provider, workdir, None)
         from hmz.coganchor.machines import AnchoredConfig
 
-        machine = super().placement(workdir).machine
+        there = self._there(workdir)
+        machine = super().placement(there).machine
         if box.mirrors and isinstance(machine, AnchoredConfig):
             anchor = machine.anchor
-            # The workdir as the machine names it: the sandbox's, where the backend made it
-            # absolute, so that the mirror is one before the machine says where home is and
-            # after.
-            there = (
-                box.workdir
-                if box.workdir.startswith("/")
-                else anchor.workspace or anchor.remote_path or str(workdir)
+            # The workdir as the machine names it, so that the mirror is one before the
+            # machine says where home is and after.
+            named = (
+                str(there)
+                if there.is_absolute()
+                else anchor.workspace or anchor.remote_path or str(there)
             )
-            mirror = hashlib.blake2b(there.encode(), digest_size=6).hexdigest()
+            mirror = hashlib.blake2b(named.encode(), digest_size=6).hexdigest()
             machine = dataclasses.replace(
                 machine,
                 anchor=dataclasses.replace(
                     anchor, shadow=str(Path(box.mirrors) / mirror)
                 ),
             )
-        return Placement(self.backend, self.provider, workdir, machine)
+        return Placement(self.backend, self.provider, there, machine)
+
+    def _there(self, path: PurePosixPath) -> PurePosixPath:
+        """A path under a `~/...` workdir, under the absolute one the sandbox says it is.
+
+        A backend may say where the workdir it was asked for is -- `~` read as the home of
+        this machine's user, whose directory a container holds, rather than the home of the
+        user the container runs commands as -- and what it says is what it is. Any other path
+        is left as it is, for the machine to read.
+        """
+        box = self.sandbox
+        asked = PurePosixPath(self.request.workdir)
+        if box is None or asked.parts[:1] != ("~",):
+            return path
+        given = PurePosixPath(box.workdir)
+        if not given.is_absolute() or not path.is_relative_to(asked):
+            return path
+        return given / path.relative_to(asked)
 
     # --- what it takes asking
 
@@ -365,8 +381,8 @@ class BackendMachine(SSHMachine):
 
     async def absolute(self, path: PurePosixPath) -> PurePosixPath:
         if await self._local():
-            return await self._here.absolute(path)
-        return await super().absolute(path)
+            return await self._here.absolute(self._there(path))
+        return await super().absolute(self._there(path))
 
     async def state(self) -> PurePosixPath:
         if await self._local():

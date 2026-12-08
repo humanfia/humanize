@@ -46,8 +46,8 @@ env:
     - TEMP
     - TMP
     - XDG_STATE_HOME  # used by hmz's built-in slurm backend: where a job's mirrors are kept
-    - HOME  # used by hmz's built-in slurm backend: a workdir under ~/, and the state directory without XDG_STATE_HOME
     - PATH  # used by hmz's built-in slurm backend: where sbatch and squeue are found
+    - HOME  # hmz's built-in apple-container backend: a `~/...` workdir read as this Mac's home; used by hmz's built-in slurm backend: a workdir under ~/, and the state directory without XDG_STATE_HOME
   write: []
 
 subprocess:
@@ -56,6 +56,7 @@ subprocess:
     - squeue  # used by hmz's built-in slurm backend: its jobs, and how one waits
     - scancel  # used by hmz's built-in slurm backend: a job given up, closed or left by a dead run
     - sinfo  # used by hmz's built-in slurm backend: check, which nodes may take a job
+    - container  # hmz's built-in apple-container backend: system status, list, run, delete --force
   ipc:
     - signal:0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent
 

@@ -260,7 +260,7 @@ async def test_what_a_runtime_has_not_got_left_is_unmet_naming_who_holds_it(
         await SlurmBackend().open(config, _req(role="worker", cpu_count=3))
 
     said = str(raised.value)
-    assert "slurm@c runs 1 of the 1 machines it may (one held by 5)" in said
+    assert "slurm@c has 1 of the 1 jobs it may (one held by 5)" in said
     assert "slurm@c has 2 of 4 CPUs free, and 'worker' asks for 3" in said
     assert cluster.made == []
 

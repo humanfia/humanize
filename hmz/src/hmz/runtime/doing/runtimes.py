@@ -27,7 +27,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from hmz.model.machines import (
-        AppleContainerRuntime,
         DockerRuntime,
         Runtime,
         SSHHost,
@@ -224,10 +223,9 @@ class Runtimes:
         memory and GPUs -- down the road a run takes to it, with nobody to type a password;
         a docker daemon is asked `docker info`, and what it was written down as handing out
         is held up against what it has; a swarm's manager is asked `docker info`, whether it
-        manages an active swarm, and `docker node ls`, which of its nodes may take a task;
-        and Apple's container system is asked whether it is running, and held up against
-        the Mac. A runtime of a backend found as a package -- Slurm's among them -- is asked
-        by that backend's own `check`, in its host.
+        manages an active swarm, and `docker node ls`, which of its nodes may take a task.
+        A runtime of a backend found as a package -- Apple containers' and Slurm's among
+        them -- is asked by that backend's own `check`, in its host.
 
         Args:
           runtime: The runtime.
@@ -237,11 +235,7 @@ class Runtimes:
           What it said, or why it said nothing -- never raising, even for a runtime that
           can no longer be reached the way it was written down.
         """
-        from hmz.model.machines import (
-            AppleContainerRuntime,
-            SSHRuntime,
-            SwarmRuntime,
-        )
+        from hmz.model.machines import SSHRuntime, SwarmRuntime
 
         hosted = _hosted(runtime, seconds)
         if hosted is not None:
@@ -251,9 +245,7 @@ class Runtimes:
                 return _ssh(runtime, seconds)
             if isinstance(runtime, SwarmRuntime):
                 return _swarm(runtime, seconds)
-            if isinstance(runtime, AppleContainerRuntime):
-                return _apple_container(runtime, seconds)
-            # Every runtime of Humanize's own but a package's is one of the four above, or this.
+            # Every runtime of Humanize's own but a package's is one of the two above, or this.
             return _docker(cast("DockerRuntime", runtime), seconds)
         except (ValueError, OSError, RuntimeError) as error:
             return Checked(reached=False, said=str(error))
@@ -438,36 +430,6 @@ def _answering(
     return tuple(one for one in gpus if one in known)
 
 
-def _apple_container(saved: AppleContainerRuntime, seconds: float) -> Checked:
-    """This Mac's Apple containers, asked `container system status`, and held up against it.
-
-    Raises:
-      OSError: If the container system could not be asked, or is not running.
-    """
-    from hmz.coganchor.machines.apple_container import capacity, status
-
-    said = status(seconds)
-    cpus, memory = capacity(said)
-    short: list[str] = []
-    if saved.cpus > cpus:
-        short.append(f"it is to hand out {saved.cpus:g} CPUs and has {cpus:g}")
-    if saved.memory > memory:
-        short.append(f"it is to hand out {saved.memory} bytes and has {memory}")
-    server = said.get("server")
-    version = (
-        cast("dict[str, Any]", server).get("version")
-        if isinstance(server, dict)
-        else ""
-    )
-    return Checked(
-        reached=True,
-        cpus=cpus,
-        memory=memory,
-        version=str(version or ""),
-        short=tuple(short),
-    )
-
-
 def _swarm(saved: SwarmRuntime, seconds: float) -> Checked:
     """A swarm, asked of its manager: whether it is one, and which of its nodes take a task.
 
@@ -521,6 +483,9 @@ def _swarm(saved: SwarmRuntime, seconds: float) -> Checked:
     )
 
 
+#: Humanize's own backends that are no package yet, whose runtimes this module asks itself.
+_ASKED_HERE = frozenset({"ssh", "docker", "swarm"})
+
 #: What a runtime's record holds that is Humanize's and not its backend's `Config`'s.
 _HUMANIZE = frozenset({"backend", "name", "fallback", "workdir"})
 
@@ -543,7 +508,9 @@ def _hosted(runtime: Runtime, seconds: float) -> Checked | None:
     from hmz.runtime.flowing.environing_backend import checked, packaged
 
     if not packaged(runtime.backend):
-        return None
+        if runtime.backend in _ASKED_HERE:
+            return None
+        return Checked(reached=False, said=f"there is no env backend {runtime.backend}")
     config = {
         **{key: value for key, value in runtime.held().items() if key not in _HUMANIZE},
         "name": runtime.name,
@@ -567,12 +534,12 @@ def _hosted(runtime: Runtime, seconds: float) -> Checked | None:
         return Checked(
             reached=said.ok,
             said="" if said.ok else said.message,
-            version=said.version,
+            version=said.version or (said.message if said.ok else ""),
             nodes=said.nodes,
         )
     return Checked(
         reached=True,
-        version=said.version,
+        version=said.version or (said.message if said.ok else ""),
         nodes=said.nodes,
         cpus=float(has.cpu_count),
         memory=has.memory,

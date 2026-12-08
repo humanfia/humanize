@@ -8,7 +8,7 @@ description: Write the kind of machine environments are brought up on, as a pack
 An env backend is the kind of machine an environment is brought up on: what `-e <backend>@<runtime>/<path>` names before the `@`. This machine, an ssh host, a container on a docker daemon and a job on a Slurm cluster are each one, and a sandbox platform of your own can be one too. A backend is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root, and is written against `hmz.envbackends`.
 
 ::: warning In progress
-hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages shipped with hmz (`slurm` already is one); until each has, hmz opens it itself. A package found under the id of one of them opens its environments in its place, a package installed or put in a workspace ahead of the one hmz ships.
+hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages shipped with hmz (`apple-container` and `slurm` already are); until each has, hmz opens it itself. A package found under the id of one of them opens its environments in its place, a package installed or put in a workspace ahead of the one hmz ships.
 :::
 
 ## The package
@@ -135,7 +135,14 @@ A runtime that hands out a pool of machines, such as a docker daemon or a cluste
 3. `shared(asked, has, held, where=..., role=...)` works out the share this machine gets, or raises `ResourceUnmet` naming everything that is short and who holds it.
 4. `labels(provider, role, share)` is what to label the machine with, so that the next run counts it.
 
-## A worked example: `slurm`
+## A worked example: `apple-container`
+
+hmz's own backends are packages like any other, under `hmz/src/hmz/envbackends/builtin/<module>/` in hmz's source, found as `builtin` and shadowed by a package of the same id in any other place. `apple-container` is a short one to read: its `hmz.toml` says `env-mixins = ["cpu", "memory", "image"]`, `pool = "compute"` and `here-default = true`, and its module is `hmz.envbackends.builtin.apple_container`.
+
+- `ContainerConfig` is the settings `runtimes.apple-container.<name>` has always held (`image`, `run_args`, `cpus`, `memory`, `max_containers`), so settings files written before it was a package read the same.
+- `open` refuses a role asking for a GPU, holds the runtime with `held_async`, lists the running containers, works out the share with `shared`, and starts a container labelled with `labels(...)`, sized to that share. Its sandbox's target is `apple-container://<name>`, and its `workdir` is the one asked for with `~` read as this Mac's home, which the container holds at the same path.
+- `close` deletes the container, by its name alone where another process's host started it; `sweep`, which hmz calls before `open`, takes down the containers `stale` says dead runs left; `check` asks `container system status` and holds the runtime up against what the Mac has.
+## Another worked example: `slurm`
 
 hmz's own `slurm` backend is a package of this kind, in `hmz/src/hmz/envbackends/builtin/slurm/`. Its `hmz.toml` says `env-mixins = ["cpu", "memory", "gpu", "image"]` (a job is no container, so a declared image is read past, as it always was), `pool = "accelerated"` and `here-default = true`, so `slurm/<path>` is a job asked for with the cluster's defaults. Its `Config` is the runtime's fields (`partition`, `account`, `max_jobs`, `max_wait`, …). `open` holds the runtime with `sharing.held_async`, counts the jobs it already has from the labels in their comments, works out the share with `sharing.shared`, and submits a job labelled with `sharing.labels`, then lets go of the lock and waits in the queue, telling `req.progress` each state the job is seen in. Cancelled, or waiting longer than `max_wait`, it cancels the job. Once the job runs it answers the target `slurm://<job>`, the resources it asked for, and a `mirrors` directory, since the job's node shares this machine's filesystem. `sweep` cancels the jobs whose run is gone.
 

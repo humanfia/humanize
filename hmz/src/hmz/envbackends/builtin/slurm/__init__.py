@@ -411,18 +411,44 @@ def _shared(
     Raises:
       ResourceUnmet: Naming everything that is short, and who holds it.
     """
+    allocated = [sharing.allocation(one.name, one.labels) for one in held]
+    short: list[str] = []
+    # Said in jobs, as a Slurm runtime's limit always was, rather than as `shared`'s machines.
+    if config.name and config.max_jobs and len(allocated) >= config.max_jobs:
+        holders = "; ".join(_held_by(one) for one in allocated)
+        short.append(
+            f"{where} has {len(allocated)} of the {config.max_jobs} jobs it may"
+            + (f" ({holders})" if holders else "")
+        )
     has = sharing.Has(
         cpus=config.cpus if config.name and config.cpus else math.inf,
         memory=config.memory if config.name and config.memory else 1 << 62,
-        machines=config.max_jobs if config.name else 0,
     )
-    return sharing.shared(
-        sharing.Asked(cpus=req.cpu_count, memory=req.memory),
-        has,
-        [sharing.allocation(one.name, one.labels) for one in held],
-        where=where,
-        role=role,
+    try:
+        share = sharing.shared(
+            sharing.Asked(cpus=req.cpu_count, memory=req.memory),
+            has,
+            allocated,
+            where=where,
+            role=role,
+        )
+    except ResourceUnmet as why:
+        short.append(str(why))
+    else:
+        if not short:
+            return share
+    raise ResourceUnmet("; ".join(short))
+
+
+def _held_by(one: sharing.Allocation) -> str:
+    """Who holds a job, for a message: `one held by <job>[, pid <pid> on <host>]`."""
+    marks = one.labels
+    run = (
+        f", pid {marks[sharing.PID]} on {marks[sharing.HOST]}"
+        if sharing.PID in marks and sharing.HOST in marks
+        else ""
     )
+    return f"one held by {one.name}{run}"
 
 
 def _mirrors(name: str) -> Path:

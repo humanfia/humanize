@@ -1,0 +1,14 @@
+format = "0"
+type = "env-backend"
+id = "apple-container"
+name = "Apple container"
+description = "A Linux container of its own per environment, on this Mac's Apple container"
+
+[backend]
+object = "hmz.envbackends.builtin.apple_container:AppleContainerBackend"
+# A container is given whole CPUs and memory, and started from an image; there is no GPU to
+# hand one.
+env-mixins = ["cpu", "memory", "image"]
+pool = "compute"
+# `-e apple-container/<path>`, naming no runtime, is this Mac's containers with nothing saved.
+here-default = true

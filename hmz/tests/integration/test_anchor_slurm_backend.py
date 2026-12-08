@@ -105,7 +105,7 @@ async def test_a_run_given_up_on_while_its_job_waits_cancels_the_job(
     (job,) = jobs({"humanize.provider": "hpc"})
 
     second = open_env(_spec(f"slurm@hpc{workspace}"), _role())
-    with pytest.raises(ResourceUnmet, match="runs 1 of the 1 machines it may"):
+    with pytest.raises(ResourceUnmet, match="has 1 of the 1 jobs it may"):
         await asyncio.wait_for(probe(second), PATIENCE)
     await second.close()
 
