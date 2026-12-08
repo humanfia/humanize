@@ -213,7 +213,7 @@ def _opened(
         if any(clue in said for clue in _NO_SUCH_HOST):
             raise EnvUnavailable(f"there is no ssh host {provider}: {said}") from error
         raise EnvConnectionError(
-            f"could not reach {provider} over {over}: {said}"
+            f"could not reach {provider or 'the machine'} over {over}: {said}"
         ) from error
     try:
         facts = facts_of(
@@ -223,7 +223,7 @@ def _opened(
         opened.close()
         if isinstance(error, OSError):
             raise EnvConnectionError(
-                f"could not reach {provider} over {over}: {error}"
+                f"could not reach {provider or 'the machine'} over {over}: {error}"
             ) from error
         raise
     return opened, facts
@@ -689,7 +689,9 @@ class SSHMachine(Machine):
         if client is not None and facts is not None:
             return client, facts
         if self.closed:
-            raise EnvConnectionError(f"the connection to {self.provider} was closed")
+            raise EnvConnectionError(
+                f"the connection to {self.provider or 'the machine'} was closed"
+            )
         opening = self._opening
         if opening is None:
             opening = asyncio.ensure_future(self._open(self._generation))
@@ -717,7 +719,9 @@ class SSHMachine(Machine):
             raise
         if generation != self._generation:
             await asyncio.to_thread(client.close)
-            raise EnvConnectionError(f"the connection to {self.provider} was closed")
+            raise EnvConnectionError(
+                f"the connection to {self.provider or 'the machine'} was closed"
+            )
         self._client, self._facts = client, facts
         self._reached, self._broken = True, False
         return client, facts

@@ -1,0 +1,11 @@
+format = "0"
+type = "env-backend"
+id = "dexec"
+name = "Docker exec"
+description = "A container of its own per environment, reached through `docker exec -i`."
+
+[backend]
+object = "dexec_backend:DexecBackend"
+env-mixins = ["cpu", "memory", "image"]
+pool = "compute"
+here-default = true

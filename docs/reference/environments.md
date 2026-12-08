@@ -96,6 +96,10 @@ A flow naming a backend nobody installed, or two backends at once, or a mixin or
 | `apple-container` | A container of Apple's `container` tool on this Mac: a small Linux virtual machine. No GPUs. | When the run opens its environments | When the run closes it |
 | `slurm` | A job of one task on one node, submitted with `sbatch`. The workdir must be on a filesystem shared by this machine and every node. | When the run opens its environments | Cancelled with `scancel` when the run closes it |
 
+Any other backend installed (`hmz backends list`) is listed by its id, and creates and removes
+what its package says. One shipped as a package replaces Humanize's own of the same id. See
+[Env backends](/builder/env-backends).
+
 Machines reached over `ssh` require Linux or macOS on x86-64 or aarch64, `/bin/sh`, and passwordless login. Containers and Slurm nodes require Linux and `/bin/sh`. You do not need to install anything else on the target.
 
 ## Saved runtimes
@@ -192,7 +196,7 @@ Run `docker inspect` to view the resource labels on a container Humanize starts.
 
 ### `apple-container`
 
-Read by hmz's own `apple-container` env backend package, as its `ContainerConfig` (see [Env backends](/builder/env-backends#a-worked-example-apple-container)).
+Read by hmz's own `apple-container` env backend package, as its `ContainerConfig` (see [Env backends](/builder/env-backends#read-hmz-s-own)).
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
