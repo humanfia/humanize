@@ -74,12 +74,6 @@ OWN: Mapping[str, Kind] = MappingProxyType(
         one.id: one
         for one in (
             Kind(
-                EnvBackendKind.LOCAL,
-                frozenset(MIXINS),
-                "none",
-                here_default=False,
-            ),
-            Kind(
                 EnvBackendKind.SSH,
                 frozenset(MIXINS),
                 "accelerated",

@@ -253,11 +253,12 @@ async def test_a_terminal_here_starts_once_a_host_was_stopped(
     driver = open_env(_spec("t", workspace), _role())
     await asyncio.wait_for(probe(driver), PATIENCE)
     await driver.close()
+    # The workspace opened first: its own host's pipes are not the numbers freed below.
+    here = local_env(workspace)
     found = named("fake")
     assert found is not None
     hosted(found).stop()
 
-    here = local_env(workspace)
     try:
         pty = await here.pty(["/bin/sh", "-c", "echo up"], cols=80, rows=24)
         seen = b""

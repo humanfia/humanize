@@ -1,8 +1,8 @@
 """This machine, reached directly: the transport of every environment worked in here.
 
-What :class:`~.environing_local.LocalMachine` is, and what an env backend's machine is
-where its sandbox's target is `local` (:class:`~.environing_backend.BackendMachine`): no
-coganchor in between, and nothing reached over a pipe.
+What an env backend's machine is where its sandbox's target is `local`
+(:class:`~.environing_backend.BackendMachine`) -- the `local` backend's always, and so a run's
+own workspace: no coganchor in between, and nothing reached over a pipe.
 
 Commands are the event loop's own subprocesses, each in a process group of its own so that
 a timeout kills everything it started; a terminal is a pty `ptyprocess` forks, which the
@@ -581,9 +581,8 @@ class Here(Machine):
 
     What a machine reached directly does -- commands, terminals, files, holds -- and what
     this machine has, called `local` and putting an agent working on it here: what
-    :class:`~.environing_local.LocalMachine` is as it stands, and what
     :class:`~.environing_backend.BackendMachine` hands its work to where a backend's sandbox
-    is this machine.
+    is this machine, as the `local` backend's always is.
     """
 
     backend = EnvBackendKind.LOCAL

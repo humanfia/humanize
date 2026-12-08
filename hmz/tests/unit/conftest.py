@@ -90,6 +90,47 @@ def _turns_are_processes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(controller, "shared", lambda: standing)
 
 
+@pytest.fixture(autouse=True)
+def _hosts_are_not_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An env backend's host that is never started, opening every machine as this one.
+
+    Opening is asking the backend's host, a process of its own, which a unit test does not
+    start; and every run opens its own workspace, a machine of the `local` backend. So the
+    host a test is handed answers as that backend does -- this machine, in the directory
+    asked, nothing brought up -- and a test about another backend says for itself what its
+    host answers.
+    """
+    from hmz.envbackends import Check, Sandbox
+    from hmz.runtime.backending import hosting
+
+    class Here:
+        replaced = False
+
+        def __init__(self, backend: Any) -> None:
+            self.backend = backend
+
+        async def can(self) -> frozenset[str]:
+            return frozenset()
+
+        async def open(self, config: Any, req: Any) -> Sandbox:
+            del config
+            return Sandbox(
+                handle=req.name, target="local", workdir=req.workdir, managed=False
+            )
+
+        async def close(self, box: Any) -> None:
+            del box
+
+        async def check(self, config: Any) -> Check:
+            del config
+            return Check(ok=True)
+
+        def stop(self) -> None:
+            pass
+
+    monkeypatch.setattr(hosting, "hosted", Here)
+
+
 class _Nowhere:
     """A session to a controller that says hello and answers nothing else."""
 

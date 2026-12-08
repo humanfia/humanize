@@ -783,7 +783,8 @@ class Runner:
             finally:
                 given_up.set()
             await self._settled(noticed)
-            local = self._local or local_env(self._workspace)
+            # Off the loop: opening the workspace waits on its backend's host.
+            local = self._local or await asyncio.to_thread(local_env, self._workspace)
         except BaseException as why:
             # Stopped, or refused, before the run began: what it was given goes either way.
             await asyncio.shield(self._closed(local))

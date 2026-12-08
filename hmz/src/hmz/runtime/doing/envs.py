@@ -101,15 +101,14 @@ def browsed(env: str, at: str) -> tuple[str, list[tuple[str, bool]]] | None:
         (spec,) = parse_envs([f"workspace={env or 'local'}/{said.lstrip('/')}"])
     except SpecError as why:
         raise EnvRefusal(400, str(why)) from why
-    if spec.backend is EnvBackendKind.LOCAL:
-        return None
     if spec.backend is not EnvBackendKind.SSH:
         if spec.provider:
             raise EnvRefusal(
                 409,
                 f"The directories of {env} cannot be listed from here; write the path.",
             )
-        # A container here is handed a directory of this machine.
+        # Naming no runtime is this machine -- itself, or a container here, which is handed
+        # a directory of this machine.
         return None
 
     async def asked() -> tuple[str, list[tuple[str, bool]]]:

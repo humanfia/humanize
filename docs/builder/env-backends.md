@@ -8,7 +8,7 @@ description: Write the kind of machine environments are brought up on, as a pack
 An env backend is the kind of machine an environment is brought up on: what `-e <backend>@<runtime>/<path>` names before the `@`. This machine, an ssh host, a container on a docker daemon and a job on a Slurm cluster are each one, and a sandbox platform of your own can be one too. A backend is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root, and is written against `hmz.envbackends`.
 
 ::: warning In progress
-hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages; until each has, hmz opens it itself, and a package found under its id opens its environments in its place.
+hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages shipped inside hmz, in `hmz/src/hmz/envbackends/builtin/<id>/`; `local` already is one. Until each has, hmz opens it itself, and a package found under its id opens its environments in its place.
 :::
 
 ## The package
@@ -80,7 +80,7 @@ class SandboxBackend:
 
 hmz opens a machine the first time a role's environment is used, after asking `sweep` (where the backend has it) to take down what dead runs left on the runtime. It closes it when the run lets go of the environment, where `managed` is true.
 
-- A `target` of `local` is this machine. hmz runs commands and reads and writes files here directly, as it does for `local/<path>`, and an agent working there runs here too.
+- A `target` of `local` is this machine. hmz runs commands and reads and writes files here directly, and an agent working there runs here too.
 - Any other `target` is reached through coganchor, which ships its `coganchor` program there and runs an anchor. Files, commands and terminals go over the anchor, and an agent working there is put on it.
 - `resources`, where the sandbox gives it, is what a flow's resource mixins see. Otherwise hmz reads what the machine has.
 
@@ -107,6 +107,24 @@ class SandboxBackend:
         feeding.cancel()
         return await run.status()
 ```
+
+## A worked example: `local`
+
+hmz's own `local` backend, `hmz/src/hmz/envbackends/builtin/local/`, is the smallest backend there is, and the one every run opens: `-e <role>=local/<path>` and the run's own workspace, which fills every `LocalEnv` role, are both machines of it. Its `hmz.toml` says it serves every machine mixin, fills no pool, and means this machine when no runtime is named:
+
+```toml [hmz.toml]
+format = "0"
+type = "env-backend"
+id = "local"
+name = "This machine"
+[backend]
+object = "local_backend:LocalBackend"
+env-mixins = ["cpu", "memory", "gpu", "image"]
+pool = "none"
+here-default = true
+```
+
+Its `Config` declares no field, since this machine has no settings. `open` brings nothing up: it answers `target="local"`, the workdir as it was asked, `managed=False`, and as `resources` the whole machine, read as hmz reads this machine (the CPUs the process may run on, its memory, and the GPUs `nvidia-smi` lists, narrowed by `CUDA_VISIBLE_DEVICES`). `close` does nothing, and `check` is always ok. Everything else is hmz's: commands inherit hmz's environment, temporary copies are held with `flock`, and an agent working there runs on this machine, through no anchor. hmz opens the workspace as soon as a run starts, so that what it has is known before the flow asks; a process of hmz's starts the `local` host once, and nothing done in the workspace goes through it.
 
 ## Runtimes
 

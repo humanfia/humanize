@@ -8,7 +8,8 @@ placed on whichever of its nodes had room, over an Apple container of its own on
 over the node of a job of its own on a Slurm cluster, or over a machine an env backend package
 opens (:mod:`.environing_backend`), and all serve every environment capability. Which one an
 `-e` gets is its backend's: the env backend package that id is answered by
-(:mod:`hmz.runtime.backending.finding`) where there is one, and otherwise the one Humanize opens
+(:mod:`hmz.runtime.backending.finding`) where there is one -- `local`, this machine, among
+them, which is what a run's own workspace is on too -- and otherwise the one Humanize opens
 itself, one line of :data:`_LEGACY` apiece until each is a package of its own.
 
 None touches the network: an ssh host is reached, and a container started, a swarm's service
@@ -84,6 +85,9 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
     """
     found = _package(str(spec.backend))
     if found is not None:
+        if found.id == EnvBackendKind.LOCAL and found.origin == "builtin":
+            # A directory here, as the run's own workspace is: one place, opened one way.
+            return _here_env(Path(spec.workdir).expanduser(), found)
         return _backend_env(spec, role, found)
     opening = _LEGACY.get(str(spec.backend))
     if opening is None:
@@ -162,12 +166,6 @@ def _ssh_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
     return MachineEnvDriver(
         SSHMachine(spec.provider, store.target(stored)), tidy_workdir(spec.workdir)
     )
-
-
-def _local_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
-    """The driver for a directory on this machine, as `-e local/...` names it."""
-    del role
-    return local_env(Path(spec.workdir).expanduser())
 
 
 def _docker_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
@@ -343,7 +341,6 @@ def _slurm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
 #: The backends Humanize opens itself, by id, until each is an env backend package of its
 #: own: an id an env backend package answers is opened by that package instead.
 _LEGACY: dict[str, Callable[[EnvSpec, EnvRole | None], EnvDriver]] = {
-    EnvBackendKind.LOCAL.value: _local_env,
     EnvBackendKind.SSH.value: _ssh_env,
     EnvBackendKind.DOCKER.value: _docker_env,
     EnvBackendKind.SWARM.value: _swarm_env,
@@ -376,6 +373,12 @@ def _unreadable(name: str, backend: str = "ssh") -> bool:
 def local_env(workdir: Path) -> EnvDriver:
     """Makes the driver for a directory on this machine: what fills a `LocalEnv` role.
 
+    A machine of Humanize's own `local` env backend -- never one a nearer place has under
+    that id -- opened as every backend's is, through its host, once per process started, and
+    opened now, before it is handed back: what it has and whether its directory is there are
+    known at once, as of this machine they always are, and everything done there is then
+    done directly, through no host. Opening blocks; a caller on a loop calls it off the loop.
+
     Args:
       workdir: The directory, which is the workspace a run was started in; a relative one
         is taken from where this process is.
@@ -384,16 +387,54 @@ def local_env(workdir: Path) -> EnvDriver:
       A driver serving every environment capability.
 
     Raises:
-      EnvUnavailable: If there is no directory there.
+      EnvUnavailable: If there is no directory there, or no `local` env backend.
     """
-    from .environing_local import LocalMachine
+    return _here_env(workdir, _builtin_local())
+
+
+def _builtin_local() -> Backend | None:
+    """Humanize's own `local` backend, whatever a nearer place has under its id.
+
+    Never one a project, the user or a flowverse put there: a run's workspace is opened
+    whether or not anything names it, and what opens it is Humanize's, as before there were
+    backends. Another `local` is what an `-e` naming it opens.
+    """
+    from hmz.runtime.backending.finding import backends
+
+    try:
+        found = backends()
+    except OSError:
+        return None
+    return next(
+        (
+            one
+            for one in (*found.backends, *found.shadowed)
+            if one.id == EnvBackendKind.LOCAL and one.origin == "builtin"
+        ),
+        None,
+    )
+
+
+def _here_env(workdir: Path, found: Backend | None) -> EnvDriver:
+    """The driver for a directory on this machine, opened by Humanize's `local` backend.
+
+    Raises:
+      EnvUnavailable: If there is no directory there, or no such backend.
+    """
+    from .environing_backend import BackendMachine, settings_of
 
     # Lexically, as `os.path.abspath` does: a workspace reached through a link keeps the
     # name it was given, and is one place however many `..` it was written with.
     at = PurePosixPath(posixpath.normpath(workdir.expanduser().absolute()))
     if not Path(at).is_dir():
         raise EnvUnavailable(f"there is no directory {at} on this machine")
-    return MachineEnvDriver(LocalMachine(), at, seen=True)
+    if found is None:
+        raise EnvUnavailable(
+            "there is no env backend local: Humanize's own is missing from its install"
+        )
+    machine = BackendMachine(found, "", settings_of(found.id, "") or {}, at)
+    machine.open_now()
+    return MachineEnvDriver(machine, at, seen=True)
 
 
 async def probe(driver: EnvDriver) -> None:

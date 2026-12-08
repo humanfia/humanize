@@ -22,7 +22,7 @@ from hmz.flows import (
     EnvUnavailable,
     TempCloneBusy,
 )
-from hmz.runtime.flowing.environing_local import LocalMachine
+from hmz.runtime.flowing.here import Here
 from hmz.runtime.flowing.spi import EnvEntry, Placement
 
 
@@ -45,7 +45,7 @@ def _no_nvidia_smi(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_this_machine_is_local_and_named_by_nothing() -> None:
-    machine = LocalMachine()
+    machine = Here()
 
     assert (machine.backend, machine.provider, machine.identity) == (
         EnvBackendKind.LOCAL,
@@ -58,7 +58,7 @@ def test_this_machine_is_local_and_named_by_nothing() -> None:
 
 
 async def test_it_has_at_least_one_cpu_and_some_memory() -> None:
-    machine = LocalMachine()
+    machine = Here()
     await machine.probe()
 
     said = machine.resources(gpus=False)
@@ -72,7 +72,7 @@ async def test_it_has_at_least_one_cpu_and_some_memory() -> None:
 def test_a_program_is_looked_for_on_its_path_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    machine = LocalMachine()
+    machine = Here()
     asked: list[str] = []
 
     def which(name: str, *_: Any, **__: Any) -> str | None:
@@ -90,7 +90,7 @@ def test_a_program_is_looked_for_on_its_path_once(
 
 
 def test_a_workdir_is_available_while_it_is_a_directory_here(tmp_path: Path) -> None:
-    machine = LocalMachine()
+    machine = Here()
     (tmp_path / "file").write_text("x")
 
     assert machine.available(_at(tmp_path), seen=False)
@@ -99,7 +99,7 @@ def test_a_workdir_is_available_while_it_is_a_directory_here(tmp_path: Path) -> 
 
 
 async def test_home_is_this_users_and_state_is_humanizes_own() -> None:
-    machine = LocalMachine()
+    machine = Here()
 
     assert await machine.absolute(PurePosixPath("~/x")) == PurePosixPath(
         Path.home(), "x"
@@ -112,7 +112,7 @@ async def test_home_is_this_users_and_state_is_humanizes_own() -> None:
 
 
 async def test_a_file_is_written_whole_and_read_back(tmp_path: Path) -> None:
-    machine = LocalMachine()
+    machine = Here()
     path = tmp_path / "a" / "b" / "c.txt"
 
     await machine.write(_at(path), b"one")
@@ -127,7 +127,7 @@ async def test_a_file_is_written_whole_and_read_back(tmp_path: Path) -> None:
 async def test_a_file_written_through_a_link_is_written_where_it_points(
     tmp_path: Path,
 ) -> None:
-    machine = LocalMachine()
+    machine = Here()
     real = tmp_path / "real.txt"
     real.write_bytes(b"old")
     (tmp_path / "link.txt").symlink_to(real)
@@ -141,7 +141,7 @@ async def test_a_file_written_through_a_link_is_written_where_it_points(
 async def test_a_directory_is_listed_and_a_path_looked_at_without_following_links(
     tmp_path: Path,
 ) -> None:
-    machine = LocalMachine()
+    machine = Here()
     (tmp_path / "sub").mkdir()
     (tmp_path / "a.txt").write_bytes(b"abc")
     (tmp_path / "to-a").symlink_to("a.txt")
@@ -166,7 +166,7 @@ async def test_a_directory_is_listed_and_a_path_looked_at_without_following_link
 
 
 async def test_a_path_is_moved_here(tmp_path: Path) -> None:
-    machine = LocalMachine()
+    machine = Here()
     (tmp_path / "a.txt").write_bytes(b"a")
 
     await machine.rename(_at(tmp_path / "a.txt"), _at(tmp_path / "b.txt"))
@@ -178,11 +178,11 @@ async def test_a_path_is_moved_here(tmp_path: Path) -> None:
 
 async def test_a_terminal_in_a_missing_directory_is_unavailable(tmp_path: Path) -> None:
     with pytest.raises(EnvUnavailable):
-        await LocalMachine().pty(["sh"], _at(tmp_path / "missing"), cols=80, rows=24)
+        await Here().pty(["sh"], _at(tmp_path / "missing"), cols=80, rows=24)
 
 
 async def test_what_cannot_be_read_says_why(tmp_path: Path) -> None:
-    machine = LocalMachine()
+    machine = Here()
     (tmp_path / "file").write_text("x")
 
     with pytest.raises(EnvFileNotFound):
@@ -195,7 +195,7 @@ async def test_what_cannot_be_read_says_why(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root may write anywhere")
 async def test_what_may_not_be_written_is_permission_denied(tmp_path: Path) -> None:
-    machine = LocalMachine()
+    machine = Here()
     locked = tmp_path / "locked"
     locked.mkdir(mode=0o500)
     try:
@@ -206,7 +206,7 @@ async def test_what_may_not_be_written_is_permission_denied(tmp_path: Path) -> N
 
 
 async def test_a_directory_is_made_with_those_above_it(tmp_path: Path) -> None:
-    machine = LocalMachine()
+    machine = Here()
     (tmp_path / "file").write_text("x")
 
     await machine.mkdir(_at(tmp_path / "a" / "b"))
@@ -221,7 +221,7 @@ async def test_a_directory_is_made_with_those_above_it(tmp_path: Path) -> None:
 async def test_a_tree_is_removed_even_where_nobody_may_write_in_it(
     tmp_path: Path,
 ) -> None:
-    machine = LocalMachine()
+    machine = Here()
     tree = tmp_path / "tree"
     (tree / "cache").mkdir(parents=True)
     (tree / "cache" / "module.py").write_text("x")
@@ -246,21 +246,21 @@ async def test_a_copy_is_held_against_every_other_holder_until_let_go(
     copy = _at(tmp_path / "clones" / "a")
     lock = tmp_path / "clones" / "a.lock"
 
-    held = await LocalMachine().claim(copy)
+    held = await Here().claim(copy)
     with pytest.raises(TempCloneBusy):
-        await LocalMachine().claim(copy)
+        await Here().claim(copy)
     held.release(forget=False)
-    again = await LocalMachine().claim(copy)
+    again = await Here().claim(copy)
 
     assert lock.exists()
     again.release(forget=True)
     again.release(forget=True)
     assert not lock.exists()
-    (await LocalMachine().claim(copy)).release(forget=False)
+    (await Here().claim(copy)).release(forget=False)
 
 
 async def test_a_hold_that_cannot_be_taken_is_an_env_error(tmp_path: Path) -> None:
     (tmp_path / "file").write_text("x")
 
     with pytest.raises(EnvError, match="could not hold"):
-        await LocalMachine().claim(_at(tmp_path / "file" / "a"))
+        await Here().claim(_at(tmp_path / "file" / "a"))
