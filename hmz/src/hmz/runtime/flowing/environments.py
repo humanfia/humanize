@@ -27,6 +27,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from hmz.flows import EnvBackendKind, EnvError, EnvUnavailable, ResourceUnmet
+from hmz.model import machines
 
 from .environing import MachineEnvDriver, tidy_workdir
 
@@ -90,12 +91,12 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
         host = spec.provider.removeprefix("[").removesuffix("]")
         if host != spec.provider:
             return MachineEnvDriver(SSHMachine(host), tidy_workdir(spec.workdir))
-        stored = store.find(store.SSH, spec.provider)
-        if not isinstance(stored, store.SSHRuntime):
+        stored = store.find(machines.SSH, spec.provider)
+        if not isinstance(stored, machines.SSHRuntime):
             if _unreadable(spec.provider):
                 raise EnvUnavailable(
                     f"the ssh host {spec.provider!r} cannot be read; fix or remove "
-                    f"it: {_kept(store.SSH, spec.provider)}"
+                    f"it: {_kept(machines.SSH, spec.provider)}"
                 )
             raise EnvUnavailable(
                 f"no ssh host is saved as {spec.provider!r}: add it on the runtimes page "
@@ -103,7 +104,7 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
             )
         # One place, one name: what is derived from it is found by that name again.
         return MachineEnvDriver(
-            SSHMachine(spec.provider, stored.target()), tidy_workdir(spec.workdir)
+            SSHMachine(spec.provider, store.target(stored)), tidy_workdir(spec.workdir)
         )
     return local_env(Path(spec.workdir).expanduser())
 
@@ -119,14 +120,14 @@ def _docker_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
 
     from .environing_docker import LOCAL, DockerMachine
 
-    stored = store.find(store.DOCKER, spec.provider)
-    if stored is not None and not isinstance(stored, store.DockerRuntime):
+    stored = store.find(machines.DOCKER, spec.provider)
+    if stored is not None and not isinstance(stored, machines.DockerRuntime):
         stored = None
     if stored is None and spec.provider:
-        if _unreadable(spec.provider, store.DOCKER):
+        if _unreadable(spec.provider, machines.DOCKER):
             raise EnvUnavailable(
                 f"the docker host {spec.provider!r} cannot be read; fix or "
-                f"remove it: {_kept(store.DOCKER, spec.provider)}"
+                f"remove it: {_kept(machines.DOCKER, spec.provider)}"
             )
         raise EnvUnavailable(
             f"docker host {spec.provider!r} not found: add one, or name none for "
@@ -139,7 +140,7 @@ def _docker_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
         from hmz.coganchor.transport import Endpoint
 
         try:
-            here = (stored.daemon() if stored is not None else Endpoint()).here
+            here = (store.daemon(stored) if stored is not None else Endpoint()).here
         except ValueError:
             here = False
         if not here:
@@ -170,14 +171,14 @@ def _swarm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
 
     from .environing_swarm import LOCAL, SwarmMachine
 
-    stored = store.find(store.SWARM, spec.provider)
-    if stored is not None and not isinstance(stored, store.SwarmRuntime):
+    stored = store.find(machines.SWARM, spec.provider)
+    if stored is not None and not isinstance(stored, machines.SwarmRuntime):
         stored = None
     if stored is None and spec.provider:
-        if _unreadable(spec.provider, store.SWARM):
+        if _unreadable(spec.provider, machines.SWARM):
             raise EnvUnavailable(
                 f"the docker swarm {spec.provider!r} cannot be read; fix or "
-                f"remove it: {_kept(store.SWARM, spec.provider)}"
+                f"remove it: {_kept(machines.SWARM, spec.provider)}"
             )
         raise EnvUnavailable(
             f"docker swarm {spec.provider!r} not found: add one, or name none for the "
@@ -190,7 +191,7 @@ def _swarm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
         from hmz.coganchor.transport import Endpoint
 
         try:
-            here = (stored.daemon() if stored is not None else Endpoint()).here
+            here = (store.daemon(stored) if stored is not None else Endpoint()).here
         except ValueError:
             here = False
         if not here:
@@ -220,14 +221,14 @@ def _apple_container_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
 
     from .environing_apple_container import LOCAL, AppleContainerMachine
 
-    stored = store.find(store.APPLE_CONTAINER, spec.provider)
-    if stored is not None and not isinstance(stored, store.AppleContainerRuntime):
+    stored = store.find(machines.APPLE_CONTAINER, spec.provider)
+    if stored is not None and not isinstance(stored, machines.AppleContainerRuntime):
         stored = None
     if stored is None and spec.provider:
-        if _unreadable(spec.provider, store.APPLE_CONTAINER):
+        if _unreadable(spec.provider, machines.APPLE_CONTAINER):
             raise EnvUnavailable(
                 f"the {spec.backend} host {spec.provider!r} cannot be read; fix or "
-                f"remove it: {_kept(store.APPLE_CONTAINER, spec.provider)}"
+                f"remove it: {_kept(machines.APPLE_CONTAINER, spec.provider)}"
             )
         raise EnvUnavailable(
             f"{spec.backend} host {spec.provider!r} not found: add one, or name none "
@@ -257,14 +258,14 @@ def _slurm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
 
     from .environing_slurm import LOCAL, SlurmMachine
 
-    stored = store.find(store.SLURM, spec.provider)
-    if stored is not None and not isinstance(stored, store.SlurmRuntime):
+    stored = store.find(machines.SLURM, spec.provider)
+    if stored is not None and not isinstance(stored, machines.SlurmRuntime):
         stored = None
     if stored is None and spec.provider:
-        if _unreadable(spec.provider, store.SLURM):
+        if _unreadable(spec.provider, machines.SLURM):
             raise EnvUnavailable(
                 f"the Slurm cluster {spec.provider!r} cannot be read; fix or "
-                f"remove it: {_kept(store.SLURM, spec.provider)}"
+                f"remove it: {_kept(machines.SLURM, spec.provider)}"
             )
         raise EnvUnavailable(
             f"Slurm cluster {spec.provider!r} not found: add one, or name none for the "

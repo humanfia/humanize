@@ -359,6 +359,8 @@ def test_an_environment_role_says_the_one_backend_that_can_fill_it(
             cpu_count=1,
             memory=0,
             gpu_count=0,
+            gpu_memory=0,
+            capabilities=frozenset(),
             image="",
             backend=backend,
         )

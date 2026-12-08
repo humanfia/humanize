@@ -51,10 +51,10 @@ if TYPE_CHECKING:
 
 __all__ = [
     "HALT",
-    "SENT",
     "Still",
     "about",
     "again",
+    "answered",
     "asked",
     "crash",
     "enabled",
@@ -72,27 +72,6 @@ DSN = "https://cd097c311af7e8db070f593f62697d62@o4511914126344192.ingest.us.sent
 #: as halted. Long enough that a turn thinking hard is not one, and short enough that a run
 #: wedged on a lock nobody will let go of is.
 HALT = 300.0
-
-#: What is sent, in the words the question is asked in and the words `/settings` repeats. This
-#: is the promise: whatever is not on this list does not leave the machine, and the scrubbing
-#: below is what keeps the list true rather than the list being what the scrubbing came to.
-SENT = (
-    "the error and where in Humanize it occurred",
-    "which flow was running, and what each agent was configured to run",
-    "which coding agents are installed, and account names",
-    "which skills and flowverses are active, by name",
-    "that a run went five minutes without any sign of progress",
-    "the version of Humanize, of Python, and the operating system and architecture",
-)
-
-#: And what is not, in the same words. Written down rather than left to be inferred from the
-#: first list: what somebody wants to know before answering is what Humanize will not take.
-KEPT = (
-    "nothing you typed: no task, prompt, or command",
-    "no agent output, and nothing from any transcript or session log",
-    "no files, directory names, or paths outside Humanize itself",
-    "no keys, tokens, or account credentials -- not even environment variable names",
-)
 
 #: How much of a string may be a path or a sentence somebody typed. Everything that reaches a
 #: report goes through this, however it got there.
@@ -235,7 +214,22 @@ def asked(*, enable_sentry: bool) -> None:
     from hmz.runtime.settings import Settings
 
     Settings(Path.home()).answers(enable_sentry=enable_sentry)
-    again()
+    answered(enable_sentry=enable_sentry)
+
+
+def answered(*, enable_sentry: bool | None) -> None:
+    """Takes an answer written down elsewhere as this process's, and acts on it now.
+
+    For a process that reads its settings through a daemon rather than off the file: the
+    terminal interface, which writes the answer with `settings.set` and reads it with
+    `settings.get`. Nothing is read here and nothing written; reporting starts on a yes and
+    stops on a no, as :func:`asked` has it do.
+
+    Args:
+      enable_sentry: What is written down, or None for a machine nobody has asked yet --
+        which reports nothing.
+    """
+    _answered[:] = [enable_sentry]
     if enable_sentry:
         start()
     else:

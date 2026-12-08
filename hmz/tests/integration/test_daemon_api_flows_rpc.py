@@ -142,6 +142,66 @@ def test_a_workspace_lists_its_flows_and_the_backends_installed(
     assert relative.message == "Say the workspace as a whole path, not project."
 
 
+#: A flow of the workspace's own whose one environment asks for a machine with a GPU.
+_SIZED = """
+from hmz.flows import (
+    Agent, AgentCollection, Env, EnvCollection, FlowContext, FlowParams, GPUEnvMixin,
+    ShellEnvMixin, flow,
+)
+
+
+class Agents(AgentCollection):
+    coder: Agent
+
+
+class Box(Env, ShellEnvMixin, GPUEnvMixin):
+    gpu_count = 2
+    gpu_memory = 24 << 30
+
+
+class Envs(EnvCollection):
+    box: Box
+
+
+@flow(agents=Agents, envs=Envs, params=FlowParams)
+async def sized(
+    task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
+) -> None:
+    pass
+"""
+
+
+def test_an_environment_role_says_what_it_grants_and_the_memory_of_each_gpu(
+    client: Client, project: Path
+) -> None:
+    flows_dir = project / ".hmz" / "flows"
+    flows_dir.mkdir(parents=True, exist_ok=True)
+    (flows_dir / "sized.py").write_text(_SIZED)
+
+    declared = client.call("flows.get", workspace=str(project), name="@local/sized")
+
+    (box,) = declared["envs"]
+    assert box["name"] == "box"
+    assert box["gpu"] == 2
+    assert box["gpu_memory"] == 24 << 30
+    # What it may do there; what it asks of the machine is said apart, above.
+    assert box["capabilities"] == ["ShellEnvMixin"]
+
+
+def test_backends_say_which_cli_is_fallen_back_on_in_the_workspace_named(
+    client: Client, project: Path
+) -> None:
+    here = client.call("flows.backends", workspace=str(project))
+    # An installed CLI on the path is one somebody chose to run agents on, wherever it runs.
+    assert here["clis"]["claude"]["ready"] is True
+    assert client.call("flows.backends")["clis"]["claude"]["ready"] is True
+    # Every CLI hmz drives says what adds it, whichever workspace is named.
+    assert here["adding"] == client.call("flows.backends")["adding"]
+
+    relative = client.refused("flows.backends", workspace="project")
+    assert relative.code == Code.REFUSED
+
+
 def test_flows_are_read_with_no_workspace_and_for_one_since_removed(
     client: Client, project: Path, tmp_path: Path
 ) -> None:

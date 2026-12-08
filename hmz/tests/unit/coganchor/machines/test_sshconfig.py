@@ -4,7 +4,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor.machines.sshconfig import SSHHost, aliases, default, hosts, resolve
+from hmz.coganchor.machines.sshconfig import aliases, default, hosts, resolve
+from hmz.model.machines import SSHHost
 
 if TYPE_CHECKING:
     from pathlib import Path

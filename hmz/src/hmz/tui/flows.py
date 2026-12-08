@@ -80,9 +80,11 @@ from .pick import (
     bad,
     complete,
     declared_of,
+    forget_declared,
     iffy,
     params_model,
     params_of,
+    read_machines,
     setting,
     settled,
     spent,
@@ -979,8 +981,9 @@ class Flows(Drafts[Chosen]):
         )
         self._flow: str = flow
         #: What the flow declares, read once per flow rather than on every redraw: reading
-        #: it means importing the flow, and the roles page is drawn on every keystroke.
-        self._declared: Declared | None = declared_of(flow)
+        #: it means asking the daemon, and the roles page is drawn on every keystroke. Asked
+        #: off the event loop before the menu opens, so that this finds it already answered.
+        self._declared: Declared | None = declared_of(flow) if flow else None
         self._runs: dict[str, Runs]
         self._envs: dict[str, str]
         self._params: BaseModel | None
@@ -1126,13 +1129,26 @@ class Flows(Drafts[Chosen]):
     def reread(self) -> None:
         """Drops what was read before a fetch landed, and draws the page again.
 
-        What the flow in force declares too: an update may have just changed it.
+        What the flow in force declares too: an update may have just changed it, and it is
+        asked again off the event loop.
         """
         self._forgets()
-        if self._flow:
-            self._declared = declared_of(self._flow)
-            self._runs = self._fitted(self._runs)
+        forget_declared()
         self._fill()
+        if self._flow:
+            self._redeclared()
+
+    @work
+    async def _redeclared(self) -> None:
+        """Asks the daemon again what the flow in force declares, and draws the page again."""
+        flow = self._flow
+        declared = await asyncio.to_thread(declared_of, flow)
+        if flow != self._flow:
+            return  # turned to another flow while it was asked
+        self._declared = declared
+        self._runs = self._fitted(self._runs)
+        if self.is_attached:
+            self._fill()
 
     # -- Opening and drawing -----------------------------------------------------------------
 
@@ -1683,17 +1699,19 @@ class Flows(Drafts[Chosen]):
             name=escape(self._flow),
         )
 
-    def _chose(self, name: str) -> None:
+    @work(exclusive=True, group="chose")
+    async def _chose(self, name: str) -> None:
         """Takes a flow as the one to run, and reads back what it was last set up with.
 
         Nothing is written down: what the menu holds is a draft, and a flow chosen and then
-        walked away from must leave the interface exactly as ready as it was.
+        walked away from must leave the interface exactly as ready as it was. What it declares
+        is asked of the daemon off the event loop.
 
         Args:
           name: The flow, by the name it was offered under.
         """
         if name != self._flow:
-            declared = declared_of(name)
+            declared = await asyncio.to_thread(declared_of, name)
             if declared is None:
                 self._said = _wont_load(name)
                 self._fill()
@@ -1802,7 +1820,10 @@ class Flows(Drafts[Chosen]):
             "",
         )
         try:
-            said = await self._shown(Placing(role, was, bound))
+            saved = await read_machines(self._shelf.daemon)
+            said = await self._shown(
+                Placing(role, was, bound, daemon=self._shelf.daemon, saved=saved)
+            )
         finally:
             self.opened()
         if said is None or said == was:
@@ -2297,7 +2318,8 @@ class Flows(Drafts[Chosen]):
             # for, or needed by what was -- and what it declares is read off the release that
             # is there now.
             if self._flow.partition(":")[0] in touched:
-                self._declared = declared_of(self._flow)
+                forget_declared(self._flow)
+                self._declared = await asyncio.to_thread(declared_of, self._flow)
                 self._runs = self._fitted(self._runs)
             self._fill()
 

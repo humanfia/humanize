@@ -120,10 +120,6 @@ def test_settings_are_written_read_back_and_never_echo_a_secret(
     workspace = str(tmp_path)
     turn = {"urls": ["turn:t.lab:3478"], "username": "me", "credential": _TURN}
 
-    # Not a setting to set: the nous Ai-chan last used is written by `aichan.create`.
-    with pytest.raises(RpcError, match=r"settings\.set takes no ai_chan\."):
-        _call(client, "settings.set", workspace=workspace, ai_chan="claude/opus")
-
     said = _call(
         client,
         "settings.set",
@@ -137,7 +133,6 @@ def test_settings_are_written_read_back_and_never_echo_a_secret(
     )
 
     file = _file()
-    assert "ai_chan" not in file
     assert (file["details"], file["enable_sentry"]) == (True, False)
     assert file["listen"] == ["tcp://127.0.0.1:0", "p2p"]
     assert file["ice_servers"] == [turn]
@@ -327,6 +322,50 @@ def test_whether_epics_are_listed_machine_wide_is_the_machines_to_remember(
     assert _file()["every_epic"] is True
     _call(client, "settings.set", workspace=str(there), every_epic=False)
     assert _call(client, "settings.get", workspace=str(here))["every_epic"] is False
+
+
+def test_a_runtime_described_and_not_saved_is_checked_and_left_unsaved(
+    client: Peer, tmp_path: Path
+) -> None:
+    said = _call(
+        client,
+        "runtimes.check",
+        backend="docker",
+        name="probe",
+        fields={"endpoint": f"unix://{tmp_path / 'nobody.sock'}"},
+    )
+
+    assert said["reached"] is False
+    assert said["said"]
+    assert _call(client, "runtimes.list")["runtimes"] == []
+    for fields in ({"name": "other"}, {"endpoint": "nowhere"}):
+        _refused(
+            client, 400, "runtimes.check", backend="docker", name="probe", fields=fields
+        )
+
+
+def test_the_hosts_of_an_ssh_config_named_are_listed_and_imported(
+    client: Peer, tmp_path: Path
+) -> None:
+    config = tmp_path / "ssh_config"
+    config.write_text("Host alpha\n  HostName alpha.lab\n  Port 2200\nHost beta\n")
+
+    listed = _call(client, "runtimes.hosts", config=str(config))["hosts"]
+
+    assert [(one["alias"], one["host"], one["port"]) for one in listed] == [
+        ("alpha", "alpha.lab", 2200),
+        ("beta", "beta", 22),
+    ]
+    assert not any(one["saved"] for one in listed)
+    made = _call(client, "runtimes.import", names=["alpha"], config=str(config))
+    assert [(one["name"], one["alias"], one["config"]) for one in made["runtimes"]] == [
+        ("alpha", "alpha", str(config.resolve()))
+    ]
+    assert [
+        one["saved"]
+        for one in _call(client, "runtimes.hosts", config=str(config))["hosts"]
+    ] == [True, False]
+    _refused(client, 400, "runtimes.import", names=["gamma"], config=str(config))
 
 
 def test_a_nous_is_checked_as_it_would_be_written_and_nothing_is_written(

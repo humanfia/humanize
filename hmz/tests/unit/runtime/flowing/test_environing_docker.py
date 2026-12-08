@@ -51,6 +51,7 @@ from hmz.runtime.flowing.environing_docker import (
 from tests.unit.runtime.flowing.doubles_u11 import (
     Held,
     Runtime,
+    dialled,
     held,
     reach,
     returning,
@@ -89,6 +90,11 @@ BOX = Has(cpus=16, memory=64 << 30, gpus=("0", "1", "2", "3"))
 
 def _listing(devices: Any, kind: str = "") -> tuple[str, ...]:
     return tuple(str(one) for one in devices)
+
+
+@pytest.fixture(autouse=True)
+def _dialled(monkeypatch: pytest.MonkeyPatch) -> None:
+    dialled(monkeypatch)
 
 
 @pytest.fixture

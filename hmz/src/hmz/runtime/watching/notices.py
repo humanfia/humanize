@@ -9,8 +9,8 @@ was started again, so that a page -- or another machine's interface -- carries o
 one it heard.
 
 Written once here rather than in each way in: the web interface and the terminal interface tell
-of the same runs, and which kinds a person wants told -- kept under `notifications` in this
-machine's `settings.toml` -- is one answer for both.
+of the same runs. Which kinds there are, and which a person wants told, is
+:mod:`hmz.model.notices`'s.
 """
 
 from __future__ import annotations
@@ -24,11 +24,7 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-__all__ = ["KINDS", "Notices", "prefer", "preferences"]
-
-#: Every kind of notice there is: an epic of a flow or a chat's turn done, an epic failed, an
-#: epic of a flow stopped, a person asked, and a flow listening for what to say next.
-KINDS = ("done", "failed", "stopped", "asked", "listening")
+__all__ = ["Notices"]
 
 #: How often how the runs stand is asked, in seconds.
 _EVERY = 2.0
@@ -306,55 +302,3 @@ def _unspent(usage: Any) -> bool:
         return False
     spent = cast("dict[str, Any]", usage)
     return bool(spent) and all(one in (0, "PT0S") for one in spent.values())
-
-
-def preferences(held: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Which notifications are wanted, as `settings.toml` holds them: every one, where it is silent.
-
-    Args:
-      held: Everything `settings.toml` holds; read afresh where None.
-
-    Returns:
-      `kinds`, whether each kind is told, and `system`, whether the system is asked to show
-      them too.
-    """
-    if held is None:
-        from hmz.coganchor import settings
-
-        held = settings.read()
-    said: object = held.get("notifications")
-    wanted = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
-    kinds: object = wanted.get("kinds")
-    each = cast("dict[str, Any]", kinds) if isinstance(kinds, dict) else {}
-    return {
-        "kinds": {kind: each.get(kind) is not False for kind in KINDS},
-        "system": wanted.get("system") is not False,
-    }
-
-
-def prefer(
-    kinds: dict[str, bool] | None = None, *, system: bool | None = None
-) -> dict[str, Any]:
-    """Writes which notifications are wanted into `settings.toml`, leaving the rest as it was.
-
-    Args:
-      kinds: Whether each kind named is told; the kinds not named are left as they are.
-      system: Whether the system is asked to show them too, or None to leave it.
-
-    Returns:
-      As `preferences`, once written.
-
-    Raises:
-      OSError: If the settings cannot be written.
-    """
-
-    def change(held: dict[str, Any]) -> None:
-        now = preferences(held)
-        now["kinds"] |= kinds or {}
-        if system is not None:
-            now["system"] = system
-        held["notifications"] = now
-
-    from hmz.coganchor import settings
-
-    return preferences(settings.changes(change))

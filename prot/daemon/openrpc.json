@@ -5606,7 +5606,7 @@
     {
       "name": "flows.get",
       "summary": "What a flow declares.",
-      "description": "What the flow declares: name, ref, description, resumable, resumes, agents, envs (environment roles, then pool roles), params (JSON Schema) and remembered. A name not on offer is 404; never loads a flow by path or repository.",
+      "description": "What the flow declares: name, ref, description, resumable, resumes, agents, envs (environment roles, then pool roles; each with gpu_memory, the least memory of each GPU in bytes, 0 for none, and capabilities, the environment mixins it asks for by class name, sorted), params (JSON Schema) and remembered. A name not on offer is 404; never loads a flow by path or repository.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5661,9 +5661,16 @@
     {
       "name": "flows.backends",
       "summary": "The CLIs installed, their accounts and models.",
-      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be picked as a fallback unasked (never litellm; dsh only once its local account is configured); installable; adding {cli: what is missing and the command that adds it} for every CLI hmz drives; and envs (env kinds, `local` first).",
+      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be picked as a fallback unasked in workspace (the user's home where absent; never litellm; dsh only once its local account there is configured); installable; adding {cli: what is missing and the command that adds it} for every CLI hmz drives; and envs (env kinds, `local` first).",
       "paramStructure": "by-name",
-      "params": [],
+      "params": [
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        }
+      ],
       "result": {
         "name": "backends",
         "schema": {
@@ -5697,6 +5704,9 @@
         },
         {
           "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
         }
       ],
       "x-hmz-reach": {
@@ -6888,7 +6898,7 @@
     {
       "name": "settings.get",
       "summary": "The settings of the daemon's machine, and of a workspace.",
-      "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, every_epic, reports (null where never answered), flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true).",
+      "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, every_epic, reports (null where never answered), notifications, look, flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6933,7 +6943,7 @@
     {
       "name": "settings.set",
       "summary": "Write settings.",
-      "description": "Writes the given keys (reports as enable_sentry, chat as the workspace's chat.agent, prefer as chat.prefer); listen changes open and close listeners without restart. A credential of true, or a backup url equal to the credential-free one answered, keeps what is written; a url still holding `***@` otherwise is 400. A bad value is 400 and nothing is written. Answers as settings.get.",
+      "description": "Writes the given keys (reports as enable_sentry, chat as the workspace's chat.agent, prefer as chat.prefer; ai_chan, a nous or an agent spec or `` for none, as the nous a new Ai-chan conversation is offered, as aichan.create records it; notifications and look change only the keys they carry, beside the rest under `tui`); listen changes open and close listeners without restart. A credential of true, or a backup url equal to the credential-free one answered, keeps what is written; a url still holding `***@` otherwise is 400. A bad value is 400 and nothing is written. Answers as settings.get.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7003,6 +7013,73 @@
           "name": "harness_sessions",
           "schema": {
             "type": "boolean"
+          }
+        },
+        {
+          "name": "ai_chan",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "notifications",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "kinds": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "boolean"
+                  },
+                  "failed": {
+                    "type": "boolean"
+                  },
+                  "stopped": {
+                    "type": "boolean"
+                  },
+                  "asked": {
+                    "type": "boolean"
+                  },
+                  "listening": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "system": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "look",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "theme": {
+                "type": "string"
+              },
+              "appearance": {
+                "enum": [
+                  "auto",
+                  "light",
+                  "dark",
+                  "terminal"
+                ]
+              },
+              "language": {
+                "enum": [
+                  "",
+                  "en",
+                  "zh-Hans",
+                  "zh-Hant"
+                ]
+              }
+            },
+            "additionalProperties": false
           }
         },
         {
@@ -8071,7 +8148,7 @@
     {
       "name": "runtimes.check",
       "summary": "Reach a runtime and say what it has.",
-      "description": "Reaches the runtime without a password prompt and answers reached, said, home, cpus, memory, gpus, usable, gpu_memory, runtimes, version, short, nodes; an unreachable runtime is reached false, not an error. fields, where given, is a runtime not written down, as runtimes.set takes it, checked as it is and written nowhere: backend or name inside fields, or an invalid runtime, is 400. A call with fields counts as x-hmz-writes for an Ai-chan reach.",
+      "description": "Reaches the runtime without a password prompt and answers reached, said, home, cpus, memory, gpus, usable, gpu_memory, runtimes, version, short, nodes; an unreachable runtime is reached false, not an error. With fields, the runtime they describe is reached as described and saved nowhere, which counts as x-hmz-writes for an Ai-chan reach; backend or name inside fields, or an invalid runtime, is 400.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8160,9 +8237,16 @@
     {
       "name": "runtimes.hosts",
       "summary": "The hosts of the ssh configuration.",
-      "description": "hosts: every Host of the ssh configuration (alias, host, user, port, identity_files, proxy_jump, saved); unreadable config 503.",
+      "description": "hosts: every Host of the ssh configuration (alias, host, user, port, identity_files, proxy_jump, saved): config, a path on the daemon's machine, or the user's own; unreadable config 503.",
       "paramStructure": "by-name",
-      "params": [],
+      "params": [
+        {
+          "name": "config",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "result": {
         "name": "hosts",
         "schema": {
@@ -8203,7 +8287,7 @@
     {
       "name": "runtimes.import",
       "summary": "Save an ssh runtime per host.",
-      "description": "Saves an ssh runtime per name (update true overwrites); empty or unknown 400. Answers as runtimes.list.",
+      "description": "Saves an ssh runtime per name of the ssh configuration: config, a path on the daemon's machine, or the user's own (update true overwrites); empty or unknown 400. Answers as runtimes.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8220,6 +8304,12 @@
           "name": "update",
           "schema": {
             "type": "boolean"
+          }
+        },
+        {
+          "name": "config",
+          "schema": {
+            "type": "string"
           }
         },
         {
@@ -10647,7 +10737,9 @@
           "listen",
           "ice_servers",
           "chat",
-          "prefer"
+          "prefer",
+          "notifications",
+          "look"
         ],
         "properties": {
           "workspace": {},
@@ -10673,6 +10765,12 @@
           },
           "every_epic": {
             "type": "boolean"
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/Notifications"
+          },
+          "look": {
+            "$ref": "#/components/schemas/Look"
           }
         }
       },
@@ -11171,6 +11269,79 @@
           },
           "trace": {}
         }
+      },
+      "Notifications": {
+        "type": "object",
+        "required": [
+          "kinds",
+          "system"
+        ],
+        "properties": {
+          "kinds": {
+            "type": "object",
+            "required": [
+              "done",
+              "failed",
+              "stopped",
+              "asked",
+              "listening"
+            ],
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "failed": {
+                "type": "boolean"
+              },
+              "stopped": {
+                "type": "boolean"
+              },
+              "asked": {
+                "type": "boolean"
+              },
+              "listening": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "system": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Which notices the terminal interface tells of, by kind (a Notice's kind), and whether it asks the system to show them too; a kind or system never written is true."
+      },
+      "Look": {
+        "type": "object",
+        "required": [
+          "theme",
+          "appearance",
+          "language"
+        ],
+        "properties": {
+          "theme": {
+            "type": "string"
+          },
+          "appearance": {
+            "enum": [
+              "auto",
+              "light",
+              "dark",
+              "terminal"
+            ]
+          },
+          "language": {
+            "enum": [
+              "",
+              "en",
+              "zh-Hans",
+              "zh-Hant"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "description": "How the terminal interface looks, kept under `tui` in settings.toml: its preset (`` where none is kept: the interface's first), which side of it is drawn (auto where none is kept), and the language its texts are said in (`` for the system's)."
       }
     },
     "errors": {

@@ -182,8 +182,22 @@ def test_answering_no_writes_it_down_and_stops_what_was_reporting(
     assert sent.exceptions == []
 
 
-def test_the_promise_is_said_in_words() -> None:
-    assert all(isinstance(one, str) and one for one in telemetry.SENT)
+def test_an_answer_kept_elsewhere_is_taken_without_reading_or_writing_anything(
+    monkeypatch: pytest.MonkeyPatch, sent: Sentry
+) -> None:
+    held = doubles.store(monkeypatch, {"enable_sentry": False})
+
+    telemetry.answered(enable_sentry=True)
+
+    assert held.held == {"enable_sentry": False}
+    assert telemetry.enabled() is True
+    assert len(sent.inits) == 1
+
+    telemetry.answered(enable_sentry=None)
+
+    assert telemetry.enabled() is None
+    assert sent.inits[-1] == {"dsn": ""}
+    assert held.held == {"enable_sentry": False}
 
 
 # ------------------------------------------------------------------ starting
