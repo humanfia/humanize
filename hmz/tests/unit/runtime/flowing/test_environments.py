@@ -18,12 +18,13 @@ from hmz.flows import (
     EnvUnavailable,
     ResourceUnmet,
 )
+from hmz.model import machines
 from hmz.runtime.flowing import specs
 from hmz.runtime.flowing.environing import MachineEnvDriver
 from hmz.runtime.flowing.environments import local_env, open_env, probe, settle
 from hmz.runtime.flowing.fakes import FakeEnvDriver
 from hmz.runtime.flowing.specs import EnvSpec
-from tests.unit.runtime.flowing.doubles_u11 import Runtime, returning
+from tests.unit.runtime.flowing.doubles_u11 import Runtime, dialled, returning
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -35,6 +36,11 @@ def _spec(
     backend: EnvBackendKind, provider: str = "", workdir: str = "/srv/x"
 ) -> EnvSpec:
     return EnvSpec("box", backend, provider, PurePosixPath(workdir))
+
+
+@pytest.fixture(autouse=True)
+def _dialled(monkeypatch: pytest.MonkeyPatch) -> None:
+    dialled(monkeypatch)
 
 
 @pytest.fixture
@@ -57,7 +63,7 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], Runtime]:
         "AppleContainerRuntime",
         "SlurmRuntime",
     ):
-        monkeypatch.setattr(store, kind, Runtime)
+        monkeypatch.setattr(machines, kind, Runtime)
     monkeypatch.setattr(store, "find", find)
     monkeypatch.setattr(store, "saved", is_saved)
     monkeypatch.setattr(settings, "where", lambda: Path("/settings.toml"))
@@ -135,7 +141,7 @@ async def test_probing_learns_what_a_machine_has_and_leaves_any_other_driver_alo
 def test_a_saved_ssh_host_is_reached_as_it_says_by_its_own_name(
     saved: dict[tuple[str, str], Runtime],
 ) -> None:
-    saved[store.SSH, "gpu"] = Runtime(name="gpu", ssh_target="ssh://me@gpu.lan:2222")
+    saved[machines.SSH, "gpu"] = Runtime(name="gpu", ssh_target="ssh://me@gpu.lan:2222")
 
     driver = open_env(_spec(EnvBackendKind.SSH, "gpu", "~/repo/./x/.."))
 
@@ -152,7 +158,7 @@ def test_a_saved_ssh_host_is_reached_as_it_says_by_its_own_name(
 def test_a_host_in_brackets_is_handed_to_ssh_as_it_is(
     saved: dict[tuple[str, str], Runtime],
 ) -> None:
-    saved[store.SSH, "me@box:22"] = Runtime(ssh_target="ssh://elsewhere")
+    saved[machines.SSH, "me@box:22"] = Runtime(ssh_target="ssh://elsewhere")
 
     driver = open_env(_spec(EnvBackendKind.SSH, "[me@box:22]", "/srv/x"))
 
@@ -184,7 +190,7 @@ def test_an_ssh_host_nobody_can_reach_is_unavailable(
 def test_an_ssh_workdir_neither_absolute_nor_under_home_is_unavailable(
     saved: dict[tuple[str, str], Runtime], workdir: str
 ) -> None:
-    saved[store.SSH, "gpu"] = Runtime()
+    saved[machines.SSH, "gpu"] = Runtime()
 
     with pytest.raises(EnvUnavailable):
         open_env(_spec(EnvBackendKind.SSH, "gpu", workdir))
@@ -194,10 +200,10 @@ def test_an_ssh_workdir_neither_absolute_nor_under_home_is_unavailable(
 
 
 _RUNTIMES = [
-    (EnvBackendKind.DOCKER, store.DOCKER, "docker host"),
-    (EnvBackendKind.SWARM, store.SWARM, "docker swarm"),
-    (EnvBackendKind.APPLE_CONTAINER, store.APPLE_CONTAINER, "apple-container host"),
-    (EnvBackendKind.SLURM, store.SLURM, "Slurm cluster"),
+    (EnvBackendKind.DOCKER, machines.DOCKER, "docker host"),
+    (EnvBackendKind.SWARM, machines.SWARM, "docker swarm"),
+    (EnvBackendKind.APPLE_CONTAINER, machines.APPLE_CONTAINER, "apple-container host"),
+    (EnvBackendKind.SLURM, machines.SLURM, "Slurm cluster"),
 ]
 
 
@@ -237,7 +243,7 @@ def test_a_runtime_nobody_saved_or_that_cannot_be_read_is_unavailable(
 
 @pytest.mark.parametrize(
     ("backend", "kind"),
-    [(EnvBackendKind.DOCKER, store.DOCKER), (EnvBackendKind.SWARM, store.SWARM)],
+    [(EnvBackendKind.DOCKER, machines.DOCKER), (EnvBackendKind.SWARM, machines.SWARM)],
 )
 def test_a_home_workdir_is_only_for_a_daemon_on_this_machine(
     saved: dict[tuple[str, str], Runtime], backend: EnvBackendKind, kind: str

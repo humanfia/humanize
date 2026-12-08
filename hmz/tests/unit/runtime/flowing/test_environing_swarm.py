@@ -39,6 +39,7 @@ from hmz.runtime.flowing.environing_swarm import LOCAL, Share, SwarmMachine, sha
 from tests.unit.runtime.flowing.doubles_u11 import (
     Held,
     Runtime,
+    dialled,
     held,
     reach,
     returning,
@@ -225,6 +226,11 @@ class _Config:
 
     def stop(self) -> None:
         type(self).stopped += 1
+
+
+@pytest.fixture(autouse=True)
+def _dialled(monkeypatch: pytest.MonkeyPatch) -> None:
+    dialled(monkeypatch)
 
 
 @pytest.fixture

@@ -45,6 +45,7 @@ from hmz.flows import (
     EnvUnavailable,
     ResourceUnmet,
 )
+from hmz.model import machines
 
 from .environing import Resources
 from .environing_docker import (
@@ -70,8 +71,8 @@ if TYPE_CHECKING:
     from pathlib import PurePosixPath
 
     from hmz.coganchor.machines import Allocation, Swarm
-    from hmz.coganchor.machines.store import SwarmRuntime
     from hmz.coganchor.transport import Endpoint
+    from hmz.model.machines import SwarmRuntime
 
     from .declaring import EnvRole
 
@@ -195,10 +196,11 @@ class SwarmMachine(SSHMachine):
         Raises:
           EnvUnavailable: If the runtime's manager cannot be reached as it is written.
         """
+        from hmz.coganchor.machines import store
         from hmz.coganchor.transport import Endpoint, Target
 
         try:
-            endpoint = stored.daemon() if stored is not None else Endpoint()
+            endpoint = store.daemon(stored) if stored is not None else Endpoint()
         except ValueError as error:
             raise EnvUnavailable(f"swarm@{provider}: {error}") from error
         role_name = role.name if role is not None else named
@@ -245,13 +247,13 @@ class SwarmMachine(SSHMachine):
           EnvUnavailable: If the manager manages no swarm, or the task could not run there.
           EnvConnectionError: If the manager, or the node the task landed on, cannot be asked.
         """
-        from hmz.coganchor.machines import SwarmConfig, store
+        from hmz.coganchor.machines import SwarmConfig
         from hmz.coganchor.machines.swarm import services, swarm_of
 
         where = self.spelled
         endpoint = self.endpoint
         stored = self.stored
-        with _held(self.provider, store.SWARM):
+        with _held(self.provider, machines.SWARM):
             try:
                 swarm_of(_info(endpoint, where), where)
             except OSError as error:

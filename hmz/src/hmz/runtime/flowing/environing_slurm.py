@@ -41,6 +41,7 @@ from hmz.flows import (
     EnvUnavailable,
     ResourceUnmet,
 )
+from hmz.model import machines
 
 from .environing import Resources
 from .environing_docker import (
@@ -63,7 +64,7 @@ if TYPE_CHECKING:
     from pathlib import PurePosixPath
 
     from hmz.coganchor.machines import Allocation, Slurm
-    from hmz.coganchor.machines.store import SlurmRuntime
+    from hmz.model.machines import SlurmRuntime
 
     from .declaring import EnvRole
 
@@ -209,14 +210,14 @@ class SlurmMachine(SSHMachine):
             ended before it ran.
           EnvConnectionError: If the cluster, or the job's node, cannot be asked.
         """
-        from hmz.coganchor.machines import SlurmConfig, store
+        from hmz.coganchor.machines import SlurmConfig
         from hmz.coganchor.machines.slurm import Unplaced, jobs
 
         where = self.spelled
         stored = self.stored
         if shutil.which("sbatch") is None:
             raise EnvUnavailable(f"{where}: sbatch was not found on this machine")
-        with _held(self.provider, store.SLURM):
+        with _held(self.provider, machines.SLURM):
             try:
                 held = jobs({PROVIDER: self.provider}, seconds=_ASKING)
             except OSError as error:

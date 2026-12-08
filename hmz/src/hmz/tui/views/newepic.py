@@ -1363,10 +1363,19 @@ async def _picked(
       What was picked, as `-a` or `-e` spells it, or None for a sheet walked out of.
     """
     from hmz.model.agents import Runs, read_back, written
-    from hmz.tui.pick import Agent, Placing, agents_here, declared_of
+    from hmz.tui.pick import (
+        Agent,
+        Placing,
+        agents_here,
+        declared_of,
+        read_machines,
+    )
 
     if kind == "env":
-        return await host.push_screen_wait(Placing(role, now))
+        saved = await read_machines(LOCAL_DAEMON)
+        return await host.push_screen_wait(
+            Placing(role, now, daemon=LOCAL_DAEMON, saved=saved)
+        )
     agents, unavailable = await asyncio.to_thread(agents_here)
     agents.update(unavailable)
     declared = await asyncio.to_thread(declared_of, flow)

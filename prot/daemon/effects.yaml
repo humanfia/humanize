@@ -19,6 +19,7 @@ filesystem:
     - ${HOME}/.hmz/**
     - ${HOME}/.cache/humanize/litellm/**
     - ${HOME}/.ssh/config  # and the files it includes; never an identity file
+    - "{rpc:config}"  # an ssh config runtimes.hosts or runtimes.import names, and the files it includes
     - "{harness:home}/**"  # each harness's real home: ~/.claude, ~/.claude.json, ~/.codex, ~/.dsh, ~/.grok, ~/.kimi-code, ~/.pi/agent, ~/.omp/agent, ~/.qwen, ~/.local/share/opencode, ~/.local/share/mimocode, ~/.cursor, ~/.minimax, ~/.gemini/antigravity-cli, or where its variable moves it
     # Managed settings of the harnesses:
     - /Library/Managed Preferences/com.anthropic.claudecode.plist

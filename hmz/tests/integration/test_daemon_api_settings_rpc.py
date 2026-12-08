@@ -303,6 +303,50 @@ def test_nous_and_runtimes_are_written_into_the_settings_file(
     _refused(client, 404, "runtimes.remove", backend="ssh", name="gpu")
 
 
+def test_a_runtime_described_and_not_saved_is_checked_and_left_unsaved(
+    client: Peer, tmp_path: Path
+) -> None:
+    said = _call(
+        client,
+        "runtimes.check",
+        backend="docker",
+        name="probe",
+        fields={"endpoint": f"unix://{tmp_path / 'nobody.sock'}"},
+    )
+
+    assert said["reached"] is False
+    assert said["said"]
+    assert _call(client, "runtimes.list")["runtimes"] == []
+    for fields in ({"name": "other"}, {"endpoint": "nowhere"}):
+        _refused(
+            client, 400, "runtimes.check", backend="docker", name="probe", fields=fields
+        )
+
+
+def test_the_hosts_of_an_ssh_config_named_are_listed_and_imported(
+    client: Peer, tmp_path: Path
+) -> None:
+    config = tmp_path / "ssh_config"
+    config.write_text("Host alpha\n  HostName alpha.lab\n  Port 2200\nHost beta\n")
+
+    listed = _call(client, "runtimes.hosts", config=str(config))["hosts"]
+
+    assert [(one["alias"], one["host"], one["port"]) for one in listed] == [
+        ("alpha", "alpha.lab", 2200),
+        ("beta", "beta", 22),
+    ]
+    assert not any(one["saved"] for one in listed)
+    made = _call(client, "runtimes.import", names=["alpha"], config=str(config))
+    assert [(one["name"], one["alias"], one["config"]) for one in made["runtimes"]] == [
+        ("alpha", "alpha", str(config.resolve()))
+    ]
+    assert [
+        one["saved"]
+        for one in _call(client, "runtimes.hosts", config=str(config))["hosts"]
+    ] == [True, False]
+    _refused(client, 400, "runtimes.import", names=["gamma"], config=str(config))
+
+
 def test_a_nous_is_checked_as_it_would_be_written_and_nothing_is_written(
     client: Peer,
 ) -> None:

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.model import machines
 from hmz.tui import Humanize
 from hmz.tui.pick import NousForm
 from hmz.tui.settings import Adjusts
@@ -112,7 +113,7 @@ async def test_a_runtime_removed_on_its_page_is_gone_from_the_daemon(
 ) -> None:
     from hmz.coganchor.machines import store
 
-    store.add(store.new("ssh", "box", host="box.example"))
+    store.add(machines.new("ssh", "box", host="box.example"))
     async with Humanize().run_test(size=SIZE) as pilot:
         await into(pilot, "runtimes")
         await shows(pilot, "box", "box.example")
