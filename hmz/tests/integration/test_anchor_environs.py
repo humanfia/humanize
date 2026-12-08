@@ -267,11 +267,16 @@ async def test_a_docker_environment_works_in_a_container_of_its_own(
     assert placement.workdir == PurePosixPath(work)
     assert isinstance(placement.machine, AnchoredConfig)
     anchor = placement.machine.anchor
+    # The container's name, as Humanize has always named one: a sweep finds it by its labels.
+    assert re.fullmatch(r"humanize-local-work-[0-9a-f]{8}", _name_of(run))
     assert anchor.target.startswith(f"docker://{_name_of(run)}")
     assert anchor.workspace == str(work)
     assert anchor.shadow is not None
-    assert f"/mirrors/{_name_of(run)}/" in anchor.shadow
-    assert not Path(anchor.shadow).parent.exists()
+    # The agent's mirror is the environment's, kept with it here and gone with it.
+    mirrors = Path(anchor.shadow).parent
+    assert mirrors.parent.name == "mirrors"
+    assert mirrors.name.startswith("hmz-docker-work-")
+    assert not mirrors.exists()
 
 
 @not_linux
