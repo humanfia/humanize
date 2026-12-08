@@ -26,6 +26,7 @@ from hmz.flows import (
     CPUEnvMixin,
     CPUEnvPoolMixin,
     Env,
+    EnvBackendKind,
     EnvCollection,
     EnvPool,
     EnvPoolCollection,
@@ -39,7 +40,7 @@ from hmz.runtime.flowing.declaring import env_roles, pool_roles
 from hmz.runtime.flowing.environing import MachineEnvDriver
 from hmz.runtime.flowing.environments import local_env, open_env, probe, settle
 from hmz.runtime.flowing.pooling import Ask, Pool
-from hmz.runtime.flowing.specs import EnvSpec
+from hmz.runtime.flowing.specs import EnvSpec, parse_envs
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -233,10 +234,10 @@ async def _worked(driver: EnvDriver) -> list[str]:
 
 
 def _spec(runtime: str, workdir: Path) -> EnvSpec:
-    """An `-e box=fake@<runtime>/<workdir>`."""
-    from hmz.runtime.flowing.environing_backend import kind_of
-
-    return EnvSpec("box", kind_of("fake"), runtime, PurePosixPath(workdir))
+    """An `-e box=fake@<runtime>/<workdir>`, read as `-e` reads it."""
+    (spec,) = parse_envs([f"box=fake@{runtime}{workdir}"])
+    assert spec.backend == "fake"
+    return spec
 
 
 async def test_a_terminal_here_starts_once_a_host_was_stopped(
@@ -349,7 +350,10 @@ async def test_a_runtime_nobody_saved_is_refused(workspace: Path) -> None:
     from hmz.flows import EnvUnavailable
 
     with pytest.raises(EnvUnavailable, match="no fake runtime is saved as 'gone'"):
-        open_env(_spec("gone", workspace), _role())
+        open_env(
+            EnvSpec("box", EnvBackendKind("fake"), "gone", PurePosixPath(workspace)),
+            _role(),
+        )
 
 
 async def test_a_pool_acquires_each_machine_of_its_own_under_its_total(

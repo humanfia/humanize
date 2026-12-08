@@ -8,7 +8,7 @@ description: Write the kind of machine environments are brought up on, as a pack
 An env backend is the kind of machine an environment is brought up on: what `-e <backend>@<runtime>/<path>` names before the `@`. This machine, an ssh host, a container on a docker daemon and a job on a Slurm cluster are each one, and a sandbox platform of your own can be one too. A backend is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root, and is written against `hmz.envbackends`.
 
 ::: warning In progress
-hmz finds backend packages and opens environments through them, and its own backends are moving onto them. Until that is done, `-e` reads only the ids of hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`): a package found under one of those ids opens its environments in place of hmz's own.
+hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages; until each has, hmz opens it itself, and a package found under its id opens its environments in its place.
 :::
 
 ## The package

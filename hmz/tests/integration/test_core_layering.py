@@ -79,10 +79,12 @@ ALLOWED: dict[str, set[str]] = {
     },
     "hmz.runtime.flowing": {
         "hmz.coganchor",
-        # The env backends an `-e` names, found and called through their hosts.
+        # The env backend API's models, which a backend's host is called with.
         "hmz.envbackends",
-        "hmz.runtime.backending",
         "hmz.flows",
+        # Which env backends there are, and what each serves: their packages' `hmz.toml`;
+        # and the host each runs in, which opens an `-e`'s environment.
+        "hmz.runtime.backending",
         "hmz.runtime.epic",
         "hmz.runtime.telemetry",
     },

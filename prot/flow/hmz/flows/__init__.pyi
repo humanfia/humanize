@@ -40,8 +40,6 @@ from typing import (
 import pydantic
 
 __all__ = [
-    "ENV_BACKENDS",
-    "ENV_POOL_BACKENDS",
     "FACE_GUIDE",
     "HARNESS_AGENTS",
     "HOOK_TYPES",
@@ -60,6 +58,8 @@ __all__ = [
     "AskUserHookAgentMixin",
     "AskUserHookParams",
     "AskUserHookResult",
+    "BackendEnv",
+    "BackendEnvPool",
     "BashEnvMixin",
     "Block",
     "BlockingPreToolUseHookAgentMixin",
@@ -1540,13 +1540,32 @@ def current_env() -> Env:
         FlowRuntimeError: Outside every flow call.
     """
 
-class EnvBackendKind(StrEnum):
-    LOCAL = "local"
-    SSH = "ssh"
-    DOCKER = "docker"
-    SWARM = "swarm"
-    APPLE_CONTAINER = "apple-container"
-    SLURM = "slurm"
+class _Backends(type):
+    def __iter__(cls) -> Iterator[EnvBackendKind]:
+        """Hmz's own backends, `LOCAL` to `SLURM` in the order below."""
+
+    def __len__(cls) -> int: ...
+
+class EnvBackendKind(str, metaclass=_Backends):
+    """An env backend's id: `[a-z][a-z0-9-]*`, whether or not a backend of it is installed.
+
+    Made of the id of one of hmz's own, it is that one's constant below (`is` holds).
+
+    Raises:
+        ValueError: Made of anything that is no such id.
+    """
+
+    LOCAL: ClassVar[EnvBackendKind]
+    SSH: ClassVar[EnvBackendKind]
+    DOCKER: ClassVar[EnvBackendKind]
+    SWARM: ClassVar[EnvBackendKind]
+    APPLE_CONTAINER: ClassVar[EnvBackendKind]
+    SLURM: ClassVar[EnvBackendKind]
+
+    def __new__(cls, value: object) -> EnvBackendKind: ...  # noqa: PYI034
+    @property
+    def value(self) -> str:
+        """The id, as a `str`."""
 
 class SequenceNotStr[T](Protocol):
     """Satisfied by lists and tuples of `T`, never by `str`."""
@@ -1828,11 +1847,16 @@ class AcceleratedEnvPoolMixin(ComputeEnvPoolMixin, GPUEnvPoolMixin, Protocol): .
 
 # Backend environment and pool types
 #
-# A role type deriving from one is bound to that backend: hmz refuses another backend's
-# environment before the epic starts, never falls back to another backend, and raises
-# `CapabilityMissing` where a caller passes one.
+# A role type whose class, or a base of it, sets `backend` to an env backend's id is bound
+# to that backend: hmz refuses another backend's environment before the epic starts, never
+# falls back to another backend, and raises `CapabilityMissing` where a caller passes one.
+# Reading the flow raises `FlowDefinitionError` where two classes of a role type set two
+# backends, where the id is of no backend installed, where an environment type declares a
+# machine mixin (CPUEnvMixin, MemoryEnvMixin, GPUEnvMixin, ImageEnvMixin as cpu, memory,
+# gpu, image) the backend's `env-mixins` lacks, and where a pool type is bound to a backend
+# whose `pool` is `none`, or `compute` and the pool type derives from GPUEnvPoolMixin.
 
-class LocalEnv(
+class BackendEnv(
     Env,
     ShellEnvMixin,
     FilesEnvMixin,
@@ -1840,67 +1864,54 @@ class LocalEnv(
     ScratchDirEnvMixin,
     Protocol,
 ):
+    """Bound to the backend `backend` names, and so is every subclass; "" binds none."""
+
+    backend: ClassVar[str] = ""
+
+class BackendEnvPool[E: BackendEnv](EnvPool[E], Protocol):
+    """Bound to the backend `backend` names, as `BackendEnv` is; "" leaves it to `E`'s."""
+
+    backend: ClassVar[str] = ""
+
+class LocalEnv(BackendEnv, Protocol):
     """Filled by hmz with the epic's workspace environment, never on the command line.
 
     A caller may pass a callee nothing (the epic's) or an environment on this machine.
     """
 
-class SshEnv(
-    Env,
-    ShellEnvMixin,
-    FilesEnvMixin,
-    TemporaryClonedDirEnvMixin,
-    ScratchDirEnvMixin,
-    Protocol,
-): ...
-class DockerEnv(
-    Env,
-    ShellEnvMixin,
-    FilesEnvMixin,
-    TemporaryClonedDirEnvMixin,
-    ScratchDirEnvMixin,
-    ImageEnvMixin,
-    Protocol,
-): ...
-class SwarmEnv(
-    Env,
-    ShellEnvMixin,
-    FilesEnvMixin,
-    TemporaryClonedDirEnvMixin,
-    ScratchDirEnvMixin,
-    ImageEnvMixin,
-    Protocol,
-): ...
-class AppleContainerEnv(
-    Env,
-    ShellEnvMixin,
-    FilesEnvMixin,
-    TemporaryClonedDirEnvMixin,
-    ScratchDirEnvMixin,
-    ImageEnvMixin,
-    Protocol,
-): ...
-class SlurmEnv(
-    Env,
-    ShellEnvMixin,
-    FilesEnvMixin,
-    TemporaryClonedDirEnvMixin,
-    ScratchDirEnvMixin,
-    Protocol,
-): ...
-class SshEnvPool[E: SshEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
-class DockerEnvPool[E: DockerEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
-class SwarmEnvPool[E: SwarmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+    backend: ClassVar[str] = "local"
+
+class SshEnv(BackendEnv, Protocol):
+    backend: ClassVar[str] = "ssh"
+
+class DockerEnv(BackendEnv, ImageEnvMixin, Protocol):
+    backend: ClassVar[str] = "docker"
+
+class SwarmEnv(BackendEnv, ImageEnvMixin, Protocol):
+    backend: ClassVar[str] = "swarm"
+
+class AppleContainerEnv(BackendEnv, ImageEnvMixin, Protocol):
+    backend: ClassVar[str] = "apple-container"
+
+class SlurmEnv(BackendEnv, Protocol):
+    backend: ClassVar[str] = "slurm"
+
+class SshEnvPool[E: SshEnv](BackendEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    backend: ClassVar[str] = "ssh"
+
+class DockerEnvPool[E: DockerEnv](BackendEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    backend: ClassVar[str] = "docker"
+
+class SwarmEnvPool[E: SwarmEnv](BackendEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    backend: ClassVar[str] = "swarm"
+
 class AppleContainerEnvPool[E: AppleContainerEnv](
-    EnvPool[E], ComputeEnvPoolMixin, Protocol
-): ...
-class SlurmEnvPool[E: SlurmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol): ...
+    BackendEnvPool[E], ComputeEnvPoolMixin, Protocol
+):
+    backend: ClassVar[str] = "apple-container"
 
-ENV_BACKENDS: Mapping[EnvBackendKind, type]
-"""Read-only: each `EnvBackendKind` to its environment type above."""
-
-ENV_POOL_BACKENDS: Mapping[EnvBackendKind, type]
-"""Read-only: each `EnvBackendKind` but `LOCAL` to its pool type above."""
+class SlurmEnvPool[E: SlurmEnv](BackendEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    backend: ClassVar[str] = "slurm"
 
 # Budgets and usage
 

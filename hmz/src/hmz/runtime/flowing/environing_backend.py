@@ -50,84 +50,58 @@ if TYPE_CHECKING:
     from .environing import Claim, Pty, Running
     from .spi import EnvEntry
 
-__all__ = ["BackendMachine", "fallbacks_of", "kind_of", "settings_of"]
+__all__ = ["BackendMachine", "settings_of"]
 
 _log = logging.getLogger(__name__)
 
-#: What a runtime's entry holds that is Humanize's and not its backend's: the runtimes it
-#: falls back to, and the workdir it was saved with -- and where it is, which is its place.
+#: What a runtime's entry holds that is Humanize's and not its backend's: the workdir an `-e`
+#: naming it with none works in -- and, read raw, where it falls back to and where it is.
 _HUMANIZE = frozenset({"fallback", "workdir", "backend", "name"})
 
 #: What a machine's own name may hold; anything else in a role's name is dropped from it.
 _UNNAMED = re.compile(r"[^a-z0-9-]+")
 
 
-def kind_of(backend: str) -> EnvBackendKind:
-    """A backend's id as the kind of machine a driver says it is.
-
-    One of the kinds Humanize has always had for an id that is one; the id itself otherwise,
-    which is what every kind is spelled as.
-    """
-    try:
-        return EnvBackendKind(backend)
-    except ValueError:
-        return cast("EnvBackendKind", backend)
-
-
-def _runtimes(backend: str) -> dict[str, Any]:
-    """Every runtime of a backend the settings file holds, by name."""
-    from hmz.coganchor import settings
-
-    kept: object = settings.read().get("runtimes")
-    held = cast("dict[str, Any]", kept).get(backend) if isinstance(kept, dict) else None
-    return cast("dict[str, Any]", held) if isinstance(held, dict) else {}
-
-
 def settings_of(backend: str, runtime: str) -> dict[str, Any] | None:
     """A runtime's settings, as its backend's `Config` is to read them.
+
+    The store's record of the runtime (:func:`hmz.coganchor.machines.store.find_backend`), but
+    for a package standing in for one of Humanize's own backends, whose runtimes the store
+    still reads as that backend's own record: those are read as the settings file holds them.
 
     Args:
       backend: The backend's id.
       runtime: The runtime's name, or "" for none: the backend's defaults.
 
     Returns:
-      What `runtimes.<backend>.<runtime>` holds but what is Humanize's own, its name under
-      `name`; or None where nothing is kept under that name.
+      Its config but what is Humanize's own, its name under `name`; or None where nothing is
+      kept under that name.
     """
+    from hmz.coganchor import settings
+    from hmz.coganchor.machines import store
+    from hmz.model.machines import BACKENDS
+
     if not runtime:
         return {"name": ""}
-    said = _runtimes(backend).get(runtime)
-    if not isinstance(said, dict):
-        return None
-    held = cast("dict[str, Any]", said)
-    return {
-        **{str(key): value for key, value in held.items() if key not in _HUMANIZE},
-        "name": runtime,
-    }
-
-
-def fallbacks_of(backend: str, runtime: str) -> tuple[tuple[str, str, str], ...]:
-    """Where a runtime falls back to, each as its backend, its name and its saved workdir.
-
-    Its own list, as `fallback` holds it -- each `<backend>:<runtime>` -- and nothing further.
-    """
-    said = _runtimes(backend).get(runtime) if runtime else None
-    listed = (
-        cast("dict[str, Any]", said).get("fallback") if isinstance(said, dict) else None
-    )
-    onward: list[tuple[str, str, str]] = []
-    for one in cast("list[Any]", listed) if isinstance(listed, list) else []:
-        kind, colon, name = str(one).partition(":")
-        if not colon or not kind:
-            continue
-        saved = _runtimes(kind).get(name) if name else None
-        workdir = (
-            cast("dict[str, Any]", saved).get("workdir")
-            if isinstance(saved, dict)
+    held: object
+    if backend in BACKENDS:
+        kept: object = settings.read().get("runtimes")
+        of = (
+            cast("dict[str, Any]", kept).get(backend)
+            if isinstance(kept, dict)
             else None
         )
-        onward.append((kind, name, workdir if isinstance(workdir, str) else ""))
-    return tuple(onward)
+        held = cast("dict[str, Any]", of).get(runtime) if isinstance(of, dict) else None
+    else:
+        found = store.find_backend(backend, runtime)
+        held = dict(found.config) if found is not None else None
+    if not isinstance(held, dict):
+        return None
+    said = cast("dict[str, Any]", held)
+    return {
+        **{str(key): value for key, value in said.items() if key not in _HUMANIZE},
+        "name": runtime,
+    }
 
 
 def _named(backend: str, runtime: str, role: str) -> str:
@@ -166,7 +140,7 @@ class BackendMachine(SSHMachine):
         super().__init__(runtime, f"exec://{backend.id}")
         from hmz.runtime.backending.hosting import hosted
 
-        self.backend = kind_of(backend.id)
+        self.backend = EnvBackendKind(backend.id)
         self.provider = runtime
         self.over = f"the {backend.id} backend"
         self.package = backend

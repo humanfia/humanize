@@ -456,7 +456,9 @@ async def settle(
         naming every runtime tried and why.
       ResourceUnmet: Likewise.
     """
-    onward = _onward(spec)
+    from .specs import fallbacks
+
+    onward = fallbacks(spec)
     if role is not None and role.backend is not None:
         # A role typed as one backend's own is never moved onto another.
         onward = [one for one in onward if one.backend == role.backend]
@@ -490,52 +492,6 @@ async def settle(
     if last is None:  # pragma: no cover -- the loop tries `spec` at the least
         raise AssertionError(spec)
     raise type(last)("; ".join(refused)) from last
-
-
-def _onward(spec: EnvSpec) -> list[EnvSpec]:
-    """What an environment falls back to: its runtime's list, for whichever backend it is on.
-
-    A runtime of an env backend package keeps its list as `fallback` beside its settings; a
-    runtime of a backend Humanize opens itself, as the store reads it.
-    """
-    from .specs import EnvSpec as Spec
-    from .specs import fallbacks
-
-    if _package(str(spec.backend)) is None:
-        return fallbacks(spec)
-    from .environing_backend import fallbacks_of, kind_of
-
-    onward: list[EnvSpec] = []
-    for backend, name, saved in fallbacks_of(str(spec.backend), spec.provider):
-        provider = name
-        if _package(backend) is None:
-            if backend not in _LEGACY:
-                continue  # a backend nothing opens
-            if backend in _HERES and name == "local" and not _saved(backend, name):
-                provider = ""  # its default here, which a list names `local`
-        onward.append(
-            Spec(
-                spec.role,
-                kind_of(backend),
-                provider,
-                PurePosixPath(saved) if saved else spec.workdir,
-            )
-        )
-    return onward
-
-
-#: Humanize's own backends that have a default here, which a fallback list names `local`.
-_HERES = frozenset({"docker", "swarm", "apple-container", "slurm"})
-
-
-def _saved(backend: str, name: str) -> bool:
-    """Whether a runtime of one of Humanize's own backends is written down under a name."""
-    from hmz.coganchor.machines import store
-
-    try:
-        return store.saved(backend, name)
-    except ValueError:
-        return False
 
 
 def _driven(driver: EnvDriver | EnvError) -> EnvDriver:

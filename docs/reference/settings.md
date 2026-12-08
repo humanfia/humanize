@@ -302,14 +302,14 @@ When the file is read, Humanize fixes two kinds of mistakes in it and logs each 
 
 ## `runtimes`
 
-Saved machines under `runtimes.<backend>.<name>`. `<backend>` is `ssh`, `docker`, `swarm`, `apple-container`, or `slurm`. `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. Entries with unknown fields or invalid values are ignored. The fields `harness` and `affinity`, which earlier releases saved, are ignored if present and dropped on the next write. See [Runtimes: servers, containers and clusters](/user/runtimes) and [Environments and runtimes](/reference/environments).
+Saved machines under `runtimes.<backend>.<name>`. `<backend>` is `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or the id of any other env backend installed as a package; the fields of one of those are its own, checked by the backend when the runtime is used, plus `fallback`, and its runtimes are kept, never used, while it is not installed. `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. Entries with unknown fields or invalid values are ignored. The fields `harness` and `affinity`, which earlier releases saved, are ignored if present and dropped on the next write. See [Runtimes: servers, containers and clusters](/user/runtimes) and [Environments and runtimes](/reference/environments).
 
 All backends share these fields:
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `workdir` | string | `""` | Default working directory when the environment spec omits one: empty, `~`, absolute path, or starting with `~/`. |
-| `fallback` | list of strings | `[]` | Runtimes tried in order if this runtime cannot host an environment, each as `<backend>:<name>`. |
+| `fallback` | list of strings | `[]` | Runtimes tried in order if this runtime cannot host an environment, each as `<backend>:<name>`, `<backend>` any env backend's id; one of a backend not installed is skipped. |
 | `made` | string | `typed` | `typed`, or `imported` for SSH runtimes read from an SSH config. |
 
 Limit fields (`cpus`, `memory`, and every `max_` field) default to `0` (no limit). `memory` and `gpu_memory` are in bytes.

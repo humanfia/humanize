@@ -438,3 +438,52 @@ def test_an_ssh_host_is_what_ssh_resolves_it_to() -> None:
     one = SSHHost("box", "10.0.0.1", "me", 22)
 
     assert (one.identity_files, one.proxy_jump) == ((), "")
+
+
+# ------------------------------------------------------------------- any other backend
+
+
+def test_a_runtime_may_fall_back_to_any_backends_runtime() -> None:
+    made = SSHRuntime(name="x", host="h", fallback=("e2b:sandbox", "docker:box"))
+    assert made.fallback == ("e2b:sandbox", "docker:box")
+    with pytest.raises(ValueError, match="must be <backend>:<name>"):
+        SSHRuntime(name="x", host="h", fallback=("No_Id:box",))
+
+
+def test_a_runtime_of_another_backend_keeps_its_fields_as_written() -> None:
+    made = machines.backend_runtime(
+        "e2b", "sb", template="base", workdir="/w", fallback=["docker:box"]
+    )
+    assert made == machines.BackendRuntime(
+        backend="e2b",
+        name="sb",
+        config={"template": "base", "workdir": "/w"},
+        fallback=("docker:box",),
+    )
+    assert made.workdir == "/w"
+    assert made.held() == {
+        "backend": "e2b",
+        "name": "sb",
+        "template": "base",
+        "workdir": "/w",
+        "fallback": ["docker:box"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("backend", "name", "fields", "why"),
+    [
+        ("E2B", "sb", {}, "not an env backend id"),
+        ("local", "sb", {}, "local has no runtimes"),
+        ("e2b", "sb", {"fallback": ["local:x"]}, "names local, which has no runtimes"),
+        (SSH, "sb", {}, "is a SSHRuntime"),
+        ("e2b", "-sb", {}, "invalid runtime name"),
+        ("e2b", "sb", {"fallback": "docker:box"}, "fallback cannot be"),
+        ("e2b", "sb", {"fallback": ["e2b:sb"]}, "cannot fall back to itself"),
+    ],
+)
+def test_what_no_runtime_of_another_backend_is_is_refused(
+    backend: str, name: str, fields: dict[str, Any], why: str
+) -> None:
+    with pytest.raises(ValueError, match=why):
+        machines.backend_runtime(backend, name, **fields)

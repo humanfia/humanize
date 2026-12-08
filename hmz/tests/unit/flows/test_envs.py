@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz.flows import (
-    ENV_BACKENDS,
-    ENV_POOL_BACKENDS,
     AcceleratedEnvMixin,
     AcceleratedEnvPoolMixin,
+    AppleContainerEnv,
+    AppleContainerEnvPool,
+    BackendEnv,
+    BackendEnvPool,
     BashEnvMixin,
     ComputeEnvMixin,
     ComputeEnvPoolMixin,
     CPUEnvMixin,
     CPUEnvPoolMixin,
+    DockerEnv,
+    DockerEnvPool,
     Env,
     EnvBackendKind,
     EnvPool,
@@ -31,7 +35,13 @@ from hmz.flows import (
     RewindableEnvMixin,
     ScratchDirEnvMixin,
     ShellEnvMixin,
+    SlurmEnv,
+    SlurmEnvPool,
+    SshEnv,
+    SshEnvPool,
     SubdirEnvMixin,
+    SwarmEnv,
+    SwarmEnvPool,
     TemporaryClonedDirEnvMixin,
     WorkspaceEnvMixin,
     current_env,
@@ -73,14 +83,47 @@ EVERY_MACHINE = {
 }
 
 
-def test_every_backend_has_its_own_environment_type() -> None:
-    assert set(ENV_BACKENDS) == set(EnvBackendKind)
-    for kind, env in ENV_BACKENDS.items():
-        mro = set(env.__mro__)
-        assert Env in mro
+def _mro(protocol: object) -> tuple[type, ...]:
+    """A protocol class's bases, which a type checker does not let it be asked for."""
+    assert isinstance(protocol, type)
+    return protocol.__mro__
+
+
+#: Each of Humanize's own backends' environment types.
+OWN_ENVS: tuple[Any, ...] = (
+    LocalEnv,
+    SshEnv,
+    DockerEnv,
+    SwarmEnv,
+    AppleContainerEnv,
+    SlurmEnv,
+)
+
+#: Each of Humanize's own backends' pool types: every one but local's.
+OWN_POOLS: tuple[Any, ...] = (
+    SshEnvPool,
+    DockerEnvPool,
+    SwarmEnvPool,
+    AppleContainerEnvPool,
+    SlurmEnvPool,
+)
+
+
+def test_a_backend_environment_is_bound_to_none_until_a_flow_says_which() -> None:
+    assert BackendEnv.backend == ""
+    assert BackendEnvPool.backend == ""
+    assert set(_mro(BackendEnv)) >= {Env, *EVERY_MACHINE}
+    assert EnvPool in _mro(BackendEnvPool)
+
+
+def test_every_own_backend_has_its_own_environment_type() -> None:
+    assert [env.backend for env in OWN_ENVS] == list(EnvBackendKind)
+    for env in OWN_ENVS:
+        mro = set(_mro(env))
+        assert BackendEnv in mro
         assert mro >= EVERY_MACHINE
         assert (ImageEnvMixin in mro) == (
-            kind
+            env.backend
             in {
                 EnvBackendKind.DOCKER,
                 EnvBackendKind.SWARM,
@@ -88,15 +131,26 @@ def test_every_backend_has_its_own_environment_type() -> None:
             }
         )
         assert not {GitEnvMixin, BashEnvMixin, CPUEnvMixin, GPUEnvMixin} & mro
-    assert ENV_BACKENDS[EnvBackendKind.LOCAL] is LocalEnv
 
 
-def test_every_backend_but_local_has_its_own_pool_type() -> None:
-    assert set(ENV_POOL_BACKENDS) == set(EnvBackendKind) - {EnvBackendKind.LOCAL}
-    for kind, pool in ENV_POOL_BACKENDS.items():
-        mro = set(pool.__mro__)
-        assert {EnvPool, CPUEnvPoolMixin, MemoryEnvPoolMixin} <= mro
-        assert (GPUEnvPoolMixin in mro) == (kind is not EnvBackendKind.APPLE_CONTAINER)
+def test_every_own_backend_but_local_has_its_own_pool_type() -> None:
+    assert [pool.backend for pool in OWN_POOLS] == [
+        one for one in EnvBackendKind if one is not EnvBackendKind.LOCAL
+    ]
+    for pool in OWN_POOLS:
+        mro = set(_mro(pool))
+        assert {BackendEnvPool, EnvPool, CPUEnvPoolMixin, MemoryEnvPoolMixin} <= mro
+        assert (GPUEnvPoolMixin in mro) == (
+            pool.backend != EnvBackendKind.APPLE_CONTAINER
+        )
+
+
+def test_a_flows_own_backend_type_sets_its_id() -> None:
+    class Box(BackendEnv, GPUEnvMixin):
+        backend = "toy"
+
+    assert Box.backend == "toy"
+    assert LocalEnv.backend == "local"
 
 
 @pytest.mark.parametrize(

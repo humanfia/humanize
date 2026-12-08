@@ -65,3 +65,18 @@ def test_there_are_six_backends() -> None:
 def test_an_unknown_backend_is_refused() -> None:
     with pytest.raises(ValueError, match="apple_container"):
         EnvBackendKind("apple_container")
+
+
+@pytest.mark.parametrize("name", ["toy", "e2b", "my-cloud"])
+def test_any_id_a_backend_package_may_have_is_a_backend(name: str) -> None:
+    kind = EnvBackendKind(name)
+    assert kind == name
+    assert kind.value == name
+    assert type(kind.value) is str
+    assert kind not in list(EnvBackendKind)
+
+
+@pytest.mark.parametrize("name", ["", "Toy", "1x", "a b", "apple_container"])
+def test_what_no_backend_may_be_called_is_refused(name: str) -> None:
+    with pytest.raises(ValueError, match="not an env backend id"):
+        EnvBackendKind(name)

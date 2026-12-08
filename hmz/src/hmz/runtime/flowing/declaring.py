@@ -26,12 +26,12 @@ from typing import TYPE_CHECKING, Any, ForwardRef, cast
 import typing_extensions
 
 from hmz.flows import (
-    ENV_BACKENDS,
-    ENV_POOL_BACKENDS,
     HARNESS_AGENTS,
     REFLECTIVE_MODES,
     Agent,
     AgentCollection,
+    BackendEnv,
+    BackendEnvPool,
     CPUEnvMixin,
     CPUEnvPoolMixin,
     Env,
@@ -61,6 +61,8 @@ from .spi import AGENT_CAPABILITIES, ENV_CAPABILITIES, capabilities_of
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from hmz.runtime.backending.known import Kind
+
 __all__ = [
     "AgentRole",
     "Declaration",
@@ -76,7 +78,6 @@ __all__ = [
     "serves",
     "signature_of",
 ]
-
 
 #: The permission an environment's grant carries, which nothing reads: environments are
 #: granted capabilities and resources, and permission is an agent's.
@@ -853,11 +854,16 @@ def pool_roles(
                 "LocalEnv is the workspace the run started in"
             )
         pooling = _pool_backend(declared, where)
-        if backend is not None and pooling is not None and backend != pooling:
+        if backend is not None and pooling is not None and backend != pooling.id:
             raise FlowDefinitionError(
-                f"{where}: a pool for {pooling} cannot hand out environments for {backend}"
+                f"{where}: a pool for {pooling.id} cannot hand out environments for "
+                f"{backend}"
             )
-        backend = backend or pooling
+        if backend is None and pooling is not None:
+            _serves(pooling, held.__mro__, where)
+            backend = EnvBackendKind(pooling.id)
+        if backend is not None:
+            _pools(pooling or _kind(backend), declared, where)
         env = EnvRole(
             name=name,
             declared=held,
@@ -918,20 +924,118 @@ def _pooled(declared: object) -> type | None:
     return None
 
 
-def _pool_backend(declared: object, where: str) -> EnvBackendKind | None:
-    """The backend a pool type is bound to by the backend pool type among its bases, or None.
+def _pool_backend(declared: object, where: str) -> Kind | None:
+    """The backend a pool type is bound to by the `backend` a `BackendEnvPool` sets, or None.
 
     Raises:
-      FlowDefinitionError: Where it derives from two backends' pool types.
+      FlowDefinitionError: Where it derives from two backends' pool types, or sets a backend
+        there is none of.
     """
     origin = typing.get_origin(declared) or declared
-    mro = origin.__mro__ if isinstance(origin, type) else ()
-    bound = [kind for kind, pool in ENV_POOL_BACKENDS.items() if pool in mro]
+    if not isinstance(origin, type) or BackendEnvPool not in origin.__mro__:
+        return None
+    return _bound(origin, where, "pool")
+
+
+def _bound(declared: type, where: str, what: str) -> Kind | None:
+    """The backend a `BackendEnv` or `BackendEnvPool` type sets, or None for none set.
+
+    The `backend` of every class of it but those that set none, `""`: a subclass of one bound
+    is bound to it too.
+
+    Raises:
+      FlowDefinitionError: Where two of its classes set two backends, or it sets one that is
+        no backend's id or names a backend there is none of.
+    """
+    bound: list[object] = []
+    for klass in declared.__mro__:
+        said = vars(klass).get("backend")
+        if said and said not in bound:
+            bound.append(said)
     if len(bound) > 1:
         raise FlowDefinitionError(
-            f"{where}: no pool is both {bound[0]}'s and {bound[1]}'s"
+            f"{where}: no {what} is both {bound[0]}'s and {bound[1]}'s"
         )
-    return bound[0] if bound else None
+    if not bound:
+        return None
+    (said,) = bound
+    try:
+        backend = EnvBackendKind(said)
+    except ValueError:
+        raise FlowDefinitionError(
+            f"{where}.backend is {said!r}, which is no env backend's id"
+        ) from None
+    from hmz.runtime.backending.known import kinds
+
+    there = kinds()
+    kind = there.get(backend)
+    if kind is None:
+        raise FlowDefinitionError(
+            f"{where}.backend is {backend!r}, and no env backend {backend} is installed; "
+            f"install it with hmz backends install, or name one of {', '.join(there)}"
+        )
+    return kind
+
+
+def _kind(backend: str) -> Kind | None:
+    """What a backend serves, or None for one there is none of."""
+    from hmz.runtime.backending.known import kind
+
+    return kind(backend)
+
+
+#: Each machine mixin, by the name a backend's `env-mixins` gives it, and what a role declaring
+#: it on a backend not serving it is told the machine lacks.
+_MACHINE: tuple[tuple[str, type, str], ...] = (
+    ("cpu", CPUEnvMixin, "no CPU count to declare"),
+    ("memory", MemoryEnvMixin, "no memory to declare"),
+    ("gpu", GPUEnvMixin, "no GPU to declare"),
+    ("image", ImageEnvMixin, "no image to start from"),
+)
+
+
+def _serves(kind: Kind, mro: tuple[type, ...], where: str) -> None:
+    """Refuses an environment type declaring a machine mixin its backend does not serve.
+
+    Raises:
+      FlowDefinitionError: For one, saying what the backend's environments have not got.
+    """
+    backend = kind.id
+    for name, mixin, lacking in _MACHINE:
+        if mixin in mro and name not in kind.env_mixins:
+            serves = ", ".join(one for one, _, _ in _MACHINE if one in kind.env_mixins)
+            raise FlowDefinitionError(
+                f"{where}: {_a(backend)} {backend} environment has {lacking} "
+                f"({backend} serves {serves or 'none of cpu, memory, gpu and image'})"
+            )
+
+
+def _pools(kind: Kind | None, declared: object, where: str) -> None:
+    """Refuses a pool on a backend that fills no pool, or capping what its pools cannot hand out.
+
+    Raises:
+      FlowDefinitionError: For one, saying what pools the backend fills.
+    """
+    if kind is None:
+        return
+    backend = kind.id
+    if kind.pool == "none":
+        raise FlowDefinitionError(
+            f"{where}: {backend} fills no pool; its environments are not each brought up "
+            "for one"
+        )
+    origin = typing.get_origin(declared) or declared
+    mro = origin.__mro__ if isinstance(origin, type) else ()
+    if kind.pool == "compute" and GPUEnvPoolMixin in mro:
+        raise FlowDefinitionError(
+            f"{where}: {_a(backend)} {backend} pool has no GPUs to cap; it caps CPUs "
+            "and memory alone, as ComputeEnvPoolMixin does"
+        )
+
+
+def _a(word: str) -> str:
+    """The article before a word, as it is said."""
+    return "an" if word[:1] in "aeiou" else "a"
 
 
 def _pool_caps(declared: object, where: str) -> tuple[int | None, ...]:
@@ -1239,16 +1343,10 @@ def _env_type(
     )
     if not isinstance(image, str) or not re.fullmatch(r"\S*", image):
         raise FlowDefinitionError(f"{where}.{said} is not an image: {image!r}")
-    bound = [kind for kind, env in ENV_BACKENDS.items() if env in mro]
-    if len(bound) > 1:
-        raise FlowDefinitionError(
-            f"{where}: no environment is both {bound[0]}'s and {bound[1]}'s"
-        )
-    backend = bound[0] if bound else None
-    if backend is EnvBackendKind.APPLE_CONTAINER and GPUEnvMixin in mro:
-        raise FlowDefinitionError(
-            f"{where}: an apple-container environment has no GPU to declare"
-        )
+    bound = _bound(declared, where, "environment") if BackendEnv in mro else None
+    if bound is not None:
+        _serves(bound, mro, where)
+    backend = EnvBackendKind(bound.id) if bound is not None else None
     known = (
         LocalEnv in mro,
         capabilities,
