@@ -1041,7 +1041,8 @@ class FakeEnvDriver:
       files: What is in the workdir to start with, by path relative to it; text is written
         as UTF-8.
       workdir: Where it is on the fake machine.
-      backend: What kind of machine it says it is.
+      backend: What kind of machine it says it is: any env backend's id, whether or not
+        one of it is found.
       provider: Which one.
       capabilities: The mixins it serves; every one by default.
       cpu_count: The CPUs it reports.

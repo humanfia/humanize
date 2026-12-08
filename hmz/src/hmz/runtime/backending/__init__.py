@@ -6,7 +6,8 @@ one backend, the `docker` of `-e docker@name/...`. Nothing here imports one: wha
 what it can do is read off its `hmz.toml`, and its code is run elsewhere, by a process of its
 own (:mod:`hmz.envbackends`).
 
-:mod:`.finding` says where they are: this project's, the user's, those installed out of a
+:mod:`.known` says which ids there are, and what an environment on each may be declared
+with. :mod:`.finding` says where they are: this project's, the user's, those installed out of a
 flowverse and Humanize's own, each id answered by the nearest. :mod:`.installing` copies one
 into the user's or a flowverse's place and installs what it depends on.
 """
@@ -22,16 +23,22 @@ from .installing import (
     remove,
     site,
 )
+from .known import MIXINS, OWN, Kind, kind, kinds
 
 __all__ = [
+    "MIXINS",
     "ORIGINS",
+    "OWN",
     "RECORD",
     "Backend",
     "Found",
     "Installed",
+    "Kind",
     "backends",
     "builtin",
     "install",
+    "kind",
+    "kinds",
     "local",
     "named",
     "prepared",

@@ -106,6 +106,11 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
         return MachineEnvDriver(
             SSHMachine(spec.provider, store.target(stored)), tidy_workdir(spec.workdir)
         )
+    if spec.backend != EnvBackendKind.LOCAL:
+        raise EnvUnavailable(
+            f"{spec.backend} is an env backend found as a package, whose environments "
+            "this hmz does not open"
+        )
     return local_env(Path(spec.workdir).expanduser())
 
 

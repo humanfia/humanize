@@ -14,6 +14,11 @@ Nothing here reaches a machine. What one is, field by field, is :mod:`hmz.model.
 what one is when it is asked is :mod:`hmz.runtime.doing.runtimes`'s, and reading the user's ssh
 config is :mod:`hmz.coganchor.machines.sshconfig`'s; this is only the answer to "which ones are
 there, and what is in each".
+
+The five backends above are each read as a record of their own. A runtime of any other env
+backend, one found as a package, is a :class:`~hmz.model.machines.BackendRuntime` under
+`runtimes: <backend id>: <name>:` -- its fields as written, which the backend's own Config
+checks -- read and written by :func:`find_backend`, :func:`backend_runtimes` and :func:`write`.
 """
 
 from __future__ import annotations
@@ -23,15 +28,18 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor import settings
 from hmz.model import machines
+from hmz.model.kinds import ENV_BACKEND_ID
 from hmz.model.machines import (
     BACKENDS,
     IMPORTED,
     NAMED,
     SSH,
+    BackendRuntime,
     DockerRuntime,
     Runtime,
     SSHRuntime,
     SwarmRuntime,
+    backend_runtime,
     docker_endpoint,
     expanded,
     named,
@@ -47,10 +55,12 @@ if TYPE_CHECKING:
 __all__ = [
     "SPELLING",
     "add",
+    "backend_runtimes",
     "daemon",
     "daemon_of",
     "fallbacks",
     "find",
+    "find_backend",
     "imports",
     "node_of",
     "remove",
@@ -58,6 +68,7 @@ __all__ = [
     "runtimes",
     "saved",
     "target",
+    "workdir_of",
     "write",
 ]
 
@@ -162,16 +173,19 @@ def saved(backend: str, name: str) -> bool:
     """Whether a runtime of a backend is written down under a name, whether or not it reads.
 
     Args:
-      backend: :data:`SSH`, :data:`DOCKER`, :data:`SWARM`, :data:`APPLE_CONTAINER` or
-        :data:`SLURM`.
+      backend: An env backend's id: :data:`SSH`, :data:`DOCKER`, :data:`SWARM`,
+        :data:`APPLE_CONTAINER`, :data:`SLURM`, or that of one found as a package.
       name: What the runtime is called.
 
     Raises:
-      ValueError: If the backend is not one of them, or the name is not one a runtime may
-        have -- which is what asks it of a name before it is made.
+      ValueError: If the backend is no env backend's id, or the name is not one a runtime
+        may have -- which is what asks it of a name before it is made.
     """
-    if backend not in BACKENDS:
-        raise ValueError(f"{backend!r} is not a runtime backend: {', '.join(BACKENDS)}")
+    if backend not in BACKENDS and not ENV_BACKEND_ID.match(backend):
+        raise ValueError(
+            f"{backend!r} is not a runtime backend: {', '.join(BACKENDS)}, or an env "
+            "backend's id"
+        )
     return named(name) in _of(settings.read(), backend)
 
 
@@ -219,6 +233,74 @@ def find(backend: str, name: str) -> Runtime | None:
     return _read(backend, name, _of(settings.read(), backend).get(name))
 
 
+def find_backend(backend: str, name: str) -> BackendRuntime | None:
+    """The runtime called this of an env backend other than the five :func:`find` reads.
+
+    None for one of those five, a name no runtime could have, or none written down -- and
+    for one written down that is not a mapping, or whose fallback list is not one.
+    """
+    if (
+        backend in BACKENDS
+        or not ENV_BACKEND_ID.match(backend)
+        or not NAMED.match(name)
+    ):
+        return None
+    return _generic(backend, name, _of(settings.read(), backend).get(name))
+
+
+def backend_runtimes(backend: str = "") -> list[BackendRuntime]:
+    """Every runtime of every env backend other than the five :func:`runtimes` reads.
+
+    Args:
+      backend: The one backend whose runtimes are wanted, or "" for every one.
+
+    Returns:
+      One apiece, by backend and then by name, whether or not a backend of that id is found
+      now: an entry not readable as one is left out.
+    """
+    kept = settings.read()
+    held = kept.get(_HELD)
+    kinds = sorted(
+        str(one)
+        for one in (cast("dict[Any, Any]", held) if isinstance(held, dict) else {})
+        if str(one) not in BACKENDS and ENV_BACKEND_ID.match(str(one))
+    )
+    found: list[BackendRuntime] = []
+    for kind in kinds:
+        if backend and kind != backend:
+            continue
+        found.extend(
+            one
+            for named_, said in sorted(
+                ((str(each), said) for each, said in _of(kept, kind).items()),
+                key=lambda one: one[0],
+            )
+            if NAMED.match(named_) and (one := _generic(kind, named_, said)) is not None
+        )
+    return found
+
+
+def _generic(backend: str, name: str, said: object) -> BackendRuntime | None:
+    """One runtime of an env backend read back, or None where nothing readable is there."""
+    if not isinstance(said, dict):
+        return None
+    fields = {
+        str(key): value
+        for key, value in cast("dict[Any, Any]", said).items()
+        if key not in ("backend", "name")
+    }
+    try:
+        return backend_runtime(backend, name, **fields)
+    except ValueError:
+        return None
+
+
+def workdir_of(backend: str, name: str) -> str:
+    """The workdir a runtime was written down with, of whichever backend; "" for none."""
+    found = find(backend, name) or find_backend(backend, name)
+    return found.workdir if found is not None else ""
+
+
 def fallbacks(backend: str, name: str) -> tuple[tuple[str, str], ...]:
     """What the runtime of a backend called this falls back to, each as `(backend, name)`.
 
@@ -230,7 +312,7 @@ def fallbacks(backend: str, name: str) -> tuple[tuple[str, str], ...]:
       The runtimes, in the order they are to be tried; none for a runtime with no list, or
       none under that name.
     """
-    found = find(backend, name)
+    found = find(backend, name) or find_backend(backend, name)
     if found is None:
         return ()
     return tuple(
@@ -310,7 +392,7 @@ def _read(backend: str, name: str, said: object) -> Runtime | None:
         return None
 
 
-def add(runtime: Runtime) -> Runtime:
+def add[R: Runtime | BackendRuntime](runtime: R) -> R:
     """Writes a new runtime down.
 
     Raises:
@@ -318,13 +400,19 @@ def add(runtime: Runtime) -> Runtime:
         path under a home there is none of.
       OSError: If it cannot be written.
     """
-    if find(runtime.backend, runtime.name) is not None:
+    if (
+        find(runtime.backend, runtime.name)
+        or find_backend(runtime.backend, runtime.name)
+    ) is not None:
         raise ValueError(f"{runtime.backend} host {runtime.name!r} already exists")
     return write(runtime)
 
 
-def write(runtime: Runtime) -> Runtime:
+def write[R: Runtime | BackendRuntime](runtime: R) -> R:
     """Writes a runtime down, whole, over whatever was under its name.
+
+    One of an env backend other than the five is written as it is held: its fields are the
+    backend's, and its Config is what checks them.
 
     Returns:
       It, as it is now written down.
@@ -460,4 +548,4 @@ def imports(
                 raise
             continue  # a host ssh reads and a runtime cannot hold, left where it is
         making.append(runtime)
-    return [cast("SSHRuntime", write(runtime)) for runtime in making]
+    return [write(runtime) for runtime in making]

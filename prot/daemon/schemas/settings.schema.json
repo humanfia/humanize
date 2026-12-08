@@ -308,10 +308,9 @@
       }
     },
     "runtimes": {
-      "description": "By backend, then by runtime name, the fields of every runtime. Backend and name are the keys an entry is written under; an invalid entry is ignored and a write of one refused. Inside runtimes a float with no fraction is accepted as an integer.",
+      "description": "By backend, then by runtime name, the fields of every runtime. Backend and name are the keys an entry is written under; an invalid entry is ignored and a write of one refused. Inside runtimes a float with no fraction is accepted as an integer. A backend other than the five below is any env backend found as a package but local, by its id; its runtimes are validated by that backend's own Config as they are read, and those of a backend there is none of are kept and never used.",
       "type": "object",
       "default": {},
-      "additionalProperties": false,
       "properties": {
         "ssh": {
           "description": "The ssh runtimes by name.",
@@ -921,7 +920,13 @@
             "additionalProperties": false
           }
         }
-      }
+      },
+      "patternProperties": {
+        "^(?!local$)[a-z][a-z0-9-]*$": {
+          "$ref": "#/$defs/backendRuntimes"
+        }
+      },
+      "additionalProperties": false
     },
     "backup": {
       "description": "The git repositories epics are backed up to, and the defaults; unknown keys are kept. An invalid target, or one repeating an earlier name, and a default naming no target, are ignored; a write breaking either is refused whole.",
@@ -1401,13 +1406,29 @@
       "default": ""
     },
     "fallback": {
-      "description": "The runtimes tried in order when the runtime cannot hold an env, each once.",
+      "description": "The runtimes tried in order when the runtime cannot hold an env, each once, as <backend>:<name>, the backend an env backend's id other than local. One of a backend there is none of, or of another backend than the env's role is typed as, is skipped.",
       "type": "array",
       "uniqueItems": true,
       "default": [],
       "items": {
         "type": "string",
-        "pattern": "^(ssh|docker|swarm|apple-container|slurm):[A-Za-z0-9][A-Za-z0-9._-]*$"
+        "pattern": "^(?!local:)[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"
+      }
+    },
+    "backendRuntimes": {
+      "description": "The runtimes of one env backend, by name: each an object of the fields the backend's own Config takes, which hmz checks as it reads one, and `fallback`.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+      },
+      "additionalProperties": {
+        "description": "One runtime of the backend by its fields.",
+        "type": "object",
+        "properties": {
+          "fallback": {
+            "$ref": "#/$defs/fallback"
+          }
+        }
       }
     },
     "retired": {

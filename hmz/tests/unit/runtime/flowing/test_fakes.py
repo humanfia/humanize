@@ -1039,3 +1039,10 @@ async def test_run_fake_answers_a_role_with_what_it_is_told_to_reply() -> None:
     said = await run_fake(coding, "fix", agents={"coder": "patched"})
 
     assert said[0] == "patched"
+
+
+def test_a_fake_env_may_say_it_is_on_any_backend() -> None:
+    env = FakeEnvDriver(backend="toy", provider="t")
+
+    assert env.placement().backend == "toy"
+    assert type(env.backend) is EnvBackendKind
