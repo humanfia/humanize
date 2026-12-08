@@ -3,7 +3,8 @@
 A nous is what an agent thinks with: a concrete one, `HARNESS[@ACCOUNT]/MODEL[:EFFORT]`, or a
 virtual one, a name that stands for a graph of other nous. What is written down is the
 daemon's, read and written through its `nous.*` methods and never out of the settings file:
-:class:`NousBook` is those methods with the records a program holds a nous as.
+:class:`NousBook` is those methods with the records a program holds a nous as, which are
+:mod:`hmz.model.nous`'s: the ones the daemon and the terminal interface hold one as too.
 
 What needs nothing written down -- spelling a nous, reading a graph out of the shapes one is
 written in, showing it as the daemon's methods carry it -- is worked out here, and what checks
@@ -20,97 +21,34 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.model import Refused
+from hmz.model.nous import (
+    ANY,
+    Graph,
+    Node,
+    Nous,
+    Policy,
+    Strategy,
+    bare,
+    chain,
+    graph_of,
+    loops,
+    shown,
+    spec,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from hmz.sdk.client import Client
     from hmz.sdk.families import nous as family
 
-__all__ = ["Graph", "Node", "Nous", "NousBook", "Policy", "Strategy"]
-
-#: The edge a node follows for a fault no edge of its own names.
-_ANY = "*"
-
-#: The written form of no effort at all, which a nous is spelled without.
-_AUTO = "auto"
+__all__ = ["NousBook"]
 
 #: How a virtual nous and a node may be called.
 _WORD = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
 
 #: The code a daemon answers `nous.clear` with for a nous with nothing written.
 _NONE = 404
-
-
-@dataclass(frozen=True, slots=True)
-class Policy:
-    """One way of waiting between tries: what it is called, and what it does."""
-
-    name: str
-    about: str
-
-
-@dataclass(frozen=True, slots=True)
-class Strategy:
-    """One way a balance node picks the nous a turn is taken at."""
-
-    name: str
-    about: str
-
-
-@dataclass(frozen=True, slots=True)
-class Node:
-    """One node of a graph: a nous to use, or several to balance among.
-
-    Attributes:
-      id: What the graph's edges call it.
-      use: The nous it takes the turn at, for a use node, or "".
-      balance: The strategy it picks by, for a balance node, or "".
-      among: The nous it picks out of, each with its weight, in the order written.
-      spread: How many of them it tries before it fails, 0 for all of them.
-      on: Where a fault goes next, by fault class or `*`.
-    """
-
-    id: str
-    use: str = ""
-    balance: str = ""
-    among: tuple[tuple[str, int], ...] = ()
-    spread: int = 0
-    on: tuple[tuple[str, str], ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class Graph:
-    """Nodes, and the edges a failure follows between them from `start`."""
-
-    start: str
-    nodes: tuple[Node, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class Nous:
-    """One nous as it is written down.
-
-    Attributes:
-      name: A concrete nous, or a virtual one's name.
-      tries: How many times over its body is taken again before `then`.
-      policy: How long is waited between those tries, as a policy names it.
-      timeout: The longest the trying again may go on for, in seconds, 0.0 for no limit.
-      graph: What a virtual nous is, or None for a concrete one.
-      then: Where a turn goes once those tries are spent, or None for nowhere.
-    """
-
-    name: str
-    tries: int = 0
-    policy: str = "exponential-jitter"
-    timeout: float = 0.0
-    graph: Graph | None = None
-    then: Graph | None = None
-
-    @property
-    def virtual(self) -> bool:
-        """Whether it is a graph rather than a harness."""
-        return self.graph is not None
 
 
 class NousBook:
@@ -177,7 +115,7 @@ class NousBook:
         self, backend: str, model: str, provider: str = "", effort: str = ""
     ) -> str:
         """One concrete nous, out of the four things it is."""
-        return _spec(backend, model, provider, effort)
+        return spec(backend, model, provider, effort)
 
     def rule(self, said: str) -> Nous:
         """What is written down about one nous, which says nothing where nothing is.
@@ -197,7 +135,7 @@ class NousBook:
 
     def shown(self, graph: Graph | None) -> dict[str, Any] | None:
         """A graph as the daemon's methods carry it: whole, its nodes a list, or None."""
-        return _shown(graph)
+        return shown(graph)
 
     def check(self, nous: Nous, among: Sequence[Nous] | None = None) -> Nous:
         """One nous as :meth:`put` would write it beside `among`, without writing it.
@@ -238,8 +176,8 @@ class NousBook:
                 tries=nous.tries,
                 policy=nous.policy or None,
                 timeout=nous.timeout,
-                graph=_shown(nous.graph),
-                then=_shown(nous.then),
+                graph=shown(nous.graph),
+                then=shown(nous.then),
             )
         )
         return _written(book, nous)
@@ -298,7 +236,7 @@ class NousBook:
         """
         if isinstance(to, str):
             to = [to] if to.strip() else []
-        graph = to if isinstance(to, Graph) or to is None else _chain(to)
+        graph = to if isinstance(to, Graph) or to is None else chain(to)
         return self.put(replace(self.rule(said), then=graph))
 
     def renamed(self, said: str, name: str) -> Nous:
@@ -328,8 +266,8 @@ class NousBook:
             if at in seen or graph is None:
                 raise ValueError(f"{said!r} is no nous written down")
             seen.add(at)
-            first = _node(graph, graph.start)
-            names = _names(first) if first is not None else ()
+            first = graph.node(graph.start)
+            names = first.names() if first is not None else ()
             if not names:
                 raise ValueError(f"{said!r} names no nous to start at")
             at = names[0]
@@ -362,7 +300,7 @@ class _Words:
     @classmethod
     def of(cls, book: family.Book) -> _Words:
         return cls(
-            frozenset(book.faults) | {_ANY},
+            frozenset(book.faults) | {ANY},
             tuple(one.name for one in book.strategies),
             tuple(one.name for one in book.policies),
         )
@@ -408,17 +346,6 @@ def _written(book: family.Book, nous: Nous) -> Nous:
     return replace(nous, name=name, policy=nous.policy or book.default)
 
 
-def _spec(backend: str, model: str, provider: str = "", effort: str = "") -> str:
-    """`<backend>[@<provider>]/<model>[:<effort>]`, `:auto` where a model's own name ends in one."""
-    from hmz.model.agents import parted
-
-    account = f"@{provider}" if provider else ""
-    if not effort or effort == _AUTO:
-        effort = _AUTO if parted(model)[1] else ""
-    rung = f":{effort}" if effort else ""
-    return f"{backend}{account}/{model}{rung}"
-
-
 def _reads(said: str) -> str:
     """A concrete nous in its canonical spelling, a virtual one's name as it is, or ""."""
     from hmz.model.agents import parted
@@ -432,160 +359,28 @@ def _reads(said: str) -> str:
     backend, model, provider = backend.strip(), model.strip(), provider.strip()
     if not _WORD.fullmatch(backend) or not model or (at and not provider):
         return ""
-    rung = effort.strip()
-    return _spec(backend, model, provider, "" if rung == _AUTO else rung)
-
-
-def _bare(name: str) -> str:
-    """A concrete nous without its effort, or "" for one that has none to drop."""
-    from hmz.model.agents import parted
-
-    if "/" not in name:
-        return ""
-    backend, _, rest = name.partition("/")
-    model, effort = parted(rest)
-    return _spec(backend, model) if effort else ""
+    rung = effort.strip()  # `auto` is no effort, which `spec` spells as none
+    return spec(backend, model, provider, rung)
 
 
 def _rule(every: Iterable[Nous], said: str) -> Nous:
     name = _reads(said) or said.strip()
     held = {one.name: one for one in every}
-    found = held.get(name) or held.get(_bare(name))
+    found = held.get(name) or held.get(bare(name))
     return replace(found, name=name) if found is not None else Nous(name)
 
 
-def _node(graph: Graph, id_: str) -> Node | None:
-    return next((one for one in graph.nodes if one.id == id_), None)
-
-
-def _names(node: Node) -> tuple[str, ...]:
-    """Every nous one node may take a turn at."""
-    return (node.use,) if node.use else tuple(name for name, _ in node.among)
-
-
-def _chain(names: Iterable[str]) -> Graph | None:
-    """The graph of nous tried one after another, or None for none."""
-    names = tuple(names)
-    if not names:
-        return None
-    ids = [f"n{at}" for at in range(1, len(names) + 1)]
-    return Graph(
-        ids[0],
-        tuple(
-            Node(id_, use=name, on=((_ANY, ids[at + 1]),) if at + 1 < len(ids) else ())
-            for at, (id_, name) in enumerate(zip(ids, names, strict=True))
-        ),
-    )
-
-
-def _counted(said: object) -> int:
-    """One count as it was written, and none for anything that is not one."""
-    try:
-        held = int(cast("int", said))
-    except (OverflowError, TypeError, ValueError):
-        return 0
-    return max(held, 0)
-
-
 def _graph_of(said: object) -> Graph | None:
-    """A graph as it was written: a nous, a list of them, or `start` and `nodes`.
-
-    `nodes` is a mapping from each node's id to the node, or a list of nodes each with its
-    `id`. A node is `use` or `balance` with `among` -- a mapping from nous to weight, a list of
-    nous, or a list of `{nous, weight}` -- and `spread`; its edges are `on`, by fault class or
-    `*`, and `next` for `*` alone.
+    """A graph as a program gives it: a :class:`Graph`, or any shape `graph_of` reads.
 
     Raises:
       TypeError: For a shape that is none of those.
     """
     if isinstance(said, Graph):
         return said
-    if said in (None, "", []):
-        return None
-    if isinstance(said, str):
-        return _chain([said])
-    if isinstance(said, (list, tuple)):
-        return _chain(str(one) for one in cast("Sequence[object]", said))
-    if not isinstance(said, dict):
-        raise TypeError("a graph is a nous, a list of them, or start and nodes")
-    said = cast("dict[str, Any]", said)
-    nodes: object = said.get("nodes")
-    if isinstance(nodes, list):
-        rows = [
-            cast("dict[str, Any]", one)
-            for one in cast("list[object]", nodes)
-            if isinstance(one, dict)
-        ]
-        nodes = {str(one.get("id") or ""): one for one in rows}
-    if not isinstance(nodes, dict):
-        raise TypeError("a graph's nodes are a mapping or a list")
-    made: list[Node] = []
-    for id_, row in cast("dict[object, object]", nodes).items():
-        if not isinstance(row, dict):
-            raise TypeError("a node is a mapping")
-        row = cast("dict[object, Any]", row)
-        # YAML 1.1, which a graph written as YAML is read as, takes a plain `on` for true.
-        on: object = row.get("on") or row.get(True) or {}
-        edges = (
-            [
-                (str(fault), str(to))
-                for fault, to in cast("dict[object, object]", on).items()
-            ]
-            if isinstance(on, dict)
-            else []
-        )
-        if row.get("next"):
-            edges = [edge for edge in edges if edge[0] != _ANY] + [
-                (_ANY, str(row["next"]))
-            ]
-        among: object = row.get("among") or {}
-        if isinstance(among, list):
-            among = dict(_member(one) for one in cast("list[object]", among))
-        made.append(
-            Node(
-                str(id_),
-                use=str(row.get("use") or ""),
-                balance=str(row.get("balance") or ""),
-                among=tuple(
-                    (str(member), _counted(weight) or 1)
-                    for member, weight in cast("dict[object, object]", among).items()
-                )
-                if isinstance(among, dict)
-                else (),
-                spread=_counted(row.get("spread")),
-                on=tuple(edges),
-            )
-        )
-    return Graph(str(said.get("start") or (made[0].id if made else "")), tuple(made))
-
-
-def _member(said: object) -> tuple[str, object]:
-    """One member of `among` written in a list: a nous, or `{nous, weight}`."""
-    if isinstance(said, dict):
-        row = cast("dict[str, Any]", said)
-        return str(row.get("nous") or ""), row.get("weight", 1)
-    return str(said), 1
-
-
-def _shown(graph: Graph | None) -> dict[str, Any] | None:
-    if graph is None:
-        return None
-    return {
-        "start": graph.start,
-        "nodes": [
-            {
-                "id": one.id,
-                "use": one.use,
-                "balance": one.balance,
-                "among": [
-                    {"nous": name, "weight": weight} for name, weight in one.among
-                ],
-                "spread": one.spread,
-                "on": dict(one.on),
-            }
-            for one in graph.nodes
-        ],
-    }
+    if isinstance(said, tuple):
+        said = list(cast("tuple[object, ...]", said))
+    return graph_of(said)
 
 
 def _check(nous: Nous, among: Iterable[Nous], words: _Words) -> Nous:
@@ -619,13 +414,8 @@ def _check(nous: Nous, among: Iterable[Nous], words: _Words) -> Nous:
     )
     others = {one.name: one for one in among}
     others.pop(name, None)
-    _loops(others | ({name: made} if _says(made) else {}))
+    loops(others | ({name: made} if made.says() else {}))
     return made
-
-
-def _says(one: Nous) -> bool:
-    """Whether it says anything at all, which is what keeps it written down."""
-    return one.virtual or one.then is not None or one.tries > 0
 
 
 def _checked(name: str, graph: Graph | None, words: _Words) -> Graph | None:
@@ -700,33 +490,6 @@ def _acyclic(
     if at in path:
         raise ValueError(f"{name}: the edges come round at node {at}")
     reached.add(at)
-    node = _node(graph, at)
+    node = graph.node(at)
     for to in dict(node.on).values() if node is not None else ():
         _acyclic(name, graph, to, (*path, at), reached)
-
-
-def _named(one: Nous) -> set[str]:
-    """Every nous one nous names, in its graph and its `then`."""
-    graphs = [graph for graph in (one.graph, one.then) if graph is not None]
-    return {name for graph in graphs for node in graph.nodes for name in _names(node)}
-
-
-def _loops(held: Mapping[str, Nous]) -> None:
-    """Refuses nous that name one another round, and virtual ones nobody wrote down."""
-    for one in held.values():
-        for name in _named(one):
-            if "/" not in name and name not in held:
-                raise ValueError(
-                    f"{one.name} names {name}, which is no nous written down"
-                )
-    for one in held.values():
-        _round(held, one.name)
-
-
-def _round(held: Mapping[str, Nous], name: str, path: tuple[str, ...] = ()) -> None:
-    """Refuses a nous that comes round to itself through those held."""
-    if name in path:
-        raise ValueError(f"{' -> '.join((*path, name))} comes round")
-    found = held.get(name) or held.get(_bare(name))
-    for onward in sorted(_named(found)) if found is not None else ():
-        _round(held, onward, (*path, name))

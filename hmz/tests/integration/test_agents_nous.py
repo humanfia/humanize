@@ -34,7 +34,7 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.fence import Fence
-from hmz.coganchor.nous import Graph, Node, Nous
+from hmz.model.nous import Graph, Node, Nous
 from tests.homes import setting
 from tests.integration.doubles_agents import (
     CODEX,

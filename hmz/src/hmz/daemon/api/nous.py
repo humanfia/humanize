@@ -1,4 +1,4 @@
-"""`nous.*`: every nous, concrete and virtual, written, renamed and cleared.
+"""`nous.*`: every nous, concrete and virtual, checked, written, renamed and cleared.
 
 A concrete nous is `HARNESS[@ACCOUNT]/MODEL[:EFFORT]`, a virtual one a name standing for a
 graph of other nous; each has its tries, its wait, its limit and the graph a turn goes to once
@@ -12,15 +12,15 @@ import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
+from hmz.model.nous import Nous
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
-    from hmz.coganchor.nous import Nous
     from hmz.rpc import Handler
 
-__all__ = ["METHODS", "clear", "listed", "rename", "scan", "scans", "write"]
+__all__ = ["METHODS", "check", "clear", "listed", "rename", "scan", "scans", "write"]
 
 #: The setting that turns the scan a daemon makes as it starts off.
 SCAN = "scan_harnesses"
@@ -45,11 +45,16 @@ def _shown(book: Any, one: Nous) -> dict[str, Any]:
     }
 
 
-def listed(hmz: Any) -> dict[str, Any]:
-    """Every nous, the ways of waiting and picking there are, and the nous to name."""
+def listed(hmz: Any, held: Iterable[Nous] | None = None) -> dict[str, Any]:
+    """Every nous, the ways of waiting and picking there are, and the nous to name.
+
+    Args:
+      hmz: Humanize.
+      held: The nous to answer, or None for those written down.
+    """
     book = hmz.nous
     return {
-        "nous": [_shown(book, one) for one in book.all()],
+        "nous": [_shown(book, one) for one in (book.all() if held is None else held)],
         "policies": [{"name": one.name, "about": one.about} for one in book.policies()],
         "default": book.default,
         "strategies": [
@@ -169,7 +174,65 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
     Raises:
       RpcError: 400 for a value `NousBook` refuses.
     """
+    name, tries, policy, timeout = _envelope(hmz.nous, said)
+    try:
+        hmz.nous.write(
+            name,
+            tries=tries,
+            policy=policy,
+            timeout=timeout,
+            graph=said.get("graph"),
+            then=said.get("then"),
+        )
+    except (TypeError, ValueError) as why:
+        raise _refused(str(why)) from why
+    return listed(hmz)
+
+
+def check(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
+    """Checks one nous as :func:`write` would write it, writing nothing.
+
+    Args:
+      hmz: Humanize.
+      said: As :func:`write` takes it.
+
+    Returns:
+      What :func:`listed` would answer once it was written: the nous it would be, its name
+      and the nous its graphs name spelled as they are written, in its place among the rest.
+
+    Raises:
+      RpcError: 400 for what :func:`write` would refuse, saying why in the same words.
+    """
     book = hmz.nous
+    name, tries, policy, timeout = _envelope(book, said)
+    try:
+        made = book.check(
+            Nous(
+                name,
+                tries,
+                policy,
+                timeout,
+                book.graph(said.get("graph")),
+                book.graph(said.get("then")),
+            )
+        )
+    except (TypeError, ValueError) as why:
+        raise _refused(str(why)) from why
+    held = {one.name: one for one in book.all()}
+    # As a write keeps it: in place of what was under its name, last, and not at all where
+    # it says nothing.
+    held.pop(made.name, None)
+    if made.says():
+        held[made.name] = made
+    return listed(hmz, held.values())
+
+
+def _envelope(book: Any, said: Mapping[str, Any]) -> tuple[str, int, str, float]:
+    """A nous's name and how it is tried again, as `nous.set` and `nous.check` take them.
+
+    Raises:
+      RpcError: 400 for a value that is not one.
+    """
     name, tries = said.get("name"), said.get("tries", 0)
     policy, timeout = said.get("policy") or book.default, said.get("timeout", 0)
     if not isinstance(name, str) or not book.reads(name):
@@ -186,18 +249,7 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         or timeout < 0
     ):
         raise _refused("Say timeout in seconds, or 0 for no limit.")
-    try:
-        book.write(
-            name,
-            tries=tries,
-            policy=policy,
-            timeout=float(timeout),
-            graph=said.get("graph"),
-            then=said.get("then"),
-        )
-    except (TypeError, ValueError) as why:
-        raise _refused(str(why)) from why
-    return listed(hmz)
+    return name, tries, policy, float(timeout)
 
 
 def rename(hmz: Any, said: str, name: str) -> dict[str, Any]:
@@ -243,6 +295,7 @@ METHODS: Mapping[str, Handler] = {
     "nous.list": lambda _: listed(_hmz()),
     "nous.scan": lambda _: scan(_hmz()),
     "nous.set": lambda call: write(_hmz(), call.params),
+    "nous.check": lambda call: check(_hmz(), call.params),
     "nous.rename": lambda call: rename(_hmz(), call.params["name"], call.params["to"]),
     "nous.clear": lambda call: clear(_hmz(), call.params["name"]),
 }

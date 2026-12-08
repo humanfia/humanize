@@ -117,7 +117,9 @@ The graph form shows `Start`, one row per node, and `Add node`. Each node has `N
 
 ![From a nous to its form, its graph and a balance node, in the terminal](/shots/user-nous-terminal-graph.svg)
 
-Select **Save** on the Nous page to apply your changes. The page lists and saves the nous of the daemon that `/settings` manages, which is this machine's unless you choose another.
+Each form checks what it holds with that daemon before it closes, and shows the reason when the daemon would refuse it. Where the page holds changes you have not saved, which nous name which is checked against the page, and the daemon checks it again when you save.
+
+Select **Save** on the Nous page to apply your changes. The page lists and saves the nous of the daemon that `/settings` manages, which is this machine's unless you choose another. `Choose` lists the models that daemon's machine runs.
 
 ## From the command line
 

@@ -141,8 +141,8 @@ def test_the_flows_on_offer_are_listed_with_the_one_last_set_up(
             {
                 "ref": "tells:tells",
                 "name": "tells",
-                "depth": 0,
-                "since": "s",
+                "depth": 1,
+                "since": 2.5,
                 "task": "t",
             }
         ],
@@ -153,7 +153,7 @@ def test_the_flows_on_offer_are_listed_with_the_one_last_set_up(
 
     assert offered.flows == (Flow("local", "tells", "Tells a story."),)
     assert offered.flow == "tells"
-    assert offered.running == (Running("tells:tells", "tells", 0, "s", "t"),)
+    assert offered.running == (Running("tells:tells", "tells", 1, 2.5, "t"),)
     assert offered.answer == said
     client.call.assert_called_once_with(
         "flows.list", {"workspace": "/w"}, idem=None, seconds=None

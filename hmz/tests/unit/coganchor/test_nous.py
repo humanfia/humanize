@@ -10,7 +10,20 @@ import pytest
 import tomlkit
 
 from hmz.coganchor import backends, nous, prices, settings
-from hmz.coganchor.nous import ANY, Graph, Node, Nous, Run, Wait
+from hmz.coganchor.nous import Run, Wait
+from hmz.model.nous import (
+    ANY,
+    DEFAULT,
+    POLICIES,
+    Graph,
+    Member,
+    Node,
+    Nous,
+    chain,
+    graph_of,
+    named,
+    shown,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -26,7 +39,7 @@ def test_every_answer_is_well_formed(answer: nous.Answer) -> None:
     assert answer.about
     assert answer.tries >= 0
     assert answer.least >= 0
-    assert not answer.policy or nous.named(answer.policy) is not None
+    assert not answer.policy or named(answer.policy) is not None
     if answer.held:
         assert answer.tries == 0
 
@@ -44,35 +57,12 @@ def test_a_fenced_turn_is_told_the_permission_field_that_lets_it_through() -> No
 
 def test_policies_and_strategies_are_named_once() -> None:
     for names in (
-        [one.name for one in nous.POLICIES],
+        [one.name for one in POLICIES],
         [one.name for one in nous.strategies()],
     ):
         assert len(names) == len(set(names))
-    assert nous.named(nous.DEFAULT) is not None
+    assert named(DEFAULT) is not None
     assert nous.strategies()[0].name == "shuffle"
-
-
-@pytest.mark.parametrize(
-    ("args", "said"),
-    [
-        (("claude", "claude-opus-5"), "claude/claude-opus-5"),
-        (("claude", "claude-opus-5", "work"), "claude@work/claude-opus-5"),
-        (("claude", "claude-opus-5", "work", "high"), "claude@work/claude-opus-5:high"),
-        (("claude", "claude-opus-5", "", "auto"), "claude/claude-opus-5"),
-        (("kimi", "moonshot/kimi-k3"), "kimi/moonshot/kimi-k3"),
-        (("opencode", "ollama/qwen3:latest"), "opencode/ollama/qwen3:latest:auto"),
-        (
-            ("opencode", "ollama/qwen3:latest", "", "auto"),
-            "opencode/ollama/qwen3:latest:auto",
-        ),
-        (
-            ("opencode", "ollama/qwen3:latest", "", "high"),
-            "opencode/ollama/qwen3:latest:high",
-        ),
-    ],
-)
-def test_spec(args: tuple[str, ...], said: str) -> None:
-    assert nous.spec(*args) == said
 
 
 @pytest.mark.parametrize(
@@ -120,11 +110,11 @@ def test_a_model_ending_in_a_word_keeps_its_name_where_its_effort_is_dropped() -
 
 def test_then_writes_a_chain_down_as_a_list() -> None:
     made = nous.then("claude/a", ["codex/b", "grok-build/c"])
-    assert made.then == nous.chain(["codex/b", "grok/c"])
+    assert made.then == chain(["codex/b", "grok/c"])
     assert settings.read()["nous"] == {
         "claude/a": {
             "tries": 0,
-            "policy": nous.DEFAULT,
+            "policy": DEFAULT,
             "timeout": 0.0,
             "then": ["codex/b", "grok/c"],
         }
@@ -171,43 +161,20 @@ def test_a_virtual_nous_is_written_whole_and_read_back() -> None:
             "cheap": {"use": "grok/c"},
         },
     }
-    assert nous.graph_of(nous.shown(made.graph)) == made.graph
-
-
-def test_a_graph_reads_every_shape_it_is_written_in() -> None:
-    assert nous.graph_of("codex/b") == nous.chain(["codex/b"])
-    assert nous.graph_of(["codex/b", "grok/c"]) == nous.chain(["codex/b", "grok/c"])
-    assert nous.graph_of(None) is None
-    listed = nous.graph_of(
-        {
-            "start": "p",
-            "nodes": [
-                {
-                    "id": "p",
-                    "balance": "cost",
-                    "among": ["kimi/x", {"nous": "opencode/y", "weight": 3}],
-                }
-            ],
-        }
-    )
-    assert listed == Graph(
-        "p", (Node("p", balance="cost", among=(("kimi/x", 1), ("opencode/y", 3))),)
-    )
-    with pytest.raises(TypeError):
-        nous.graph_of(7)
+    assert graph_of(shown(made.graph)) == made.graph
 
 
 @pytest.mark.parametrize(
     ("made", "why"),
     [
         (Nous("nobody/a", tries=1), "is not a nous"),
-        (Nous("claude/a", graph=nous.chain(["codex/b"])), "has no graph"),
+        (Nous("claude/a", graph=chain(["codex/b"])), "has no graph"),
         (Nous("smart"), "needs a graph"),
         (Nous("claude/a", tries=1, policy="sometimes"), "is not a retry policy"),
         (Nous("claude/a", tries=-1), "counts"),
         (Nous("claude/a", tries=1, timeout=math.inf), "counts"),
-        (Nous("claude/a", then=nous.chain(["claude-code/a"])), "comes round"),
-        (Nous("claude/a", then=nous.chain(["ghost"])), "no nous written down"),
+        (Nous("claude/a", then=chain(["claude-code/a"])), "comes round"),
+        (Nous("claude/a", then=chain(["ghost"])), "no nous written down"),
         (Nous("smart", graph=Graph("x", (Node("p", use="codex/b"),))), "is no node"),
         (
             Nous(
@@ -262,32 +229,32 @@ def test_check_says_what_put_would_without_writing() -> None:
     made = nous.check(Nous("claude-code/a", tries=1))
     assert made == Nous("claude/a", tries=1)
     assert nous.every() == []
-    looped = Nous("a", graph=nous.chain(["b"]))
+    looped = Nous("a", graph=chain(["b"]))
     with pytest.raises(ValueError, match="comes round"):
-        nous.check(looped, [Nous("b", graph=nous.chain(["a"]))])
+        nous.check(looped, [Nous("b", graph=chain(["a"]))])
     assert nous.checked(
         "smart", Graph("n1", (Node("n1", use="claude-code/a"),))
-    ) == nous.chain(["claude/a"])
+    ) == chain(["claude/a"])
     with pytest.raises(ValueError, match="smart: the start"):
         nous.checked("smart", Graph("x", (Node("p", use="codex/b"),)))
 
 
 def test_nous_that_name_one_another_round_are_refused() -> None:
-    nous.put(Nous("a", graph=nous.chain(["codex/b"])))
-    nous.put(Nous("b", graph=nous.chain(["a"])))
+    nous.put(Nous("a", graph=chain(["codex/b"])))
+    nous.put(Nous("b", graph=chain(["a"])))
     with pytest.raises(ValueError, match="comes round"):
-        nous.put(Nous("a", graph=nous.chain(["b"])))
+        nous.put(Nous("a", graph=chain(["b"])))
 
 
 def test_a_virtual_nous_another_names_is_not_cleared_and_renames_with_it() -> None:
-    nous.put(Nous("inner", graph=nous.chain(["codex/b"])))
+    nous.put(Nous("inner", graph=chain(["codex/b"])))
     nous.then("claude/a", ["inner"])
     with pytest.raises(ValueError, match="still names inner"):
         nous.clear("inner")
     nous.renamed("inner", "kept")
     assert [one.name for one in nous.every()] == ["kept", "claude/a"]
-    assert nous.rule("claude/a").then == nous.chain(["kept"])
-    nous.put(Nous("other", graph=nous.chain(["grok/c"])))
+    assert nous.rule("claude/a").then == chain(["kept"])
+    nous.put(Nous("other", graph=chain(["grok/c"])))
     with pytest.raises(ValueError, match="already a nous"):
         nous.renamed("other", "kept")
     assert nous.clear("other")
@@ -298,7 +265,7 @@ def test_a_virtual_nous_another_names_is_not_cleared_and_renames_with_it() -> No
 
 def test_entry_is_where_a_walk_starts() -> None:
     nous.put(Nous("smart", graph=_smart()))
-    nous.put(Nous("outer", graph=nous.chain(["smart", "codex/b"])))
+    nous.put(Nous("outer", graph=chain(["smart", "codex/b"])))
     assert nous.entry("outer") == "claude@work/a"
     assert nous.entry("claude/x:high") == "claude/x:high"
     with pytest.raises(ValueError, match="no nous written down"):
@@ -321,9 +288,7 @@ def test_the_old_fallbacks_are_read_as_then_and_dropped_at_the_next_write() -> N
             ]
         }
     )
-    assert nous.every() == [
-        Nous("claude/a", 2, "linear", 0.0, then=nous.chain(["codex/b"]))
-    ]
+    assert nous.every() == [Nous("claude/a", 2, "linear", 0.0, then=chain(["codex/b"]))]
     nous.retrying("grok/c", 1, "constant", 0)
     held = settings.read()
     assert "fallbacks" not in held
@@ -341,9 +306,7 @@ def test_old_fallbacks_that_name_one_another_round_do_not_refuse_the_next_write(
             ]
         }
     )
-    assert nous.every() == [
-        Nous("claude/a", 2, "linear", 0.0, then=nous.chain(["codex/b"]))
-    ]
+    assert nous.every() == [Nous("claude/a", 2, "linear", 0.0, then=chain(["codex/b"]))]
     nous.retrying("grok/c", 1, "constant", 0)
     held = settings.read()
     assert "fallbacks" not in held
@@ -380,7 +343,7 @@ def test_every_reads_what_somebody_wrote_by_hand_forgivingly() -> None:
             }
         }
     )
-    assert nous.every() == [Nous("claude/a", 3, nous.DEFAULT, 0.0)]
+    assert nous.every() == [Nous("claude/a", 3, DEFAULT, 0.0)]
 
 
 def test_edges_written_by_hand_under_a_plain_on_are_read_and_kept() -> None:
@@ -530,7 +493,7 @@ def test_a_balance_node_tries_spread_members_and_keeps_what_answered() -> None:
 
 
 def test_a_virtual_nous_is_walked_again_as_its_envelope_says() -> None:
-    nous.put(Nous("v", tries=2, policy="constant", graph=nous.chain(["kimi/x"])))
+    nous.put(Nous("v", tries=2, policy="constant", graph=chain(["kimi/x"])))
     assert _walked("v", {"kimi/x": "dropped"}) == [
         "kimi/x",
         "wait 1",
@@ -540,7 +503,7 @@ def test_a_virtual_nous_is_walked_again_as_its_envelope_says() -> None:
     ]
     assert _walked("v", {"kimi/x": "refused"}) == ["kimi/x"]
     nous.put(
-        Nous("v", tries=5, policy="constant", timeout=1.5, graph=nous.chain(["kimi/x"]))
+        Nous("v", tries=5, policy="constant", timeout=1.5, graph=chain(["kimi/x"]))
     )
     assert _walked("v", {"kimi/x": "dropped"}) == ["kimi/x", "wait 1", "kimi/x"]
 
@@ -593,17 +556,17 @@ def _skipped_past_fifteen_seconds() -> None:
 
 
 def test_a_throttled_virtual_nous_waits_at_least_the_throttled_wait() -> None:
-    nous.put(Nous("v", tries=1, policy="none", graph=nous.chain(["kimi/x"])))
+    nous.put(Nous("v", tries=1, policy="none", graph=chain(["kimi/x"])))
     assert _walked("v", {"kimi/x": "throttled"}) == ["kimi/x", "wait 30", "kimi/x"]
 
 
 def test_a_virtual_nous_nobody_wrote_down_fails_where_it_is_named() -> None:
-    nous.put(Nous("v", graph=nous.chain(["kimi/x"])))
+    nous.put(Nous("v", graph=chain(["kimi/x"])))
     _hand_written({"nous": {"v": {"graph": ["ghost", "kimi/x"]}}})
     assert _walked("v", {}) == ["kimi/x"]
 
 
-def _last(members: Sequence[nous.Member]) -> str:
+def _last(members: Sequence[Member]) -> str:
     return members[-1].name
 
 
@@ -647,7 +610,7 @@ def test_strategies_pick_by_what_they_say(
 
 def test_a_turn_at_a_member_that_is_a_backend_is_counted_once() -> None:
     plain, inner = "kimi/counted-once", "opencode/counted-inside"
-    nous.put(Nous("wrapped", graph=nous.chain([inner])))
+    nous.put(Nous("wrapped", graph=chain([inner])))
     among = ((plain, 1), ("wrapped", 1))
     nous.put(
         Nous("pool", graph=Graph("p", (Node("p", balance="least-busy", among=among),)))
@@ -681,7 +644,7 @@ def test_a_member_that_was_rate_limited_is_picked_last() -> None:
 
 def test_a_member_that_answered_past_a_rate_limit_inside_it_keeps_its_session() -> None:
     first, second, other = "kimi/inner-hot", "kimi/inner-cool", "opencode/outside"
-    nous.put(Nous("chain", graph=nous.chain([first, second])))
+    nous.put(Nous("chain", graph=chain([first, second])))
     among = (("chain", 1), (other, 1))
     nous.put(Nous("pool", graph=Graph("p", (Node("p", balance="cost", among=among),))))
     memo: dict[str, str] = {}
@@ -697,7 +660,7 @@ def test_a_member_that_answered_past_a_rate_limit_inside_it_keeps_its_session() 
 
 def test_a_member_that_was_rate_limited_through_and_through_is_picked_last() -> None:
     first, second, other = "kimi/all-hot-a", "kimi/all-hot-b", "opencode/spare"
-    nous.put(Nous("spent-chain", graph=nous.chain([first, second])))
+    nous.put(Nous("spent-chain", graph=chain([first, second])))
     among = (("spent-chain", 1), (other, 1))
     nous.put(Nous("pool", graph=Graph("p", (Node("p", balance="cost", among=among),))))
     memo = {"pool>p": "spent-chain"}
