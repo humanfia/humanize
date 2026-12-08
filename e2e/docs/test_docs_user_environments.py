@@ -160,13 +160,14 @@ def _runtimes(world: World) -> None:
         "runtimes.set",
         backend="ssh",
         name="gpu-box",
-        fields={"host": "gpu.example", "workdir": "~/shop"},
+        config={"host": "gpu.example"},
+        workdir="~/shop",
     )
     world.call(
         "runtimes.set",
         backend="docker",
         name="sandbox",
-        fields={"image": "shop-dev:latest"},
+        config={"image": "shop-dev:latest"},
     )
 
 

@@ -646,67 +646,72 @@ class Accounts:
 class Runtimes:
     """Saved runtimes, as this machine's daemon holds them.
 
-    A `backend` is `ssh`, `docker`, `swarm`, `apple-container` or `slurm`. The ssh
-    configuration read and every runtime reached are the daemon's machine's. Every member
-    but `new` calls the daemon, started where none runs, and raises `OSError` where it
-    cannot be reached; `new` reads the backends' blanks from it.
+    A `backend` is the id of an env backend the daemon finds -- `ssh`, `docker`, `swarm`,
+    `apple-container`, `slurm`, or one installed as a package -- and every runtime is the
+    same record whatever its backend: its `config`, which that backend's `Config` checks, and
+    its `workdir` and `fallback`. What a backend finds and every runtime reached are the
+    daemon's machine's. Every member calls the daemon, started where none runs, and raises
+    `OSError` where it cannot be reached.
     """
 
     def kinds(self) -> list[str]:
         """Every backend an environment can be put on, as `-e` spells it, `local` first."""
 
+    def backends(self) -> list[RuntimeBackend]:
+        """Every backend a runtime may be saved for, all but `local`, with its `Config`'s schema."""
+
     def all(self, backend: str = "") -> list[Runtime]:
         """Every saved runtime, or every one of `backend`, by backend then name."""
 
     def find(self, backend: str, name: str) -> Runtime | None: ...
-    def new(self, backend: str, name: str, **fields: Any) -> Runtime:
-        """Build a runtime without saving it; each field not given is the backend's blank.
+    def new(
+        self,
+        backend: str,
+        name: str,
+        config: Mapping[str, Any] | None = None,
+        *,
+        workdir: str = "",
+        fallback: Sequence[str] = (),
+    ) -> Runtime:
+        """Build a runtime without saving it; a field of `config` left out is its default.
 
-        `made` is `"typed"`. Values are checked by the daemon when the runtime is saved or
-        checked.
+        Values are checked by the backend's `Config`, through the daemon, when the runtime is
+        saved or checked.
 
         Raises:
-            ValueError: An unknown backend or field.
+            ValueError: A backend no runtime may be saved for, or a field its schema has not.
         """
 
     def add(self, runtime: Runtime) -> Runtime:
         """Have the daemon save a new runtime; return it as saved.
 
         Raises:
-            Refused: An invalid runtime (`code` 400); the name is taken (409).
+            Refused: An invalid runtime (`code` 400, the `Config`'s message); the name is
+                taken (409).
         """
 
     def write(self, runtime: Runtime) -> Runtime:
         """Have the daemon save the runtime, replacing any of its name; return it as saved.
 
         Raises:
-            Refused: An invalid runtime (`code` 400).
+            Refused: An invalid runtime (`code` 400, the `Config`'s message).
         """
 
     def remove(self, backend: str, name: str) -> bool:
         """Have the daemon delete the runtime; return whether it existed."""
 
-    def hosts(self) -> list[SSHHost]:
-        """Every `Host` of the daemon's machine's `~/.ssh/config`, as `ssh -G` resolves it.
+    def discover(self, backend: str, source: str | None = None) -> list[Discovered]:
+        """The runtimes `backend` finds set up on the daemon's machine, as it would save them.
+
+        `source` is where it looks, as it reads it (for `ssh`, an ssh config file), else its
+        default. Save one with `add(new(backend, found.name, found.config))`.
 
         Raises:
-            OSError: The daemon cannot read the config.
-        """
-
-    def import_ssh(
-        self, names: Iterable[str] | None = None, *, update: bool = False
-    ) -> list[Runtime]:
-        """Have the daemon save an `ssh` runtime per `Host` of its config, or per name given.
-
-        Existing runtimes are kept unless `update`. Returns those runtimes in `names` order.
-
-        Raises:
-            Refused: A name the config does not hold (`code` 400).
-            OSError: The daemon cannot read the config.
+            OSError: The backend cannot be found or started, or failed looking.
         """
 
     def check(self, runtime: Runtime, seconds: float = 30.0) -> Checked:
-        """Have the daemon reach the runtime as given, saved or not, by an epic's route.
+        """Have the daemon reach the runtime as given, saved or not, by its backend's check.
 
         Waits at most `seconds` for the answer, never prompts for a password and raises
         only `OSError`: a runtime that does not answer, or is invalid, is reported
@@ -1527,26 +1532,48 @@ class Timeline:
         """
 
 @type_check_only
+@dataclass(frozen=True)
 class Runtime:
-    """A runtime as the daemon lists it.
+    """A runtime as the daemon lists it: the same record whatever its backend.
 
-    `made` is `"typed"`, or `"imported"` from the ssh config; `fields` is every other field,
-    by name, as JSON holds it.
+    `config` is its settings as its backend's `Config` reads them, but its name, every field
+    as JSON holds it; `made` is its config's `made` -- `"typed"`, or `"imported"` by a
+    backend's `discover` -- or `""` for a backend that keeps none.
     """
 
     backend: str
     name: str
-    made: str
-    fields: dict[str, Any]
+    config: dict[str, Any]
+    workdir: str = ""
+    fallback: tuple[str, ...] = ()
+    @property
+    def made(self) -> str: ...
 
 @type_check_only
-class SSHHost:
-    """`saved` is whether an `ssh` runtime of `alias` is saved."""
+@dataclass(frozen=True)
+class RuntimeBackend:
+    """An env backend a runtime may be saved for.
 
-    alias: str
-    host: str
-    user: str
-    port: int
+    `schema` is the JSON Schema of its `Config`, field hints (`label`, `order`, `secret`,
+    `file`, `textarea`) in it, or None where its host could not say; `said` is everything
+    the daemon answered of it.
+    """
+
+    id: str
+    name: str
+    description: str
+    source: str
+    schema: dict[str, Any] | None
+    discovers: bool
+    said: dict[str, Any]
+
+@type_check_only
+@dataclass(frozen=True)
+class Discovered:
+    """A runtime a backend found; `saved` is whether one of its name is saved already."""
+
+    name: str
+    config: dict[str, Any]
     saved: bool
 
 @type_check_only

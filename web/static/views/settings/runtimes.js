@@ -1,6 +1,7 @@
-// The runtimes: an ssh host, a docker daemon, a docker swarm, this Mac's Apple containers or
-// the Slurm cluster this machine submits to, written down under a name an `-e` names. Each can be asked what it has, the way a run
-// reaching it asks; a new one is written from its backend's own fields, or brought in from
+// The runtimes: a machine of any env backend -- an ssh host, a docker daemon, a docker swarm,
+// this Mac's Apple containers, a Slurm cluster -- written down under a name an `-e` names. Each
+// can be asked what it has, the way a run reaching it asks; a new one is written from the
+// fields of its backend's config, as `runtimes.backends` gives their schema, or brought in from
 // the hosts an ssh config names. Over them all, always, the daemon's own machine: where work
 // runs that names no runtime, which nothing here changes or removes.
 
@@ -10,7 +11,7 @@ import { confirming } from '../../confirm.js'
 import { acting, empty, fill, h, icon, iconButton, problem } from '../../dom.js'
 import { t } from '../../i18n.js'
 import { pathPicker } from '../../paths.js'
-import { fallbacks } from './runtimes-model.js'
+import { blanks, fallbacks, flattened, written } from './runtimes-model.js'
 
 const GIB = 2 ** 30
 
@@ -26,8 +27,10 @@ export function draw(holder, query, parts, scope) {
   let editing = null
   const checked = {}
 
+  /** Each backend's blank fields, read once off the schemas `runtimes.backends` answers. */
+  let blank = {}
   const shown = (answer) => {
-    data = answer
+    data = { ...answer, raw: answer.runtimes, runtimes: answer.runtimes.map(flattened), blanks: blank }
     drawListing()
     drawWriting()
   }
@@ -65,7 +68,7 @@ export function draw(holder, query, parts, scope) {
     fill(
       listing,
       // Each runtime written over the one of its name there, or added; none there taken away.
-      h('header', {}, h('h2', {}, t('Runtimes')), scope.batch(() => data.runtimes.map(({ backend, name, made, ...fields }) => ['runtimes.set', { backend, name, fields, replace: true }]))),
+      h('header', {}, h('h2', {}, t('Runtimes')), scope.batch(() => data.raw.filter((one) => one.config).map(({ backend, name, config, workdir, fallback }) => ['runtimes.set', { backend, name, config, workdir, fallback, replace: true }]))),
       own(data.local, scope.name),
       rows.length
         ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('Backend')), h('th', {}, t('Name')), h('th', {}, t('Address')), h('th', {}, t('Resources')), h('th', {}, ''))), h('tbody', {}, rows)))
@@ -119,7 +122,7 @@ export function draw(holder, query, parts, scope) {
             async () => {
               const given = {}
               for (const [key, read] of Object.entries(readers)) given[key] = read()
-              const answer = await scope.call('runtimes.set', { backend: backend.value, name: name.value.trim(), fields: given, replace: Boolean(editing) })
+              const answer = await scope.call('runtimes.set', { backend: backend.value, name: name.value.trim(), ...written(given), replace: Boolean(editing) })
               editing = null
               shown(answer)
             },
@@ -174,8 +177,9 @@ export function draw(holder, query, parts, scope) {
     fill(importing, h('h2', {}, t('SSH config')), h('p', { class: 'dim' }, t('Import hosts from your SSH config as runtimes.')), read)
   }
 
-  scope.call('runtimes.list')
-    .then((answer) => {
+  Promise.all([scope.call('runtimes.list'), scope.call('runtimes.backends')])
+    .then(([answer, described]) => {
+      blank = blanks(described.backends)
       shown(answer)
       drawImporting()
     })

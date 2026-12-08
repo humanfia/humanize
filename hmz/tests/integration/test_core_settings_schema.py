@@ -146,10 +146,10 @@ def _written(workspace: Path) -> dict[str, Any]:
     backends.remember("", ["my-agent", "--acp"])
     for backend, fields in (
         (machines.SSH, {"host": "gpu.example", "user": "me", "port": 22}),
-        (machines.DOCKER, {"image": "python:3.12", "gpus": ("0",)}),
+        (machines.DOCKER, {"image": "python:3.12", "gpus": ["0"]}),
         (
             machines.SWARM,
-            {"image": "python:3.12", "constraints": ("node.role==worker",)},
+            {"image": "python:3.12", "constraints": ["node.role==worker"]},
         ),
         (machines.APPLE_CONTAINER, {"image": "python:3.12"}),
         (machines.SLURM, {"partition": "gpu", "time": "1:00:00"}),
@@ -216,23 +216,46 @@ def test_the_schema_names_the_top_level_keys_the_code_has(tmp_path: Path) -> Non
     assert _props(_schema()) == set(_written(workspace)) | read
 
 
-@pytest.mark.parametrize(
-    ("backend", "kind"),
-    [
-        (machines.SSH, machines.SSHRuntime),
-        (machines.DOCKER, machines.DockerRuntime),
-        (machines.SWARM, machines.SwarmRuntime),
-        (machines.APPLE_CONTAINER, machines.AppleContainerRuntime),
-        (machines.SLURM, machines.SlurmRuntime),
-    ],
-)
-def test_a_runtime_has_the_fields_its_backend_has(backend: str, kind: type) -> None:
-    runtime = _schema()["properties"]["runtimes"]["properties"][backend]
+#: A settings file an earlier release wrote, each runtime as its backend's own record held it.
+_KEPT_BEFORE = """\
+[runtimes.ssh.gpu]
+host = "gpu.lab"
+user = "me"
+port = 2222
+identity_file = ""
+proxy_jump = ""
+options = {}
+alias = ""
+config = ""
+workdir = "/srv/x"
+fallback = ["docker:box"]
+made = "typed"
+harness = "local"
 
-    fields = {one.name for one in dataclasses.fields(kind)} - {"name"}
+[runtimes.docker.box]
+endpoint = "local"
+tls_dir = ""
+gpus = ["0", "1"]
+cpus = 4.0
+memory = 0
+workdir = ""
+fallback = []
+made = "typed"
 
-    # `harness` and `affinity` are read past from an earlier release, and never written.
-    assert _props(runtime["additionalProperties"]) - {"harness", "affinity"} == fields
+[runtimes.toy.t]
+key = "value"
+"""
+
+
+def test_a_runtime_of_any_backend_is_its_config_beside_humanizes_own() -> None:
+    runtimes = _schema()["properties"]["runtimes"]
+    (entry,) = runtimes["patternProperties"].values()
+
+    assert runtimes["additionalProperties"] is False
+    assert entry == {"$ref": "#/$defs/backendRuntimes"}
+    assert _errors(tomllib.loads(_KEPT_BEFORE)) == []
+    assert _errors({"runtimes": {"local": {"x": {}}}}) != []
+    assert _errors({"runtimes": {"toy": {"t": {"workdir": "relative"}}}}) != []
 
 
 def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:
@@ -254,4 +277,4 @@ def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:
         POLICIES
     )
     assert _props(defs["target"]) == set(Target._fields)
-    assert _props(top["runtimes"]) == set(machines.BACKENDS)
+    assert "runtimes.backends" in top["runtimes"]["description"]

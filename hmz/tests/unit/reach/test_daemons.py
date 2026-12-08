@@ -642,7 +642,15 @@ def test_a_batch_carries_the_pages_asked_for_as_settings_calls() -> None:
     nous = {"nous": [concrete, smart, pool], "default": "claude/a"}
     runtimes: dict[str, Any] = {
         "local": {},
-        "runtimes": [{"backend": "ssh", "name": "gpu", "made": "typed", "host": "g"}],
+        "runtimes": [
+            {
+                "backend": "ssh",
+                "name": "gpu",
+                "config": {"host": "g", "made": "typed"},
+                "workdir": "/w",
+                "fallback": ["docker:box"],
+            }
+        ],
     }
 
     sent = carried(
@@ -662,7 +670,14 @@ def test_a_batch_carries_the_pages_asked_for_as_settings_calls() -> None:
         ("nous.set", written(concrete)),
         (
             "runtimes.set",
-            {"backend": "ssh", "name": "gpu", "fields": {"host": "g"}, "replace": True},
+            {
+                "backend": "ssh",
+                "name": "gpu",
+                "config": {"host": "g", "made": "typed"},
+                "workdir": "/w",
+                "fallback": ["docker:box"],
+                "replace": True,
+            },
         ),
         ("settings.set", {"backup": {"targets": [target], "defaults": ["lab"]}}),
     ]

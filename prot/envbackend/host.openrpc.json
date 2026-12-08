@@ -88,6 +88,52 @@
       "paramStructure": "by-name"
     },
     {
+      "name": "config-validate",
+      "summary": "Read a runtime's settings as the backend's `Config`, reaching nothing.",
+      "description": "Validates `config` as `open` and `check` do, with `config.model_validate`, and answers it as the model reads it, `model_dump(mode=\"json\")`: every field, defaults filled in. Settings the `Config` does not take are the BackendError `EnvUnavailable`, whose message is the `Config`'s own.",
+      "params": [
+        {
+          "name": "config",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Config"
+          }
+        },
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Token"
+          },
+          "description": "What a `cancel` notification names this call by, and a `progress` notification is sent under."
+        }
+      ],
+      "result": {
+        "name": "config",
+        "schema": {
+          "$ref": "#/components/schemas/Config"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/MethodNotFound"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/BackendError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
       "name": "open",
       "summary": "Bring a machine up for a role, or answer the one up under its name.",
       "description": "Validates `config` as the backend's `Config` (409 `EnvUnavailable` where it is not) and `request` as an `OpenRequest`, then awaits `open`. While it runs, each line the backend gives `request.progress` is sent as a `progress` notification under the call's token. Where the backend answers a sandbox whose `target` is `exec` and it is a `CanExec`, the sandbox is answered with `target` the `exec://` target whose argv is `<python> -m hmz.envbackends.bridge [--site DIR] PACKAGE RUNTIME HANDLE --`, PACKAGE absolute and RUNTIME `config.name` or `-`, each word percent-encoded; `exec` from any other backend is 409 `EnvError`. The sandbox is answered as `model_dump(mode=\"json\")` writes it, less `resources` where the backend left that field unset: the opener then finds what the machine has itself.",

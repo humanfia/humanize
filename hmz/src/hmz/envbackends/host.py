@@ -75,6 +75,7 @@ BRIDGED = "exec"
 METHODS = (
     "describe",
     "config-schema",
+    "config-validate",
     "open",
     "close",
     "check",
@@ -194,6 +195,7 @@ class _Served:
         return {
             "describe": self.describe,
             "config-schema": self.schema,
+            "config-validate": self.validate,
             "open": self.open,
             "close": self.close,
             "check": self.check,
@@ -224,6 +226,12 @@ class _Served:
     ) -> dict[str, Any]:
         del params, progress
         return self._held().config.model_json_schema()
+
+    async def validate(
+        self, params: dict[str, Any], progress: Callable[[str], None]
+    ) -> dict[str, Any]:
+        del progress
+        return _config(self._held(), params).model_dump(mode="json", by_alias=True)
 
     async def open(
         self, params: dict[str, Any], progress: Callable[[str], None]

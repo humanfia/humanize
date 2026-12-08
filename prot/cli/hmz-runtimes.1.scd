@@ -8,64 +8,88 @@ hmz-runtimes - list, write, check and remove the runtimes environments are put o
 
 *hmz runtimes list*
 
+*hmz runtimes backends*
+
 *hmz runtimes show* _BACKEND_ [_NAME_]
 
-*hmz runtimes set* _BACKEND_ _NAME_ [*--set* _FIELD_=_VALUE_]... [*--replace*]
+*hmz runtimes add* _BACKEND_ _NAME_ [_FIELD_=_VALUE_]... [*--replace*]
 
 *hmz runtimes remove* _BACKEND_ _NAME_
 
 *hmz runtimes check* _BACKEND_ _NAME_
 
-*hmz runtimes hosts*
+*hmz runtimes discover* _BACKEND_ [*--source* _PATH_]
 
-*hmz runtimes import* [_HOST_...] [*--update*]
+*hmz runtimes import* _BACKEND_ [_NAME_...] [*--source* _PATH_] [*--update*]
 
-Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*; *set*
-takes *--daemon* more than once.
+Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*; *add* and
+*import* take *--daemon* more than once.
 
 # DESCRIPTION
 
 A group of declared commands (see *hmz*(1)) on runtimes, the machines
 environments are put on, each named by its _BACKEND_ and _NAME_ in the daemon's
-settings. An unknown backend is refused (*400*), and a runtime not written
-(*404*).
+settings. _BACKEND_ is the id of any env backend the daemon finds but *local*:
+Humanize's own (*ssh*, *docker*, *swarm*, *apple-container*, *slurm*) and those
+installed as packages, the current directory's _.hmz/backends_ among them, as
+*backends* lists them. Every runtime is the same
+record whatever its backend: its config, which the backend's own *Config*
+validates, and Humanize's own *workdir* and *fallback*. An unknown backend or an
+invalid runtime is refused (*400*), with the *Config*'s own message; a runtime
+not written is *404*; a name taken without *--replace* is *409*.
 
 *list*
-	The daemon's own machine, every runtime written, and for each backend the
-	fields a runtime takes with their blank values.
+	The daemon's own machine and every runtime written.
+
+*backends*
+	Every env backend a runtime may be written for, with where it was found and
+	the JSON Schema of its *Config* (*runtimes.backends*).
 
 *show*
-	One runtime, its blank fields filled from the backend's blanks; without
-	_NAME_, the blanks.
+	One runtime's fields, the ones it does not set at the defaults its
+	backend's schema gives; without _NAME_, those defaults.
 
-*set*
-	Writes the runtime with the fields *--set* gives, read by the type of the
-	field's blank: a number as an integer or decimal; a list item, or a whole
-	JSON array; an object member _KEY_=_MEMBER_, or a whole JSON object; an
-	empty list or object value as none; otherwise text. It writes to more than
-	one daemon (see *hmz*(1)).
+*add*
+	Writes the runtime with the fields given, each read by the type its
+	backend's schema gives the field: a number as an integer or decimal; a
+	boolean as *true* or *false*; a list item, or a whole JSON array; an object
+	member _KEY_=_MEMBER_, or a whole JSON object; an empty list or object value
+	as none; otherwise text. *workdir* and *fallback* are Humanize's own and
+	written beside the config. It writes to more than one daemon (see *hmz*(1)).
 
 *remove*
 	Removes the runtime.
 
 *check*
-	Has the daemon check the runtime; exits 4 where it was not reached.
+	Has the daemon check the runtime through its backend; exits 4 where it was
+	not reached.
 
-*hosts*, *import*
-	The hosts of the ssh config of the daemon's machine; write a runtime for
-	each _HOST_ named, named by its *Host*.
+*discover*
+	The runtimes the backend finds set up on the daemon's machine (for *ssh*,
+	the hosts of the ssh config), each as it would be written, and whether one
+	of its name is.
+
+*import*
+	Writes each runtime *discover* finds, or each _NAME_ given (for *ssh*, a
+	*Host* too); one already written is left alone unless *--update*, and one
+	typed in is never written over.
 
 # OPTIONS
 
-*--set* _FIELD_=_VALUE_
-	*set*: one field. Repeatable. A value with no _FIELD_= is a usage error.
+_FIELD_=_VALUE_
+	*add*: one field. Repeatable. A value with no _FIELD_= is a usage error.
 
 *--replace*
-	*set*: start from the fields already written, each *--set* replacing its
-	field; without it, the line's fields alone.
+	*add*: start from the fields already written, each _FIELD_ given replacing
+	its field; without it, the line's fields alone.
+
+*--source* _PATH_
+	*discover*, *import*: where the backend looks, a path on the daemon's
+	machine; for *ssh*, an ssh config file in place of _~/.ssh/config_.
 
 *--update*
-	*import*: update a runtime already written for a host.
+	*import*: write a runtime imported before again, keeping its workdir and
+	fallback.
 
 *--json*, *--daemon* _NAME_, *--no-color*
 	As every declared command takes them (see *hmz*(1)).
@@ -89,7 +113,8 @@ None.
 # EXAMPLES
 
 ```
-hmz runtimes set ssh gpu-box --set host=gpu-box --set workdir=/srv/repo
+hmz runtimes add ssh gpu-box host=gpu-box workdir=/srv/repo
 hmz runtimes check ssh gpu-box
-hmz runtimes import gpu-box --update
+hmz runtimes discover ssh --source ~/lab/ssh_config
+hmz runtimes import ssh gpu-box --update
 ```

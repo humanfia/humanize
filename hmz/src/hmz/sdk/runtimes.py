@@ -1,36 +1,35 @@
 """The runtimes environments are put on, asked of this machine's daemon, as the SDK asks.
 
 :class:`Runtimes` is what `Hmz().runtimes` is: every member a call of `runtimes.*` or
-`flows.backends`, or what can be worked out from what they answered. The ssh configuration
-read, the hosts reached and the docker daemons, swarms, Apple containers and Slurm clusters
-asked are the daemon's machine's, by the daemon, never the calling process's own.
+`flows.backends`, or what can be worked out from what they answered. A runtime is the same
+record whatever its env backend -- its config, which that backend's `Config` checks, and its
+workdir and fallback list -- and what a backend's runtime may hold is that backend's schema,
+`runtimes.backends`. What a backend finds, the hosts reached and the machines asked are the
+daemon's machine's, by the daemon, never the calling process's own.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from hmz.model import Refused
 
-from .families.runtimes import Runtime
+from .families.runtimes import Backend, Discovered, Runtime
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Mapping, Sequence
 
     from .client import Client
-    from .families.runtimes import Host, Listed
+    from .families.runtimes import Listed
 
 __all__ = ["Checked", "Runtimes"]
 
 #: The code a daemon says a runtime it has not got with.
 _MISSING = 404
 
-#: The code a daemon says an ssh configuration it cannot read with.
-_UNREADABLE = 503
-
-#: How a runtime is said to have come to be written down when it is typed in.
-_TYPED = "typed"
+#: The code a daemon says a backend that could not look with.
+_UNREACHABLE = 503
 
 
 def _local() -> Client:
@@ -46,17 +45,17 @@ class Checked:
 
     Attributes:
       reached: Whether it answered at all.
-      said: Why it did not, in its own words, or "" where it did.
-      home: Where the login's home is, for an ssh host.
+      said: What its check said -- why it is not usable, or what it found.
+      home: Where the login's home is, where the backend says.
       cpus: How many CPUs it has.
       memory: How many bytes of memory.
       gpus: Its GPUs, by device id.
       usable: Those of `gpus` that answer, where that could be asked; else None.
       gpu_memory: The bytes the smallest of those GPUs has, or 0.
-      runtimes: The OCI runtimes a docker daemon offers, its default first.
-      version: The version of what answered: a docker daemon, Apple's container system, Slurm.
+      runtimes: What a machine may be run under -- a docker daemon's OCI runtimes.
+      version: The version of what answered, as its backend says it.
       short: What it was written down as handing out and has not got.
-      nodes: A swarm's or a Slurm partition's nodes that may be given work.
+      nodes: The hosts that may take a machine: a swarm's or a Slurm partition's nodes.
     """
 
     reached: bool
@@ -85,6 +84,11 @@ class Runtimes:
         with _local() as client:
             return list(client.flows.backends().envs)
 
+    def backends(self) -> list[Backend]:
+        """Every env backend a runtime may be written down for, and its `Config`'s schema."""
+        with _local() as client:
+            return list(client.runtimes.backends())
+
     def all(self, backend: str = "") -> list[Runtime]:
         """Every runtime, or one backend's, by backend and then by name."""
         return sorted(
@@ -100,26 +104,46 @@ class Runtimes:
         """The runtime of that backend under that name, or None."""
         return _found(self._listed(), backend, name)
 
-    def new(self, backend: str, name: str, **fields: Any) -> Runtime:
-        """One runtime, written nowhere: each field not given as the backend's blank holds it.
+    def new(
+        self,
+        backend: str,
+        name: str,
+        config: Mapping[str, Any] | None = None,
+        *,
+        workdir: str = "",
+        fallback: Sequence[str] = (),
+    ) -> Runtime:
+        """One runtime, written nowhere.
 
         Args:
-          backend: `ssh`, `docker`, `swarm`, `apple-container` or `slurm`.
+          backend: The env backend it is of, by id.
           name: What it is to be called.
-          **fields: The rest of it, by field, as `Runtime.fields` holds them.
+          config: Its settings as its backend's `Config` reads them; one left out is as the
+            `Config` defaults it.
+          workdir: Where an environment naming it with no workdir works.
+          fallback: The runtimes it falls back to, each `<backend>:<name>`.
 
         Raises:
-          ValueError: For a backend the daemon has no runtimes of, or a field that backend has
-            not got. A value is checked by the daemon, when it is saved or checked.
+          ValueError: For a backend no runtime may be written down for, or a field its
+            `Config`'s schema has not got. A value is checked by the daemon, when it is
+            saved or checked.
         """
-        blanks = self._listed().blanks
-        if (blank := blanks.get(backend)) is None:
+        described = {one.id: one for one in self.backends()}
+        if (one := described.get(backend)) is None:
             raise ValueError(
-                f"{backend!r} is not a runtime backend: {', '.join(blanks)}"
+                f"{backend!r} is not a runtime backend: {', '.join(described)}"
             )
-        if unknown := sorted(set(fields) - set(blank)):
+        given = dict(config or {})
+        known: object = (one.schema or {}).get("properties")
+        if isinstance(known, dict) and (
+            unknown := sorted(
+                set(given)
+                - {str(key) for key in cast("dict[Any, Any]", known)}
+                - {"name"}
+            )
+        ):
             raise ValueError(f"A {backend} runtime has no {', '.join(unknown)}.")
-        return Runtime(backend, name, _TYPED, {**blank, **fields})
+        return Runtime(backend, name, given, workdir, tuple(fallback))
 
     def add(self, runtime: Runtime) -> Runtime:
         """Has the daemon write a new runtime down.
@@ -140,7 +164,12 @@ class Runtimes:
     def _set(self, runtime: Runtime, *, replace: bool) -> Runtime:
         with _local() as client:
             listed = client.runtimes.set(
-                runtime.backend, runtime.name, runtime.fields, replace=replace
+                runtime.backend,
+                runtime.name,
+                runtime.config,
+                workdir=runtime.workdir,
+                fallback=runtime.fallback,
+                replace=replace,
             )
         found = _found(listed, runtime.backend, runtime.name)
         if found is None:
@@ -161,48 +190,26 @@ class Runtimes:
             raise
         return True
 
-    def hosts(self) -> list[Host]:
-        """Every `Host` of the daemon machine's ssh configuration, as `ssh -G` resolves it.
+    def discover(self, backend: str, source: str | None = None) -> list[Discovered]:
+        """The runtimes a backend finds set up on the daemon's machine, as it would save them.
+
+        Saving one is :meth:`add` of :meth:`new` with its name and config.
+
+        Args:
+          backend: The backend, by id.
+          source: Where it is to look, as it reads it -- for ssh, an ssh config file on the
+            daemon's machine -- or None for where it looks by default.
 
         Raises:
-          OSError: If the daemon cannot read the ssh configuration.
+          OSError: If the backend cannot be found or started, or failed looking.
         """
         try:
             with _local() as client:
-                return list(client.runtimes.hosts())
+                return list(client.runtimes.discover(backend, source))
         except Refused as why:
-            if why.code == _UNREADABLE:
+            if why.code == _UNREACHABLE:
                 raise OSError(str(why)) from why
             raise
-
-    def import_ssh(
-        self, names: Iterable[str] | None = None, *, update: bool = False
-    ) -> list[Runtime]:
-        """Has the daemon save an ssh runtime per `Host` of its ssh configuration.
-
-        Args:
-          names: The hosts, by their `Host`, or None for every one.
-          update: Whether one saved already is written again as the host stands now; else it
-            is kept.
-
-        Returns:
-          The ssh runtimes of those hosts, in the order they were named.
-
-        Raises:
-          hmz.sdk.Refused: For a host the configuration has not got.
-          OSError: If the daemon cannot read the ssh configuration.
-        """
-        # Read first, so that a configuration the daemon cannot read is said as such however
-        # the hosts were named, rather than as the import's failure.
-        there = [one.alias for one in self.hosts()]
-        wanted = there if names is None else list(names)
-        if not wanted:
-            return []
-        with _local() as client:
-            listed = client.runtimes.import_(wanted, update=update)
-        return [
-            found for one in wanted if (found := _found(listed, "ssh", one)) is not None
-        ]
 
     def check(self, runtime: Runtime, seconds: float = 30.0) -> Checked:
         """Has the daemon reach a runtime, by the route an epic takes, and say what it has.
@@ -223,7 +230,12 @@ class Runtimes:
         try:
             with _local() as client:
                 said = client.runtimes.check(
-                    runtime.backend, runtime.name, runtime.fields, wait=seconds
+                    runtime.backend,
+                    runtime.name,
+                    runtime.config,
+                    workdir=runtime.workdir,
+                    fallback=runtime.fallback,
+                    wait=seconds,
                 ).said
         except TimeoutError:
             return Checked(reached=False, said=f"it did not answer within {seconds:g}s")

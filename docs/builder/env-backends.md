@@ -158,7 +158,7 @@ hmz's own ssh backend is a package like any other, shipped inside hmz at `hmz/sr
 - Its `Config` is an ssh host and everything `ssh` is told to reach it: `host`, `user`, `port`, `identity_file`, `proxy_jump`, `options`, or an ssh config `alias` and the `config` file it came from.
 - `open` brings nothing up. It answers the coganchor target that reaches the host, `ssh://[user@]host[:port][?KEYWORD=VALUE&...]`, with `managed=False`, so hmz never takes the host down.
 - `check` runs one short script down that same road, with nobody to type a password, and answers where home is and the CPUs, memory and GPUs found.
-- `discover` offers each `Host` of an ssh config by its alias, which is what `hmz runtimes hosts` and `hmz runtimes import` list and save.
+- `discover` offers each `Host` of an ssh config by its alias, which is what `hmz runtimes discover ssh` and `hmz runtimes import ssh` list and save.
 - `address` reads `[user@]host[:port]`, which its `hmz.toml` allows in brackets as `address = '...'`: `-e box=ssh@[me@gpu-box:2222]/srv/x` reaches a host nobody saved.
 
 ## Sharing a runtime between runs

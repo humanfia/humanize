@@ -219,8 +219,8 @@ def test_parse_envs_takes_any_backend_there_is(saved: Saved, toys: None) -> None
         (
             "r=far@box/x",
             (
-                "no far runtime is saved as 'box'; save one under "
-                r"\[runtimes.far.box\] in settings.toml$"
+                "no far runtime is saved as 'box'; save one on the runtimes page "
+                "of /settings$"
             ),
         ),
         ("r=toy@local/x", "toy on this machine names no provider"),

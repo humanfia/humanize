@@ -96,10 +96,47 @@ BACKENDS: dict[str, Any] = {
 RUNTIMES: dict[str, Any] = {
     "local": {"host": "here"},
     "runtimes": [
-        {"backend": "ssh", "name": "box", "made": "typed", "host": "h", "port": 22},
-        {"backend": "docker", "name": "d", "made": "typed", "host": ""},
+        {
+            "backend": "ssh",
+            "name": "box",
+            "config": {"host": "h", "port": 22},
+            "workdir": "/srv",
+            "fallback": [],
+        },
+        {
+            "backend": "docker",
+            "name": "d",
+            "config": {"endpoint": "local"},
+            "workdir": "",
+            "fallback": ["ssh:box"],
+        },
     ],
-    "blanks": {"ssh": {"host": "", "port": 0}, "docker": {"host": ""}},
+}
+
+#: What `runtimes.backends` answers.
+DESCRIBED: dict[str, Any] = {
+    "backends": [
+        {
+            "id": one,
+            "name": one,
+            "description": "",
+            "source": "builtin",
+            "env_mixins": [],
+            "pool": "none",
+            "here_default": False,
+            "schema": {
+                "properties": {
+                    "name": {"type": "string"},
+                    "host": {"type": "string"},
+                    "port": {"type": "integer"},
+                }
+            },
+            "discovers": one == "ssh",
+            "addresses": False,
+            "error": "",
+        }
+        for one in ("ssh", "docker")
+    ]
 }
 
 
@@ -115,13 +152,11 @@ def said() -> dict[str, Any]:
         "accounts.models": ACCOUNTS,
         "flows.backends": BACKENDS,
         "runtimes.list": RUNTIMES,
+        "runtimes.backends": DESCRIBED,
         "runtimes.set": RUNTIMES,
         "runtimes.remove": RUNTIMES,
-        "runtimes.import": RUNTIMES,
-        "runtimes.hosts": {
-            "hosts": [
-                {"alias": "box", "host": "h", "user": "u", "port": 22, "saved": True}
-            ]
+        "runtimes.discover": {
+            "found": [{"name": "box", "config": {"alias": "box"}, "saved": True}]
         },
         "runtimes.check": {
             "reached": True,
@@ -329,34 +364,56 @@ def test_asking_for_models_is_nothing_where_the_harness_will_not_say(
         accounts.ask("claude", "gone")
 
 
+BOX = Runtime("ssh", "box", {"host": "h", "port": 22}, "/srv", ())
+
+
 def test_runtimes_are_listed_built_and_saved(calls: mock.Mock) -> None:
     runtimes = Runtimes()
 
     assert runtimes.kinds() == ["local", "ssh", "docker"]
     assert [one.name for one in runtimes.all()] == ["d", "box"]
     assert [one.name for one in runtimes.all("ssh")] == ["box"]
-    box = runtimes.find("ssh", "box")
-    assert box == Runtime("ssh", "box", "typed", {"host": "h", "port": 22})
+    assert runtimes.find("ssh", "box") == BOX
     assert runtimes.find("ssh", "gone") is None
 
-    made = runtimes.new("ssh", "box", host="h", port=22)
-    assert made == box
-    assert runtimes.add(made) == box
+    made = runtimes.new("ssh", "box", {"host": "h", "port": 22}, workdir="/srv")
+    assert made == BOX
+    assert runtimes.add(made) == BOX
     assert _asked(calls, "runtimes.set") == {
         "backend": "ssh",
         "name": "box",
-        "fields": {"host": "h", "port": 22},
+        "config": {"host": "h", "port": 22},
+        "workdir": "/srv",
     }
     calls.call.reset_mock()
-    assert runtimes.write(made) == box
+    assert runtimes.write(made) == BOX
     assert _asked(calls, "runtimes.set")["replace"] is True
 
 
+def test_the_backends_are_the_daemons(calls: mock.Mock) -> None:
+    assert [(one.id, one.discovers) for one in Runtimes().backends()] == [
+        ("ssh", True),
+        ("docker", False),
+    ]
+
+
 def test_a_runtime_of_no_backend_or_field_is_not_built(calls: mock.Mock) -> None:
-    with pytest.raises(ValueError, match="not a runtime backend"):
+    with pytest.raises(ValueError, match="not a runtime backend: ssh, docker"):
         Runtimes().new("vm", "box")
     with pytest.raises(ValueError, match="no colour"):
-        Runtimes().new("ssh", "box", colour="red")
+        Runtimes().new("ssh", "box", {"colour": "red"})
+
+
+def test_a_backend_whose_schema_is_unknown_takes_any_field(
+    calls: mock.Mock, said: dict[str, Any]
+) -> None:
+    said["runtimes.backends"] = {
+        "backends": [{**DESCRIBED["backends"][0], "id": "toy", "schema": None}]
+    }
+
+    made = Runtimes().new("toy", "t", {"anything": 1}, fallback=["ssh:box"])
+
+    assert made == Runtime("toy", "t", {"anything": 1}, "", ("ssh:box",))
 
 
 def test_removing_a_runtime_says_whether_there_was_one(
@@ -367,41 +424,49 @@ def test_removing_a_runtime_says_whether_there_was_one(
     assert Runtimes().remove("ssh", "gone") is False
 
 
-def test_ssh_hosts_are_the_daemons_and_imported_by_name(
+def test_what_a_backend_finds_is_the_daemons(
     calls: mock.Mock, said: dict[str, Any]
 ) -> None:
     runtimes = Runtimes()
 
-    (host,) = runtimes.hosts()
-    assert (host.alias, host.saved) == ("box", True)
-    assert [one.name for one in runtimes.import_ssh(update=True)] == ["box"]
-    assert _asked(calls, "runtimes.import") == {"names": ["box"], "update": True}
-    assert runtimes.import_ssh([]) == []
+    (found,) = runtimes.discover("ssh", "/etc/ssh_config")
+    assert (found.name, found.config, found.saved) == ("box", {"alias": "box"}, True)
+    assert _asked(calls, "runtimes.discover") == {
+        "backend": "ssh",
+        "source": "/etc/ssh_config",
+    }
 
-    said["runtimes.hosts"] = Refused("unreadable", code=503)
+    said["runtimes.discover"] = Refused("unreadable", code=503)
     with pytest.raises(OSError, match="unreadable"):
-        runtimes.hosts()
+        runtimes.discover("ssh")
+    said["runtimes.discover"] = Refused("bad", code=400)
+    with pytest.raises(Refused):
+        runtimes.discover("ssh")
 
 
 def test_a_runtime_is_checked_as_given_and_never_raises(
     calls: mock.Mock, said: dict[str, Any]
 ) -> None:
     runtimes = Runtimes()
-    box = Runtime("ssh", "box", "typed", {"host": "h", "port": 22})
 
-    checked = runtimes.check(box, seconds=5)
+    checked = runtimes.check(BOX, seconds=5)
     assert (checked.reached, checked.cpus, checked.usable) == (True, 4.0, None)
     calls.call.assert_any_call(
         "runtimes.check",
-        {"backend": "ssh", "name": "box", "fields": {"host": "h", "port": 22}},
+        {
+            "backend": "ssh",
+            "name": "box",
+            "config": {"host": "h", "port": 22},
+            "workdir": "/srv",
+        },
         idem=None,
         seconds=5,
     )
 
     said["runtimes.check"] = TimeoutError()
-    assert runtimes.check(box, seconds=5).said == "it did not answer within 5s"
+    assert runtimes.check(BOX, seconds=5).said == "it did not answer within 5s"
     said["runtimes.check"] = Refused("bad port", code=400)
-    assert runtimes.check(box) == type(checked)(reached=False, said="bad port")
+    assert runtimes.check(BOX) == type(checked)(reached=False, said="bad port")
 
 
 def test_the_backend_queries_are_the_daemons(calls: mock.Mock) -> None:

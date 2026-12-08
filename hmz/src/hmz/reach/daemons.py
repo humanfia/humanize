@@ -145,21 +145,23 @@ def carried(
             for one in _named_first(nous["nous"])
         ]
     if "runtimes" in pages:
-        for one in runtimes["runtimes"]:
-            fields = dict(one)
-            backend, name = fields.pop("backend"), fields.pop("name")
-            fields.pop("made", None)
-            sent.append(
-                (
-                    "runtimes.set",
-                    {
-                        "backend": backend,
-                        "name": name,
-                        "fields": fields,
-                        "replace": True,
-                    },
-                )
+        sent.extend(
+            (
+                "runtimes.set",
+                {
+                    "backend": one["backend"],
+                    "name": one["name"],
+                    "config": dict(one.get("config") or {}),
+                    "workdir": one.get("workdir") or "",
+                    "fallback": list(one.get("fallback") or ()),
+                    "replace": True,
+                },
             )
+            for one in runtimes["runtimes"]
+            # One a daemon of an earlier release answered, its fields beside its name, is
+            # none to write over another's: its config would be sent as nothing.
+            if isinstance(one.get("config"), dict)
+        )
     if "backup" in pages:
         backup = settings["backup"]
         sent.append(

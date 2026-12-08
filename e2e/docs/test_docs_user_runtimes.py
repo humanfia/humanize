@@ -20,7 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 from playwright.sync_api import expect
@@ -185,18 +185,16 @@ def _saved(world: World, *, workdir: str = _THERE) -> None:
     """Saves the two servers, the first falling back to the second, and the docker daemon."""
     listed = world.call("runtimes.import", names=[_HOST, _SPARE])
     for one in listed["runtimes"]:
-        fields: dict[str, Any] = {
-            key: value
-            for key, value in one.items()
-            if key not in ("backend", "name", "made")
-        }
-        fields["workdir"] = workdir
-        if one["name"] == _HOST:
-            fields["fallback"] = [f"ssh:{_SPARE}"]
         world.call(
-            "runtimes.set", backend="ssh", name=one["name"], fields=fields, replace=True
+            "runtimes.set",
+            backend="ssh",
+            name=one["name"],
+            config=one["config"],
+            workdir=workdir,
+            fallback=[f"ssh:{_SPARE}"] if one["name"] == _HOST else [],
+            replace=True,
         )
-    world.call("runtimes.set", backend="docker", name=_DOCKER, fields={"image": _IMAGE})
+    world.call("runtimes.set", backend="docker", name=_DOCKER, config={"image": _IMAGE})
 
 
 def _top(page: Page, selector: str) -> None:

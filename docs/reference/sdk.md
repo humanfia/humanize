@@ -354,20 +354,20 @@ A sign-in method with `terminal` set runs the backend's own sign-in, which needs
 
 ## Runtimes {#runtimes}
 
-Access via `Hmz().runtimes`. Every member asks this machine's daemon, starting it if none runs: the SSH config read and every runtime reached are the daemon machine's. `backend` is `ssh`, `docker`, `swarm`, `apple-container`, or `slurm`. See [Environments and runtimes](/reference/environments) for runtime fields.
+Access via `Hmz().runtimes`. Every member asks this machine's daemon, starting it if none runs: what a backend finds and every runtime reached are the daemon machine's. `backend` is the id of any env backend but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the backend's own `Config` checks, and its `workdir` and `fallback`. See [Environments and runtimes](/reference/environments) for runtime fields.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
 | `kinds()` | list of `str` | Environment backends as spelled in `-e`, with `local` first. |
+| `backends()` | list of `RuntimeBackend` | The backends a runtime may be saved for, each with the JSON Schema of its `Config`. |
 | `all(backend="")` | list of `Runtime` | Saved runtimes, sorted by backend then name. |
 | `find(backend, name)` | `Runtime` or `None` | Looks up one runtime. |
-| `new(backend, name, **fields)` | `Runtime` | Constructs a runtime without saving; fields not given take the backend's defaults. Raises `ValueError` for an unknown backend or field. The daemon checks values when the runtime is saved or checked. |
-| `add(runtime)` | `Runtime` | Saves a new runtime. Raises `Refused` (code 409) if the name is taken, (code 400) for an invalid value. |
+| `new(backend, name, config=None, *, workdir="", fallback=())` | `Runtime` | Constructs a runtime without saving; fields of `config` not given take the `Config`'s defaults. Raises `ValueError` for a backend no runtime may be saved for, or a field its schema has not got. The backend checks values when the runtime is saved or checked. |
+| `add(runtime)` | `Runtime` | Saves a new runtime. Raises `Refused` (code 409) if the name is taken, (code 400) for an invalid value, with the `Config`'s message. |
 | `write(runtime)` | `Runtime` | Saves a runtime, overwriting any existing entry with the same name. |
 | `remove(backend, name)` | `bool` | Deletes a runtime and returns whether it existed. |
-| `hosts()` | list of `SSHHost` | Hosts of the daemon machine's `~/.ssh/config`, resolved via `ssh -G`. Raises `OSError` if the config is unreadable. |
-| `import_ssh(names=None, *, update=False)` | list of `Runtime` | Saves an SSH runtime for each host, or each named host, skipping existing ones unless `update` is true. Raises `Refused` if a requested name is not in the config. |
-| `check(runtime, seconds=30.0)` | `Checked` | Has the daemon connect to the runtime as given, saved or not, and probe its resources. Reports a runtime that does not answer, or is invalid, as unreached rather than raising. |
+| `discover(backend, source=None)` | list of `Discovered` | The runtimes a backend finds set up on the daemon's machine, such as the hosts of the SSH config for `ssh` (`source` another config file). Save one with `add(new(backend, found.name, found.config))`. Raises `OSError` if the backend cannot look. |
+| `check(runtime, seconds=30.0)` | `Checked` | Has the daemon check the runtime as given, saved or not, through its backend. Reports a runtime that does not answer, or is invalid, as unreached rather than raising. |
 
 ## NousBook {#nousbook}
 
@@ -521,9 +521,10 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `Way` | `name`, `about`, `group` (`"LiteLLM"` or `""`), `terminal`, `asks` |
 | `Asked` | `env`, `about`, `secret`, `fixed` |
 | `Model` | `name`, `efforts` |
-| `Runtime` | `backend`, `name`, `made`, `fields` |
+| `Runtime` | `backend`, `name`, `config`, `workdir`, `fallback`; property `made` (the config's `made`, or `""`) |
+| `RuntimeBackend` | `id`, `name`, `description`, `source`, `schema`, `discovers`, `said` |
+| `Discovered` | `name`, `config`, `saved` |
 | `Checked` | `reached`, `said`, `home`, `cpus`, `memory`, `gpus`, `usable`, `gpu_memory`, `runtimes`, `version`, `short`, `nodes` |
-| `SSHHost` | `alias`, `host`, `user`, `port`, `saved` |
 | `Nous` | `name`, `tries`, `policy`, `timeout`, `graph`, `then`; property `virtual` |
 | `Graph` | `start`, `nodes`; methods `node(id)`, `names()`, `chained()` |
 | `Node` | `id`, `use`, `balance`, `among`, `spread`, `on` |

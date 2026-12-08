@@ -33,7 +33,7 @@ import shutil
 import subprocess
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from pydantic import Field, field_validator
+from pydantic import Field, JsonValue, field_validator
 
 from hmz.envbackends import (
     Check,
@@ -345,15 +345,21 @@ class AppleContainerBackend:
             short.append(f"it is to hand out {config.cpus:g} CPUs and has {cpus:g}")
         if config.memory > memory:
             short.append(f"it is to hand out {config.memory} bytes and has {memory}")
-        if short:
-            return Check(ok=False, message="; ".join(short), resources=has)
         server = said.get("server")
-        version = (
-            cast("dict[str, Any]", server).get("version")
-            if isinstance(server, dict)
-            else ""
+        version = str(
+            (
+                cast("dict[str, Any]", server).get("version")
+                if isinstance(server, dict)
+                else ""
+            )
+            or ""
         )
-        return Check(ok=True, message=str(version or ""), resources=has)
+        details: dict[str, JsonValue] = {"version": version, "short": list(short)}
+        if short:
+            return Check(
+                ok=False, message="; ".join(short), resources=has, details=details
+            )
+        return Check(ok=True, message=version, resources=has, details=details)
 
 
 def _where(config: ContainerConfig) -> str:

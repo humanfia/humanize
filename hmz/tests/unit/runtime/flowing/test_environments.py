@@ -18,13 +18,12 @@ from hmz.flows import (
     EnvUnavailable,
     ResourceUnmet,
 )
-from hmz.model import machines
 from hmz.runtime.flowing import specs
 from hmz.runtime.flowing.environing import MachineEnvDriver
 from hmz.runtime.flowing.environments import local_env, open_env, probe, settle
 from hmz.runtime.flowing.fakes import FakeEnvDriver
 from hmz.runtime.flowing.specs import EnvSpec
-from tests.unit.runtime.flowing.doubles_u11 import Runtime, dialled, returning
+from tests.unit.runtime.flowing.doubles_u11 import Runtime, returning
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,11 +35,6 @@ def _spec(
     backend: EnvBackendKind, provider: str = "", workdir: str = "/srv/x"
 ) -> EnvSpec:
     return EnvSpec("box", backend, provider, PurePosixPath(workdir))
-
-
-@pytest.fixture(autouse=True)
-def _dialled(monkeypatch: pytest.MonkeyPatch) -> None:
-    dialled(monkeypatch)
 
 
 @pytest.fixture
@@ -56,14 +50,6 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], Runtime]:
             raise ValueError("no runtime has that name")
         return name == "broken" or (backend, name) in found
 
-    for kind in (
-        "SSHRuntime",
-        "DockerRuntime",
-        "SwarmRuntime",
-        "AppleContainerRuntime",
-        "SlurmRuntime",
-    ):
-        monkeypatch.setattr(machines, kind, Runtime)
     monkeypatch.setattr(store, "find", find)
     monkeypatch.setattr(store, "saved", is_saved)
     monkeypatch.setattr(settings, "where", lambda: Path("/settings.toml"))

@@ -6,11 +6,6 @@
    "text": "list, write, check and remove the runtimes environments are put on"
   },
   {
-   "wants": "paragraph for `hmz runtimes`, at most 28 words: a runtime is a machine an environment can be put on, other than the daemon's own, written down under a backend and a name; `-e` of `hmz exec` and `hmz chat` names it as `<backend>@<name>`. Keep the backticks exactly",
-   "where": "paragraph of --help, one or two sentences, at most 28 words in all",
-   "text": "A runtime is a machine an environment runs on, other than the daemon's own. `-e` of `hmz exec` and `hmz chat` names it as `<backend>@<name>`."
-  },
-  {
    "wants": "refusal of a `--set` value that is not written as FIELD=VALUE: {value} is not FIELD=VALUE (keep {value} and FIELD=VALUE in capitals)",
    "where": "one line on standard error, sentence with full stop",
    "text": "{value} is not FIELD=VALUE."
@@ -26,11 +21,6 @@
    "text": "There is no {backend} runtime called {name}."
   },
   {
-   "wants": "the BACKEND argument of the `hmz runtimes` commands: what kind of runtime it is: `ssh`, `docker`, `swarm`, `apple-container` or `slurm`; keep the backticks",
-   "where": "argument description, lower case start, no full stop",
-   "text": "what kind of runtime it is: `ssh`, `docker`, `swarm`, `apple-container` or `slurm`"
-  },
-  {
    "wants": "the NAME argument of the `hmz runtimes` commands: the name the runtime is written down under, as `hmz runtimes list` prints it; keep the backticks",
    "where": "argument description, lower case start, no full stop",
    "text": "the name the runtime is written down under, as `hmz runtimes list` prints it"
@@ -41,34 +31,14 @@
    "text": "every runtime written down after this command, in the daemon's order"
   },
   {
-   "wants": "JSON field backend: the runtime's backend: ssh, docker, swarm, apple-container or slurm",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the runtime's backend: ssh, docker, swarm, apple-container or slurm"
-  },
-  {
    "wants": "JSON field name: the name the runtime is written down under",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the name the runtime is written down under"
   },
   {
-   "wants": "JSON field made: how the runtime came to be written down: `typed`, or `imported` from the SSH config; keep the backticks",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "how the runtime came to be written down: `typed`, or `imported` from the SSH config"
-  },
-  {
-   "wants": "JSON field fields: the runtime's other fields by name, as `--set` takes them; keep the backticks",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the runtime's other fields by name, as `--set` takes them"
-  },
-  {
    "wants": "JSON field local: the daemon's own machine, where work runs that names no runtime: host, system, machine, cpus, and memory in bytes",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the daemon's own machine, where work runs that names no runtime: host, system, machine, cpus, and memory in bytes"
-  },
-  {
-   "wants": "JSON field blanks: for each backend, every field a runtime of it has, with the value the field has when it is not set",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "for each backend, every field a runtime of it has, with the value the field has when it is not set"
   },
   {
    "wants": "summary of `hmz runtimes list`: list the runtimes, and this machine",
@@ -81,11 +51,6 @@
    "text": "list the runtimes"
   },
   {
-   "wants": "example: print every field an ssh runtime has, with its default",
-   "where": "what an example command does, lower case start, no full stop",
-   "text": "print every field an ssh runtime has, with its default"
-  },
-  {
    "wants": "what `hmz runtimes list` prints as text: a first line for the daemon's own machine (`local` and its host name), then one line per runtime: backend, name, and how it was made; keep the backticks",
    "where": "sentence in the Output section of --help",
    "text": "A first line for the daemon's own machine (`local` and its host name), then one line per runtime: backend, name, and how it was made."
@@ -94,16 +59,6 @@
    "wants": "summary of `hmz runtimes show`: print one runtime's fields, or the fields a backend takes",
    "where": "command summary in a --help listing",
    "text": "print one runtime's fields, or the fields a backend takes"
-  },
-  {
-   "wants": "paragraph for `hmz runtimes show BACKEND [NAME]`, at most 28 words: prints one runtime's fields as lines `field=value`, the form `--set` takes; without NAME, the fields a new runtime of the backend starts with. Keep the backticks and NAME in capitals",
-   "where": "paragraph of --help, one or two sentences, at most 28 words in all",
-   "text": "Prints one runtime's fields as lines `field=value`, the form `--set` takes. Without NAME, prints the fields a new runtime of the backend starts with."
-  },
-  {
-   "wants": "the optional NAME argument of `hmz runtimes show`: the runtime to print; left out, the fields a new runtime of the backend starts with",
-   "where": "argument description, lower case start, no full stop",
-   "text": "the runtime to print; left out, the fields a new runtime of the backend starts with"
   },
   {
    "wants": "example: print the fields of the ssh runtime `gpu-box`; keep the backticks",
@@ -126,24 +81,9 @@
    "text": "the runtime's name, or null where only a backend was named"
   },
   {
-   "wants": "JSON field made: how the runtime was made, `typed` or `imported`, or null where only a backend was named; keep the backticks",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "how the runtime was made, `typed` or `imported`, or null where only a backend was named"
-  },
-  {
-   "wants": "JSON field fields: every field of the runtime by name, the ones it does not set at their defaults",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "every field of the runtime by name, the ones it does not set at their defaults"
-  },
-  {
    "wants": "summary of `hmz runtimes set`: add a runtime, or with `--replace` change one; keep the backticks",
    "where": "command summary in a --help listing",
    "text": "add a runtime, or with `--replace` change one"
-  },
-  {
-   "wants": "paragraph for `hmz runtimes set BACKEND NAME`, at most 28 words: writes a runtime down; a name already written is refused unless `--replace` is given, which changes it and keeps the fields this line does not set. Keep the backticks",
-   "where": "paragraph of --help, one or two sentences, at most 28 words in all",
-   "text": "Writes a runtime down. A name already written is refused unless `--replace` is given, which changes it and keeps the fields this line does not set."
   },
   {
    "wants": "the --set FIELD=VALUE option of `hmz runtimes set`, at most 28 words: one field of the runtime, as `hmz runtimes show BACKEND` lists them; repeat it for each item of a list, and write `FIELD=KEY=VALUE` for each pair of a mapping. Keep the backticks and capitals",
@@ -164,21 +104,6 @@
    "wants": "example: add a docker runtime `lab` on the daemon reached through the ssh runtime `gpu-box`, with a default image and GPUs 0 and 1; keep the backticks",
    "where": "what an example command does, lower case start, no full stop",
    "text": "add a docker runtime `lab` on the daemon reached through the ssh runtime `gpu-box`, with a default image and GPUs 0 and 1"
-  },
-  {
-   "wants": "example: change `gpu-box` to pass ssh the option `Compression=yes`, keeping its other fields; keep the backticks",
-   "where": "what an example command does, lower case start, no full stop",
-   "text": "change `gpu-box` to pass ssh the option `Compression=yes`, keeping its other fields"
-  },
-  {
-   "wants": "example: add a Slurm runtime `cluster` on partition `gpu`, account `lab`, with a four-hour time limit; keep the backticks",
-   "where": "what an example command does, lower case start, no full stop",
-   "text": "add a Slurm runtime `cluster` on partition `gpu`, account `lab`, with a four-hour time limit"
-  },
-  {
-   "wants": "example: change the docker runtime `lab`: clear its GPUs and give its run arguments as a JSON array; keep the backticks",
-   "where": "what an example command does, lower case start, no full stop",
-   "text": "change the docker runtime `lab`: clear its GPUs and give its run arguments as a JSON array"
   },
   {
    "wants": "what `hmz runtimes set` prints as text: the one word `Saved`; keep the backticks",
@@ -206,11 +131,6 @@
    "text": "reach one runtime and print what it has"
   },
   {
-   "wants": "paragraph for `hmz runtimes check BACKEND NAME`, at most 28 words: reaches the runtime the way an environment put on it would, and prints what it has: CPUs, memory, GPUs, version, and what it is short of",
-   "where": "paragraph of --help, one or two sentences, at most 28 words in all",
-   "text": "Reaches the runtime the way an environment put on it would, and prints what it has: CPUs, memory, GPUs, version, and what it is short of."
-  },
-  {
    "wants": "example: check that the ssh runtime `gpu-box` answers, and print what it has; keep the backticks",
    "where": "what an example command does, lower case start, no full stop",
    "text": "check that the ssh runtime `gpu-box` answers, and print what it has"
@@ -231,21 +151,6 @@
    "text": "the runtime did not answer; its reason is in `said`"
   },
   {
-   "wants": "JSON field reached: whether the runtime answered at all",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "whether the runtime answered at all"
-  },
-  {
-   "wants": "JSON field said: why it did not answer, in its own words; empty where it did",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "why it did not answer, in its own words; empty where it did"
-  },
-  {
-   "wants": "JSON field home: the home directory of the login, for an ssh host",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the home directory of the login, for an ssh host"
-  },
-  {
    "wants": "JSON field cpus: how many CPUs it has",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "how many CPUs it has"
@@ -261,24 +166,9 @@
    "text": "its GPUs, by device id"
   },
   {
-   "wants": "JSON field usable: the GPUs that answer, for a docker daemon whose host could be asked; null where it could not",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the GPUs that answer, for a docker daemon whose host could be asked; null where it could not"
-  },
-  {
    "wants": "JSON field gpu_memory: the memory of its smallest GPU in bytes, or 0 where unknown",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the memory of its smallest GPU in bytes, or 0 where unknown"
-  },
-  {
-   "wants": "JSON field runtimes: the OCI runtimes a docker daemon offers, its default first",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the OCI runtimes a docker daemon offers, its default first"
-  },
-  {
-   "wants": "JSON field version: the version of the docker daemon, of Apple's container system, or of Slurm",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the version of the docker daemon, of Apple's container system, or of Slurm"
   },
   {
    "wants": "JSON field short: what the runtime was written down as handing out that it has not got",
@@ -291,79 +181,9 @@
    "text": "the host names of a swarm's or a Slurm partition's nodes that can be given work"
   },
   {
-   "wants": "summary of `hmz runtimes hosts`: list the hosts of the SSH config on the daemon's machine",
-   "where": "command summary in a --help listing",
-   "text": "list the hosts of the SSH config on the daemon's machine"
-  },
-  {
    "wants": "example: list the hosts of the SSH config",
    "where": "what an example command does, lower case start, no full stop",
    "text": "list the hosts of the SSH config"
-  },
-  {
-   "wants": "example: print the hosts of the SSH config not yet saved as runtimes",
-   "where": "what an example command does, lower case start, no full stop",
-   "text": "print the hosts of the SSH config not yet saved as runtimes"
-  },
-  {
-   "wants": "what `hmz runtimes hosts` prints as text: one line per host: its alias, the machine it reaches, user, port, and `Saved` where an ssh runtime of its name is written down; keep the backticks",
-   "where": "sentence in the Output section of --help",
-   "text": "One line per host: its alias, the machine it reaches, user, port, and `Saved` where an ssh runtime of its name is written down."
-  },
-  {
-   "wants": "JSON field hosts: every Host of ~/.ssh/config on the daemon's machine, as ssh resolves it",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "every Host of ~/.ssh/config on the daemon's machine, as ssh resolves it"
-  },
-  {
-   "wants": "JSON field alias: the name the SSH config gives the host",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the name the SSH config gives the host"
-  },
-  {
-   "wants": "JSON field host: the machine it reaches (HostName)",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the machine it reaches (HostName)"
-  },
-  {
-   "wants": "JSON field user: the user it logs in as",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the user it logs in as"
-  },
-  {
-   "wants": "JSON field port: the port it dials",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the port it dials"
-  },
-  {
-   "wants": "JSON field identity_files: the key files the SSH config names for it; empty where ssh picks its own",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the key files the SSH config names for it; empty where ssh picks its own"
-  },
-  {
-   "wants": "JSON field proxy_jump: the host it is reached through, or empty",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the host it is reached through, or empty"
-  },
-  {
-   "wants": "JSON field saved: whether an ssh runtime of that name is already written down",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "whether an ssh runtime of that name is already written down"
-  },
-  {
-   "wants": "summary of `hmz runtimes import`: import hosts from the SSH config as ssh runtimes",
-   "where": "command summary in a --help listing",
-   "text": "import hosts from the SSH config as ssh runtimes"
-  },
-  {
-   "wants": "the HOST arguments of `hmz runtimes import`: the hosts to import, each by its Host in the SSH config, as `hmz runtimes hosts` prints it; keep the backticks",
-   "where": "argument description, lower case start, no full stop",
-   "text": "the hosts to import, each by its Host in the SSH config, as `hmz runtimes hosts` prints it"
-  },
-  {
-   "wants": "the --update switch of `hmz runtimes import`: write a runtime imported before again, as its host stands in the SSH config now",
-   "where": "option description, lower case start, no full stop",
-   "text": "write a runtime imported before again, as its host stands in the SSH config now"
   },
   {
    "wants": "example: import the hosts `gpu-box` and `build-box` of the SSH config as ssh runtimes; keep the backticks",
@@ -564,6 +384,236 @@
    "wants": "example: add the default WSL distribution as the daemon `wsl`",
    "where": "what an example line in --help does",
    "text": "add the default WSL distribution as the daemon `wsl`"
+  },
+  {
+   "wants": "`hmz runtimes`: A runtime is a machine an environment runs on, other than the daemon's own, of any env backend. `-e` of `hmz exec` and `hmz chat` names it as `<backend>@<name>`.",
+   "where": "paragraph of --help, one or two sentences",
+   "text": "A runtime is a machine an environment runs on, other than the daemon's own, of any env backend. `-e` of `hmz exec` and `hmz chat` names it as `<backend>@<name>`."
+  },
+  {
+   "wants": "`hmz runtimes`: Asks the backend for the runtimes it finds on the daemon's machine -- for ssh, the hosts of the SSH config -- each as it would be saved.",
+   "where": "paragraph of --help, one or two sentences",
+   "text": "Asks the backend for the runtimes it finds on the daemon's machine -- for ssh, the hosts of the SSH config -- each as it would be saved."
+  },
+  {
+   "wants": "`hmz runtimes`: Has the runtime's backend check it, as an environment put on it would be reached, and prints what it has: CPUs, memory, GPUs, version, and what it is short of.",
+   "where": "paragraph of --help, one or two sentences",
+   "text": "Has the runtime's backend check it, as an environment put on it would be reached, and prints what it has: CPUs, memory, GPUs, version, and what it is short of."
+  },
+  {
+   "wants": "`hmz runtimes`: Prints one runtime's fields as lines `field=value`, the form `add` takes. Without NAME, prints the fields a runtime of the backend takes, with their defaults.",
+   "where": "paragraph of --help, one or two sentences",
+   "text": "Prints one runtime's fields as lines `field=value`, the form `add` takes. Without NAME, prints the fields a runtime of the backend takes, with their defaults."
+  },
+  {
+   "wants": "`hmz runtimes`: Writes a runtime down, its fields checked by its backend's config. A name already written is refused unless `--replace` is given, which keeps the fields this line does not set.",
+   "where": "paragraph of --help, one or two sentences",
+   "text": "Writes a runtime down, its fields checked by its backend's config. A name already written is refused unless `--replace` is given, which keeps the fields this line does not set."
+  },
+  {
+   "wants": "`hmz runtimes`: every field of the runtime by name -- its config's, then workdir and fallback -- those it does not set at their defaults",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "every field of the runtime by name -- its config's, then workdir and fallback -- those it does not set at their defaults"
+  },
+  {
+   "wants": "`hmz runtimes`: its settings as its backend's Config reads them; `made` among them for a backend that keeps how it was made",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "its settings as its backend's Config reads them; `made` among them for a backend that keeps how it was made"
+  },
+  {
+   "wants": "`hmz runtimes`: print the schema of a docker runtime's config",
+   "where": "command summary or example description in --help, lower case start, no full stop",
+   "text": "print the schema of a docker runtime's config"
+  },
+  {
+   "wants": "`hmz runtimes`: the line its backend's check said: why it is not usable, or what it found",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "the line its backend's check said: why it is not usable, or what it found"
+  },
+  {
+   "wants": "`hmz runtimes`: what a machine may run under, as a docker daemon's OCI runtimes, the default first",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "what a machine may run under, as a docker daemon's OCI runtimes, the default first"
+  },
+  {
+   "wants": "`hmz runtimes`: where the backend looks, on the daemon's machine: for ssh, an ssh config file in place of ~/.ssh/config",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "where the backend looks, on the daemon's machine: for ssh, an ssh config file in place of ~/.ssh/config"
+  },
+  {
+   "wants": "`hmz runtimes`: Every env backend the daemon finds but `local`, built in or installed, with the JSON Schema of the config a runtime of it takes.",
+   "where": "paragraph of --help, one or two sentences",
+   "text": "Every env backend the daemon finds but `local`, built in or installed, with the JSON Schema of the config a runtime of it takes."
+  },
+  {
+   "wants": "`hmz runtimes`: One line per backend: its id, where it was found, what it is, and `discovers` where it finds runtimes set up already.",
+   "where": "paragraph of --help, one or two sentences",
+   "text": "One line per backend: its id, where it was found, what it is, and `discovers` where it finds runtimes set up already."
+  },
+  {
+   "wants": "`hmz runtimes`: One line per runtime found: its name, what it was found with, and `Saved` where a runtime of its name is written down.",
+   "where": "paragraph of --help, one or two sentences",
+   "text": "One line per runtime found: its name, what it was found with, and `Saved` where a runtime of its name is written down."
+  },
+  {
+   "wants": "`hmz runtimes`: add a Slurm runtime `cluster` on partition `gpu` that falls back to the docker runtime `lab`",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "add a Slurm runtime `cluster` on partition `gpu` that falls back to the docker runtime `lab`"
+  },
+  {
+   "wants": "`hmz runtimes`: change `gpu-box` to pass ssh `Compression=yes` and work in /srv/repo, keeping its other fields",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "change `gpu-box` to pass ssh `Compression=yes` and work in /srv/repo, keeping its other fields"
+  },
+  {
+   "wants": "`hmz runtimes`: every backend, by id",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "every backend, by id"
+  },
+  {
+   "wants": "`hmz runtimes`: every runtime found, in its order",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "every runtime found, in its order"
+  },
+  {
+   "wants": "`hmz runtimes`: its config, as `add` would write it",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "its config, as `add` would write it"
+  },
+  {
+   "wants": "`hmz runtimes`: list the backends",
+   "where": "command summary or example description in --help, lower case start, no full stop",
+   "text": "list the backends"
+  },
+  {
+   "wants": "`hmz runtimes`: list the env backends a runtime may be written down for",
+   "where": "command summary or example description in --help, lower case start, no full stop",
+   "text": "list the env backends a runtime may be written down for"
+  },
+  {
+   "wants": "`hmz runtimes`: list the runtimes a backend finds set up already",
+   "where": "command summary or example description in --help, lower case start, no full stop",
+   "text": "list the runtimes a backend finds set up already"
+  },
+  {
+   "wants": "`hmz runtimes`: print the config of every runtime",
+   "where": "command summary or example description in --help, lower case start, no full stop",
+   "text": "print the config of every runtime"
+  },
+  {
+   "wants": "`hmz runtimes`: print the hosts of another SSH config not yet saved",
+   "where": "command summary or example description in --help, lower case start, no full stop",
+   "text": "print the hosts of another SSH config not yet saved"
+  },
+  {
+   "wants": "`hmz runtimes`: save the runtimes a backend finds as runtimes",
+   "where": "command summary or example description in --help, lower case start, no full stop",
+   "text": "save the runtimes a backend finds as runtimes"
+  },
+  {
+   "wants": "`hmz runtimes`: the GPUs that answer, where the backend could ask; null where it could not",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "the GPUs that answer, where the backend could ask; null where it could not"
+  },
+  {
+   "wants": "`hmz runtimes`: the JSON Schema of its Config, with form hints; null where its host could not say, as `error` says",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "the JSON Schema of its Config, with form hints; null where its host could not say, as `error` says"
+  },
+  {
+   "wants": "`hmz runtimes`: the env backend the runtime is of, by id",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "the env backend the runtime is of, by id"
+  },
+  {
+   "wants": "`hmz runtimes`: the env backend the runtime is of, by id, as `hmz runtimes backends` lists them",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "the env backend the runtime is of, by id, as `hmz runtimes backends` lists them"
+  },
+  {
+   "wants": "`hmz runtimes`: the env backend, by id",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "the env backend, by id"
+  },
+  {
+   "wants": "`hmz runtimes`: the home directory of the login, where the backend says",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "the home directory of the login, where the backend says"
+  },
+  {
+   "wants": "`hmz runtimes`: the runtime to print; left out, the fields a new runtime of the backend takes",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "the runtime to print; left out, the fields a new runtime of the backend takes"
+  },
+  {
+   "wants": "`hmz runtimes`: the runtimes it falls back to, in order, each `<backend>:<name>`",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "the runtimes it falls back to, in order, each `<backend>:<name>`"
+  },
+  {
+   "wants": "`hmz runtimes`: the runtimes to import, each by its name or, for ssh, its Host, as `hmz runtimes discover` prints them; none for all",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "the runtimes to import, each by its name or, for ssh, its Host, as `hmz runtimes discover` prints them; none for all"
+  },
+  {
+   "wants": "`hmz runtimes`: the version of what answered, as its backend says it",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "the version of what answered, as its backend says it"
+  },
+  {
+   "wants": "`hmz runtimes`: what `-e` names it by",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "what `-e` names it by"
+  },
+  {
+   "wants": "`hmz runtimes`: what it would be saved as",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "what it would be saved as"
+  },
+  {
+   "wants": "`hmz runtimes`: where an environment naming it with no directory works, or empty",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "where an environment naming it with no directory works, or empty"
+  },
+  {
+   "wants": "`hmz runtimes`: where it was found: builtin, local, user or flowverse",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "where it was found: builtin, local, user or flowverse"
+  },
+  {
+   "wants": "`hmz runtimes`: whether `hmz runtimes discover` finds runtimes of it",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "whether `hmz runtimes discover` finds runtimes of it"
+  },
+  {
+   "wants": "`hmz runtimes`: whether a runtime of that name is already written down",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "whether a runtime of that name is already written down"
+  },
+  {
+   "wants": "`hmz runtimes`: whether the runtime answered: usable, or able to say what it has",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "whether the runtime answered: usable, or able to say what it has"
+  },
+  {
+   "wants": "`hmz runtimes`: write a runtime imported before again, as the backend finds it now; one typed in is left alone",
+   "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
+   "text": "write a runtime imported before again, as the backend finds it now; one typed in is left alone"
+  },
+  {
+   "wants": "`hmz runtimes`: The {backend} backend found no {names}.",
+   "where": "one line on standard error, sentence with full stop",
+   "text": "The {backend} backend found no {names}."
+  },
+  {
+   "wants": "refusal: {name} was typed in, and an import does not write over it (keep {name})",
+   "where": "one line on standard error, sentence with full stop",
+   "text": "{name} was typed in, and an import does not write over it."
+  },
+  {
+   "wants": "one word in a row of `hmz runtimes backends`: the backend finds runtimes set up already",
+   "where": "a word in a table row",
+   "text": "discovers"
   }
  ],
  "model": "gcp/google/gemini-4-argon"

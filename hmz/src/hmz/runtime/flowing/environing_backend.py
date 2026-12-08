@@ -18,9 +18,9 @@ coganchor controller opens there, an agent working there put on that anchor. Wha
 has is what the sandbox says it was given, and otherwise what it is found to have; closing the
 root driver closes the anchor, and then the sandbox, where the backend brought it up.
 
-A runtime's settings are what `runtimes.<backend>.<runtime>` holds in the settings file, less
-what is Humanize's own -- the runtimes it falls back to and the workdir it was saved with --
-handed to the host as they are, for the backend's `Config` to read.
+A runtime's settings are its config, as the store keeps it under `runtimes.<backend>.<runtime>`
+in the settings file without what is Humanize's own -- the runtimes it falls back to and the
+workdir it was saved with -- handed to the host as they are, for the backend's `Config` to read.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import logging
 import re
 import shutil
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from hmz.envbackends import OpenRequest, Sandbox
 from hmz.flows import EnvBackendKind, EnvError
@@ -57,14 +57,6 @@ __all__ = ["BackendMachine", "settings_of"]
 
 _log = logging.getLogger(__name__)
 
-#: What a runtime's entry holds that is Humanize's and not its backend's: the workdir an `-e`
-#: naming it with none works in -- and, read raw, where it falls back to and where it is.
-_HUMANIZE = frozenset({"fallback", "workdir", "backend", "name"})
-
-#: Where a harness ran was once a runtime of Humanize's own backends' to say too, as `harness`
-#: or, earlier, `affinity`: now a flow's, and read past where an older Humanize left it.
-_HARNESS = frozenset({"harness", "affinity"})
-
 #: What a machine's own name may hold; anything else in a role's name is dropped from it.
 _UNNAMED = re.compile(r"[^a-z0-9-]+")
 
@@ -72,44 +64,22 @@ _UNNAMED = re.compile(r"[^a-z0-9-]+")
 def settings_of(backend: str, runtime: str) -> dict[str, Any] | None:
     """A runtime's settings, as its backend's `Config` is to read them.
 
-    The store's record of the runtime (:func:`hmz.coganchor.machines.store.find_backend`), but
-    for a package standing in for one of Humanize's own backends, whose runtimes the store
-    still reads as that backend's own record: those are read as the settings file holds them.
+    The store's record of the runtime (:func:`hmz.coganchor.machines.store.find`): its config,
+    which is everything kept under its name but what is Humanize's own.
 
     Args:
       backend: The backend's id.
       runtime: The runtime's name, or "" for none: the backend's defaults.
 
     Returns:
-      Its config but what is Humanize's own, its name under `name`; or None where nothing is
-      kept under that name.
+      Its config, its name under `name`; or None where nothing is kept under that name.
     """
-    from hmz.coganchor import settings
     from hmz.coganchor.machines import store
-    from hmz.model.machines import BACKENDS
 
     if not runtime:
         return {"name": ""}
-    held: object
-    if backend in BACKENDS:
-        kept: object = settings.read().get("runtimes")
-        of = (
-            cast("dict[str, Any]", kept).get(backend)
-            if isinstance(kept, dict)
-            else None
-        )
-        held = cast("dict[str, Any]", of).get(runtime) if isinstance(of, dict) else None
-    else:
-        found = store.find_backend(backend, runtime)
-        held = dict(found.config) if found is not None else None
-    if not isinstance(held, dict):
-        return None
-    said = cast("dict[str, Any]", held)
-    past = _HUMANIZE | _HARNESS if backend in BACKENDS else _HUMANIZE
-    return {
-        **{str(key): value for key, value in said.items() if key not in past},
-        "name": runtime,
-    }
+    found = store.find(backend, runtime)
+    return found.settings() if found is not None else None
 
 
 def _mirrors(name: str) -> Path:
@@ -124,6 +94,40 @@ def _mirrors(name: str) -> Path:
     from .environing import ENVS
 
     return state() / ENVS / "mirrors" / name
+
+
+#: How long a machine's mirror directory is left holding nothing before it is taken for one a
+#: run that died left behind: far longer than an agent takes between being put on a machine
+#: and mirroring anything there.
+_MIRRORS_IDLE = 3600.0
+
+
+def _swept_mirrors() -> None:
+    """Takes away the mirror directories runs that died left behind, holding nothing.
+
+    A machine's mirrors go with it when it is closed (:meth:`BackendMachine.close`); a run
+    that died never closed its machines, and left their directories here. Those that hold no
+    file, and have not changed for :data:`_MIRRORS_IDLE`, are taken away -- whichever backend
+    their machines were of -- each time a machine is brought up; one that holds a file is
+    an agent's still, or somebody's to look at, and is left alone.
+    """
+    import time
+
+    root = _mirrors("")
+    try:
+        held = list(root.iterdir())
+    except OSError:
+        return  # none made yet
+    stale = time.time() - _MIRRORS_IDLE
+    for one in held:
+        try:
+            if not one.is_dir() or one.is_symlink() or one.stat().st_mtime > stale:
+                continue
+            if any(not each.is_dir() for each in one.rglob("*")):
+                continue
+            shutil.rmtree(one)
+        except OSError:
+            continue  # taken away meanwhile, or not ours to take: left as it is
 
 
 def _named(backend: str, runtime: str, role: str) -> str:
@@ -210,6 +214,7 @@ class BackendMachine(SSHMachine):
         # the first brought up carry its number, gone, and are this process's still.
         if "sweep" in await host.can() and not host.replaced:
             await host.sweep(self.config)
+        await asyncio.to_thread(_swept_mirrors)
         return await host.open(self.config, self.request)
 
     async def _up(self) -> Sandbox:

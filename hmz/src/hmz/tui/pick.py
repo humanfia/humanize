@@ -111,17 +111,18 @@ if TYPE_CHECKING:
     from hmz.daemon import Hmz
     from hmz.model.epics import Ran
     from hmz.model.flows import AgentRole, Declaration, EnvRole
-    from hmz.model.machines import (
+    from hmz.model.machines import SSHHost
+    from hmz.reach.daemons import Daemons as Registry
+    from hmz.reach.routes import Route
+
+    from ._runtimes import (
         AppleContainerRuntime,
         DockerRuntime,
         Runtime,
         SlurmRuntime,
-        SSHHost,
         SSHRuntime,
         SwarmRuntime,
     )
-    from hmz.reach.daemons import Daemons as Registry
-    from hmz.reach.routes import Route
 
 
 __all__ = [
@@ -9582,7 +9583,7 @@ async def _checked(daemon: str, one: Runtime, *, saved: bool = False) -> _Had | 
 
     params: dict[str, Any] = {"backend": one.backend, "name": one.name}
     if not saved:
-        params["fields"] = _fields_of(one)
+        params |= _fields_of(one)
     try:
         said = await asyncio.to_thread(_rpc, daemon, "runtimes.check", params)
     except _UNREACHED as why:
@@ -9595,12 +9596,13 @@ async def _checked(daemon: str, one: Runtime, *, saved: bool = False) -> _Had | 
 
 
 def _fields_of(one: Runtime) -> dict[str, Any]:
-    """What a runtime says besides its backend and its name, as `runtimes.set` takes it."""
-    return {
-        key: value
-        for key, value in one.held().items()
-        if key not in ("backend", "name")
-    }
+    """What a runtime says besides its backend and its name, as `runtimes.set` takes it.
+
+    Its `config`, and its `workdir` and `fallback` beside it.
+    """
+    from . import _runtimes
+
+    return _runtimes.held(one)
 
 
 def _sets_runtime(daemon: str, one: Runtime, *, replace: bool) -> None:
@@ -9615,7 +9617,7 @@ def _sets_runtime(daemon: str, one: Runtime, *, replace: bool) -> None:
         {
             "backend": one.backend,
             "name": one.name,
-            "fields": _fields_of(one),
+            **_fields_of(one),
             "replace": replace,
         },
         writes=True,
@@ -9701,33 +9703,12 @@ def _runtime_of(said: Mapping[str, Any]) -> Runtime | None:
     """One runtime as `runtimes.list` answers it, or None for one this cannot make out.
 
     Args:
-      said: Its fields, with `backend` and `name`; a field this does not know is left alone.
+      said: Its `backend`, `name`, `config`, `workdir` and `fallback`; a field of its config
+        no form here knows is left alone.
     """
-    import dataclasses
+    from . import _runtimes
 
-    from hmz.model import machines
-
-    kinds: dict[str, type[Runtime]] = {
-        one.backend: one
-        for one in (
-            machines.SSHRuntime,
-            machines.DockerRuntime,
-            machines.SwarmRuntime,
-            machines.AppleContainerRuntime,
-            machines.SlurmRuntime,
-        )
-    }
-    backend, name = str(said.get("backend") or ""), str(said.get("name") or "")
-    kind = kinds.get(backend)
-    if kind is None:
-        return None
-    known = {one.name for one in dataclasses.fields(kind)} - {"backend", "name"}
-    try:
-        return machines.new(
-            backend, name, **{key: said[key] for key in said if key in known}
-        )
-    except ValueError:
-        return None
+    return _runtimes.of(said)
 
 
 def _had_of(said: Mapping[str, Any]) -> _Had:
@@ -10076,7 +10057,7 @@ class Hosting(Form["Runtime"]):
 
     def action_done(self) -> None:
         """Answers with the host, once `ssh` could be told everything it says."""
-        from hmz.model import machines
+        from . import _runtimes as machines
 
         typed = {key: value.strip() for key, value in self._typed_in.items()}
         name = self._one.name if self._one is not None else typed.get(_CALLED, "")
@@ -10469,7 +10450,7 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
         what somebody wants is usually less than all of it, and now they can see how much all
         of it is.
         """
-        from hmz.model import machines
+        from . import _runtimes as machines
 
         if self._detecting:
             return
@@ -10604,7 +10585,7 @@ class _Daemon[T: (DockerRuntime, SwarmRuntime)](Form["Runtime"]):
 
     def action_done(self) -> None:
         """Answers with it, once everything said of it reads."""
-        from hmz.model import machines
+        from . import _runtimes as machines
 
         typed = {key: value.strip() for key, value in self._typed_in.items()}
         name = self._one.name if self._one is not None else typed.get(_CALLED, "")
@@ -10992,7 +10973,7 @@ class Containing(Form["Runtime"]):
     @work
     async def _detects(self) -> None:
         """Asks what the Mac has, off the loop, and writes it in to be typed over."""
-        from hmz.model import machines
+        from . import _runtimes as machines
 
         if self._detecting:
             return
@@ -11105,7 +11086,7 @@ class Containing(Form["Runtime"]):
 
     def action_done(self) -> None:
         """Answers with it, once everything said of it reads."""
-        from hmz.model import machines
+        from . import _runtimes as machines
 
         typed = {key: value.strip() for key, value in self._typed_in.items()}
         name = self._one.name if self._one is not None else typed.get(_CALLED, "")
@@ -11395,7 +11376,7 @@ class Slurming(Form["Runtime"]):
 
     def action_done(self) -> None:
         """Answers with it, once everything said of it reads."""
-        from hmz.model import machines
+        from . import _runtimes as machines
 
         typed = {key: value.strip() for key, value in self._typed_in.items()}
         name = self._one.name if self._one is not None else typed.get(_CALLED, "")

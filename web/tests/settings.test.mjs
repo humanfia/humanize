@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { fallbacks } from '../static/views/settings/runtimes-model.js'
+import { blanks, fallbacks, flattened, written } from '../static/views/settings/runtimes-model.js'
 
 const STATIC = new URL('../static/', import.meta.url)
 const read = (path) => readFileSync(new URL(path, STATIC), 'utf8')
@@ -101,4 +101,30 @@ test('a runtime falls back to any other, each offered as the `<backend>:<name>` 
   // One not yet named is none of those saved.
   assert.deepEqual(fallbacks(runtimes, 'ssh', ''), ['ssh:gpu', 'ssh:spare', 'docker:gpu'])
   assert.deepEqual(fallbacks([], 'ssh', 'gpu'), [])
+})
+
+test('A runtime is drawn from its config beside its own fields, and written back the same way', () => {
+  const said = { backend: 'ssh', name: 'gpu', config: { host: 'h', made: 'typed' }, workdir: '/w', fallback: ['docker:box'] }
+  const flat = flattened(said)
+
+  assert.deepEqual(flat, { host: 'h', made: 'typed', backend: 'ssh', name: 'gpu', workdir: '/w', fallback: ['docker:box'] })
+  assert.deepEqual(written({ host: 'h', port: 22, workdir: '/w', fallback: [] }), { config: { host: 'h', port: 22 }, workdir: '/w', fallback: [] })
+})
+
+test("A backend's blank fields are its schema's defaults, but what only the daemon writes", () => {
+  const schema = {
+    properties: {
+      name: { type: 'string', default: '', readOnly: true },
+      endpoint: { type: 'string', default: 'local' },
+      gpus: { type: 'array' },
+      cpus: { type: 'number' },
+      limit: { anyOf: [{ type: 'integer' }, { type: 'null' }] },
+      made: { type: 'string', default: 'typed', readOnly: true },
+    },
+  }
+
+  assert.deepEqual(blanks([{ id: 'docker', schema }, { id: 'broken', schema: null }]), {
+    docker: { endpoint: 'local', gpus: [], cpus: 0, limit: 0, workdir: '', fallback: [] },
+    broken: { workdir: '', fallback: [] },
+  })
 })

@@ -4502,16 +4502,17 @@ A table of flows, costliest first, a table of the days something ran, then the t
 
 ## hmz runtimes
 
-A runtime is a machine an environment runs on, other than the daemon's own. `-e` of `hmz exec` and `hmz chat` names it as `&lt;backend>@&lt;name>`.
+A runtime is a machine an environment runs on, other than the daemon's own, of any env backend. `-e` of `hmz exec` and `hmz chat` names it as `&lt;backend>@&lt;name>`.
 
 ```text
 hmz runtimes list
+hmz runtimes backends
 hmz runtimes show BACKEND [NAME]
-hmz runtimes set BACKEND NAME [options]
+hmz runtimes add BACKEND NAME [FIELD=VALUE...] [options]
 hmz runtimes remove BACKEND NAME
 hmz runtimes check BACKEND NAME
-hmz runtimes hosts
-hmz runtimes import [HOST...] [options]
+hmz runtimes discover BACKEND [options]
+hmz runtimes import BACKEND [NAME...] [options]
 ```
 
 ### hmz runtimes list
@@ -4525,7 +4526,7 @@ hmz runtimes list
 | Example | What it does |
 | --- | --- |
 | `hmz runtimes list` | List the runtimes. |
-| `hmz runtimes list --json \| jq '.blanks.ssh'` | Print every field an ssh runtime has, with its default. |
+| `hmz runtimes list --json \| jq '.runtimes[].config'` | Print the config of every runtime. |
 
 A first line for the daemon's own machine (`local` and its host name), then one line per runtime: backend, name, and how it was made.
 
@@ -4533,15 +4534,38 @@ A first line for the daemon's own machine (`local` and its host name), then one 
 | --- | --- | --- |
 | `local` | `object` | The daemon's own machine, where work runs that names no runtime: host, system, machine, cpus, and memory in bytes. |
 | `runtimes` | `list` | Every runtime written down after this command, in the daemon's order. |
-| `runtimes[].backend` | `string` | The runtime's backend: ssh, docker, swarm, apple-container or slurm. |
+| `runtimes[].backend` | `string` | The env backend the runtime is of, by id. |
 | `runtimes[].name` | `string` | The name the runtime is written down under. |
-| `runtimes[].made` | `string` | How the runtime came to be written down: `typed`, or `imported` from the SSH config. |
-| `runtimes[].fields` | `object` | The runtime's other fields by name, as `--set` takes them. |
-| `blanks` | `object` | For each backend, every field a runtime of it has, with the value the field has when it is not set. |
+| `runtimes[].config` | `object` | Its settings as its backend's Config reads them; `made` among them for a backend that keeps how it was made. |
+| `runtimes[].workdir` | `string` | Where an environment naming it with no directory works, or empty. |
+| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;backend>:&lt;name>`. |
+
+### hmz runtimes backends
+
+Every env backend the daemon finds but `local`, built in or installed, with the JSON Schema of the config a runtime of it takes.
+
+```text
+hmz runtimes backends
+```
+
+| Example | What it does |
+| --- | --- |
+| `hmz runtimes backends` | List the backends. |
+| `hmz runtimes backends --json \| jq '.backends[] \| select(.id == "docker") \| .schema'` | Print the schema of a docker runtime's config. |
+
+One line per backend: its id, where it was found, what it is, and `discovers` where it finds runtimes set up already.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `backends` | `list` | Every backend, by id. |
+| `backends[].id` | `string` | What `-e` names it by. |
+| `backends[].source` | `string` | Where it was found: builtin, local, user or flowverse. |
+| `backends[].schema` | `object\|null` | The JSON Schema of its Config, with form hints; null where its host could not say, as `error` says. |
+| `backends[].discovers` | `boolean` | Whether `hmz runtimes discover` finds runtimes of it. |
 
 ### hmz runtimes show
 
-Prints one runtime's fields as lines `field=value`, the form `--set` takes. Without NAME, prints the fields a new runtime of the backend starts with.
+Prints one runtime's fields as lines `field=value`, the form `add` takes. Without NAME, prints the fields a runtime of the backend takes, with their defaults.
 
 ```text
 hmz runtimes show BACKEND [NAME]
@@ -4549,8 +4573,8 @@ hmz runtimes show BACKEND [NAME]
 
 | Argument or option | What it is |
 | --- | --- |
-| `BACKEND` | What kind of runtime it is: `ssh`, `docker`, `swarm`, `apple-container` or `slurm`. |
-| `NAME` | The runtime to print; left out, the fields a new runtime of the backend starts with. |
+| `BACKEND` | The env backend the runtime is of, by id, as `hmz runtimes backends` lists them. |
+| `NAME` | The runtime to print; left out, the fields a new runtime of the backend takes. |
 
 | Example | What it does |
 | --- | --- |
@@ -4561,43 +4585,42 @@ One line per field, `field=value`; a list or a mapping is written as JSON.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `backend` | `string` | The runtime's backend: ssh, docker, swarm, apple-container or slurm. |
+| `backend` | `string` | The env backend, by id. |
 | `name` | `string\|null` | The runtime's name, or null where only a backend was named. |
-| `made` | `string\|null` | How the runtime was made, `typed` or `imported`, or null where only a backend was named. |
-| `fields` | `object` | Every field of the runtime by name, the ones it does not set at their defaults. |
+| `fields` | `object` | Every field of the runtime by name -- its config's, then workdir and fallback -- those it does not set at their defaults. |
 
-### hmz runtimes set
+### hmz runtimes add
 
-Writes a runtime down. A name already written is refused unless `--replace` is given, which changes it and keeps the fields this line does not set.
+Writes a runtime down, its fields checked by its backend's config. A name already written is refused unless `--replace` is given, which keeps the fields this line does not set.
 
 ```text
-hmz runtimes set BACKEND NAME [options]
+hmz runtimes add BACKEND NAME [FIELD=VALUE...] [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `BACKEND` | What kind of runtime it is: `ssh`, `docker`, `swarm`, `apple-container` or `slurm`. |
+| `BACKEND` | The env backend the runtime is of, by id, as `hmz runtimes backends` lists them. |
 | `NAME` | The name the runtime is written down under, as `hmz runtimes list` prints it. |
-| `--set FIELD=VALUE` | One field of the runtime, as `hmz runtimes show BACKEND` lists them; repeat for each list item, and write `FIELD=KEY=VALUE` for each pair of a mapping. May be given more than once. |
+| `FIELD=VALUE` | One field of the runtime, as `hmz runtimes show BACKEND` lists them; repeat for each list item, and write `FIELD=KEY=VALUE` for each pair of a mapping. |
 | `--replace` | Change the runtime already written under this backend and name, keeping the fields this line does not set. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz runtimes set ssh gpu-box --set host=10.0.0.7 --set user=me --set port=2222` | Add the ssh host 10.0.0.7 as the runtime `gpu-box`, logging in as `me` on port 2222. |
-| `hmz runtimes set docker lab --set endpoint=ssh:gpu-box --set image=ubuntu:24.04 --set gpus=0 --set gpus=1` | Add a docker runtime `lab` on the daemon reached through the ssh runtime `gpu-box`, with a default image and GPUs 0 and 1. |
-| `hmz runtimes set ssh gpu-box --replace --set options=Compression=yes` | Change `gpu-box` to pass ssh the option `Compression=yes`, keeping its other fields. |
-| `hmz runtimes set slurm cluster --set partition=gpu --set account=lab --set time=04:00:00` | Add a Slurm runtime `cluster` on partition `gpu`, account `lab`, with a four-hour time limit. |
-| `hmz runtimes set docker lab --replace --set gpus= --set 'run_args=["--shm-size", "8g"]'` | Change the docker runtime `lab`: clear its GPUs and give its run arguments as a JSON array. |
+| `hmz runtimes add ssh gpu-box host=10.0.0.7 user=me port=2222` | Add the ssh host 10.0.0.7 as the runtime `gpu-box`, logging in as `me` on port 2222. |
+| `hmz runtimes add docker lab endpoint=ssh:gpu-box image=ubuntu:24.04 gpus=0 gpus=1` | Add a docker runtime `lab` on the daemon reached through the ssh runtime `gpu-box`, with a default image and GPUs 0 and 1. |
+| `hmz runtimes add ssh gpu-box --replace options=Compression=yes workdir=/srv/repo` | Change `gpu-box` to pass ssh `Compression=yes` and work in /srv/repo, keeping its other fields. |
+| `hmz runtimes add slurm cluster partition=gpu account=lab time=04:00:00 fallback=docker:lab` | Add a Slurm runtime `cluster` on partition `gpu` that falls back to the docker runtime `lab`. |
 
 The one word `Saved`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `runtimes` | `list` | Every runtime written down after this command, in the daemon's order. |
-| `runtimes[].backend` | `string` | The runtime's backend: ssh, docker, swarm, apple-container or slurm. |
+| `runtimes[].backend` | `string` | The env backend the runtime is of, by id. |
 | `runtimes[].name` | `string` | The name the runtime is written down under. |
-| `runtimes[].made` | `string` | How the runtime came to be written down: `typed`, or `imported` from the SSH config. |
-| `runtimes[].fields` | `object` | The runtime's other fields by name, as `--set` takes them. |
+| `runtimes[].config` | `object` | Its settings as its backend's Config reads them; `made` among them for a backend that keeps how it was made. |
+| `runtimes[].workdir` | `string` | Where an environment naming it with no directory works, or empty. |
+| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;backend>:&lt;name>`. |
 | `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
 | `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
 | `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
@@ -4618,7 +4641,7 @@ hmz runtimes remove BACKEND NAME
 
 | Argument or option | What it is |
 | --- | --- |
-| `BACKEND` | What kind of runtime it is: `ssh`, `docker`, `swarm`, `apple-container` or `slurm`. |
+| `BACKEND` | The env backend the runtime is of, by id, as `hmz runtimes backends` lists them. |
 | `NAME` | The name the runtime is written down under, as `hmz runtimes list` prints it. |
 
 | Example | What it does |
@@ -4630,14 +4653,15 @@ The one word `Removed`.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `runtimes` | `list` | Every runtime written down after this command, in the daemon's order. |
-| `runtimes[].backend` | `string` | The runtime's backend: ssh, docker, swarm, apple-container or slurm. |
+| `runtimes[].backend` | `string` | The env backend the runtime is of, by id. |
 | `runtimes[].name` | `string` | The name the runtime is written down under. |
-| `runtimes[].made` | `string` | How the runtime came to be written down: `typed`, or `imported` from the SSH config. |
-| `runtimes[].fields` | `object` | The runtime's other fields by name, as `--set` takes them. |
+| `runtimes[].config` | `object` | Its settings as its backend's Config reads them; `made` among them for a backend that keeps how it was made. |
+| `runtimes[].workdir` | `string` | Where an environment naming it with no directory works, or empty. |
+| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;backend>:&lt;name>`. |
 
 ### hmz runtimes check
 
-Reaches the runtime the way an environment put on it would, and prints what it has: CPUs, memory, GPUs, version, and what it is short of.
+Has the runtime's backend check it, as an environment put on it would be reached, and prints what it has: CPUs, memory, GPUs, version, and what it is short of.
 
 ```text
 hmz runtimes check BACKEND NAME
@@ -4645,7 +4669,7 @@ hmz runtimes check BACKEND NAME
 
 | Argument or option | What it is |
 | --- | --- |
-| `BACKEND` | What kind of runtime it is: `ssh`, `docker`, `swarm`, `apple-container` or `slurm`. |
+| `BACKEND` | The env backend the runtime is of, by id, as `hmz runtimes backends` lists them. |
 | `NAME` | The name the runtime is written down under, as `hmz runtimes list` prints it. |
 
 | Example | What it does |
@@ -4657,16 +4681,16 @@ One line per field of the answer: the field's name, then its value.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `reached` | `boolean` | Whether the runtime answered at all. |
-| `said` | `string` | Why it did not answer, in its own words; empty where it did. |
-| `home` | `string` | The home directory of the login, for an ssh host. |
+| `reached` | `boolean` | Whether the runtime answered: usable, or able to say what it has. |
+| `said` | `string` | The line its backend's check said: why it is not usable, or what it found. |
+| `home` | `string` | The home directory of the login, where the backend says. |
 | `cpus` | `number` | How many CPUs it has. |
 | `memory` | `integer` | Its memory in bytes. |
 | `gpus` | `list` | Its GPUs, by device id. |
-| `usable` | `list\|null` | The GPUs that answer, for a docker daemon whose host could be asked; null where it could not. |
+| `usable` | `list\|null` | The GPUs that answer, where the backend could ask; null where it could not. |
 | `gpu_memory` | `integer` | The memory of its smallest GPU in bytes, or 0 where unknown. |
-| `runtimes` | `list` | The OCI runtimes a docker daemon offers, its default first. |
-| `version` | `string` | The version of the docker daemon, of Apple's container system, or of Slurm. |
+| `runtimes` | `list` | What a machine may run under, as a docker daemon's OCI runtimes, the default first. |
+| `version` | `string` | The version of what answered, as its backend says it. |
 | `short` | `list` | What the runtime was written down as handing out that it has not got. |
 | `nodes` | `list` | The host names of a swarm's or a Slurm partition's nodes that can be given work. |
 
@@ -4674,59 +4698,72 @@ One line per field of the answer: the field's name, then its value.
 | --- | --- |
 | `4` | The runtime did not answer; its reason is in `said`. |
 
-### hmz runtimes hosts
+### hmz runtimes discover
 
-List the hosts of the SSH config on the daemon's machine.
-
-```text
-hmz runtimes hosts
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz runtimes hosts` | List the hosts of the SSH config. |
-| `hmz runtimes hosts --json \| jq -r '.hosts[] \| select(.saved \| not) \| .alias'` | Print the hosts of the SSH config not yet saved as runtimes. |
-
-One line per host: its alias, the machine it reaches, user, port, and `Saved` where an ssh runtime of its name is written down.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `hosts` | `list` | Every Host of ~/.ssh/config on the daemon's machine, as ssh resolves it. |
-| `hosts[].alias` | `string` | The name the SSH config gives the host. |
-| `hosts[].host` | `string` | The machine it reaches (HostName). |
-| `hosts[].user` | `string` | The user it logs in as. |
-| `hosts[].port` | `integer` | The port it dials. |
-| `hosts[].identity_files` | `list` | The key files the SSH config names for it; empty where ssh picks its own. |
-| `hosts[].proxy_jump` | `string` | The host it is reached through, or empty. |
-| `hosts[].saved` | `boolean` | Whether an ssh runtime of that name is already written down. |
-
-### hmz runtimes import
-
-Import hosts from the SSH config as ssh runtimes.
+Asks the backend for the runtimes it finds on the daemon's machine -- for ssh, the hosts of the SSH config -- each as it would be saved.
 
 ```text
-hmz runtimes import [HOST...] [options]
+hmz runtimes discover BACKEND [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `HOST` | The hosts to import, each by its Host in the SSH config, as `hmz runtimes hosts` prints it. |
-| `--update` | Write a runtime imported before again, as its host stands in the SSH config now. |
+| `BACKEND` | The env backend the runtime is of, by id, as `hmz runtimes backends` lists them. |
+| `--source PATH` | Where the backend looks, on the daemon's machine: for ssh, an ssh config file in place of ~/.ssh/config. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz runtimes import gpu-box build-box` | Import the hosts `gpu-box` and `build-box` of the SSH config as ssh runtimes. |
-| `hmz runtimes import gpu-box --update` | Bring the runtime imported from `gpu-box` up to date with the SSH config. |
+| `hmz runtimes discover ssh` | List the hosts of the SSH config. |
+| `hmz runtimes discover ssh --source ~/lab/ssh_config --json \| jq -r '.found[] \| select(.saved \| not) \| .name'` | Print the hosts of another SSH config not yet saved. |
+
+One line per runtime found: its name, what it was found with, and `Saved` where a runtime of its name is written down.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `found` | `list` | Every runtime found, in its order. |
+| `found[].name` | `string` | What it would be saved as. |
+| `found[].config` | `object` | Its config, as `add` would write it. |
+| `found[].saved` | `boolean` | Whether a runtime of that name is already written down. |
+
+### hmz runtimes import
+
+Save the runtimes a backend finds as runtimes.
+
+```text
+hmz runtimes import BACKEND [NAME...] [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `BACKEND` | The env backend the runtime is of, by id, as `hmz runtimes backends` lists them. |
+| `NAME` | The runtimes to import, each by its name or, for ssh, its Host, as `hmz runtimes discover` prints them; none for all. |
+| `--source PATH` | Where the backend looks, on the daemon's machine: for ssh, an ssh config file in place of ~/.ssh/config. |
+| `--update` | Write a runtime imported before again, as the backend finds it now; one typed in is left alone. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz runtimes import ssh gpu-box build-box` | Import the hosts `gpu-box` and `build-box` of the SSH config as ssh runtimes. |
+| `hmz runtimes import ssh gpu-box --update` | Bring the runtime imported from `gpu-box` up to date with the SSH config. |
 
 The one word `Imported`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `runtimes` | `list` | Every runtime written down after this command, in the daemon's order. |
-| `runtimes[].backend` | `string` | The runtime's backend: ssh, docker, swarm, apple-container or slurm. |
+| `runtimes[].backend` | `string` | The env backend the runtime is of, by id. |
 | `runtimes[].name` | `string` | The name the runtime is written down under. |
-| `runtimes[].made` | `string` | How the runtime came to be written down: `typed`, or `imported` from the SSH config. |
-| `runtimes[].fields` | `object` | The runtime's other fields by name, as `--set` takes them. |
+| `runtimes[].config` | `object` | Its settings as its backend's Config reads them; `made` among them for a backend that keeps how it was made. |
+| `runtimes[].workdir` | `string` | Where an environment naming it with no directory works, or empty. |
+| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;backend>:&lt;name>`. |
+| `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
+| `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
+| `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `daemons[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A daemon refused the request and its reason was printed. |
+| `3` | A daemon could not be reached. |
 
 ## hmz settings
 

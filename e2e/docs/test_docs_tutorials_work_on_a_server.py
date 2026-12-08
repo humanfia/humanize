@@ -210,7 +210,7 @@ def far(world: World, monkeypatch: pytest.MonkeyPatch) -> Fakes:
 def _saved(world: World) -> None:
     """Saves both runtimes as the page's steps leave them."""
     world.call("runtimes.import", names=[_HOST])
-    world.call("runtimes.set", backend="docker", name=_DOCKER, fields={"image": _IMAGE})
+    world.call("runtimes.set", backend="docker", name=_DOCKER, config={"image": _IMAGE})
 
 
 def _heard(session: Session, sub: str, kind: str) -> int:
