@@ -48,6 +48,7 @@ texts), is not in it.
 | `prot/tui/`, `prot/desktop/` | the terminal interface and Humanize Desktop: their effects alone |
 | `prot/flow/` | the flow API `hmz.flows`, which a flow is written against, every public signature in `hmz/**/*.pyi` |
 | `prot/sdk/` | the SDK `hmz.sdk`, a client of the daemon that runs flows, every public signature in `hmz/**/*.pyi` |
+| `prot/envbackend/` | the env backend API `hmz.envbackends`, which an env backend is written against, every public signature in `hmz/**/*.pyi`, and the `hmz.toml` of an env backend (`schemas/env-backend.schema.json`) |
 
 Each directory also holds its unit's `effects.yaml`.
 
@@ -101,6 +102,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `reach.link` | a frontend's end of a workspace's runs, `Link`: through this machine's daemon over its socket, or another machine's over the session it is reached by | `coganchor`, `rpc` |
 | `reach.local` | this machine's daemon as a client reaches it: started where none runs, and the hosts it holds asked about and attached to | `reach.link`, `rpc` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports, `model.budget`'s and `model.kinds`' among them | `coganchor.faking` |
+| `envbackends` | the env backend API: the interface a backend implements, and sharing a runtime's machines between runs | `flows` |
 | `runtime` | the rest of `runtime/` not named below | nothing |
 | `runtime.kept` | an agent read back off this machine's settings, where a harness's name is no virtual nous | `coganchor.backends` |
 | `runtime.settings` | `settings.toml` | `runtime.kept`, `coganchor.machines.store`, `coganchor.settings` |

@@ -1,4 +1,6 @@
-"""`hmz.flows` and `hmz.sdk` against the stubs under `prot/flow/` and `prot/sdk/`.
+"""`hmz.flows`, `hmz.sdk` and `hmz.envbackends` against the stubs under `prot/`.
+
+`prot/flow/`, `prot/sdk/` and `prot/envbackend/` each hold their package's stub.
 
 Each package is held to its stub by mypy's stubtest: every public name the runtime has is
 in the stub, every name the stub states is in the runtime, and with the same parameters.
@@ -20,11 +22,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 
 
-#: Each component's stubs, as one tree of `hmz` each: the SDK's import the flow API's.
-STUBS = (ROOT / "prot" / "flow", ROOT / "prot" / "sdk")
+#: Each component's stubs, as one tree of `hmz` each: the SDK's and the env backend API's
+#: import the flow API's.
+STUBS = (ROOT / "prot" / "flow", ROOT / "prot" / "sdk", ROOT / "prot" / "envbackend")
 
 
-@pytest.mark.parametrize("package", ["hmz.flows", "hmz.sdk"])
+@pytest.mark.parametrize("package", ["hmz.flows", "hmz.sdk", "hmz.envbackends"])
 def test_the_runtime_is_what_its_stub_states(package: str, tmp_path: Path) -> None:
     for tree in STUBS:
         shutil.copytree(tree / "hmz", tmp_path / "hmz", dirs_exist_ok=True)
