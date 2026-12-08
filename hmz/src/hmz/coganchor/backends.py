@@ -34,6 +34,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from hmz.model.accounts import AUTO, SWARM, Asked, Way
+
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
@@ -41,23 +43,18 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     "ALIKE",
-    "AUTO",
     "DSH_SDK",
     "FAULTS",
     "LITELLM_SDK",
     "PROFILES",
     "ROUTED",
     "SIGNS",
-    "SWARM",
     "UNKNOWN",
-    "Asked",
     "Bundled",
     "Hooked",
     "Launcher",
-    "Model",
     "Profile",
     "Sign",
-    "Way",
     "alike",
     "broken",
     "declared",
@@ -76,66 +73,7 @@ __all__ = [
     "speaking",
     "trouble",
     "upstream",
-    "written",
 ]
-
-
-@dataclass(frozen=True, slots=True)
-class Asked:
-    """One thing a person has to say for a way in to be usable.
-
-    Attributes:
-      env: The environment variable the answer becomes, which is how every one of these CLIs
-        takes a credential that was not left behind by a login. It is also what the answer is
-        called wherever it is written down.
-      about: The question, as it is put to whoever is answering it.
-      secret: Whether what they type is a secret, and so is neither echoed nor shown again.
-      keep: Whether the answer is kept as that variable. False for one that is only handed to
-        the command the way runs -- a key read off stdin ends up inside the CLI's own store,
-        and keeping a second copy of it in an environment would be a second place to leak it.
-      fixed: What it is when nobody is asked, for a question with an answer that is usually
-        right.
-    """
-
-    env: str
-    about: str
-    secret: bool = False
-    keep: bool = True
-    fixed: str = ""
-
-
-@dataclass(frozen=True, slots=True)
-class Way:
-    """One way of getting credentials into a backend, as that backend offers it.
-
-    A CLI has more than one: the subscription it signs into, an API key of the vendor's own,
-    a gateway speaking the vendor's protocol, an account on somebody's console. Each is a
-    different thing to be told and lands somewhere different -- a login writes the CLI's own
-    store, a key is an environment variable -- and a provider is one of these, answered.
-
-    Attributes:
-      name: What this way is called, which is what a provider says it was made by.
-      about: One line saying what it is, for whoever is choosing between them.
-      argv: The backend's own command to run for it, under the provider's own paths, with the
-        terminal handed over -- which is what makes a login a login rather than a form. Empty
-        for a way that is only answers.
-      asks: What to ask before running it, in the order to ask.
-      sets: What this way sets whatever the answers are, such as the variable that switches a
-        backend onto a vendor's cloud.
-      args: What to add to the backend's own command line for a turn run under it, with
-        `{VARIABLE}` filled in from the answers -- for a backend told about a provider on its
-        command line rather than through its environment.
-      stdin: The variable whose answer is written to `argv`'s standard input, for a command
-        that reads a key rather than prompting for one.
-    """
-
-    name: str
-    about: str
-    argv: tuple[str, ...] = ()
-    asks: tuple[Asked, ...] = ()
-    sets: tuple[tuple[str, str], ...] = ()
-    args: tuple[str, ...] = ()
-    stdin: str = ""
 
 
 #: Every kind of failure a turn of one of these CLIs comes to a stop at. The names alone: what
@@ -485,38 +423,6 @@ class Bundled:
             raise ValueError(f"a bundle fingerprint must be a pattern: {why}") from why
 
 
-@dataclass(frozen=True, slots=True)
-class Model:
-    """One model a backend runs, and the efforts it runs at.
-
-    What a backend answered when it was asked what it runs, rather than anything written down
-    here: :mod:`hmz.coganchor.models` is what asks and what keeps the answer.
-
-    Attributes:
-      name: What to ask the backend for. The id it answers to, never an alias it also takes:
-        `opus` is whichever Opus is newest today and something else tomorrow, so an epic that
-        recorded it says nothing about what actually ran.
-      efforts: The efforts this model takes, hardest first, which is not always all of the
-        ones its backend has.
-      swarms: Whether it also runs a turn as a fleet of subagents rather than as one agent,
-        which is a second thing to say about a turn and not a harder version of the first --
-        so it is chosen alongside the effort rather than among them.
-    """
-
-    name: str
-    efforts: tuple[str, ...]
-    swarms: bool = False
-
-
-#: What an effort is prefixed with to ask for a turn run as a fleet of subagents rather than
-#: as one agent: `max` and `swarmmax` are the same thinking at two widths. Written here beside
-#: the ladders and beside `Profile.swarms`, because it is part of how a rung is spelled rather
-#: than anything one driver invented: whatever reads an effort -- the interface that offers
-#: one, the check that refuses one, the driver that sends one -- has to take the prefix off
-#: before it has a rung, and a second copy of the word is a second chance for one of them to
-#: read `swarmmax` as a rung no backend has.
-SWARM = "swarm"
-
 #: What is offered for a CLI that speaks only the Agent Client Protocol. The protocol says
 #: nothing about which models an agent runs or how hard it may be asked to think -- both are
 #: the agent's own -- so one of each is offered and neither is sent.
@@ -526,43 +432,6 @@ SWARM = "swarm"
 #: configured it to run at, and refusing every word but this one would leave an added CLI
 #: unusable at any effort a person would actually type.
 _UNSAID = "as configured"
-
-#: The written form of no rung at all: an agent asked for `auto` is an agent Humanize says
-#: nothing to its CLI about how hard to think, which leaves the model at whatever that CLI
-#: gives it.
-#:
-#: It exists because a rung is not always a thing a model has. Cursor's `composer-2.5`,
-#: `gemini-3.1-pro` and `auto` take no rung, Antigravity has models with no variants, and a
-#: gateway serves plenty of models that reason at one setting and no other. Inside, such an
-#: agent runs at `""` -- the absence of a rung, which every driver already knows to say
-#: nothing about. But `""` cannot be written down: an agent is spelled `CLI/MODEL:EFFORT`
-#: everywhere a person or a settings file names one, and `cursor-agent/composer-2.5:` is not
-#: a line anybody would type. Nor can the effort just be left off where it is written back:
-#: a model may hold a `:` of its own, and `qwen3:latest` written with no effort after it reads
-#: back as `qwen3` at `latest`. So the absence gets a word.
-#:
-#: The two are one value and not two. Every way in normalises `auto` to `""` and every way
-#: out writes `""` back as `auto`, so nothing downstream has to know there were ever two
-#: spellings, and a backend whose ladder happens to be empty is asked for the same nothing
-#: as a model that simply has no rungs.
-AUTO = "auto"
-
-
-def written(effort: str) -> str:
-    """One effort as a line names it, which is where the absence of a rung gets its word.
-
-    The inverse of what :func:`read` does to an `auto` it is given. Used wherever an agent is
-    written back out -- a settings file, a run remembered for `hmz` to offer again, the line
-    the interface shows -- so that an agent at no rung round-trips instead of becoming
-    `MODEL:`, which is not a spec anything can read.
-
-    Args:
-      effort: The rung, in the backend's own wording, or "" for no rung at all.
-
-    Returns:
-      That rung, or :data:`AUTO` where there is none.
-    """
-    return effort or AUTO
 
 
 #: How long a turn may say nothing before it is worth looking at, for a backend that has not

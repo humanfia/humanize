@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.model.accounts import AUTO
 from hmz.model.agents import parted
 
 if TYPE_CHECKING:
@@ -43,9 +44,6 @@ __all__ = [
     "written",
 ]
 
-#: No effort, as a nous writes it after a model whose own name would read one: see
-#: `hmz.coganchor.backends.AUTO`.
-_AUTO = "auto"
 
 #: The edge a node follows for a fault no edge of its own names.
 ANY = "*"
@@ -235,8 +233,8 @@ def spec(backend: str, model: str, provider: str = "", effort: str = "") -> str:
       after a model whose own name ends in `:` and a word, which would be read as its effort.
     """
     account = f"@{provider}" if provider else ""
-    if not effort or effort == _AUTO:
-        effort = _AUTO if parted(model)[1] else ""
+    if not effort or effort == AUTO:
+        effort = AUTO if parted(model)[1] else ""
     rung = f":{effort}" if effort else ""
     return f"{backend}{account}/{model}{rung}"
 

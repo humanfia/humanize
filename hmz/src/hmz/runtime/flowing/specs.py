@@ -61,7 +61,7 @@ class AgentSpec:
 
     def __str__(self) -> str:
         """The spec written back as `-a` takes it."""
-        from hmz.coganchor.backends import AUTO
+        from hmz.model.accounts import AUTO
 
         if self.nous:
             return f"{self.role}={self.nous}"

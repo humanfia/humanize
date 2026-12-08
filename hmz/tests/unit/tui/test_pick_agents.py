@@ -8,8 +8,7 @@ from unittest import mock
 
 import pytest
 
-import hmz.coganchor.backends
-from hmz.coganchor.backends import Model
+from hmz.model.accounts import Model
 from hmz.model.agents import Runs
 from hmz.model.flows import AgentRole
 from hmz.tui import pick
@@ -53,13 +52,8 @@ def _heard(ready: Iterable[str], adding: dict[str, str] | None = None) -> None:
 
 
 @pytest.fixture(autouse=True)
-def ready(monkeypatch: pytest.MonkeyPatch) -> None:
+def ready() -> None:
     """Every backend opens without further setup here, until a test says not."""
-
-    def written(effort: str) -> str:
-        return effort or "auto"
-
-    monkeypatch.setattr(hmz.coganchor.backends, "written", written)
     _heard({"claude", "codex", "mine"})
 
 

@@ -22,7 +22,7 @@ import pytest
 
 from hmz import machine
 from hmz.coganchor import backends, launch, models, providers
-from hmz.coganchor.backends import Model
+from hmz.model.accounts import Model
 
 if TYPE_CHECKING:
     from collections.abc import Callable

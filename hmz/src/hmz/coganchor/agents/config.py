@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, ClassVar
 # rungs are. Imported rather than repeated: `backends` reaches for nothing but the standard
 # library, so naming it here costs a config nothing, and a second spelling of `auto` would be
 # a second place for the two halves of one value to disagree.
-from hmz.coganchor.backends import AUTO
+from hmz.model.accounts import AUTO
 
 if TYPE_CHECKING:
     # Named for the type only: a flow that runs its agents here is the common one, and it

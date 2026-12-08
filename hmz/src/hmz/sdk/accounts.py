@@ -10,7 +10,9 @@ by the daemon from then on.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
+import os
 from typing import TYPE_CHECKING
 
 from hmz.model import Refused
@@ -19,7 +21,7 @@ from .families.accounts import Account
 from .families.flows import Model
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from .client import Client
     from .families.accounts import Listing, Way
@@ -150,6 +152,40 @@ class Accounts:
             listing = client.accounts.correct(cli, name, answers)
         return _held(listing, cli, name)
 
+    def sign_in(
+        self,
+        provider: Account,
+        way: Way | str,
+        answers: Mapping[str, str] | None = None,
+    ) -> int:
+        """Signs an account in by its harness's own sign-in, on this process's terminal.
+
+        The daemon makes the account where there is none of that name, and says what its
+        sign-in runs (`accounts.login`); that runs here, on the daemon's machine, with this
+        process's three streams, for as long as it takes -- a browser opened, a code read
+        out. A ctrl-c at the terminal is the sign-in's.
+
+        Args:
+          provider: The account, by its harness and its name.
+          way: The way in it is signed in by, or its name.
+          answers: What each variable the way asks is, by the variable's name.
+
+        Returns:
+          What the sign-in exited with, 128 plus the signal that ended it, or 0 for a way
+          that runs nothing of its own, which has nothing to sign in.
+
+        Raises:
+          hmz.sdk.Refused: For an unknown way, a variable left unanswered, an invalid name,
+            or a name taken by an account made another way.
+          OSError: If the daemon cannot be reached, or what the sign-in runs cannot start.
+        """
+        if not isinstance(way, str) and not way.terminal:
+            return 0
+        named = way if isinstance(way, str) else way.name
+        with _local() as client:
+            login = client.accounts.login(provider.cli, provider.name, named, answers)
+        return _ran(login.argv, {**os.environ, **login.env}, login.cwd or None)
+
     def asks(self, way: Way, given: Mapping[str, str]) -> list[str]:
         """The variables of a way that `given` leaves unanswered and that have no fixed answer."""
         return [one.env for one in way.asks if not given.get(one.env) and not one.fixed]
@@ -272,6 +308,30 @@ def _catalogue(cli: str, provider: str) -> tuple[tuple[Model, ...], str]:
     if found is None:
         return (), ""
     return tuple(Model(name, ()) for name in found.models), found.asked
+
+
+def _ran(argv: Sequence[str], env: Mapping[str, str], cwd: str | None) -> int:
+    """Runs a command with this process's own three streams, and waits for it.
+
+    Returns:
+      Its exit status, or 128 plus the signal that ended it.
+    """
+    import signal
+    import subprocess
+    import threading
+
+    started = subprocess.Popen(list(argv), env=dict(env), cwd=cwd)
+    was = None
+    if threading.current_thread() is threading.main_thread():
+        with contextlib.suppress(OSError, ValueError):
+            was = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        status = started.wait()
+    finally:
+        if was is not None:
+            with contextlib.suppress(OSError, ValueError):
+                signal.signal(signal.SIGINT, was)
+    return 128 - status if status < 0 else status
 
 
 def _held(listing: Listing, cli: str, name: str) -> Account:

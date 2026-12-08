@@ -315,6 +315,7 @@ Access via `Hmz().accounts`. Every member asks this machine's daemon, starting i
 | `asks(way, given)` | list of `str` | Variables still required by `way`. |
 | `make(cli, name, way, answers=None)` | `Provider` | Creates an account from a sign-in method, or its name, and its answers. Raises `Refused` (code 400) for an unknown method, one with `terminal` set, an unanswered variable or an invalid name, and (code 409) for a name taken. |
 | `correct(cli, name, answers=None)` | `Provider` | Rewrites an account with new answers; variables not answered keep their values. Raises `Refused` (code 404) for no such account. |
+| `sign_in(provider, way, answers=None)` | `int` | Signs an account in by the backend's own sign-in on this process's terminal: the daemon makes the account if needed and says what the sign-in runs (`accounts.login`), which runs here. Returns its exit status, or `0` for a way that is not `terminal`. Raises `Refused` for an unknown way, a missing answer, an invalid name (code 400) or a name taken by another way (409). |
 | `serves(one)` | tuple of `str` | Other backends compatible with this account's credentials. |
 | `copies(one, cli)` | `Provider` | Copies the account, under the same name, to another compatible backend. Raises `Refused` if incompatible. |
 | `remove(cli, name)` | `bool` | Deletes an account and its credentials. Raises `Refused` for `""`. |

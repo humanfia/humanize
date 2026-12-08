@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from hmz.coganchor.backends import Model
+from hmz.model.accounts import Model
 from hmz.tui.pick import agents_here, kept_here
 
 if TYPE_CHECKING:

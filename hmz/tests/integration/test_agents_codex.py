@@ -33,7 +33,6 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.gateway import gatewayable
-from hmz.coganchor.providers import Provider
 from tests.homes import rehome, setting
 from tests.integration.doubles_agents import (
     CODEX,
@@ -46,6 +45,8 @@ from tests.integration.doubles_agents import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from hmz.model.accounts import Provider
 
 CONFIG = CodexAgentConfig(model="gpt-stand-in", effort="high")
 
@@ -494,7 +495,8 @@ def test_codex_under_an_account_a_gateway_holds_asks_it_in_the_responses_api(
     monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
     # A credential path answered by another is the supervisor's, which is tested where it is
     # written; an account that is variables alone is what is under test here.
-    monkeypatch.setattr(Provider, "swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.store.swaps", _unswapped)
     # An endpoint that speaks chat completions alone, as most calling themselves
     # OpenAI-compatible do: the gateway is what turns codex's Responses API into them.
     providers.add(

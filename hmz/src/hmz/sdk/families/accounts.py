@@ -8,14 +8,14 @@ copied by a program that is never handed a credential.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from . import Family
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-__all__ = ["Account", "Accounts", "Ask", "Backend", "Listing", "Way"]
+__all__ = ["Account", "Accounts", "Ask", "Backend", "Listing", "Login", "Way"]
 
 
 @dataclass(frozen=True)
@@ -103,6 +103,18 @@ class Listing:
         return next((one for one in self.backends if one.cli == cli), None)
 
 
+@dataclass(frozen=True)
+class Login:
+    """The command a way of signing in runs, for a terminal on the daemon's machine to run."""
+
+    argv: tuple[str, ...]
+    """What to spawn, as given."""
+    env: dict[str, str]
+    """What to run it with on top of the environment it inherits -- values included."""
+    cwd: str
+    """Where to run it."""
+
+
 def _listing(said: Mapping[str, Any]) -> Listing:
     return Listing(
         gateway=str(said.get("gateway", "")),
@@ -154,6 +166,7 @@ class Accounts(Family):
     METHODS: ClassVar = (
         "accounts.list",
         "accounts.create",
+        "accounts.login",
         "accounts.correct",
         "accounts.remove",
         "accounts.models",
@@ -198,6 +211,49 @@ class Accounts(Family):
                 answers=dict(answers or {}),
                 idem=idem,
             )
+        )
+
+    def login(
+        self,
+        cli: str,
+        name: str,
+        way: str,
+        answers: Mapping[str, str] | None = None,
+        *,
+        idem: str | None = None,
+    ) -> Login:
+        """Makes an account by a way that runs the harness's own sign-in, and says what runs.
+
+        The daemon has no terminal of its own: what it answers is the command to run on one,
+        on its machine, after which `models` asks what the account runs.
+
+        Args:
+          cli: The harness it is for.
+          name: What it is called, made where there is none of that name yet.
+          way: The way it is made by, one whose `terminal` is true.
+          answers: What each variable the way asks is, by the variable's name.
+          idem: The key this is done once under.
+
+        Raises:
+          hmz.sdk.Refused: 400 for an unknown way, one that is not terminal, a variable left
+            unanswered or an invalid name; 409 for a name taken by an account made another
+            way.
+        """
+        said = self._call(
+            "accounts.login",
+            cli=cli,
+            name=name,
+            way=way,
+            answers=dict(answers or {}),
+            idem=idem,
+        )
+        return Login(
+            argv=tuple(str(one) for one in said.get("argv") or ()),
+            env={
+                str(key): str(value)
+                for key, value in cast("dict[str, Any]", said.get("env") or {}).items()
+            },
+            cwd=str(said.get("cwd") or ""),
         )
 
     def correct(

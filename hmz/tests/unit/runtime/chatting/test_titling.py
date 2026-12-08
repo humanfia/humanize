@@ -12,7 +12,7 @@ import pytest
 
 from hmz.coganchor import models, prices
 from hmz.coganchor.agents.config import AgentConfig
-from hmz.coganchor.backends import Model
+from hmz.model.accounts import Model
 from hmz.model.epics import Drove
 from hmz.runtime import epic
 from hmz.runtime.chatting import titling

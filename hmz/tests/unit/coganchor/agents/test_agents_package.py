@@ -15,6 +15,7 @@ from hmz.coganchor.agents import (
     ClaudeCodeAgentConfig,
     driver,
 )
+from hmz.model.accounts import SWARM
 
 
 def test_every_driven_backend_is_a_known_cli_or_litellm() -> None:
@@ -88,4 +89,4 @@ def test_all_is_what_the_package_has() -> None:
     for name in agents.__all__:
         assert hasattr(agents, name), name
     assert "driver" not in agents.__all__
-    assert agents.SWARM is backends.SWARM
+    assert agents.SWARM is SWARM

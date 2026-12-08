@@ -257,6 +257,41 @@ def test_removing_says_whether_there_was_one(
         accounts.remove("claude", "")
 
 
+def test_an_account_is_signed_in_by_running_what_the_daemon_says_here(
+    calls: mock.Mock, said: dict[str, Any]
+) -> None:
+    said["accounts.login"] = {
+        "argv": ["claude", "login"],
+        "env": {"K": "v"},
+        "cwd": "/accounts/claude/sub",
+    }
+    accounts = Accounts()
+    work = accounts.find("claude", "work")
+    assert work is not None
+    key = accounts.way("claude", "key")
+    assert key is not None
+    started = mock.MagicMock()
+    started.wait.return_value = 3
+
+    with mock.patch("subprocess.Popen", return_value=started) as popen:
+        status = accounts.sign_in(work, "login", {"A": "b"})
+        # A way that runs nothing of the harness's own has nothing to sign in.
+        assert accounts.sign_in(work, key) == 0
+
+    assert status == 3
+    assert _asked(calls, "accounts.login") == {
+        "cli": "claude",
+        "name": "work",
+        "way": "login",
+        "answers": {"A": "b"},
+    }
+    (argv,), kwargs = popen.call_args
+    assert argv == ["claude", "login"]
+    assert kwargs["env"]["K"] == "v"
+    assert kwargs["cwd"] == "/accounts/claude/sub"
+    assert popen.call_count == 1
+
+
 def test_lines_are_read_as_variables() -> None:
     assert Accounts().env("A=1\n\n# no\n B = 2 \n") == {"A": "1", "B": "2"}
     with pytest.raises(ValueError, match="NAME=VALUE"):

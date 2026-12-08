@@ -26,7 +26,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.litellm import LOCAL_MAP
 from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import Fence
-from hmz.coganchor.providers import Provider
+from hmz.model.accounts import Provider
 from tests.unit.coganchor.agents.doubles_core import Run
 
 if TYPE_CHECKING:

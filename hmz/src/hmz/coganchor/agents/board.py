@@ -30,19 +30,12 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
+from hmz.model.board import ANYONE, FLOW, WHOSE
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-__all__ = ["ANYONE", "FLOW", "USER", "WHOSE", "Board", "Item", "Refused"]
-
-#: Who may change one line. `both` is the ordinary one: a line either of them may write is
-#: how a flow and a person hand something back and forth. The other two are for the lines
-#: that are one side's own -- a flow's note of how far through it is, a person's list of what
-#: they want next -- which the other side may read and may not rewrite.
-ANYONE, USER, FLOW = "both", "user", "flow"
-
-#: Every answer to that, in the order a menu offers them.
-WHOSE = (ANYONE, USER, FLOW)
+__all__ = ["Board", "Item", "Refused"]
 
 
 class Refused(PermissionError):  # noqa: N818  -- what happened, not what went wrong

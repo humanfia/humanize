@@ -531,6 +531,24 @@ class Accounts:
                 that is `terminal` (400).
         """
 
+    def sign_in(
+        self,
+        provider: Provider,
+        way: Way | str,
+        answers: Mapping[str, str] | None = None,
+    ) -> int:
+        """Sign the account in by the backend's own sign-in, on this process's terminal.
+
+        The daemon makes the account where there is none of that name and says what the
+        sign-in runs (`accounts.login`), which runs here with this process's streams.
+        Returns its exit status, 128 plus a signal that ended it, or 0 for a way that is not
+        `terminal`.
+
+        Raises:
+            Refused: An unknown way, a variable left unanswered or an invalid name (`code`
+                400); a name taken by an account made another way (409).
+        """
+
     def asks(self, way: Way, given: Mapping[str, str]) -> list[str]:
         """The way's variables that `given` leaves unanswered and that have no `fixed` value."""
 

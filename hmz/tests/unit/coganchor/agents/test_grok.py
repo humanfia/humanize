@@ -25,7 +25,7 @@ from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.agents.hooks import Moment
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
-from hmz.coganchor.providers import Provider
+from hmz.model.accounts import Provider
 
 from .doubles_u5 import configured, heard, housed, line, option, spawning
 
@@ -595,7 +595,8 @@ def routed(monkeypatch: pytest.MonkeyPatch) -> None:
         return held
 
     monkeypatch.setattr(providers, "find", find)
-    monkeypatch.setattr(Provider, "swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.store.swaps", _unswapped)
     monkeypatch.setattr(gateway, "Gateway", _Gateway)
 
 

@@ -7,7 +7,7 @@ from unittest import mock
 
 import pytest
 
-from hmz.sdk.families.accounts import Account, Accounts, Ask, Backend, Way
+from hmz.sdk.families.accounts import Account, Accounts, Ask, Backend, Login, Way
 from hmz.sdk.families.nous import Entry, Failed, Graph, Kind, Member, Node, Nous
 from hmz.sdk.families.settings import Backup, Settings, Target
 
@@ -290,6 +290,26 @@ def test_an_account_is_made_corrected_copied_and_removed(client: mock.Mock) -> N
     ]
 
 
+def test_an_account_signed_in_at_a_terminal_is_handed_the_command_to_run(
+    client: mock.Mock,
+) -> None:
+    client.call.return_value = {
+        "argv": ["claude", "login"],
+        "env": {"K": "v"},
+        "cwd": "/accounts/claude/sub",
+    }
+
+    said = Accounts(client).login("claude", "sub", "login", idem="l")
+
+    client.call.assert_called_once_with(
+        "accounts.login",
+        {"cli": "claude", "name": "sub", "way": "login", "answers": {}},
+        idem="l",
+        seconds=None,
+    )
+    assert said == Login(("claude", "login"), {"K": "v"}, "/accounts/claude/sub")
+
+
 def test_nous_are_listed_with_their_graphs(client: mock.Mock) -> None:
     client.call.return_value = NOUS
 
@@ -399,6 +419,7 @@ def test_each_family_names_the_methods_it_makes() -> None:
     assert Accounts.METHODS == (
         "accounts.list",
         "accounts.create",
+        "accounts.login",
         "accounts.correct",
         "accounts.remove",
         "accounts.models",

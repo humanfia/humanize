@@ -23,9 +23,8 @@ from hmz.coganchor.agents import (
     Unserved,
 )
 from hmz.coganchor.agents.minimax import taken
-from hmz.coganchor.backends import Model
 from hmz.coganchor.fence import Fence
-from hmz.coganchor.providers import Provider
+from hmz.model.accounts import Model, Provider
 from tests.unit.coganchor.agents.doubles_u4 import Spawner, fenceable, offering
 
 _MODEL = "minimax/MiniMax-M3"
@@ -467,7 +466,8 @@ def routed(monkeypatch: pytest.MonkeyPatch) -> _Configured:
         return held
 
     monkeypatch.setattr(providers, "find", find)
-    monkeypatch.setattr(Provider, "swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.store.swaps", _unswapped)
     monkeypatch.setattr(gateway, "Gateway", _Gateway)
     monkeypatch.setenv("OPENAI_API_KEY", "lying-about")
     configured = _Configured()

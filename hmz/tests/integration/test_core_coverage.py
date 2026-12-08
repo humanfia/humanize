@@ -52,6 +52,11 @@ UNTYPED = {
     "hosts.env.write": (
         "`hmz env write` writes the same file through `env.write`, against what was read"
     ),
+    "accounts.login": (
+        "hands back the command a harness's own sign-in runs, for a frontend holding a "
+        "terminal to run: `/settings` in hmz runs it, and `hmz accounts add` makes an "
+        "account out of answers alone"
+    ),
     "nous.check": (
         "checks a nous on the terminal interface's form before `/settings` is saved; from a "
         "shell, `hmz nous set` is refused for the same reason in the same words"

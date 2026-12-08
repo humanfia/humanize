@@ -31,7 +31,7 @@ from hmz.coganchor.agents.kimi import LOG_LEVELS, READABLE
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.agents.tools import Toolbox
 from hmz.coganchor.fence import Fence
-from hmz.coganchor.providers import Provider
+from hmz.model.accounts import Provider
 from tests.homes import setting
 
 from .doubles_core import Run

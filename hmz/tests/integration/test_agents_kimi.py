@@ -27,7 +27,6 @@ from hmz.coganchor.agents import (
     ReflectiveTool,
 )
 from hmz.coganchor.gateway import gatewayable
-from hmz.coganchor.providers import Provider
 from tests.homes import rehome
 from tests.integration.doubles_agents import (
     CHATTING,
@@ -42,6 +41,8 @@ from tests.integration.doubles_agents import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from hmz.model.accounts import Provider
 
 CONFIG = KimiCodeCLIAgentConfig(model="kimi-code/stand-in", effort="high")
 
@@ -307,7 +308,8 @@ def test_the_daemon_under_an_account_a_gateway_holds_is_pointed_at_it(
     rehome(monkeypatch, tmp_path / "hmz")
     monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
     monkeypatch.setenv("KIMI_MODEL_NAME", "lying-about")
-    monkeypatch.setattr(Provider, "swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.store.swaps", _unswapped)
     providers.add(
         "kimi",
         "gw",

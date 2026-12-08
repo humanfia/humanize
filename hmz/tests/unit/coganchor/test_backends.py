@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 
 from hmz.coganchor import backends, settings
-from hmz.coganchor.backends import PROFILES, Model, Profile
+from hmz.coganchor.backends import PROFILES, Profile
+from hmz.model.accounts import AUTO, SWARM, Asked, Model, Way
 
 
 def _named(profile: Profile) -> str:
@@ -89,7 +90,7 @@ def test_every_profile_takes_its_own_ladder(profile: Profile) -> None:
     for rung in profile.efforts:
         assert profile.takes(rung)
         if profile.swarms:
-            assert profile.takes(backends.SWARM + rung)
+            assert profile.takes(SWARM + rung)
     assert not profile.takes("no-such-rung")
 
 
@@ -130,11 +131,6 @@ def test_named_nothing(said: str) -> None:
     assert backends.named(said) is None
 
 
-@pytest.mark.parametrize(("effort", "written"), [("", backends.AUTO), ("high", "high")])
-def test_written(effort: str, written: str) -> None:
-    assert backends.written(effort) == written
-
-
 def _profile(**given: object) -> Profile:
     fields: dict[str, object] = {
         "name": "x",
@@ -152,7 +148,7 @@ def _profile(**given: object) -> Profile:
     [
         ({}, "high", True),
         ({}, "", True),
-        ({}, backends.AUTO, True),
+        ({}, AUTO, True),
         ({}, "medium", False),
         ({}, "swarmhigh", False),
         ({"swarms": True}, "swarmhigh", True),
@@ -333,10 +329,10 @@ def test_kept_nothing_for_a_told_backend_or_one_without_sessions(
 def test_accounts_and_hushes() -> None:
     profile = _profile(
         ways=(
-            backends.Way(
+            Way(
                 "key",
                 "a key",
-                asks=(backends.Asked("MOONSHOT_API_KEY", "key?", secret=True),),
+                asks=(Asked("MOONSHOT_API_KEY", "key?", secret=True),),
                 sets=(("USE_IT", "1"),),
             ),
         ),

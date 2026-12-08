@@ -22,7 +22,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import build
-from hmz.coganchor.providers import Provider
+from hmz.model.accounts import Provider
 
 from .doubles_u4 import fenceable
 from .doubles_u5 import (

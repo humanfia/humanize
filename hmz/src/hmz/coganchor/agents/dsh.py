@@ -47,7 +47,7 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.gateway import Gateway
-    from hmz.coganchor.providers import Provider
+    from hmz.model.accounts import Provider
 
 __all__ = ["DshAgent", "DshAgentConfig", "DshSession", "native_ready"]
 

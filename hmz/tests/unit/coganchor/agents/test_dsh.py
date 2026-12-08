@@ -28,7 +28,7 @@ from hmz.coganchor.agents.dsh_skills import configuration
 from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
-from hmz.coganchor.providers import Provider
+from hmz.model.accounts import Provider
 
 from .doubles_core import Run
 from .doubles_u4 import fenceable

@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import json
+import sys
+from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import launch
 from hmz.coganchor.providers import ENV, add, find, where
-from hmz.coganchor.providers.login import asked, make, sign_in, way_of
+from hmz.coganchor.providers.login import make, signing, way_of
 
 if TYPE_CHECKING:
-    from hmz.coganchor.backends import Way
+    from hmz.model.accounts import Way
 
 
 def way(cli: str, name: str) -> Way:
@@ -26,14 +27,6 @@ def test_a_way_is_found_by_its_name() -> None:
 @pytest.mark.parametrize(("cli", "name"), [("claude", "nope"), ("nobody", "key")])
 def test_a_way_a_backend_does_not_offer_is_none(cli: str, name: str) -> None:
     assert way_of(cli, name) is None
-
-
-def test_what_is_still_to_be_asked_leaves_out_answers_and_fixed_values() -> None:
-    vertex = way("claude", "vertex-gateway")
-
-    left = asked(vertex, {"ANTHROPIC_AUTH_TOKEN": "t", "ANTHROPIC_VERTEX_BASE_URL": ""})
-
-    assert left == ["ANTHROPIC_VERTEX_BASE_URL", "ANTHROPIC_VERTEX_PROJECT_ID"]
 
 
 def test_a_provider_made_from_answers_holds_what_its_way_keeps() -> None:
@@ -83,56 +76,35 @@ def test_a_way_that_adds_to_the_command_line_is_filled_in() -> None:
     assert "model_providers.humanize.base_url=https://gw.test" in made.args
 
 
-def test_a_way_with_no_command_is_already_signed_in(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def refuse(*_: object, **__: object) -> None:
-        raise AssertionError("nothing should run")
-
-    monkeypatch.setattr(launch, "carried", refuse)
+def test_a_way_with_no_command_has_nothing_to_run() -> None:
     made = add("claude", "k", "key", {"ANTHROPIC_API_KEY": "sk"})
 
-    assert sign_in(made, way("claude", "key")) == 0
+    with pytest.raises(ValueError, match="runs no command"):
+        signing(made, way("claude", "key"))
 
 
-def test_signing_in_runs_the_backends_own_login_under_the_providers_paths(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    ran: list[tuple[launch.Launch, dict[str, Any]]] = []
+def test_signing_in_is_the_backends_own_login_under_the_providers_paths() -> None:
+    login = way("claude", "login")
+    made = add("claude", "sub", "login", {"EXTRA": "1"})
+    (where("claude", "sub") / "home").rmdir()
 
-    def run(argv: launch.Launch, **kwargs: Any) -> int:
-        ran.append((argv, kwargs))
-        return 7
+    argv, env = signing(made, login)
 
-    monkeypatch.setattr(launch, "carried", run)
+    assert argv[:3] == [sys.executable, "-m", "hmz.coganchor.launch"]
+    spec = json.loads(argv[3])
+    assert spec["argv"] == list(login.argv)
+    assert spec["cred"]["map"]
+    assert env == {"EXTRA": "1"}
+    assert (where("claude", "sub") / "home").is_dir()
+
+
+def test_a_key_read_off_stdin_is_piped_from_a_variable_never_a_command_line() -> None:
     login = way("codex", "key")
-    made = add("codex", "k", "key", {"EXTRA": "1"})
-    (where("codex", "k") / "home").rmdir()
+    made = add("codex", "k", "key")
 
-    status = sign_in(made, login, {"OPENAI_API_KEY": "sk-typed"})
+    argv, env = signing(made, login, {"OPENAI_API_KEY": "sk-typed"})
 
-    assert status == 7
-    ((argv, kwargs),) = ran
-    assert argv == list(login.argv)
-    assert argv.cred is not None
-    assert argv.cred["map"]
-    assert kwargs["input"] == b"sk-typed\n"
-    assert kwargs["env"]["EXTRA"] == "1"
-    assert (where("codex", "k") / "home").is_dir()
-
-
-def test_a_login_reading_nothing_off_stdin_is_given_none(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    ran: list[dict[str, Any]] = []
-
-    def run(argv: launch.Launch, **kwargs: Any) -> int:
-        del argv
-        ran.append(kwargs)
-        return 0
-
-    monkeypatch.setattr(launch, "carried", run)
-    made = add("claude", "sub", "login")
-
-    assert sign_in(made, way("claude", "login")) == 0
-    assert ran[0]["input"] is None
+    assert argv[:2] == ["/bin/sh", "-c"]
+    assert "sk-typed" not in " ".join(argv)
+    assert env["OPENAI_API_KEY"] == "sk-typed"
+    assert json.loads(argv[7])["argv"] == list(login.argv)

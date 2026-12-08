@@ -79,7 +79,11 @@ from textual.widgets import Button, Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.coganchor import backends
-from hmz.coganchor.agents import SWARM, driver
+from hmz.coganchor.agents import driver
+from hmz.model.accounts import AUTO, SWARM, Asked, Model, Provider, Way, name_refused
+from hmz.model.accounts import asks as unanswered
+from hmz.model.accounts import env as variables_of
+from hmz.model.accounts import written as effort_written
 from hmz.model.agents import Runs, parted
 from hmz.model.budget import Budget, Graceful
 from hmz.model.figures import lasting, money, thousands
@@ -96,7 +100,7 @@ from .dropdown import Dropdown, Value, anchor
 from .selecting import Choices
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Sequence
+    from collections.abc import Callable, Generator, Iterable, Sequence
 
     from pydantic.fields import FieldInfo
     from textual.app import App, ComposeResult
@@ -104,8 +108,6 @@ if TYPE_CHECKING:
     from textual.widgets.button import ButtonVariant
 
     from hmz.coganchor.agents import AgentBase
-    from hmz.coganchor.backends import Model, Way
-    from hmz.coganchor.providers import Provider
     from hmz.daemon import Hmz
     from hmz.model.epics import Ran
     from hmz.model.flows import AgentRole, Declaration, EnvRole
@@ -152,7 +154,9 @@ __all__ = [
     "Epics",
     "GraphForm",
     "Held",
+    "Kept",
     "Leaves",
+    "Made",
     "NodeForm",
     "NousForm",
     "NousPage",
@@ -170,9 +174,11 @@ __all__ = [
     "agents_here",
     "ai_chan",
     "ai_scope",
+    "asks",
     "budget_from",
     "budget_of",
     "called",
+    "catalogued",
     "chatting",
     "complete",
     "declaration",
@@ -181,10 +187,13 @@ __all__ = [
     "exported",
     "flows_here",
     "forget_declared",
+    "handed_over",
     "hinted",
     "imported",
     "keeps_here",
+    "kept",
     "kept_here",
+    "made",
     "named_as",
     "nous_named",
     "opens_on",
@@ -198,6 +207,8 @@ __all__ = [
     "sets_up_here",
     "setting",
     "settled",
+    "signed",
+    "signs_in",
     "spent",
 ]
 
@@ -2373,7 +2384,7 @@ def opens_on(
             effort = "high" if "high" in one.efforts else ""
             if not effort and one.efforts:
                 effort = one.efforts[-1]
-            return [Runs(f"{backend}/{one.name}:{backends.written(effort)}")]
+            return [Runs(f"{backend}/{one.name}:{effort_written(effort)}")]
     return []
 
 
@@ -4180,6 +4191,9 @@ _UNREACHED = (LookupError, OSError, RuntimeError, ValueError)
 #: over its name and never its value: left blank, it keeps what it is.
 _KEPT = "\0"
 
+#: The way in every CLI has, whatever else it offers: variables of your own, typed.
+_OWN = "env"
+
 #: What a page says of a step that needs this machine -- its terminal, a file on it -- and is
 #: asked of another machine's daemon, where it is said rather than done here.
 _LOCAL_ONLY = "{what} runs on this machine, so it is done on Local only"
@@ -4199,8 +4213,6 @@ def _account_of(said: Mapping[str, Any]) -> Provider:
     Returns:
       It, each variable it sets held as :data:`_KEPT`.
     """
-    from hmz.coganchor.providers import Provider
-
     return Provider(
         cli=str(said.get("cli") or ""),
         name=str(said.get("name") or ""),
@@ -4208,6 +4220,130 @@ def _account_of(said: Mapping[str, Any]) -> Provider:
         env=dict.fromkeys((str(one) for one in said.get("sets") or ()), _KEPT),
         made=str(said.get("made") or ""),
     )
+
+
+def _way_of(said: Mapping[str, Any]) -> Way:
+    """One way in as `accounts.list` answers it.
+
+    A way that runs the CLI's own sign-in is one whose command is the daemon's to say, by
+    `accounts.login`, when it is run: so it stands for it here by its own name, which is what
+    tells it from a way that is answers alone.
+
+    Args:
+      said: The way, as the daemon answered it.
+    """
+    name = str(said.get("name") or "")
+    return Way(
+        name=name,
+        about=str(said.get("about") or ""),
+        argv=(name,) if said.get("terminal") else (),
+        asks=tuple(
+            Asked(
+                env=str(one.get("env") or ""),
+                about=str(one.get("about") or ""),
+                secret=bool(one.get("secret")),
+                fixed=str(one.get("fixed") or ""),
+            )
+            for one in cast("list[dict[str, Any]]", said.get("asks") or [])
+        ),
+    )
+
+
+class Kept(NamedTuple):
+    """Every account one daemon keeps, and how each CLI it drives is signed into.
+
+    Read once, off the event loop, before a sheet that needs it is put up -- what that
+    daemon's `accounts.list` and `flows.backends` answered -- and handed to it: a form is
+    redrawn at every keystroke, and a call of a daemon at every keystroke is a form that
+    stutters.
+
+    Attributes:
+      listed: What `accounts.list` answered.
+      here: The CLIs installed on that daemon's machine.
+    """
+
+    listed: Mapping[str, Any]
+    here: frozenset[str] = frozenset()
+
+    @property
+    def gateway(self) -> str:
+        """The heading the ways in through the local LiteLLM gateway are listed under."""
+        return str(self.listed.get("gateway") or "")
+
+    def _backends(self) -> list[dict[str, Any]]:
+        return cast("list[dict[str, Any]]", self.listed.get("backends") or [])
+
+    def clis(self) -> list[str]:
+        """Every CLI an account could be for, in the order the daemon lists them."""
+        return [str(one.get("cli") or "") for one in self._backends()]
+
+    def accounts(self, cli: str = "") -> list[Provider]:
+        """Every account, or every one of a CLI, by CLI and then by name, the machine's last."""
+        return sorted(
+            (
+                one
+                for one in map(
+                    _account_of,
+                    cast("list[dict[str, Any]]", self.listed.get("accounts") or []),
+                )
+                if not cli or one.cli == cli
+            ),
+            key=lambda one: (one.cli, not one.name, one.name),
+        )
+
+    def find(self, cli: str, name: str) -> Provider | None:
+        """The account of a CLI called that, or None."""
+        return next(
+            (one for one in self.accounts(cli) if one.name == name),
+            None,
+        )
+
+    def ways(self, cli: str) -> tuple[Way, ...]:
+        """Every way into a CLI, in the order it offers them."""
+        return tuple(
+            _way_of(way)
+            for one in self._backends()
+            if one.get("cli") == cli
+            for way in cast("list[dict[str, Any]]", one.get("ways") or [])
+        )
+
+    def way(self, cli: str, name: str) -> Way | None:
+        """The way into a CLI called that, or None for one it does not offer."""
+        return next((one for one in self.ways(cli) if one.name == name), None)
+
+    def wants(self, cli: str) -> str:
+        """The line that adds what a CLI's ways through the gateway need, or ""."""
+        return next(
+            (
+                str(one.get("wants") or "")
+                for one in self._backends()
+                if one.get("cli") == cli
+            ),
+            "",
+        )
+
+
+def kept(daemon: str) -> Kept:
+    """Asks one daemon for every account it keeps, and which CLIs its machine has.
+
+    Blocking: asked off the event loop, once, before the sheet that reads it is put up.
+
+    Args:
+      daemon: The daemon, by name.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If it was not reached or refused it.
+    """
+    with _session(daemon) as session:
+        listed = cast(
+            "dict[str, Any]",
+            session.call("accounts.list", {}, idem=None, seconds=_ASKING) or {},
+        )
+        found = cast(
+            "dict[str, Any]",
+            session.call("flows.backends", {}, idem=None, seconds=_ASKING) or {},
+        )
+    return Kept(listed, frozenset(cast("dict[str, Any]", found.get("clis") or {})))
 
 
 def _sets(provider: Provider) -> str:
@@ -4243,6 +4379,37 @@ def _drives(backend: str) -> type[AgentBase] | None:
         return None
 
 
+def _serving(cli: str, way: str, names: Iterable[str]) -> tuple[str, ...]:
+    """Which other CLIs an account could be written down for, as the store would copy it.
+
+    Facts about the CLIs rather than anything a daemon keeps: what each reads an account from
+    is written down with it, and which of an account's variables a way keeps is the way's.
+
+    Args:
+      cli: The CLI the account is for.
+      way: The way it is made by.
+      names: The variables it sets, for a way that asks nothing in particular.
+
+    Returns:
+      The other CLIs, in the order they are listed, and none for one that cannot travel.
+    """
+    from hmz.coganchor import providers
+
+    profile = backends.named(cli)
+    if profile is None:
+        return ()
+    own = next(
+        (one for one in (*profile.ways, *backends.routed(profile)) if one.name == way),
+        None,
+    )
+    env = (
+        dict.fromkeys(names, "_")
+        if own is None
+        else {one.env: "_" for one in own.asks if one.keep} | dict(own.sets)
+    )
+    return providers.serves(Provider(cli=cli, name="", way=way, env=env))
+
+
 #: The ways an account of DeepSeek Harness can be made by, read off its profile rather than
 #: named here: every one of them asks for `DEEPSEEK_API_KEY` -- the key on its own, or a
 #: gateway's URL and the key that endpoint takes -- and its driver refuses an account made
@@ -4274,8 +4441,8 @@ class Made(NamedTuple):
     copied: tuple[str, ...] = ()
 
 
-async def made(host: App[None], cli: str = "") -> Made:
-    """Asks for an account on the one form that makes one, and writes it down.
+async def made(host: App[None], cli: str = "", *, daemon: str = "") -> Made:
+    """Asks for an account on the one form that makes one, and has the daemon write it down.
 
     Here rather than beside whatever asked for it, because both places that ask are here:
     the accounts page of `/settings`, which asks which CLI on the form, and the sheets an
@@ -4289,78 +4456,197 @@ async def made(host: App[None], cli: str = "") -> Made:
       host: The interface, which is what the form is pushed onto and what hands the terminal
         over while a login owns it.
       cli: The backend the account is for, or "" to ask on the form.
+      daemon: The daemon that keeps it, by name, or "" for this machine's.
 
     Returns:
       What came of it: the account, whether its way in exited badly, and what stopped it.
       All of them empty for a form that was left.
     """
-    signs = await host.push_screen_wait(Signing(cli))
+    import asyncio
+
+    at = daemon or LOCAL_DAEMON
+    try:
+        held = await asyncio.to_thread(kept, at)
+    except _UNREACHED as why:
+        return Made(why=str(why))
+    signs = await host.push_screen_wait(Signing(held, cli))
     if signs is None:
         return Made()  # walked out of, which changes nothing
-    return _signed_here(host, signs)
+    return await signed(host, held, signs, daemon=at)
 
 
-def _signed_here(host: App[None], signs: Signs) -> Made:
-    """Writes down an account answered on its form, on this machine, signing it in.
+async def signed(host: App[None], held: Kept, signs: Signs, *, daemon: str) -> Made:
+    """Has a daemon write down an account answered on its form, signing it in where it runs.
+
+    Over its methods, where the way in is answers alone. One that runs the CLI's own sign-in
+    owns a terminal while it runs, which only this machine has: the daemon says what to run
+    and it is run here, where the daemon is this machine's, and said rather than done where
+    it is not.
 
     Args:
       host: The interface, which hands the terminal over while a login owns it.
+      held: What the daemon keeps, which the form was answered against.
       signs: What the form answered.
+      daemon: The daemon that keeps it, by name.
 
     Returns:
       What came of it, as :func:`made` answers.
     """
-    accounts = _hmz().accounts
-    way = accounts.way(signs.cli, signs.way)
+    import asyncio
+
+    way = held.way(signs.cli, signs.way)
     if way is None:  # the form steps through that backend's own, so there are none else
         return Made(
             why=t(
                 "{way} is not a sign-in method for {cli}.", way=signs.way, cli=signs.cli
             )
         )
-    try:
-        provider = accounts.make(signs.cli, signs.name, way, signs.answers)
-    except (ValueError, OSError) as why:  # a name or a directory that will not do
-        return Made(why=str(why))
-    if not way.argv:
-        return Made(provider=provider, copied=_copied(provider, signs.also))
-    # A login is a browser opened, a code read out, a token exchanged: it owns the screen
-    # while it runs, and there is nothing for an interface to draw over it.
-    try:
-        with handed_over(host):
-            status = accounts.sign_in(provider, way, signs.answers)
-    except OSError as why:  # the backend's own command is not on this machine
-        return Made(provider=provider, status=127, why=f"{way.argv[0]}: {why}")
-    return Made(
-        provider=provider,
-        status=status,
-        way_runs=True,
-        copied=() if status else _copied(provider, signs.also),
+    one = Provider(
+        cli=signs.cli,
+        name=signs.name,
+        way=signs.way,
+        env=dict.fromkeys(signs.answers, _KEPT),
     )
+    if way.argv:
+        if daemon != LOCAL_DAEMON:
+            return Made(why=t(_LOCAL_ONLY, what=signs.way))
+        # A login is a browser opened, a code read out, a token exchanged: it owns the screen
+        # while it runs, and there is nothing for an interface to draw over it.
+        there, status, why = await signs_in(host, one, signs.answers)
+        if not there:
+            return Made(why=why)
+        return Made(
+            provider=one,
+            status=status,
+            why=why,
+            way_runs=True,
+            copied=() if status else await _copied(daemon, one, signs.also),
+        )
+    try:
+        await asyncio.to_thread(
+            _rpc,
+            daemon,
+            "accounts.create",
+            {
+                "cli": signs.cli,
+                "name": signs.name,
+                "way": signs.way,
+                "answers": signs.answers,
+            },
+            writes=True,
+        )
+    except _UNREACHED as why:  # a name taken, or one that will not do
+        return Made(why=str(why))
+    return Made(provider=one, copied=await _copied(daemon, one, signs.also))
 
 
-def _copied(one: Provider, among: Sequence[str]) -> tuple[str, ...]:
-    """Writes one account down for the other backends it was asked to be, where each takes it.
+async def signs_in(
+    host: App[None], one: Provider, answers: Mapping[str, str]
+) -> tuple[bool, int, str]:
+    """Signs an account of this machine's daemon in by its way's own command, here.
+
+    The daemon makes the account where there is none, and says what its sign-in runs
+    (`accounts.login`); this runs it on this terminal, handed over for as long as it owns it.
 
     Args:
+      host: The interface holding the terminal.
+      one: The account, by its CLI, its name and the way it is made by.
+      answers: What its way was answered with now.
+
+    Returns:
+      Whether the account is there to have been signed in, what its command exited with, and
+      why it went wrong where it did.
+    """
+    import asyncio
+    import os
+
+    try:
+        said = await asyncio.to_thread(
+            _rpc,
+            LOCAL_DAEMON,
+            "accounts.login",
+            {
+                "cli": one.cli,
+                "name": one.name,
+                "way": one.way,
+                "answers": dict(answers),
+            },
+            writes=True,
+        )
+    except _UNREACHED as why:  # a name taken, an answer missing
+        return False, 0, str(why)
+    argv = [str(each) for each in cast("list[Any]", said.get("argv") or [])]
+    env = {
+        **os.environ,
+        **{
+            str(key): str(value)
+            for key, value in cast("dict[str, Any]", said.get("env") or {}).items()
+        },
+    }
+    try:
+        with handed_over(host):
+            status = _ran(argv, env, str(said.get("cwd") or "") or None)
+    except OSError as why:  # the backend's own command is not on this machine
+        return True, 127, f"{argv[0] if argv else one.way}: {why}"
+    return True, status, ""
+
+
+def _ran(argv: Sequence[str], env: Mapping[str, str], cwd: str | None) -> int:
+    """Runs a command on this process's own terminal, and waits for it.
+
+    A ctrl-c at the terminal is the command's: it reaches the whole group, and the interface
+    waiting underneath is not what it was meant for.
+
+    Returns:
+      Its exit status, or 128 plus the signal that ended it.
+    """
+    import signal
+    import subprocess
+
+    started = subprocess.Popen(list(argv), env=dict(env), cwd=cwd)
+    was = None
+    if threading.current_thread() is threading.main_thread():
+        with contextlib.suppress(OSError, ValueError):
+            was = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        status = started.wait()
+    finally:
+        if was is not None:
+            with contextlib.suppress(OSError, ValueError):
+                signal.signal(signal.SIGINT, was)
+    return 128 - status if status < 0 else status
+
+
+async def _copied(daemon: str, one: Provider, among: Sequence[str]) -> tuple[str, ...]:
+    """Has an account written down for the other backends it was asked to be, where each takes it.
+
+    Args:
+      daemon: The daemon that keeps it, by name.
       one: The account.
       among: The other backends it was switched on for, on the form it was made on.
 
     Returns:
       The ones it was written down for: a backend that will not take it is one it is not.
     """
-    accounts = _hmz().accounts
+    import asyncio
+
     copied: list[str] = []
     for cli in among:
         try:
-            accounts.copies(one, cli)
-        except (OSError, ValueError):
+            await asyncio.to_thread(
+                _rpc,
+                daemon,
+                "accounts.copy",
+                {"cli": one.cli, "name": one.name, "into": cli},
+                writes=True,
+            )
+        except _UNREACHED:
             continue
         copied.append(cli)
     return tuple(copied)
 
 
-async def asks(cli: str, name: str) -> tuple[int, str]:
+async def asks(cli: str, name: str, *, daemon: str = "") -> tuple[int, str]:
     """Asks a new account's CLI what it runs, so that there is a list when one is asked for.
 
     Here rather than where an account is written down: what a backend runs is that account's
@@ -4372,6 +4658,7 @@ async def asks(cli: str, name: str) -> tuple[int, str]:
     Args:
       cli: The backend the account is for.
       name: What the account is called.
+      daemon: The daemon that keeps it, by name, or "" for this machine's.
 
     Returns:
       How many models it said it runs, and why it would not say where it would not -- which
@@ -4382,12 +4669,84 @@ async def asks(cli: str, name: str) -> tuple[int, str]:
     from rich.text import Text
 
     try:
-        found = await asyncio.to_thread(_hmz().accounts.ask, cli, name)
-    except Exception as why:  # noqa: BLE001 -- a CLI that will not say is one to ask again later
+        listed = await asyncio.to_thread(
+            _rpc,
+            daemon or LOCAL_DAEMON,
+            "accounts.models",
+            {"cli": cli, "name": name},
+            writes=True,
+        )
+    except _UNREACHED as why:
         # As plain words: what a CLI says on its way out is often coloured for a terminal,
         # and escape codes read into markup are markup nobody wrote.
         return 0, Text.from_ansi(str(why)).plain.strip() or type(why).__name__
-    return len(found), ""
+    for each in cast("list[dict[str, Any]]", listed.get("accounts") or []):
+        if each.get("cli") == cli and each.get("name") == name:
+            return len(each.get("models") or ()), ""
+    return 0, ""
+
+
+def _catalogued(
+    said: Mapping[str, Any],
+) -> dict[tuple[str, str], tuple[tuple[Model, ...], str]]:
+    """What `flows.backends` says each account of each CLI runs, and when it was asked.
+
+    Args:
+      said: What it answered.
+
+    Returns:
+      By CLI and account -- "" for the machine's own -- the models, and when the CLI was
+      last asked, "" for never.
+    """
+    found: dict[tuple[str, str], tuple[tuple[Model, ...], str]] = {}
+    for cli, held in cast("dict[str, Any]", said.get("clis") or {}).items():
+        profile = backends.named(cli)
+        swarms = profile.swarms if profile is not None else False
+        accounts: object = cast("dict[str, Any]", held or {}).get("accounts")
+        for one in cast("list[dict[str, Any]]", accounts or []):
+            found[cli, str(one.get("name") or "")] = (
+                tuple(
+                    Model(
+                        str(model.get("name") or ""),
+                        tuple(str(effort) for effort in model.get("efforts") or ()),
+                        swarms,
+                    )
+                    for model in cast("list[dict[str, Any]]", one.get("models") or [])
+                ),
+                str(one.get("asked") or ""),
+            )
+    return found
+
+
+def catalogued() -> dict[tuple[str, str], tuple[tuple[Model, ...], str]]:
+    """What this machine's daemon says each account of each installed CLI runs.
+
+    Blocking: asked off the event loop. Nothing at all for a daemon that was not reached.
+
+    Returns:
+      As :func:`_catalogued` reads it.
+    """
+    try:
+        said = cast("dict[str, Any]", _rpc(LOCAL_DAEMON, "flows.backends") or {})
+    except _UNREACHED:
+        return {}
+    return _catalogued(said)
+
+
+async def _asked_models(cli: str, name: str) -> tuple[Model, ...]:
+    """Asks a CLI what it runs as one account of this machine, and reads back what it said.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If the daemon was not reached, or the
+        CLI would not say, saying why.
+    """
+    import asyncio
+
+    await asyncio.to_thread(
+        _rpc, LOCAL_DAEMON, "accounts.models", {"cli": cli, "name": name}, writes=True
+    )
+    found = await asyncio.to_thread(catalogued)
+    return found.get((cli, name), ((), ""))[0]
 
 
 @contextlib.contextmanager
@@ -4472,6 +4831,7 @@ class Signing(Form[Signs]):
 
     def __init__(
         self,
+        kept: Kept,
         cli: str = "",
         way: Way | None = None,
         name: str = "",
@@ -4482,6 +4842,8 @@ class Signing(Form[Signs]):
         """Initializes the answering.
 
         Args:
+          kept: What the daemon the account is kept by keeps, read before the form is put
+            up: its CLIs, the ways into each, and the accounts it has already.
           cli: The backend this account is for, or "" to ask which on the form.
           way: The way in it is being made by, for one that already has one -- one being
             corrected or signed in again -- or None to ask which on the form.
@@ -4492,26 +4854,29 @@ class Signing(Form[Signs]):
             signing one in again does not.
         """
         super().__init__()
-        hmz = _hmz()
+        self._kept = kept
         self._making = way is None
         self._fixed = bool(cli)
         self._name = name
         self._held = dict(held or {})
         self._copies = copies
-        #: What is installed here, read once: the form is redrawn per keystroke.
-        self._here = frozenset(_hmz().installed())
-        names = [profile.name for profile in hmz.backends()]
+        #: What is installed where the account is kept.
+        self._here = kept.here
+        names = kept.clis()
         #: The backends a new account could be for, the ones installed here first.
         self._clis = [one for one in names if one in self._here] + [
             one for one in names if one not in self._here
         ]
         #: Every name an account is kept under already, on any backend: a name taken
         #: nowhere is one a copy lands under without writing over anything.
-        self._taken = frozenset(one.name for one in hmz.accounts.all())
+        self._taken = frozenset(one.name for one in kept.accounts())
+        #: Which other backends an account could go to, by what decides it: worked out once
+        #: for each, since the form is redrawn per keystroke.
+        self._serves: dict[tuple[str, str, tuple[str, ...]], tuple[str, ...]] = {}
         cli = cli or (self._clis[0] if self._clis else "")
         self._typed_in = {_CLI: cli, _BY: way.name if way else ""}
         if not way:
-            ways = hmz.accounts.ways(cli)
+            ways = kept.ways(cli)
             self._typed_in[_BY] = ways[0].name if ways else ""
         self._defaults()
         # And what the account being corrected holds, less its secrets: only what may be
@@ -4538,7 +4903,7 @@ class Signing(Form[Signs]):
 
     def _way(self) -> Way | None:
         """The way in it is made by, as the form now says."""
-        return _hmz().accounts.way(self._cli(), self._typed_in.get(_BY, ""))
+        return self._kept.way(self._cli(), self._typed_in.get(_BY, ""))
 
     def _defaults(self) -> None:
         """Answers what has an answer nobody need be asked for, as the way in now stands.
@@ -4565,25 +4930,28 @@ class Signing(Form[Signs]):
         self._fresh.add(_CALLED)
 
     def _among(self) -> list[str]:
-        """The other backends this account could be written down for, as it now stands."""
-        from hmz.coganchor.providers import Provider
+        """The other backends this account could be written down for, as it now stands.
 
+        What it will hold, by name, whether or not it has been typed yet: the rows asking
+        about the other backends must not come and go under the typing. Only the ones the
+        daemon keeping it drives.
+        """
         way = self._way()
         if not self._copies or way is None:
             return []
+        names: tuple[str, ...] = ()
         if not way.asks and not way.argv:
             try:
-                env = _hmz().accounts.env(self._typed_in.get(_TYPED, ""))
+                typed = variables_of(self._typed_in.get(_TYPED, ""))
             except ValueError:
-                env = {}
+                typed = {}
             # Left blank while correcting, it keeps what it holds, and goes where that goes.
-            env = env or dict(self._held)
-        else:
-            # What it will hold, by name, whether or not it has been typed yet: the rows
-            # asking about the other backends must not come and go under the typing.
-            env = {one.env: "_" for one in way.asks if one.keep} | dict(way.sets)
-        one = Provider(cli=self._cli(), name=self._name, way=way.name, env=env)
-        return list(_hmz().accounts.serves(one))
+            names = tuple(typed or self._held)
+        decides = (self._cli(), way.name, names)
+        if decides not in self._serves:
+            self._serves[decides] = _serving(*decides)
+        clis = self._kept.clis()
+        return [one for one in self._serves[decides] if one in clis]
 
     def _also(self, cli: str) -> bool:
         """Whether the account is to be written down for another backend as well.
@@ -4598,7 +4966,7 @@ class Signing(Form[Signs]):
             return said == _YES
         if self._making:
             return cli in self._here
-        return _hmz().accounts.find(cli, self._name) is not None
+        return self._kept.find(cli, self._name) is not None
 
     def asked(self) -> list[Question]:
         """Which CLI and way, its name, what its way asks, and where else it goes."""
@@ -4664,7 +5032,7 @@ class Signing(Form[Signs]):
         name = self._name or self._typed_in.get(_CALLED, "")
         for other in self._among():
             about = t("Installed") if other in self._here else t("Not installed")
-            if self._making and name and _hmz().accounts.find(other, name) is not None:
+            if self._making and name and self._kept.find(other, name) is not None:
                 about += _DOT + t("overwrites {account}", account=f"{other}/{name}")
             rows.append(
                 Question(
@@ -4684,7 +5052,7 @@ class Signing(Form[Signs]):
         if held == _CLI:
             return self._clis
         if held == _BY:
-            return [one.name for one in _hmz().accounts.ways(self._cli())]
+            return [one.name for one in self._kept.ways(self._cli())]
         if held.startswith(_ALSO):
             return (_YES, _NO)
         return ()
@@ -4700,10 +5068,9 @@ class Signing(Form[Signs]):
         drop = super().dropping(row)
         if row != _BY:
             return drop
-        accounts = _hmz().accounts
-        heading = accounts.GATEWAY
+        heading = self._kept.gateway
         group = [one._replace(group=heading) for one in drop.values if _routed(one)]
-        if wants := accounts.wants(self._cli()):
+        if wants := self._kept.wants(self._cli()):
             group.append(Value("", wants, group=heading, inert=True))
         own = [one for one in drop.values if not _routed(one)]
         return drop._replace(values=[*own, *group])
@@ -4717,7 +5084,7 @@ class Signing(Form[Signs]):
         if held.startswith(_ALSO):
             return
         if held == _CLI:
-            ways = _hmz().accounts.ways(self._cli())
+            ways = self._kept.ways(self._cli())
             self._typed_in[_BY] = ways[0].name if ways else ""
         # Which others it goes to is asked again of what it now is.
         for one in [key for key in self._typed_in if key.startswith(_ALSO)]:
@@ -4803,7 +5170,6 @@ class Signing(Form[Signs]):
         What is missing is said where it was typed rather than raised at whoever opened the
         form: a question left blank is a question to answer, and this is where it happens.
         """
-        accounts = _hmz().accounts
         way = self._way()
         cli = self._cli()
         if way is None:
@@ -4815,6 +5181,10 @@ class Signing(Form[Signs]):
             self._fill()
             return
         name = (self._name or self._typed_in.get(_CALLED, "")).strip()
+        if why := name_refused(name):
+            self._wrong = why
+            self._fill()
+            return
         answers = {
             one.env: value
             for one in way.asks
@@ -4832,18 +5202,17 @@ class Signing(Form[Signs]):
         # stepped on is on no row of the form now, and nothing on no row is written down.
         typed = not way.asks and not way.argv
         try:
-            accounts.where(cli, name)
             if typed and (said := self._typed_in.get(_TYPED, "").strip()):
                 # Read here rather than where the account is made, so that a line that is not
                 # a variable is said on the row it was typed on.
-                answers |= accounts.env(said.replace("\r", "\n"))
+                answers |= variables_of(said.replace("\r", "\n"))
             elif typed and not self._making:
                 answers |= self._held  # left blank, so kept as they were
         except ValueError as why:
             self._wrong = str(why)
             self._fill()
             return
-        if self._making and accounts.find(cli, name) is not None:
+        if self._making and self._kept.find(cli, name) is not None:
             self._wrong = t(
                 "{cli} already has an account named {name}; edit "
                 "that one from its row, or pick another name.",
@@ -4852,7 +5221,7 @@ class Signing(Form[Signs]):
             )
             self._fill()
             return
-        if still := accounts.asks(way, answers):
+        if still := unanswered(way, answers):
             self._wrong = t("{what} still has to be filled in.", what=still[0])
             self._fill()
             return
@@ -5211,9 +5580,26 @@ class Agent(Drafts[Runs]):
         #: is redrawn each time the cursor moves, and reading it is reading a file.
         self._catalogue: tuple[Model, ...] | None = None
         self._read_for: tuple[str, str] = ("", "")
+        #: What this machine's daemon says each account of each CLI runs, and when it was
+        #: asked: read once the sheet is up, and again whenever an account is asked.
+        self._offers: dict[tuple[str, str], tuple[tuple[Model, ...], str]] = {}
         #: What became of asking a CLI what it runs, said under the rows rather than raised
         #: at whoever opened the sheet.
         self._said = ""
+
+    def on_mount(self) -> None:
+        """Asks, and then what each account runs, which the model row reads."""
+        super().on_mount()
+        self._reads_offers()
+
+    @work
+    async def _reads_offers(self) -> None:
+        """Reads what each account of each CLI runs, off the event loop, and draws it."""
+        import asyncio
+
+        self._offers = await asyncio.to_thread(catalogued)
+        self._catalogue, self._read_for = None, ("", "")
+        self._fill()
 
     def _ask(self) -> None:
         """Says whose agent this is, and what setting it up settles."""
@@ -5320,7 +5706,7 @@ class Agent(Drafts[Runs]):
         if self._catalogue is None or self._read_for != (self._cli, self._provider):
             self._read_for = (self._cli, self._provider)
             self._catalogue = (
-                _hmz().accounts.models(self._cli, self._provider)
+                self._offers.get((self._cli, self._provider), ((), ""))[0]
                 if self._provider
                 else self._agents.get(self._cli, ())
             )
@@ -5359,7 +5745,7 @@ class Agent(Drafts[Runs]):
         # run wide. A model that does not take it is asked for at the effort alone.
         wide = SWARM if self._swarm and self._swarms() else ""
         return Runs(
-            f"{self._cli}/{self._model}:{wide}{backends.written(self._effort)}",
+            f"{self._cli}/{self._model}:{wide}{effort_written(self._effort)}",
             self._provider,
         )
 
@@ -5469,16 +5855,29 @@ class Agent(Drafts[Runs]):
 
     async def _chose_account(self, showing: App[None]) -> None:
         """Asks which account its turns run as, out of that CLI's own."""
+        import asyncio
+
         if not self._cli:
             self._said = t("pick a CLI first: the accounts are the CLI's")
             return
-        chosen = await showing.push_screen_wait(Accounts(self._cli, self._provider))
+        try:
+            held = await asyncio.to_thread(kept, LOCAL_DAEMON)
+        except _UNREACHED as why:
+            self._said = bad(escape(str(why)))
+            return
+        chosen = await showing.push_screen_wait(
+            Accounts(self._cli, self._provider, held)
+        )
         if chosen is None or chosen == self._provider:
             return
         # What one account may name is not what another may: the models are the account's.
         self._provider, self._said = chosen, ""
         self.changed()
-        if chosen and not _hmz().accounts.asked(self._cli, chosen):
+        # Read again: the account may have been made a moment ago, on the sheet it was
+        # chosen on.
+        self._offers = await asyncio.to_thread(catalogued)
+        self._catalogue, self._read_for = None, ("", "")
+        if chosen and not self._offers.get((self._cli, chosen), ((), ""))[1]:
             # One never asked -- one just made, most often -- is asked now, without holding
             # the sheet up: the model row is what it is asked for.
             self._asks_models()
@@ -5492,9 +5891,13 @@ class Agent(Drafts[Runs]):
             name=escape(f"{cli}@{provider}" if provider else cli),
         )
         self._fill()
+        import asyncio
+
         runs, why = await asks(cli, provider)
+        offers = await asyncio.to_thread(catalogued)
         if (self._cli, self._provider) != (cli, provider):
             return  # chosen away from while it was asked, which is somebody else's answer
+        self._offers = offers
         self._catalogue, self._read_for = None, ("", "")
         self._said = (
             ""
@@ -5521,9 +5924,12 @@ class Agent(Drafts[Runs]):
         if chosen is None:
             return
         self._model, self._said = chosen, ""
-        if not self._provider:
-            # Checked again in there, perhaps: what the CLI runs is what it said last, not
-            # what it had said when this sheet was opened.
+        # Checked again in there, perhaps: what the CLI runs is what it said last, not what
+        # it had said when this sheet was opened.
+        if self._provider:
+            asked = self._offers.get((self._cli, self._provider), ((), ""))[1]
+            self._offers[self._cli, self._provider] = (catalogue.models, asked)
+        else:
             self._agents[self._cli] = catalogue.models
         self._catalogue, self._read_for = None, ("", "")
         efforts = self._efforts()
@@ -5621,15 +6027,17 @@ class Accounts(Picks):
     )
     adds = t("Add account")
 
-    def __init__(self, backend: str, current: str = "") -> None:
+    def __init__(self, backend: str, current: str, held: Kept) -> None:
         """Initializes the choosing.
 
         Args:
           backend: The CLI whose accounts these are.
           current: The account it runs as now, or "" for the machine's own.
+          held: What this machine's daemon keeps, read before the sheet was put up.
         """
         super().__init__(current)
         self._backend = backend
+        self._held = held
         self._said = ""
 
     def crumb(self) -> str:
@@ -5638,7 +6046,7 @@ class Accounts(Picks):
 
     def rows(self) -> list[tuple[str, str, str]]:
         """The machine's own first, and then every account that CLI has here."""
-        found = _hmz().accounts.all(self._backend)
+        found = [one for one in self._held.accounts(self._backend) if one.name]
         if self._backend == "dsh":
             # Only the accounts a turn of it would actually run under. Its driver refuses one
             # made some other way -- dsh is the one backend with no `env` way, so an account
@@ -5699,6 +6107,8 @@ class Accounts(Picks):
         its CLI what it runs. Unless its own way in failed, which is said under the list and
         left for whoever is looking to decide about.
         """
+        import asyncio
+
         if self.opening():
             return
         showing = cast(
@@ -5711,8 +6121,12 @@ class Accounts(Picks):
             self.opened()
         if outcome.why:
             self._said = bad(escape(outcome.why))
+        if outcome.provider is None or outcome.status:
+            # It may have been made and then failed: look again.
+            with contextlib.suppress(*_UNREACHED):
+                self._held = await asyncio.to_thread(kept, LOCAL_DAEMON)
         if outcome.provider is None:
-            self._rows = None  # it may have been made and then failed; look again
+            self._rows = None
             self._fill()
             return
         if outcome.status:
@@ -5814,16 +6228,12 @@ class Catalogue(Picks):
         all: an interface that stopped redrawing while either ran would be one that looked as
         though it had gone away.
         """
-        import asyncio
-
         if not self._backend or self._asking:
             return
         self._asking, self._said = True, ""
         self._fill()
         try:
-            found = await asyncio.to_thread(
-                _hmz().accounts.ask, self._backend, self._provider
-            )
+            found = await _asked_models(self._backend, self._provider)
         except Exception as why:  # noqa: BLE001 -- a CLI that would not answer, however
             # Said under the list rather than raised at whoever opened the sheet: a CLI that
             # is not signed in cannot say what it runs, and the question here still stands.
@@ -6154,9 +6564,6 @@ _WORDED = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
 #: (:func:`hmz.model.nous.loops`).
 _AMONG_THEM = (" comes round", ", which is no nous written down")
 
-#: No effort, as a concrete nous names it: `hmz.coganchor.backends.AUTO`.
-_NO_EFFORT = "auto"
-
 
 class _Book:
     """The nous of one daemon as the nous forms are drawn from and checked against.
@@ -6405,9 +6812,7 @@ class NousForm(Form["Nous | str"]):
             (),
         )
         return list(
-            dict.fromkeys(
-                (_NO_EFFORT, *map(str, found), *((effort,) if effort else ()))
-            )
+            dict.fromkeys((AUTO, *map(str, found), *((effort,) if effort else ())))
         )
 
     def asked(self) -> list[Question]:
@@ -6507,7 +6912,7 @@ class NousForm(Form["Nous | str"]):
             return ""
         if one.held == _EFFORT:
             parts = self._parts()
-            return (parts[3] if parts else "") or _NO_EFFORT
+            return (parts[3] if parts else "") or AUTO
         if one.held == _OF_GRAPH:
             return _graph_said(self._graph)
         if one.held == _THEN:
@@ -8106,19 +8511,6 @@ class Providers(Pages):
             key=lambda one: (one.cli, not one.name, one.name),
         )
 
-    def _held_by(self, one: Provider) -> dict[str, str]:
-        """What an account holds, as its form is to start from.
-
-        Read off this machine's own store where that is the daemon's -- every value there,
-        so that what may be drawn back is -- and otherwise its variables by name alone, each
-        of which a blank row then keeps.
-        """
-        if self._target == LOCAL_DAEMON:
-            found = _hmz().accounts.find(one.cli, one.name)
-            if found is not None:
-                return dict(found.env)
-        return dict(one.env)
-
     @staticmethod
     def _named(one: Provider) -> str:
         """One account as it is keyed here, which is by the CLI it belongs to and its name."""
@@ -8282,16 +8674,26 @@ class Providers(Pages):
 
         A secret is never read back on to the screen, so one left blank keeps what it holds
         and one typed replaces it: a key is written once and read never. Which other backends
-        hold it too is asked on the same form, so a rotated key is typed once.
+        hold it too is asked on the same form, so a rotated key is typed once. One made by a
+        way that runs the CLI's own sign-in is corrected by signing it in again, which is what
+        writes what it holds.
 
         Args:
           one: The account.
         """
+        import asyncio
+
         if not one.name:
             self._said = self._machines(one.cli)
             self._fill()
             return
-        way = _hmz().accounts.way(one.cli, one.way)
+        try:
+            held = await asyncio.to_thread(kept, self._target)
+        except _UNREACHED as why:
+            self._said = bad(escape(str(why)))
+            self._fill()
+            return
+        way = held.way(one.cli, one.way)
         if way is None:
             self._said = bad(
                 t(
@@ -8302,18 +8704,15 @@ class Providers(Pages):
             )
             self._fill()
             return
+        if way.argv:
+            self._again(one, asking=True)
+            return
         showing = cast(
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
-        if (way.argv or not way.asks) and self._target != LOCAL_DAEMON:
-            # A way in that runs the CLI's own sign-in is corrected at a terminal, and one
-            # that takes variables of its own is written whole: neither is a daemon's to take.
-            self._said = _elsewhere(t("Edit"))
-            self._fill()
-            return
         signs = await showing.push_screen_wait(
-            Signing(one.cli, way, one.name, self._held_by(one))
+            Signing(held, one.cli, way, one.name, dict(one.env))
         )
         if signs is None:
             return  # walked out, which corrects nothing
@@ -8337,6 +8736,8 @@ class Providers(Pages):
         saved. What it runs is asked afterwards, without holding the page up: see
         :meth:`_probes`.
         """
+        import asyncio
+
         if self.opening():
             return
         showing = cast(
@@ -8344,12 +8745,17 @@ class Providers(Pages):
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
         try:
-            signs = await showing.push_screen_wait(Signing())
+            held = await asyncio.to_thread(kept, self._target)
+            signs = await showing.push_screen_wait(Signing(held))
+        except _UNREACHED as why:
+            self._said = bad(escape(str(why)))
+            self._fill()
+            return
         finally:
             self.opened()
         if signs is None:
             return  # walked out of, which changes nothing
-        outcome = await self._makes(showing, signs)
+        outcome = await signed(showing, held, signs, daemon=self._target)
         one = outcome.provider
         if one is None:  # walked out, or a name or a directory that will not do
             if outcome.why:
@@ -8362,7 +8768,7 @@ class Providers(Pages):
                 "{name} saved to {path}",
                 name=f"{escape(one.cli)}/{escape(one.name)}",
                 path=escape(
-                    str(one.at) if self._target == LOCAL_DAEMON else self._target
+                    t(_LOCAL) if self._target == LOCAL_DAEMON else self._target
                 ),
             )
             + "[/dim]"
@@ -8410,101 +8816,6 @@ class Providers(Pages):
             return
         self._probes(one, copied=outcome.copied)
 
-    async def _makes(self, host: App[None], signs: Signs) -> Made:
-        """Makes the account its form answered, on the daemon these accounts are kept by.
-
-        Over its methods, where the way in is answers alone. One that runs the CLI's own
-        sign-in owns a terminal while it runs, which only this machine has: it is made here
-        where the daemon is this machine's, and said rather than done where it is not.
-
-        Args:
-          host: The interface, which hands the terminal over while a login owns it.
-          signs: What the form answered.
-
-        Returns:
-          What came of it, as :func:`made` answers.
-        """
-        import asyncio
-
-        from hmz.coganchor.providers import Provider
-
-        way = _hmz().accounts.way(signs.cli, signs.way)
-        if (
-            way is None
-        ):  # the form steps through that backend's own, so there are none else
-            return Made(
-                why=t(
-                    "{way} is not a sign-in method for {cli}.",
-                    way=signs.way,
-                    cli=signs.cli,
-                )
-            )
-        if way.argv:
-            if self._target == LOCAL_DAEMON:
-                return _signed_here(host, signs)
-            return Made(why=t(_LOCAL_ONLY, what=signs.way))
-        named = {"cli": signs.cli, "name": signs.name}
-        try:
-            await asyncio.to_thread(
-                _rpc,
-                self._target,
-                "accounts.create",
-                {**named, "way": signs.way, "answers": signs.answers},
-                writes=True,
-            )
-        except _UNREACHED as why:  # a name taken, or one that will not do
-            return Made(why=str(why))
-        copied: list[str] = []
-        for cli in signs.also:
-            try:
-                await asyncio.to_thread(
-                    _rpc,
-                    self._target,
-                    "accounts.copy",
-                    {**named, "into": cli},
-                    writes=True,
-                )
-            except _UNREACHED:
-                continue  # a backend that will not take it is one it is not copied to
-            copied.append(cli)
-        made = Provider(
-            cli=signs.cli,
-            name=signs.name,
-            way=signs.way,
-            env=dict.fromkeys(signs.answers, _KEPT),
-        )
-        return Made(provider=made, copied=tuple(copied))
-
-    async def _counts(self, one: Provider) -> tuple[int, str]:
-        """Asks the daemon what one account's CLI runs as it, as :func:`asks` answers.
-
-        Args:
-          one: The account.
-
-        Returns:
-          How many models it said it runs, and why it would not say where it would not.
-        """
-        import asyncio
-
-        from rich.text import Text
-
-        try:
-            listed = await asyncio.to_thread(
-                _rpc,
-                self._target,
-                "accounts.models",
-                {"cli": one.cli, "name": one.name},
-                writes=True,
-            )
-        except _UNREACHED as why:
-            # As plain words: what a CLI says on its way out is often coloured for a
-            # terminal, and escape codes read into markup are markup nobody wrote.
-            return 0, Text.from_ansi(str(why)).plain.strip() or type(why).__name__
-        for each in listed.get("accounts") or ():
-            if each.get("cli") == one.cli and each.get("name") == one.name:
-                return len(each.get("models") or ()), ""
-        return 0, ""
-
     @work
     async def _probes(self, one: Provider, *, copied: tuple[str, ...] = ()) -> None:
         """Asks a new account's CLI what it runs, saying so while it does and after.
@@ -8525,7 +8836,7 @@ class Providers(Pages):
             t("Asking {name} for models…", name=escape(f"{one.cli}@{one.name}")),
         )
         self._fill()
-        runs, why = await self._counts(one)
+        runs, why = await asks(one.cli, one.name, daemon=self._target)
         self._asking.discard(named)
         said = self._landed(one, 0, runs=runs, why=why)
         if copied:
@@ -8581,24 +8892,33 @@ class Providers(Pages):
         )
 
     @work
-    async def _again(self, one: Provider) -> None:
+    async def _again(self, one: Provider, *, asking: bool = False) -> None:
         """Runs one account's own way in again, asking for whatever it still needs.
 
         Args:
           one: The account.
+          asking: Whether to ask everything its way asks, which correcting it does, rather
+            than only what it does not hold.
         """
-        accounts = _hmz().accounts
+        import asyncio
+
         if not one.name:
             self._said = self._machines(one.cli)
             self._fill()
             return
         if self._target != LOCAL_DAEMON:
             # The CLI's own sign-in owns a terminal while it runs, which only this machine has.
-            self._said = _elsewhere(t("Sign in again"))
+            self._said = _elsewhere(t("Edit") if asking else t("Sign in again"))
             self._fill()
             return
-        one = accounts.find(one.cli, one.name) or one
-        way = accounts.way(one.cli, one.way)
+        try:
+            held = await asyncio.to_thread(kept, LOCAL_DAEMON)
+        except _UNREACHED as why:
+            self._said = bad(escape(str(why)))
+            self._fill()
+            return
+        one = held.find(one.cli, one.name) or one
+        way = held.way(one.cli, one.way)
         if way is None or not way.argv:
             self._said = t(
                 "{name} was made by {way}, which runs no command "
@@ -8612,21 +8932,23 @@ class Providers(Pages):
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
-        # What it already holds answers what it can. A key the CLI keeps in its own store is
-        # not among them -- it was never kept here -- so it is asked for again.
-        answers = dict(one.env)
-        if accounts.asks(way, answers):
+        # What it already holds answers what it can, by name: the daemon keeps the values. A
+        # key the CLI keeps in its own store is not among them -- it was never kept here -- so
+        # it is asked for again.
+        answers: dict[str, str] = {}
+        if asking or unanswered(way, dict(one.env)):
             signs = await showing.push_screen_wait(
-                Signing(one.cli, way, one.name, copies=False)
+                Signing(held, one.cli, way, one.name, dict(one.env), copies=False)
             )
             if signs is None:
                 return  # walked out, which signs nothing in and changes nothing
-            answers |= signs.answers
-        try:
-            with handed_over(showing):
-                status = accounts.sign_in(one, way, answers)
-        except OSError as why:  # the backend's own command is not on this machine
-            self._said = bad(escape(f"{way.argv[0]}: {why}"))
+            answers = {
+                key: value for key, value in signs.answers.items() if value != _KEPT
+            }
+        there, status, why = await signs_in(showing, one, answers)
+        if not there or why:
+            # Refused before it ran, or the backend's own command is not on this machine.
+            self._said = bad(escape(why))
             self._fill()
             return
         self._told.append(
@@ -8637,7 +8959,7 @@ class Providers(Pages):
             )
             + "[/dim]"
             if not status
-            else f"hmz: {escape(way.argv[0])}: " + t("exit {status}", status=status)
+            else f"hmz: {escape(one.cli)}: " + t("exit {status}", status=status)
         )
         if status:
             self._said = self._landed(one, status, runs=0)
@@ -8700,10 +9022,11 @@ class Providers(Pages):
     def _writes_account(self, one: Provider, answers: Mapping[str, str]) -> None:
         """Writes one account down again with what its form was answered with.
 
-        Over the daemon's methods, which keep every variable not answered. A way in that runs
-        the CLI's own sign-in, or that takes variables of its own, is written whole on this
-        machine, which is the one place either is corrected: the page says so of any other.
-        So is one a variable was taken away from, on this machine's daemon.
+        Over the daemon's methods, which keep every variable not answered: a variable held
+        by name alone is one left as it is. Variables of your own typed again are the whole
+        of what the account sets, every value said, so one left out of them is one it no
+        longer sets: written down again whole, which keeping what is not answered would not
+        do.
 
         Args:
           one: The account.
@@ -8712,14 +9035,16 @@ class Providers(Pages):
         Raises:
           LookupError, OSError, RuntimeError, ValueError: If it was not written, saying why.
         """
-        accounts = _hmz().accounts
-        way = accounts.way(one.cli, one.way)
-        # A variable left blank is one taken away, which `accounts.correct` keeps instead.
-        drops = bool(set(one.env) - set(answers))
-        if self._target == LOCAL_DAEMON and (
-            way is None or way.argv or not way.asks or drops
-        ):
-            accounts.write(one.cli, one.name, one.way, answers)
+        said = {key: value for key, value in answers.items() if value != _KEPT}
+        if one.way == _OWN and said == dict(answers) and set(one.env) - set(said):
+            named = {"cli": one.cli, "name": one.name}
+            _rpc(self._target, "accounts.remove", named, writes=True)
+            _rpc(
+                self._target,
+                "accounts.create",
+                {**named, "way": one.way, "answers": said},
+                writes=True,
+            )
             return
         _rpc(
             self._target,
@@ -8727,9 +9052,7 @@ class Providers(Pages):
             {
                 "cli": one.cli,
                 "name": one.name,
-                "answers": {
-                    key: value for key, value in answers.items() if value != _KEPT
-                },
+                "answers": said,
             },
             writes=True,
         )
@@ -13196,7 +13519,7 @@ def agents_here() -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, 
         profile = backends.named(cli)
         swarms = profile.swarms if profile is not None else False
         return tuple(
-            backends.Model(
+            Model(
                 str(one.get("name") or ""),
                 tuple(str(effort) for effort in one.get("efforts") or ()),
                 swarms,

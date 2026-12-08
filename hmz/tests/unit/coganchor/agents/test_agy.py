@@ -27,7 +27,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import build
-from hmz.coganchor.providers import Provider
+from hmz.model.accounts import Provider
 
 from .doubles_u4 import fenceable
 from .doubles_u5 import afar, carried, configured, heard, line, option, spawning

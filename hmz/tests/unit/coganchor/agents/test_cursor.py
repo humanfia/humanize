@@ -28,8 +28,8 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.cursor import spelled
 from hmz.coganchor.agents.skills import Loaded
-from hmz.coganchor.backends import Model
 from hmz.coganchor.fence import Fence
+from hmz.model.accounts import Model
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_core import Run
 from tests.unit.coganchor.agents.doubles_u4 import Spawner, fenceable, offering

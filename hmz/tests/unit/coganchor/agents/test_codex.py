@@ -31,7 +31,7 @@ from hmz.coganchor.agents.base import KEEPING
 from hmz.coganchor.agents.codex import sandboxing, strict, turning
 from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.machines import AnchoredConfig
-from hmz.coganchor.providers import Provider
+from hmz.model.accounts import Provider
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, fenceable
 from tests.unit.coganchor.doubles_controller import controlled
@@ -1288,7 +1288,8 @@ def routed(monkeypatch: pytest.MonkeyPatch) -> list[_Gateway]:
         return _ROUTED if name == "gw" else Provider(cli, name, way="")
 
     monkeypatch.setattr(providers, "find", find)
-    monkeypatch.setattr(Provider, "swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.swaps", _unswapped)
+    monkeypatch.setattr("hmz.coganchor.providers.store.swaps", _unswapped)
     monkeypatch.setattr(gateway, "Gateway", _Gateway)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "lying-about")
     _Gateway.started = []

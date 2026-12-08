@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from hmz.coganchor.backends import SWARM
 from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
+from hmz.model.accounts import SWARM
+from hmz.model.board import ANYONE, FLOW, USER, WHOSE
 
 from .acp import AcpAgent, AcpAgentConfig, AcpSession, McpServer
 from .agy import (
@@ -27,7 +28,7 @@ from .base import (
     SessionBase,
     StreamSessionBase,
 )
-from .board import ANYONE, FLOW, USER, WHOSE, Board, Item, Refused
+from .board import Board, Item, Refused
 from .claude import ClaudeCodeAgent, ClaudeCodeAgentConfig, ClaudeCodeSession
 from .clis import Shelf
 from .codex import CodexAgent, CodexAgentConfig, CodexSession

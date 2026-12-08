@@ -65,7 +65,9 @@ env:
 
 subprocess:
   exec:
-    - "{python}"  # this machine's daemon, where none is present
+    - "{python}"  # this machine's daemon, where none is present; a sign-in's supervisor
+    - "{harness:sign-in}"  # Accounts.sign_in: what accounts.login says the sign-in runs
+    - /bin/sh  # Accounts.sign_in: a key a sign-in reads off its standard input, piped
     - ssh
     - git
   ipc:

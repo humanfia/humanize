@@ -48,7 +48,8 @@ from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
-from hmz.coganchor.providers.store import Provider
+from hmz.coganchor.providers import at
+from hmz.model.accounts import Provider
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_core import (
     Scripted,
@@ -1464,8 +1465,8 @@ def test_a_native_turn_brings_back_sessions_kept_under_a_home_it_projects(
 ) -> None:
     setting(KEEPING, value=True)
     team = Provider(cli="claude", name="team")
-    (team.at / "home").mkdir(parents=True)
-    (team.at / "home" / ".credentials.json").write_text("{}")
+    (at(team) / "home").mkdir(parents=True)
+    (at(team) / "home" / ".credentials.json").write_text("{}")
 
     class Signed(Scripted):
         @property
