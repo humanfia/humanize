@@ -7,19 +7,22 @@ installing, updating, searching, saving -- a bar of buttons under it. What is he
 this menu's own: its pages, and what each does.
 
 Two pages under the first screen. **Installed** is what there is to run: the flows installed
-out of a flowverse with the release each is at and a mark where a newer one is listed, and the
-flows of your own. Enter on one goes into what it runs on -- an
-agent or an environment per role it declares, what it takes, what a run of it may spend and
-whether it is profiled -- which is held until the menu is saved, as everything a menu holds
-is. **Flowverses** is where more come from: each index, the flows it lists, and each flow's
-releases newest first, any one of which is installed, switched to or taken away there and then.
-What runs git is done as it is asked for rather than held -- something already cloned is not a
-draft -- and said under the list and, once the menu is left, in the transcript.
+out of a flowverse with the version each is at and a mark where a newer one is listed, and the
+flows of your own, with whatever looked like a flow and was skipped said under them. Enter on
+one goes into what it runs on -- an agent or an environment per role it declares, what it
+takes, what a run of it may spend and whether it is profiled -- which is held until the menu
+is saved, as everything a menu holds is. **Flowverses** is where more come from: each one with
+where it is -- a git repository, an archive, or a directory -- and why it lists nothing where
+it does not, the flows it lists, and each flow's versions, the `v<semver>` ones newest first and
+then any other tag, any one of which is installed, switched to or taken away there and then.
+What runs git or downloads is done as it is asked for rather than held -- something already
+fetched is not a draft -- and said under the list and, once the menu is left, in the
+transcript.
 
 What is listed and what is done are asked of this machine's daemon (:class:`Shelf`), as `hmz
 flows`, `hmz flowverses` and the web page ask it, so that the daemon whose flows they are can be
-another one's. Nothing reaches a network to draw a page: an index is what the clone the last
-fetch left lists, and fetching one is a button.
+another one's. Nothing reaches a network to draw a page: a flowverse lists what the last fetch
+left of it, and fetching one is a button.
 """
 
 # The chrome is every sheet's own, and so are the pieces it is drawn with.
@@ -29,7 +32,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
 from dataclasses import dataclass, field
 from functools import partial
@@ -113,31 +115,35 @@ __all__ = [
     "Flowverse",
     "Index",
     "Installed",
+    "Listed",
     "Lists",
     "Offer",
-    "Release",
     "Removes",
     "Shelf",
     "Skipped",
     "Uninstalls",
+    "Version",
     "add",
     "fetch",
     "install",
+    "newer",
     "offered",
+    "ordered",
     "remove",
+    "source_of",
     "uninstall",
 ]
 
 #: The pages, by what each is called on the screen and in the code alike. The first screen of
 #: the two that are lists; what is installed; what a flow runs on; the flowverses; one
-#: flowverse's flows; and one flow's releases.
-HOME, INSTALLED, ROLES, VERSES, VERSE, RELEASES = (
+#: flowverse's flows; and one flow's versions.
+HOME, INSTALLED, ROLES, VERSES, VERSE, VERSIONS = (
     "home",
     "installed",
     "roles",
     "verses",
     "verse",
-    "releases",
+    "versions",
 )
 
 #: The page each goes back out to.
@@ -146,7 +152,7 @@ _UP = {
     VERSES: HOME,
     ROLES: INSTALLED,
     VERSE: VERSES,
-    RELEASES: VERSE,
+    VERSIONS: VERSE,
 }
 
 #: The rows of the roles page that are about the run rather than any role: what the flow
@@ -183,7 +189,7 @@ _ACT_KEEP = "keep-setup"
 #: What the menu of a flow or a flowverse opens it with, and copies of it.
 _ACT_OPEN, _ACT_NAME = "open", "copy-name"
 
-#: What says a row's flow is behind what its index lists.
+#: What says a row's flow is behind what its flowverse lists.
 _NEWER = "↑"
 
 #: The cards of the first screen: what each page is called, its mark -- a point for what
@@ -199,16 +205,17 @@ _CARDS = (
         VERSES,
         "Flowverses",
         humanfia.SQUARE,
-        "indexes of flows to install, update and add to",
+        "where flows are installed and updated from",
     ),
 )
 
-#: How a flowverse's index stands, by what its row says of it.
-_FETCHED, _UNFETCHED, _EDITED, _NO_ORIGIN = (
+#: How a flowverse stands, by what its row says of it.
+_FETCHED, _UNFETCHED, _EDITED, _NO_ORIGIN, _BROKEN = (
     "fetched",
     "not fetched",
     "edited",
     "no origin",
+    "broken",
 )
 
 
@@ -234,14 +241,34 @@ class Installed:
     Attributes:
       called: What it is offered under.
       verse: The flowverse it was installed out of.
-      listed: Its id, which is what that flowverse lists it as.
+      id: Its id, which is what that flowverse lists it as.
       version: The version installed: a tag, a ref, or `current`.
     """
 
     called: str
     verse: str
-    listed: str
+    id: str
     version: str
+
+
+#: What a flowverse's or a flow-ref's URL says it is: a git repository, an archive
+#: downloaded, or a directory or an archive on the daemon's machine.
+GIT, ARCHIVE, LOCAL_SOURCE = "git", "archive", "local"
+
+
+def source_of(url: str) -> str:
+    """Where a URL says something is: `git`, `archive` or `local`, or "" for no URL.
+
+    As a flowverse-ref or a flow-ref writes one: `git+<url>`, an archive's `https://` URL,
+    or a path.
+    """
+    if not url:
+        return ""
+    if url.startswith("git+"):
+        return GIT
+    if url.startswith(("https://", "http://")):
+        return ARCHIVE
+    return LOCAL_SOURCE
 
 
 @dataclass(frozen=True)
@@ -250,11 +277,12 @@ class Flowverse:
 
     Attributes:
       name: What it is called.
-      url: Where its index is fetched from, anything signed into it taken out, or "" for a
-        directory that is no clone of anything.
-      fetched: Whether its index has been cloned.
+      url: Where it is, as its flowverse-ref says, anything signed into it taken out, or ""
+        for a directory nothing names any more.
+      fetched: Whether there is anything of it here yet.
       fixed: Whether it is always listed and cannot be removed.
-      edited: Whether something is written into the clone of its index.
+      edited: Whether something is written into the clone of it.
+      error: Why it lists nothing, or "" for nothing wrong.
     """
 
     name: str
@@ -262,33 +290,34 @@ class Flowverse:
     fetched: bool
     fixed: bool
     edited: bool = False
+    error: str = ""
+
+    @property
+    def source(self) -> str:
+        """Where it comes from: `git`, `archive` or `local`, or "" for nowhere."""
+        return source_of(self.url)
 
 
 @dataclass(frozen=True)
-class Release:
+class Version:
     """One version of a flow a flowverse lists, as `flowverses.get` answers it.
 
     Attributes:
-      listed: The flow's id.
+      id: The flow's id.
       version: The version: a tag, a ref, or `current`.
-      description: What the flow says it does.
-      prerelease: Whether it says it is not ready.
-      license: Unused; "" always.
-      dependencies: Unused; empty always.
+      semver: Whether it is `v<semver>` or `<id>-v<semver>`: in order, and offered as an
+        update.
+      prerelease: Whether it is such a version that says it is not ready.
       ref: The git ref it is, where the daemon says.
       commit: The commit it is, where the daemon says.
-      ordered: Whether it is a `v<semver>` version, which compares with the others.
     """
 
-    listed: str
+    id: str
     version: str
-    description: str = ""
+    semver: bool = False
     prerelease: bool = False
-    license: str = ""
-    dependencies: Mapping[str, str] = field(default_factory=dict[str, str])
     ref: str = ""
     commit: str = ""
-    ordered: bool = False
 
 
 #: The semver of a tag, `v<semver>` or `<id>-v<semver>`.
@@ -304,56 +333,95 @@ def ordered(version: str) -> semver.Version | None:
 
 
 @dataclass(frozen=True)
-class Skipped:
-    """A manifest of an index that was not listed, and why.
+class Listed:
+    """One flow a flowverse lists, as `flowverses.get` answers it.
 
     Attributes:
-      at: The file.
+      id: What it is listed, installed and run as.
+      called: What it is offered under once installed, as `install` takes it.
+      kind: `flow` for one the flowverse holds, `flow-ref` for one it points at.
+      name: What it is shown as.
+      description: One line about it.
+      url: Where it is: the flow-ref's URL, or the flowverse's.
+      path: The directory of the flowverse it is in; "" for a flow-ref.
+      default: The version installed when none is named, "" where one has to be.
+      versions: Every version: the ones in order newest first, then the rest.
+    """
+
+    id: str
+    called: str = ""
+    kind: str = "flow"
+    name: str = ""
+    description: str = ""
+    url: str = ""
+    path: str = ""
+    default: str = ""
+    versions: tuple[Version, ...] = ()
+
+    @property
+    def source(self) -> str:
+        """Where it comes from: `git`, `archive` or `local`, or "" for nowhere said."""
+        return source_of(self.url)
+
+
+@dataclass(frozen=True)
+class Skipped:
+    """Something that could not be listed, and why.
+
+    Attributes:
+      at: Its `hmz.toml`'s directory or archive, on the daemon's machine.
       why: What was wrong with it, in a line.
+      whose: The flowverse it is in, where that is said; "" where it goes without saying.
     """
 
     at: PurePath
     why: str
+    whose: str = ""
 
 
 @dataclass(frozen=True)
 class Index:
-    """What one flowverse's index lists, as `flowverses.get` answers it, and what it could not.
+    """What one flowverse lists, as `flowverses.get` answers it, and what it could not.
 
     Attributes:
       verse: The flowverse.
-      releases: Every version of each flow it lists, by id, in order newest first.
-      skipped: Every entry that did not read, with why.
-      defaults: The version of each flow installed when none is named.
+      listed: Every flow it lists, by id.
+      skipped: Every entry and version that could not be listed, with why.
       error: Why it lists nothing, or "".
     """
 
     verse: str
-    releases: Mapping[str, tuple[Release, ...]] = field(
-        default_factory=dict[str, tuple[Release, ...]]
-    )
+    listed: Mapping[str, Listed] = field(default_factory=dict[str, Listed])
     skipped: tuple[Skipped, ...] = ()
-    defaults: Mapping[str, str] = field(default_factory=dict[str, str])
     error: str = ""
 
     def flows(self) -> list[str]:
-        """Every flow it has a release of, by what it calls it, alphabetically."""
-        return sorted(name for name, releases in self.releases.items() if releases)
+        """Every flow it lists that has a version, by id, alphabetically."""
+        return sorted(name for name, one in self.listed.items() if one.versions)
 
-    def versions(self, flow: str) -> list[Release]:
-        """Every release of one flow, by what the index calls it, newest first."""
-        return list(self.releases.get(flow, ()))
+    def find(self, flow: str) -> Listed | None:
+        """The flow of this id, or None."""
+        return self.listed.get(flow)
 
-    def release(self, flow: str, version: str) -> Release | None:
-        """One release of one flow, or None for one it does not list."""
+    def versions(self, flow: str) -> list[Version]:
+        """Every version of one flow: the ones in order newest first, then the rest."""
+        found = self.listed.get(flow)
+        return list(found.versions) if found is not None else []
+
+    def version(self, flow: str, version: str) -> Version | None:
+        """One version of one flow, or None for one it does not list."""
         return next(
             (one for one in self.versions(flow) if one.version == version), None
         )
 
-    def newest(self, flow: str) -> Release | None:
-        """The version installed by default, or None where one has to be named."""
-        chosen = self.defaults.get(flow, "")
-        return next((one for one in self.versions(flow) if one.version == chosen), None)
+    def default(self, flow: str) -> Version | None:
+        """The version installed when none is named, or None where one has to be named."""
+        found = self.listed.get(flow)
+        return self.version(flow, found.default) if found and found.default else None
+
+    def shown(self, flow: str) -> Version | None:
+        """The version a flow is shown by: its default, else the first it lists."""
+        return self.default(flow) or next(iter(self.versions(flow)), None)
 
 
 def _text(said: Mapping[str, Any], key: str) -> str:
@@ -398,6 +466,7 @@ def _verses_of(said: Mapping[str, Any]) -> list[Flowverse]:
             one.get("fetched") is True,
             one.get("fixed") is True,
             one.get("edited") is True,
+            _text(one, "error"),
         )
         for one in _rows(said, "verses")
         if _text(one, "name") not in MINE
@@ -406,31 +475,37 @@ def _verses_of(said: Mapping[str, Any]) -> list[Flowverse]:
 
 def _index_of(said: Mapping[str, Any]) -> Index:
     """What `flowverses.get` answers, as an index."""
-    releases: dict[str, tuple[Release, ...]] = {}
-    defaults: dict[str, str] = {}
+    listed: dict[str, Listed] = {}
     for one in _rows(said, "flows"):
-        listed = _text(one, "id")
-        releases[listed] = tuple(
-            Release(
-                listed,
-                _text(each, "version"),
-                _text(one, "description"),
-                each.get("prerelease") is True,
-                ref=_text(each, "ref"),
-                commit=_text(each, "commit"),
-                ordered=each.get("semver") is True,
-            )
-            for each in _rows(one, "versions")
+        flow = _text(one, "id")
+        listed[flow] = Listed(
+            flow,
+            _text(one, "flow"),
+            _text(one, "kind") or "flow",
+            _text(one, "name") or flow,
+            _text(one, "description"),
+            _text(one, "url"),
+            _text(one, "path"),
+            _text(one, "default"),
+            tuple(
+                Version(
+                    flow,
+                    _text(each, "version"),
+                    semver=each.get("semver") is True,
+                    prerelease=each.get("prerelease") is True,
+                    ref=_text(each, "ref"),
+                    commit=_text(each, "commit"),
+                )
+                for each in _rows(one, "versions")
+            ),
         )
-        defaults[listed] = _text(one, "default")
     return Index(
         _text(said, "name"),
-        releases,
+        listed,
         tuple(
             Skipped(PurePath(_text(one, "at")), _text(one, "why"))
             for one in _rows(said, "skipped")
         ),
-        defaults,
         _text(said, "error"),
     )
 
@@ -443,8 +518,8 @@ class Shelf:
     """What a daemon says about flows, asked once and asked again after anything lands.
 
     What `/flow` lists and what the Flows page lists are one reading: the flows there are to
-    run (`flows.list`), the installs they are of and the newer release each index lists and
-    the flowverses (`flowverses.list`), and what each index lists (`flowverses.get`). Each is
+    run (`flows.list`), the installs they are of and the newer version each flowverse lists
+    and the flowverses (`flowverses.list`), and what each one lists (`flowverses.get`). Each is
     asked the first time it is wanted and held until :meth:`forgets`. What is changed --
     installed, uninstalled, fetched, added, removed, copied, set up -- is asked of the same
     daemon, through :meth:`asks`.
@@ -463,6 +538,7 @@ class Shelf:
         self.daemon = daemon
         self._workspace = workspace
         self._offers: list[Offer] | None = None
+        self._passed: list[Skipped] | None = None
         self._listing: Mapping[str, Any] | None = None
         self._indexes: dict[str, Index] = {}
         #: Why the daemon was not answered since anything was last read, or "".
@@ -520,7 +596,31 @@ class Shelf:
                 Offer(_text(one, "name"), _text(one, "whose"), _text(one, "about"))
                 for one in _rows(said, "flows")
             ]
+            self._passed = [
+                Skipped(
+                    PurePath(_text(one, "at")), _text(one, "why"), _text(one, "whose")
+                )
+                for one in _rows(said, "skipped")
+            ]
         return self._offers
+
+    def skipped(self) -> list[Skipped]:
+        """What looks like a flow where flows are kept and is not on offer, and why."""
+        self.all()
+        return list(self._passed or ())
+
+    def entries(self, called: str) -> list[Offer]:
+        """The entry points of an installed flow there are to run, each as `<flow>:<key>`.
+
+        Args:
+          called: The flow, as it is offered: `@<flowverse>/<id>`, or bare for the official
+            flowverse's.
+
+        Returns:
+          Every one offered under its key, in the order the daemon lists them; nothing for a
+          flow of one entry point, which is offered bare.
+        """
+        return [one for one in self.all() if one.name.startswith(f"{called}:")]
 
     def _listed(self) -> Mapping[str, Any]:
         """What `flowverses.list` answers, asked once."""
@@ -529,21 +629,21 @@ class Shelf:
         return self._listing
 
     def installs(self) -> dict[tuple[str, str], Installed]:
-        """Every flow installed out of an index, by flowverse and what it lists."""
-        return {(one.verse, one.listed): one for one in _installed_of(self._listed())}
+        """Every flow installed out of a flowverse, by flowverse and id."""
+        return {(one.verse, one.id): one for one in _installed_of(self._listed())}
 
     def updates(self) -> dict[tuple[str, str], str]:
-        """The newer release each installed flow's index lists, by flowverse and flow."""
+        """The newer version each installed flow's flowverse lists, by flowverse and id."""
         held = {one.called: one for one in _installed_of(self._listed())}
         newer: dict[tuple[str, str], str] = {}
         for one in _rows(self._listed(), "updates"):
             installed = held.get(_text(one, "flow"))
             if installed is not None:
-                newer[installed.verse, installed.listed] = _text(one, "to")
+                newer[installed.verse, installed.id] = _text(one, "to")
         return newer
 
     def index(self, verse: str) -> Index:
-        """What one flowverse's index lists."""
+        """What one flowverse lists."""
         held = self._indexes.get(verse)
         if held is None:
             held = self._indexes[verse] = _index_of(
@@ -562,7 +662,7 @@ class Shelf:
 
     def forgets(self) -> None:
         """Drops everything read, which something landing has made wrong."""
-        self._offers = self._listing = None
+        self._offers = self._listing = self._passed = None
         self._indexes = {}
         self.failed = ""
 
@@ -582,22 +682,21 @@ class Shelf:
         return self.installs().get(self.module(offer))
 
     def newer(self, offer: Offer) -> str | None:
-        """The newer release an offer's index lists, or None for none."""
+        """The newer version an offer's flowverse lists, or None for none."""
         return self.updates().get(self.module(offer))
 
     # -- What is changed --------------------------------------------------------------------
 
     def install(self, verse: str, flow: str, version: str) -> tuple[str, set[str]]:
-        """Installs one release of a flow, and what it needs: seconds of git, so off the loop.
+        """Installs one version of a flow: seconds of git or a download, so off the loop.
 
         Args:
           verse: The flowverse.
-          flow: The flow, as its index lists it.
-          version: The release.
+          flow: The flow's id.
+          version: The version, or "" for its default.
 
         Returns:
-          What to say of it, and every flow the install came to -- the ones it needs as well
-          as the one asked for -- as each is called.
+          What to say of it, and the flow the install came to, as it is called.
 
         Raises:
           LookupError, OSError, RuntimeError, ValueError: If it could not be installed,
@@ -606,10 +705,6 @@ class Shelf:
         from hmz.model.verses import called
 
         asked = called(verse, flow)
-        before = {
-            (one.called, one.version)
-            for one in _installed_of(self.asks("flowverses.list", self._here()))
-        }
         after = _installed_of(
             self.asks(
                 "flowverses.install",
@@ -617,25 +712,9 @@ class Shelf:
                 writes=True,
             )
         )
-        came = [
-            one
-            for one in after
-            if (one.called, one.version) not in before or one.called == asked
-        ]
-        touched = {one.called for one in came}
-        needs = [one for one in came if one.called != asked]
-        if not needs:
-            said = t("{name} {version} is installed.", name=asked, version=version)
-            return said, touched
-        return (
-            t(
-                "{name} {version} is installed, with {needs}.",
-                name=asked,
-                version=version,
-                needs=", ".join(f"{one.called} {one.version}" for one in needs),
-            ),
-            touched,
-        )
+        now = next((one.version for one in after if one.called == asked), version)
+        said = t("{name} {version} is installed.", name=asked, version=now)
+        return said, {asked}
 
     def uninstall(self, verse: str, flow: str) -> str:
         """Takes one installed flow away, and answers what to say of it.
@@ -651,7 +730,7 @@ class Shelf:
         return t("{name} is uninstalled.", name=named)
 
     def fetch(self, name: str) -> str:
-        """Fetches one flowverse's index again, or for the first time, and answers what to say.
+        """Fetches one flowverse again, or for the first time, and answers what to say.
 
         Raises:
           LookupError, OSError, RuntimeError, ValueError: If it could not be fetched, saying
@@ -661,10 +740,10 @@ class Shelf:
         return t("Fetched {name}.", name=name)
 
     def add(self, url: str, name: str = "") -> tuple[str, str]:
-        """Clones a flowverse's index, and answers what to say and what it is called here.
+        """Adds a flowverse and fetches it, and answers what to say and what it is called here.
 
         Raises:
-          LookupError, OSError, RuntimeError, ValueError: If it could not be cloned, saying
+          LookupError, OSError, RuntimeError, ValueError: If it could not be added, saying
             why.
         """
         before = {
@@ -719,31 +798,196 @@ class Shelf:
         )
 
 
-def offered(release: Release, held: Installed | None) -> str:
-    """What installing a release is called, beside what is installed of its flow.
+def newer(one: Version, held: Installed | None) -> bool:
+    """Whether a version is an update of what is installed: in order, and after it.
+
+    A version that is not `v<semver>` is never one, nor is any version of a flow whose
+    installed version is not in order: that one was asked for by name. A prerelease is one
+    only of a prerelease, as the daemon offers updates.
+    """
+    if held is None or not one.semver:
+        return False
+    new, old = ordered(one.version), ordered(held.version)
+    return (
+        new is not None
+        and old is not None
+        and new > old
+        and (not new.prerelease or bool(old.prerelease))
+    )
+
+
+def offered(version: Version, held: Installed | None) -> str:
+    """What installing a version is called, beside what is installed of its flow.
 
     Args:
-      release: The release.
+      version: The version.
       held: What is installed of its flow, or None.
 
     Returns:
-      `Install 1.2.0` for a flow not installed, `Installed` for the release that is, and
-      `Update to` or `Switch to` it as it is newer or not than the one that is.
+      `Install v1.2.0` for a flow not installed, `Installed` for the version that is, and
+      `Update to` or `Switch to` it as it is a newer version in order or not.
     """
     if held is None:
-        return t("Install {version}", version=release.version)
-    if held.version == release.version:
+        return t("Install {version}", version=version.version)
+    if held.version == version.version:
         return t("Installed")
-    new, old = ordered(release.version), ordered(held.version)
-    if release.ordered and new is not None and (old is None or new > old):
-        return t("Update to {version}", version=release.version)
-    return t("Switch to {version}", version=release.version)
+    if newer(version, held):
+        return t("Update to {version}", version=version.version)
+    return t("Switch to {version}", version=version.version)
+
+
+def where_from(url: str) -> str:
+    """Where a flowverse or a flow-ref is, as a row says it: what kind of place, and its URL.
+
+    Args:
+      url: Its URL, with nothing signed into it, or "".
+
+    Returns:
+      `git git+https://…`, `archive https://…` or `local /a/path`, plain; or what says that
+      nothing names it, for no URL.
+    """
+    kind = source_of(url)
+    if not kind:
+        return t("no flowverse-ref names it any more")
+    return f"{kind} {url}"
+
+
+def standing(one: Flowverse) -> str:
+    """How a flowverse stands, as its row says it, before it is put into words.
+
+    Nowhere for one nothing names; broken for one that lists nothing for a reason, with the
+    reason its row says; not fetched yet; fetched with something written into its clone; or
+    fetched.
+    """
+    if not one.url:
+        return _NO_ORIGIN
+    if one.error:
+        return _BROKEN
+    if not one.fetched:
+        return _UNFETCHED
+    return _EDITED if one.edited else _FETCHED
+
+
+def fetchable(one: Flowverse) -> bool:
+    """Whether a flowverse is fetched from anywhere: one with no flowverse-ref is not."""
+    return bool(one.url)
+
+
+def where_cut(one: Version) -> list[str]:
+    """Where a version was cut, as its row says it: its git ref and commit, where known."""
+    return [part for part in (one.ref, one.commit[:12]) if part]
+
+
+def version_marks(
+    one: Version,
+    held: Installed | None,
+    *,
+    default: Version | None = None,
+    listed: Listed | None = None,
+) -> list[str]:
+    """What a version's row says of it, plain: installed, an update, the default, and its kind.
+
+    Args:
+      one: The version.
+      held: What is installed of its flow, or None.
+      default: The version installed when none is named, or None.
+      listed: The flow, for whether it is a flow-ref pinned to one ref.
+
+    Returns:
+      Each mark: ticked where it is the one installed, an arrow where it is an update of it,
+      `default`, `prerelease`, and for one that is no `v<semver>` tag, `other tag` -- or
+      `pinned` for the one ref a flow-ref names. Nothing of the kind for `current`, the one
+      version of a flow a flowverse holds.
+    """
+    marks: list[str] = []
+    if held is not None and held.version == one.version:
+        marks.append(f"{_INFORCE} {t('Installed')}")
+    elif newer(one, held):
+        marks.append(f"{_NEWER} {t('update')}")
+    if default is not None and default.version == one.version:
+        marks.append(t("default"))
+    if one.prerelease:
+        marks.append(t("prerelease"))
+    if not one.semver and listed is not None and listed.kind != "flow":
+        pinned = (
+            listed.source == GIT
+            and "@" in (listed.url.partition("#")[0].rpartition("/")[2])
+        )
+        marks.append(t("pinned") if pinned else t("other tag"))
+    return marks
+
+
+def passed_over(skipped: Sequence[Skipped]) -> list[str]:
+    """What was skipped, a line each, as markup in the colour of something worth knowing."""
+    return [
+        iffy(
+            escape(
+                t(
+                    "Skipped {where}: {why}",
+                    where=f"{one.whose}: {one.at}" if one.whose else str(one.at),
+                    why=one.why,
+                )
+            )
+        )
+        for one in skipped
+    ]
+
+
+def flow_line(found: Listed) -> list[str]:
+    """What a flow a flowverse lists says of itself on its row, plain, a part each.
+
+    Its name where that is not its id, its description, and for a flow-ref where it points.
+    """
+    said = [found.name] if found.name and found.name != found.id else []
+    if found.description:
+        said.append(found.description)
+    if found.kind == "flow-ref":
+        said.append(t("points at {where}", where=where_from(found.url)))
+    return said
+
+
+def about_flow(found: Listed, shelf: Shelf | None = None) -> list[str]:
+    """What one flow a flowverse lists is, a line each, as markup.
+
+    Args:
+      found: The flow.
+      shelf: What is read of the daemon, for the entry points of the flow where it is
+        installed -- which only an installed flow is offered as -- or None.
+
+    Returns:
+      Its name and description; where it is -- held in the flowverse, or a flow-ref and where
+      it points; its default version; and the entry points it is run by.
+    """
+    lines: list[str] = []
+    named = found.name or found.id
+    if found.description:
+        lines.append(f"[b]{escape(named)}[/]  {escape(found.description)}")
+    elif named != found.id:
+        lines.append(f"[b]{escape(named)}[/]")
+    if found.kind == "flow-ref":
+        lines.append(escape(t("A flow-ref to {where}", where=where_from(found.url))))
+    elif found.path:
+        lines.append(escape(t("Held in the flowverse at {path}", path=found.path)))
+    if found.default:
+        lines.append(escape(t("Default version: {version}", version=found.default)))
+    else:
+        lines.append(escape(t("No default version; pick one to install.")))
+    entries = shelf.entries(found.called) if shelf is not None and found.called else []
+    if entries:
+        lines.append(escape(t("Entry points:")))
+        lines.extend(
+            "  "
+            + escape(one.name.rpartition(":")[2])
+            + (f"  [$text-muted]{escape(one.about)}[/]" if one.about else "")
+            for one in entries
+        )
+    return lines
 
 
 def install(
     verse: str, flow: str, version: str, *, daemon: str = LOCAL_DAEMON
 ) -> tuple[str, set[str]]:
-    """Installs one release of a flow, and what it needs (:meth:`Shelf.install`)."""
+    """Installs one version of a flow (:meth:`Shelf.install`)."""
     return Shelf(daemon).install(verse, flow, version)
 
 
@@ -753,12 +997,12 @@ def uninstall(verse: str, flow: str, *, daemon: str = LOCAL_DAEMON) -> str:
 
 
 def fetch(name: str, *, daemon: str = LOCAL_DAEMON) -> str:
-    """Fetches one flowverse's index, and answers what to say (:meth:`Shelf.fetch`)."""
+    """Fetches one flowverse again, and answers what to say (:meth:`Shelf.fetch`)."""
     return Shelf(daemon).fetch(name)
 
 
 def add(url: str, name: str = "", *, daemon: str = LOCAL_DAEMON) -> tuple[str, str]:
-    """Clones a flowverse's index, and answers what to say and its name (:meth:`Shelf.add`)."""
+    """Adds a flowverse and fetches it, answering what to say and its name (:meth:`Shelf.add`)."""
     return Shelf(daemon).add(url, name)
 
 
@@ -858,20 +1102,14 @@ class Fetches(Form[tuple[str, str]]):
 
     def _ask(self) -> None:
         """Says what a flowverse is."""
-        from hmz.model.verses import tilded
-        from hmz.runtime.flowing.verses import under
-
-        # Not `Path.home()`, which raises where there is no home: `~` is then as it is.
-        home = Path(os.path.expanduser("~"))  # noqa: PTH111
         self.query_one("#asked", Label).update(t("Add flowverse"))
         self.query_one("#about", Label).update(
             escape(
                 t(
-                    "A git repository indexing flows as "
-                    "flows/[<user>/]<flow>/<version>/flow.yaml, one manifest per release. "
-                    "Its index is cloned under {path}. Flows installed from it are offered "
-                    "as @<name>/[<user>/]<flow>.",
-                    path=tilded(under(), home),
+                    "A directory or an archive whose hmz.toml lists flows: "
+                    "git+<url>[@<ref>][#<dir>], an archive's https:// URL, or a path on the "
+                    "daemon's machine. A flowverse-ref naming it is written among your "
+                    "flows. Flows installed from it are offered as @<name>/<id>."
                 )
             )
         )
@@ -1123,19 +1361,19 @@ class Flows(Drafts[Chosen]):
         return self._shelf.all()
 
     def _installs(self) -> dict[tuple[str, str], Installed]:
-        """Every flow installed out of an index, by flowverse and what it lists, read once."""
+        """Every flow installed out of a flowverse, by flowverse and id, read once."""
         return self._shelf.installs()
 
     def _updates(self) -> dict[tuple[str, str], str]:
-        """The newer release each installed flow's index lists, by flowverse and flow."""
+        """The newer version each installed flow's flowverse lists, by flowverse and flow."""
         return self._shelf.updates()
 
     def _index(self, verse: str) -> Index:
-        """What one flowverse's index lists, read once."""
+        """What one flowverse lists, read once."""
         return self._shelf.index(verse)
 
     def _places_of_flows(self) -> list[Flowverse]:
-        """Every flowverse but your own two, which are places rather than indexes, read once."""
+        """Every flowverse but your own two, which are places flows are kept in, read once."""
         return self._shelf.verses()
 
     def _forgets(self) -> None:
@@ -1176,8 +1414,8 @@ class Flows(Drafts[Chosen]):
         """Which list the page drawn is, for remembering where its cursor was."""
         if self._page == VERSE:
             return f"{VERSE}:{self._verse}"
-        if self._page == RELEASES:
-            return f"{RELEASES}:{self._verse}/{self._listed}"
+        if self._page == VERSIONS:
+            return f"{VERSIONS}:{self._verse}/{self._listed}"
         return self._page
 
     def _goes(self, page: str, *, verse: str = "", listed: str = "") -> None:
@@ -1186,7 +1424,7 @@ class Flows(Drafts[Chosen]):
         Args:
           page: The page.
           verse: The flowverse it is about, for the pages about one.
-          listed: The flow of it, for the page of one flow's releases.
+          listed: The flow of it, for the page of one flow's versions.
         """
         listing = self.query_one("#choices", OptionList)
         self._follows(listing)
@@ -1269,7 +1507,7 @@ class Flows(Drafts[Chosen]):
             ROLES: self._fill_roles,
             VERSES: self._fill_verses,
             VERSE: self._fill_verse,
-            RELEASES: self._fill_releases,
+            VERSIONS: self._fill_versions,
         }[self._page]()
 
     # -- The way across the top -------------------------------------------------------------
@@ -1293,7 +1531,7 @@ class Flows(Drafts[Chosen]):
             ROLES: self._flow,
             VERSES: t("Flowverses"),
             VERSE: self._verse,
-            RELEASES: self._listed,
+            VERSIONS: self._listed,
         }[page]
 
     def crumb(self) -> str:
@@ -1316,11 +1554,6 @@ class Flows(Drafts[Chosen]):
 
     def _about(self) -> str:
         """What the page open is for, in a line."""
-        from hmz.model.verses import tilded
-        from hmz.runtime.flowing.verses import under
-
-        # Not `Path.home()`, which raises where there is no home: `~` is then as it is.
-        home = Path(os.path.expanduser("~"))  # noqa: PTH111
         if self._page == HOME:
             return t("Flows to run, and the flowverses more are installed from.")
         if self._page == INSTALLED:
@@ -1335,20 +1568,25 @@ class Flows(Drafts[Chosen]):
             )
         if self._page == VERSES:
             return t(
-                "Indexes of flows to install, cloned under {path}. Fetching, adding and "
-                "removing one happen at once.",
-                path=escape(tilded(under(), home)),
+                "Flowverses flows are installed from: git repositories, archives and "
+                "directories, each named by a flowverse-ref. Fetching, adding and removing "
+                "one happen at once."
             )
         if self._page == VERSE:
             return t(
-                "The flows {name} lists, each at its newest release. Open one for its "
-                "other releases; installing happens at once.",
+                "The flows {name} lists, each at its default version. Open one for its "
+                "other versions; installing happens at once.",
                 name=escape(self._verse),
             )
-        return t(
-            "Releases of {name}, newest first. Pick one to install it or switch to it.",
+        said = t(
+            "Versions of {name}: v<semver> tags newest first, then other tags. Pick "
+            "one to install it or switch to it.",
             name=escape(self._listed),
         )
+        found = self._index(self._verse).find(self._listed)
+        if found is None:
+            return said
+        return "\n".join([said, *about_flow(found, self._shelf)])
 
     def _tuned(self, said: str) -> None:
         """Says something under the list, or nothing: what is going on, else what was said.
@@ -1405,8 +1643,9 @@ class Flows(Drafts[Chosen]):
     def _fill_installed(self) -> None:
         """Puts up every flow there is to run, under where it came from.
 
-        The release at the far end of each installed one, with a mark where its index lists a
-        newer one, and a tick against the flow in force.
+        The version at the far end of each installed one, with a mark where its flowverse lists
+        a newer one, and a tick against the flow in force; and under them whatever looked like a
+        flow and was skipped, and why.
         """
         offers = self._all()
         shown = [one for one in offers if self.fits(one.name, one.about)]
@@ -1425,7 +1664,7 @@ class Flows(Drafts[Chosen]):
                 Option(
                     self._setting(
                         one.name,
-                        self._release_chip(one, here=here),
+                        self._version_chip(one, here=here),
                         one.about,
                         here=here,
                         inforce=one.name == self._flow,
@@ -1440,11 +1679,15 @@ class Flows(Drafts[Chosen]):
             said = said or (
                 t("No flow matches.") if self._typed else t("No flows installed yet.")
             )
+        if not self._typed:
+            said = "\n".join(
+                part for part in (said, *passed_over(self._shelf.skipped())) if part
+            )
         self._tuned(said)
         self._footed(Key("enter", t("Set up")))
 
-    def _release_chip(self, offer: Offer, *, here: bool) -> tuple[str, int]:
-        """What a flow's row says at its far end: its release, and a newer one where listed.
+    def _version_chip(self, offer: Offer, *, here: bool) -> tuple[str, int]:
+        """What a flow's row says at its far end: its version, and a newer one where listed.
 
         Args:
           offer: The flow.
@@ -1496,7 +1739,7 @@ class Flows(Drafts[Chosen]):
             Action(
                 _ACT_UPDATE,
                 t("Update"),
-                t("installs the newest release its flowverse lists"),
+                t("installs the newest v<semver> version its flowverse lists"),
                 self._updates_one,
                 lambda: self._newer_of_cursor() is not None and not self._busy,
             ),
@@ -1522,7 +1765,7 @@ class Flows(Drafts[Chosen]):
         return None if one is None else self._shelf.held(one)
 
     def _newer_of_cursor(self) -> str | None:
-        """The newer release of the flow under the cursor, or None for none."""
+        """The newer version of the flow under the cursor, or None for none."""
         one = self._under_cursor()
         return None if one is None else self._shelf.newer(one)
 
@@ -1534,16 +1777,16 @@ class Flows(Drafts[Chosen]):
         return one is not None and one.whose != LOCAL
 
     def _updates_one(self) -> None:
-        """Installs the newer release of the flow under the cursor."""
+        """Installs the newer version of the flow under the cursor."""
         held, newer = self._record_of_cursor(), self._newer_of_cursor()
         if held is not None and newer is not None:
-            self._installs_release(held.verse, held.listed, newer)
+            self._installs_version(held.verse, held.id, newer)
 
     def _uninstalls_cursor(self) -> None:
         """Takes the flow under the cursor away."""
         held = self._record_of_cursor()
         if held is not None:
-            self._uninstalls(held.verse, held.listed)
+            self._uninstalls(held.verse, held.id)
 
     def _forks(self) -> None:
         """Copies the flow under the cursor into this project's own, to be changed.
@@ -1551,7 +1794,7 @@ class Flows(Drafts[Chosen]):
         A flow is a directory, so a copy of one is a flow of yours: the entry point, what it
         imports and the skills it brings all come across, under the name it already had --
         and your own flows are looked in first, so from then on that name means your copy.
-        Which is the way to change one at all: an installed flow is somebody else's release,
+        Which is the way to change one at all: an installed flow is somebody else's version,
         installed again over whatever was written into it.
         """
         one = self._under_cursor()
@@ -1659,7 +1902,7 @@ class Flows(Drafts[Chosen]):
     def enters(self, row: str) -> bool:
         """Whether the arrow right goes into a row: every row that opens something.
 
-        Not a release, which enter installs, nor a profiling switch, whose values drop.
+        Not a version, which enter installs, nor a profiling switch, whose values drop.
 
         Args:
           row: The row, by id.
@@ -1667,7 +1910,7 @@ class Flows(Drafts[Chosen]):
         Returns:
           True for a card, a flow, a flowverse, and what a flow's roles page opens.
         """
-        return bool(row) and self._page != RELEASES and not self.drops(row)
+        return bool(row) and self._page != VERSIONS and not self.drops(row)
 
     def drops(self, row: str) -> bool:
         """Whether a row is one of the profiling switches of a flow's roles page.
@@ -1982,7 +2225,7 @@ class Flows(Drafts[Chosen]):
     # -- The flowverses ------------------------------------------------------------------------
 
     def _fill_verses(self) -> None:
-        """Puts up a card per flowverse: where it is from, what it lists, and how it stands."""
+        """Puts up a card per flowverse: where it is, what it lists, and how it stands."""
         verses = [
             one for one in self._places_of_flows() if self.fits(one.name, one.url)
         ]
@@ -1990,14 +2233,18 @@ class Flows(Drafts[Chosen]):
         rows: list[Option | None] = []
         for one in verses:
             here = one.name == landing
-            state = self._standing(one)
+            state = standing(one)
             rows.append(
                 Option(
                     self._setting(
                         one.name,
                         (
                             _shade(
-                                "$warning" if state != _FETCHED else "$text-muted",
+                                "$error"
+                                if state == _BROKEN
+                                else "$warning"
+                                if state != _FETCHED
+                                else "$text-muted",
                                 t(state),
                                 here=here,
                             ),
@@ -2014,21 +2261,12 @@ class Flows(Drafts[Chosen]):
         self._tuned(self._said or (t("No flowverse matches.") if not verses else ""))
         self._footed(Key("enter", t("Open")))
 
-    def _standing(self, one: Flowverse) -> str:
-        """Whether a flowverse's index is here, and whether anything was written into it.
-
-        The second is the daemon's to say, as `flowverses.list` answers it.
-        """
-        if not one.url:
-            return _NO_ORIGIN
-        if not one.fetched:
-            return _UNFETCHED
-        return _EDITED if one.edited else _FETCHED
-
     def _verse_about(self, one: Flowverse) -> str:
-        """What a flowverse's card says: where it is from, what it lists, what is installed."""
-        said = [one.url or t("local folder")]
-        if one.fetched:
+        """What a flowverse's card says: where it is, what it lists, what is installed."""
+        said = [where_from(one.url)]
+        if one.error and one.url:
+            said.append(one.error)
+        elif one.fetched:
             said.append(t("{n} flows", n=len(self._index(one.name).flows())))
         mine = [key for key in self._installs() if key[0] == one.name]
         if mine:
@@ -2042,7 +2280,7 @@ class Flows(Drafts[Chosen]):
         """The flowverse the cursor is on, on the flowverses page, or the one open below it."""
         held = (
             self._verse
-            if self._page in (VERSE, RELEASES)
+            if self._page in (VERSE, VERSIONS)
             else self._cursors.get(VERSES, "")
         )
         return next((one for one in self._places_of_flows() if one.name == held), None)
@@ -2054,7 +2292,7 @@ class Flows(Drafts[Chosen]):
             Action(
                 _ACT_ADD,
                 t("Add flowverse"),
-                t("adds a git repository indexing flows"),
+                t("adds a flowverse: a git repository, an archive or a directory"),
                 self._adds_verse,
                 lambda: not self._busy,
             ),
@@ -2079,11 +2317,11 @@ class Flows(Drafts[Chosen]):
         return Action(
             _ACT_FETCH,
             t("Fetch"),
-            t("takes what the flowverse's index says now"),
+            t("takes what the flowverse holds now"),
             self._fetches_under,
             lambda: (
                 (under := self._verse_under()) is not None
-                and bool(under.url)
+                and fetchable(under)
                 and not self._busy
             ),
         )
@@ -2091,25 +2329,32 @@ class Flows(Drafts[Chosen]):
     # -- One flowverse's flows ----------------------------------------------------------------
 
     def _fill_verse(self) -> None:
-        """Puts up the flows one index lists, the newest release of each and what is installed."""
+        """Puts up the flows one flowverse lists, the default version of each, and what is here."""
         listed = self._index(self._verse)
         flows = [
             name
             for name in listed.flows()
-            if self.fits(name, self._newest(listed, name).description)
+            if self.fits(name, _searched(listed.find(name)))
         ]
         landing = self._lands(flows)
         rows: list[Option | None] = []
         for name in flows:
             here = name == landing
-            newest = self._newest(listed, name)
+            found = listed.find(name)
+            assert found is not None  # noqa: S101 -- one of the flows it lists
             held = self._installs().get((self._verse, name))
             rows.append(
                 Option(
                     self._setting(
                         name,
-                        self._listed_chip(newest.version, held, here=here),
-                        newest.description,
+                        _listed_chip(
+                            listed,
+                            name,
+                            held,
+                            self._updates().get((self._verse, name)),
+                            here=here,
+                        ),
+                        _DOT.join(flow_line(found)),
                         here=here,
                     ),
                     id=f"={name}",
@@ -2119,36 +2364,7 @@ class Flows(Drafts[Chosen]):
         self._put(rows[:-1] if rows else [], landing)
         said = self._said or self._nothing_listed(listed, bool(flows))
         self._tuned(said)
-        self._footed(Key("enter", t("Releases")))
-
-    @staticmethod
-    def _newest(listed: Index, name: str) -> Release:
-        """The version a flow of a flowverse is shown by: its default, else its first."""
-        found = listed.newest(name) or next(iter(listed.versions(name)), None)
-        assert found is not None  # noqa: S101 -- the flow is one with a version
-        return found
-
-    @staticmethod
-    def _listed_chip(
-        newest: str, held: Installed | None, *, here: bool
-    ) -> tuple[str, int]:
-        """What a flow of an index says at its far end: its newest release, and what is here.
-
-        Args:
-          newest: The newest release it lists.
-          held: What is installed of it, or None.
-          here: Whether the cursor is on its row.
-
-        Returns:
-          The markup, and how many cells it takes.
-        """
-        if held is None:
-            return _shade("$secondary", newest, here=here), len(newest)
-        if held.version == newest:
-            said = f"{_INFORCE} {t('{version} installed', version=newest)}"
-            return _shade("$success", said, here=here), len(said)
-        said = f"{_INFORCE} {held.version}  {_NEWER} {newest}"
-        return _shade("$warning", said, here=here), len(said)
+        self._footed(Key("enter", t("Versions")))
 
     def _nothing_listed(self, listed: Index, shown: bool) -> str:  # noqa: FBT001
         """What to say under a flowverse's flows: why there are none, and what did not read."""
@@ -2162,28 +2378,12 @@ class Flows(Drafts[Chosen]):
                     t("Not fetched yet.")
                     + t(" Fetch this flowverse to see what it lists.")
                 )
-            elif listed.error:
-                said.append(listed.error)
-            else:
+            elif not listed.error:
                 said.append(t("This flowverse lists no flow."))
-        if listed.skipped:
-            first = listed.skipped[0]
-            where = first.at.name
-            more = len(listed.skipped) - 1
-            said.append(
-                iffy(
-                    escape(
-                        t(
-                            "Skipped {where}: {why}, and {n} more",
-                            where=where,
-                            why=first.why,
-                            n=more,
-                        )
-                        if more
-                        else t("Skipped {where}: {why}", where=where, why=first.why)
-                    )
-                )
-            )
+        if listed.error and not self._typed:
+            said.append(bad(escape(listed.error)))
+        if not self._typed:
+            said.extend(passed_over(listed.skipped))
         return "\n".join(said)
 
     def _verse_actions(self) -> list[Action]:
@@ -2197,31 +2397,31 @@ class Flows(Drafts[Chosen]):
 
     def _flow_under(self) -> str:
         """The flow the cursor is on, on the page of one flowverse, or the one open below it."""
-        if self._page == RELEASES:
+        if self._page == VERSIONS:
             return self._listed
         return self._cursors.get(self._key(), "") if self._page == VERSE else ""
 
-    def _release_under(self) -> Release | None:
-        """The release an install would install: the one under the cursor, else the newest."""
+    def _version_under(self) -> Version | None:
+        """The version an install would install: the one under the cursor, else the default."""
         listed = self._index(self._verse)
         name = self._flow_under()
-        if self._page == RELEASES:
-            return listed.release(name, self._cursors.get(self._key(), ""))
-        return listed.newest(name) if name else None
+        if self._page == VERSIONS:
+            return listed.version(name, self._cursors.get(self._key(), ""))
+        return listed.default(name) if name else None
 
     def _installing(self) -> Action:
-        """The button that installs, updates or switches to the release under the cursor."""
-        one = self._release_under()
-        held = None if one is None else self._installs().get((self._verse, one.listed))
+        """The button that installs, updates or switches to the version under the cursor."""
+        one = self._version_under()
+        held = None if one is None else self._installs().get((self._verse, one.id))
         return Action(
             _ACT_INSTALL,
             t("Install") if one is None else offered(one, held),
-            t("installs this release and the flows it needs"),
+            t("installs this version of the flow"),
             self._installs_under,
             lambda: (
-                (under := self._release_under()) is not None
+                (under := self._version_under()) is not None
                 and (
-                    (have := self._installs().get((self._verse, under.listed))) is None
+                    (have := self._installs().get((self._verse, under.id))) is None
                     or have.version != under.version
                 )
                 and not self._busy
@@ -2242,30 +2442,27 @@ class Flows(Drafts[Chosen]):
             ),
         )
 
-    # -- One flow's releases -----------------------------------------------------------------
+    # -- One flow's versions -----------------------------------------------------------------
 
-    def _fill_releases(self) -> None:
-        """Puts up every release of one flow, newest first, the one installed ticked."""
-        releases = [
+    def _fill_versions(self) -> None:
+        """Puts up every version of one flow, in order newest first, the one installed ticked."""
+        listed = self._index(self._verse)
+        found = listed.find(self._listed)
+        versions = [
             one
-            for one in self._index(self._verse).versions(self._listed)
+            for one in listed.versions(self._listed)
             if self.fits(one.version, one.ref)
         ]
         held = self._installs().get((self._verse, self._listed))
-        newest = self._index(self._verse).newest(self._listed)
+        default = listed.default(self._listed)
         landing = self._lands(
-            [one.version for one in releases],
-            held.version if held is not None else newest.version if newest else "",
+            [one.version for one in versions],
+            held.version if held is not None else default.version if default else "",
         )
         rows: list[Option | None] = []
-        for one in releases:
+        for one in versions:
             here = one.version == landing
-            marks: list[str] = []
-            if one.prerelease:
-                marks.append(t("prerelease"))
-            if held is not None and held.version == one.version:
-                marks.append(f"{_INFORCE} {t('Installed')}")
-            said = "  ".join(marks)
+            said = "  ".join(version_marks(one, held, default=default, listed=found))
             rows.append(
                 Option(
                     self._setting(
@@ -2278,7 +2475,7 @@ class Flows(Drafts[Chosen]):
                             ),
                             len(said),
                         ),
-                        self._release_about(one),
+                        _DOT.join(where_cut(one)),
                         here=here,
                     ),
                     id=f"={one.version}",
@@ -2286,37 +2483,27 @@ class Flows(Drafts[Chosen]):
             )
             rows.append(None)
         self._put(rows[:-1] if rows else [], landing)
-        self._tuned(self._said or (t("No release matches.") if not releases else ""))
+        self._tuned(self._said or (t("No version matches.") if not versions else ""))
         self._footed(Key("enter", t("Install")))
 
-    @staticmethod
-    def _release_about(one: Release) -> str:
-        """What a release says about itself: where it was cut, its licence, what it needs."""
-        said = [one.ref or "", one.commit[:12], one.license]
-        said.extend(
-            t("needs {name} {spec}", name=name, spec=spec)
-            for name, spec in one.dependencies.items()
-        )
-        return _DOT.join(part for part in said if part)
-
-    def _releases_actions(self) -> list[Action]:
-        """What is done about one flow's releases: install the one under the cursor, uninstall."""
+    def _versions_actions(self) -> list[Action]:
+        """What is done about one flow's versions: install the one under the cursor, uninstall."""
         return [self._installing(), self._uninstalling(), self._searches()]
 
     # -- Doing it ----------------------------------------------------------------------------
 
     @work
-    async def _installs_release(self, verse: str, flow: str, version: str) -> None:
-        """Installs one release of a flow, and what it needs, off the loop.
+    async def _installs_version(self, verse: str, flow: str, version: str) -> None:
+        """Installs one version of a flow, off the loop.
 
         Args:
           verse: The flowverse.
-          flow: The flow, as its index lists it.
-          version: The release.
+          flow: The flow's id.
+          version: The version.
         """
         from hmz.model.verses import called as calling
 
-        #: Every flow the install came to, the ones it needs as well as the one asked for.
+        #: The flow the install came to.
         touched: set[str] = set()
 
         def installing() -> str:
@@ -2328,9 +2515,8 @@ class Flows(Drafts[Chosen]):
             "Installing {name} {version}…", name=calling(verse, flow), version=version
         )
         if await self._off_loop(doing, installing):
-            # The flow in force may be one of the flows of what was just installed -- asked
-            # for, or needed by what was -- and what it declares is read off the release that
-            # is there now.
+            # The flow in force may be the one just installed, and what it declares is read
+            # off the version that is there now.
             if self._flow.partition(":")[0] in touched:
                 forget_declared(self._flow)
                 self._declared = await asyncio.to_thread(declared_of, self._flow)
@@ -2343,7 +2529,7 @@ class Flows(Drafts[Chosen]):
 
         Args:
           verse: The flowverse it was installed out of.
-          flow: The flow, as its index lists it.
+          flow: The flow's id.
         """
         from hmz.model.verses import called as calling
 
@@ -2366,14 +2552,14 @@ class Flows(Drafts[Chosen]):
         self._fill()
 
     def _installs_under(self) -> None:
-        """Installs the release the install button is about."""
-        one = self._release_under()
+        """Installs the version the install button is about."""
+        one = self._version_under()
         if one is not None:
-            self._installs_release(self._verse, one.listed, one.version)
+            self._installs_version(self._verse, one.id, one.version)
 
     @work
     async def _adds_verse(self) -> None:
-        """Asks where a flowverse is and what to call it here, and clones its index."""
+        """Asks where a flowverse is and what to call it here, and fetches it."""
         if self.opening():
             return
         try:
@@ -2389,7 +2575,7 @@ class Flows(Drafts[Chosen]):
             said, self._aim = self._shelf.add(url, name)
             return said
 
-        # Scrubbed, as everywhere a URL is drawn: a private index is added with a token in it.
+        # Scrubbed, as everywhere a URL is drawn: a private one is added with a token in it.
         await self._off_loop(t("Fetching {name}…", name=name or plain(url)), adding)
 
     def _fetches_under(self) -> None:
@@ -2400,7 +2586,7 @@ class Flows(Drafts[Chosen]):
 
     @work
     async def _fetches(self, name: str) -> None:
-        """Fetches one flowverse's index again, or for the first time, off the loop.
+        """Fetches one flowverse again, or for the first time, off the loop.
 
         Args:
           name: The flowverse.
@@ -2429,9 +2615,9 @@ class Flows(Drafts[Chosen]):
     async def _off_loop(self, doing: str, how: Callable[[], str]) -> bool:
         """Does one thing that touches git or the disk off the event loop, and says how it went.
 
-        Off the loop because a clone is seconds of network: an interface that stopped redrawing
-        while it ran would be one that looked as though it had gone away. One at a time, so
-        that two installs of one flow are never asked for from one menu.
+        Off the loop because a clone or a download is seconds of network: an interface that
+        stopped redrawing while it ran would be one that looked as though it had gone away.
+        One at a time, so that two installs of one flow are never asked for from one menu.
 
         Args:
           doing: What is being done, said under the list while it is.
@@ -2534,8 +2720,8 @@ class Flows(Drafts[Chosen]):
             return self._verses_actions()
         if self._page == VERSE:
             return self._verse_actions()
-        if self._page == RELEASES:
-            return self._releases_actions()
+        if self._page == VERSIONS:
+            return self._versions_actions()
         return [self._saves_all()] if self._changed else []
 
     def menu(self) -> tuple[str, list[Action]] | None:
@@ -2614,8 +2800,8 @@ class Flows(Drafts[Chosen]):
         elif self._page == VERSES:
             self._goes(VERSE, verse=held)
         elif self._page == VERSE:
-            self._goes(RELEASES, listed=held)
-        elif self._page == RELEASES:
+            self._goes(VERSIONS, listed=held)
+        elif self._page == VERSIONS:
             act = self._acting(_ACT_INSTALL)
             if act is not None and act.able():
                 act.does()
@@ -2651,6 +2837,37 @@ class Flows(Drafts[Chosen]):
         if self._told and not self._answered:
             self._interface().post_message(self.Told(tuple(self._told)))
         return super().dismiss(result)
+
+
+def _searched(found: Listed | None) -> str:
+    """What a search of a flowverse's flows reads of one, beside its id."""
+    return "" if found is None else " ".join(flow_line(found))
+
+
+def _listed_chip(
+    listed: Index, name: str, held: Installed | None, update: str | None, *, here: bool
+) -> tuple[str, int]:
+    """What a flow of a flowverse says at its far end: its default version, and what is here.
+
+    Args:
+      listed: The flowverse's flows.
+      name: The flow's id.
+      held: What is installed of it, or None.
+      update: The newer version the daemon offers of what is installed, or None.
+      here: Whether the cursor is on its row.
+
+    Returns:
+      The markup, and how many cells it takes.
+    """
+    shown = listed.shown(name)
+    version = shown.version if shown is not None else ""
+    if held is None:
+        return _shade("$secondary", version, here=here), len(version)
+    if update:
+        said = f"{_INFORCE} {held.version}  {_NEWER} {update}"
+        return _shade("$warning", said, here=here), len(said)
+    said = f"{_INFORCE} {t('{version} installed', version=held.version)}"
+    return _shade("$success", said, here=here), len(said)
 
 
 def _wont_load(flow: str, also: str = "") -> str:

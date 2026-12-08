@@ -1,4 +1,4 @@
-"""`hmz.tui.views.flowspage`: the Flows page, over a daemon that holds two flows and an index."""
+"""`hmz.tui.views.flowspage`: the Flows page, over a daemon holding flows and flowverses."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class _Daemon:
-    """The daemon the page asks: one index, `theirs`, with `kernel` installed behind it."""
+    """The daemon the page asks: a flowverse, `theirs`, with `kernel` installed behind it."""
 
     held: list[tuple[str, str]] = field(default_factory=lambda: [("kernel", "1.0.0")])
     did: list[tuple[str, ...]] = field(default_factory=list[tuple[str, ...]])
@@ -33,7 +33,15 @@ class _Daemon:
                     "fetched": True,
                     "fixed": False,
                     "edited": False,
-                }
+                },
+                {
+                    "name": "gone",
+                    "url": "/srv/gone",
+                    "fetched": False,
+                    "fixed": False,
+                    "edited": False,
+                    "error": "there is nothing at /srv/gone",
+                },
             ],
             "installed": [
                 {
@@ -71,18 +79,38 @@ class _Daemon:
                         }
                         for one, _ in self.held
                     ),
-                ]
+                ],
+                "skipped": [
+                    {"whose": "local", "at": "/w/.hmz/flows/odd", "why": "no id"}
+                ],
             }
         if method == "flowverses.get":
             versions = [
-                {"version": "1.1.0", "semver": True},
+                {
+                    "version": "1.1.0",
+                    "semver": True,
+                    "ref": "1.1.0",
+                    "commit": "c" * 40,
+                },
                 {"version": "1.0.0", "semver": True},
+                {"version": "nightly", "semver": False},
             ]
             return {
                 "name": said["name"],
                 "error": "",
-                "flows": [{"id": "kernel", "default": "1.1.0", "versions": versions}],
-                "skipped": [],
+                "flows": [
+                    {
+                        "id": "kernel",
+                        "flow": "@theirs/kernel",
+                        "kind": "flow-ref",
+                        "name": "Kernel",
+                        "description": "A kernel.",
+                        "url": "git+https://h/kernel",
+                        "default": "1.1.0",
+                        "versions": versions,
+                    }
+                ],
+                "skipped": [{"at": "/v/flows/bad", "why": "no hmz.toml"}],
             }
         assert writes or method == "flowverses.list"
         if method == "flowverses.install":
@@ -172,7 +200,8 @@ async def test_a_flow_with_a_newer_release_is_first_marked_and_counted() -> None
 
         assert _said(app, "#title") == "FLOWS"
         assert _rows(app) == ["@theirs/kernel", "@local/mine"]
-        assert "1 flow has a newer release" in _said(app, "#about")
+        assert "1 flow has a newer version" in _said(app, "#about")
+        assert "Skipped local: /w/.hmz/flows/odd: no id" in _said(app, "#about")
         first = str(app.screen.query_one("#rows", OptionList).options[0].prompt)
         assert "1.0.0" in first
         assert "↑ 1.1.0" in first
@@ -295,11 +324,16 @@ async def test_tab_turns_to_the_flowverses_and_esc_goes_back_a_step_then_out() -
 
         await pilot.press("tab")
         await pilot.pause()
-        assert _rows(app) == ["theirs"]
+        assert _rows(app) == ["theirs", "gone"]
         row = str(app.screen.query_one("#rows", OptionList).options[0].prompt)
+        assert "archive https://x/y" in row
         assert "1 flow" in row
         assert "1 installed" in row
         assert "↑ 1 update" in row
+        broken = str(app.screen.query_one("#rows", OptionList).options[1].prompt)
+        assert "broken" in broken
+        assert "local /srv/gone" in broken
+        assert "there is nothing at /srv/gone" in broken
         assert "A Add flowverse" in str(app.screen.query_one(Hints).render())
 
         # A key the hint line does not say does nothing here.
@@ -309,8 +343,48 @@ async def test_tab_turns_to_the_flowverses_and_esc_goes_back_a_step_then_out() -
 
         await pilot.press("s")
         await pilot.pause()
-        assert _rows(app) == ["theirs"]
+        assert _rows(app) == ["theirs", "gone"]
 
         await pilot.press("escape")
         await pilot.pause()
         assert app.screen is not page
+
+
+async def test_a_flowverse_lists_its_flows_and_a_flow_its_versions(
+    store: _Daemon,
+) -> None:
+    app = _Stands()
+    async with app.run_test(size=(140, 40)) as pilot:
+        await app.push_screen(FlowsPage("verses"))
+        await pilot.pause()
+
+        await pilot.press("enter")
+        await pilot.pause()
+        assert _rows(app) == ["kernel"]
+        row = str(app.screen.query_one("#rows", OptionList).options[0].prompt)
+        assert "1.0.0  ↑ 1.1.0" in row
+        assert "Kernel · A kernel. · points at git git+https://h/kernel" in row
+        about = _said(app, "#about")
+        assert "archive https://x/y" in about
+        assert "Skipped /v/flows/bad: no hmz.toml" in about
+        assert "enter Versions" in str(app.screen.query_one(Hints).render())
+
+        await pilot.press("enter")
+        await pilot.pause()
+        assert _rows(app) == ["1.1.0", "1.0.0", "nightly"]
+        prompts = [
+            str(one.prompt) for one in app.screen.query_one("#rows", OptionList).options
+        ]
+        assert "↑ update  default" in prompts[0]
+        assert "cccccccccccc" in prompts[0]
+        assert "✔ Installed" in prompts[1]
+        assert "other tag" in prompts[2]
+        about = _said(app, "#about")
+        assert "A flow-ref to git git+https://h/kernel" in about
+        assert "Default version: 1.1.0" in about
+
+        await pilot.press("escape")
+        await pilot.pause()
+        await pilot.press("i")
+        await _settled(pilot, app)
+        assert store.did == [("install", "@theirs/kernel", "1.1.0")]

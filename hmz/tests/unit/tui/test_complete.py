@@ -325,3 +325,20 @@ def test_outside_a_chat_an_at_is_prose(tree: Path) -> None:
 )
 def test_a_chats_offer_says_whose_it_is(offer: str, prefer: str, said: str) -> None:
     assert tagged(offer, NATIVES, ["chat", "rlar", "rlar2"], prefer) == said
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("$@t/", ["$@t/pair:build", "$@t/pair:plan", "$@t/solo"]),
+        ("$@t/pair", ["$@t/pair:build", "$@t/pair:plan"]),
+        ("$@t/pair:p", ["$@t/pair:plan"]),
+        ("/flow @t/pair", ["@t/pair:build", "@t/pair:plan"]),
+    ],
+)
+def test_a_flow_of_several_entry_points_is_offered_as_each_of_them(
+    flows: list[str], typed: str, expected: list[str]
+) -> None:
+    flows[:] = ["@t/pair:plan", "@t/pair:build", "@t/solo"]
+
+    assert sorted(offered(typed, COMMANDS)) == expected

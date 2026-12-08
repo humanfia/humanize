@@ -295,17 +295,13 @@ _ASSISTANT = "assistant"
 #: What `/prefer` takes, in the order it names them.
 _PREFERS = ("native", "flow")
 
-#: What a `$` may name, which is a flow by the name it is offered under: `@<where it came
-#: from>/` for one that is not Humanize's, or else a letter, or a GitHub user -- who may begin
-#: with a figure -- a slash and a letter; then what the directory holding a flow is called,
-#: `<user>/<flow>` for one an index lists under a user, and `:<inside>` for one of the several
-#: a file holds. Only a line whose `$` is followed by that and then by whitespace or nothing is
-#: a flow being started -- anything else after the `$`, a space, a bracket, a figure that is no
-#: user's, nothing at all, names no flow there could be, and is a line somebody happened to
-#: begin with a `$`.
-_NAMED = re.compile(
-    r"(?:@[\w.-]+/|(?=[A-Za-z]|[0-9][\w-]*/[A-Za-z]))[\w.-]+(?:/[\w.-]+)?(?::[\w.-]+)?"
-)
+#: What a `$` may name, which is a flow by the name it is offered under,
+#: `[@<flowverse>/]<id>[:<key>]`: `@<flowverse>/` for one that is not Humanize's, then its id,
+#: which begins with a letter, and `:<key>` for one of the several entry points it declares.
+#: Only a line whose `$` is followed by that and then by whitespace or nothing is a flow being
+#: started -- anything else after the `$`, a space, a bracket, a figure, nothing at all, names
+#: no flow there could be, and is a line somebody happened to begin with a `$`.
+_NAMED = re.compile(r"(?:@[\w.-]+/)?(?=[A-Za-z])[\w.-]+(?::[\w.-]+)?")
 
 #: How long a request made on the way out is given to be answered: the interface is going,
 #: and a host that will not answer is not one to be left behind a frozen screen for.
@@ -319,8 +315,8 @@ _HEARD = 15.0
 #: going wrong: it may be what went wrong, and a report waits on nothing.
 _GLANCE = 2.0
 
-#: How long this machine's daemon is given to fetch one flowverse's index as the interface
-#: opens: a first clone, on a slow connection, is a while.
+#: How long this machine's daemon is given to fetch one flowverse as the interface opens: a
+#: first clone or download, on a slow connection, is a while.
 _FETCHING = 600.0
 
 
@@ -2044,46 +2040,52 @@ class Humanize(App[None]):
 
     @work
     async def _freshens_flows(self) -> None:
-        """Takes what each flowverse's index says now, quietly, and says what has a newer release.
+        """Takes what each flowverse says now, quietly, and says what has a newer version.
 
-        An index is a copy of somebody else's repository, and one only ever fetched again when
-        somebody thinks to press a key is one that is months behind by the time anybody
-        notices. Every start is the moment to do it, and often enough that the releases offered
-        are the releases there are. Only the indexes: what is installed out of them stays as
-        it was installed, so a run is never somebody else's newer release by surprise -- and a
-        fetch, touching nothing a flow runs from, is as safe under a running flow as beside one.
+        A flowverse is somebody else's repository or archive, and one only ever fetched again
+        when somebody thinks to press a key is one that is months behind by the time anybody
+        notices. Every start is the moment to do it, and often enough that the versions
+        offered are the versions there are. Only the flowverses: what is installed out of them
+        stays as it was installed, so a run is never somebody else's newer version by surprise
+        -- and a fetch, touching nothing a flow runs from, is as safe under a running flow as
+        beside one.
 
         In the background and one at a time, the way the backends are asked what they run: a
         fetch is a network round trip, and a prompt that waited on one would open late on a
         slow connection and not at all on a machine with no network. One that failed goes to
         the log, and what was fetched last time goes on being what is offered.
 
-        Every one with somewhere to fetch from, whether or not it has ever been fetched:
-        `official` on a machine Humanize was installed on this morning is a list of flows to
-        install that nobody can see until this lands. And not one somebody has written into: a
-        fetch resets the clone to what the repository says now, which is a fair thing to do on
-        a key somebody pressed and not behind them.
+        Every one fetched from somewhere, whether or not it has ever been fetched: `official`
+        on a machine Humanize was installed on this morning is a list of flows to install that
+        nobody can see until this lands -- and one read where it stands on this machine too,
+        whose flow-refs' repositories may have been tagged since. Not one somebody has written
+        into: a fetch resets the clone to what the repository says now, which is a fair thing
+        to do on a key somebody pressed and not behind them.
 
-        Once they are in, every installed flow whose index lists a newer release is said, once,
-        in the transcript -- which version, and where it is updated from.
+        Once they are in, every installed flow whose flowverse lists a newer version is said,
+        once, in the transcript -- which version, and where it is updated from.
 
-        All of it of this machine's daemon, whose flowverses are the machine's:
-        `flowverses.list` for which there are, `flowverses.fetch` for each, and
-        `flowverses.get` either side of a fetch for whether it brought anything down.
+        All of it of this machine's daemon, for the flowverses of the machine and the ones the
+        flowverse-refs of the workspace it runs in name: `flowverses.list` for which there are,
+        `flowverses.fetch` for each, and `flowverses.get` either side of a fetch for whether it
+        brought anything down.
         """
         import asyncio
 
+        here = {"workspace": str(Path.cwd())}
+
         def index(name: str) -> object:
-            """What one index lists, or None where it would not say."""
+            """What one flowverse lists, or None where it would not say."""
             try:
-                return _rpc(LOCAL_DAEMON, "flowverses.get", {"name": name})
+                return _rpc(LOCAL_DAEMON, "flowverses.get", {"name": name, **here})
             except _UNREACHED:
                 return None
 
         try:
             verses = cast(
                 "dict[str, Any]",
-                await asyncio.to_thread(_rpc, LOCAL_DAEMON, "flowverses.list") or {},
+                await asyncio.to_thread(_rpc, LOCAL_DAEMON, "flowverses.list", here)
+                or {},
             )
         except _UNREACHED as why:
             self.log(f"failed to read the flowverses: {why}")
@@ -2098,7 +2100,7 @@ class Humanize(App[None]):
                     _rpc,
                     LOCAL_DAEMON,
                     "flowverses.fetch",
-                    {"name": name},
+                    {"name": name, **here},
                     writes=True,
                     seconds=_FETCHING,
                 )
@@ -2108,8 +2110,8 @@ class Humanize(App[None]):
                 self.log(f"failed to update flowverse {name}: {why}")
                 continue
             if await asyncio.to_thread(index, name) != was:
-                # Something came down, so the menus holding what the index listed before it
-                # are holding a list that is out of date.
+                # Something came down, so the menus holding what the flowverse listed before
+                # it are holding a list that is out of date.
                 self._flows_changed()
         newer = await self._counts_updates()
         if newer:
@@ -2124,14 +2126,20 @@ class Humanize(App[None]):
             self.show(f"[dim]{said}[/dim]")
 
     async def _counts_updates(self) -> list[dict[str, Any]]:
-        """Counts the installed flows with a newer release, for the status line, and answers.
+        """Counts the installed flows with a newer version, for the status line, and answers.
 
-        Each as `flowverses.list` of this machine's daemon answers it: `flow`, `from`, `to`.
+        Each as `flowverses.list` of this machine's daemon answers it for the workspace the
+        interface runs in: `flow`, `from`, `to`.
         """
         import asyncio
 
         try:
-            listed = await asyncio.to_thread(_rpc, LOCAL_DAEMON, "flowverses.list")
+            listed = await asyncio.to_thread(
+                _rpc,
+                LOCAL_DAEMON,
+                "flowverses.list",
+                {"workspace": str(Path.cwd())},
+            )
         except _UNREACHED as why:
             self.log(f"failed to read flowverses for updates: {why}")
             return []
@@ -2148,10 +2156,10 @@ class Humanize(App[None]):
         await self._counts_updates()
 
     def _flows_changed(self) -> None:
-        """Tells whatever is drawn that the flows and indexes on the disk are not the ones it read.
+        """Tells whatever is drawn that the flows and flowverses are not the ones it read.
 
         A sheet that lists flows reads them once and holds the list. That is right while
-        nothing underneath changes and wrong the moment a fetch or an install lands: a release
+        nothing underneath changes and wrong the moment a fetch or an install lands: a version
         that arrived is one the menu does not offer, and an update it does not mark.
 
         Every sheet on the stack rather than the one on top: a fetch lands where it lands, and
@@ -7653,6 +7661,8 @@ def _machine() -> dict[str, object]:
     """
     import platform
 
+    from .flows import source_of
+
     found: dict[str, object] = {
         "python": platform.python_version(),
         "system": platform.system(),
@@ -7675,9 +7685,17 @@ def _machine() -> dict[str, object]:
     verses = said.get("flowverses.list")
     if verses is not None:
         found["flowverses"] = [
-            {"name": str(one.get("name") or ""), "fetched": bool(one.get("fetched"))}
+            {
+                "name": str(one.get("name") or ""),
+                "source": source_of(str(one.get("url") or "")) or "-",
+                "fetched": bool(one.get("fetched")),
+                "installed": int(one.get("installed") or 0),
+                **({"error": str(one["error"])} if one.get("error") else {}),
+            }
             for one in cast("list[dict[str, Any]]", verses.get("verses") or [])
         ]
+        if verses.get("updates"):
+            found["flow_updates"] = len(verses["updates"])
     return found
 
 
