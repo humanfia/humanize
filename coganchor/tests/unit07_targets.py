@@ -7,14 +7,17 @@ Run from the repository root, and commit what it writes beside it:
     uv run python coganchor/tests/unit07_targets.py
 
 `tests/unit07_targets.rs` reads the file and checks the Rust port makes the same of each:
-the same spelling back, the same fields, the same road and the same refusals.
+the same spelling back, the same fields, the same road and the same refusals. Where coganchor
+and the mirrors are kept on a target, and whether those directories are checked to be its
+user's alone, is the Rust side's alone -- Python's road no longer ships anything -- so
+:func:`kept` writes down what it is to answer.
 """
 
 import json
 import pathlib
 
 from hmz.coganchor import transport
-from hmz.coganchor.transport import Road, Target
+from hmz.coganchor.transport import APPLE, EXEC, SLURM, Road, Target
 
 # As the Rust side reads them: no connection reuse, whose control path is this machine's.
 transport.reused = lambda: False
@@ -101,6 +104,37 @@ SPELLINGS = [
     "slurm://12345?python=",
     "slurm://12x",
     "slurm://",
+    "exec://t",
+    "exec://t?",
+    "exec://t?argv=/bin/run",
+    "exec://t?argv=/bin/run&argv=--in&argv=a%20b&argv=a+b",
+    "exec://t?argv=/bin/run&quote=1",
+    "exec://t?argv=env&argv=A=1&argv=x%40y&cache=/c/hmz&mirrors=/c/m",
+    "exec://t?argv=/bin/run&owned=1",
+    "exec://t?argv=caf%C3%A9",
+    "exec://host.name:1?argv=/bin/run",
+    "exec://t?argv=",
+    "exec://t?argv=a%0Ab",
+    "exec://t?argv=a%00b",
+    "exec://t?cache=rel",
+    "exec://t?mirrors=~/m",
+    "exec://t?cache=/a&cache=/b",
+    "exec://t?quote=yes",
+    "exec://t?quote=1",
+    "exec://t?quote=1&argv=/x",
+    "exec://t?argv=/x&cache=/a%24b",
+    "exec://t?argv=/x&mirrors=/a%60b",
+    "exec://t?argv=/x&cache=/a%5Cb",
+    "exec://t?argv=/x&cache=/a%20b",
+    "exec://t?owned=1&owned=1",
+    "exec://t?shell=sh",
+    "exec://t?argv",
+    "exec://t?argv=a&&argv=b",
+    "exec://",
+    "exec://?argv=x",
+    "exec://a/b",
+    "exec://a@b",
+    "exec://a#b",
     "tcp://127.0.0.1:7000",
     "tcp://host.example:1",
     "tcp://[::1]:7000",
@@ -112,6 +146,37 @@ SPELLINGS = [
     "box",
     "SSH://box",
 ]
+
+
+def kept(target: Target) -> dict[str, object]:
+    """Where coganchor and the mirrors are kept on a target, and whether they are owned.
+
+    The cache and the mirrors beside it in that user's XDG cache directory on a machine
+    reached over ssh or srun, and on one reached through an `exec://` prefix unless it names
+    them; under `/tmp` in a container, `-UID` after each for a docker target naming its user,
+    which is what makes them to be checked as that user's alone, as `owned=1` makes an
+    `exec://` target's; none on this machine.
+    """
+    remote = (
+        "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
+        "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
+    )
+    said = dict(reversed(target.options))
+    cache, mirrors, owned = "", "", False
+    if target.scheme in ("ssh", SLURM):
+        cache, mirrors = remote
+    elif target.scheme == EXEC:
+        cache = said.get("cache", remote[0])
+        mirrors = said.get("mirrors", remote[1])
+        owned = "owned" in said
+    elif target.scheme in ("docker", APPLE):
+        users = [value for key, value in target.options if key == "user"]
+        own = f"-{users[-1].split(':')[0]}" if users else ""
+        # A container's own `/tmp`, not this machine's.
+        cache = f"/tmp/hmz{own}"  # noqa: S108
+        mirrors = f"/tmp/hmz-mirrors{own}"  # noqa: S108
+        owned = bool(own)
+    return {"cache": cache, "mirrors": mirrors, "owned": owned}
 
 
 def entry(spelling: str) -> dict[str, object]:
@@ -132,9 +197,7 @@ def entry(spelling: str) -> dict[str, object]:
     if target.scheme == "tcp":
         return found
     road = Road.to(target)
-    found["cache"] = road.cache
-    found["mirrors"] = road.mirrors
-    found["owned"] = road.owned
+    found.update(kept(target))
     # A docker endpoint with ssh options names a shim under this machine's temporary
     # directory, which the Rust tests check on their own.
     if not (target.scheme == "docker" and target.endpoint.options):

@@ -150,7 +150,17 @@ controller's *turns.start*.
 	Required.
 
 *--target* _target_
-	Where the work lands; a target spelling. Default *local*.
+	Where the work lands; a target spelling. Default *local*. One of
+	*local*[:_dir_], *ssh://*[_user_@]_host_[:_port_][?_keyword_=_value_&...],
+	*docker://*_container_[?_options_][@_endpoint_], *apple-container://*_container_,
+	*slurm://*_jobid_[?python=_path_], *tcp://*_host_:_port_, or
+	*exec://*_name_[?argv=_word_&...][&cache=_dir_][&mirrors=_dir_][&quote=1][&owned=1]:
+	the machine _name_ names, reached by running the *argv* words here ahead of
+	each command (as one shell-quoted *exec* string under *quote=1*), coganchor
+	kept in *cache* (absolute; default *${XDG_CACHE_HOME:-$HOME/.cache}/hmz* there),
+	mirrors in *mirrors*, both refused unless the far user's alone under
+	*owned=1*; with no *argv*, each command runs here as it is. Values are
+	URL-quoted; *cache* and *mirrors* may not hold *$*, *`*, *"* or *\\*.
 
 *--harness* local|same|_target_
 	Where the harness runs; *same* is the target. Default *local*.

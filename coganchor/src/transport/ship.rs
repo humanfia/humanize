@@ -22,6 +22,7 @@ use std::sync::Mutex;
 use sha2::{Digest, Sha256};
 
 use crate::transport::Road;
+use crate::transport::target::EXEC;
 
 /// The directory of builds, one `<os>-<arch>/coganchor` per platform, where it is not the one
 /// this program sits in ([`shelve`]).
@@ -47,9 +48,10 @@ static DIGESTS: Mutex<Option<Versions>> = Mutex::new(None);
 /// Where coganchor is on the target behind `road`, shipping it there first if need be.
 ///
 /// The path is the far side's own, `$HOME` already expanded there, so it can be run as one
-/// word down any road. For a `local` target it is this very program.
+/// word down any road. For a `local` target, and an `exec://` one with no prefix, whose
+/// commands run here as they are, it is this very program.
 pub fn installed(road: &Road) -> io::Result<String> {
-    if road.target.scheme == "local" {
+    if road.target.scheme == "local" || (road.target.scheme == EXEC && road.prefix()?.is_empty()) {
         return Ok(myself()?.to_string_lossy().into_owned());
     }
     let described = road.target.describe();
@@ -120,10 +122,11 @@ pub fn forget(road: &Road) {
     }
 }
 
-/// The machine a spelling names: a docker target without the options that say who uses it.
+/// The machine a spelling names: a docker target without the options that say who uses it,
+/// and an `exec://` target by its name alone, whatever reaches it.
 fn machine(spelled: &str) -> String {
     match crate::transport::Target::parse(spelled) {
-        Ok(mut target) if target.scheme == "docker" => {
+        Ok(mut target) if target.scheme == "docker" || target.scheme == EXEC => {
             target.options.clear();
             target.describe()
         }

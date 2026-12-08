@@ -1,4 +1,5 @@
-//! Shipping coganchor down a road, against a fake `ssh` that runs what it is handed here.
+//! Shipping coganchor down a road, against a fake `ssh` that runs what it is handed here, and
+//! down `exec://` prefixes that are scripts of the test's own.
 //!
 //! The fake stands in for the far side as `hmz/tests/integration/doubles_anchor.py`'s does: it
 //! skips ssh's options and the destination and runs the one command string with `/bin/sh`,
@@ -165,4 +166,101 @@ fn installs_once_and_reuses_it() {
     assert_eq!(line[0], "ssh");
     assert_eq!(line[1..3], ["-F", "/dev/null"]);
     let _ = &world.root;
+}
+
+/// Writes an executable `#!/bin/sh` script at `path`.
+fn script(path: &Path, body: &str) {
+    fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// How many lines a prefix script has logged to `log`.
+fn logged(log: &Path) -> usize {
+    fs::read_to_string(log).map_or(0, |said| said.lines().count())
+}
+
+#[test]
+fn an_exec_prefix_is_probed_shipped_to_and_reused() {
+    let world = world();
+    let far = world.root.join("exec-home");
+    fs::create_dir_all(&far).unwrap();
+    // A prefix of somebody else's: it runs the words it is handed, under a home of its own.
+    let prefix = world.root.join("prefix.sh");
+    let log = world.root.join("prefix.log");
+    script(
+        &prefix,
+        &format!(
+            "echo \"$1\" >> '{}'\nunset XDG_CACHE_HOME\nexec env HOME='{}' \"$@\"\n",
+            log.display(),
+            far.display()
+        ),
+    );
+    let spelled = format!("exec://far?argv={}", prefix.display());
+    let road = Road::to(&Target::parse(&spelled).unwrap());
+
+    let path = ship::installed(&road).unwrap();
+    let digest = ship::digest(&world.build).unwrap();
+    let cache = far.join(".cache/hmz");
+    assert_eq!(
+        path,
+        cache.join(format!("coganchor-{digest}")).to_str().unwrap()
+    );
+    assert_eq!(fs::read(&path).unwrap(), fs::read(&world.build).unwrap());
+    // One probe, one install, and nothing more when asked again.
+    assert_eq!(logged(&log), 2);
+    assert_eq!(ship::installed(&road).unwrap(), path);
+    assert_eq!(logged(&log), 2);
+
+    // Forgotten by its name, whatever reaches it: found there again, not rewritten.
+    let inode = fs::metadata(&path).unwrap().ino();
+    ship::forget(&Road::to(&Target::parse("exec://far").unwrap()));
+    assert_eq!(ship::installed(&road).unwrap(), path);
+    assert_eq!(logged(&log), 4);
+    assert_eq!(fs::metadata(&path).unwrap().ino(), inode);
+
+    let line = ship::command(&road, &[OsString::from("anchor")]).unwrap();
+    let expected: Vec<OsString> = vec![
+        prefix.clone().into_os_string(),
+        OsString::from(&path),
+        OsString::from("anchor"),
+    ];
+    assert_eq!(line, expected);
+}
+
+#[test]
+fn an_exec_prefix_may_quote_and_name_its_cache() {
+    let world = world();
+    let far = world.root.join("quoting-home");
+    let cache = world.root.join("named cache");
+    fs::create_dir_all(&far).unwrap();
+    // A prefix that hands what follows it to a shell, as ssh does.
+    let prefix = world.root.join("quoting.sh");
+    script(
+        &prefix,
+        &format!(
+            "unset XDG_CACHE_HOME\nexec env HOME='{}' /bin/sh -c \"$1\"\n",
+            far.display()
+        ),
+    );
+    let spelled = format!(
+        "exec://quoting?argv={}&quote=1&cache={}",
+        prefix.display(),
+        cache.display().to_string().replace(' ', "%20")
+    );
+    let road = Road::to(&Target::parse(&spelled).unwrap());
+    let path = ship::installed(&road).unwrap();
+    let digest = ship::digest(&world.build).unwrap();
+    assert_eq!(
+        path,
+        cache.join(format!("coganchor-{digest}")).to_str().unwrap()
+    );
+    assert_eq!(fs::read(&path).unwrap(), fs::read(&world.build).unwrap());
+    assert!(!far.join(".cache").exists());
+}
+
+#[test]
+fn an_exec_target_with_no_prefix_is_this_machine() {
+    let road = Road::to(&Target::parse("exec://here").unwrap());
+    let me = std::env::current_exe().unwrap();
+    assert_eq!(ship::installed(&road).unwrap(), me.to_str().unwrap());
 }
