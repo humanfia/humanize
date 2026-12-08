@@ -14,7 +14,7 @@ Use `hmz.sdk.fakes` to run your flow with stand-ins: a scripted agent, an in-mem
 Here is a flow where a coder works until the tests pass (at most `rounds` times), then asks a person whether to ship.
 
 ```python
-# .hmz/flows/fix/__init__.py
+# .hmz/flows/fix/__init__.py, its entry point fix declared in .hmz/flows/fix/hmz.toml
 from pydantic import BaseModel
 
 from hmz.flows import (

@@ -28,10 +28,10 @@ The directory name sets the flow's name. You run it as `@local/review_loop`.
 
 ## 2. Declare the roles and the verdict
 
-Save this stub flow as `.hmz/flows/review_loop/__init__.py`. It declares the loop's types and takes a single turn.
+Save this stub flow as `.hmz/flows/review_loop/__init__.py` (with an `hmz.toml` beside it declaring the entry point `review_loop`, as in [Anatomy of a flow](/builder/flow#write-a-flow)). It declares the loop's types and takes a single turn.
 
 ```python
-# .hmz/flows/review_loop/__init__.py
+# .hmz/flows/review_loop/__init__.py, its entry point review_loop declared in .hmz/flows/review_loop/hmz.toml
 import pydantic
 
 from hmz.flows import (

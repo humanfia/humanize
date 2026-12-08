@@ -14,7 +14,7 @@ An `Outworlder` role represents the person running the flow. Your flow gives thi
 Type a role as `Outworlder` in the flow's `AgentCollection`. Humanize fills it automatically; naming it with `-a` is an error.
 
 ```python
-# .hmz/flows/approve/__init__.py
+# .hmz/flows/approve/__init__.py, its entry point approve declared in .hmz/flows/approve/hmz.toml
 """Approve: an agent does the task, and a person decides whether to keep it."""
 
 from pydantic import BaseModel, Field
@@ -202,7 +202,7 @@ Like every hook, it also gets `ctx` and `session`. Return `OutworlderRunHookResu
 This flow calls `approve` and uses a second agent to answer the form:
 
 ```python
-# .hmz/flows/judged/__init__.py
+# .hmz/flows/judged/__init__.py, its entry point judged declared in .hmz/flows/judged/hmz.toml
 """Judged: run approve, with an agent answering in the person's place."""
 
 from hmz.flows import (

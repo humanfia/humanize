@@ -21,7 +21,7 @@ import hmz.reach.local
 from hmz.cli import main
 from hmz.daemon.api import flows, flowverses, notices, paths, workspaces
 from hmz.rpc import PROTOCOL, Call, Code, Dispatcher, Peer, RpcError, admit, hello
-from tests.integration.doubles_core import AGENT, MODEL, install, started
+from tests.integration.doubles_core import AGENT, MODEL, declare, install, started
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -175,8 +175,9 @@ def test_an_environment_role_says_what_it_grants_and_the_memory_of_each_gpu(
     client: Client, project: Path
 ) -> None:
     flows_dir = project / ".hmz" / "flows"
-    flows_dir.mkdir(parents=True, exist_ok=True)
-    (flows_dir / "sized.py").write_text(_SIZED)
+    (flows_dir / "sized").mkdir(parents=True, exist_ok=True)
+    (flows_dir / "sized" / "__init__.py").write_text(_SIZED)
+    declare(flows_dir / "sized", _SIZED)
 
     declared = client.call("flows.get", workspace=str(project), name="@local/sized")
 
@@ -212,7 +213,7 @@ def test_flows_are_read_with_no_workspace_and_for_one_since_removed(
 
     # Naming no workspace reads what is on offer whatever the project: none of its own.
     bare = client.call("flows.list")
-    assert set(bare) == {"flows", "flow", "running"}
+    assert set(bare) == {"flows", "flow", "skipped", "running"}
     assert {"goal", "ralph_loop"} <= {one["name"] for one in bare["flows"]}
     assert "local" not in {one["whose"] for one in bare["flows"]}
     assert client.call("flows.get", name="goal")["name"] == "goal"
@@ -258,12 +259,14 @@ def test_a_relative_path_names_a_flow_of_the_workspace_the_call_names(
     # The daemon is run in one directory and holds every workspace of its machine,
     # so `./done` is the workspace's and not the daemon's.
     (project / "done").mkdir()
-    (project / "done" / "__init__.py").write_text(
+    done = (
         "from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow\n\n\n"
         "@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)\n"
         "async def done(task, *, agents, envs, params, ctx):\n"
         '    return "did " + task\n'
     )
+    (project / "done" / "__init__.py").write_text(done)
+    declare(project / "done", done)
 
     checked = client.call(
         "flows.check", workspace=str(project), flow="./done", budget={"duration": 3600}

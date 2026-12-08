@@ -12,7 +12,7 @@ An environment role is one machine, picked before the flow starts. A pool is whe
 A pool role is typed as `EnvPool[E]`, where `E` is an `Env` subclass. `E`'s mixins say what every environment from the pool can do, and its resource attributes the least each one has. The pool's own mixins cap what one acquire, and every acquire held at once, may ask for.
 
 ```python
-# .hmz/flows/tune/__init__.py
+# .hmz/flows/tune/__init__.py, its entry point tune declared in .hmz/flows/tune/hmz.toml
 import asyncio
 
 from hmz.flows import (

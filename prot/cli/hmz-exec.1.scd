@@ -27,10 +27,12 @@ usage error.
 ## Grammar
 
 ```
-ref      = name [":" inner] / path / vcs
-name     = ["@" flowverse "/"] [owner "/"] flow
+ref      = name [":" key] / path [":" key] / vcs
+name     = ["@" flowverse "/"] id
+id       = %x61-7A *(%x61-7A / DIGIT / "_" / "-")
+key      = (ALPHA / DIGIT / "_") *(ALPHA / DIGIT / "_" / "." / "-")
 path     = ("." / "/" / "~") *VCHAR
-vcs      = "git+" url ["@" rev] ["#" subdir] [":" inner]
+vcs      = "git+" url ["@" rev] ["#" subdir] [":" key]
 agent    = role "=" (harness ["@" account] "/" model [":" effort] / nous)
 env      = role "=" backend ["@" (runtime / "[" host "]")] [workdir]
 backend  = "local" / "ssh" / "docker" / "swarm" / "apple-container" / "slurm"
@@ -43,10 +45,16 @@ limit    = "duration" / "cost" / "output_tokens"
 
 - A _REF_ beginning *git+* or containing *#* is a _vcs_; one beginning *.*,
   */* or *~* a _path_; any other a _name_. A _name_ with no flowverse is of
-  *official*; *@local/*_FLOW_ is in the workspace's *.hmz/flows*, *@user/*_FLOW_
-  in the user's flows; a bare _FLOW_ is looked up in *local*, *user*,
-  *official*, then every other flowverse. *:*_INNER_ names another flow of the
-  same module. *hmz exec* never installs a flow.
+  *official*; *@local/*_ID_ is in the workspace's *.hmz/flows*, *@user/*_ID_
+  in the user's flows; a bare _ID_ is looked up in *local*, *user*,
+  *official*, then every other flowverse. _ID_ is the *id* of a flow's
+  *hmz.toml*, found in any directory, or any *.zip*, *.tar*, *.tar.gz*, *.tgz* or
+  *.tar.xz* archive, holding one at any depth of those places. *:*_KEY_ names one
+  of the entry points the *hmz.toml* declares as *[entries.*_KEY_*]*; it may be
+  left out only where the flow declares one, and is otherwise refused with the
+  keys it declares. A _path_ names a flow directory or archive, a _vcs_'s
+  _subdir_ a flow directory or archive of the repository. *hmz exec* never
+  installs a flow.
 - _role_ is a Python identifier, given at most once across every *-a*, and at
   most once across every *-e*. _model_ is passed to the harness unchecked; a
   text after the last *:* that is empty or letters is the effort, and an empty

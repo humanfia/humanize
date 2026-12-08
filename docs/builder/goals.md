@@ -17,7 +17,7 @@ To set a goal:
 2. Start the `run` prompt with `/goal`, followed by the objective.
 
 ```python
-# .hmz/flows/aim/__init__.py
+# .hmz/flows/aim/__init__.py, its entry point aim declared in .hmz/flows/aim/hmz.toml
 from hmz.flows import (
     Agent,
     AgentCollection,

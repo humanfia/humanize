@@ -143,11 +143,11 @@ def test_what_a_flow_declares_is_read_off_it_loaded(
 ) -> None:
     named: list[str] = []
 
-    def resolved(name: str) -> Impl:
+    def described(name: str) -> Declared:
         named.append(name)
-        return Impl(Declared(resumable=name == "ralph"))
+        return Impl(Declared(resumable=name == "ralph")).describe()
 
-    monkeypatch.setattr(flowing, "resolved", resolved, raising=False)
+    monkeypatch.setattr(flowing, "described", described, raising=False)
     flows = Flows()
 
     assert flows.declared("aot") == Declared(resumable=False)

@@ -11,7 +11,7 @@ Use `load(ref)` to find another flow, then await it to run it as a step inside y
 
 ## Load a flow and call it
 
-Save this flow as `.hmz/flows/shipped/__init__.py`. It calls `goal` from the official flowverse (see [Find and install flows](/user/flows)) and `review`, a hidden flow in the same file:
+Save this flow as `.hmz/flows/shipped/__init__.py`. It calls `goal` from the official flowverse (see [Find and install flows](/user/flows)) and `review`, another entry point of the same flow:
 
 ```python
 from hmz.flows import (
@@ -82,10 +82,25 @@ async def shipped(
     )
 ```
 
+Declare both entry points in `.hmz/flows/shipped/hmz.toml`:
+
+```toml
+format = "0"
+type = "flow"
+id = "shipped"
+name = "Shipped"
+
+[entries.shipped]
+function = "__init__:shipped"
+
+[entries.review]
+function = "__init__:review"
+```
+
 Run it from the command line:
 
 ```sh
-hmz exec -f @local/shipped -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz exec -f @local/shipped:shipped -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
 ![The output of hmz exec for the shipped flow: one turn taken inside goal, then a second conversation taken inside review](/shots/builder-calling-flows-exec.svg)
@@ -114,28 +129,27 @@ Pass a flow ref to `load`. `hmz exec -f` accepts the same forms, except `:review
 
 | Ref | What it names |
 | --- | --- |
-| `:review` | The flow called `review` in the same module as the code calling `load`. |
-| `goal` | A flow by name. |
-| `humanize1:gen-plan` | The flow called `gen-plan` in the `humanize1` module. |
-| `alice/kernel` | A flow the official flowverse lists under a user. |
+| `:review` | The entry point `review` of the flow calling `load`, as its `hmz.toml` declares it. |
+| `goal` | A flow by its `id`. It must declare one entry point. |
+| `humanize1:gen-plan` | The entry point `gen-plan` of the flow `humanize1`. |
 | `@local/shipped` | A flow of one flowverse only: `@local`, `@user` or `@<flowverse>`. |
-| `./flows/mine`, `/abs/path`, `~/flows/mine` | A path. The first that exists of `<path>/__init__.py`, `<path>` and `<path>.py` is used. A relative path starts from the workspace directory. |
-| `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr` | A repository, at the revision after `@`, in the directory after `#`. `:<name>` picks a flow there, with or without `#<subdir>`. |
+| `./flows/mine`, `/abs/path`, `~/flows/mine.tar.gz` | A path to a flow directory, or to a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. A relative path starts from the workspace directory. |
+| `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr` | A repository, at the revision after `@`, in the directory (or archive) after `#`. `:<key>` picks an entry point there, with or without `#<subdir>`. |
 
-Humanize resolves a flow name beside the calling flow first: among the flows in the same directory as the calling flow, or among flows from the same flowverse if it was installed from one. Next, it checks `@local`, `@user`, official, and other flowverses alphabetically.
+Humanize resolves a flow name in the calling flow's own place first: `@local`, `@user`, or the flowverse it was installed from. Next, it checks `@local`, `@user`, official, and other flowverses alphabetically.
 
-A ref without `:<name>` selects the flow named after the directory or file, or else the only non-hidden flow.
+A ref without `:<key>` selects the one entry point its flow declares; naming a flow that declares several without a key raises `FlowNotFound`, listing the keys.
 
-Use a `git+` ref to run a flow without installing it. Supported URL schemes are `https`, `http`, `ssh`, `file`, and `git`. Omitting `@<rev>` uses the default branch, and omitting `#<subdir>` uses the repository's root. A flow that is one file is named by the file, as in `#tools/review.py`. `load` does not fetch the repository; Humanize clones it when you first call the flow or read a property like `expected_params`.
+Use a `git+` ref to run a flow without installing it. Supported URL schemes are `https`, `http`, `ssh`, `file`, and `git`. Omitting `@<rev>` uses the default branch, and omitting `#<subdir>` uses the repository's root. The directory after `#` must hold an `hmz.toml`, or name an archive holding one. `load` does not fetch the repository; Humanize clones it when you first call the flow or read a property like `expected_params`.
 
 `load` raises these exceptions:
 
 | Exception | When |
 | --- | --- |
-| `FlowRefError` | The text is not a ref, or `:<name>` is used where no flow is asking. |
+| `FlowRefError` | The text is not a ref, or `:<key>` is used where no flow is asking. |
 | `FlowNotFound` | The ref names no flow. For a `git+` ref, this is raised when the repository is first fetched, if it cannot be. |
-| `FlowLoadConflict` | Two flow directories that import under the same module name are loaded in one epic. |
-| `FlowDefinitionError` | The named flow is written wrong, or importing it fails. |
+| `FlowLoadConflict` | Two flows with the same id, or that import the same top-level module name, are loaded in one epic. |
+| `FlowDefinitionError` | The named flow is written wrong, its `hmz.toml` is missing or invalid, an entry point names no `@flow` function, or importing it fails. |
 
 ## Pass agents and environments
 

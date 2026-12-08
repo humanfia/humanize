@@ -2,8 +2,9 @@
 
 A flowverse is an index: a git repository of `flows/<flow>/<version>/flow.yaml` for the flows
 it lists bare and `flows/<user>/<flow>/<version>/flow.yaml` for the ones it lists under their
-owner. Humanize's own are said as `official` lists them -- `ralph_loop`, `alice/kernel` -- and
-every other place's after an `@` and its name: `@theirs/review`, `@local/scheduler`.
+owner. Humanize's own are said bare, by the `id` their `hmz.toml` gives them -- `ralph_loop` -- and
+every other place's after an `@` and its name: `@theirs/review`, `@local/scheduler`. A flow
+with several entry points names one after a colon: `humanize1:gen-plan`.
 
 Here, at the bottom, because every end spells them: the interface draws a flow's name and
 reads one typed back, a command line takes one after `-f`, the daemon answers with them, and
@@ -94,8 +95,8 @@ def called(verse: str, flow: str) -> str:
 
     Args:
       verse: The flowverse.
-      flow: The flow as it lists it -- `review`, `alice/kernel` -- and `:<inside>` after it for
-        one of the other flows of its module.
+      flow: The flow as it lists it, its id -- `review` -- and `:<key>` after it for one entry
+        point of a flow that has several.
 
     Returns:
       The name as it is for `official`, and after `@<flowverse>/` for every other one.
@@ -103,19 +104,20 @@ def called(verse: str, flow: str) -> str:
     return flow if verse == OFFICIAL else f"{AT}{verse}/{flow}"
 
 
-def split(name: str) -> tuple[str, str]:
+def split(name: str, *, owned: bool = False) -> tuple[str, str]:
     """A flow's name, as :func:`called` makes one, into its flowverse and what that one calls it.
 
     Args:
-      name: `[@<flowverse>/][<user>/]<flow>`, without the `:<inside>`.
+      name: `[@<flowverse>/]<flow>`, without the `:<key>`.
+      owned: Whether the flow may be one an index lists under its owner, `<user>/<flow>` --
+        which only installing one out of an index still says.
 
     Returns:
-      The two: `@theirs/alice/kernel` is `theirs` and `alice/kernel`, and a name with no `@` is
+      The two: `@theirs/review` is `theirs` and `review`, and a name with no `@` is
       `official`'s.
 
     Raises:
-      ValueError: For what is no such name: a part empty or hidden, or one too many -- your
-        own places keep flows by name alone, so a `<user>/` is one too many in either.
+      ValueError: For what is no such name: a part empty or hidden, or one too many.
     """
     verse, flow = OFFICIAL, name
     if name.startswith(AT):
@@ -124,11 +126,9 @@ def split(name: str) -> tuple[str, str]:
     if (
         not NAMED.match(verse)
         or any(not one or one.startswith(".") for one in parts)
-        or len(parts) > (1 if verse in MINE else 2)
+        or len(parts) > (2 if owned and verse not in MINE else 1)
     ):
-        raise ValueError(
-            f"{name!r} is not a flow's name, [@<flowverse>/][<user>/]<flow>"
-        )
+        raise ValueError(f"{name!r} is not a flow's name, [@<flowverse>/]<flow>")
     return verse, flow
 
 

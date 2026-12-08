@@ -45,18 +45,34 @@ def test_called_names_a_flow_after_its_flowverse(
     ("name", "expected"),
     [
         ("aot", (OFFICIAL, "aot")),
-        ("alice/kernel", (OFFICIAL, "alice/kernel")),
         ("@local/x", (LOCAL, "x")),
-        ("@theirs/alice/kernel", ("theirs", "alice/kernel")),
+        ("@theirs/kernel", ("theirs", "kernel")),
     ],
 )
 def test_split_reads_a_flows_name(name: str, expected: tuple[str, str]) -> None:
     assert split(name) == expected
 
 
+def test_split_takes_an_owner_only_where_asked() -> None:
+    assert split("alice/kernel", owned=True) == (OFFICIAL, "alice/kernel")
+    assert split("@theirs/alice/kernel", owned=True) == ("theirs", "alice/kernel")
+    with pytest.raises(ValueError, match="is not a flow's name"):
+        split("@local/a/b", owned=True)
+
+
 @pytest.mark.parametrize(
     "name",
-    ["", "@/x", "@local/a/b", "a/b/c", "a//b", ".hidden", "@-bad/x", "@user/a/b"],
+    [
+        "",
+        "@/x",
+        "@local/a/b",
+        "a/b",
+        "@theirs/a/b",
+        "a//b",
+        ".hidden",
+        "@-bad/x",
+        "@user/a/b",
+    ],
 )
 def test_split_refuses_what_is_no_name(name: str) -> None:
     with pytest.raises(ValueError, match="is not a flow's name"):

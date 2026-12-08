@@ -19,7 +19,7 @@ from hmz.reach import local
 from hmz.rpc import PROTOCOL, Peer, RpcError
 from hmz.rpc.pipe import SocketPipe
 from hmz.runtime.epic import every
-from tests.integration.doubles_core import AGENT, install
+from tests.integration.doubles_core import AGENT, declare, install
 from tests.integration.doubles_daemon import WAITS, hosting, until, written
 
 if TYPE_CHECKING:
@@ -75,6 +75,7 @@ def workspace(
     flow = tmp_path / "fakes" / "ai_chan"
     flow.mkdir(parents=True)
     (flow / "__init__.py").write_text(_AI_CHAN)
+    declare(flow, _AI_CHAN)
     custom = tmp_path / "custom"
     custom.mkdir()
     (custom / "sitecustomize.py").write_text(

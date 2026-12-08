@@ -16,7 +16,7 @@ A `ReflectiveTool` has one of two modes:
 
 ## Declare a tool and a command line
 
-Declare reflective tools on the agent role. Save this flow as `.hmz/flows/triage/__init__.py` to give its `triager` an `owner` tool and a `tix` program:
+Declare reflective tools on the agent role. Save this flow as `.hmz/flows/triage/__init__.py` (with an `hmz.toml` beside it declaring the entry point `triage`, as in [Anatomy of a flow](/builder/flow#write-a-flow)) to give its `triager` an `owner` tool and a `tix` program:
 
 ```python
 import pydantic

@@ -14,7 +14,7 @@ Params are the settings the caller can change when running a flow, such as the n
 Subclass `FlowParams`, add one field per param, and pass the class to `@flow(params=...)`. If a flow takes no params, pass `FlowParams` itself.
 
 ```python
-# .hmz/flows/polish/__init__.py
+# .hmz/flows/polish/__init__.py, its entry point polish declared in .hmz/flows/polish/hmz.toml
 from typing import Literal
 
 from pydantic import Field, model_validator

@@ -14,7 +14,7 @@ Pass a pydantic model as `output_schema` to get an instance of that model back i
 Define the model and pass it to `run`. The agent receives the fields, types, and each `description` as a JSON Schema, so you do not need to repeat them in the prompt.
 
 ```python
-# .hmz/flows/checked/__init__.py
+# .hmz/flows/checked/__init__.py, its entry point checked declared in .hmz/flows/checked/hmz.toml
 import pydantic
 
 from hmz.flows import (

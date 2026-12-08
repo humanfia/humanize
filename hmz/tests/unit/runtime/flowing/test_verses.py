@@ -150,18 +150,17 @@ def test_flows_lists_what_each_place_has_to_run(project: Path) -> None:
     assert local is not None
     assert flows(local) == []
     flow_dir(local.at, "b_flow")
-    flow_file(local.at, "a_flow")
+    flow_file(local.at / "deep", "a_flow")
     flow_file(local.at, "_helper")
     (local.at / "not_a_flow").mkdir()
     assert flows(local) == ["a_flow", "b_flow"]
     installed = kept("theirs")
     flow_dir(installed, "plain")
     flow_dir(installed / "alice", "kernel")
-    flow_dir(installed / "Bad_Owner", "x")
     theirs = Flowverse(
         "theirs", THEIRS, under() / "theirs" / INDEX, fetched=True, fixed=False
     )
-    assert flows(theirs) == ["alice/kernel", "plain"]
+    assert flows(theirs) == ["kernel", "plain"]
 
 
 def test_official_lists_only_what_was_installed(project: Path) -> None:
@@ -171,7 +170,7 @@ def test_official_lists_only_what_was_installed(project: Path) -> None:
     assert flows(official) == []
     flow_dir(kept(OFFICIAL), "goal")
     flow_dir(kept(OFFICIAL) / "alice", "kernel")
-    assert flows(official) == ["alice/kernel", "goal"]
+    assert flows(official) == ["goal", "kernel"]
 
 
 # ------------------------------------------------------------------- add, fetch, remove

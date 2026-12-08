@@ -81,22 +81,59 @@ def source(*names: str, doc: str = "", module_doc: str = "", hidden: str = "") -
     )
 
 
-def flow_dir(under: Path, name: str, text: str | None = None) -> Path:
-    """Writes a flow that is a directory, `<under>/<name>/__init__.py`.
+def manifest(
+    id_: str, *keys: str, module: str = "__init__", description: str = ""
+) -> str:
+    """An `hmz.toml` of a flow called `id_`, one entry point per key, each the flow of its name.
+
+    Args:
+      id_: The flow's id.
+      keys: Its entry points' keys, each naming the function of the same name; `id_` alone
+        where there are none.
+      module: The module each function is in, `__init__` for the directory's own.
+      description: The flow's description.
+    """
+    head = (
+        f'format = "0"\ntype = "flow"\nid = "{id_}"\nname = "{id_}"\n'
+        f'description = "{description}"\n'
+    )
+    return head + "".join(
+        f'\n[entries.{key}]\nfunction = "{module}:{key.replace("-", "_")}"\n'
+        for key in keys or (id_,)
+    )
+
+
+def flow_dir(
+    under: Path, name: str, text: str | None = None, *, keys: tuple[str, ...] = ()
+) -> Path:
+    """Writes a flow that is a directory, `<under>/<name>/` with its `hmz.toml` and `__init__.py`.
+
+    Args:
+      under: Where.
+      name: The flow's id and directory.
+      text: Its `__init__.py`, or None for one defining the flow `name`.
+      keys: Its entry points, each the function of its name; `name` alone where empty.
 
     Returns:
-      Its entry point.
+      Its `__init__.py`.
     """
     at = under / name
     at.mkdir(parents=True, exist_ok=True)
     entry = at / "__init__.py"
     entry.write_text(source(name) if text is None else text)
+    (at / "hmz.toml").write_text(manifest(name, *keys))
     return entry
 
 
 def flow_file(under: Path, name: str, text: str | None = None) -> Path:
-    """Writes a flow that is one file, `<under>/<name>.py`."""
-    under.mkdir(parents=True, exist_ok=True)
-    entry = under / f"{name}.py"
+    """Writes a flow whose entry point is a module of its own, `<under>/<name>/<name>.py`.
+
+    Returns:
+      The module.
+    """
+    at = under / name
+    at.mkdir(parents=True, exist_ok=True)
+    entry = at / f"{name}.py"
     entry.write_text(source(name) if text is None else text)
+    (at / "hmz.toml").write_text(manifest(name, module=name))
     return entry

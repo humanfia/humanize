@@ -20,7 +20,7 @@ A flow treats you as a role with the `Outworlder` type. Each `run` call on it as
 
 ## 1. Write the flow
 
-Create `.hmz/flows/sign_off/__init__.py` in your project:
+Create `.hmz/flows/sign_off/__init__.py` (with an `hmz.toml` beside it declaring the entry point `sign_off`, as in [Anatomy of a flow](/builder/flow#write-a-flow)) in your project:
 
 ```python
 """Sign-off: an agent does the task, and you approve what it did."""

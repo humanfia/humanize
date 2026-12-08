@@ -19,7 +19,18 @@ Write a Python script with `hmz.sdk` to run a flow, print agent events, answer q
 
 ## 1. Add a flow to the project
 
-Save this flow as `.hmz/flows/ship.py` in your project. Humanize names a project flow after its file: `ship`.
+Save this flow as `.hmz/flows/ship/__init__.py` (with an `hmz.toml` beside it declaring the entry point `ship`, as in [Anatomy of a flow](/builder/flow#write-a-flow)) in your project, and describe it in `.hmz/flows/ship/hmz.toml` beside it. Humanize names a project flow by the `id` there: `ship`.
+
+```toml
+format = "0"
+type = "flow"
+id = "ship"
+name = "ship"
+
+[entries.ship]
+function = "__init__:ship"
+```
+
 
 ```python
 from typing import Literal

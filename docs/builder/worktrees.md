@@ -93,7 +93,7 @@ Declare `GitEnvMixin` to snapshot and rewind the workdir using git:
 This flow snapshots the project, runs the agent, and rewinds if the tests fail.
 
 ```python
-# .hmz/flows/guarded/__init__.py
+# .hmz/flows/guarded/__init__.py, its entry point guarded declared in .hmz/flows/guarded/hmz.toml
 from hmz.flows import (
     Agent,
     AgentCollection,

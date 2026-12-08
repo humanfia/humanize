@@ -124,14 +124,13 @@ Pass `-f`, a budget, and a single `TASK` argument. Put options in any order, bef
 
 | Form | Meaning |
 | --- | --- |
-| `NAME` | Looked up in the workspace's flows, then the user's flows, then the `official` flowverse, then every other flowverse. |
-| `OWNER/FLOW` | A flow listed under an owner in the `official` flowverse. |
-| `@VERSE/[OWNER/]FLOW` | A flow of one flowverse. |
-| `@local/FLOW` | A flow in `.hmz/flows` of the workspace. |
-| `@user/FLOW` | A flow in `~/.local/share/hmz/flows`. |
-| `./PATH`, `/PATH`, `~/PATH` | A flow loaded from disk. Relative paths must start with `./`. |
-| `git+URL[@REV][#SUBDIR]` | A flow loaded from a git repository. |
-| `NAME:OTHER` | Another flow defined in the same module. |
+| `ID` | Looked up in the workspace's flows, then the user's flows, then the `official` flowverse, then every other flowverse. `ID` is the `id` in a flow's `hmz.toml`. The flow must declare one entry point. |
+| `ID:KEY` | The entry point `KEY` of that flow, `[entries.KEY]` in its `hmz.toml`. |
+| `@VERSE/ID[:KEY]` | A flow of one flowverse. |
+| `@local/ID[:KEY]` | A flow in `.hmz/flows` of the workspace, at any depth. |
+| `@user/ID[:KEY]` | A flow in `~/.local/share/hmz/flows`, at any depth. |
+| `./PATH[:KEY]`, `/PATH[:KEY]`, `~/PATH[:KEY]` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one, loaded from disk. Relative paths must start with `./`. |
+| `git+URL[@REV][#SUBDIR][:KEY]` | A flow loaded from a git repository. |
 
 `hmz exec` never installs a flow. Paths and git references execute as Python code; trust them as you would a program. See [Find and install flows](/user/flows).
 

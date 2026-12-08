@@ -40,7 +40,7 @@ Catch `FlowException` or one of its subclasses to handle errors from the flow AP
 Catch a leaf class for a specific failure, a branch for a category, or `FlowException` for everything. This flow gives the coder a second try in a new session when the harness fails:
 
 ```python
-# .hmz/flows/second_try/__init__.py
+# .hmz/flows/second_try/__init__.py, its entry point second_try declared in .hmz/flows/second_try/hmz.toml
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -167,7 +167,7 @@ Use a `try`/`finally` block to run cleanup code when someone stops an epic via *
 This flow writes a status file in the workspace and updates it on exit:
 
 ```python
-# .hmz/flows/tidy/__init__.py
+# .hmz/flows/tidy/__init__.py, its entry point tidy declared in .hmz/flows/tidy/hmz.toml
 import asyncio
 
 from hmz.flows import (

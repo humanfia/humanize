@@ -26,6 +26,7 @@ if TYPE_CHECKING:
         Offer,
         Update,
     )
+    from hmz.runtime.flowing.manifest import Skipped
 
 __all__ = ["Flows", "Flowverses"]
 
@@ -181,7 +182,7 @@ class Flowverses:
             from hmz.model.verses import split
             from hmz.runtime.flowing.index import install
 
-            return install(*split(flow), version)
+            return install(*split(flow, owned=True), version)
 
     def uninstall(self, flow: str) -> bool:
         """Takes one installed flow away.
@@ -200,7 +201,7 @@ class Flowverses:
             from hmz.model.verses import split
             from hmz.runtime.flowing.index import uninstall
 
-            return uninstall(*split(flow))
+            return uninstall(*split(flow, owned=True))
 
     def installed(self) -> list[Installed]:
         """Every flow installed out of an index, and the release each is at."""
@@ -322,6 +323,18 @@ class Flows:
 
             return found()
 
+    def skipped(self) -> list[tuple[str, Skipped]]:
+        """What looks like a flow where flows are kept and is not taken, and why.
+
+        Returns:
+          Each with the flowverse it is in: a directory or archive whose `hmz.toml` cannot be
+          read, is of a type not taken there, or repeats an id.
+        """
+        with _within(self._workspace):
+            from hmz.runtime.flowing.finding import skipped
+
+            return skipped()
+
     def find(self, named: str) -> str:
         """The file one flow is written in.
 
@@ -358,17 +371,18 @@ class Flows:
           named: The flow, by the name `-f` takes, a path, or a ref.
 
         Returns:
-          The declaration.
+          The declaration, named and described as its entry point is in the flow's
+          `hmz.toml` where it says.
 
         Raises:
           FlowException: If the flow cannot be loaded -- not there, not a ref, written wrong
             -- as the flow API names what went wrong.
         """
         with _within(self._workspace):
-            from hmz.runtime.flowing import resolved
+            from hmz.runtime.flowing import described
             from hmz.runtime.flowing.verses import spelled
 
-            return resolved(spelled(named)).describe()
+            return described(spelled(named))
 
     def resumes(self, named: str | os.PathLike[str]) -> bool:
         """Whether a flow says it can be picked up where the last run of it left off."""

@@ -79,7 +79,7 @@ Arguments of `flow`:
 | `envs` | `None` | Environment roles, as an `EnvCollection` subclass. `None` reads them off the function. |
 | `params` | `None` | Configuration parameters, as a `FlowParams` subclass. `None` reads them off the function, or `FlowParams` where it takes none. |
 | `pools` | `None` | Pools the flow acquires environments from as it goes, as an `EnvPoolCollection` subclass. See [Pools](#pools). |
-| `name` | `None` | Name in its module, used after the colon in a ref. `None` uses the function name. |
+| `name` | `None` | The flow's own name, shown where its entry point names none. `None` uses the function name. |
 | `description` | `None` | One-line summary. `None` uses the first line of the docstring. |
 | `hidden` | `False` | Hide from interactive flow lists. You can still run and load it by ref. |
 | `resumable` | `False` | Allow resuming an interrupted run. Provides a `FlowState`. |
@@ -88,12 +88,28 @@ Refs that `load` takes:
 
 | Ref | Names |
 | --- | --- |
-| `:<subflow>` | A flow in the caller's module. |
-| `<flow>`, `<flow>:<subflow>` | A flow by name, looked up beside the calling flow first, then in `.hmz/flows/`, `~/.local/share/hmz/flows/`, the official flowverse and every other flowverse, in that order. The bare form loads the flow named after the directory or file, or the single visible flow in it. |
-| `<user>/<flow>`, `<user>/<flow>:<subflow>` | A flow under that GitHub user in the official flowverse (or in an installed flow's own flowverse). |
-| `@<flowverse>/<flow>`, `@<flowverse>/<user>/<flow>`, each with an optional `:<subflow>` | A flow of that flowverse only. `@local` and `@user` take a single name, as in `@local/shipped`. |
-| `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<subflow>` | A path. The first that exists of `<path>/__init__.py`, `<path>` and `<path>.py` is used. |
-| `<pip-style-vcs-url>[#<subdir>][:<subflow>]` | A flow in a repository, at its root or in the directory after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr`. |
+| `:<key>` | Another entry point of the caller's flow, as its `hmz.toml` declares it. |
+| `<id>`, `<id>:<key>` | A flow by its `id`, looked up in the calling flow's own place first, then in `.hmz/flows/`, `~/.local/share/hmz/flows/`, the official flowverse and every other flowverse, in that order. The bare form is allowed only for a flow that declares one entry point; otherwise `FlowNotFound` lists its keys. |
+| `@<flowverse>/<id>`, with an optional `:<key>` | A flow of that flowverse only, as in `@local/shipped`. |
+| `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<key>` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. |
+| `<pip-style-vcs-url>[#<subdir>][:<key>]` | A flow in a repository, at its root or in the directory (or archive) after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr`. |
+
+A flow is a directory holding an `hmz.toml`, or an archive holding one at its root or in its one top-level directory:
+
+```toml
+format = "0"
+type = "flow"
+id = "shipped"                   # [a-z][a-z0-9_-]*
+name = "Shipped"
+description = "The task as a goal, then a review."
+
+[entries.main]                   # the <key> of <id>:<key>
+function = "__init__:shipped"    # <module>:<function>, the function decorated with @flow
+name = "Shipped"                 # optional: shown instead of the flow's own name
+description = "..."              # optional: shown instead of its docstring
+```
+
+`<module>` is a dotted path from the flow's directory, `__init__` for its own `__init__.py`. The directory is imported as a package, so its modules can import one another relatively; it is also on `sys.path`, and a module imported both ways is one module. A loaded flow's `ref` is `<id>:<key>`.
 
 ### Flow
 

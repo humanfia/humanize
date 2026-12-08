@@ -175,9 +175,12 @@ def until(what: Callable[[], object], seconds: float = PATIENCE) -> bool:
 
 def written(workspace: Path, name: str, source: str) -> None:
     """Lays one flow out in `workspace`, where a run started by that name finds it."""
+    from tests.integration.doubles_core import declare
+
     at = workspace / name
     at.mkdir(exist_ok=True)
     (at / "__init__.py").write_text(source)
+    declare(at, source)
 
 
 def project(

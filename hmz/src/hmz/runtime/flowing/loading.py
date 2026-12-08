@@ -1,30 +1,31 @@
-"""What a ref names, and bringing the module that holds it in.
+"""What a ref names, and bringing the flow that holds it in.
 
 A ref is one of::
 
-    :review                                   a flow in the same module as the flow asking
-    humanize1  humanize1:gen-plan             a flow beside the flow asking
+    :review                                   another entry point of the flow asking
+    humanize1  humanize1:gen-plan             a flow, and one entry point of it
     git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr
                                               a flow of a repository, at a ref
 
-and, where no flow is asking -- a command line naming what to run -- `alice/kernel`,
-`@local/scheduler` and a path, which starts with `.`, `/` or `~`, looked up as :mod:`finding`
-does. A flow installed out of an index finds `humanize1` and `alice/kernel` among the flows
-installed out of that index first, by what it calls them. A flow named bare is the flow named
-after its directory, else the one visible flow its module holds, else nothing: the choice is
-not the runtime's to make.
+and, where no flow is asking -- a command line naming what to run -- `@local/scheduler` and a
+path, which starts with `.`, `/` or `~`, looked up as :mod:`finding` does. A flow installed out
+of a flowverse finds `humanize1` among the flows of that flowverse first.
 
-A `git+` ref says where a flow is the way an index's manifest does: a repository, a revision,
-and the directory of it the flow is in after the `#` -- its root where there is none -- so a
-release listed in a flowverse is one ref away from being run without being installed.
+A flow is a directory -- or an archive of one -- whose `hmz.toml` declares its entry points,
+`[entries.<key>]`, each a `function = "<module>:<attr>"` (:mod:`manifest`). Nothing is guessed:
+`<id>:<key>` is the entry point of that key, and a bare `<id>` is the one entry point of a flow
+that has one, and nothing for a flow that has several. What an entry point names must be a
+function decorated with `@flow`.
 
-A flow is a directory whose `__init__.py` is imported as a module named after it, with the
-directory itself on `sys.path` so that what it keeps beside it -- `_humanize1/` beside
-`humanize1`'s entry point -- is imported by its plain name. Those names are the flow's while a
-run uses it: nothing a run imported is taken out of `sys.modules` while that run goes, two
-checkouts claiming one name in one run is a :class:`~hmz.flows.FlowLoadConflict`, and a flow
-whose files changed is imported afresh by the next run that nobody else is running it in. A
-run asks for a module once; every later `load` of the same ref is a dictionary lookup.
+A flow's directory is imported as a package of its own -- named after its `id` where that name
+is free -- so that its modules import one another relatively, `__init__` being the directory's
+own `__init__.py`; and the directory itself is on `sys.path` too, so that what it keeps beside
+its entry points -- `_humanize1/` -- is imported by its plain name as well, which is the same
+module either way rather than two copies of it. Those names are the flow's while a run uses
+it: nothing a run imported is taken out of `sys.modules` while that run goes, two flows
+claiming one name in one run is a :class:`~hmz.flows.FlowLoadConflict`, and a flow whose files
+changed is imported afresh by the next run that nobody else is running it in. A run asks for a
+flow once; every later `load` of the same ref is a dictionary lookup.
 
 A repository named by URL is cloned once per commit into Humanize's home, the ref resolved to
 the commit it stands at, and loaded from there -- fetched on a thread the first time it is
@@ -38,6 +39,8 @@ import contextlib
 import errno
 import hashlib
 import importlib
+import importlib.abc
+import importlib.machinery
 import importlib.util
 import keyword
 import os
@@ -58,15 +61,16 @@ from hmz.flows import (
     FlowNotFound,
     FlowRefError,
 )
-from hmz.model.verses import AT, INSTALLED, split
+from hmz.model.verses import AT, split
 
 from .declaring import NAME
 from .engine import FlowImpl, current
 from .finding import ENTRY, placed
-from .verses import pathed, under
+from .manifest import FILE, Flow, ManifestError, archived, opened, read
+from .verses import pathed
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
     from types import ModuleType
 
     from hmz.flows import (
@@ -100,6 +104,9 @@ _SCHEMES = frozenset({"https", "http", "ssh", "file", "git"})
 #: A commit, written out in full.
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
 
+#: The module an entry point names for the flow's own `__init__.py`.
+_OWN = "__init__"
+
 
 class Ref:
     """A ref, read.
@@ -107,10 +114,10 @@ class Ref:
     Attributes:
       url: The repository of a VCS ref, as git fetches it; None otherwise.
       rev: The ref after its `@`, or None for the repository's default branch.
-      where: The flow part: a flow's name, `[@<flowverse>/][<user>/]<flow>`, a path, or "" for
-        `:<sub>` -- and for a VCS ref, the directory of the repository the flow is in, "" for
-        its root.
-      sub: The flow inside it after the colon, or "" for the bare form.
+      where: The flow part: a flow's name, `[@<flowverse>/]<id>`, a path, or "" for `:<key>`
+        -- and for a VCS ref, the directory of the repository the flow is in, "" for its
+        root.
+      sub: The entry point's key after the colon, or "" for the bare form.
     """
 
     __slots__ = ("rev", "sub", "url", "where")
@@ -140,13 +147,13 @@ def parse(ref: str) -> Ref:
     if said.startswith(":"):
         sub = said[1:]
         if not NAME.match(sub):
-            raise FlowRefError(f"{ref!r}: {sub!r} is not a flow name")
+            raise FlowRefError(f"{ref!r}: {sub!r} is not an entry point's key")
         return Ref(None, None, "", sub)
     where, colon, sub = said.rpartition(":")
     if not colon or "/" in sub or os.sep in sub:
         where, sub = said, ""
     elif not where or not NAME.match(sub):
-        raise FlowRefError(f"{ref!r} is not <flow>:<subflow>")
+        raise FlowRefError(f"{ref!r} is not <flow>:<key>")
     if not pathed(where):
         try:
             split(where)
@@ -156,16 +163,16 @@ def parse(ref: str) -> Ref:
 
 
 def _vcs(said: str) -> Ref:
-    """Reads a pip-style VCS ref: `git+<url>[@<rev>][#<subdir>][:<sub>]`.
+    """Reads a pip-style VCS ref: `git+<url>[@<rev>][#<subdir>][:<key>]`.
 
-    The directory after the `#` is where the flow is in the repository, as an index's
-    manifest says it, and is the repository's root where there is none. A `:<sub>` with no `#`
-    is told from a port by what follows the colon: a name, where a port is followed by a path.
+    The directory after the `#` is where the flow is in the repository, and is the
+    repository's root where there is none. A `:<key>` with no `#` is told from a port by what
+    follows the colon: a name, where a port is followed by a path.
     """
     url, hashed, fragment = said.partition("#")
     if not url.startswith("git+"):
         raise FlowRefError(
-            f"{said!r}: a ref naming a repository is git+<url>[@<rev>][#<subdir>][:<sub>]"
+            f"{said!r}: a ref naming a repository is git+<url>[@<rev>][#<subdir>][:<key>]"
         )
     url = url.removeprefix("git+")
     if hashed:
@@ -176,12 +183,12 @@ def _vcs(said: str) -> Ref:
             url, where = head, ""
         else:
             colon, sub, where = "", "", ""
-    split = urlsplit(url)
-    if split.scheme not in _SCHEMES or not (split.netloc or split.scheme == "file"):
+    split_ = urlsplit(url)
+    if split_.scheme not in _SCHEMES or not (split_.netloc or split_.scheme == "file"):
         raise FlowRefError(f"{said!r}: {url!r} is not a URL git can fetch")
-    path, at, rev = split.path.rpartition("@")
+    path, at, rev = split_.path.rpartition("@")
     if not at:
-        path, rev = split.path, ""
+        path, rev = split_.path, ""
     if not path.strip("/"):
         raise FlowRefError(f"{said!r}: {url!r} names no repository")
     where = where.strip("/")
@@ -189,8 +196,8 @@ def _vcs(said: str) -> Ref:
     if any(not NAME.match(one) or one.startswith(".") for one in parts) or (
         colon and not NAME.match(sub)
     ):
-        raise FlowRefError(f"{said!r}: #{fragment} is not <subdir>[:<subflow>]")
-    fetched = split._replace(path=path, fragment="", query="").geturl()
+        raise FlowRefError(f"{said!r}: #{fragment} is not <subdir>[:<key>]")
+    fetched = split_._replace(path=path, fragment="", query="").geturl()
     return Ref(fetched, rev or None, "/".join(parts), sub)
 
 
@@ -198,80 +205,105 @@ def _vcs(said: str) -> Ref:
 
 
 class FlowModule:
-    """One flow's module, imported, and what it claims of `sys.modules` while it is.
+    """One flow, imported as a package, and what it claims of `sys.modules` while it is.
 
     Attributes:
-      at: The flow's directory, or the file of a flow that is one.
-      entry: The file its module was imported from.
-      name: What it is imported as.
-      module: The module.
-      claims: The top-level names it holds: its own, and whatever its directory keeps
-        beside its entry point.
+      at: The flow's directory, which holds its `hmz.toml`: for a flow that came as an
+        archive, the directory it was unpacked into.
+      manifest: What its `hmz.toml` says.
+      name: What its package is imported as.
+      module: The package.
+      claims: The top-level names it holds: its package's, and whatever its directory keeps
+        beside its entry points.
       pins: How many runs going now use it.
     """
 
-    __slots__ = ("_flows", "at", "claims", "entry", "module", "name", "pins", "stamp")
+    __slots__ = (
+        "_flows",
+        "at",
+        "claims",
+        "manifest",
+        "module",
+        "name",
+        "pins",
+        "stamp",
+    )
 
     def __init__(
         self,
         at: Path,
-        entry: Path,
+        manifest: Flow,
         name: str,
         module: ModuleType,
         claims: tuple[str, ...],
         stamp: tuple[tuple[str, int, int], ...],
     ) -> None:
         self.at = at
-        self.entry = entry
+        self.manifest = manifest
         self.name = name
         self.module = module
         self.claims = claims
         self.stamp = stamp
         self.pins = 0
-        self._flows: dict[str, FlowImpl] | None = None
+        self._flows: dict[str, FlowImpl] = {}
 
     def __repr__(self) -> str:
-        return f"<flow module {self.name} at {self.at}>"
+        return f"<flow {self.stem} at {self.at}>"
 
     @property
     def verse(self) -> Path:
-        """The directory of flows it is one of."""
+        """The directory the flow's directory is in."""
         return self.at.parent
 
     @property
     def stem(self) -> str:
-        """What the flow is called by its directory, or its file less `.py`."""
-        return self.at.name if self.at.is_dir() else self.at.stem
+        """What the flow is called: its `id`."""
+        return self.manifest.id
 
-    def flows(self) -> dict[str, FlowImpl]:
-        """Every flow defined inside the flow's directory that its module holds, by name.
+    def keys(self) -> list[str]:
+        """The keys of its entry points, alphabetically."""
+        return sorted(self.manifest.entries)
 
-        A flow the module imported from somewhere else is not one of its own.
+    def flow(self, key: str) -> FlowImpl:
+        """The flow one entry point names, its module imported if it is not.
 
         Raises:
-          FlowDefinitionError: If two of them share a name.
+          KeyError: For a key it declares no entry point of.
+          FlowDefinitionError: If the module will not import, or what the entry point names
+            is not there or is no flow.
         """
-        if self._flows is not None:
-            return self._flows
-        found: dict[str, FlowImpl] = {}
-        root = str(self.at)
-        for value in list(vars(self.module).values()):
+        with _LOCK:
+            held = self._flows.get(key)
+            if held is not None:
+                return held
+            entry = self.manifest.entries[key]
+            module = (
+                self.module if entry.module == _OWN else _submodule(self, entry.module)
+            )
+            value = getattr(module, entry.attr, None)
             if type(value) is not FlowImpl:
-                continue
-            made = str(placed(value.fn.__code__.co_filename))
-            if made != root and not made.startswith(root + os.sep):
-                continue
-            other = found.get(value.name)
-            if other is not None and other is not value:
                 raise FlowDefinitionError(
-                    f"{self.at}: two flows are called {value.name!r}"
+                    f"{self.at}: [entries.{key}] names {entry.function}, which "
+                    + (
+                        "is not there"
+                        if value is None
+                        else "is not a flow: decorate it with @flow"
+                    )
                 )
-            found[value.name] = value
-            value.ref = f"{self.stem}:{value.name}"
-            value.home = self
-        if not _initializing(self.module):
-            self._flows = found
-        return found
+            if value.home is not self:
+                value.home = self
+                value.ref = f"{self.stem}:{key}"
+            if not _initializing(module):
+                self._flows[key] = value
+            return value
+
+    def flows(self) -> dict[str, FlowImpl]:
+        """The flow of every entry point, by key.
+
+        Raises:
+          FlowDefinitionError: If any of them is no flow.
+        """
+        return {key: self.flow(key) for key in self.keys()}
 
 
 def _initializing(module: ModuleType) -> bool:
@@ -279,27 +311,49 @@ def _initializing(module: ModuleType) -> bool:
     return bool(getattr(spec, "_initializing", False))
 
 
-def pick(module: FlowModule, sub: str, ref: str) -> FlowImpl:
-    """The flow a ref names in a module: by name, or the one a bare ref means.
+def _submodule(held: FlowModule, dotted: str) -> ModuleType:
+    """One module of a flow, by its dotted path from the flow's directory, imported.
 
     Raises:
-      FlowNotFound: For a name the module has no flow of, or a bare ref that is not the
-        flow named after the directory and not the only visible flow either.
+      FlowDefinitionError: If it is not there or will not import.
     """
-    flows = module.flows()
+    importlib.invalidate_caches()
+    try:
+        return importlib.import_module(f"{held.name}.{dotted}")
+    except BaseException as error:
+        if isinstance(error, FlowException) or not isinstance(error, Exception):
+            raise
+        raise FlowDefinitionError(
+            f"importing {dotted} of the flow at {held.at} failed: {error!r}"
+        ) from error
+
+
+def pick(module: FlowModule, sub: str, ref: str) -> FlowImpl:
+    """The flow a ref names in a flow: its entry point by key, or the one there is.
+
+    Raises:
+      FlowNotFound: For a key the flow declares no entry point of, and for no key where it
+        declares several -- saying which there are.
+      FlowDefinitionError: If the entry point names no flow.
+    """
+    keys = module.keys()
     if sub:
-        found = flows.get(sub)
-        if found is None:
+        if sub not in module.manifest.entries:
             raise FlowNotFound(
-                f"{ref}: {module.at} holds no flow called {sub!r}"
-                + (f"; it holds {', '.join(sorted(flows))}" if flows else "")
+                f"{ref}: {module.stem} has no entry point {sub!r}; "
+                f"it has {', '.join(keys)}"
             )
-        return found
-    return _bare(flows, module.stem, str(module.at), ref)
+        return module.flow(sub)
+    if len(keys) == 1:
+        return module.flow(keys[0])
+    raise FlowNotFound(
+        f"{ref}: {module.stem} has {len(keys)} entry points, {', '.join(keys)}; "
+        f"name one as {module.stem}:<key>"
+    )
 
 
 def _bare(flows: Mapping[str, FlowImpl], stem: str, at: str, ref: str) -> FlowImpl:
-    """The flow a bare ref means: the one named after its module, else its one visible flow.
+    """The flow of a module no `hmz.toml` describes: named after it, else its one visible one.
 
     Raises:
       FlowNotFound: If there is neither.
@@ -313,26 +367,29 @@ def _bare(flows: Mapping[str, FlowImpl], stem: str, at: str, ref: str) -> FlowIm
     if not flows:
         raise FlowNotFound(f"{ref}: {at} defines no flow")
     raise FlowNotFound(
-        f"{ref}: {at} holds {', '.join(sorted(flows))} and none is called "
-        f"{stem!r}; name one as {stem}:<flow>"
+        f"{ref}: {at} holds {', '.join(sorted(flows))} and none is called {stem!r}"
     )
 
 
 def of_module(module: ModuleType) -> FlowImpl:
-    """The flow a bare ref of a module already imported means, taken out of that module.
+    """The flow a module already imported stands for, taken out of that module.
 
-    The module is not imported again: a flow module imported as one gives its flows, and
-    any other module those defined in it, or -- for a package -- anywhere inside its
-    directory.
+    The module is not imported again. A flow's own package gives the one entry point its
+    `hmz.toml` declares; a package somebody imported themselves out of a flow's directory
+    likewise; and any other module the flow named after it, else the one visible flow
+    defined in it.
 
     Raises:
-      FlowNotFound: If it holds no flow a bare ref picks.
+      FlowNotFound: If it stands for no one flow.
+      FlowDefinitionError: If its `hmz.toml` cannot be read, or names no flow.
     """
     said = getattr(module, "__file__", None)
     held = _within(placed(said)) if isinstance(said, str) else None
     if held is not None and held.module is module:
         return pick(held, "", module.__name__)
     scope = _Scope(vars(module), None)
+    if scope.root is not None and (scope.root / FILE).is_file():
+        return _declared(scope.root, module)
     stem = (
         scope.root.name
         if scope.root is not None
@@ -341,7 +398,45 @@ def of_module(module: ModuleType) -> FlowImpl:
     return _bare(scope.flows(), stem, said or module.__name__, module.__name__)
 
 
-#: Every flow module imported, by its directory, and every top-level name one claims.
+def _declared(root: Path, module: ModuleType) -> FlowImpl:
+    """The one entry point of a flow whose package somebody imported themselves."""
+    said = _manifest(root)
+    keys = sorted(said.entries)
+    if len(keys) != 1:
+        raise FlowNotFound(
+            f"{module.__name__}: {said.id} has {len(keys)} entry points, "
+            f"{', '.join(keys)}; name one as {said.id}:<key>"
+        )
+    entry = said.entries[keys[0]]
+    held = (
+        module
+        if entry.module == _OWN
+        else importlib.import_module(f"{module.__name__}.{entry.module}")
+    )
+    value = getattr(held, entry.attr, None)
+    if type(value) is not FlowImpl:
+        raise FlowDefinitionError(
+            f"{root}: [entries.{keys[0]}] names {entry.function}, which is no flow"
+        )
+    return value
+
+
+def _manifest(at: Path) -> Flow:
+    """What the `hmz.toml` of a flow's directory says.
+
+    Raises:
+      FlowDefinitionError: If it has none, it cannot be read, or it is no flow's.
+    """
+    try:
+        said = read(at)
+    except ManifestError as why:
+        raise FlowDefinitionError(str(why)) from None
+    if not isinstance(said, Flow):
+        raise FlowDefinitionError(f"{at}: its {FILE} is a {said.type}, not a flow")
+    return said
+
+
+#: Every flow imported, by its directory, and every top-level name one claims.
 _MODULES: dict[str, FlowModule] = {}
 _CLAIMS: dict[str, FlowModule] = {}
 
@@ -350,19 +445,65 @@ _CLAIMS: dict[str, FlowModule] = {}
 _LOCK = threading.RLock()
 
 
-def module_of(entry: Path, run: Run | None) -> FlowModule:
-    """The module of the flow at `entry`, imported if it is not, and pinned for `run`.
+class _Alias(importlib.abc.Loader):
+    """Hands over a module already imported under another name, as it is."""
+
+    def __init__(self, module: ModuleType) -> None:
+        self._module = module
+        self._spec = module.__spec__
+
+    def create_module(self, spec: importlib.machinery.ModuleSpec) -> ModuleType:  # noqa: ARG002
+        return self._module
+
+    def exec_module(self, module: ModuleType) -> None:
+        # Importing it under its plain name gave it that name's spec; it keeps its own.
+        module.__spec__ = self._spec
+
+
+class _Plain(importlib.abc.MetaPathFinder):
+    """What a flow's directory keeps, imported by its plain name: the module of its package.
+
+    `_humanize1` imported plainly and `._humanize1` imported from inside the flow's package
+    are one module, which is the package's -- so that nothing a flow keeps is run twice, and
+    a class of it is one class whichever way it was reached.
+    """
+
+    def find_spec(
+        self,
+        fullname: str,
+        path: Sequence[str] | None,  # noqa: ARG002
+        target: ModuleType | None = None,  # noqa: ARG002
+    ) -> importlib.machinery.ModuleSpec | None:
+        top = fullname.partition(".")[0]
+        held = _CLAIMS.get(top)
+        if held is None or top == held.name:
+            return None
+        module = importlib.import_module(f"{held.name}.{fullname}")
+        return importlib.util.spec_from_loader(
+            fullname, _Alias(module), is_package=hasattr(module, "__path__")
+        )
+
+
+_PLAIN = _Plain()
+
+
+def module_of(at: Path, run: Run | None) -> FlowModule:
+    """The flow at `at`, imported if it is not, and pinned for `run`.
 
     Args:
-      entry: The flow's `__init__.py`, or the file of a flow that is one.
+      at: The flow's directory, or an archive of it.
       run: The run asking, which keeps what it imports until it ends; None outside one.
 
     Raises:
       FlowLoadConflict: If another run uses a module under a name this one needs.
-      FlowDefinitionError: If the module could not be imported.
+      FlowDefinitionError: If its `hmz.toml` cannot be read, or its package will not import.
     """
-    entry = placed(entry)
-    at = entry.parent if entry.name == ENTRY else entry
+    if not at.is_dir():
+        try:
+            at = opened(at)
+        except ManifestError as why:
+            raise FlowDefinitionError(str(why)) from None
+    at = Path(os.path.realpath(at))
     with _LOCK:
         held = _MODULES.get(str(at))
         if held is not None and run is not None and held in run.pinned:
@@ -371,7 +512,7 @@ def module_of(entry: Path, run: Run | None) -> FlowModule:
             _evict(held)
             held = None
         if held is None:
-            held = _imported(at, entry)
+            held = _imported(at)
         if run is not None and held not in run.pinned:
             run.pinned.add(held)
             held.pins += 1
@@ -379,10 +520,10 @@ def module_of(entry: Path, run: Run | None) -> FlowModule:
 
 
 def pin(held: FlowModule, run: Run) -> None:
-    """Keeps a module a run is about to use, as it is, until the run ends.
+    """Keeps a flow a run is about to use, as it is, until the run ends.
 
-    Asked of the module a flow already came from, which is the one to keep: a module
-    imported again since would be another copy of it.
+    Asked of the flow a flow already came from, which is the one to keep: one imported again
+    since would be another copy of it.
     """
     with _LOCK:
         if _MODULES.get(str(held.at)) is held and held not in run.pinned:
@@ -399,13 +540,8 @@ def unpin(run: Run) -> None:
 
 
 def _stamp(at: Path) -> tuple[tuple[str, int, int], ...]:
-    """What a flow's Python looks like on disk, cheaply: each file, its time and size."""
+    """What a flow looks like on disk, cheaply: its `hmz.toml` and Python, time and size."""
     files: list[tuple[str, int, int]] = []
-    if at.is_file():
-        with contextlib.suppress(OSError):
-            said = at.stat()
-            files.append((at.name, said.st_mtime_ns, said.st_size))
-        return tuple(files)
     for root, directories, names in os.walk(at):
         directories[:] = sorted(
             one
@@ -413,7 +549,7 @@ def _stamp(at: Path) -> tuple[tuple[str, int, int], ...]:
             if one != "__pycache__" and not one.startswith(".")
         )
         for name in sorted(names):
-            if name.endswith(".py"):
+            if name.endswith(".py") or (name == FILE and root == str(at)):
                 path = Path(root) / name
                 with contextlib.suppress(OSError):
                     said = path.stat()
@@ -422,9 +558,7 @@ def _stamp(at: Path) -> tuple[tuple[str, int, int], ...]:
 
 
 def _beside(at: Path) -> list[str]:
-    """What a flow's directory keeps beside its entry point that imports by a plain name."""
-    if not at.is_dir():
-        return []
+    """What a flow's directory keeps beside its `__init__.py` that imports by a plain name."""
     names: list[str] = []
     with contextlib.suppress(OSError):
         for one in sorted(at.iterdir()):
@@ -441,15 +575,14 @@ def _from(module: object, at: Path) -> bool:
     """Whether a module in `sys.modules` was imported from inside `at`."""
     said = getattr(module, "__file__", None)
     if not said:
-        return False
+        return list(getattr(module, "__path__", None) or ()) == [str(at)]
     real = str(placed(said))
     root = str(at)
     return real == root or real.startswith(root + os.sep)
 
 
-def _named(at: Path, entry: Path) -> str:
-    """What to import a flow's module as: its own name where that is free."""
-    stem = at.name if at.is_dir() else at.stem
+def _named(at: Path, stem: str) -> str:
+    """What to import a flow's package as: its own id where that is free."""
     if stem.isidentifier() and not keyword.iskeyword(stem):
         there = sys.modules.get(stem)
         if there is not None:
@@ -460,27 +593,31 @@ def _named(at: Path, entry: Path) -> str:
                 spec = importlib.util.find_spec(stem)
             except (ImportError, ValueError):
                 spec = None
-            if spec is None or (spec.origin and placed(spec.origin) == entry):
+            if spec is None or (
+                spec.origin and placed(spec.origin) == placed(at / ENTRY)
+            ):
                 return stem
     safe = re.sub(r"\W", "_", stem)
     return f"_hmz_flow_{safe}_{hashlib.blake2b(str(at).encode(), digest_size=4).hexdigest()}"
 
 
-def _imported(at: Path, entry: Path) -> FlowModule:
-    """Imports a flow's module, claiming its names.
+def _imported(at: Path) -> FlowModule:
+    """Imports a flow's package, claiming its names.
 
     Raises:
       FlowLoadConflict: If a run going now holds one of those names from elsewhere, or
         something that is not a flow does.
-      FlowDefinitionError: If running its entry point failed.
+      FlowDefinitionError: If its `hmz.toml` cannot be read, or running its `__init__.py`
+        failed.
     """
-    stem = at.name if at.is_dir() else at.stem
+    said = _manifest(at)
+    stem = said.id
     owner = _CLAIMS.get(stem)
     if owner is not None and owner.at != at and not owner.pins:
-        # Somebody else's flow of the same name, that nobody is running: this one takes
-        # the name, rather than the one no run needs keeping it.
+        # Somebody else's flow of the same id, that nobody is running: this one takes the
+        # name, rather than the one no run needs keeping it.
         _evict(owner)
-    name = _named(at, entry)
+    name = _named(at, stem)
     claims = (name, *(one for one in _beside(at) if one != name))
     for claimed in claims:
         owner = _CLAIMS.get(claimed)
@@ -498,35 +635,41 @@ def _imported(at: Path, entry: Path) -> FlowModule:
                 f"({getattr(there, '__file__', None) or 'built in'})"
             )
     stamp = _stamp(at)
+    if _PLAIN not in sys.meta_path:
+        sys.meta_path.insert(0, _PLAIN)
     there = sys.modules.get(name)
     if there is not None:
         # Imported already, by whoever put the flow's directory on `sys.path` themselves.
-        held = FlowModule(at, entry, name, there, claims, stamp)
+        held = FlowModule(at, said, name, there, claims, stamp)
         _registered(held)
         return held
-    if at.is_dir() and str(at) not in sys.path:
+    if str(at) not in sys.path:
         sys.path.insert(0, str(at))
     importlib.invalidate_caches()
-    spec = importlib.util.spec_from_file_location(
-        name, entry, submodule_search_locations=[str(at)] if at.is_dir() else None
-    )
-    if (
-        spec is None or spec.loader is None
-    ):  # pragma: no cover - a .py file always has one
-        raise FlowDefinitionError(f"{entry} cannot be imported")
+    own = at / ENTRY
+    if own.is_file():
+        spec = importlib.util.spec_from_file_location(
+            name, own, submodule_search_locations=[str(at)]
+        )
+    else:
+        spec = importlib.machinery.ModuleSpec(name, None, is_package=True)
+        spec.submodule_search_locations = [str(at)]
+    if spec is None:  # pragma: no cover - a .py file always has one
+        raise FlowDefinitionError(f"{own} cannot be imported")
     module = importlib.util.module_from_spec(spec)
-    held = FlowModule(at, entry, name, module, claims, stamp)
+    held = FlowModule(at, said, name, module, claims, stamp)
     _registered(held)
     sys.modules[name] = module
-    try:
-        spec.loader.exec_module(module)
-    except BaseException as error:
-        _evict(held)
-        if isinstance(error, FlowException) or not isinstance(error, Exception):
-            raise
-        raise FlowDefinitionError(
-            f"importing the flow at {at} failed: {error!r}"
-        ) from error
+    if own.is_file() and spec.loader is not None:
+        try:
+            spec.loader.exec_module(module)
+        except BaseException as error:
+            _evict(held)
+            if isinstance(error, FlowException) or not isinstance(error, Exception):
+                raise
+            raise FlowDefinitionError(
+                f"importing the flow at {at} failed: {error!r}"
+            ) from error
     return held
 
 
@@ -537,7 +680,7 @@ def _registered(held: FlowModule) -> None:
 
 
 def _evict(held: FlowModule) -> None:
-    """Forgets a module nobody is running: out of `sys.modules`, off `sys.path`."""
+    """Forgets a flow nobody is running: out of `sys.modules`, off `sys.path`."""
     if _MODULES.get(str(held.at)) is held:
         del _MODULES[str(held.at)]
     for claimed in held.claims:
@@ -554,7 +697,7 @@ def _evict(held: FlowModule) -> None:
 
 
 def forget(under: str | os.PathLike[str] | None = None) -> None:
-    """Forgets every flow module nobody is running, which a test does between tests.
+    """Forgets every flow nobody is running, which a test does between tests.
 
     Args:
       under: Forget only the flows kept in this directory or below it -- the copy a test
@@ -605,45 +748,24 @@ def load(ref: str, caller_globals: Mapping[str, Any]) -> FlowImpl | Remote:
                 f"{ref!r} is relative to the flow asking, and no flow is asking"
             )
         return _sub(asking, said.sub, ref)
-    verse = None if asking is None else asking.verse
-    if verse is not None and not pathed(said.where) and not said.where.startswith(AT):
-        entry = _neighbour(verse, said.where)
-        if entry is not None:
-            return pick(module_of(entry, run), said.sub, ref)
+    place = (
+        asking.at
+        if isinstance(asking, FlowModule)
+        else None
+        if asking is None
+        else asking.root
+    )
+    if place is not None and not pathed(said.where) and not said.where.startswith(AT):
+        from .finding import beside
+
+        near = beside(place, said.where)
+        if near is not None:
+            return pick(module_of(near, run), said.sub, ref)
     return pick(module_of(_found(said.where, ref), run), said.sub, ref)
 
 
-def _neighbour(verse: Path, name: str) -> Path | None:
-    """The entry point of the flow a name means beside the flow asking, or None for none.
-
-    Among the flows installed out of the same index, for a flow that is one of them, by what
-    that index calls them -- `humanize1`, `alice/kernel` -- whichever directory of them the
-    flow asking is in. Else in the directory of flows it is in, by a bare name.
-
-    Args:
-      verse: The directory of flows the flow asking is in.
-      name: The name, as it was written.
-    """
-    kept = Path(os.path.realpath(under()))
-    if verse.is_relative_to(kept):
-        # `<flowverse>/installed/`, or `<flowverse>/installed/<user>/` for one under a user.
-        parts = verse.relative_to(kept).parts
-        if len(parts) > 1 and parts[1] == INSTALLED:
-            return _entry(kept / parts[0] / INSTALLED, name)
-    return None if "/" in name else _entry(verse, name)
-
-
-def _entry(verse: Path, name: str) -> Path | None:
-    """The entry point of the flow called `name` in one directory of flows."""
-    beside = verse / name / ENTRY
-    if beside.is_file():
-        return beside
-    alone = verse / f"{name}.py"
-    return alone if alone.is_file() else None
-
-
 def _found(where: str, ref: str) -> Path:
-    """The entry point of a flow named where no flow is asking: nearest first, or a path.
+    """The directory of a flow named where no flow is asking: nearest first, or a path.
 
     Raises:
       FlowNotFound: For a name nothing answers to.
@@ -679,11 +801,6 @@ class _Scope:
         at = placed(said) if isinstance(said, str) else None
         self.root = at.parent if at is not None and at.name == ENTRY else None
 
-    @property
-    def verse(self) -> Path | None:
-        """The directory of flows a package is one of, or None for a plain module."""
-        return None if self.root is None else self.root.parent
-
     def flows(self) -> dict[str, FlowImpl]:
         found: dict[str, FlowImpl] = {}
         root = None if self.root is None else str(self.root)
@@ -704,7 +821,7 @@ class _Scope:
 
 
 def _asking(caller_globals: Mapping[str, Any], node: Any) -> FlowModule | _Scope | None:
-    """Which flow's module a relative ref is relative to.
+    """Which flow a relative ref is relative to.
 
     The flow directory the asking code is in, whichever of its files it is in; else the
     flow being run, where it was defined outside any flow directory; else the module
@@ -730,7 +847,7 @@ def _asking(caller_globals: Mapping[str, Any], node: Any) -> FlowModule | _Scope
 
 
 def _within(path: Path) -> FlowModule | None:
-    """The imported flow module whose directory, or single file, holds `path`."""
+    """The imported flow whose directory holds `path`."""
     with _LOCK:
         held = _MODULES.get(str(path))
         if held is not None:
@@ -743,6 +860,12 @@ def _within(path: Path) -> FlowModule | None:
 
 
 def _sub(asking: FlowModule | _Scope, sub: str, ref: str) -> FlowImpl:
+    """Another entry point of the flow asking, by its key.
+
+    Or, for a module no `hmz.toml` describes, another flow defined beside it, by name.
+    """
+    if isinstance(asking, FlowModule):
+        return pick(asking, sub, ref)
     flows = asking.flows()
     found = flows.get(sub)
     if found is None:
@@ -754,7 +877,7 @@ def _sub(asking: FlowModule | _Scope, sub: str, ref: str) -> FlowImpl:
 
 
 def home_of(flow: FlowImpl) -> FlowModule | None:
-    """The flow module a flow was defined in, if it was imported as one."""
+    """The flow a flow function was defined in, if it was imported as one."""
     return _within(placed(flow.fn.__code__.co_filename))
 
 
@@ -780,27 +903,19 @@ class Remote:
     def settle(self, checkout: Path, run: Run | None) -> FlowImpl:
         """The flow, out of a fetched checkout: the directory the ref names, or its root.
 
-        Or the file it names, for a flow that is one file -- which is how a release an index
-        lists as `<name>.py` in a directory is run without installing it.
+        Or the archive it names, for a flow kept in the repository as one.
 
         Raises:
-          FlowNotFound: If there is no flow there -- saying where one is, for a ref still
-            written the way it was when a repository of flows kept them under `flows/`.
+          FlowNotFound: If there is no flow there: no `hmz.toml`, and no archive.
         """
         said = self._said
         at = checkout / said.where if said.where else checkout
-        # A flow that is one file is named by the file, `#tools/review.py`, as an index names
-        # the directory it is in.
-        entry = at if at.suffix == ".py" and at.is_file() else at / ENTRY
-        if not entry.is_file():
+        if not (at / FILE).is_file() and not (at.is_file() and archived(at)):
             where = said.where or "its root"
-            older = said.where and _entry(checkout / "flows", said.where)
-            hint = f"; there is one at #flows/{said.where}" if older else ""
             raise FlowNotFound(
-                f"{self._ref}: {said.url} has no flow in {where}, which holds no "
-                f"{ENTRY}{hint}"
+                f"{self._ref}: {said.url} has no flow in {where}, which holds no {FILE}"
             )
-        flow = pick(module_of(entry, run), said.sub, self._ref)
+        flow = pick(module_of(at, run), said.sub, self._ref)
         self.flow = flow
         return flow
 

@@ -17,6 +17,7 @@ from hmz.tui import Humanize
 from hmz.tui.asking import Asks
 from hmz.tui.flows import Flows
 from hmz.tui.pick import STOPS, Leaves
+from tests.integration.doubles_core import declare
 from tests.integration.doubles_tui import (
     MODEL,
     OWN,
@@ -175,6 +176,7 @@ async def test_a_flow_that_will_not_load_is_said_and_the_interface_stays(
     flow = workspace / "broken"
     flow.mkdir()
     (flow / "__init__.py").write_text('raise FileNotFoundError("no prompt.md here")\n')
+    declare(flow, "@flow\nasync def broken(): ...\n")
 
     app = Humanize(flow=str(flow), agents={"coder": Runs(RUNS)})
     async with app.run_test(size=SIZE) as pilot:
