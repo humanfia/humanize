@@ -341,19 +341,22 @@ class BackendMachine(SSHMachine):
                     anchor, shadow=str(Path(box.mirrors) / mirror)
                 )
             )
-        return Placement(self.backend, self.provider, workdir, said)
+        return Placement(self.backend, self.provider, there, said)
 
     def _there(self, path: PurePosixPath) -> PurePosixPath:
-        """A path under the workdir the machine was asked for, as under the one it says.
+        """A path under a `~/...` workdir, under the absolute one the sandbox says it is.
 
-        A backend may answer the workdir asked for at another path: `~/…` under this user's
-        home, where the machine holds a directory of this one. Anything else is as it is.
+        A backend may say where the workdir it was asked for is -- `~` read as the home of
+        this machine's user, whose directory a container holds, rather than the home of the
+        user the container runs commands as -- and what it says is what it is. Any other path
+        is left as it is, for the machine to read.
         """
         box = self.sandbox
-        if box is None:
+        asked = PurePosixPath(self.request.workdir)
+        if box is None or asked.parts[:1] != ("~",):
             return path
-        asked, given = PurePosixPath(self.request.workdir), PurePosixPath(box.workdir)
-        if asked == given or not path.is_relative_to(asked):
+        given = PurePosixPath(box.workdir)
+        if not given.is_absolute() or not path.is_relative_to(asked):
             return path
         return given / path.relative_to(asked)
 
@@ -366,11 +369,9 @@ class BackendMachine(SSHMachine):
         await super().probe()
 
     async def absolute(self, path: PurePosixPath) -> PurePosixPath:
-        local = await self._local()
-        path = self._there(path)
-        if local:
-            return await self._here.absolute(path)
-        return await super().absolute(path)
+        if await self._local():
+            return await self._here.absolute(self._there(path))
+        return await super().absolute(self._there(path))
 
     async def state(self) -> PurePosixPath:
         if await self._local():

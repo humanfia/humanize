@@ -231,7 +231,6 @@ def test_docker_is_opened_by_its_package_on_a_runtime_saved_or_the_default_here(
 
 _RUNTIMES = [
     (EnvBackendKind.SWARM, machines.SWARM, "docker swarm"),
-    (EnvBackendKind.APPLE_CONTAINER, machines.APPLE_CONTAINER, "apple-container host"),
     (EnvBackendKind.SLURM, machines.SLURM, "Slurm cluster"),
 ]
 
@@ -285,9 +284,7 @@ def test_a_home_workdir_is_only_for_a_daemon_on_this_machine(
             open_env(_spec(backend, name, "~/repo"))
 
 
-@pytest.mark.parametrize(
-    "backend", [EnvBackendKind.APPLE_CONTAINER, EnvBackendKind.SLURM]
-)
+@pytest.mark.parametrize("backend", [EnvBackendKind.SLURM])
 def test_a_workdir_under_home_is_this_users(backend: EnvBackendKind) -> None:
     driver = open_env(_spec(backend, workdir="~/repo"))
 

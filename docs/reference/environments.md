@@ -192,6 +192,8 @@ Run `docker inspect` to view the resource labels on a container Humanize starts.
 
 ### `apple-container`
 
+Read by hmz's own `apple-container` env backend package, as its `ContainerConfig` (see [Env backends](/builder/env-backends#a-worked-example-apple-container)).
+
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `image` | string | `""` | Default container image when the flow declares none. |

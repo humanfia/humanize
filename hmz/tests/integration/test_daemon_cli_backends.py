@@ -90,11 +90,12 @@ def test_a_backend_is_installed_hidden_by_the_projects_and_removed(
     (mine / "bad").mkdir()
     (mine / "bad" / "hmz.toml").write_text('format = "0"\ntype = "env-backend"\n')
     listed = _json(capsys, "backends", "list")
-    # Humanize's own beside it, shipped in the package.
-    assert [(one["id"], one["origin"]) for one in listed["backends"]] == [
-        ("docker", "builtin"),
-        ("toy", "local"),
-    ]
+    # Humanize's own, found as `builtin`, are listed beside it.
+    assert [
+        (one["id"], one["origin"])
+        for one in listed["backends"]
+        if one["origin"] != "builtin"
+    ] == [("toy", "local")]
     assert [one["origin"] for one in listed["shadowed"]] == ["user"]
     (skipped,) = listed["skipped"]
     assert skipped["at"] == str(mine / "bad")
@@ -124,11 +125,11 @@ def test_an_archive_is_installed_and_the_sdk_sees_it(
     )
 
     backends = EnvBackends()
-    assert [one.id for one in backends.all()] == ["boxed", "docker"]
+    assert [one.id for one in backends.all() if one.origin != "builtin"] == ["boxed"]
     found = backends.find("boxed")
     assert found is not None
     assert found.installed is not None
     assert found.installed.url == str(archive)
     assert backends.find("nope") is None
     assert backends.remove("boxed") is True
-    assert [one.id for one in backends.all()] == ["docker"]
+    assert [one for one in backends.all() if one.origin != "builtin"] == []

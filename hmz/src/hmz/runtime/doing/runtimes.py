@@ -6,8 +6,8 @@ instead of spelling out how it is reached.
 The store is :mod:`hmz.coganchor.machines.store` and reading an ssh config is
 :mod:`hmz.coganchor.machines.sshconfig`; both are reached from here, and so is asking one of
 them what it has -- which is the ssh probe a run itself makes, a swarm manager's `docker info`
-and `docker node ls`, `container system status`, or the cluster's `sinfo`; or, for a backend
-that is an env backend package -- docker's among them -- the package's own check, in the host
+and `docker node ls`, or the cluster's `sinfo`; or, for a backend that is an env backend
+package -- docker's and Apple containers' among them -- the package's own check, in the host
 it runs in -- so that a runtime written down one way is one every way in offers a moment
 later, and checked the same way wherever it is checked from.
 """
@@ -28,7 +28,6 @@ if TYPE_CHECKING:
 
     from hmz.envbackends import Check
     from hmz.model.machines import (
-        AppleContainerRuntime,
         Runtime,
         SlurmRuntime,
         SSHHost,
@@ -229,12 +228,12 @@ class Runtimes:
         An ssh host is asked what a run asks one when it is first reached -- its home, CPUs,
         memory and GPUs -- down the road a run takes to it, with nobody to type a password;
         a swarm's manager is asked `docker info`, whether it manages an active swarm, and
-        `docker node ls`, which of its nodes may take a task; Apple's container system is
-        asked whether it is running, and held up against the Mac; and a Slurm cluster is
-        asked `sinfo`, which nodes of its partition may take a job. A runtime of any other
-        backend is its env backend package's to check -- a docker daemon is Humanize's own
-        `docker` package's, which asks `docker info` and holds what the runtime was written
-        down as handing out up against it -- in the host the package runs in.
+        `docker node ls`, which of its nodes may take a task; and a Slurm cluster is asked
+        `sinfo`, which nodes of its partition may take a job. A runtime of any other backend
+        is its env backend package's to check, in the host the package runs in -- a docker
+        daemon is Humanize's own `docker` package's, which asks `docker info` and holds what
+        the runtime was written down as handing out up against it; Apple's containers are the
+        `apple-container` package's.
 
         Args:
           runtime: The runtime.
@@ -245,7 +244,6 @@ class Runtimes:
           can no longer be reached the way it was written down.
         """
         from hmz.model.machines import (
-            AppleContainerRuntime,
             SlurmRuntime,
             SSHRuntime,
             SwarmRuntime,
@@ -256,8 +254,6 @@ class Runtimes:
                 return _ssh(runtime, seconds)
             if isinstance(runtime, SwarmRuntime):
                 return _swarm(runtime, seconds)
-            if isinstance(runtime, AppleContainerRuntime):
-                return _apple_container(runtime, seconds)
             if isinstance(runtime, SlurmRuntime):
                 return _slurm(runtime, seconds)
         except (ValueError, OSError, RuntimeError) as error:
@@ -265,7 +261,7 @@ class Runtimes:
         found = _package(runtime.backend)
         if found is None:
             return Checked(
-                reached=False, said=f"there is no env backend {runtime.backend} here"
+                reached=False, said=f"there is no env backend {runtime.backend}"
             )
         return _packaged(found, runtime, seconds)
 
@@ -317,10 +313,10 @@ def _packaged(found: Backend, runtime: Runtime, seconds: float) -> Checked:
             )
         except Exception as error:  # noqa: BLE001 -- whatever it was is why it said nothing
             return Checked(reached=False, said=str(error) or type(error).__name__)
-    if not said.ok:
-        return Checked(reached=False, said=said.message)
-    details = said.details
     has = said.resources
+    if not said.ok and has is None:
+        return Checked(reached=False, said=said.message or "it is not usable")
+    details = said.details
 
     def listed(key: str) -> tuple[str, ...]:
         value = details.get(key)
@@ -339,8 +335,10 @@ def _packaged(found: Backend, runtime: Runtime, seconds: float) -> Checked:
         usable=listed("usable") if isinstance(details.get("usable"), list) else None,
         gpu_memory=has.gpu_memory if has is not None else 0,
         runtimes=listed("runtimes"),
-        version=str(details.get("version") or ""),
-        short=listed("short"),
+        # A backend that says nothing else says its version as its message, and what it is
+        # short of as its message where it answered but is not usable.
+        version=str(details.get("version") or (said.message if said.ok else "")),
+        short=listed("short") or (() if said.ok else (said.message,)),
         nodes=listed("nodes"),
     )
 
@@ -399,36 +397,6 @@ def _ssh(runtime: SSHRuntime, seconds: float) -> Checked:
         memory=held.memory,
         gpus=tuple(str(one) for one in range(held.gpu_count)),
         gpu_memory=held.gpu_memory,
-    )
-
-
-def _apple_container(saved: AppleContainerRuntime, seconds: float) -> Checked:
-    """This Mac's Apple containers, asked `container system status`, and held up against it.
-
-    Raises:
-      OSError: If the container system could not be asked, or is not running.
-    """
-    from hmz.coganchor.machines.apple_container import capacity, status
-
-    said = status(seconds)
-    cpus, memory = capacity(said)
-    short: list[str] = []
-    if saved.cpus > cpus:
-        short.append(f"it is to hand out {saved.cpus:g} CPUs and has {cpus:g}")
-    if saved.memory > memory:
-        short.append(f"it is to hand out {saved.memory} bytes and has {memory}")
-    server = said.get("server")
-    version = (
-        cast("dict[str, Any]", server).get("version")
-        if isinstance(server, dict)
-        else ""
-    )
-    return Checked(
-        reached=True,
-        cpus=cpus,
-        memory=memory,
-        version=str(version or ""),
-        short=tuple(short),
     )
 
 

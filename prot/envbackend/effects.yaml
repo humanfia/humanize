@@ -55,7 +55,7 @@ env:
     - TMP
     - XDG_STATE_HOME  # used by hmz's built-in docker backend: where the mirrors of its containers are kept
     - XDG_CONFIG_HOME  # used by hmz's built-in docker backend: where settings.toml is
-    - HOME  # used by hmz's built-in docker backend: a ~/ workdir on docker's default here
+    - HOME  # used by hmz's built-in docker backend: a ~/ workdir on docker's default here; hmz's built-in apple-container backend: a `~/...` workdir read as this Mac's home
     - PATH  # used by hmz's built-in docker backend: where `docker` is, and the front of it a daemon's ssh shim goes on
   write:
     - SSH_ASKPASS_REQUIRE  # used by hmz's built-in docker backend: never, for the `docker` that checks a runtime, so an ssh endpoint fails rather than asks
@@ -71,7 +71,7 @@ subprocess:
     - docker  # used by hmz's built-in docker backend: info, ps, inspect, run, rm; and run --entrypoint nvidia-smi, asking which GPUs answer
     - env  # used by hmz's built-in docker backend: `env -u DOCKER_HOST ... docker`, for a daemon other than the default
     - coganchor  # used by hmz's built-in docker backend: the controller, started where none runs, which checks a container it brought up
-
+    - container  # hmz's built-in apple-container backend: system status, list, run, delete --force
   ipc:
     - signal:0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock  # used by hmz's built-in docker backend: the coganchor controller, asked to reach a new container
