@@ -32,7 +32,7 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.fence import Fence
-from hmz.runtime.chatting import resolve
+from hmz.model.chat import resolve
 from tests.homes import setting
 from tests.integration.doubles_agents import Standins, kinds, standins
 

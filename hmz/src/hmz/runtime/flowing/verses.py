@@ -11,7 +11,8 @@ be installed, and never what runs.
 What a flow is called says which flowverse it is of. Humanize's own are said as `official`
 lists them -- `ralph_loop`, `alice/kernel` -- and every other place's after an `@` and its name:
 `@theirs/review`, `@theirs/alice/kernel`, `@local/scheduler`. Anything starting with `.`, `/`
-or `~` is a path instead, and nothing else is.
+or `~` is a path instead, and nothing else is. How those names are put together and taken
+apart is :mod:`hmz.model.verses`, which every end reads.
 
 Three are always there, and none of them can be added or taken away. `official` is Humanize's
 own, and is there whether or not it has been fetched yet: a list that only mentioned it once
@@ -44,20 +45,22 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from hmz import data, here
+from hmz.model.verses import (
+    INDEX,
+    LOCAL,
+    MINE,
+    NAMED,
+    OFFICIAL,
+    USER,
+    plain,
+    tilded,
+)
 
 __all__ = [
-    "AT",
-    "FLOWS",
-    "INDEX",
-    "INSTALLED",
-    "LOCAL",
-    "MINE",
-    "OFFICIAL",
+    "OFFICIAL_URL",
     "OWNER",
-    "USER",
     "Flowverse",
     "add",
-    "called",
     "clone",
     "edited",
     "fetch",
@@ -65,32 +68,19 @@ __all__ = [
     "holds",
     "nearest",
     "pathed",
-    "plain",
     "refresh",
     "remove",
-    "renamed",
     "shown",
     "spelled",
-    "split",
     "standing",
-    "tilded",
     "under",
 ]
 
-#: What Humanize's own flows are listed under, and where its index of them is. Always listed,
-#: whether or not it has been fetched: what there is to install is not the same question as
-#: what has been downloaded, and somebody who has never fetched it should still be able to see
-#: it and say so.
-OFFICIAL = "official"
+#: Where Humanize's own index is, which is listed as :data:`hmz.model.verses.OFFICIAL` whether
+#: or not it has been fetched: what there is to install is not the same question as what has
+#: been downloaded, and somebody who has never fetched it should still be able to see it and
+#: say so.
 OFFICIAL_URL = "https://github.com/humanfia/flowverse"
-
-#: What the flows of your own are listed under: this project's, and the ones in Humanize's
-#: data directory. Flowverses like any other, except that nothing fetches them.
-LOCAL = "local"
-USER = "user"
-
-#: And the two, nearest first: where each is, as a person is told, is :func:`shown`.
-MINE = (LOCAL, USER)
 
 #: The names a flowverse cannot be added under, being the three that are always listed. One is
 #: Humanize's own and two are yours, and a repository cloned into any of their slots would be
@@ -99,24 +89,6 @@ _ALWAYS = (OFFICIAL, LOCAL, USER)
 
 #: The places whose flows are read where they stand rather than installed out of an index.
 _AS_THEY_STAND = (LOCAL, USER)
-
-#: The directory an index keeps its manifests in, `flows/<flow>/<version>/flow.yaml`, and the
-#: only one read for them: an index is a repository, with a README and a CI of its own beside.
-FLOWS = "flows"
-
-#: The two directories a flowverse's own directory holds: the clone of its index, and the flows
-#: installed out of it. Beside each other rather than one inside the other, so that a fetch,
-#: which resets the clone to what its repository says now, never reaches what was installed.
-INDEX = "index"
-INSTALLED = "installed"
-
-#: What a flowverse may be called: one directory name, and one that cannot climb out of the
-#: directory they are kept in.
-_NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
-
-#: What a flow's name starts with where it is of a flowverse other than `official`, whose own
-#: are said bare: `@theirs/review`, `@local/scheduler`.
-AT = "@"
 
 #: Who an index may list flows under, `flows/<user>/<flow>/`: a GitHub user or organisation,
 #: in lower case, which is who owns the repository the flow is in.
@@ -196,7 +168,7 @@ def where(name: str) -> Path:
       ValueError: If the name is not one a flowverse may have -- a name is a directory, and
         one that climbs out of this one is not a name.
     """
-    if not _NAMED.match(name):
+    if not NAMED.match(name):
         raise ValueError(
             f"{name!r} is not a flowverse name: letters, digits, dot, dash and underscore, "
             "starting with a letter or a digit"
@@ -226,7 +198,7 @@ def flowverses() -> list[Flowverse]:
     # was -- is listed all the same, as one with nowhere to fetch from: what was installed out
     # of it is still offered under its name, and removing it is how it goes.
     for kept in sorted(_directories(under())):
-        if kept.name in _ALWAYS or not _NAMED.match(kept.name):
+        if kept.name in _ALWAYS or not NAMED.match(kept.name):
             continue
         at = kept / INDEX
         held.append(
@@ -320,89 +292,8 @@ def shown(name: str) -> str:
       use -- in the data directory, wherever `XDG_DATA_HOME` moves it -- from `~` where they
       are under the home directory.
     """
-    return ".hmz/flows" if name == LOCAL else tilded(data() / "flows")
-
-
-def tilded(at: Path) -> str:
-    """A path as a person writes it: under the home directory, from `~`.
-
-    Args:
-      at: The path, absolute.
-
-    Returns:
-      It, with a leading home directory written `~`; as it is where there is no home behind
-      the `~`.
-    """
     home = Path(os.path.expanduser("~"))
-    if home.is_absolute() and at.is_relative_to(home) and at != home:
-        return f"~/{at.relative_to(home).as_posix()}"
-    return str(at)
-
-
-def called(verse: str, flow: str) -> str:
-    """What a flow is called, given its flowverse and what that flowverse calls it.
-
-    Args:
-      verse: The flowverse.
-      flow: The flow as it lists it -- `review`, `alice/kernel` -- and `:<inside>` after it for
-        one of the other flows of its module.
-
-    Returns:
-      The name as it is for `official`, and after `@<flowverse>/` for every other one.
-    """
-    return flow if verse == OFFICIAL else f"{AT}{verse}/{flow}"
-
-
-def split(name: str) -> tuple[str, str]:
-    """A flow's name, as :func:`called` makes one, into its flowverse and what that one calls it.
-
-    Args:
-      name: `[@<flowverse>/][<user>/]<flow>`, without the `:<inside>`.
-
-    Returns:
-      The two: `@theirs/alice/kernel` is `theirs` and `alice/kernel`, and a name with no `@` is
-      `official`'s.
-
-    Raises:
-      ValueError: For what is no such name: a part empty or hidden, or one too many -- your
-        own places keep flows by name alone, so a `<user>/` is one too many in either.
-    """
-    verse, flow = OFFICIAL, name
-    if name.startswith(AT):
-        verse, _, flow = name.removeprefix(AT).partition("/")
-    parts = flow.split("/")
-    if (
-        not _NAMED.match(verse)
-        or any(not one or one.startswith(".") for one in parts)
-        or len(parts) > (1 if verse in MINE else 2)
-    ):
-        raise ValueError(
-            f"{name!r} is not a flow's name, [@<flowverse>/][<user>/]<flow>"
-        )
-    return verse, flow
-
-
-def renamed(name: str) -> str:
-    """What a flow said the way names were said before the `@` is called now.
-
-    `local/x` and `user/x` are `@local/x` and `@user/x`, `<flowverse>/x` is `@<flowverse>/x`
-    for a flowverse there is, and `official/x` is `x`. Anything else -- a name said as names
-    are now, a path, a ref, a bare name -- is as it was.
-
-    Args:
-      name: What the flow was called, `:<inside>` and all.
-
-    Returns:
-      What it is called now.
-    """
-    head, colon, inside = name.rpartition(":")
-    if not colon or "/" in inside:
-        head, inside = name, ""
-    whose, _, flow = head.partition("/")
-    if not flow or "/" in flow or named(whose) is None:
-        return name
-    now = called(whose, flow)
-    return f"{now}:{inside}" if inside else now
+    return ".hmz/flows" if name == LOCAL else tilded(data() / "flows", home)
 
 
 def add(url: str, name: str = "") -> Flowverse:
@@ -580,28 +471,6 @@ def flows(one: Flowverse) -> list[str]:
             for name in offered(owner)
         ]
     return sorted(names)
-
-
-def plain(url: str) -> str:
-    """One URL with whatever was signed into it taken out.
-
-    A flowverse is cloned from wherever somebody said, and a private one in CI is normally
-    said as `https://x-access-token:$TOKEN@github.com/org/flows` -- which git writes into the
-    clone's config verbatim and is read back out of it here. Where a flowverse came from is
-    shown every time they are listed, at a prompt and on a command line both, so a token
-    printed once is a token in a scrollback and in the log of every job that ran it.
-
-    Here rather than beside either of the two things that print it: one place a thing is
-    scrubbed is one place it is scrubbed, whichever way somebody reached it.
-
-    Args:
-      url: Where it was fetched from, as its clone records it.
-
-    Returns:
-      The same URL with any user and password between `//` and `@` replaced, and the URL
-      untouched where there is none -- which is nearly always.
-    """
-    return re.sub(r"(?<=//)[^/@]+@", "***@", url, count=1)
 
 
 def refresh(at: Path) -> None:

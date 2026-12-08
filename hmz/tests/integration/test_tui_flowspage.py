@@ -230,6 +230,28 @@ async def test_nothing_is_installed_from_the_flows_page_while_an_epic_is_going(
     assert Hmz().verses.installed() == []
 
 
+async def test_a_release_listed_since_the_last_fetch_is_said_as_it_opens(
+    workspace: Path, index: Path
+) -> None:
+    Hmz().verses.add(str(index), "theirs")
+    Hmz().verses.install("@theirs/solo", "1.0.0")
+    # The index lists one more release after it was fetched, which opening fetches.
+    newest = index / "flows" / "solo" / "1.2.0"
+    newest.mkdir(parents=True)
+    said = yaml.safe_load(
+        (index / "flows" / "solo" / "1.1.0" / "flow.yaml").read_text()
+    )
+    (newest / "flow.yaml").write_text(yaml.safe_dump({**said, "version": "1.2.0"}))
+    _git(index, "add", ".")
+    _git(index, "commit", "-qm", "1.2.0")
+
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await shows(
+            pilot,
+            "Flow updates available: @theirs/solo 1.0.0 ↑ 1.2.0; install them from `/flow`.",
+        )
+
+
 async def test_an_epic_is_exported_from_the_export_page_and_imported_back(
     workspace: Path,
 ) -> None:
