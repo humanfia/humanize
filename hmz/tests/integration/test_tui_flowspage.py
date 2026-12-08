@@ -21,7 +21,7 @@ from hmz import config
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic, epics
 from hmz.tui import Humanize
-from hmz.tui.flows import Fetches, Uninstalls
+from hmz.tui.flows import Fetches, Flows, Uninstalls
 from hmz.tui.pick import Exporting, ImportingEpic
 from hmz.tui.views.flowspage import FlowsPage
 from hmz.tui.views.transfers import Download, Export, Import, moving
@@ -32,10 +32,12 @@ from tests.integration.doubles_tui import (
     SIZE,
     folds_fast,
     on,
+    onto,
     opened,
     screen,
     shows,
     stand_in,
+    typed,
     until,
 )
 
@@ -118,6 +120,80 @@ def index(tmp_path: Path) -> Path:
     return listing
 
 
+#: A flow of two entry points, held in the flowverse itself.
+_PAIR = '''
+from hmz.flows import (
+    Agent, AgentCollection, EnvCollection, FlowContext, FlowParams, LocalEnv, flow,
+)
+
+
+class Agents(AgentCollection):
+    """The one."""
+
+    solo: Agent
+
+
+class Envs(EnvCollection):
+    """Where it works."""
+
+    workspace: LocalEnv
+
+
+@flow(agents=Agents, envs=Envs, params=FlowParams)
+async def plan(
+    task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
+) -> str:
+    """Plans the task."""
+    one = agents["solo"]
+    return await one.run(task, session=await one.spawn(), env=envs["workspace"])
+
+
+@flow(agents=Agents, envs=Envs, params=FlowParams)
+async def build(
+    task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
+) -> str:
+    """Builds what was planned."""
+    one = agents["solo"]
+    return await one.run(task, session=await one.spawn(), env=envs["workspace"])
+'''
+
+
+@pytest.fixture
+def mixed(tmp_path: Path) -> Path:
+    """A directory flowverse: a flow of two entry points it holds, a flow-ref, and a broken one.
+
+    The flow-ref points at `solo`, a repository tagged v1.0.0, v1.1.0 and `other`.
+    """
+    flow = tmp_path / "solo"
+    flow.mkdir()
+    (flow / "__init__.py").write_text(_FLOW)
+    declare(flow, _FLOW)
+    _git(flow, "init", "-q")
+    _git(flow, "add", ".")
+    _git(flow, "commit", "-qm", "solo")
+    _git(flow, "tag", "v1.0.0")
+    (flow / "__init__.py").write_text(_FLOW + "\n# again\n")
+    _git(flow, "commit", "-qam", "again")
+    _git(flow, "tag", "v1.1.0")
+    _git(flow, "tag", "other")
+    verse = tmp_path / "mixed"
+    (verse / "flows" / "pair").mkdir(parents=True)
+    (verse / "hmz.toml").write_text(
+        'format = "0"\ntype = "flowverse"\nname = "Mixed"\nflows = "flows"\n'
+    )
+    (verse / "flows" / "pair" / "__init__.py").write_text(_PAIR)
+    declare(verse / "flows" / "pair", _PAIR)
+    (verse / "flows" / "solo").mkdir()
+    (verse / "flows" / "solo" / "hmz.toml").write_text(
+        f'format = "0"\ntype = "flow-ref"\nurl = "git+{flow.as_uri()}"\n'
+    )
+    (verse / "flows" / "broken").mkdir()
+    (verse / "flows" / "broken" / "hmz.toml").write_text(
+        'format = "0"\ntype = "nonsense"\n'
+    )
+    return verse
+
+
 def _rows(app: Humanize) -> list[str]:
     """The ids of the rows the page on top lists that can be picked."""
     listing = app.screen.query_one("#rows", OptionList)
@@ -159,19 +235,19 @@ async def test_a_flow_is_installed_updated_and_uninstalled_from_the_flows_page(
         await on(pilot, FlowsPage)
         await shows(pilot, "Fetched theirs.", "1 flow")
 
-        # The older of its two releases is installed out of it.
+        # The older of its two versions is installed out of it.
         await _onto(pilot, app, "theirs")
         await pilot.press("enter")
         await shows(pilot, "solo", "v1.1.0", "I Install")
         await pilot.press("enter")
-        await shows(pilot, "Releases of solo")
+        await shows(pilot, "Versions of solo", "A flow-ref to git")
         await _onto(pilot, app, "v1.0.0")
         await pilot.press("enter")
         await shows(pilot, "@theirs/solo v1.0.0 is installed.")
 
-        # Under Installed it is first, marked as having a newer release, and counted.
+        # Under Installed it is first, marked as having a newer version, and counted.
         await pilot.press("escape", "escape", "tab")
-        await shows(pilot, "▸ INSTALLED", "1 flow has a newer release", "↑ v1.1.0")
+        await shows(pilot, "▸ INSTALLED", "1 flow has a newer version", "↑ v1.1.0")
         assert _rows(app)[0] == "@theirs/solo"
 
         # Opened: what it says of itself, and what it declares.
@@ -181,7 +257,7 @@ async def test_a_flow_is_installed_updated_and_uninstalled_from_the_flows_page(
 
         await pilot.press("u")
         await shows(pilot, "@theirs/solo v1.1.0 is installed.")
-        assert "newer release" not in screen(app)
+        assert "newer version" not in screen(app)
 
         # Uninstalling asks first, by name; walking out of the question keeps it.
         await pilot.press("x")
@@ -227,7 +303,7 @@ async def test_nothing_is_installed_from_the_flows_page_while_an_epic_is_going(
     assert Hmz().verses.installed() == []
 
 
-async def test_a_release_listed_since_the_last_fetch_is_said_as_it_opens(
+async def test_a_version_tagged_since_the_last_fetch_is_said_as_it_opens(
     workspace: Path, index: Path
 ) -> None:
     Hmz().verses.add(str(index), "theirs")
@@ -330,3 +406,69 @@ async def test_an_epic_is_downloaded_from_the_download_page(
         await until(pilot, lambda: len(app.screen_stack) == 1, "the page to close")
         await shows(pilot, f"Downloaded {epic.path.name} into")
     assert epics(workspace) == [epic.path]
+
+
+async def test_a_flowverse_shows_where_it_is_its_flows_versions_and_what_it_skipped(
+    workspace: Path, mixed: Path, tmp_path: Path
+) -> None:
+    Hmz().verses.add(str(mixed), "t")
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await pilot.press("ctrl+l")
+        await on(pilot, FlowsPage)
+
+        # The flowverse: a directory on this machine, and the flows it lists.
+        await pilot.press("tab")
+        await shows(pilot, "fetched · local", "2 flows")
+        app.save_screenshot("flowverses-tab.svg", str(tmp_path))
+
+        # Its flows: each by its id, name and description, a flow-ref by where it points,
+        # and the entry that did not read, with why.
+        await _onto(pilot, app, "t")
+        await pilot.press("enter")
+        await shows(pilot, "pair  current", "solo  v1.1.0  points at git", "Skipped")
+        assert "broken" in screen(app)
+        assert _rows(app) == ["pair", "solo"]
+        app.save_screenshot("flowverse-flows.svg", str(tmp_path))
+
+        # A flow-ref's versions: the v<semver> tags newest first, then any other tag.
+        await _onto(pilot, app, "solo")
+        await pilot.press("enter")
+        await shows(pilot, "Versions of solo", "Default version: v1.1.0", "other tag")
+        assert _rows(app) == ["v1.1.0", "v1.0.0", "other"]
+        await _onto(pilot, app, "v1.0.0")
+        await pilot.press("enter")
+        await shows(pilot, "@t/solo v1.0.0 is installed.", "↑ update")
+
+        # The flow it holds has one version, and its entry points once it is installed.
+        await pilot.press("escape")
+        await shows(pilot, "v1.0.0  ↑ v1.1.0")
+        await _onto(pilot, app, "pair")
+        await pilot.press("i")
+        await shows(pilot, "@t/pair current is installed.")
+        await pilot.press("enter")
+        await shows(
+            pilot, "Held in the flowverse at", "Entry points:", "Plans the task."
+        )
+        assert _rows(app) == ["current"]
+
+        # Installed lists each entry point of the flow, and the one with a newer version.
+        await pilot.press("escape", "escape", "tab")
+        await shows(pilot, "1 flow has a newer version", "↑ v1.1.0")
+        assert {"@t/pair:plan", "@t/pair:build", "@t/solo"} <= set(_rows(app))
+        await pilot.press("escape")
+        await until(pilot, lambda: not isinstance(app.screen, FlowsPage), "it to close")
+
+        # `/flow` says the same of the flowverse.
+        await typed(pilot, "/flow")
+        await on(pilot, Flows)
+        await pilot.press("escape")
+        await shows(pilot, "where flows are installed and updated from")
+        await onto(pilot, "verses")
+        await pilot.press("enter")
+        await shows(pilot, "fetched", "local", "2 installed", "↑ 1 update")
+        await onto(pilot, "t")
+        await pilot.press("enter")
+        await shows(pilot, "v1.0.0  ↑ v1.1.0", "Skipped", "enter Versions")
+        app.save_screenshot("flow-menu-verse.svg", str(tmp_path))

@@ -73,7 +73,7 @@ Type `/flow` and press <kbd>enter</kbd>. The menu opens on **Installed**, groupi
 ### Install a flow
 
 1. Press <kbd>tab</kbd>, then press <kbd>enter</kbd> on **Browse Flowverses** to list flowverses.
-2. Press <kbd>enter</kbd> on a flowverse, then on a flow. Versions appear newest first with their ref and commit.
+2. Press <kbd>enter</kbd> on a flowverse, then on a flow. `v<semver>` tags appear newest first, then other tags, each with its ref and commit; the default version, prereleases and the installed version are marked. A flowverse that lists nothing says why, and entries it skipped are listed under its flows with the reason.
 3. Press <kbd>enter</kbd> on a version to install it immediately.
 
 ![The terminal: /flow, Browse Flowverses, the official flowverse, rlar's releases, installed](/shots/user-flows-terminal.svg)
