@@ -57,6 +57,10 @@ UNTYPED = {
         "terminal to run: `/settings` in hmz runs it, and `hmz accounts add` makes an "
         "account out of answers alone"
     ),
+    "nous.check": (
+        "checks a nous on the terminal interface's form before `/settings` is saved; from a "
+        "shell, `hmz nous set` is refused for the same reason in the same words"
+    ),
     "hosts.env.grep": (
         "`hmz env search` searches the same environment through `env.search`"
     ),

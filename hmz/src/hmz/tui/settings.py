@@ -399,7 +399,6 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         #: Whether the Daemon group is being read off a daemon just picked, or saved.
         self._switching = self._saving = False
         self._offered = dict(agents)
-        self._read_nous()
         try:
             self._read_general()
             self._read_workspace()
@@ -417,6 +416,7 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
 
     def _ask(self) -> None:
         """Reads the pages that are lists, and puts up whichever is open."""
+        self._reads_nous()
         self._read_accounts()
         self._read_machines()
         self._read_daemons()

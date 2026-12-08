@@ -397,6 +397,23 @@ def test_a_nous_is_written_in_whichever_shape_its_graph_is_given(
     ]
 
 
+def test_a_nous_is_checked_as_it_would_be_written_with_no_key(
+    client: mock.Mock,
+) -> None:
+    client.call.return_value = NOUS
+    nous = Nous(client)
+
+    book = nous.check("careful", graph=("claude/opus", "codex/sol"), tries=1)
+
+    client.call.assert_called_once_with(
+        "nous.check",
+        {"name": "careful", "tries": 1, "graph": ["claude/opus", "codex/sol"]},
+        idem=None,
+        seconds=None,
+    )
+    assert book.entry("careful") is not None
+
+
 def test_each_family_names_the_methods_it_makes() -> None:
     assert Settings.METHODS == ("settings.get", "settings.set", "settings.forget")
     assert Accounts.METHODS == (
@@ -412,6 +429,7 @@ def test_each_family_names_the_methods_it_makes() -> None:
         "nous.list",
         "nous.scan",
         "nous.set",
+        "nous.check",
         "nous.rename",
         "nous.clear",
     )

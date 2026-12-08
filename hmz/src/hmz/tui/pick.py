@@ -87,6 +87,9 @@ from hmz.model.accounts import written as effort_written
 from hmz.model.agents import Runs, parted
 from hmz.model.budget import Budget, Graceful
 from hmz.model.figures import lasting, money, thousands
+from hmz.model.nous import DEFAULT, Graph, Node, Nous, graph_of, loops, names_of
+from hmz.model.nous import shown as graph_shown
+from hmz.model.nous import spec as nous_spec
 from hmz.model.verses import plain
 from hmz.runtime.telemetry import KEPT, SENT
 from hmz.words import known, t
@@ -114,7 +117,6 @@ if TYPE_CHECKING:
         SSHRuntime,
         SwarmRuntime,
     )
-    from hmz.coganchor.nous import Graph, Node, Nous
     from hmz.daemon import Hmz
     from hmz.reach.daemons import Daemons as Registry
     from hmz.reach.routes import Route
@@ -6114,18 +6116,21 @@ class Places(Picks):
 
     def __init__(
         self,
-        offered: Mapping[str, tuple[Model, ...]],
+        clis: Mapping[str, Any],
         asked: str,
         current: str = "",
         *,
+        daemon: str,
         named: Sequence[str] = (),
     ) -> None:
         """Initializes the choosing.
 
         Args:
-          offered: The backends offered here, which is which CLIs there are to choose from.
+          clis: The CLIs installed on the daemon's machine, each account they run as and its
+            models, as `flows.backends` answers them.
           asked: What the sheet asks.
           current: The nous in force now, which the tick goes against.
+          daemon: The daemon whose CLIs these are, by name: the one an account is asked of.
           named: The virtual nous that may be chosen too, listed first.
         """
         super().__init__(current)
@@ -6135,31 +6140,28 @@ class Places(Picks):
             "a virtual nous is a name for a graph of others. "
             "Search by any of them."
         )
-        self._offered = dict(offered)
+        self._clis = dict(clis)
+        self._daemon = daemon
         self._named = tuple(named)
         self._asking = ""
         self._said = ""
 
     def rows(self) -> list[tuple[str, str, str]]:
         """The virtual nous, then every concrete one by CLI and account, and those not asked."""
-        hmz = _hmz()
         listed = [(one, one, t("Virtual nous")) for one in self._named]
-        for cli in sorted(self._offered):
+        for cli in sorted(self._clis):
             if _drives(cli) is None:
                 continue
-            for account in ["", *(one.name for one in hmz.accounts.all(cli))]:
-                # The machine's own as the interface last read it, and an account's as it
-                # last said: both are what was asked, and neither starts a CLI to draw.
-                models = (
-                    hmz.accounts.models(cli, account)
-                    if account
-                    else self._offered[cli] or hmz.accounts.models(cli)
-                )
+            for account in _accounts_of(self._clis, cli):
+                name = str(account.get("name") or "")
+                # What each account last said it runs, as the daemon keeps it: drawing the
+                # list starts no CLI.
+                models = account.get("models") or ()
                 if not models:
-                    whose = f"{cli}@{account}" if account else cli
+                    whose = f"{cli}@{name}" if name else cli
                     listed.append(
                         (
-                            f"{_UNASKED}{cli}{_HALVES}{account}",
+                            f"{_UNASKED}{cli}{_HALVES}{name}",
                             f"{whose}/…",
                             t(
                                 "its models are not listed yet; picking it asks "
@@ -6169,8 +6171,10 @@ class Places(Picks):
                     )
                     continue
                 for model in models:
-                    spec = hmz.nous.spec(cli, model.name, account)
-                    listed.append((spec, spec, ", ".join(model.efforts)))
+                    spec = nous_spec(cli, str(model.get("name") or ""), name)
+                    listed.append(
+                        (spec, spec, ", ".join(map(str, model.get("efforts") or ())))
+                    )
         return listed
 
     def nothing(self) -> str:
@@ -6199,23 +6203,62 @@ class Places(Picks):
 
     @work
     async def _asks(self, cli: str, account: str) -> None:
-        """Asks one account what it runs, and puts up what it said.
+        """Asks the daemon to ask one account what it runs, and puts up what it said.
 
         Args:
           cli: The backend.
-          account: The account, or "" for the one this machine is signed into.
+          account: The account, or "" for the one the daemon's machine is signed into.
         """
+        import asyncio
+
+        from rich.text import Text
+
         if self._asking:
             return
         self._asking, self._said = f"{cli}@{account}" if account else cli, ""
         self._fill()
-        runs, why = await asks(cli, account)
-        if not account:
-            self._offered[cli] = _hmz().accounts.models(cli)
+        why = ""
+        try:
+            await asyncio.to_thread(
+                _rpc,
+                self._daemon,
+                "accounts.models",
+                {"cli": cli, "name": account},
+                writes=True,
+            )
+            said = await asyncio.to_thread(_rpc, self._daemon, "flows.backends")
+        except _UNREACHED as failed:
+            # As plain words: what a CLI says on its way out is often coloured for a
+            # terminal, and escape codes read into markup are markup nobody wrote.
+            why = Text.from_ansi(str(failed)).plain.strip() or type(failed).__name__
+        else:
+            self._clis = dict(said.get("clis") or {})
+        runs = any(
+            one.get("models")
+            for one in _accounts_of(self._clis, cli)
+            if one.get("name") == account
+        )
         self._asking = ""
         self._said = bad(escape(why)) if why else "" if runs else t("No models listed")
         self._rows = None
         self._fill()
+
+
+def _accounts_of(clis: Mapping[str, Any], cli: str) -> list[Mapping[str, Any]]:
+    """Every account one CLI runs as, as `flows.backends` answers them: its machine's own first.
+
+    Args:
+      clis: The CLIs, as `flows.backends` answers them.
+      cli: The CLI.
+    """
+    held: object = clis.get(cli)
+    found: object = (
+        cast("Mapping[str, Any]", held).get("accounts")
+        if isinstance(held, Mapping)
+        else None
+    )
+    rows = cast("list[object]", found) if isinstance(found, list) else []
+    return [cast("Mapping[str, Any]", one) for one in rows if isinstance(one, Mapping)]
 
 
 def _tried(tries: int) -> str:
@@ -6316,9 +6359,10 @@ def _nous_of(said: Mapping[str, Any]) -> Nous:
 
     Args:
       said: The nous, as the daemon answered it; what this does not know is left alone.
-    """
-    from hmz.coganchor.nous import DEFAULT, Nous, graph_of
 
+    Raises:
+      TypeError: For a graph of a shape this interface cannot read.
+    """
     return Nous(
         str(said.get("name") or ""),
         tries=int(said.get("tries") or 0),
@@ -6327,12 +6371,6 @@ def _nous_of(said: Mapping[str, Any]) -> Nous:
         graph=graph_of(said.get("graph")),
         then=graph_of(said.get("then")),
     )
-
-
-def _names(one: Nous) -> set[str]:
-    """Every nous one nous names, in its graph and its then."""
-    graphs = [graph for graph in (one.graph, one.then) if graph is not None]
-    return {name for graph in graphs for name in graph.names()}
 
 
 def _renamed(one: Nous, was: str, name: str) -> Nous:
@@ -6364,57 +6402,186 @@ def _renamed(one: Nous, was: str, name: str) -> Nous:
     )
 
 
-def _graph_refusal(owner: str, graph: Graph) -> tuple[Graph | None, str]:
-    """A graph as the settings would hold it, or why they would refuse it.
+#: What a graph is checked as the graph of where the nous it is of has no name a nous could
+#: have yet: a word, so a name a virtual nous could have, and said in what is wrong with it.
+_UNNAMED = "nous"
 
-    Asked of :mod:`hmz.coganchor.nous` itself, so that what is refused here is refused there
-    and said in its words, before anything is written: nothing is until /settings is saved.
+#: A name a virtual nous could have, as far as it can be told without the harnesses.
+_WORDED = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
 
-    Args:
-      owner: The nous the graph is of, which the reason names.
-      graph: The graph.
+#: How the refusals of nous naming one another end: what the nous written down say of one
+#: another, which the nous the page holds unsaved may say otherwise
+#: (:func:`hmz.model.nous.loops`).
+_AMONG_THEM = (" comes round", ", which is no nous written down")
 
-    Returns:
-      The graph, its nous spelled as they are written, and "" -- or None and why not.
+
+class _Book:
+    """The nous of one daemon as the nous forms are drawn from and checked against.
+
+    One `nous.list` and one `flows.backends`, read off the event loop once as the page opens
+    and handed down from form to form: the ways of waiting and picking, the fault classes, the
+    CLIs a concrete nous is chosen out of. What a form holds is checked by `nous.check`, as the
+    daemon would write it, so that what is refused here is refused there in its words -- but
+    for a virtual nous only the page holds yet, which the daemon cannot know of until /settings
+    is saved: a nous naming one is kept as written, and the save says what the daemon says.
     """
-    try:
-        made = _hmz().nous.checked(owner, graph)
-    except ValueError as why:
-        return None, str(why)
-    return made, ""
 
+    def __init__(
+        self,
+        daemon: str,
+        listed: Mapping[str, Any],
+        clis: Mapping[str, Any],
+        held: Sequence[Nous] = (),
+    ) -> None:
+        """Holds what was read.
 
-def _refusal(one: Nous, others: Sequence[Nous]) -> str:
-    """Why one nous could not be written beside the others held, as `put` would say, or "".
+        Args:
+          daemon: The daemon, by name.
+          listed: What its `nous.list` answered.
+          clis: What its `flows.backends` answered as `clis`.
+          held: Every nous the page holds, saved or not.
+        """
+        self.daemon = daemon
+        self.clis: Mapping[str, Any] = clis
+        self._listed = listed
+        self._held = list(held)
+        try:
+            saved = [_nous_of(one) for one in listed.get("nous") or ()]
+        except TypeError:
+            saved = []
+        #: Whether the page holds the nous otherwise than the daemon has them written.
+        self._differs = saved != self._held
 
-    Args:
-      one: The nous.
-      others: Every other nous the page holds.
+    @property
+    def default(self) -> str:
+        """How a failed turn waits where nobody said."""
+        return str(self._listed.get("default") or DEFAULT)
 
-    Returns:
-      The reason, or "" for none.
-    """
-    book = _hmz().nous
-    name = book.reads(one.name)
-    if not name:
-        return t(
-            "{name} is not a nous; one is written "
-            "HARNESS[@ACCOUNT]/MODEL[:EFFORT], or is a name.",
-            name=repr(one.name),
+    def policies(self) -> list[tuple[str, str]]:
+        """Every way of waiting, by name, with what it is."""
+        return _named_abouts(self._listed.get("policies"))
+
+    def strategies(self) -> list[tuple[str, str]]:
+        """Every way a balance node picks, by name, with what it picks."""
+        return _named_abouts(self._listed.get("strategies"))
+
+    def faults(self) -> list[str]:
+        """What a node's edges may be named after: every fault class, and `*` for any."""
+        return [str(one) for one in self._listed.get("faults") or ()]
+
+    def check(
+        self, one: Nous, others: Sequence[Nous] | None = None
+    ) -> tuple[Nous | None, str]:
+        """One nous as the daemon would write it, or why it would refuse it.
+
+        Asks the daemon (`nous.check`): called off the event loop. Where the daemon refuses
+        it only for what the nous written down say of one another, and the page holds them
+        otherwise, it is the nous the page holds that it is checked beside instead.
+
+        Args:
+          one: The nous.
+          others: Every other nous the page holds, renames made, or None for those it held
+            as the book was made.
+
+        Returns:
+          The nous, its name and the nous its graphs name spelled as they are written, and ""
+          -- or None and why not. One checked beside the nous the page holds comes back as
+          it was typed.
+        """
+        try:
+            said = _rpc(
+                self.daemon,
+                "nous.check",
+                {
+                    "name": one.name,
+                    "tries": one.tries,
+                    "policy": one.policy,
+                    "timeout": one.timeout,
+                    "graph": graph_shown(one.graph),
+                    "then": graph_shown(one.then),
+                },
+            )
+        except _UNREACHED as why:
+            if not (self._differs and str(why).endswith(_AMONG_THEM)):
+                return None, str(why)
+            return self._among(one, others)
+        listed: list[Mapping[str, Any]] = [
+            cast("Mapping[str, Any]", row)
+            for row in cast("list[object]", said.get("nous") or [])
+            if isinstance(row, Mapping)
+        ]
+        found = next((row for row in listed if row.get("name") == one.name), None)
+        if found is None and listed and one.says():
+            # Spelled otherwise than it was typed: the one a write would put last.
+            found = listed[-1]
+        try:
+            return (_nous_of(found) if found is not None else one), ""
+        except TypeError as why:
+            return None, str(why)
+
+    def _among(
+        self, one: Nous, others: Sequence[Nous] | None
+    ) -> tuple[Nous | None, str]:
+        """One nous checked beside the nous the page holds rather than those written down.
+
+        Args:
+          one: The nous.
+          others: Every other nous the page holds, or None for those it held.
+        """
+        held = {
+            other.name: other
+            for other in (self._held if others is None else others)
+            if other.name != one.name
+        }
+        if one.says():
+            held[one.name] = one
+        try:
+            loops(held)
+        except ValueError as why:
+            return None, str(why)
+        return one, ""
+
+    def graph(
+        self, owner: str, graph: Graph, *, then: bool
+    ) -> tuple[Graph | None, str]:
+        """One graph as the daemon would write it for its nous, or why it would refuse it.
+
+        Called off the event loop.
+
+        Args:
+          owner: The nous it is of, which what is wrong with it names, or "" for one not
+            named yet.
+          graph: The graph.
+          then: Whether it is that nous's then rather than its graph.
+
+        Returns:
+          The graph, its nous spelled as they are written, and "" -- or None and why not.
+        """
+        concrete = "/" in owner
+        name = owner if concrete or _WORDED.fullmatch(owner) else _UNNAMED
+        made, why = self.check(
+            Nous(
+                name,
+                graph=None if concrete else graph,
+                then=graph if then or concrete else None,
+            )
         )
-    if "/" not in name and one.graph is None:
-        return t("{name} is a virtual nous, and needs a graph.", name=name)
-    if not one.says():
-        return t("{name} says nothing; give it more tries or a then.", name=name)
-    made = replace(one, name=name)
-    for graph in (one.graph, one.then):
-        if graph is not None and (why := _graph_refusal(name, graph)[1]):
-            return why
-    try:
-        book.check(made, others)
-    except ValueError as why:
-        return str(why)
-    return ""
+        if made is None:
+            return None, why
+        return (made.then if then or concrete else made.graph) or graph, ""
+
+
+def _named_abouts(said: object) -> list[tuple[str, str]]:
+    """Each `{name, about}` of a list the daemon answered, as a pair."""
+    rows = cast("list[object]", said) if isinstance(said, list) else []
+    return [
+        (
+            str(cast("dict[str, Any]", one).get("name") or ""),
+            str(cast("dict[str, Any]", one).get("about") or ""),
+        )
+        for one in rows
+        if isinstance(one, dict)
+    ]
 
 
 class NousForm(Form["Nous | str"]):
@@ -6431,7 +6598,7 @@ class NousForm(Form["Nous | str"]):
 
     def __init__(
         self,
-        offered: Mapping[str, tuple[Model, ...]],
+        book: _Book,
         one: Nous | None = None,
         *,
         held: Sequence[Nous] = (),
@@ -6439,16 +6606,15 @@ class NousForm(Form["Nous | str"]):
         """Initializes the form on a nous, or on nothing for one being added.
 
         Args:
-          offered: The backends offered here, which is what a concrete nous is chosen out of.
+          book: The daemon's nous, which a concrete nous is chosen out of and this one is
+            checked against.
           one: The nous as the page holds it now, or None to add one.
           held: Every nous the page holds, which this one is checked beside.
         """
-        from hmz.coganchor.nous import Nous
-
         super().__init__()
-        self._offered = dict(offered)
+        self._book = book
         self._unwritten = one is None
-        start = one or Nous("", policy=_hmz().nous.default)
+        start = one or Nous("", policy=book.default)
         self._from = start.name
         self._renames = start.virtual
         self._others = [other for other in held if other.name != start.name]
@@ -6472,11 +6638,12 @@ class NousForm(Form["Nous | str"]):
         """The concrete nous named: its CLI, model, account and effort, or None for none."""
         if not self._concrete():
             return None
-        try:
-            _, profile, model, effort, provider = backends.read(self._said_name())
-        except ValueError:
+        whose, _, rest = self._said_name().partition("/")
+        cli, _, provider = whose.partition("@")
+        model, effort = parted(rest)
+        if not (cli.strip() and model.strip()):
             return None
-        return profile.name, model, provider, effort
+        return cli.strip(), model.strip(), provider.strip(), effort.strip()
 
     def _efforts(self) -> list[str]:
         """The efforts the concrete nous named runs at, `auto` first."""
@@ -6484,18 +6651,23 @@ class NousForm(Form["Nous | str"]):
         if parts is None:
             return []
         cli, model, provider, effort = parts
-        accounts = _hmz().accounts
-        models = (
-            accounts.models(cli, provider)
-            if provider
-            else self._offered.get(cli) or accounts.models(cli)
+        found = next(
+            (
+                one.get("efforts") or ()
+                for account in _accounts_of(self._book.clis, cli)
+                if account.get("name") == provider
+                for one in account.get("models") or ()
+                if one.get("name") == model
+            ),
+            (),
         )
-        found = next((one.efforts for one in models if one.name == model), ())
-        return list(dict.fromkeys((AUTO, *found, *((effort,) if effort else ()))))
+        return list(
+            dict.fromkeys((AUTO, *map(str, found), *((effort,) if effort else ())))
+        )
 
     def asked(self) -> list[Question]:
         """The name, how it is tried again, and its graphs."""
-        said = _hmz().nous.named(self._typed_in[_POLICY])
+        said = dict(self._book.policies()).get(self._typed_in[_POLICY])
         naming = self._unwritten or self._renames
         return [
             *(
@@ -6552,8 +6724,8 @@ class NousForm(Form["Nous | str"]):
             Question(
                 _POLICY,
                 t("Wait"),
-                _worded(said.about)
-                if said is not None
+                _worded(said)
+                if said
                 else t("how long is waited between one try and the next"),
                 _STEPS,
             ),
@@ -6604,7 +6776,7 @@ class NousForm(Form["Nous | str"]):
         if held == _HOW_MANY:
             return [_tried(one) for one in sorted({*_TRIES, self._tries()})]
         if held == _POLICY:
-            return [one.name for one in _hmz().nous.policies()]
+            return [name for name, _ in self._book.policies()]
         if held == _HOW_LONG:
             return [_lasting(one) for one in sorted({*_FOR, self._timeout})]
         return ()
@@ -6621,7 +6793,7 @@ class NousForm(Form["Nous | str"]):
         parts = self._parts()
         if parts is not None:
             cli, model, provider, _ = parts
-            self._typed_in[_NAME] = _hmz().nous.spec(cli, model, provider, picked)
+            self._typed_in[_NAME] = nous_spec(cli, model, provider, picked)
 
     def beside(self) -> list[Action]:
         """Taking it away, for a nous already written."""
@@ -6658,14 +6830,19 @@ class NousForm(Form["Nous | str"]):
         try:
             if held == _CHOOSE:
                 chosen: object = await showing.push_screen_wait(
-                    Places(self._offered, t("Pick a concrete nous"), self._said_name())
+                    Places(
+                        self._book.clis,
+                        t("Pick a concrete nous"),
+                        self._said_name(),
+                        daemon=self._book.daemon,
+                    )
                 )
             else:
                 chosen = await showing.push_screen_wait(
                     GraphForm(
-                        self._offered,
+                        self._book,
                         self._graph if held == _OF_GRAPH else self._then,
-                        owner=self._said_name() or t("this nous"),
+                        owner=self._said_name(),
                         named=[
                             one.name
                             for one in self._others
@@ -6707,9 +6884,7 @@ class NousForm(Form["Nous | str"]):
         self._fill()
 
     def action_done(self) -> None:
-        """Answers with the nous, once it is one the settings would take."""
-        from hmz.coganchor.nous import Nous
-
+        """Answers with the nous, once it is one the daemon would take."""
         name = self._said_name()
         made = Nous(
             name,
@@ -6722,10 +6897,7 @@ class NousForm(Form["Nous | str"]):
             None if self._concrete() else self._graph,
             self._then,
         )
-        canonical = _hmz().nous.reads(name)
-        others = self._others
-        if self._renames and name != self._from:
-            others = [_renamed(one, self._from, name) for one in others]
+        self._wrong = ""
         if not name:
             self._wrong = t("A name is needed.")
         elif self._renames and self._concrete():
@@ -6734,14 +6906,36 @@ class NousForm(Form["Nous | str"]):
                 "cannot name a virtual one.",
                 name=repr(name),
             )
-        elif canonical in {one.name for one in others}:
-            self._wrong = t("{name} is there already.", name=canonical)
-        else:
-            self._wrong = _refusal(made, others)
         if self._wrong:
             self._fill()
             return
-        self.dismiss(replace(made, name=canonical))
+        self._checks(made)
+
+    @work(exclusive=True)
+    async def _checks(self, made: Nous) -> None:
+        """Asks the daemon whether it would take the nous, and answers with it if it would.
+
+        Args:
+          made: The nous as the form holds it.
+        """
+        import asyncio
+
+        others = self._others
+        if self._renames and made.name != self._from:
+            others = [_renamed(one, self._from, made.name) for one in others]
+        checked, self._wrong = await asyncio.to_thread(self._book.check, made, others)
+        if checked is None:
+            pass
+        elif checked.name in {one.name for one in others}:
+            self._wrong = t("{name} is there already.", name=checked.name)
+        elif not checked.says():
+            self._wrong = t(
+                "{name} says nothing; give it more tries or a then.", name=checked.name
+            )
+        if self._wrong or checked is None:
+            self._fill()
+            return
+        self.dismiss(checked)
 
 
 class GraphForm(Form["Graph | str"]):
@@ -6753,7 +6947,7 @@ class GraphForm(Form["Graph | str"]):
 
     def __init__(
         self,
-        offered: Mapping[str, tuple[Model, ...]],
+        book: _Book,
         graph: Graph | None,
         *,
         owner: str,
@@ -6763,14 +6957,16 @@ class GraphForm(Form["Graph | str"]):
         """Initializes the form on a graph, or on none.
 
         Args:
-          offered: The backends offered here, which a node's nous is chosen out of.
+          book: The daemon's nous, which a node's nous is chosen out of and the graph is
+            checked against.
           graph: The graph, or None for none yet.
-          owner: The nous it is of, which what is wrong with it names.
+          owner: The nous it is of, which what is wrong with it names, or "" for one not
+            named yet.
           named: The virtual nous a node may use.
           then: Whether it is a then, which may be taken away.
         """
         super().__init__()
-        self._offered = dict(offered)
+        self._book = book
         self._owner = owner
         self._named = tuple(named)
         self._is_then = then
@@ -6864,10 +7060,12 @@ class GraphForm(Form["Graph | str"]):
         try:
             chosen = await self._interface().push_screen_wait(
                 NodeForm(
-                    self._offered,
+                    self._book,
                     was,
                     taken=[one for one in self._ids() if was is None or one != was.id],
                     named=self._named,
+                    owner=self._owner,
+                    then=self._is_then,
                 )
             )
         finally:
@@ -6913,7 +7111,8 @@ class GraphForm(Form["Graph | str"]):
     def _ask(self) -> None:
         """Says whose graph this is, and what one is."""
         self.query_one("#asked", Label).update(
-            f"{escape(self._owner)}: {t('Then') if self._is_then else t('Graph')}"
+            f"{escape(self._owner or t('this nous'))}: "
+            f"{t('Then') if self._is_then else t('Graph')}"
         )
         self.query_one("#about", Label).update(
             t(
@@ -6925,14 +7124,23 @@ class GraphForm(Form["Graph | str"]):
         self._fill()
 
     def action_done(self) -> None:
-        """Answers with the graph, once the settings would take it; with none for no nodes."""
-        from hmz.coganchor.nous import Graph
-
+        """Answers with the graph, once the daemon would take it; with none for no nodes."""
         if not self._graph_nodes:
             self.dismiss(_TAKES_AWAY)
             return
-        made, self._wrong = _graph_refusal(
-            self._owner, Graph(self._typed_in[_START], tuple(self._graph_nodes))
+        self._checks(Graph(self._typed_in[_START], tuple(self._graph_nodes)))
+
+    @work(exclusive=True)
+    async def _checks(self, graph: Graph) -> None:
+        """Asks the daemon whether it would take the graph, and answers with it if it would.
+
+        Args:
+          graph: The graph as the form holds it.
+        """
+        import asyncio
+
+        made, self._wrong = await asyncio.to_thread(
+            partial(self._book.graph, self._owner, graph, then=self._is_then)
         )
         if made is None:
             self._fill()
@@ -6957,24 +7165,28 @@ class NodeForm(Form["Node | str"]):
 
     def __init__(
         self,
-        offered: Mapping[str, tuple[Model, ...]],
+        book: _Book,
         node: Node | None,
         *,
         taken: Sequence[str],
         named: Sequence[str] = (),
+        owner: str = "",
+        then: bool = False,
     ) -> None:
         """Initializes the form on a node, or on a new one.
 
         Args:
-          offered: The backends offered here, which its nous is chosen out of.
+          book: The daemon's nous, which its nous is chosen out of and it is checked against.
           node: The node, or None for one being added.
           taken: The ids of the graph's other nodes, which its edges may go to.
           named: The virtual nous it may use.
+          owner: The nous whose graph it is a node of, or "" for one not named yet.
+          then: Whether that graph is the nous's then.
         """
-        from hmz.coganchor.nous import Node
-
         super().__init__()
-        self._offered = dict(offered)
+        self._book = book
+        self._owner = owner
+        self._is_then = then
         self._unwritten = node is None
         self._taken = list(taken)
         self._named = tuple(named)
@@ -6983,13 +7195,13 @@ class NodeForm(Form["Node | str"]):
         )
         start = node or Node(free)
         edges = dict(start.on)
-        book = _hmz().nous
         self._faults = book.faults()
+        strategies = [name for name, _ in book.strategies()]
         self._typed_in = {
             _ID: start.id,
             _KIND: _BALANCE if start.balance else _USE,
             _USE: start.use,
-            _BALANCE: start.balance or book.strategies()[0].name,
+            _BALANCE: start.balance or next(iter(strategies), ""),
             _AMONG: ", ".join(f"{name} {weight}" for name, weight in start.among),
             _SPREAD: str(start.spread) if start.spread else _EVERY,
             **{f"{_ON}{fault}": edges.get(fault, _NO_EDGE) for fault in self._faults},
@@ -7003,9 +7215,9 @@ class NodeForm(Form["Node | str"]):
         balances = self._balances()
         strategy = next(
             (
-                _worded(one.about)
-                for one in _hmz().nous.strategies()
-                if one.name == self._typed_in[_BALANCE]
+                _worded(about)
+                for name, about in self._book.strategies()
+                if name == self._typed_in[_BALANCE]
             ),
             t("how a balance node picks among its nous"),
         )
@@ -7088,7 +7300,7 @@ class NodeForm(Form["Node | str"]):
         if held == _KIND:
             return (_USE, _BALANCE)
         if held == _BALANCE:
-            return [one.name for one in _hmz().nous.strategies()]
+            return [name for name, _ in self._book.strategies()]
         if held == _SPREAD:
             most = max(len(self._among()), 1)
             return [_EVERY, *(str(at) for at in range(1, most + 1))]
@@ -7101,9 +7313,9 @@ class NodeForm(Form["Node | str"]):
         if held == _BALANCE:
             return next(
                 (
-                    _worded(one.about)
-                    for one in _hmz().nous.strategies()
-                    if one.name == value
+                    _worded(about)
+                    for name, about in self._book.strategies()
+                    if name == value
                 ),
                 "",
             )
@@ -7145,9 +7357,10 @@ class NodeForm(Form["Node | str"]):
         try:
             chosen = await self._interface().push_screen_wait(
                 Places(
-                    self._offered,
+                    self._book.clis,
                     t("Pick a nous"),
                     "" if self._balances() else self._typed_in[_USE],
+                    daemon=self._book.daemon,
                     named=self._named,
                 )
             )
@@ -7200,8 +7413,6 @@ class NodeForm(Form["Node | str"]):
 
     def action_done(self) -> None:
         """Answers with the node, once it holds together."""
-        from hmz.coganchor.nous import Graph, Node
-
         id_ = self._typed_in[_ID].strip()
         on = tuple(
             (fault, to)
@@ -7224,14 +7435,32 @@ class NodeForm(Form["Node | str"]):
             self._wrong = t("{name} is there already.", name=id_)
             self._fill()
             return
-        # Checked alone, its edges left off: they go to nodes only the graph has.
-        made, self._wrong = _graph_refusal(
-            t("this node"), Graph(id_, (replace(node, on=()),))
+        self._wrong = ""
+        self._checks(node)
+
+    @work(exclusive=True)
+    async def _checks(self, node: Node) -> None:
+        """Asks the daemon whether it would take the node, and answers with it if it would.
+
+        Checked alone, its edges left off: they go to nodes only the graph has.
+
+        Args:
+          node: The node as the form holds it.
+        """
+        import asyncio
+
+        made, self._wrong = await asyncio.to_thread(
+            partial(
+                self._book.graph,
+                self._owner,
+                Graph(node.id, (replace(node, on=()),)),
+                then=self._is_then,
+            )
         )
         if made is None:
             self._fill()
             return
-        self.dismiss(replace(made.nodes[0], on=on))
+        self.dismiss(replace(made.nodes[0], on=node.on))
 
 
 class NousPage(Pages):
@@ -7258,27 +7487,55 @@ class NousPage(Pages):
     def __init__(self) -> None:
         """Holds no nous until the menu reads them."""
         super().__init__()
-        #: The backends offered here, and what each of them says it runs, which is what a
-        #: concrete nous is chosen out of.
-        self._offered: dict[str, tuple[Model, ...]] = {}
         #: The nous, held until the menu is saved, and as they were read.
         self._nous: list[Nous] = []
         self._nous_was: list[Nous] = []
         #: The virtual nous renamed, in order, from and to.
         self._moves: list[tuple[str, str]] = []
+        #: What the daemon's `nous.list` answered, and its `flows.backends` as `clis`: what
+        #: the forms are drawn from, read with the nous.
+        self._nous_listed: dict[str, Any] = {}
+        self._nous_clis: dict[str, Any] = {}
+        #: Whether the nous have been read, before which none is opened.
+        self._nous_read = False
 
     def _read_nous(self) -> None:
-        """Asks the daemon for every nous written down."""
-        self._nous, self._nous_was = [], []
-        self._moves = []
+        """Asks the daemon for every nous written down, and the CLIs its machine runs.
+
+        Off the event loop: it is two calls of a daemon, perhaps another machine's.
+        """
+        target = self._target
+        listed: dict[str, Any]
+        held: list[Nous]
         try:
-            listed = _rpc(self._target, "nous.list")
+            listed = _rpc(target, "nous.list")
             # A graph of a shape this interface cannot read is said, as a daemon not reached.
-            self._nous = [_nous_of(one) for one in listed.get("nous") or ()]
+            held = [_nous_of(one) for one in listed.get("nous") or ()]
         except (*_UNREACHED, TypeError) as why:
+            listed, held = {}, []
             self._tell(_NOUS, bad(escape(str(why))))
-            return
-        self._nous_was = list(self._nous)
+        try:
+            clis = dict(_rpc(target, "flows.backends").get("clis") or {})
+        except _UNREACHED:
+            # Nothing to choose a concrete nous out of: one is still typed.
+            clis = {}
+        if target != self._target:
+            return  # aimed elsewhere meanwhile, which is read in its turn
+        # All at once, as it was read: a page drawn meanwhile draws the nous read before.
+        self._nous, self._nous_was, self._moves = held, list(held), []
+        self._nous_listed, self._nous_clis = dict(listed), clis
+        self._nous_read = bool(listed)
+
+    @work(group="nous")
+    async def _reads_nous(self) -> None:
+        """Reads the nous off the event loop, and puts the page up again once they are."""
+        import asyncio
+
+        await asyncio.to_thread(self._read_nous)
+        self._fill()
+        # Onto the list once it is read, from the buttons an empty one had the focus on.
+        if not isinstance(self.focused, (OptionList, Input)):
+            self._settles_focus()
 
     def _written(self) -> list[str]:
         """The nous the daemon has written down now, by name."""
@@ -7340,11 +7597,12 @@ class NousPage(Pages):
         Args:
           one: The nous as it is held now, or None for one being added.
         """
-        if self.opening():
+        if not self._nous_read or self.opening():
             return
+        book = _Book(self._target, self._nous_listed, self._nous_clis, self._nous)
         try:
             chosen = await self._interface().push_screen_wait(
-                NousForm(self._offered, one, held=self._nous)
+                NousForm(book, one, held=self._nous)
             )
         finally:
             self.opened()
@@ -7374,7 +7632,7 @@ class NousPage(Pages):
             (
                 one.name
                 for one in self._nous
-                if "/" not in name and one.name != name and name in _names(one)
+                if "/" not in name and one.name != name and name in names_of(one)
             ),
             None,
         )
@@ -7399,8 +7657,6 @@ class NousPage(Pages):
         Args:
           told: What the transcript is to say, which this adds to.
         """
-        from hmz.coganchor import nous
-
         if self._nous == self._nous_was:
             return
         try:
@@ -7441,8 +7697,8 @@ class NousPage(Pages):
                                 "tries": one.tries,
                                 "policy": one.policy,
                                 "timeout": one.timeout,
-                                "graph": nous.shown(one.graph),
-                                "then": nous.shown(one.then),
+                                "graph": graph_shown(one.graph),
+                                "then": graph_shown(one.then),
                             },
                         )
                 except _UNREACHED as why:

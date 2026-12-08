@@ -5393,9 +5393,9 @@ class AgentBase(ABC):
         The account it was configured with, as it was configured -- an agent given none is at
         the nous with no account in it -- and the effort only where it says one.
         """
-        from hmz.coganchor import nous
+        from hmz.model.nous import spec
 
-        return nous.spec(
+        return spec(
             self.backend, self._config.model, self._config.provider, self._config.effort
         )
 
@@ -5425,9 +5425,10 @@ class AgentBase(ABC):
           -- a harness nobody installed here, a setting it cannot be told.
         """
         from hmz.coganchor import nous as nous_
+        from hmz.model.nous import spec
 
         said = nous_.reads(nous) or nous
-        bare = nous_.spec(self.backend, self._config.model, self._config.provider)
+        bare = spec(self.backend, self._config.model, self._config.provider)
         if said in (self.spec, bare):
             return self
         with self._starting:
