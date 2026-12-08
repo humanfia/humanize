@@ -131,6 +131,7 @@ jobs:
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
               - hmz/tests/integration/*_tui*.py
+              - hmz/tests/integration/doubles_core.py
               - hmz/tests/integration/doubles_daemon.py
               - hmz/tests/integration/doubles_ssh.py
             integration-core:
