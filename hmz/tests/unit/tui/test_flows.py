@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import PurePath
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -9,15 +10,28 @@ import pytest
 from hmz.tui.flows import (
     HOME,
     INSTALLED,
+    VERSE,
     VERSES,
+    VERSIONS,
     Fetches,
+    Flowverse,
     Installed,
+    Listed,
     Lists,
     Offer,
-    Release,
     Removes,
     Shelf,
+    Skipped,
+    Version,
+    about_flow,
+    newer,
     offered,
+    passed_over,
+    source_of,
+    standing,
+    version_marks,
+    where_cut,
+    where_from,
 )
 
 if TYPE_CHECKING:
@@ -25,7 +39,13 @@ if TYPE_CHECKING:
 
 
 def test_the_pages_are_named_as_on_the_screen() -> None:
-    assert (HOME, INSTALLED, VERSES) == ("home", "installed", "verses")
+    assert (HOME, INSTALLED, VERSES, VERSE, VERSIONS) == (
+        "home",
+        "installed",
+        "verses",
+        "verse",
+        "versions",
+    )
 
 
 class _Rereads:
@@ -122,7 +142,7 @@ def test_what_the_shelf_lists_is_what_the_daemon_answers() -> None:
 
     assert offer == Offer("@theirs/solo", "theirs", "one")
     assert held is not None
-    assert (held.verse, held.listed, held.version) == ("theirs", "solo", "1.0.0")
+    assert (held.verse, held.id, held.version) == ("theirs", "solo", "1.0.0")
     assert shelf.newer(offer) == "1.1.0"
     assert [one.name for one in shelf.verses()] == ["official", "theirs"]
     assert shelf.verses()[1].edited
@@ -164,51 +184,164 @@ def test_an_index_lists_versions_as_the_daemon_orders_them_and_its_default() -> 
         "v1.1.0",
         "main",
     ]
-    newest = index.newest("solo")
-    assert newest is not None
-    assert (newest.version, newest.ref, newest.ordered) == ("v1.1.0", "v1.1.0", True)
-    assert index.release("solo", "main") == Release("solo", "main", "old")
+    default = index.default("solo")
+    assert default is not None
+    assert (default.version, default.ref, default.semver) == ("v1.1.0", "v1.1.0", True)
+    assert index.version("solo", "main") == Version("solo", "main")
+    found = index.find("solo")
+    assert found is not None
+    assert (found.name, found.description, found.kind) == ("solo", "old", "flow")
     (skipped,) = index.skipped
     assert (skipped.at.name, skipped.why) == ("bad", "no name")
 
 
 def test_installing_a_version_is_said_as_an_update_only_in_order() -> None:
     held = Installed("@t/x", "t", "x", "v1.0.0")
-    assert offered(Release("x", "v1.1.0", ordered=True), held) == "Update to v1.1.0"
-    assert offered(Release("x", "v0.9.0", ordered=True), held) == "Switch to v0.9.0"
-    assert offered(Release("x", "main"), held) == "Switch to main"
-    assert offered(Release("x", "v1.0.0", ordered=True), held) == "Installed"
-    assert offered(Release("x", "current"), None) == "Install current"
+    assert offered(Version("x", "v1.1.0", semver=True), held) == "Update to v1.1.0"
+    assert offered(Version("x", "v0.9.0", semver=True), held) == "Switch to v0.9.0"
+    assert offered(Version("x", "main"), held) == "Switch to main"
+    assert offered(Version("x", "v1.0.0", semver=True), held) == "Installed"
+    assert offered(Version("x", "current"), None) == "Install current"
+    # A flow installed at another tag was asked for by name: nothing is an update of it.
     other = Installed("@t/x", "t", "x", "main")
-    assert (
-        offered(Release("x", "x-v2.0.0", ordered=True), other) == "Update to x-v2.0.0"
-    )
+    assert offered(Version("x", "x-v2.0.0", semver=True), other) == "Switch to x-v2.0.0"
 
 
-def test_an_install_says_the_flows_it_came_to_beside_the_one_asked_for() -> None:
-    needed = {"flow": "@theirs/x", "verse": "theirs", "id": "x", "version": "2.0.0"}
+def test_a_prerelease_is_an_update_only_of_a_prerelease() -> None:
+    rc = Version("x", "v2.0.0-rc.1", semver=True, prerelease=True)
+
+    assert not newer(rc, Installed("@t/x", "t", "x", "v1.0.0"))
+    assert newer(rc, Installed("@t/x", "t", "x", "v1.0.0-rc.1"))
+    assert not newer(rc, None)
+
+
+def test_an_install_says_the_version_the_daemon_installed() -> None:
     solo = {
         "flow": "@theirs/solo",
         "verse": "theirs",
         "id": "solo",
-        "version": "1.1.0",
+        "version": "v1.1.0",
     }
-    shelf = _Asked(
-        {
-            "flowverses.list": _LISTED,
-            "flowverses.install": {"said": "x", "installed": [needed, solo]},
-        }
-    )
+    shelf = _Asked({"flowverses.install": {"said": "x", "installed": [solo]}})
 
-    said, touched = shelf.install("theirs", "solo", "1.1.0")
+    said, touched = shelf.install("theirs", "solo", "")
 
-    assert said == "@theirs/solo 1.1.0 is installed, with @theirs/x 2.0.0."
-    assert touched == {"@theirs/solo", "@theirs/x"}
+    assert said == "@theirs/solo v1.1.0 is installed."
+    assert touched == {"@theirs/solo"}
     assert shelf.asked[-1] == (
         "flowverses.install",
-        {"flow": "@theirs/solo", "version": "1.1.0", "workspace": "/w"},
+        {"flow": "@theirs/solo", "version": "", "workspace": "/w"},
         True,
     )
+
+
+@pytest.mark.parametrize(
+    ("url", "kind", "said"),
+    [
+        ("git+https://h/r", "git", "git git+https://h/r"),
+        ("https://h/v.tar.gz", "archive", "archive https://h/v.tar.gz"),
+        ("/srv/verse", "local", "local /srv/verse"),
+        ("", "", "no flowverse-ref names it any more"),
+    ],
+)
+def test_where_a_flowverse_is_is_said_by_the_kind_of_its_url(
+    url: str, kind: str, said: str
+) -> None:
+    assert source_of(url) == kind
+    assert where_from(url) == said
+    assert Flowverse("v", url, fetched=True, fixed=False).source == kind
+
+
+@pytest.mark.parametrize(
+    ("one", "state"),
+    [
+        (Flowverse("v", "", fetched=False, fixed=False, error="gone"), "no origin"),
+        (Flowverse("v", "/x", fetched=False, fixed=False, error="nothing"), "broken"),
+        (Flowverse("v", "git+u", fetched=False, fixed=False), "not fetched"),
+        (Flowverse("v", "git+u", fetched=True, fixed=False, edited=True), "edited"),
+        (Flowverse("v", "git+u", fetched=True, fixed=False), "fetched"),
+    ],
+)
+def test_how_a_flowverse_stands(one: Flowverse, state: str) -> None:
+    assert standing(one) == state
+
+
+def test_a_versions_marks_say_installed_update_default_and_kind() -> None:
+    v1 = Version("x", "v1.0.0", semver=True, ref="v1.0.0", commit="abcdef0123456789")
+    v2 = Version("x", "v1.1.0", semver=True)
+    other = Version("x", "nightly")
+    rc = Version("x", "v2.0.0-rc.1", semver=True, prerelease=True)
+    ref = Listed("x", "@t/x", "flow-ref", versions=(rc, v2, v1, other))
+    held = Installed("@t/x", "t", "x", "v1.0.0")
+
+    assert version_marks(v1, held, default=v2, listed=ref) == ["✔ Installed"]
+    assert version_marks(v2, held, default=v2, listed=ref) == ["↑ update", "default"]
+    assert version_marks(rc, held, default=v2, listed=ref) == ["prerelease"]
+    assert version_marks(other, held, default=v2, listed=ref) == ["other tag"]
+    pinned = Listed("x", "@t/x", "flow-ref", url="git+https://h/r@nightly#x")
+    assert version_marks(other, None, listed=pinned) == ["pinned"]
+    unpinned = Listed(
+        "x", "@t/x", "flow-ref", url="git+https://u@h/r", versions=(other,)
+    )
+    assert version_marks(other, None, listed=unpinned) == ["other tag"]
+    held_here = Listed("x", "@t/x", "flow", versions=(Version("x", "current"),))
+    assert version_marks(held_here.versions[0], None, listed=held_here) == []
+    assert where_cut(v1) == ["v1.0.0", "abcdef012345"]
+
+
+def test_what_was_skipped_is_said_a_line_each_with_where_and_why() -> None:
+    lines = passed_over(
+        [
+            Skipped(PurePath("/i/bad"), "no id"),
+            Skipped(PurePath("/u/flows/odd"), "type unknown", "user"),
+        ]
+    )
+
+    assert len(lines) == 2
+    assert "Skipped /i/bad: no id" in lines[0]
+    assert "Skipped user: /u/flows/odd: type unknown" in lines[1]
+
+
+def test_a_flow_is_said_with_where_it_is_its_default_and_its_entry_points() -> None:
+    shelf = _Asked(
+        {
+            "flows.list": {
+                "flows": [
+                    {"whose": "t", "name": "@t/pair:plan", "about": "Plans."},
+                    {"whose": "t", "name": "@t/pair:build", "about": ""},
+                    {"whose": "t", "name": "@t/pairs", "about": "Another."},
+                ],
+                "skipped": [{"whose": "t", "at": "/i/x", "why": "bad"}],
+            }
+        }
+    )
+    pair = Listed(
+        "pair",
+        "@t/pair",
+        "flow",
+        "Pair",
+        "Two of them.",
+        "/v",
+        "/v/flows/pair",
+        "current",
+        (Version("pair", "current"),),
+    )
+    ref = Listed("r", "@t/r", "flow-ref", "r", "", "git+https://h/r")
+
+    said = about_flow(pair, shelf)
+    assert said[0] == "[b]Pair[/]  Two of them."
+    assert "Held in the flowverse at /v/flows/pair" in said
+    assert "Default version: current" in said
+    assert said[-3:] == [
+        "Entry points:",
+        "  plan  [$text-muted]Plans.[/]",
+        "  build",
+    ]
+    assert about_flow(ref) == [
+        "A flow-ref to git git+https://h/r",
+        "No default version; pick one to install.",
+    ]
+    assert [one.why for one in shelf.skipped()] == ["bad"]
 
 
 def test_a_flowverse_added_is_named_by_what_the_daemon_lists_new() -> None:

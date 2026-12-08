@@ -2,10 +2,12 @@
 
 The page the web interface calls Flows, over the whole screen: two tabs, **Installed** and
 **Flowverses**. Installed is a toolbox -- every flow there is to run, the ones whose flowverse
-lists a newer release first and marked, each opened for what it declares, started as a new
-epic, updated, switched to another release or uninstalled. Flowverses is where more come
-from: each index with when it was fetched, added, fetched and removed here, and under each the
-flows it lists and their releases, any one of which is installed or switched to.
+lists a newer version first and marked, each opened for what it declares, started as a new
+epic, updated, switched to another version or uninstalled, and under them whatever looked like
+a flow and was skipped, with why. Flowverses is where more come from: each one with where it
+is -- a git repository, an archive or a directory -- when it was fetched, and why it lists
+nothing where it does not, added, fetched and removed here; under each the flows it lists, and
+under each flow its versions, any one of which is installed or switched to.
 
 What is read and what is done are `/flow`'s own (:mod:`hmz.tui.flows`), so the menu and the
 page list the same flows and say the same of what was done to them. Nothing is installed,
@@ -17,9 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import os
 from functools import partial
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from rich.markup import escape
@@ -50,17 +50,17 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import App, ComposeResult
 
-    from hmz.tui.flows import Flowverse, Installed, Offer, Release
+    from hmz.tui.flows import Flowverse, Installed, Offer, Version
 
 __all__ = ["VIEWS", "FlowsPage"]
 
-#: The lists of the page: the two tabs, one flowverse's flows, one flow's releases, and what
+#: The lists of the page: the two tabs, one flowverse's flows, one flow's versions, and what
 #: one installed flow declares.
-INSTALLED, VERSES, VERSE, RELEASES, ABOUT = (
+INSTALLED, VERSES, VERSE, VERSIONS, ABOUT = (
     flows.INSTALLED,
     flows.VERSES,
-    "verse",
-    "releases",
+    flows.VERSE,
+    flows.VERSIONS,
     "about",
 )
 
@@ -89,12 +89,12 @@ _KEYS: dict[str, tuple[tuple[str, str], ...]] = {
         ("tab", "Installed"),
     ),
     VERSE: (
-        ("enter", "Releases"),
+        ("enter", "Versions"),
         ("i", "Install"),
         ("x", "Uninstall"),
         ("f", "Fetch"),
     ),
-    RELEASES: (("enter", "Install"), ("x", "Uninstall")),
+    VERSIONS: (("enter", "Install"), ("x", "Uninstall")),
 }
 
 
@@ -104,17 +104,28 @@ def _shade(style: str, said: str, *, here: bool) -> str:
 
 
 def _fetched(one: Flowverse) -> str:
-    """When a flowverse's index on this machine was last fetched, to the minute, or "".
+    """When a flowverse on this machine was last fetched, to the minute, or "".
 
-    Read off the clone's own git files, which no call of the daemon answers: said of this
-    machine's flowverses alone, and "" for one never fetched.
+    Read off what the fetch left, which no call of the daemon answers: a clone's own git files,
+    or the archive downloaded. Said of this machine's flowverses alone, and "" for one never
+    fetched and for one read where it stands on this machine, which nothing fetches.
     """
     from hmz.model.verses import INDEX
-    from hmz.runtime.flowing.verses import where
+    from hmz.runtime.flowing.verses import downloaded, where
 
-    for stamped in ("FETCH_HEAD", "HEAD"):
+    try:
+        kept = where(one.name) / INDEX
+    except ValueError:
+        return ""
+    if one.source == flows.GIT:
+        stamped = [kept / ".git" / "FETCH_HEAD", kept / ".git" / "HEAD"]
+    elif one.source == flows.ARCHIVE:
+        stamped = [kept / downloaded(one.url)]
+    else:
+        return ""
+    for each in stamped:
         try:
-            moment = (where(one.name) / INDEX / ".git" / stamped).stat().st_mtime
+            moment = each.stat().st_mtime
         except OSError:
             continue
         return datetime.datetime.fromtimestamp(moment).strftime("%Y-%m-%d %H:%M")  # noqa: DTZ006 -- said in the terminal's own time
@@ -253,8 +264,8 @@ class FlowsPage(Screen[None]):
         """Which list is drawn, for remembering where its cursor was."""
         if self._page == VERSE:
             return f"{VERSE}:{self._verse}"
-        if self._page == RELEASES:
-            return f"{RELEASES}:{self._verse}/{self._listed}"
+        if self._page == VERSIONS:
+            return f"{VERSIONS}:{self._verse}/{self._listed}"
         return self._page
 
     def _row(self) -> str:
@@ -293,7 +304,7 @@ class FlowsPage(Screen[None]):
                 INSTALLED: self._installed,
                 VERSES: self._verses,
                 VERSE: self._verse_flows,
-                RELEASES: self._releases,
+                VERSIONS: self._versions,
             }[self._page]()
             self.query_one("#about", Static).update(about)
             self._put(rows)
@@ -312,12 +323,12 @@ class FlowsPage(Screen[None]):
     def _tabs(self) -> str:
         """The two tabs, the open one cyan, and under it the way down to the list drawn."""
         on_installed = self._page in (INSTALLED, ABOUT) or (
-            self._page == RELEASES and self._from != VERSE
+            self._page == VERSIONS and self._from != VERSE
         )
         below = {
             ABOUT: [self._flow],
             VERSE: [self._verse],
-            RELEASES: [self._verse, self._listed],
+            VERSIONS: [self._verse, self._listed],
         }.get(self._page, [])
         cut = f" [$hmz-line-strong]{humanfia.CUT}[/] "
         down = "".join(f"{cut}{escape(one)}" for one in below)
@@ -351,7 +362,7 @@ class FlowsPage(Screen[None]):
             self._fill()
 
     def _installed(self) -> tuple[list[tuple[str, Callable[[bool], str]]], str]:
-        """Every flow there is to run, and how many of them have a newer release."""
+        """Every flow there is to run, how many have a newer version, and what was skipped."""
         offers = self._offers()
         wide = min(max((len(one.name) for one in offers), default=0), _NAMED)
 
@@ -367,23 +378,19 @@ class FlowsPage(Screen[None]):
 
         rows = [(one.name, partial(drawn, one)) for one in offers]
         if not offers:
-            return rows, t("No flows installed yet.") + t(
+            about = t("No flows installed yet.") + t(
                 " A flow is what an epic runs. Install one from a flowverse."
             )
+            return rows, "\n".join([about, *flows.passed_over(self._shelf.skipped())])
         behind = len(self._shelf.updates())
         about = t("{n} flows", n=len(offers))
         if behind:
-            newer = t("{n} flows have a newer release", n=behind)
+            newer = t("{n} flows have a newer version", n=behind)
             about += f" · [$warning]{humanfia.SQUARE} {newer}[/]"
-        return rows, about
+        return rows, "\n".join([about, *flows.passed_over(self._shelf.skipped())])
 
     def _verses(self) -> tuple[list[tuple[str, Callable[[bool], str]]], str]:
-        """Every flowverse: how it stands, when it was fetched, and what it holds."""
-        from hmz.model.verses import tilded
-        from hmz.runtime.flowing.verses import under
-
-        # Not `Path.home()`, which raises where there is no home: `~` is then as it is.
-        home = Path(os.path.expanduser("~"))  # noqa: PTH111
+        """Every flowverse: how it stands, where it is, when it was fetched, what it holds."""
         verses = self._shelf.verses()
         wide = min(max((len(one.name) for one in verses), default=0), _NAMED)
         installs, updates = self._shelf.installs(), self._shelf.updates()
@@ -391,18 +398,21 @@ class FlowsPage(Screen[None]):
         for one in verses:
             if one.name not in self._stands:
                 when = _fetched(one) if self._shelf.daemon == LOCAL_DAEMON else ""
-                self._stands[one.name] = (when, one.url or t("local folder"))
+                self._stands[one.name] = (when, flows.where_from(one.url))
 
         def drawn(one: Flowverse, here: bool) -> str:  # noqa: FBT001 -- drawn per row
             said: list[str] = []
             when, whence = self._stands[one.name]
-            if one.fetched:
-                said.append(f"{t('fetched')} {when}".rstrip())
+            state = flows.standing(one)
+            if state in ("fetched", "edited"):
+                said.append(escape(f"{t(state)} {when}".rstrip()))
             else:
-                state = t("not fetched") if one.url else t("no origin")
-                said.append(_shade("$warning", state, here=here))
+                shade = "$error" if state == "broken" else "$warning"
+                said.append(_shade(shade, t(state), here=here))
             said.append(escape(whence))
-            if one.fetched:
+            if one.error and one.url:
+                said.append(_shade("$error", escape(one.error), here=here))
+            elif one.fetched:
                 said.append(t("{n} flows", n=len(self._shelf.index(one.name).flows())))
             mine = sum(1 for key in installs if key[0] == one.name)
             if mine:
@@ -419,34 +429,38 @@ class FlowsPage(Screen[None]):
         if not verses:
             return rows, t("No flowverse yet.")
         return rows, t(
-            "Indexes of flows to install, cloned under {path}. Fetching, adding and "
-            "removing one happen at once.",
-            path=escape(tilded(under(), home)),
+            "Flowverses flows are installed from: git repositories, archives and "
+            "directories, each named by a flowverse-ref. Fetching, adding and removing "
+            "one happen at once."
         )
 
     def _verse_flows(self) -> tuple[list[tuple[str, Callable[[bool], str]]], str]:
-        """The flows one flowverse lists, each at its newest release, and what is installed."""
+        """The flows one flowverse lists, each at its default version, and what is installed."""
         listed = self._shelf.index(self._verse)
         names = listed.flows()
         wide = min(max((len(one) for one in names), default=0), _NAMED)
-        installs = self._shelf.installs()
+        installs, updates = self._shelf.installs(), self._shelf.updates()
 
         def drawn(name: str, here: bool) -> str:  # noqa: FBT001 -- drawn per row
-            newest = listed.newest(name)
+            shown = listed.shown(name)
+            found = listed.find(name)
             held = installs.get((self._verse, name))
-            version = newest.version if newest is not None else ""
+            version = shown.version if shown is not None else ""
+            newer = updates.get((self._verse, name))
             if held is None:
                 said = _shade("$secondary", escape(version), here=here)
-            elif held.version == version:
+            elif newer:
                 said = _shade(
-                    "$primary", t("{version} installed", version=version), here=here
+                    "$warning", escape(f"{held.version}  {_NEWER} {newer}"), here=here
                 )
             else:
                 said = _shade(
-                    "$warning", f"{held.version}  {_NEWER} {version}", here=here
+                    "$primary",
+                    escape(t("{version} installed", version=held.version)),
+                    here=here,
                 )
-            about = newest.description if newest is not None else ""
-            mark = " " if held is None or held.version == version else humanfia.SQUARE
+            about = " · ".join(flows.flow_line(found)) if found is not None else ""
+            mark = humanfia.SQUARE if newer else " "
             return (
                 f"{_shade('$warning', mark, here=here)} "
                 f"[b]{escape(name.ljust(wide))}[/]  {said}  "
@@ -456,61 +470,65 @@ class FlowsPage(Screen[None]):
         rows = [(name, partial(drawn, name)) for name in names]
         said: list[str] = []
         one = self._flowverse(self._verse)
+        if one is not None:
+            said.append(escape(flows.where_from(one.url)))
         if not names:
-            if one is not None and not one.fetched:
+            if one is not None and not one.fetched and not listed.error:
                 said.append(
                     t("Not fetched yet.")
                     + t(" Fetch this flowverse to see what it lists.")
                 )
-            else:
+            elif not listed.error:
                 said.append(t("This flowverse lists no flow."))
         else:
             said.append(
                 t(
-                    "The flows {name} lists, each at its newest release. Open one for "
-                    "its other releases; installing happens at once.",
+                    "The flows {name} lists, each at its default version. Open one for "
+                    "its other versions; installing happens at once.",
                     name=escape(self._verse),
                 )
             )
-        said.extend(
-            iffy(escape(t("Skipped {where}: {why}", where=str(each.at), why=each.why)))
-            for each in listed.skipped
-        )
+        if listed.error:
+            said.append(bad(escape(listed.error)))
+        said.extend(flows.passed_over(listed.skipped))
         return rows, "\n".join(said)
 
-    def _releases(self) -> tuple[list[tuple[str, Callable[[bool], str]]], str]:
-        """Every release of one flow, newest first, the installed one marked."""
-        releases = self._shelf.index(self._verse).versions(self._listed)
+    def _versions(self) -> tuple[list[tuple[str, Callable[[bool], str]]], str]:
+        """Every version of one flow, in order newest first, the installed one marked."""
+        listed = self._shelf.index(self._verse)
+        found = listed.find(self._listed)
+        versions = listed.versions(self._listed)
+        default = listed.default(self._listed)
         held = self._shelf.installs().get((self._verse, self._listed))
-        wide = max((len(one.version) for one in releases), default=0)
+        wide = max((len(one.version) for one in versions), default=0)
 
-        def drawn(one: Release, here: bool) -> str:  # noqa: FBT001 -- drawn per row
-            marks: list[str] = []
+        def drawn(one: Version, here: bool) -> str:  # noqa: FBT001 -- drawn per row
+            marks = flows.version_marks(one, held, default=default, listed=found)
+            said = escape("  ".join(marks))
             if held is not None and held.version == one.version:
-                marks.append(_shade("$primary", t("Installed"), here=here))
-            if one.prerelease:
-                marks.append(t("prerelease"))
-            said = [one.ref or "", one.commit[:12], one.license]
-            said.extend(
-                t("needs {name} {spec}", name=name, spec=spec)
-                for name, spec in one.dependencies.items()
-            )
-            about = escape(" · ".join(part for part in said if part))
+                said = _shade("$primary", said, here=here)
+            about = escape(" · ".join(flows.where_cut(one)))
             return (
-                f"  [b]{escape(one.version.ljust(wide))}[/]  {'  '.join(marks)}  "
+                f"  [b]{escape(one.version.ljust(wide))}[/]  {said}  "
                 f"{_shade('$text-muted', about, here=here)}"
             )
 
-        rows = [(one.version, partial(drawn, one)) for one in releases]
+        rows = [(one.version, partial(drawn, one)) for one in versions]
         if held is not None:
             self._cursors.setdefault(self._key(), held.version)
-        return rows, t(
-            "Releases of {name}, newest first. Pick one to install it or switch to it.",
+        elif default is not None:
+            self._cursors.setdefault(self._key(), default.version)
+        said = t(
+            "Versions of {name}: v<semver> tags newest first, then other tags. Pick "
+            "one to install it or switch to it.",
             name=escape(self._listed),
         )
+        if found is None:
+            return rows, said
+        return rows, "\n".join([said, *flows.about_flow(found, self._shelf)])
 
     def _about(self) -> str:
-        """What one installed flow is: its release, what it says of itself, and what it declares."""
+        """What one installed flow is: its version, what it says of itself, and what it declares."""
         one, held = self._held_of_cursor()
         if one is None:
             return ""
@@ -576,7 +594,7 @@ class FlowsPage(Screen[None]):
             "x": self._takes_away,
             "a": self._adds,
             "f": self._fetches,
-            "i": self._installs_newest,
+            "i": self._installs_default,
         }[key]()
 
     @on(OptionList.OptionSelected, "#rows")
@@ -593,8 +611,8 @@ class FlowsPage(Screen[None]):
             self._goes(VERSE)
         elif self._page == VERSE:
             self._listed, self._from = held, VERSE
-            self._goes(RELEASES)
-        elif self._page == RELEASES:
+            self._goes(VERSIONS)
+        elif self._page == VERSIONS:
             self._installs(self._verse, self._listed, held)
 
     @work
@@ -616,7 +634,7 @@ class FlowsPage(Screen[None]):
     def _goes(self, page: str) -> None:
         """Turns to another list, leaving what was said on the one left behind."""
         if page == ABOUT and self._offer(self._flow) is None:
-            page = INSTALLED  # uninstalled from its releases: there is nothing to open
+            page = INSTALLED  # uninstalled from its versions: there is nothing to open
         self._page, self._said = page, ""
         self._fill()
         if page != ABOUT:
@@ -627,7 +645,7 @@ class FlowsPage(Screen[None]):
         up = {
             ABOUT: INSTALLED,
             VERSE: VERSES,
-            RELEASES: self._from,
+            VERSIONS: self._from,
         }.get(self._page)
         if up is None:
             self.dismiss()
@@ -669,29 +687,38 @@ class FlowsPage(Screen[None]):
         app.call_later(starts)
 
     def _updates(self) -> None:
-        """Installs the newest release the flow's flowverse lists."""
+        """Installs the newest version in order the flow's flowverse lists."""
         one, held = self._held_of_cursor()
         newer = self._shelf.newer(one) if one is not None else None
         if held is not None and newer is not None:
-            self._installs(held.verse, held.listed, newer)
+            self._installs(held.verse, held.id, newer)
 
     def _switches(self) -> None:
-        """Opens the releases of the installed flow, to switch to one."""
+        """Opens the versions of the installed flow, to switch to one."""
         _, held = self._held_of_cursor()
         if held is None:
             return
-        self._verse, self._listed, self._from = held.verse, held.listed, self._page
-        self._goes(RELEASES)
+        self._verse, self._listed, self._from = held.verse, held.id, self._page
+        self._goes(VERSIONS)
 
-    def _installs_newest(self) -> None:
-        """Installs the newest release of the flow under the cursor of a flowverse's list."""
+    def _installs_default(self) -> None:
+        """Installs the default version of the flow under the cursor of a flowverse's list.
+
+        A flow with no default -- a flow-ref none of whose tags is a `v<semver>` -- has its
+        versions opened instead, for one to be picked.
+        """
         name = self._row()
-        newest = self._shelf.index(self._verse).newest(name) if name else None
-        if newest is not None:
-            self._installs(self._verse, name, newest.version)
+        if not name:
+            return
+        default = self._shelf.index(self._verse).default(name)
+        if default is not None:
+            self._installs(self._verse, name, default.version)
+            return
+        self._listed, self._from = name, VERSE
+        self._goes(VERSIONS)
 
     def _installs(self, verse: str, flow: str, version: str) -> None:
-        """Installs one release, unless it is the one installed or an epic is going."""
+        """Installs one version, unless it is the one installed or an epic is going."""
         held = self._shelf.installs().get((verse, flow))
         if (held is not None and held.version == version) or self._refused():
             return
@@ -727,24 +754,24 @@ class FlowsPage(Screen[None]):
                     partial(self._shelf.remove, one.name),
                 )
             return
-        if self._page in (VERSE, RELEASES):
-            listed = self._listed if self._page == RELEASES else self._row()
+        if self._page in (VERSE, VERSIONS):
+            listed = self._listed if self._page == VERSIONS else self._row()
             held = self._shelf.installs().get((self._verse, listed))
         else:
             _, held = self._held_of_cursor()
         if held is None or self._refused():
             return
-        named = called(held.verse, held.listed)
+        named = called(held.verse, held.id)
         sure = await self._interface().push_screen_wait(flows.Uninstalls(named))
         if sure == "yes":
             self._does(
                 t("Uninstalling {name}…", name=named),
-                partial(self._shelf.uninstall, held.verse, held.listed),
+                partial(self._shelf.uninstall, held.verse, held.id),
             )
 
     @work
     async def _adds(self) -> None:
-        """Asks where a flowverse is and what to call it here, and clones its index."""
+        """Asks where a flowverse is and what to call it here, and fetches it."""
         from hmz.model.verses import plain
 
         said = await self._interface().push_screen_wait(flows.Fetches())
@@ -757,20 +784,20 @@ class FlowsPage(Screen[None]):
             self._cursors[VERSES] = added
             return done
 
-        # Scrubbed, as everywhere a URL is drawn: a private index is added with a token in it.
+        # Scrubbed, as everywhere a URL is drawn: a private one is added with a token in it.
         self._does(t("Fetching {name}…", name=name or plain(url)), adding)
 
     def _fetches(self) -> None:
         """Fetches the flowverse under the cursor, or the one open."""
         one = self._flowverse(self._verse if self._page == VERSE else self._row())
-        if one is not None and one.url:
+        if one is not None and flows.fetchable(one):
             self._does(
                 t("Fetching {name}…", name=one.name),
                 partial(self._shelf.fetch, one.name),
             )
 
     def _does(self, doing: str, how: Callable[[], str]) -> None:
-        """Does one thing that runs git off the event loop, and says how it went.
+        """Does one thing that runs git or downloads off the event loop, and says how it went.
 
         One at a time, as `/flow` does them, and said in the transcript too: what was
         installed is worth reading once the page is closed. Run by the interface rather than
@@ -810,7 +837,7 @@ class FlowsPage(Screen[None]):
             return
         if self._page == ABOUT and self._offer(self._flow) is None:
             self._page = INSTALLED
-        if self._page in (VERSE, RELEASES) and self._flowverse(self._verse) is None:
+        if self._page in (VERSE, VERSIONS) and self._flowverse(self._verse) is None:
             self._page = VERSES
         if self._page == ABOUT:
             # What the flow open declares now, asked again off the loop before it is drawn.

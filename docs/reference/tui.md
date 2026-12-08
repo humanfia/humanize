@@ -389,13 +389,20 @@ Exomyth has three views: Timeline, Flame and Slices. See [Trace a run with Exomy
 | Flowverses | <kbd>a</kbd> | Adds a flowverse: `git+<url>`, an archive's `https://` URL or a path, and an optional name. |
 | Flowverses, or its flows | <kbd>f</kbd> | Fetches it again. |
 | Flowverses | <kbd>x</kbd> | Removes it and every flow installed out of it, after asking. |
-| A flowverse's flows | <kbd>i</kbd> | Installs the default version of the flow. |
+| A flowverse's flows | <kbd>i</kbd> | Installs the default version of the flow; for a flow with no default, lists its versions. |
 | A flowverse's flows | <kbd>enter</kbd> | Lists the flow's versions. |
 | A flowverse's flows, versions | <kbd>x</kbd> | Uninstalls the flow, after asking. |
 | Versions | <kbd>enter</kbd> | Installs the version, or switches to it. |
 | Anywhere on the page | <kbd>esc</kbd> | Goes back one list, then closes the page. |
 
 Nothing is installed, updated or uninstalled while an epic is going; the page says so.
+
+The Flows page and the Flowverses page of `/flow` show the same things:
+
+- **Installed** lists every flow to run, a flow with several entry points once per entry point as `<id>:<key>`. Under the list is every directory or archive that looks like a flow but was skipped, with why.
+- **Flowverses** shows, per flowverse, how it stands (`fetched`, `not fetched`, `edited`, `broken`, `no origin`), where it is (`git`, `archive` or `local`, then its URL or path), how many flows it lists, how many are installed and how many have updates. A broken flowverse shows why it lists nothing.
+- **A flowverse's flows** shows each flow's id, its name and description, and for a flow-ref where it points. On the right is the default version, or what is installed and the update available. Under the list is why the flowverse lists nothing, if it is broken, and every entry it skipped, with why.
+- **Versions** lists `v<semver>` tags newest first, then other tags. Each row marks the installed version, an update, the default version, a prerelease, and a tag that is not `v<semver>` (`other tag`, or `pinned` for the one ref a flow-ref names), and shows its git ref and commit. Above the list are the flow's name and description, where it is, its default version and, once installed, its entry points.
 
 ### Download, Import and Export pages
 
