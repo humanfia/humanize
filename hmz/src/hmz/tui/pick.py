@@ -86,8 +86,8 @@ from hmz.model.figures import lasting, money, thousands
 from hmz.model.nous import DEFAULT, Graph, Node, Nous, graph_of, loops, names_of
 from hmz.model.nous import shown as graph_shown
 from hmz.model.nous import spec as nous_spec
+from hmz.model.reports import KEPT, SENT
 from hmz.model.verses import plain
-from hmz.runtime.telemetry import KEPT, SENT
 from hmz.words import known, t
 
 from . import humanfia
@@ -170,6 +170,7 @@ __all__ = [
     "agents_here",
     "ai_chan",
     "ai_scope",
+    "budget_from",
     "budget_of",
     "called",
     "chatting",
@@ -182,6 +183,7 @@ __all__ = [
     "forget_declared",
     "hinted",
     "imported",
+    "keeps_here",
     "kept_here",
     "named_as",
     "nous_named",
@@ -193,6 +195,7 @@ __all__ = [
     "reads",
     "runs_of",
     "serves",
+    "sets_up_here",
     "setting",
     "settled",
     "spent",
@@ -2548,11 +2551,23 @@ def budget_of(flow: str) -> Budget | None:
       asks again.
     """
     said = declaration(flow)
-    kept = (
+    return budget_from(
         _hmz().settings.budget(flow)
         if isinstance(said, str)
         else (said.remembered or {}).get("budget")
     )
+
+
+def budget_from(kept: object) -> Budget | None:
+    """A budget as it was written down, read back rather than trusted.
+
+    Args:
+      kept: What was written down, as `flows.get` says it under `remembered`.
+
+    Returns:
+      The budget, or None for none, and for one somebody edited by hand into something that
+      is not a budget -- which is one that asks again.
+    """
     if not kept:
         return None
     try:
@@ -13258,6 +13273,48 @@ def kept_here(workspace: str) -> dict[str, Any]:
         return {}
 
 
+def keeps_here(workspace: str, **said: Any) -> dict[str, Any]:
+    """Writes settings on this machine's daemon, as `settings.set` takes them.
+
+    Args:
+      workspace: The workspace, which must be a directory.
+      **said: What to write, by its name in `settings.set`.
+
+    Returns:
+      What `settings.get` answers afterwards.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If the daemon was not reached or
+        refused it, saying why.
+    """
+    return dict(
+        _rpc(
+            LOCAL_DAEMON, "settings.set", {"workspace": workspace, **said}, writes=True
+        )
+        or {}
+    )
+
+
+def sets_up_here(workspace: str, flow: str, **said: Any) -> None:
+    """Writes down what a workspace runs a flow with, as `flows.setup` takes it.
+
+    Args:
+      workspace: The workspace.
+      flow: The flow, by the name it is offered under.
+      **said: Its `agents` as `-a` spells them, and the rest as `flows.setup` takes them.
+
+    Raises:
+      LookupError, OSError, RuntimeError, ValueError: If the daemon was not reached or
+        refused it, saying why: a flow not on offer there, or a role it needs left out.
+    """
+    _rpc(
+        LOCAL_DAEMON,
+        "flows.setup",
+        {"workspace": workspace, "flow": flow, **said},
+        writes=True,
+    )
+
+
 class Daemons(Pages):
     """The daemons page of `/settings`: this machine's, and each of another machine's.
 
@@ -13652,6 +13709,8 @@ class Adjusted(NamedTuple):
       enable_sentry: Whether Humanize reports its own failures from now on, or None where
         that was not touched.
       details: Whether the working of each turn is shown, or None where that was not touched.
+      notifications: Which notifications are wanted from now on, as `settings.set` answered
+        them, or None where they were not touched.
       forget: Whether to forget what this workspace was set up to run.
       told: What the pages that write for themselves -- the accounts, the runtimes and the
         nous -- did, as lines for the transcript.
@@ -13662,6 +13721,7 @@ class Adjusted(NamedTuple):
 
     enable_sentry: bool | None = None
     details: bool | None = None
+    notifications: Mapping[str, Any] | None = None
     forget: bool = False
     told: tuple[str, ...] = ()
     corrected: tuple[tuple[str, str], ...] = ()

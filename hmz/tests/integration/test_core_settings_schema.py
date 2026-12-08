@@ -23,13 +23,16 @@ from hmz import config
 from hmz.coganchor import backends, nous
 from hmz.coganchor import settings as kept
 from hmz.coganchor.machines import store
+from hmz.daemon.api import settings as written
 from hmz.model import machines
+from hmz.model.look import APPEARANCES
+from hmz.model.notices import KINDS
 from hmz.model.nous import POLICIES as WAITS
 from hmz.model.nous import Graph, Node, Nous, chain
 from hmz.reach.daemons import Daemons
+from hmz.runtime import Hmz
 from hmz.runtime.kept import Runs
 from hmz.runtime.settings import POLICIES, Settings, Target
-from hmz.runtime.watching import notices
 from hmz.tui import own
 from hmz.words import LANGUAGES
 
@@ -159,8 +162,14 @@ def _written(workspace: Path) -> dict[str, Any]:
             "secret": "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567",
         },
     )
-    notices.prefer({"done": False}, system=True)
-    own.keep(theme="humanize", appearance="dark", language="en")
+    # What a frontend keeps of its own, through the daemon: its notices and its look.
+    written.write(
+        Hmz(workspace),
+        {
+            "notifications": {"kinds": {"done": False}, "system": True},
+            "look": {"theme": "humanize", "appearance": "dark", "language": "en"},
+        },
+    )
     kept.changes(
         lambda held: held.update(
             listen=["tcp://127.0.0.1:0", "p2p"],
@@ -236,9 +245,9 @@ def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:
 
     assert _props(defs["daemon"]) == set(written["daemons"][0])
     assert _props(cli) == set(written["clis"]["my-agent"])
-    assert _props(top["notifications"]["properties"]["kinds"]) == set(notices.KINDS)
+    assert _props(top["notifications"]["properties"]["kinds"]) == set(KINDS)
     assert _props(top["tui"]) == {one.name for one in dataclasses.fields(own.Kept)}
-    assert set(top["tui"]["properties"]["appearance"]["enum"]) == set(own.APPEARANCES)
+    assert set(top["tui"]["properties"]["appearance"]["enum"]) == set(APPEARANCES)
     assert set(top["tui"]["properties"]["language"]["enum"]) == {"", *LANGUAGES}
     assert set(defs["policy"]["enum"]) == {one.name for one in WAITS}
     assert set(defs["target"]["properties"]["policies"]["items"]["enum"]) == set(
