@@ -20,7 +20,7 @@ command. [Set up a checkout](/maintainer/setup) and [the checks](/maintainer/che
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `Cargo.toml` | The Cargo workspace of `coganchor/` and `desktop/src-tauri/`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor`, `desktop` for the app |
 | `docs/` | The documentation site |
-| `e2e/` | The end-to-end tests: real agents on real tasks, and the web page in real browsers; never in CI ([where a test goes](/maintainer/tests)) |
+| `e2e/` | The end-to-end tests: real agents on real tasks, and the web page in real browsers; never in CI ([where a test goes](/maintainer/tests)). `e2e/backends/` holds the two env backends the [builder guide](/builder/env-backends) prints, which `e2e/test_env_backends.py` installs and runs |
 | `tools/` | The scripts maintainers run by hand: the CLI reference's writer, and the checks and the writer of the interfaces' texts |
 | `pyproject.toml`, `uv.lock`, `conftest.py` | The uv workspace of `hmz/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree; and the plugin every test of `hmz/tests/` and `e2e/` starts from, `hmz/tests/homes.py`, which `conftest.py` loads |
 | `package.json`, `pnpm-workspace.yaml` | The pnpm workspace of `web/`, `desktop/` and `docs/`, on one `pnpm-lock.yaml` |
@@ -207,6 +207,25 @@ uv run pytest hmz/tests/unit/coganchor hmz/tests/unit/flows hmz/tests/unit/runti
     hmz/tests/integration/test_agents_<name>.py hmz/tests/integration/test_core_layering.py
 uv run pytest -n0 e2e/test_harness_task.py -k <name>   # real tokens
 ```
+
+## Adding an env backend
+
+An env backend is a kind of machine an environment is brought up on, and needs no change to hmz
+at all: it is a package written against `hmz.envbackends` and installed with
+`hmz backends install` ([Env backends](/builder/env-backends)). One shipped with hmz is such a
+package under `envbackends/builtin/<module>/`, found as `builtin`:
+
+1. **The package.** Its `hmz.toml` and module in `envbackends/builtin/<module>/`, its module
+   imported as top-level by its host, never as one of `hmz`'s.
+2. **A typed role**, where flows should be able to ask for it alone: a `BackendEnv` subclass
+   setting `backend` to its id and a `BackendEnvPool[E]` for its pool in `flows/envs.py`,
+   exported from `flows/__init__.py` and stated in `prot/flow/`.
+3. **Test it.** Unit tests in `hmz/tests/unit/envbackends/` with its platform's commands
+   mocked; `hmz/tests/integration/test_anchor_*.py` against a fake of the platform; an
+   `e2e/test_machines_<id>.py` on the real one.
+4. **Say so** in the docs pages that list the backends: [Environments and
+   runtimes](/reference/environments#backends) and the user guide's
+   [Environments](/user/environments).
 
 ## Adding a command
 

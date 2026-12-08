@@ -135,6 +135,7 @@ wrote and one you wrote by hand into `~/.local/share/hmz/flows/` are alike, so b
 
 An env backend opens the environments of one backend: the `docker` of
 `-e docker@<runtime>/<path>`. Its code runs in a process of its own, never in the daemon.
+To write one, see [Env backends](/builder/env-backends).
 
 ```toml
 format = "0"
@@ -148,7 +149,7 @@ requires-python = ">=3.12"
 
 [backend]
 object = "e2b_backend:E2BBackend"
-env-mixins = ["image"]
+env-mixins = ["cpu", "memory", "image"]
 pool = "compute"
 here-default = false
 ```
@@ -168,9 +169,10 @@ here-default = false
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `object` | string | yes | `<module>:<object>`, the module a dotted path from the backend's root; each part a Python identifier that is not a keyword. The object implements `hmz.envbackends.EnvBackend`. |
-| `env-mixins` | array of strings | no | The env mixins an environment of it can be granted, each matching `[a-z][a-z0-9_-]*`, none twice. Default `[]`. |
-| `pool` | string | no | `accelerated` for env pools handing out GPUs, `compute` for env pools handing out CPUs and memory, `none` for no env pool. Default `none`. |
-| `here-default` | boolean | no | Whether a role no `-e` names may be opened by it. Default `false`. |
+| `env-mixins` | array of strings | no | The machine mixins of `hmz.flows` a role on it may be declared with, none twice: `cpu` (`CPUEnvMixin`), `memory` (`MemoryEnvMixin`), `gpu` (`GPUEnvMixin`), `image` (`ImageEnvMixin`). `ComputeEnvMixin` needs `cpu` and `memory`, `AcceleratedEnvMixin` those and `gpu`. A shell, files and git need none: every backend serves them. Default `[]`. |
+| `pool` | string | no | The pool roles it fills: `accelerated` for those of `AcceleratedEnvPoolMixin` and below, `compute` for those of `ComputeEnvPoolMixin` and below, `none` for none. Default `none`. |
+| `here-default` | boolean | no | Whether `-e <role>=<id>/<path>`, naming no runtime, is a machine on this one that no runtime has to be saved for, opened with the backend's defaults. Default `false`. |
+| `address` | string | no | A Python regular expression the whole of `<address>` in `-e <role>=<id>@[<address>]/<path>` must match, for a machine nobody saved a runtime for. The object must then implement `hmz.envbackends.CanAddress`. Absent: brackets after the id are refused. |
 
 Nothing is imported to list backends: listing reads only the `hmz.toml` files.
 

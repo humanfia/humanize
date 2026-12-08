@@ -152,7 +152,28 @@ hmz exec -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/
 | `ssh@[me@far.host:2222]/srv/x` | An unsaved SSH host, enclosed in brackets. |
 | `docker/srv/x` | A container on this machine's Docker daemon. |
 
-Valid backends are `local`, `ssh`, `docker`, `swarm`, `apple-container`, and `slurm`. See [Environments and runtimes](/reference/environments) for the complete grammar.
+The backend is named by its id: Humanize's own `local`, `ssh`, `docker`, `swarm`,
+`apple-container` and `slurm`, or any other one installed. `hmz backends list` lists them. See
+[Environments and runtimes](/reference/environments) for the complete grammar.
+
+### Use a backend somebody else wrote
+
+A backend for another kind of machine -- a cloud sandbox, a cluster's own scheduler -- is a
+folder or archive you install, the way you install a flow:
+
+```sh
+hmz backends install git+https://github.com/alex/sandbox-backend
+hmz backends install @team/sandbox
+```
+
+The first installs one from its repository, the second one your team's flowverse lists. It
+installs the Python packages the backend needs with `uv`. Then save a runtime for it, if it
+needs one, as `[runtimes.<id>.<name>]` in your [settings file](/user/settings) with the keys
+its documentation names, and name it on `-e` like any other:
+`-e box=sandbox@small/~/work`. A backend of the same id as one of Humanize's replaces it, and
+one in your project's `.hmz/backends/` replaces any you installed. `hmz backends remove ID`
+takes one away. A backend runs code on your machine with your rights: install only one you
+trust. To write one, see [Env backends](/builder/env-backends).
 
 `hmz env list` lists the environments of the chat or epic going in the current directory, and the other `hmz env` commands work in one: files, git and a terminal. See [Files, changes and terminal](/user/environment-panels#from-the-command-line).
 
