@@ -242,8 +242,8 @@ def _got(where: Source, base: Path) -> tuple[Path, str]:
     """
     commit = ""
     if where.kind == "git":
-        from hmz.flows import FlowNotFound
-        from hmz.runtime.flowing.loading import pinned
+        # The flow API's error, as the flowing layer raises it: this layer names no flow API.
+        from hmz.runtime.flowing.loading import FlowNotFound, pinned
 
         try:
             checkout = pinned(where.url, where.ref).resolve()
