@@ -26,6 +26,7 @@ from tests.integration.doubles_tui import (
     stand_in,
     typed,
     until,
+    worked,
 )
 
 if TYPE_CHECKING:
@@ -82,6 +83,8 @@ async def test_a_model_found_by_checking_again_takes_the_efforts_it_was_found_wi
         await picks(pilot, "effort", "low")
         await leaves(pilot)
         await shows(pilot, "Flow set up; `/flow goal <task>` starts it.")
+        # Said as soon as it is held here; written down on the daemon a moment after.
+        await worked(pilot, "sets-up")
     from hmz.daemon import Hmz
 
     assert Hmz().settings.agents("goal")["worker"].spec == f"claude/{MODEL}:low"
