@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from . import Family
@@ -51,6 +51,18 @@ class Installed:
     version: str
     repo: str
     ref: str
+    name: str = ""
+    """The flow, without the user it is listed under."""
+    owner: str = ""
+    """The user it is listed under, "" for none."""
+    commit: str = ""
+    """The commit it was installed at."""
+    subdir: str = ""
+    """The directory of its repository it is in, "" for the top."""
+    dependencies: dict[str, str] = field(default_factory=dict[str, str])
+    """The flows it needs, each to the range of releases it takes."""
+    skills: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
+    """Each skill URL its roles name, to the skills fetched from it when it was installed."""
 
 
 @dataclass(frozen=True)
@@ -75,6 +87,8 @@ class Kept:
     """What was done, in the daemon's words; "" where the call only read."""
     answer: dict[str, Any]
     """Everything the daemon answered."""
+    touched: tuple[Installed, ...] = ()
+    """Every flow an install came to, the one asked for last; nothing for any other call."""
 
 
 @dataclass(frozen=True)
@@ -87,6 +101,16 @@ class Release:
     license: str
     repo: str
     dependencies: Any
+    name: str = ""
+    """The flow, without the user it is listed under."""
+    owner: str = ""
+    """The user it is listed under, "" for none."""
+    ref: str = ""
+    """The tag or branch it is, "" for none."""
+    commit: str = ""
+    """The commit it is installed at."""
+    subdir: str = ""
+    """The directory of its repository it is in, "" for the top."""
 
 
 @dataclass(frozen=True)
@@ -126,6 +150,26 @@ class Index:
     """Everything the daemon answered."""
 
 
+def _installed(one: Mapping[str, Any]) -> Installed:
+    return Installed(
+        one["flow"],
+        one["verse"],
+        one["listed"],
+        one["version"],
+        one["repo"],
+        one["ref"],
+        one.get("name") or "",
+        one.get("owner") or "",
+        one.get("commit") or "",
+        one.get("subdir") or "",
+        dict(one.get("dependencies") or {}),
+        {
+            str(url): [str(each) for each in names]
+            for url, names in dict[str, Any](one.get("skills") or {}).items()
+        },
+    )
+
+
 def _kept(said: Mapping[str, Any]) -> Kept:
     return Kept(
         tuple(
@@ -139,20 +183,11 @@ def _kept(said: Mapping[str, Any]) -> Kept:
             )
             for one in said["verses"]
         ),
-        tuple(
-            Installed(
-                one["flow"],
-                one["verse"],
-                one["listed"],
-                one["version"],
-                one["repo"],
-                one["ref"],
-            )
-            for one in said["installed"]
-        ),
+        tuple(_installed(one) for one in said["installed"]),
         tuple(Update(one["flow"], one["from"], one["to"]) for one in said["updates"]),
         said.get("said", ""),
         dict(said),
+        tuple(_installed(one) for one in said.get("touched") or ()),
     )
 
 
@@ -199,6 +234,11 @@ class Flowverses(Family):
                             each["license"],
                             each["repo"],
                             each["dependencies"],
+                            each.get("name") or "",
+                            each.get("owner") or "",
+                            each.get("ref") or "",
+                            each.get("commit") or "",
+                            each.get("subdir") or "",
                         )
                         for each in one["releases"]
                     ),

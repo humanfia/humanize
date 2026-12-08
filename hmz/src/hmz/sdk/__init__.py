@@ -33,14 +33,11 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from hmz.model import Refused
-    from hmz.runtime import (
-        Flows,
-        Flowverses,
-    )
     from hmz.runtime.flowing.spi import Ask
     from hmz.sdk import faking as fakes
     from hmz.sdk.accounts import Accounts
     from hmz.sdk.epics import Epics
+    from hmz.sdk.flows import Flows, Flowverses
     from hmz.sdk.nous import NousBook
     from hmz.sdk.running import Hmz, Run
     from hmz.sdk.runtimes import Runtimes
@@ -66,8 +63,8 @@ _WRITTEN = {
     "Accounts": "hmz.sdk.accounts",
     "Ask": "hmz.runtime.flowing.spi",
     "Epics": "hmz.sdk.epics",
-    "Flows": "hmz.runtime",
-    "Flowverses": "hmz.runtime",
+    "Flows": "hmz.sdk.flows",
+    "Flowverses": "hmz.sdk.flows",
     "Hmz": "hmz.sdk.running",
     "NousBook": "hmz.sdk.nous",
     "Refused": "hmz.model",

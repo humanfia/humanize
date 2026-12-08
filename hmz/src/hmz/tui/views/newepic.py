@@ -1219,11 +1219,12 @@ def _started_there(folder: str, start: Mapping[str, Any]) -> str:
     """
     import secrets
 
-    from hmz import daemon, where
-    from hmz.daemon.link import dialed
+    from hmz import where
+    from hmz.reach import local
+    from hmz.reach.link import dialed
     from hmz.rpc import Closed, RpcError
 
-    daemon.start()
+    local.start()
     peer, _ = dialed(where.at(), kind="tui")
     try:
         attached = peer.call(

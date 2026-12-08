@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import daemon, where
+from hmz import where
+from hmz.reach.local import host
 from hmz.rpc import PROTOCOL, Lines, encode
 from tests.integration.doubles_daemon import WAITS, hosting, project, until, written
 
@@ -82,7 +83,7 @@ def _client(one: socket.socket) -> Callable[..., dict[str, Any]]:
 def test_the_envs_of_an_epic_are_listed_written_read_run_in_and_searched(
     workspace: Path,
 ) -> None:
-    held = daemon.host()
+    held = host()
     named = where.workspace(workspace)
     with (
         held.link(name="starter") as link,
@@ -176,7 +177,7 @@ def test_two_env_roles_sharing_the_workspace_are_each_listed_and_reached(
     workspace: Path,
 ) -> None:
     written(workspace, "two", TWO)
-    held = daemon.host()
+    held = host()
     named = where.workspace(workspace)
     with (
         held.link(name="starter") as link,

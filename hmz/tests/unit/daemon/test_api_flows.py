@@ -193,6 +193,37 @@ def _flows(*names: str) -> Any:
     )
 
 
+def test_a_running_call_names_the_one_that_made_it_by_its_place() -> None:
+    def call(name: str, ident: int, parent: object = None) -> Any:
+        return SimpleNamespace(
+            ref=f"{name}:{name}",
+            name=name,
+            depth=1 if parent is None else 2,
+            since=1.0,
+            id=ident,
+            parent=parent,
+            task=name,
+            resumable=parent is None,
+        )
+
+    # Two epics numbering their calls alike, and the second keeping no journal.
+    first, second = call("first", 1), call("second", 0)
+    going = [first, second, call("inner", 0, second)]
+    hmz = SimpleNamespace(
+        flows=SimpleNamespace(all=list, running=lambda: going),
+        settings=SimpleNamespace(flow=""),
+    )
+
+    listed = flows.listed(hmz)["running"]
+
+    assert [(one["name"], one["id"], one["parent"]) for one in listed] == [
+        ("first", 1, None),
+        ("second", 0, None),
+        ("inner", 0, 1),
+    ]
+    assert [one["resumable"] for one in listed] == [True, True, False]
+
+
 def test_a_flow_not_on_offer_is_not_found() -> None:
     with pytest.raises(RpcError) as missing:
         flows.offered(_flows("chat"), "./mine")

@@ -2968,9 +2968,12 @@ One line per flow: its name, where it came from, and what it does.
 | `running` | `list` | The flows running in the workspace now. |
 | `running[].ref` | `string` | The ref of the running flow. |
 | `running[].name` | `string` | The name of the running flow. |
-| `running[].depth` | `integer` | How many flows called it; 0 for the flow the epic started with. |
-| `running[].since` | `string` | When it began, ISO 8601. |
+| `running[].depth` | `integer` | How many flows deep it is; 1 for the flow the epic started with. |
+| `running[].since` | `number` | When it began, in the daemon's monotonic seconds. |
+| `running[].id` | `integer` | Its id in the epic's journal, or 0 for none. |
+| `running[].parent` | `integer` | Where the call that made it is in `running`, or null for none. |
 | `running[].task` | `string` | The task it was given. |
+| `running[].resumable` | `boolean` | Whether its flow can be picked up again. |
 
 ### hmz flows show
 
@@ -3218,10 +3221,16 @@ Under Flowverses, one line per flowverse: its name, its URL, how many flows are 
 | `installed` | `list` | The installed flows. |
 | `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flowverses install` and `uninstall` take. |
 | `installed[].verse` | `string` | The flowverse it was installed from. |
+| `installed[].name` | `string` | The name of the flow, without the user it is listed under. |
 | `installed[].listed` | `string` | The name its flowverse lists it under. |
+| `installed[].owner` | `string` | The user its flowverse lists it under, or empty. |
 | `installed[].version` | `string` | The release installed. |
+| `installed[].commit` | `string` | The commit the release was installed at. |
 | `installed[].repo` | `string` | The repository the release came from. |
 | `installed[].ref` | `string` | The git ref of the release. |
+| `installed[].subdir` | `string` | The folder of the repository the flow is in, or empty for its top. |
+| `installed[].dependencies` | `object` | The flows it needs, each to the range of releases it takes. |
+| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
 | `updates` | `list` | The installed flows that have a newer release. |
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The release installed. |
@@ -3257,7 +3266,7 @@ Prints the flowverse's name and URL, then one line per release, newest first und
 | `flows[].listed` | `string` | The name the flowverse lists the flow under. |
 | `flows[].flow` | `string` | The name `hmz flowverses install` takes for it. |
 | `flows[].installed` | `string` | The release installed, or empty. |
-| `flows[].releases` | `list` | Every release, newest first, each `version`, `description`, `prerelease`, `license`, `repo` and `dependencies`. |
+| `flows[].releases` | `list` | Every release, newest first, each `name`, `owner`, `version`, `description`, `prerelease`, `license`, `repo`, `ref`, `commit`, `subdir` and `dependencies`. |
 | `skipped` | `list` | What in the index could not be read, each `at` and `why`. |
 
 ### hmz flowverses add
@@ -3293,10 +3302,16 @@ Prints what was done, in one line.
 | `installed` | `list` | The installed flows. |
 | `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flowverses install` and `uninstall` take. |
 | `installed[].verse` | `string` | The flowverse it was installed from. |
+| `installed[].name` | `string` | The name of the flow, without the user it is listed under. |
 | `installed[].listed` | `string` | The name its flowverse lists it under. |
+| `installed[].owner` | `string` | The user its flowverse lists it under, or empty. |
 | `installed[].version` | `string` | The release installed. |
+| `installed[].commit` | `string` | The commit the release was installed at. |
 | `installed[].repo` | `string` | The repository the release came from. |
 | `installed[].ref` | `string` | The git ref of the release. |
+| `installed[].subdir` | `string` | The folder of the repository the flow is in, or empty for its top. |
+| `installed[].dependencies` | `object` | The flows it needs, each to the range of releases it takes. |
+| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
 | `updates` | `list` | The installed flows that have a newer release. |
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The release installed. |
@@ -3334,10 +3349,16 @@ Prints what was done, in one line.
 | `installed` | `list` | The installed flows. |
 | `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flowverses install` and `uninstall` take. |
 | `installed[].verse` | `string` | The flowverse it was installed from. |
+| `installed[].name` | `string` | The name of the flow, without the user it is listed under. |
 | `installed[].listed` | `string` | The name its flowverse lists it under. |
+| `installed[].owner` | `string` | The user its flowverse lists it under, or empty. |
 | `installed[].version` | `string` | The release installed. |
+| `installed[].commit` | `string` | The commit the release was installed at. |
 | `installed[].repo` | `string` | The repository the release came from. |
 | `installed[].ref` | `string` | The git ref of the release. |
+| `installed[].subdir` | `string` | The folder of the repository the flow is in, or empty for its top. |
+| `installed[].dependencies` | `object` | The flows it needs, each to the range of releases it takes. |
+| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
 | `updates` | `list` | The installed flows that have a newer release. |
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The release installed. |
@@ -3376,10 +3397,16 @@ Prints what was done, in one line.
 | `installed` | `list` | The installed flows. |
 | `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flowverses install` and `uninstall` take. |
 | `installed[].verse` | `string` | The flowverse it was installed from. |
+| `installed[].name` | `string` | The name of the flow, without the user it is listed under. |
 | `installed[].listed` | `string` | The name its flowverse lists it under. |
+| `installed[].owner` | `string` | The user its flowverse lists it under, or empty. |
 | `installed[].version` | `string` | The release installed. |
+| `installed[].commit` | `string` | The commit the release was installed at. |
 | `installed[].repo` | `string` | The repository the release came from. |
 | `installed[].ref` | `string` | The git ref of the release. |
+| `installed[].subdir` | `string` | The folder of the repository the flow is in, or empty for its top. |
+| `installed[].dependencies` | `object` | The flows it needs, each to the range of releases it takes. |
+| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
 | `updates` | `list` | The installed flows that have a newer release. |
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The release installed. |
@@ -3412,6 +3439,7 @@ Prints what was done, in one line.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `said` | `string` | What was done, in words. |
+| `touched` | `list` | Every flow the install came to, as `installed` lists each, the one asked for last. |
 | `verses` | `list` | The flowverses. |
 | `verses[].name` | `string` | The name of the flowverse. |
 | `verses[].url` | `string` | Where it is fetched from, without credentials; empty for a local one. |
@@ -3422,10 +3450,16 @@ Prints what was done, in one line.
 | `installed` | `list` | The installed flows. |
 | `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flowverses install` and `uninstall` take. |
 | `installed[].verse` | `string` | The flowverse it was installed from. |
+| `installed[].name` | `string` | The name of the flow, without the user it is listed under. |
 | `installed[].listed` | `string` | The name its flowverse lists it under. |
+| `installed[].owner` | `string` | The user its flowverse lists it under, or empty. |
 | `installed[].version` | `string` | The release installed. |
+| `installed[].commit` | `string` | The commit the release was installed at. |
 | `installed[].repo` | `string` | The repository the release came from. |
 | `installed[].ref` | `string` | The git ref of the release. |
+| `installed[].subdir` | `string` | The folder of the repository the flow is in, or empty for its top. |
+| `installed[].dependencies` | `object` | The flows it needs, each to the range of releases it takes. |
+| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
 | `updates` | `list` | The installed flows that have a newer release. |
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The release installed. |
@@ -3464,10 +3498,16 @@ Prints what was done, in one line.
 | `installed` | `list` | The installed flows. |
 | `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flowverses install` and `uninstall` take. |
 | `installed[].verse` | `string` | The flowverse it was installed from. |
+| `installed[].name` | `string` | The name of the flow, without the user it is listed under. |
 | `installed[].listed` | `string` | The name its flowverse lists it under. |
+| `installed[].owner` | `string` | The user its flowverse lists it under, or empty. |
 | `installed[].version` | `string` | The release installed. |
+| `installed[].commit` | `string` | The commit the release was installed at. |
 | `installed[].repo` | `string` | The repository the release came from. |
 | `installed[].ref` | `string` | The git ref of the release. |
+| `installed[].subdir` | `string` | The folder of the repository the flow is in, or empty for its top. |
+| `installed[].dependencies` | `object` | The flows it needs, each to the range of releases it takes. |
+| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
 | `updates` | `list` | The installed flows that have a newer release. |
 | `updates[].flow` | `string` | The name of the flow. |
 | `updates[].from` | `string` | The release installed. |

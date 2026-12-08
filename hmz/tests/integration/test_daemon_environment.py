@@ -16,8 +16,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import daemon, where
+from hmz import where
 from hmz.model import Refused
+from hmz.reach import local
 from hmz.runtime import Hmz
 from tests.integration.doubles_daemon import hosting, project, until, written
 
@@ -101,7 +102,7 @@ def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_envir
 ) -> None:
     served = _served(tmp_path)
     try:
-        with daemon.attach("sdk", workspace=workspace) as link:
+        with local.attach("sdk", workspace=workspace) as link:
             link.start("@local/environ", "", budget={"cost": 1})
             assert until((workspace / "environ.json").exists)
     finally:
@@ -120,7 +121,7 @@ def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_envir
 def test_a_start_flows_check_refuses_is_refused_before_the_host_starts_anything(
     workspace: Path,
 ) -> None:
-    with daemon.attach("sdk", workspace=workspace) as link:
+    with local.attach("sdk", workspace=workspace) as link:
         with pytest.raises(Refused) as refused:
             link.start("@local/environ", "", agents={"nobody": "nothing/at-all"})
         assert link.asked({"do": "status"})["run"] == 0
@@ -129,7 +130,7 @@ def test_a_start_flows_check_refuses_is_refused_before_the_host_starts_anything(
 
 
 def test_a_start_remembering_writes_the_set_up_down_first(workspace: Path) -> None:
-    with daemon.attach("sdk", workspace=workspace) as link:
+    with local.attach("sdk", workspace=workspace) as link:
         link.asked(
             {
                 "do": "start",
@@ -153,7 +154,7 @@ def test_a_start_refused_leaves_the_set_up_there_was(workspace: Path) -> None:
             "remember": True,
         }
 
-    with daemon.attach("sdk", workspace=workspace, slot="exec:5e7") as link:
+    with local.attach("sdk", workspace=workspace, slot="exec:5e7") as link:
         link.asked(start(2))
         assert until((workspace / "environ.json").exists)
         # Whichever refusal the first epic, going or ended by now, earns it.

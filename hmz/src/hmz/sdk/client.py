@@ -52,7 +52,9 @@ class Client(Session):
     """One session with one daemon; a context manager, closed to end it."""
 
     @classmethod
-    def local(cls, *, name: str = "", kind: Kind = "sdk") -> Client:
+    def local(
+        cls, *, name: str = "", kind: Kind = "sdk", newest: bool = False
+    ) -> Client:
         """A session with this machine's daemon over `unix:`, started where none runs.
 
         Ai-chan (`kind` `ai-chan`) reaches it over the scoped link `HUMANIZE_AICHAN_LINK`
@@ -61,6 +63,8 @@ class Client(Session):
         Args:
           name: What this client is called, "" for this machine's host name.
           kind: What it is: `sdk`, `cli`, `tui`, `ai-chan`.
+          newest: Whether hello asks the daemon to learn the newest release first, where it
+            never did, so that `newer` says which is: a few seconds at most.
 
         Raises:
           OSError: If the daemon cannot be reached or started, or speaks another protocol --
@@ -73,12 +77,15 @@ class Client(Session):
 
             one = linked()
         else:
-            from hmz import daemon, where
+            from hmz import where
+            from hmz.reach.local import start
 
-            daemon.start()
+            start()
             one = where.connects(where.at(), _PATIENCE)
         one.settimeout(None)
-        return cls.over(SocketPipe(one, trusted=True), name=name, kind=kind)
+        return cls.over(
+            SocketPipe(one, trusted=True), name=name, kind=kind, newest=newest
+        )
 
     #: What reached the daemon of a client made by :meth:`named`, closed with it.
     _remotes: Remotes | None = None

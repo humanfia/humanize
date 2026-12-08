@@ -6,8 +6,8 @@ from unittest import mock
 
 import pytest
 
-import hmz.daemon
 import hmz.reach.daemons
+import hmz.reach.local
 import hmz.rpc.pipe
 from hmz import where
 from hmz.sdk.client import Client
@@ -21,7 +21,7 @@ def test_the_client_is_the_one_every_frontend_holds() -> None:
 def reached(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     """Starting the daemon, its socket and a session over it, each a stand-in."""
     held = mock.Mock()
-    monkeypatch.setattr(hmz.daemon, "start", held.start)
+    monkeypatch.setattr(hmz.reach.local, "start", held.start)
     monkeypatch.setattr(where, "at", held.at)
     monkeypatch.setattr(where, "connects", held.connects)
     monkeypatch.setattr(hmz.rpc.pipe, "SocketPipe", held.pipe)
@@ -40,7 +40,7 @@ def test_local_starts_the_daemon_and_holds_a_session_of_its_own(
     reached.connects.return_value.settimeout.assert_called_once_with(None)
     reached.pipe.assert_called_once_with(reached.connects.return_value, trusted=True)
     reached.over.assert_called_once_with(
-        reached.pipe.return_value, name="ci", kind="cli"
+        reached.pipe.return_value, name="ci", kind="cli", newest=False
     )
 
 
@@ -69,7 +69,7 @@ def test_ai_chan_speaks_over_her_scoped_link_and_starts_no_daemon(
         "/tmp/humanize-1/ai-ab.sock"
     )
     reached.over.assert_called_once_with(
-        reached.pipe.return_value, name="", kind="ai-chan"
+        reached.pipe.return_value, name="", kind="ai-chan", newest=False
     )
 
 

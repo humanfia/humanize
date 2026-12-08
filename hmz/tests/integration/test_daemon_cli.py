@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
-from hmz import cli, daemon, where
-from hmz.daemon import Link
+from hmz import cli, where
+from hmz.reach import local
+from hmz.reach.link import Link
 from tests.integration.doubles_daemon import hosting, project, standing, until
 
 if TYPE_CHECKING:
@@ -38,7 +39,7 @@ class Stands:
 
     def run(self) -> None:
         if isinstance(self.link, Link):
-            found = daemon.running()
+            found = local.running()
             Stands.status.update(found.status() if found is not None else {})
             self.link.close()
 
@@ -61,12 +62,12 @@ def test_a_host_is_started_and_read_as_one_more_frontend() -> None:
     assert isinstance(said["link"], Link)
     assert [one["kind"] for one in Stands.status["clients"]] == ["tui"]
     # The interface was its last frontend, and nothing runs: the host goes with it.
-    assert until(lambda: daemon.running() is None)
+    assert until(lambda: local.running() is None)
 
 
 @pytest.mark.usefixtures("workspace")
 def test_a_host_already_holding_the_runs_here_is_the_one_read() -> None:
-    held = daemon.host()
+    held = local.host()
     with held.link(name="keeping"):
         assert cli.opens() == 0
 
@@ -101,7 +102,7 @@ def test_update_says_of_a_daemon_holding_no_host_that_it_runs_the_old_release(
     monkeypatch.setattr(releases, "latest", lambda: "999.0.0")
     monkeypatch.setattr(releases, "newer", lambda: "999.0.0")
 
-    assert daemon.daemons() == []
+    assert local.daemons() == []
     assert cli.main(["update"]) == 0
 
     assert (
@@ -111,7 +112,7 @@ def test_update_says_of_a_daemon_holding_no_host_that_it_runs_the_old_release(
 
 
 @pytest.mark.usefixtures("workspace", "daemon")
-def test_a_daemon_that_never_learned_the_newest_release_asks_before_it_says_hello(
+def test_a_daemon_asked_for_the_newest_release_learns_it_before_it_says_hello(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from hmz.coganchor import releases
@@ -128,9 +129,13 @@ def test_a_daemon_that_never_learned_the_newest_release_asks_before_it_says_hell
     monkeypatch.setattr(releases, "newer", lambda: (learned or [None])[-1])
     monkeypatch.setattr("hmz.daemon.methods._learning", None)
 
-    with Client.local(kind="cli") as client:
+    # Every other client is answered at once, with what was kept.
+    with Client.local(kind="tui") as client:
+        assert client.newer == ""
+    assert learned == []
+    with Client.local(kind="cli", newest=True) as client:
         assert client.newer == "999.0.0"
     # Asked once for the daemon's life: the next hello reads what was kept.
-    with Client.local(kind="cli") as client:
+    with Client.local(kind="cli", newest=True) as client:
         assert client.newer == "999.0.0"
     assert learned == ["999.0.0"]

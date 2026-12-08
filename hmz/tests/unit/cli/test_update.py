@@ -87,7 +87,7 @@ class _World:
         self.daemon: dict[str, Any] = {}
         self.listening = True
         self.newer: str | OSError = "0.3.0"
-        self.asked: list[str] = []
+        self.asked: list[tuple[str, bool]] = []
         monkeypatch.setattr(sys, "prefix", str(prefix))
         _released(monkeypatch, "0.2.0")
         monkeypatch.setattr(hmz.sdk.client.Client, "local", self.local)
@@ -98,9 +98,9 @@ class _World:
         monkeypatch.setattr(subprocess, "run", self._run)
         monkeypatch.setattr(shutil, "which", _on_path)
 
-    def local(self, *, kind: str) -> Any:
+    def local(self, *, kind: str, newest: bool = False) -> Any:
         """This machine's daemon, saying hello with the newest release it learned."""
-        self.asked.append(kind)
+        self.asked.append((kind, newest))
         if isinstance(self.newer, OSError):
             raise self.newer
         client = mock.MagicMock(newer=self.newer)
@@ -263,7 +263,8 @@ def test_the_newest_release_is_the_one_the_daemon_says(
 ) -> None:
     (tmp_path / "uv-receipt.toml").touch()
     assert main(["update"]) == 0
-    assert world.asked == ["cli"]
+    # Learned first where the daemon never did, which no other client waits on.
+    assert world.asked == [("cli", True)]
     assert "Updated hmz to 0.3.0" in capsys.readouterr().out
 
 
@@ -350,9 +351,9 @@ def test_a_spinner_says_the_daemon_is_being_asked_until_it_answers(
     asks = world.local
     world.newer = ""
 
-    def local(*, kind: str) -> Any:
+    def local(*, kind: str, newest: bool = False) -> Any:
         seen.append(shown[:])
-        return asks(kind=kind)
+        return asks(kind=kind, newest=newest)
 
     monkeypatch.setattr(hmz.sdk.client.Client, "local", local)
 

@@ -37,6 +37,8 @@ if TYPE_CHECKING:
     from hmz.sdk.epics import Backups, Epics
     from hmz.sdk.families.epics import Frontend
     from hmz.sdk.families.flows import Backends, Model
+    from hmz.sdk.flows import Flows as SdkFlows
+    from hmz.sdk.flows import Flowverses as SdkFlowverses
     from hmz.sdk.nous import NousBook
     from hmz.sdk.private import Fakes
     from hmz.sdk.runtimes import Runtimes
@@ -359,6 +361,23 @@ class Hmz(Workspace):
         from hmz.sdk.epics import Backups
 
         return Backups()
+
+    #: The flows on offer, asked of the daemon: made when first asked for.
+    _sdk_flows: SdkFlows | None = None
+
+    @property
+    def flows(self) -> SdkFlows:  # pyright: ignore[reportIncompatibleMethodOverride] -- the daemon's
+        """The flows on offer here, and the flowverses they come from, as the daemon keeps them."""
+        if self._sdk_flows is None:
+            from hmz.sdk.flows import Flows
+
+            self._sdk_flows = Flows(self._workspace)
+        return self._sdk_flows
+
+    @property
+    def verses(self) -> SdkFlowverses:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """Where flows come from: :attr:`flows`' own."""
+        return self.flows.verses
 
     #: The settings and the nous, each made the first time it is asked for: those of the
     #: daemon, which the workspace's own of the same names are not.

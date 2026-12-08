@@ -45,10 +45,16 @@ class Running:
     ref: str
     name: str
     depth: int
-    """How many flows called it: 0 for the one the epic was started with."""
-    since: str
-    """When it began, as an ISO 8601 time."""
+    """How many flows deep it is: 1 for the one the epic was started with."""
+    since: float
+    """When it began, in the daemon's monotonic seconds."""
     task: str
+    id: int = 0
+    """Its id in its epic's journal, 0 for an epic that keeps none."""
+    parent: int | None = None
+    """Where the call that made it is in the same list, None for none."""
+    resumable: bool = False
+    """Whether its flow says it can be picked up again."""
 
 
 @dataclass(frozen=True)
@@ -267,7 +273,14 @@ class Flows(Family):
             said["flow"],
             tuple(
                 Running(
-                    one["ref"], one["name"], one["depth"], one["since"], one["task"]
+                    one["ref"],
+                    one["name"],
+                    one["depth"],
+                    one["since"],
+                    one["task"],
+                    int(one.get("id") or 0),
+                    one.get("parent"),
+                    bool(one.get("resumable")),
                 )
                 for one in said["running"]
             ),

@@ -12,7 +12,7 @@ interface, or a program written against the SDK. It is handed everything as
 messages -- what the run's agents said, what was asked and answered, who holds which role --
 and asks for everything as requests, one reply apiece. Nothing here knows whether a frontend
 is in this process or on the other end of a socket: the daemon carries the same messages both
-ways and hands a frontend the same :class:`hmz.daemon.link.Link` either way.
+ways and hands a frontend the same :class:`hmz.reach.link.Link` either way.
 
 A workspace's flows are one host's, run one at a time; each chat is a host of its own beside it
 (its slot, `chat:<hex>`), so that a conversation never waits on a flow nor a flow on one. A chat
