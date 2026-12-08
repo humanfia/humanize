@@ -356,7 +356,7 @@ async def test_a_role_is_placed_in_the_terminal(world: World) -> None:
         await onto(pilot, "provider")
         await pilot.press("enter")
         await on(pilot, Hosts)
-        await shows(pilot, "Choose SSH host", "gpu-box", "Other host")
+        await shows(pilot, "Choose SSH", "gpu-box", "Other host")
         await pilot.pause(0.6)
         shots.tui(app, f"{_PAGE}-terminal-host")
 

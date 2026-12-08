@@ -10,7 +10,7 @@ from . import Family
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-__all__ = ["Backend", "Checked", "Discovered", "Host", "Listed", "Runtime", "Runtimes"]
+__all__ = ["Backend", "Checked", "Discovered", "Listed", "Runtime", "Runtimes"]
 
 
 @dataclass(frozen=True)
@@ -97,24 +97,6 @@ class Checked:
     """Everything the daemon answered, the above included."""
 
 
-@dataclass(frozen=True)
-class Host:
-    """One `Host` of the ssh configuration of a daemon's machine (`runtimes.hosts`)."""
-
-    alias: str
-    """The name the configuration gives it."""
-    host: str
-    """The machine it reaches."""
-    user: str
-    """Who it logs in as."""
-    port: int
-    """The port it dials."""
-    saved: bool
-    """Whether an ssh runtime of its name is written down."""
-    said: dict[str, Any]
-    """Everything the daemon answered of it, the above included."""
-
-
 def runtime_of(said: Mapping[str, Any]) -> Runtime:
     """One runtime as the daemon answers it."""
     return Runtime(
@@ -142,8 +124,6 @@ class Runtimes(Family):
         "runtimes.remove",
         "runtimes.check",
         "runtimes.discover",
-        "runtimes.hosts",
-        "runtimes.import",
     )
 
     def list(self) -> Listed:
@@ -298,49 +278,4 @@ class Runtimes(Family):
                 source=source or None,
                 workspace=workspace,
             )["found"]
-        )
-
-    def hosts(self) -> tuple[Host, ...]:
-        """Every `Host` of the ssh configuration of the daemon's machine.
-
-        Deprecated, as `runtimes.hosts` is: :meth:`discover` with `ssh` says the same.
-
-        Raises:
-          hmz.sdk.Refused: If the ssh configuration cannot be read.
-        """
-        return tuple(
-            Host(
-                str(one["alias"]),
-                str(one["host"]),
-                str(one["user"]),
-                int(one["port"]),
-                bool(one["saved"]),
-                dict(one),
-            )
-            for one in self._call("runtimes.hosts")["hosts"]
-        )
-
-    def import_(
-        self, names: Sequence[str], *, update: bool = False, idem: str | None = None
-    ) -> Listed:
-        """Saves an ssh runtime for each `Host` of the ssh configuration named.
-
-        Deprecated, as `runtimes.import` is: :meth:`discover` with `ssh`, then :meth:`set`
-        of each, comes to the same.
-
-        Args:
-          names: The hosts, each by its `Host`.
-          update: Whether a runtime imported before is written again as the host stands now.
-          idem: The key this is done once under.
-
-        Returns:
-          Every runtime afterwards.
-
-        Raises:
-          hmz.sdk.Refused: If none is named, or the ssh configuration has not got one.
-        """
-        return _listed(
-            self._call(
-                "runtimes.import", names=list(names), update=update or None, idem=idem
-            )
         )

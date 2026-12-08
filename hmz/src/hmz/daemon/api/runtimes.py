@@ -18,7 +18,6 @@ import platform
 import socket
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.model.machines import imported_as
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
@@ -32,8 +31,6 @@ __all__ = [
     "backends",
     "check",
     "discover",
-    "hosts",
-    "imports",
     "listed",
     "remove",
     "write",
@@ -211,74 +208,6 @@ def discover(hmz: Any, backend: str, source: str | None = None) -> dict[str, Any
     return {"found": [dataclasses.asdict(one) for one in found]}
 
 
-def hosts(hmz: Any, config: str | None = None) -> dict[str, Any]:
-    """Every `Host` of an ssh configuration, and whether a runtime is saved of it.
-
-    What `runtimes.discover` with `ssh` answers, each host as `ssh -G` resolves it: kept for
-    the clients that ask it so, until each discovers instead.
-
-    Args:
-      hmz: What keeps the runtimes.
-      config: The configuration, by its path on this machine, or None -- as for "" -- for
-        the user's own.
-
-    Raises:
-      RpcError: 503 for an ssh configuration that cannot be read.
-    """
-    try:
-        found = hmz.runtimes.hosts(config)
-    except OSError as why:
-        raise RpcError(
-            Code.UNAVAILABLE, f"The ssh config could not be read: {why}"
-        ) from why
-    saved = {one.name for one in hmz.runtimes.all("ssh")}
-    return {
-        "hosts": [
-            dataclasses.asdict(one) | {"saved": imported_as(one.alias) in saved}
-            for one in found
-        ]
-    }
-
-
-def imports(
-    hmz: Any,
-    names: Sequence[object],
-    *,
-    update: bool = False,
-    config: str | None = None,
-) -> dict[str, Any]:
-    """Saves an ssh runtime for each `Host` named, of an ssh configuration.
-
-    What `runtimes.discover` with `ssh`, then `runtimes.set` of each host, comes to: kept for
-    the clients that ask it so, until each discovers instead.
-
-    Args:
-      hmz: What keeps the runtimes.
-      names: The hosts, by their `Host`.
-      update: Whether to write over one an import made already.
-      config: The configuration, by its path on this machine, or None for the user's own.
-
-    Returns:
-      What :func:`listed` answers afterwards.
-
-    Raises:
-      RpcError: 400 for no names or a host the ssh configuration has not got.
-    """
-    if not names:
-        raise _refused("Say names as the hosts to bring in, by their Host.")
-    if not all(isinstance(one, str) for one in names):
-        raise _refused("Say names as a list of text.")
-    try:
-        hmz.runtimes.imports(
-            "ssh", config, names=[str(one) for one in names], update=update
-        )
-    except ValueError as why:
-        raise _refused(str(why)) from why
-    except OSError as why:
-        raise _refused(f"The ssh config could not be read: {why}") from why
-    return listed(hmz)
-
-
 def _refused(message: str) -> RpcError:
     return RpcError(Code.REFUSED, message)
 
@@ -346,12 +275,5 @@ METHODS: Mapping[str, Handler] = {
         lambda call: discover(
             _hmz(), call.params["backend"], call.params.get("source") or None
         )
-    ),
-    "runtimes.hosts": lambda call: hosts(_hmz(), call.params.get("config") or None),
-    "runtimes.import": lambda call: imports(
-        _hmz(),
-        call.params["names"],
-        update=call.params.get("update") is True,
-        config=call.params.get("config") or None,
     ),
 }

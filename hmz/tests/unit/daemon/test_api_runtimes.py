@@ -57,7 +57,6 @@ class _Runtimes:
         self.held: dict[tuple[str, str], _Runtime] = {}
         self.readable = readable
         self.config: str | None = None
-        self.imported: list[tuple[str, list[str], bool]] = []
 
     def new(
         self,
@@ -100,27 +99,6 @@ class _Runtimes:
             raise OSError("no such file")
         self.config = source
         return [_Found("gpu", {"alias": "gpu"}, saved=("ssh", "gpu") in self.held)]
-
-    def hosts(self, config: str | None = None) -> list[_Host]:
-        if not self.readable:
-            raise OSError("no such file")
-        self.config = config
-        return [_Host("gpu", "gpu.lab"), _Host("cpu", "cpu.lab")]
-
-    def imports(
-        self,
-        backend: str,
-        source: str | None,
-        names: list[str],
-        *,
-        update: bool,
-    ) -> None:
-        self.config = source
-        self.imported.append((backend, names, update))
-        for name in names:
-            if name not in {"gpu", "cpu"}:
-                raise ValueError(f"There is no Host {name}.")
-            self.held[backend, name] = _Runtime(backend, name)
 
 
 def _hmz(**kw: Any) -> Any:
@@ -237,34 +215,6 @@ def test_what_a_backend_finds_is_said_and_whether_it_is_saved() -> None:
     )
 
 
-def test_hosts_are_brought_in_by_name_and_said_saved() -> None:
-    hmz = _hmz()
-
-    runtimes.imports(hmz, ["gpu"])
-
-    assert hmz.runtimes.imported == [("ssh", ["gpu"], False)]
-    assert [(one["alias"], one["saved"]) for one in runtimes.hosts(hmz)["hosts"]] == [
-        ("gpu", True),
-        ("cpu", False),
-    ]
-    _refused(400, runtimes.imports, hmz, [])
-    _refused(400, runtimes.imports, hmz, [1])
-    _refused(400, runtimes.imports, hmz, ["nowhere"])
-    assert "could not be read" in _refused(503, runtimes.hosts, _hmz(readable=False))
-
-
-def test_hosts_are_read_from_the_config_named() -> None:
-    hmz = _hmz()
-
-    runtimes.hosts(hmz, "/etc/ssh/other")
-    assert hmz.runtimes.config == "/etc/ssh/other"
-    runtimes.imports(hmz, ["gpu"], config="/etc/ssh/other", update=True)
-    assert hmz.runtimes.config == "/etc/ssh/other"
-    assert hmz.runtimes.imported[-1] == ("ssh", ["gpu"], True)
-    runtimes.imports(hmz, ["cpu"])
-    assert hmz.runtimes.config is None
-
-
 def test_every_method_is_served() -> None:
     assert set(runtimes.METHODS) == {
         "runtimes.list",
@@ -273,6 +223,4 @@ def test_every_method_is_served() -> None:
         "runtimes.remove",
         "runtimes.check",
         "runtimes.discover",
-        "runtimes.hosts",
-        "runtimes.import",
     }

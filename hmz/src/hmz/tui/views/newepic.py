@@ -1368,13 +1368,15 @@ async def _picked(
         Placing,
         agents_here,
         declared_of,
+        read_backends,
         read_machines,
     )
 
     if kind == "env":
         saved = await read_machines(LOCAL_DAEMON)
+        described = await read_backends(LOCAL_DAEMON)
         return await host.push_screen_wait(
-            Placing(role, now, daemon=LOCAL_DAEMON, saved=saved)
+            Placing(role, now, daemon=LOCAL_DAEMON, saved=saved, described=described)
         )
     agents, unavailable = await asyncio.to_thread(agents_here)
     agents.update(unavailable)

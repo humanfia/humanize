@@ -384,8 +384,6 @@ def test_nous_and_runtimes_are_written_into_the_settings_file(
     assert _file()["runtimes"]["ssh"]["spare"]["workdir"] == "/srv/x"
     _call(client, "runtimes.remove", backend="ssh", name="spare")
     _refused(client, 404, "runtimes.check", backend="ssh", name="nowhere")
-    assert "hosts" in _call(client, "runtimes.hosts")
-    _refused(client, 400, "runtimes.import", names=[])
     assert _call(client, "runtimes.remove", backend="ssh", name="gpu")["runtimes"] == []
     _refused(client, 404, "runtimes.remove", backend="ssh", name="gpu")
 
@@ -436,36 +434,30 @@ def test_a_runtime_described_and_not_saved_is_checked_and_left_unsaved(
         )
 
 
-def test_the_hosts_of_an_ssh_config_named_are_listed_and_imported(
+def test_the_hosts_of_an_ssh_config_named_are_discovered_and_saved(
     client: Peer, tmp_path: Path
 ) -> None:
     config = tmp_path / "ssh_config"
     config.write_text("Host alpha\n  HostName alpha.lab\n  Port 2200\nHost beta\n")
 
-    listed = _call(client, "runtimes.hosts", config=str(config))["hosts"]
-
-    assert [(one["alias"], one["host"], one["port"]) for one in listed] == [
-        ("alpha", "alpha.lab", 2200),
-        ("beta", "beta", 22),
-    ]
-    assert not any(one["saved"] for one in listed)
     found = _call(client, "runtimes.discover", backend="ssh", source=str(config))
+
     assert [(one["name"], one["saved"]) for one in found["found"]] == [
         ("alpha", False),
         ("beta", False),
     ]
-    made = _call(client, "runtimes.import", names=["alpha"], config=str(config))
+    alpha = found["found"][0]
+    made = _call(
+        client, "runtimes.set", backend="ssh", name="alpha", config=alpha["config"]
+    )
     assert [
         (one["name"], one["config"]["alias"], one["config"]["config"])
         for one in made["runtimes"]
     ] == [("alpha", "alpha", str(config.resolve()))]
     found = _call(client, "runtimes.discover", backend="ssh", source=str(config))
     assert [one["saved"] for one in found["found"]] == [True, False]
-    assert [
-        one["saved"]
-        for one in _call(client, "runtimes.hosts", config=str(config))["hosts"]
-    ] == [True, False]
-    _refused(client, 400, "runtimes.import", names=["gamma"], config=str(config))
+    for gone in ("runtimes.hosts", "runtimes.import"):
+        _refused(client, -32601, gone)
 
 
 def test_a_nous_is_checked_as_it_would_be_written_and_nothing_is_written(
