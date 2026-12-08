@@ -5,14 +5,14 @@ from __future__ import annotations
 import json
 import subprocess
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz import envbackends
 from hmz.coganchor import machines, transport
-from hmz.coganchor.machines import apple_container, sshconfig, store
+from hmz.coganchor.machines import sshconfig, store
 from hmz.envbackends import Check
+from hmz.envbackends import Resources as Has
 from hmz.flows import EnvConnectionError, EnvUnavailable
 from hmz.model import machines as kinds
 from hmz.runtime import Runtimes
@@ -82,7 +82,6 @@ def test_each_question_about_the_store_is_asked_of_it(
 
 @dataclass
 class SSH:
-    backend: ClassVar[str] = "ssh"
     name: str = "gpu"
     port: int = 0
 
@@ -107,7 +106,6 @@ class Daemon:
 
 @dataclass
 class Docker:
-    backend: ClassVar[str] = "docker"
     cpus: float = 0.0
     memory: int = 0
     gpus: tuple[str, ...] = ()
@@ -121,14 +119,24 @@ class Docker:
 
 @dataclass
 class Apple:
-    backend: ClassVar[str] = "apple-container"
     cpus: float = 0.0
     memory: int = 0
+    backend: str = "apple-container"
+    name: str = "mac"
+
+    def held(self) -> dict[str, Any]:
+        return {
+            "backend": self.backend,
+            "name": self.name,
+            "cpus": self.cpus,
+            "memory": self.memory,
+            "workdir": "/w",
+            "fallback": [],
+        }
 
 
 @dataclass
 class Slurm:
-    backend: ClassVar[str] = "slurm"
     partition: str = ""
     cpus: float = 0.0
     memory: int = 0
@@ -172,13 +180,7 @@ def machine(monkeypatch: pytest.MonkeyPatch) -> Machine:
     monkeypatch.setattr(kinds, "SlurmRuntime", Slurm)
     monkeypatch.setattr(store, "daemon", _daemon)
     monkeypatch.setattr(store, "target", _target)
-    monkeypatch.setattr(finding, "named", _unpackaged)
     return made
-
-
-def _unpackaged(backend: str) -> None:
-    """No backend is a package: each is checked as Humanize's own."""
-    del backend
 
 
 def _check(runtime: object, seconds: float | None = None) -> Checked:
@@ -444,131 +446,91 @@ def test_a_daemon_naming_a_running_container_is_asked_only_whether_it_runs(
     assert gpus == []
 
 
-# ------------------------------------------------------------------ a package's
-
-
-@dataclass
-class Packaged:
-    backend: str = "swarm"
-    name: str = "c"
-
-    def held(self) -> dict[str, Any]:
-        return {
-            "backend": self.backend,
-            "name": self.name,
-            "cpus": 4.0,
-            "workdir": "/w",
-            "fallback": ["docker:d"],
-        }
+# ------------------------------------------------------------- a package (apple, swarm)
 
 
 @dataclass
 class Host:
-    said: Check | BaseException
+    """A backend's host, answering `check` with what it is told."""
+
+    said: Check
     asked: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
 
     async def check(self, config: dict[str, Any]) -> Check:
         self.asked.append(config)
-        if isinstance(self.said, BaseException):
-            raise self.said
         return self.said
 
 
-def _hosting(monkeypatch: pytest.MonkeyPatch, said: Check | BaseException) -> Host:
-    host = Host(said)
-    found = object()
+def _unfound(id_: str) -> None:
+    """No package answers the id."""
+    del id_
 
-    def named(backend: str) -> object | None:
-        return found if backend == "swarm" else None
+
+@pytest.fixture
+def host(monkeypatch: pytest.MonkeyPatch) -> Host:
+    made = Host(Check(ok=True))
+
+    def named(id_: str) -> Any:
+        del id_
+        return ONE
 
     def hosted(backend: object) -> Host:
-        assert backend is found
-        return host
+        del backend
+        return made
 
     monkeypatch.setattr(finding, "named", named)
     monkeypatch.setattr(hosting, "hosted", hosted)
-    return host
+    return made
 
 
-def test_a_runtime_a_package_answers_is_checked_by_its_backend(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.usefixtures("machine")
+def test_a_runtime_of_a_package_is_checked_by_it_with_its_own_settings(
+    host: Host,
 ) -> None:
-    host = _hosting(
-        monkeypatch,
-        Check(
-            ok=True,
-            message="fine",
-            resources=envbackends.Resources(cpu_count=8, memory=200),
-        ),
-    )
-
-    said = _check(Packaged())
-
-    assert said == Checked(reached=True, cpus=8.0, memory=200)
-    assert host.asked == [{"cpus": 4.0, "name": "c"}]
-
-
-def test_a_package_runtime_short_of_what_it_hands_out_is_reached_and_short(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _hosting(
-        monkeypatch,
-        Check(ok=False, message="a; b", resources=envbackends.Resources(cpu_count=0)),
-    )
-
-    assert _check(Packaged()).short == ("a", "b")
-
-
-@pytest.mark.parametrize(
-    "said",
-    [
-        Check(ok=False, message="it manages no swarm"),
-        EnvUnavailable("it manages no swarm"),
-    ],
-    ids=["said", "raised"],
-)
-def test_a_package_runtime_that_did_not_answer_says_why(
-    monkeypatch: pytest.MonkeyPatch, said: Check | BaseException
-) -> None:
-    _hosting(monkeypatch, said)
-
-    assert _check(Packaged()) == Checked(reached=False, said="it manages no swarm")
-
-
-# ------------------------------------------------------------------ apple
-
-
-def test_apple_containers_are_held_up_against_the_mac(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def status(seconds: float) -> dict[str, Any]:
-        return {"server": {"version": "0.5"}}
-
-    def capacity(said: dict[str, Any]) -> tuple[float, int]:
-        return 10.0, 64
-
-    monkeypatch.setattr(apple_container, "status", status)
-    monkeypatch.setattr(apple_container, "capacity", capacity)
+    host.said = Check(ok=True, message="0.5", resources=Has(cpu_count=10, memory=64))
 
     assert _check(Apple(cpus=4, memory=32)) == Checked(
         reached=True, cpus=10.0, memory=64, version="0.5"
     )
-    assert _check(Apple(cpus=12, memory=128)).short == (
-        "it is to hand out 12 CPUs and has 10",
-        "it is to hand out 128 bytes and has 64",
+    assert host.asked == [{"name": "mac", "cpus": 4, "memory": 32}]
+
+
+@pytest.mark.usefixtures("machine")
+def test_a_runtime_of_a_package_that_is_short_says_of_what(host: Host) -> None:
+    host.said = Check(
+        ok=False,
+        message="it is to hand out 12 CPUs and has 10",
+        resources=Has(cpu_count=10, memory=64),
+    )
+
+    assert _check(Apple(cpus=12)) == Checked(
+        reached=True,
+        cpus=10.0,
+        memory=64,
+        short=("it is to hand out 12 CPUs and has 10",),
     )
 
 
-def test_apple_containers_that_are_not_running_say_why(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.usefixtures("machine")
+def test_a_runtime_of_a_package_that_is_not_usable_says_why(
+    host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def status(seconds: float) -> dict[str, Any]:
-        raise OSError("the container system is not running")
-
-    monkeypatch.setattr(apple_container, "status", status)
+    host.said = Check(ok=False, message="the container system is not running")
 
     assert _check(Apple()) == Checked(
         reached=False, said="the container system is not running"
+    )
+
+    async def broken(config: dict[str, Any]) -> Check:
+        raise EnvUnavailable("the env backend apple-container ended")
+
+    monkeypatch.setattr(host, "check", broken)
+    assert _check(Apple()) == Checked(
+        reached=False, said="the env backend apple-container ended"
+    )
+    monkeypatch.setattr(finding, "named", _unfound)
+    assert _check(Apple()) == Checked(
+        reached=False, said="there is no env backend apple-container"
     )
 
 

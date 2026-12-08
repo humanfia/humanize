@@ -46,13 +46,14 @@ env:
     - TEMP
     - TMP
     - XDG_CONFIG_HOME  # used by hmz's built-in swarm backend: where settings.toml is
-    - HOME  # used by hmz's built-in swarm backend: a `~/...` workdir and TLS directory
+    - HOME  # hmz's built-in apple-container backend: a `~/...` workdir read as this Mac's home; used by hmz's built-in swarm backend: a `~/...` workdir and TLS directory
     - PATH  # used by hmz's built-in swarm backend: where `docker` is
   write: []
 
 subprocess:
   exec:
     - docker  # used by hmz's built-in swarm backend: info, node ls/inspect, service create/ls/inspect/ps/rm, inspect --type task, and run --rm to ask whose a remote workspace is
+    - container  # hmz's built-in apple-container backend: system status, list, run, delete --force
   ipc:
     - signal:0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent
 

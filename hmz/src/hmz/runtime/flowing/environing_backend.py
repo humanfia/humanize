@@ -311,46 +311,38 @@ class BackendMachine(SSHMachine):
             return Placement(self.backend, self.provider, workdir, None)
         from hmz.coganchor.machines import AnchoredConfig
 
-        said = super().placement(self._homed(workdir)).machine
-        there = said.anchor.workspace if isinstance(said, AnchoredConfig) else None
-        if box.managed and isinstance(said, AnchoredConfig) and there is not None:
+        there = self._there(workdir)
+        said = super().placement(there).machine
+        on = said.anchor.workspace if isinstance(said, AnchoredConfig) else None
+        if box.managed and isinstance(said, AnchoredConfig) and on is not None:
             # A machine brought up for this run alone is reached by a target of its own, so a
             # mirror kept between turns under the cache by that target would outlive it: it
             # is kept with the machine instead, and goes when it closes.
-            mirror = hashlib.blake2b(there.encode(), digest_size=6).hexdigest()
+            mirror = hashlib.blake2b(on.encode(), digest_size=6).hexdigest()
             said = dataclasses.replace(
                 said,
                 anchor=dataclasses.replace(
                     said.anchor, shadow=str(self._mirrors / mirror)
                 ),
             )
-        return Placement(self.backend, self.provider, workdir, said)
+        return Placement(self.backend, self.provider, there, said)
 
-    def _home(self) -> PurePosixPath | None:
-        """The home a `~/...` workdir was opened under, as the backend said it in its sandbox.
+    def _there(self, path: PurePosixPath) -> PurePosixPath:
+        """A path under a `~/...` workdir, under the absolute one the sandbox says it is.
 
-        A backend that reads `~` as a home of its own -- this machine's, for a container whose
-        directories are this machine's -- answers the workdir absolute; `~` is then that home,
-        and not the one whoever commands run as on the machine has. None where it said none.
+        A backend may say where the workdir it was asked for is -- `~` read as the home of
+        this machine's user, whose directory a container holds, rather than the home of the
+        user the container runs commands as -- and what it says is what it is. Any other path
+        is left as it is, for the machine to read.
         """
         box = self.sandbox
         asked = PurePosixPath(self.request.workdir)
         if box is None or asked.parts[:1] != ("~",):
-            return None
-        said = PurePosixPath(box.workdir)
-        rest = asked.parts[1:]
-        if not said.is_absolute() or len(said.parts) <= len(rest):
-            return None
-        if rest and said.parts[-len(rest) :] != rest:
-            return None
-        return PurePosixPath(*said.parts[: len(said.parts) - len(rest)])
-
-    def _homed(self, path: PurePosixPath) -> PurePosixPath:
-        """A `~/...` path under the home the backend said, where it said one."""
-        home = self._home()
-        if home is None or path.parts[:1] != ("~",):
             return path
-        return home.joinpath(*path.parts[1:])
+        given = PurePosixPath(box.workdir)
+        if not given.is_absolute() or not path.is_relative_to(asked):
+            return path
+        return given / path.relative_to(asked)
 
     # --- what it takes asking
 
@@ -362,8 +354,8 @@ class BackendMachine(SSHMachine):
 
     async def absolute(self, path: PurePosixPath) -> PurePosixPath:
         if await self._local():
-            return await self._here.absolute(path)
-        return await super().absolute(self._homed(path))
+            return await self._here.absolute(self._there(path))
+        return await super().absolute(self._there(path))
 
     async def state(self) -> PurePosixPath:
         if await self._local():
