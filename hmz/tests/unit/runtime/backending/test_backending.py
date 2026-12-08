@@ -96,7 +96,7 @@ class Uv:
 @pytest.fixture
 def uv(monkeypatch: pytest.MonkeyPatch) -> Uv:
     held = Uv()
-    monkeypatch.setattr(installing.subprocess, "run", held)
+    monkeypatch.setattr(subprocess, "run", held)
 
     def which(_: str) -> str:
         return "/bin/uv"

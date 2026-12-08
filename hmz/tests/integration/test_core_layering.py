@@ -41,7 +41,9 @@ ALLOWED: dict[str, set[str]] = {
     **{one: set() for one in BOTTOM},
     # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing.
     "hmz.coganchor": {"hmz.rpc", "hmz.runtime.telemetry"},
-    "hmz.runtime": set(),
+    # An env backend's host, called over its pipe in JSON-RPC: the backend API's models, and
+    # the flow API's errors a backend raises, raised again here.
+    "hmz.runtime": {"hmz.envbackends", "hmz.flows", "hmz.rpc"},
     "hmz.runtime.kept": {"hmz.coganchor.backends"},
     "hmz.runtime.settings": {
         "hmz.runtime.kept",
@@ -77,8 +79,11 @@ ALLOWED: dict[str, set[str]] = {
     },
     "hmz.runtime.flowing": {
         "hmz.coganchor",
+        # The env backend API's models, which a backend's host is called with.
+        "hmz.envbackends",
         "hmz.flows",
-        # Which env backends there are, and what each serves: their packages' `hmz.toml`.
+        # Which env backends there are, and what each serves: their packages' `hmz.toml`;
+        # and the host each runs in, which opens an `-e`'s environment.
         "hmz.runtime.backending",
         "hmz.runtime.epic",
         "hmz.runtime.telemetry",
@@ -99,7 +104,8 @@ ALLOWED: dict[str, set[str]] = {
     # -- and the reflective tools it hands an agent, which are coganchor's own (see FAKING).
     "hmz.flows": {"hmz.coganchor.faking"},
     # What an env backend imports: the interface, and the flow API's errors it raises as its own.
-    "hmz.envbackends": {"hmz.flows"},
+    # Its host serves it over a pipe in JSON-RPC, which `rpc` is and names nothing.
+    "hmz.envbackends": {"hmz.flows", "hmz.rpc"},
     "hmz.runtime.doing": {
         "hmz.coganchor",
         # The daemons a frontend may switch between, which `Hmz.daemons` and ai-chan hold.

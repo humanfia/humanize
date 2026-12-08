@@ -1,0 +1,366 @@
+"""A machine an env backend brings up, as an environment driver does its work on it.
+
+An env backend (:mod:`hmz.envbackends`) is a package found by
+:mod:`hmz.runtime.backending.finding` and called through the host process this process runs it
+in (:mod:`hmz.runtime.backending.hosting`). What it does is the lifecycle of one machine: it
+opens one for a role and says how to reach it, as a :class:`~hmz.envbackends.Sandbox`, and
+closes it again. Everything done on the machine in between is Humanize's, and the same as on a
+machine of any other backend.
+
+So :class:`BackendMachine` is two things. Brought up the first time anything is asked of it --
+as a docker container is -- it asks its host to take down what runs that died left on its
+runtime, where the backend can, and then to open its machine. Where the sandbox's target is
+`local`, the machine is this one, and everything is done on it directly, as on
+:class:`~.environing_local.LocalMachine` (:class:`~.here.Here`), an agent working there put here
+too. Anywhere else, the target is a coganchor target, and the machine is reached as an ssh
+host is (:class:`~.environing_ssh.SSHMachine`): over an anchor the coganchor controller opens
+there, an agent working there put on that anchor. What the machine has is what the sandbox
+says it was given, and otherwise what it is found to have; closing the root driver closes the
+anchor, and then the sandbox, where the backend brought it up.
+
+A runtime's settings are what `runtimes.<backend>.<runtime>` holds in the settings file, less
+what is Humanize's own -- the runtimes it falls back to and the workdir it was saved with --
+handed to the host as they are, for the backend's `Config` to read.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from typing import TYPE_CHECKING, Any, cast
+
+from hmz.envbackends import OpenRequest, Sandbox
+from hmz.flows import EnvBackendKind, EnvError
+
+from .environing import Resources
+from .environing_ssh import SSHMachine
+from .here import Here
+from .spi import Placement
+
+if TYPE_CHECKING:
+    import builtins
+    from collections.abc import Mapping, Sequence
+    from pathlib import PurePosixPath
+
+    from hmz.runtime.backending.finding import Backend
+    from hmz.runtime.backending.hosting import Host
+
+    from .declaring import EnvRole
+    from .environing import Claim, Pty, Running
+    from .spi import EnvEntry
+
+__all__ = ["BackendMachine", "settings_of"]
+
+_log = logging.getLogger(__name__)
+
+#: What a runtime's entry holds that is Humanize's and not its backend's: the workdir an `-e`
+#: naming it with none works in -- and, read raw, where it falls back to and where it is.
+_HUMANIZE = frozenset({"fallback", "workdir", "backend", "name"})
+
+#: What a machine's own name may hold; anything else in a role's name is dropped from it.
+_UNNAMED = re.compile(r"[^a-z0-9-]+")
+
+
+def settings_of(backend: str, runtime: str) -> dict[str, Any] | None:
+    """A runtime's settings, as its backend's `Config` is to read them.
+
+    The store's record of the runtime (:func:`hmz.coganchor.machines.store.find_backend`), but
+    for a package standing in for one of Humanize's own backends, whose runtimes the store
+    still reads as that backend's own record: those are read as the settings file holds them.
+
+    Args:
+      backend: The backend's id.
+      runtime: The runtime's name, or "" for none: the backend's defaults.
+
+    Returns:
+      Its config but what is Humanize's own, its name under `name`; or None where nothing is
+      kept under that name.
+    """
+    from hmz.coganchor import settings
+    from hmz.coganchor.machines import store
+    from hmz.model.machines import BACKENDS
+
+    if not runtime:
+        return {"name": ""}
+    held: object
+    if backend in BACKENDS:
+        kept: object = settings.read().get("runtimes")
+        of = (
+            cast("dict[str, Any]", kept).get(backend)
+            if isinstance(kept, dict)
+            else None
+        )
+        held = cast("dict[str, Any]", of).get(runtime) if isinstance(of, dict) else None
+    else:
+        found = store.find_backend(backend, runtime)
+        held = dict(found.config) if found is not None else None
+    if not isinstance(held, dict):
+        return None
+    said = cast("dict[str, Any]", held)
+    return {
+        **{str(key): value for key, value in said.items() if key not in _HUMANIZE},
+        "name": runtime,
+    }
+
+
+def _named(backend: str, runtime: str, role: str) -> str:
+    """A machine's own name, unique to its role of this run, as `open` is idempotent by."""
+    import secrets
+
+    said = _UNNAMED.sub("-", f"{runtime or backend}-{role or 'env'}".lower()).strip("-")
+    return f"hmz-{said[:40]}-{secrets.token_hex(4)}"
+
+
+class BackendMachine(SSHMachine):
+    """A machine an env backend opens the first time something is asked of it."""
+
+    def __init__(
+        self,
+        backend: Backend,
+        runtime: str,
+        config: Mapping[str, Any],
+        workdir: PurePosixPath,
+        *,
+        role: EnvRole | None = None,
+        named: str = "",
+    ) -> None:
+        """Initializes a machine that has not been opened.
+
+        Args:
+          backend: The backend, as it was found.
+          runtime: The runtime's name, or "" for none.
+          config: Its settings, as :func:`settings_of` read them.
+          workdir: The directory the environment works in there: absolute, or `~/...`.
+          role: What the machine is for, whose resources and image it is opened with; None
+            asks for nothing.
+          named: The role's name, where there is no role to read it off.
+        """
+        # A target is known once the machine is open; until then it reaches nothing.
+        super().__init__(runtime, f"exec://{backend.id}")
+        from hmz.runtime.backending.hosting import hosted
+
+        self.backend = EnvBackendKind(backend.id)
+        self.provider = runtime
+        self.over = f"the {backend.id} backend"
+        self.package = backend
+        self.host: Host = hosted(backend)
+        self.config = dict(config)
+        role_name = role.name if role is not None else named
+        self.request = OpenRequest(
+            name=_named(backend.id, runtime, role_name),
+            runtime=runtime,
+            role=role_name,
+            workdir=str(workdir),
+            cpu_count=role.cpu_count if role is not None else 0,
+            memory=role.memory if role is not None else 0,
+            gpu_count=role.gpu_count if role is not None else 0,
+            gpu_memory=role.gpu_memory if role is not None else 0,
+            image=role.image if role is not None else "",
+            # A harness may be put there to supervise what runs in it.
+            needs=frozenset({"ptrace"}),
+            progress=self._progressed,
+        )
+        self.identity = f"{backend.id}:{runtime}/{self.request.name}"
+        #: What the backend said of the machine, once it is open.
+        self.sandbox: Sandbox | None = None
+        self._here = Here()
+        self._bringing: asyncio.Future[Sandbox] | None = None
+
+    # --- bringing it up
+
+    def _progressed(self, line: str) -> None:
+        """Logs a line the backend says about how bringing the machine up goes."""
+        _log.info("%s: %s", self.identity, line)
+
+    async def _brought_up(self) -> Sandbox:
+        """Sweeps the runtime where the backend can, and opens the machine."""
+        host = self.host
+        # Never from a host started again after one of this process's ended: the machines
+        # the first brought up carry its number, gone, and are this process's still.
+        if "sweep" in await host.can() and not host.replaced:
+            await host.sweep(self.config)
+        return await host.open(self.config, self.request)
+
+    async def _up(self) -> Sandbox:
+        """The machine, opened where it is not yet, once however many ask at once."""
+        box = self.sandbox
+        if box is not None:
+            return box
+        if self.closed:
+            raise EnvError(f"the {self.identity} environment was closed")
+        opening = self._bringing
+        if opening is None:
+            opening = asyncio.ensure_future(self._brought_up())
+            self._bringing = opening
+
+            def landed(task: asyncio.Future[Sandbox]) -> None:
+                if task.cancelled() or task.exception() is not None:
+                    if self._bringing is task:
+                        self._bringing = None  # asked again, it is tried again
+                    return
+                box = task.result()
+                self.sandbox = box
+                if box.target != "local":
+                    self.target = box.target
+
+            opening.add_done_callback(landed)
+        return await asyncio.shield(opening)
+
+    async def _local(self) -> bool:
+        """Whether the machine, opened, is this one."""
+        return (await self._up()).target == "local"
+
+    async def _connected(self) -> Any:
+        if await self._local():  # pragma: no cover -- every ask of one here goes there
+            raise EnvError(
+                f"{self.identity} is this machine, reached without an anchor"
+            )
+        return await super()._connected()
+
+    async def close(self) -> None:
+        """Lets go of the anchor, and closes the machine where the backend brought it up.
+
+        One still being opened is given up -- the backend's open cancelled -- and closed
+        if it came up regardless.
+        """
+        await super().close()
+        opening, self._bringing = self._bringing, None
+        if opening is not None and not opening.done():
+            opening.cancel()
+            await asyncio.wait({opening})
+        box = self.sandbox
+        if (
+            box is None
+            and opening is not None
+            and not opening.cancelled()
+            and opening.exception() is None
+        ):
+            box = opening.result()
+        self.sandbox = None
+        if box is not None and box.managed:
+            await self.host.close(box)
+
+    # --- what is known without asking
+
+    def resources(self, *, gpus: bool) -> Resources:
+        """What the backend says the machine was given; what it has where it says nothing."""
+        box = self.sandbox
+        if box is None:
+            return Resources()
+        if "resources" in box.model_fields_set:
+            given = box.resources
+            return Resources(
+                given.cpu_count, given.memory, given.gpu_count, given.gpu_memory
+            )
+        if box.target == "local":
+            return self._here.resources(gpus=gpus)
+        return super().resources(gpus=gpus)
+
+    def has(self, tool: str) -> bool | None:
+        box = self.sandbox
+        if box is None:
+            return None
+        return self._here.has(tool) if box.target == "local" else super().has(tool)
+
+    def available(self, workdir: PurePosixPath, *, seen: bool | None) -> bool:
+        """Whether the machine is open and its workdir there, as last seen."""
+        box = self.sandbox
+        if box is None:
+            return False
+        if box.target == "local":
+            return self._here.available(workdir, seen=seen)
+        return super().available(workdir, seen=seen)
+
+    def placement(self, workdir: PurePosixPath) -> Placement:
+        """Where an agent working in a workdir on it is put: here, or on its anchor."""
+        box = self.sandbox
+        if box is None or box.target == "local":
+            return Placement(self.backend, self.provider, workdir, None)
+        said = super().placement(workdir)
+        return Placement(self.backend, self.provider, workdir, said.machine)
+
+    # --- what it takes asking
+
+    async def probe(self) -> None:
+        if await self._local():
+            await self._here.probe()
+            return
+        await super().probe()
+
+    async def absolute(self, path: PurePosixPath) -> PurePosixPath:
+        if await self._local():
+            return await self._here.absolute(path)
+        return await super().absolute(path)
+
+    async def state(self) -> PurePosixPath:
+        if await self._local():
+            return await self._here.state()
+        return await super().state()
+
+    # Either machine's own: one here, or one over the anchor.
+    async def start(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self,
+        argv: Sequence[str],
+        cwd: PurePosixPath,
+        env: Mapping[str, str | None] | None = None,
+    ) -> Running:
+        if await self._local():
+            return await self._here.start(argv, cwd, env)
+        return await super().start(argv, cwd, env)
+
+    async def read(self, path: PurePosixPath) -> bytes:
+        if await self._local():
+            return await self._here.read(path)
+        return await super().read(path)
+
+    async def write(self, path: PurePosixPath, data: bytes) -> None:
+        if await self._local():
+            await self._here.write(path, data)
+            return
+        await super().write(path, data)
+
+    async def mkdir(self, path: PurePosixPath) -> None:
+        if await self._local():
+            await self._here.mkdir(path)
+            return
+        await super().mkdir(path)
+
+    async def is_dir(self, path: PurePosixPath) -> bool:
+        if await self._local():
+            return await self._here.is_dir(path)
+        return await super().is_dir(path)
+
+    async def list(self, path: PurePosixPath) -> builtins.list[EnvEntry]:
+        if await self._local():
+            return await self._here.list(path)
+        return await super().list(path)
+
+    async def stat(self, path: PurePosixPath) -> EnvEntry:
+        if await self._local():
+            return await self._here.stat(path)
+        return await super().stat(path)
+
+    async def rename(self, path: PurePosixPath, to: PurePosixPath) -> None:
+        if await self._local():
+            await self._here.rename(path, to)
+            return
+        await super().rename(path, to)
+
+    async def remove(self, path: PurePosixPath) -> None:
+        if await self._local():
+            await self._here.remove(path)
+            return
+        await super().remove(path)
+
+    async def pty(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, argv: Sequence[str], cwd: PurePosixPath, *, cols: int, rows: int
+    ) -> Pty:
+        if await self._local():
+            return await self._here.pty(argv, cwd, cols=cols, rows=rows)
+        return await super().pty(argv, cwd, cols=cols, rows=rows)
+
+    async def claim(self, path: PurePosixPath) -> Claim | None:
+        if await self._local():
+            return await self._here.claim(path)
+        return await super().claim(path)

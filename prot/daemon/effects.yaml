@@ -286,7 +286,7 @@ subprocess:
   exec:
     - ${SHELL}  # -ilc, once, by `hmz daemon serve`
     - /bin/sh
-    - "{python}"  # the daemon itself, its workers, settle runs, `-m litellm.proxy.proxy_cli`
+    - "{python}"  # the daemon itself, its workers, settle runs, `-m litellm.proxy.proxy_cli`, `-m hmz.envbackends.host` (an env backend's host, one per backend per process opening its environments)
     - coganchor
     - claude
     - codex
@@ -318,6 +318,7 @@ subprocess:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/hosts/*.sock
     - fd:3  # a host's worker, its end of the pair `coganchor host` hands it
+    - "stdio:{python}"  # an env backend's host: prot/envbackend/host.openrpc.json over its standard input and output
     - signal:SIGTERM  # to a host not gone 20 s after it was closed
     - signal:SIGHUP  # ignored
 

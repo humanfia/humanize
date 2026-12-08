@@ -1,0 +1,561 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "hmz env backend host",
+    "version": "1.0.0",
+    "description": "What `python -m hmz.envbackends.host [--site DIR] PACKAGE` serves: the env backend of PACKAGE, called by the hmz process that started it (its opener). Carrier: the host's standard input (opener to host) and standard output (host to opener), trusted. Framing: every byte of each stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 followed by a line feed, as hmz.rpc writes them. `params` is always an object (by-name). Every call is answered exactly once, in any order; calls are carried out concurrently. What the backend writes goes to the host's standard error, never its standard output. Lifetime: the host serves until its standard input ends, which is when its opener closes it or dies; it then gives up every call being carried out and exits 0. So there is one host per backend per opener, and its process id, which hmz.envbackends.sharing.labels writes on a machine, is alive exactly as long as its opener. Cancellation: a call carrying `token` is given up when a `cancel` notification names that token; the backend's coroutine is cancelled and the call answered -32800. Errors the backend raises are answered with code 409 and `data.error` the name of the flow API's error class they are (`EnvError`, `EnvUnavailable`, `EnvConnectionError`, `ResourceUnmet`, or another subclass of `hmz.flows.EnvError`), the message the error's; any other exception is `EnvError` with its type and message. A backend that cannot be loaded answers every call 409 `EnvUnavailable` saying why. Host-to-opener notifications, which OpenRPC has no object for, are under the root extension `x-notifications`; an opener-to-host notification is a method with `x-notification: true` and no result. The models are those of prot/envbackend/hmz/envbackends/__init__.pyi as `model_dump(mode=\"json\")` writes them.",
+    "license": {
+      "name": "Apache-2.0"
+    }
+  },
+  "methods": [
+    {
+      "name": "describe",
+      "summary": "Say what the backend does besides open, close and check.",
+      "description": "Answers `can`, each of `sweep`, `discover` and `exec` the backend is (`CanSweep`, `CanDiscover`, `CanExec`).",
+      "params": [
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Token"
+          },
+          "description": "What a `cancel` notification names this call by, and a `progress` notification is sent under."
+        }
+      ],
+      "result": {
+        "name": "described",
+        "schema": {
+          "$ref": "#/components/schemas/Described"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/MethodNotFound"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/BackendError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "config-schema",
+      "summary": "The JSON Schema of the backend's `Config`.",
+      "description": "What `config.model_json_schema()` answers: the form a runtime of the backend is edited in.",
+      "params": [
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Token"
+          },
+          "description": "What a `cancel` notification names this call by, and a `progress` notification is sent under."
+        }
+      ],
+      "result": {
+        "name": "schema",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/MethodNotFound"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/BackendError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "open",
+      "summary": "Bring a machine up for a role, or answer the one up under its name.",
+      "description": "Validates `config` as the backend's `Config` (409 `EnvUnavailable` where it is not) and `request` as an `OpenRequest`, then awaits `open`. While it runs, each line the backend gives `request.progress` is sent as a `progress` notification under the call's token. Where the backend answers a sandbox whose `target` is `exec` and it is a `CanExec`, the sandbox is answered with `target` the `exec://` target whose argv is `<python> -m hmz.envbackends.bridge [--site DIR] PACKAGE RUNTIME HANDLE --`, PACKAGE absolute and RUNTIME `config.name` or `-`, each word percent-encoded; `exec` from any other backend is 409 `EnvError`.",
+      "params": [
+        {
+          "name": "config",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Config"
+          }
+        },
+        {
+          "name": "request",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OpenRequest"
+          }
+        },
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Token"
+          },
+          "description": "What a `cancel` notification names this call by, and a `progress` notification is sent under."
+        }
+      ],
+      "result": {
+        "name": "sandbox",
+        "schema": {
+          "$ref": "#/components/schemas/Sandbox"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/MethodNotFound"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/BackendError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "close",
+      "summary": "Take a machine `open` brought up down.",
+      "description": "Awaits `close` with the sandbox as `open` answered it; answers null.",
+      "params": [
+        {
+          "name": "sandbox",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Sandbox"
+          }
+        },
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Token"
+          },
+          "description": "What a `cancel` notification names this call by, and a `progress` notification is sent under."
+        }
+      ],
+      "result": {
+        "name": "closed",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/MethodNotFound"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/BackendError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "check",
+      "summary": "Say whether a runtime is usable.",
+      "description": "Validates `config` as `open` does and awaits `check`.",
+      "params": [
+        {
+          "name": "config",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Config"
+          }
+        },
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Token"
+          },
+          "description": "What a `cancel` notification names this call by, and a `progress` notification is sent under."
+        }
+      ],
+      "result": {
+        "name": "check",
+        "schema": {
+          "$ref": "#/components/schemas/Check"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/MethodNotFound"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/BackendError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "sweep",
+      "summary": "Take down what runs that died left on a runtime.",
+      "description": "Validates `config` as `open` does and awaits `sweep` where the backend is a `CanSweep`; answers null, and does nothing for one that is not.",
+      "params": [
+        {
+          "name": "config",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Config"
+          }
+        },
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Token"
+          },
+          "description": "What a `cancel` notification names this call by, and a `progress` notification is sent under."
+        }
+      ],
+      "result": {
+        "name": "swept",
+        "schema": {
+          "type": "null"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/MethodNotFound"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/BackendError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "discover",
+      "summary": "The runtimes set up already on this machine.",
+      "description": "Awaits `discover` where the backend is a `CanDiscover`, answering each runtime's settings with its `name`; answers an empty list for one that is not.",
+      "params": [
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Token"
+          },
+          "description": "What a `cancel` notification names this call by, and a `progress` notification is sent under."
+        }
+      ],
+      "result": {
+        "name": "runtimes",
+        "schema": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Config"
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/MethodNotFound"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/BackendError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "cancel",
+      "summary": "Give up the call carrying a token.",
+      "description": "A notification. Cancels the backend's coroutine of the call being carried out under `token`, which is then answered -32800; a token no call carries is ignored.",
+      "x-notification": true,
+      "params": [
+        {
+          "name": "token",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Token"
+          }
+        }
+      ],
+      "paramStructure": "by-name"
+    }
+  ],
+  "x-notifications": [
+    {
+      "name": "progress",
+      "summary": "A line about how bringing a machine up goes, for the `open` call carrying `token`.",
+      "params": [
+        {
+          "name": "token",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Token"
+          }
+        },
+        {
+          "name": "line",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "components": {
+    "schemas": {
+      "Token": {
+        "type": "string",
+        "minLength": 1
+      },
+      "Config": {
+        "type": "object",
+        "description": "A runtime's settings as `runtimes.<backend>.<runtime>` keeps them, less `fallback` and `workdir`, with `name` the runtime's name (\"\" for none); validated as the backend's `Config`, which refuses a key it does not declare.",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Resources": {
+        "type": "object",
+        "properties": {
+          "cpu_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "memory": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "gpu_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "gpu_memory": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "OpenRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "runtime"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "runtime": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "workdir": {
+            "type": "string"
+          },
+          "cpu_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "memory": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "gpu_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "gpu_memory": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "image": {
+            "type": "string"
+          },
+          "needs": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "ptrace"
+              ]
+            }
+          },
+          "labels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Sandbox": {
+        "type": "object",
+        "required": [
+          "handle",
+          "target",
+          "workdir"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "workdir": {
+            "type": "string"
+          },
+          "resources": {
+            "$ref": "#/components/schemas/Resources"
+          },
+          "managed": {
+            "type": "boolean"
+          },
+          "placement_harness": {
+            "enum": [
+              "auto",
+              "env",
+              "machine"
+            ]
+          }
+        }
+      },
+      "Check": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "resources": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Resources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Described": {
+        "type": "object",
+        "required": [
+          "can"
+        ],
+        "properties": {
+          "can": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "sweep",
+                "discover",
+                "exec"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "errors": {
+      "InvalidRequest": {
+        "code": -32600,
+        "message": "That is not a JSON-RPC 2.0 request."
+      },
+      "MethodNotFound": {
+        "code": -32601,
+        "message": "There is no method <method>."
+      },
+      "InternalError": {
+        "code": -32603,
+        "message": "Something went wrong here: <why>"
+      },
+      "Cancelled": {
+        "code": -32800,
+        "message": "The call was cancelled."
+      },
+      "BackendError": {
+        "code": 409,
+        "message": "What the backend raised, its message.",
+        "data": {
+          "type": "object",
+          "required": [
+            "error"
+          ],
+          "properties": {
+            "error": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

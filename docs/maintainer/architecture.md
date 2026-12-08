@@ -102,8 +102,8 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `reach.link` | a frontend's end of a workspace's runs, `Link`: through this machine's daemon over its socket, or another machine's over the session it is reached by | `coganchor`, `rpc` |
 | `reach.local` | this machine's daemon as a client reaches it: started where none runs, and the hosts it holds asked about and attached to | `reach.link`, `rpc` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports, `model.budget`'s and `model.kinds`' among them | `coganchor.faking` |
-| `envbackends` | the env backend API: the interface a backend implements, and sharing a runtime's machines between runs | `flows` |
-| `runtime` | the rest of `runtime/` not named below | nothing |
+| `envbackends` | the env backend API: the interface a backend implements, and sharing a runtime's machines between runs; and the host process a backend runs in and the bridge an `exec://` target runs commands through | `flows`, `rpc` |
+| `runtime` | the rest of `runtime/` not named below, `runtime.backending` among it: env backend packages found, installed, and called through the host each runs in | `envbackends`, `flows`, `rpc` |
 | `runtime.kept` | an agent read back off this machine's settings, where a harness's name is no virtual nous | `coganchor.backends` |
 | `runtime.settings` | `settings.toml` | `runtime.kept`, `coganchor.machines.store`, `coganchor.settings` |
 | `runtime.telemetry` | | `runtime.settings` |
@@ -112,7 +112,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `runtime.epic` | what a run writes down | `coganchor`, `runtime.tracing` |
 | `runtime.exporting` | | `coganchor`, `runtime.epic`, `runtime.telemetry`, `runtime.tracing` |
 | `runtime.backing` | an epic backed up to git repositories | `runtime.epic`, `runtime.exporting`, `runtime.settings` |
-| `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers; and where flows come from: the `hmz.toml` of flows and flowverses, finding, loading and installing them | `coganchor`, `flows`, `runtime.backending` (which env backends there are), `runtime.epic`, `runtime.telemetry` |
+| `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers; and where flows come from: the `hmz.toml` of flows and flowverses, finding, loading and installing them | `coganchor`, `envbackends`, `flows`, `runtime.backending` (which env backends there are, and the host each runs in), `runtime.epic`, `runtime.telemetry` |
 | `runtime.runner` | the `hmz exec` line | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings`, `.telemetry` |
 | `runtime.chatting` | a chat: one agent, one conversation | what `runtime.runner` may, and `runtime.runner` |
 | `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `reach.daemons`, `rpc`, `flows`, and `runtime.backing`, `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
@@ -162,6 +162,8 @@ the words `hmz` and the docs use.
 | how the daemon side starts and reaches the controller | `coganchor/controller.py` |
 | a type, mixin, hook or error a flow imports | `flows/`, then check the flows flowverse lists still work |
 | how a flow runs | `runtime/flowing/`, then check those flows too |
+| how an environment's machine is reached: directly here, or over an anchor | `runtime/flowing/here.py`, `runtime/flowing/environing_ssh.py`; an env backend's lifecycle, `runtime/flowing/environing_backend.py` |
+| how an env backend is run and called | `envbackends/host.py`, `envbackends/bridge.py`, and the caller's end, `runtime/backending/hosting.py` |
 | the `hmz exec` line: a flag, a refusal | `runtime/runner.py` |
 | a chat: what a typed line means, how its turns go | `runtime/chatting/`; what a CLI takes natively is its driver's `natives()` in `coganchor/agents/` |
 | what a run writes down | `runtime/epic.py`; what an epic reads back as, `model/epics.py` |
