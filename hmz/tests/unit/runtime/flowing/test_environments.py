@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from hmz.coganchor import settings
-from hmz.coganchor.machines import AnchoredConfig, store
+from hmz.coganchor.machines import store
 from hmz.flows import (
     EnvBackendKind,
     EnvConnectionError,
@@ -138,10 +138,59 @@ async def test_probing_learns_what_a_machine_has_and_leaves_any_other_driver_alo
 # ------------------------------------------------------------------------------- over ssh
 
 
-def test_a_saved_ssh_host_is_reached_as_it_says_by_its_own_name(
-    saved: dict[tuple[str, str], Runtime],
+@pytest.fixture
+def ssh(
+    monkeypatch: pytest.MonkeyPatch, saved: dict[tuple[str, str], Runtime]
+) -> dict[str, dict[str, Any]]:
+    """The ssh backend, found as a package; each runtime of it saved, by name, its settings."""
+    from hmz.runtime.backending import finding
+    from hmz.runtime.flowing import environing_backend
+
+    package = types.SimpleNamespace(
+        id="ssh",
+        root=Path("/builtin/ssh"),
+        manifest=types.SimpleNamespace(
+            backend=types.SimpleNamespace(here_default=False, address=".*")
+        ),
+    )
+    kept: dict[str, dict[str, Any]] = {}
+
+    def named(id_: str) -> object | None:
+        return package if id_ == "ssh" else None
+
+    def settings_of(backend: str, runtime: str) -> dict[str, Any] | None:
+        assert backend == "ssh"
+        said = kept.get(runtime)
+        return {**said, "name": runtime} if said is not None else None
+
+    class Opened(environing_backend.BackendMachine):
+        """A machine of the backend, kept where a test can look at it."""
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    made: list[environing_backend.BackendMachine] = []
+    monkeypatch.setattr(finding, "named", named)
+    monkeypatch.setattr(environing_backend, "settings_of", settings_of)
+    monkeypatch.setattr(environing_backend, "BackendMachine", Opened)
+    monkeypatch.setattr(environing_backend, "made", made, raising=False)
+    del saved
+    return kept
+
+
+def _opened() -> Any:
+    """The one machine of the ssh backend made."""
+    from hmz.runtime.flowing import environing_backend
+
+    (machine,) = cast("Any", environing_backend).made
+    return machine
+
+
+def test_a_saved_ssh_host_is_opened_by_the_ssh_backend_by_its_own_name(
+    ssh: dict[str, dict[str, Any]],
 ) -> None:
-    saved[machines.SSH, "gpu"] = Runtime(name="gpu", ssh_target="ssh://me@gpu.lan:2222")
+    ssh["gpu"] = {"host": "gpu.lan", "user": "me", "port": 2222}
 
     driver = open_env(_spec(EnvBackendKind.SSH, "gpu", "~/repo/./x/.."))
 
@@ -151,110 +200,90 @@ def test_a_saved_ssh_host_is_reached_as_it_says_by_its_own_name(
         PurePosixPath("~/repo"),
     )
     assert not driver.available, "nothing is reached until something is asked"
-    placement = driver.placement()
-    assert placement.machine is not None
+    machine = _opened()
+    assert machine.config == {
+        "host": "gpu.lan",
+        "user": "me",
+        "port": 2222,
+        "name": "gpu",
+    }
+    assert machine.address == ""
 
 
-def test_a_host_in_brackets_is_handed_to_ssh_as_it_is(
-    saved: dict[tuple[str, str], Runtime],
+def test_a_host_in_brackets_is_handed_to_the_ssh_backend_as_it_is(
+    ssh: dict[str, dict[str, Any]],
 ) -> None:
-    saved[machines.SSH, "me@box:22"] = Runtime(ssh_target="ssh://elsewhere")
+    ssh["me@box:22"] = {"host": "elsewhere"}
 
     driver = open_env(_spec(EnvBackendKind.SSH, "[me@box:22]", "/srv/x"))
 
-    assert driver.provider == "me@box:22"
-    machine = driver.placement().machine
-    assert isinstance(machine, AnchoredConfig)
-    assert machine.anchor.target == "ssh://me@box:22", "not the runtime saved under it"
+    assert driver.provider == "[me@box:22]"
+    machine = _opened()
+    assert machine.address == "me@box:22", "not the runtime saved under it"
 
 
 @pytest.mark.parametrize(
     ("provider", "why"),
     [
-        ("nobody", "no ssh host is saved as 'nobody'"),
+        (
+            "nobody",
+            (
+                r"no ssh runtime is saved as 'nobody': add one as runtimes\.ssh\.nobody "
+                r"in /settings\.toml, or name one not saved as ssh@\[nobody\]"
+            ),
+        ),
         (
             "broken",
             r"cannot be read; fix or remove it: runtimes\.ssh\.broken in /settings",
         ),
-        ("[not a host]", "not an ssh host"),
     ],
 )
 def test_an_ssh_host_nobody_can_reach_is_unavailable(
-    saved: dict[tuple[str, str], Runtime], provider: str, why: str
+    ssh: dict[str, dict[str, Any]], provider: str, why: str
 ) -> None:
+    del ssh
     with pytest.raises(EnvUnavailable, match=why):
         open_env(_spec(EnvBackendKind.SSH, provider))
 
 
 @pytest.mark.parametrize("workdir", ["relative", "~/../x"])
 def test_an_ssh_workdir_neither_absolute_nor_under_home_is_unavailable(
-    saved: dict[tuple[str, str], Runtime], workdir: str
+    ssh: dict[str, dict[str, Any]], workdir: str
 ) -> None:
-    saved[machines.SSH, "gpu"] = Runtime()
+    ssh["gpu"] = {"host": "h"}
 
     with pytest.raises(EnvUnavailable):
         open_env(_spec(EnvBackendKind.SSH, "gpu", workdir))
 
 
-# ---------------------------------------------------------------------- docker, swarm, Apple
+# ---------------------------------------------------------------------------------- docker
 
 
-_RUNTIMES = [
-    (EnvBackendKind.DOCKER, machines.DOCKER, "docker host"),
-    (EnvBackendKind.SWARM, machines.SWARM, "docker swarm"),
-]
+def test_docker_is_opened_by_its_package_on_a_runtime_saved_or_the_default_here() -> (
+    None
+):
+    settings.changes(
+        lambda kept: (
+            kept.setdefault("runtimes", {})
+            .setdefault("docker", {})
+            .update(box={"endpoint": "local", "workdir": "/srv", "fallback": []})
+        )
+    )
 
+    named = open_env(_spec(EnvBackendKind.DOCKER, "box"))
+    default = open_env(_spec(EnvBackendKind.DOCKER, workdir="~/repo"))
 
-@pytest.mark.parametrize(("backend", "kind", "called"), _RUNTIMES)
-def test_a_runtime_e_names_one_saved_or_the_default_here(
-    saved: dict[tuple[str, str], Runtime],
-    backend: EnvBackendKind,
-    kind: str,
-    called: str,
-) -> None:
-    saved[kind, "box"] = Runtime(image="debian:13")
-
-    named = open_env(_spec(backend, "box"))
-    default = open_env(_spec(backend))
-
+    assert isinstance(named, MachineEnvDriver)
     assert (named.backend, named.provider, named.workdir) == (
-        backend,
+        EnvBackendKind.DOCKER,
         "box",
         PurePosixPath("/srv/x"),
     )
-    assert (default.backend, default.provider) == (backend, "local")
+    # Where `~` is, is the backend's to say once it brings the container up.
+    assert (default.provider, default.workdir) == ("", PurePosixPath("~/repo"))
     assert not named.available
-
-
-@pytest.mark.parametrize(("backend", "kind", "called"), _RUNTIMES)
-def test_a_runtime_nobody_saved_or_that_cannot_be_read_is_unavailable(
-    saved: dict[tuple[str, str], Runtime],
-    backend: EnvBackendKind,
-    kind: str,
-    called: str,
-) -> None:
-    with pytest.raises(EnvUnavailable, match=f"{called} 'nobody' not found"):
-        open_env(_spec(backend, "nobody"))
-    with pytest.raises(EnvUnavailable, match=rf"runtimes\.{kind}\.broken"):
-        open_env(_spec(backend, "broken"))
-
-
-@pytest.mark.parametrize(
-    ("backend", "kind"),
-    [(EnvBackendKind.DOCKER, machines.DOCKER), (EnvBackendKind.SWARM, machines.SWARM)],
-)
-def test_a_home_workdir_is_only_for_a_daemon_on_this_machine(
-    saved: dict[tuple[str, str], Runtime], backend: EnvBackendKind, kind: str
-) -> None:
-    saved[kind, "remote"] = Runtime(endpoint="tcp://elsewhere:2376")
-    saved[kind, "broken-endpoint"] = Runtime(endpoint="broken")
-
-    here = open_env(_spec(backend, workdir="~/repo"))
-
-    assert here.workdir == PurePosixPath(Path.home() / "repo")
-    for name in ("remote", "broken-endpoint"):
-        with pytest.raises(EnvUnavailable, match="must be an absolute path"):
-            open_env(_spec(backend, name, "~/repo"))
+    with pytest.raises(EnvUnavailable, match="no docker runtime is saved as 'nobody'"):
+        open_env(_spec(EnvBackendKind.DOCKER, "nobody"))
 
 
 # ------------------------------------------------------------------------------ settling

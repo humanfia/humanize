@@ -134,12 +134,6 @@ def _raised(error: RpcError) -> Exception:
     return EnvError(error.message)
 
 
-def _heard(answered: asyncio.Future[Any]) -> None:
-    """Takes what a call given up on was answered with, which nobody waits for."""
-    if not answered.cancelled():
-        answered.exception()
-
-
 class Host:
     """One backend's host process, as this process calls it.
 
@@ -296,15 +290,10 @@ class Host:
                 raise self._gone(why) from None
             except RpcError as why:
                 raise _raised(why) from None
-            # Waited for, never cancelled: the call's own future is settled by the session.
-            answered = asyncio.wrap_future(pending.future)
             try:
-                await asyncio.wait({answered})
-                return answered.result()
+                # Shielded: the call's own future is settled by the session, never cancelled.
+                return await asyncio.shield(asyncio.wrap_future(pending.future))
             except asyncio.CancelledError:
-                # What the call is answered with now -- its being given up, mostly -- is
-                # nobody's to hear: taken, so that it is not logged as never retrieved.
-                answered.add_done_callback(_heard)
                 with contextlib.suppress(Closed):
                     peer.notify("cancel", {"token": token})
                 if method == "open":
@@ -320,7 +309,7 @@ class Host:
     async def can(self) -> frozenset[str]:
         """What the backend does besides opening, closing and checking.
 
-        Each of `sweep`, `discover` and `exec` that it does.
+        Each of `sweep`, `discover`, `exec` and `address` that it does.
         """
         if self._can is None:
             said: dict[str, Any] = await self.call("describe") or {}
@@ -362,9 +351,25 @@ class Host:
         """Takes down what runs that died left on a runtime, where the backend can."""
         await self.call("sweep", {"config": dict(config)})
 
-    async def discover(self) -> list[dict[str, Any]]:
-        """The runtimes the backend finds set up on this machine, each its settings."""
-        return [dict(one) for one in await self.call("discover") or ()]
+    async def discover(self, source: str = "") -> list[dict[str, Any]]:
+        """The runtimes the backend finds set up on this machine, each its settings.
+
+        Args:
+          source: Where it is to look, as it reads it, or "" for where it looks by default.
+        """
+        params = {"source": source} if source else {}
+        return [dict(one) for one in await self.call("discover", params) or ()]
+
+    async def address(self, address: str) -> dict[str, Any]:
+        """The runtime a machine nobody saved is, its settings, as the backend reads it.
+
+        Args:
+          address: What `-e` wrote in brackets.
+
+        Raises:
+          EnvUnavailable: If the backend takes no such address.
+        """
+        return dict(await self.call("address", {"address": address}))
 
 
 #: Every host this process started, by the process, the backend and where it is.

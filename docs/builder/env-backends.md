@@ -8,8 +8,12 @@ description: Write the kind of machine environments are brought up on, as a pack
 An env backend is the kind of machine an environment is brought up on: what `-e <backend>@<runtime>/<path>` names before the `@`. This machine, an ssh host, a container on a docker daemon and a job on a Slurm cluster are each one, and a sandbox platform of your own can be one too. A backend is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root, and is written against `hmz.envbackends`.
 
 ::: warning In progress
-hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages shipped with hmz (`apple-container` and `slurm` already are); until each has, hmz opens it itself. A package found under the id of one of them opens its environments in its place, a package installed or put in a workspace ahead of the one hmz ships.
+hmz finds backend packages and opens environments through them, and `-e` takes the id of any backend found. hmz's own backends (`local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`) are moving onto packages (`ssh`, `docker`, `swarm`, `apple-container` and `slurm` are already); until each has, hmz opens it itself, and a package found under its id opens its environments in its place. [`hmz/src/hmz/envbackends/builtin/docker/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/envbackends/builtin/docker) is a worked example of a backend that shares a runtime between runs, sweeps what dead runs left and checks a runtime for the settings page.
 :::
+
+## A worked example: `swarm`
+
+hmz's own `swarm` backend is a package like any other, shipped inside hmz at `hmz/src/hmz/envbackends/builtin/swarm/` and found as `builtin`, so a package of id `swarm` in your workspace or your user directory stands in for it. Its `hmz.toml` says `pool = "accelerated"`, `env-mixins = ["cpu", "memory", "gpu", "image"]` and `here-default = true`, so `-e swarm/<path>` is the swarm this machine manages. Its `open` holds the runtime with `sharing.held_async`, counts what its running services hold off their labels, creates one service of one task, lets go of the runtime, and waits for a node to take the task, reporting each step through `req.progress`. It answers a sandbox whose `target` is `docker://<container>@<daemon of that node>`, so coganchor reaches the task as it reaches any container; `sweep` removes the services of runs that died, and `check` asks the manager which of its nodes may take a task.
 
 ## The package
 
@@ -24,6 +28,7 @@ object = "sandbox_backend:SandboxBackend"
 env-mixins = ["cpu", "memory"]         # cpu, memory, gpu, image
 pool = "compute"                       # accelerated | compute | none
 here-default = false
+address = '[a-z0-9-]+'                 # optional: -e sandbox@[<address>]/<path>
 ```
 
 `object` is `<module>:<attr>`, the module a dotted path from the package's root. It names a class whose instance made with no arguments is an `EnvBackend`, or such an instance. `env-mixins` says which machine mixins of `hmz.flows` an environment role on this backend may declare, and `pool` which pool roles it can fill. The whole format is `prot/envbackend/schemas/env-backend.schema.json`.
@@ -36,14 +41,15 @@ A backend has three methods, each `async`:
 
 - `open(config, req) -> Sandbox` brings a machine up for a role, or answers the one already up under `req.name`. It may wait as long as the machine takes, and report how it goes through `req.progress`. It raises `ResourceUnmet` when the runtime has not got what the role asks, `EnvUnavailable` when no machine can be had, and `EnvConnectionError` when what the runtime names cannot be reached.
 - `close(sandbox)` takes the machine down. Closing one already gone is not an error.
-- `check(config) -> Check` says whether a runtime is usable, as the settings page's check does.
+- `check(config) -> Check` says whether a runtime is usable, as the settings page's check does. Its `details` may carry what else it found for the page to show: `version`, `short` (what the runtime is set to hand out and has not got), `gpus`, `usable`, `runtimes`, `home` and `nodes`.
 
 A `Sandbox` says how hmz reaches the machine. Its `target` is any target coganchor reads: `local`, `ssh://…`, `docker://…`, `apple-container://…`, `slurm://…`, or `exec://…`. Files, commands and terminals there are then coganchor's, the same on every backend.
 
 A backend may also have:
 
 - `sweep(config)`, which takes down machines that runs which died left behind.
-- `discover() -> list[Config]`, which finds runtimes already set up on this machine, such as the hosts of an ssh config.
+- `discover(source="") -> list[Config]`, which finds runtimes already set up on this machine, such as the hosts of an ssh config. `source` is where to look, such as another ssh config file; hmz passes it only when somebody names one, so a backend that looks in one place may take no argument.
+- `address(address) -> Config`, which reads a machine nobody saved a runtime for as the runtime it would be. Say what such an address may be as `address` under `[backend]`, a regular expression the whole of it must match: `-e <backend>@[<address>]/<path>` then names that machine, and brackets after a backend that says none are refused.
 - `exec(handle, argv, stdin, stdout, stderr) -> int`, which runs a command on a machine no command line reaches. Its sandboxes' target is `exec`: hmz reaches such a machine through a bridge, a process that loads the backend and calls `exec` for each command coganchor runs there.
 
 ```python [sandbox_backend.py]
@@ -82,8 +88,9 @@ hmz opens a machine the first time a role's environment is used, after asking `s
 
 - A `target` of `local` is this machine. hmz runs commands and reads and writes files here directly, as it does for `local/<path>`, and an agent working there runs here too.
 - Any other `target` is reached through coganchor, which ships its `coganchor` program there and runs an anchor. Files, commands and terminals go over the anchor, and an agent working there is put on it.
-- `resources`, where the sandbox gives it, is what a flow's resource mixins see. Otherwise hmz reads what the machine has, and so it does for each field of `resources` the backend leaves unset: a job given CPUs and memory may leave its node's GPU memory to be read.
-- `mirrors`, where the sandbox gives one, is an absolute directory on this machine under which an agent working on the machine keeps its mirror of the workdir. Give one when the machine and this one share a filesystem, as a cluster's nodes do: otherwise the mirror is at the workdir's own path here, which would be the workdir itself. Remove it on `close` and `sweep`.
+- `resources`, where the sandbox gives it, is what a flow's resource mixins see. Otherwise hmz reads what the machine has. A field of `Resources` the backend leaves unset is also read off the machine: a container given a memory limit and no CPU limit sets `memory` alone, and has every CPU its host has.
+- A `~/...` workdir the backend answers absolute, as `workdir`, says where `~` is: hmz reads `~` as that home there, not the home of whoever commands run as on the machine. A container whose directories are this machine's does this.
+- A machine hmz brought up (`managed`) is reached with the agent's mirror of each workdir kept on this machine with the environment, and removed when it closes. A backend sets `mirrored` to have that for a machine it did not bring up too: one whose files may be this machine's own at the same paths, such as a running container holding a directory of this machine, where a mirror at that path would be the directory itself.
 
 A backend that runs commands itself answers `target="exec"`:
 
@@ -126,6 +133,16 @@ host = "big.sandbox.example.com"
 
 An `-e` naming no runtime, `sandbox/<path>`, opens with the `Config`'s defaults.
 
+## A worked example: ssh
+
+hmz's own ssh backend is a package like any other, shipped inside hmz at `hmz/src/hmz/envbackends/builtin/ssh/`, and found and run exactly as a backend you install is. It is a short read:
+
+- Its `Config` is an ssh host and everything `ssh` is told to reach it: `host`, `user`, `port`, `identity_file`, `proxy_jump`, `options`, or an ssh config `alias` and the `config` file it came from.
+- `open` brings nothing up. It answers the coganchor target that reaches the host, `ssh://[user@]host[:port][?KEYWORD=VALUE&...]`, with `managed=False`, so hmz never takes the host down.
+- `check` runs one short script down that same road, with nobody to type a password, and answers where home is and the CPUs, memory and GPUs found.
+- `discover` offers each `Host` of an ssh config by its alias, which is what `hmz runtimes hosts` and `hmz runtimes import` list and save.
+- `address` reads `[user@]host[:port]`, which its `hmz.toml` allows in brackets as `address = '...'`: `-e box=ssh@[me@gpu-box:2222]/srv/x` reaches a host nobody saved.
+
 ## Sharing a runtime between runs
 
 A runtime that hands out a pool of machines, such as a docker daemon or a cluster, is shared between every run on this machine that asks it. `hmz.envbackends.sharing` does that accounting for any backend:
@@ -144,7 +161,7 @@ hmz's own backends are packages like any other, under `hmz/src/hmz/envbackends/b
 - `close` deletes the container, by its name alone where another process's host started it; `sweep`, which hmz calls before `open`, takes down the containers `stale` says dead runs left; `check` asks `container system status` and holds the runtime up against what the Mac has.
 ## Another worked example: `slurm`
 
-hmz's own `slurm` backend is a package of this kind, in `hmz/src/hmz/envbackends/builtin/slurm/`. Its `hmz.toml` says `env-mixins = ["cpu", "memory", "gpu", "image"]` (a job is no container, so a declared image is read past, as it always was), `pool = "accelerated"` and `here-default = true`, so `slurm/<path>` is a job asked for with the cluster's defaults. Its `Config` is the runtime's fields (`partition`, `account`, `max_jobs`, `max_wait`, …). `open` holds the runtime with `sharing.held_async`, counts the jobs it already has from the labels in their comments, works out the share with `sharing.shared`, and submits a job labelled with `sharing.labels`, then lets go of the lock and waits in the queue, telling `req.progress` each state the job is seen in. Cancelled, or waiting longer than `max_wait`, it cancels the job. Once the job runs it answers the target `slurm://<job>`, the resources it asked for, and a `mirrors` directory, since the job's node shares this machine's filesystem. `sweep` cancels the jobs whose run is gone.
+hmz's own `slurm` backend is a package of this kind, in `hmz/src/hmz/envbackends/builtin/slurm/`. Its `hmz.toml` says `env-mixins = ["cpu", "memory", "gpu", "image"]` (a job is no container, so a declared image is read past, as it always was), `pool = "accelerated"` and `here-default = true`, so `slurm/<path>` is a job asked for with the cluster's defaults. Its `Config` is the runtime's fields (`partition`, `account`, `max_jobs`, `max_wait`, …). `open` holds the runtime with `sharing.held_async`, counts the jobs it already has from the labels in their comments, works out the share with `sharing.shared`, and submits a job labelled with `sharing.labels`, then lets go of the lock and waits in the queue, telling `req.progress` each state the job is seen in. Cancelled, or waiting longer than `max_wait`, it cancels the job. Once the job runs it answers the target `slurm://<job>`, the resources it asked for; hmz keeps the agent's mirror of the workdir apart, as for every machine it brought up, since the job's node shares this machine's filesystem. `sweep` cancels the jobs whose run is gone.
 
 ## Next
 

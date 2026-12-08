@@ -8,7 +8,7 @@ them; the workdir is the path it has there, which a cluster's shared filesystem 
 it has here too. The job itself only holds the allocation (:mod:`hmz.coganchor.machines.slurm`):
 once it runs it is the target `slurm://<job>`, which coganchor's controller reaches as the
 cluster reaches a running job, `srun --overlap`, and opens an anchor there. An agent working on
-it runs here, in a mirror of the workdir under Humanize's state directory, never the workdir
+it runs here, in the mirror Humanize keeps of a machine it brought up, never the workdir
 itself, which is the same directory on this machine.
 
 What a runtime may hand out -- how many jobs, how many CPUs and bytes all told -- is shared
@@ -20,7 +20,8 @@ must not keep every other run here out of it. While it waits, how it waits is re
 job's state and Slurm's reason, then its node -- and a job that waits longer than the runtime's
 `max_wait` is cancelled and the run told why Slurm said it was waiting; one whose `open` is
 given up on is cancelled too. A run that died without cancelling its jobs leaves them labelled
-with its host and process, and :meth:`SlurmBackend.sweep` cancels any whose process is gone.
+with its host and process -- the process the backend's host opens machines for, not the host's
+own -- and :meth:`SlurmBackend.sweep` cancels any whose process is gone.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ import subprocess
 import time
 from typing import TYPE_CHECKING, Any, cast
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, JsonValue, field_validator, model_validator
 
 from hmz.envbackends import (
     Check,
@@ -65,7 +66,8 @@ _ID = "slurm"
 #: What the runtime is called in a job's labels where none is named: the cluster's defaults.
 _DEFAULTS = "local"
 
-#: The label a job carries its name under, which its mirrors here are kept by.
+#: The label a job carries the name of what it was opened as, which its mirrors here are kept
+#: by: the request's name, or the job's own for a job an older Humanize submitted.
 NAME = "humanize.name"
 
 #: How long the cluster is given to answer each question asked of it while its runtime is held.
@@ -287,12 +289,17 @@ class SlurmBackend:
                         python=config.python,
                         via=config.via,
                         sbatch_args=config.run_args,
-                        labels=sharing.labels(
-                            provider,
-                            req.role,
-                            share,
-                            {**req.labels, NAME: name},
-                        ),
+                        labels={
+                            **sharing.labels(
+                                provider,
+                                req.role,
+                                share,
+                                {**req.labels, NAME: req.name},
+                            ),
+                            # The process this host opens machines for, which outlives a
+                            # host of it that died and was started again.
+                            sharing.PID: _opener(),
+                        },
                         placing=float(config.max_wait) if config.max_wait else None,
                     ).create()
                 except ValueError as error:
@@ -319,21 +326,19 @@ class SlurmBackend:
             target=anchor.target,
             workdir=workdir,
             resources=Resources(**given),
-            mirrors=str(_mirrors(name)),
         )
 
     async def close(self, sandbox: Sandbox) -> None:
-        """Cancels a job `open` submitted, and takes away the mirrors kept of it here."""
+        """Cancels a job `open` submitted; Humanize takes away the mirrors kept of it here."""
         job, _, name = sandbox.handle.partition(":")
         for opened, box in list(self._opened.items()):
             if box.handle == sandbox.handle:
                 del self._opened[opened]
                 self._opening.pop(opened, None)
+        del name
         if job.isdigit():
             with contextlib.suppress(OSError):
                 await asyncio.to_thread(_cancelled, job)
-        if name:
-            await asyncio.to_thread(shutil.rmtree, _mirrors(name), ignore_errors=True)
 
     async def sweep(self, config: ClusterConfig) -> None:
         """Cancels every job of this user's runs on the runtime whose run is gone.
@@ -536,6 +541,11 @@ async def _placed(
         pause = min(pause * 2, POLL_MOST)
 
 
+def _opener() -> str:
+    """The process this one -- the backend's host -- opens machines for: its parent."""
+    return str(os.getppid())
+
+
 def _cancelled(job: str) -> None:
     """Cancels a job, asking for so long at most.
 
@@ -621,19 +631,19 @@ def _checked(config: ClusterConfig, seconds: float) -> Check:
     if config.memory > memory:
         short.append(f"it is to hand out {config.memory} bytes and has {memory}")
     resources = Resources(cpu_count=math.floor(cpus), memory=memory)
-    nodes = tuple(sorted(seen))
+    nodes = sorted(seen)
+    details: dict[str, JsonValue] = {
+        "version": version,
+        "nodes": list[JsonValue](nodes),
+        "short": list[JsonValue](short),
+    }
     if short:
         return Check(
-            ok=False,
-            message="; ".join(short),
-            resources=resources,
-            version=version,
-            nodes=nodes,
+            ok=False, message="; ".join(short), resources=resources, details=details
         )
     return Check(
         ok=True,
-        version=version,
-        nodes=nodes,
+        details=details,
         message=(
             f"Slurm {version}; {len(nodes)} node{'s' if len(nodes) != 1 else ''} may "
             f"take a job: {', '.join(nodes)}"

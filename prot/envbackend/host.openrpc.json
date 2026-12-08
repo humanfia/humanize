@@ -12,7 +12,7 @@
     {
       "name": "describe",
       "summary": "Say what the backend does besides open, close and check.",
-      "description": "Answers `can`, each of `sweep`, `discover` and `exec` the backend is (`CanSweep`, `CanDiscover`, `CanExec`).",
+      "description": "Answers `can`, each of `sweep`, `discover`, `exec` and `address` the backend is (`CanSweep`, `CanDiscover`, `CanExec`, `CanAddress`).",
       "params": [
         {
           "name": "token",
@@ -90,7 +90,7 @@
     {
       "name": "open",
       "summary": "Bring a machine up for a role, or answer the one up under its name.",
-      "description": "Validates `config` as the backend's `Config` (409 `EnvUnavailable` where it is not) and `request` as an `OpenRequest`, then awaits `open`. While it runs, each line the backend gives `request.progress` is sent as a `progress` notification under the call's token. Where the backend answers a sandbox whose `target` is `exec` and it is a `CanExec`, the sandbox is answered with `target` the `exec://` target whose argv is `<python> -m hmz.envbackends.bridge [--site DIR] PACKAGE RUNTIME HANDLE --`, PACKAGE absolute and RUNTIME `config.name` or `-`, each word percent-encoded; `exec` from any other backend is 409 `EnvError`. The sandbox is answered with only the fields the backend set, `resources`' own included, so that one left unset reads as what the machine is found to have.",
+      "description": "Validates `config` as the backend's `Config` (409 `EnvUnavailable` where it is not) and `request` as an `OpenRequest`, then awaits `open`. While it runs, each line the backend gives `request.progress` is sent as a `progress` notification under the call's token. Where the backend answers a sandbox whose `target` is `exec` and it is a `CanExec`, the sandbox is answered with `target` the `exec://` target whose argv is `<python> -m hmz.envbackends.bridge [--site DIR] PACKAGE RUNTIME HANDLE --`, PACKAGE absolute and RUNTIME `config.name` or `-`, each word percent-encoded; `exec` from any other backend is 409 `EnvError`.",
       "params": [
         {
           "name": "config",
@@ -281,8 +281,17 @@
     {
       "name": "discover",
       "summary": "The runtimes set up already on this machine.",
-      "description": "Awaits `discover` where the backend is a `CanDiscover`, answering each runtime's settings with its `name`; answers an empty list for one that is not.",
+      "description": "Awaits `discover` where the backend is a `CanDiscover`, answering each runtime's settings with its `name`; answers an empty list for one that is not. With `source`, awaits `discover(source)`; without, or with \"\", awaits `discover()` with no argument.",
       "params": [
+        {
+          "name": "source",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "default": ""
+          },
+          "description": "Where the backend is to look, as it reads it -- for ssh, an ssh config file; \"\" or absent for where it looks by default."
+        },
         {
           "name": "token",
           "required": false,
@@ -299,6 +308,53 @@
           "items": {
             "$ref": "#/components/schemas/Config"
           }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/MethodNotFound"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/BackendError"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "address",
+      "summary": "The runtime a machine nobody saved is.",
+      "description": "Awaits `address` where the backend is a `CanAddress`, answering the runtime's settings with `name` \"\": what `-e <id>@[<address>]/<path>` is opened with, as a saved runtime's settings are. Answers 409 `EnvUnavailable` for a backend that is not a `CanAddress`, and for an address the backend refuses.",
+      "params": [
+        {
+          "name": "address",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "What `-e` wrote between the brackets, which the package's `[backend] address` matched whole."
+        },
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Token"
+          },
+          "description": "What a `cancel` notification names this call by, and a `progress` notification is sent under."
+        }
+      ],
+      "result": {
+        "name": "runtime",
+        "schema": {
+          "$ref": "#/components/schemas/Config"
         }
       },
       "errors": [
@@ -367,7 +423,7 @@
       },
       "Config": {
         "type": "object",
-        "description": "A runtime's settings as `runtimes.<backend>.<runtime>` keeps them, less `fallback` and `workdir`, with `name` the runtime's name (\"\" for none); validated as the backend's `Config`, which refuses a key it does not declare.",
+        "description": "A runtime's settings as `runtimes.<backend>.<runtime>` keeps them, less `fallback` and `workdir` (and `harness` and `affinity`, which an earlier hmz wrote), with `name` the runtime's name (\"\" for none); validated as the backend's `Config`, which refuses a key it does not declare.",
         "properties": {
           "name": {
             "type": "string"
@@ -467,7 +523,8 @@
             "type": "string"
           },
           "resources": {
-            "$ref": "#/components/schemas/Resources"
+            "$ref": "#/components/schemas/Resources",
+            "description": "What the machine was given; an amount left out is what the machine is found to have once reached."
           },
           "managed": {
             "type": "boolean"
@@ -479,8 +536,9 @@
               "machine"
             ]
           },
-          "mirrors": {
-            "type": "string"
+          "mirrored": {
+            "type": "boolean",
+            "description": "Whether an agent anchored to an unmanaged machine works in a mirror of its own kept with the environment, as one anchored to a managed machine does, rather than at the workdir's own path."
           }
         }
       },
@@ -506,14 +564,9 @@
               }
             ]
           },
-          "version": {
-            "type": "string"
-          },
-          "nodes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+          "details": {
+            "type": "object",
+            "description": "What else was found, by name: `version` (string), `short`, `gpus`, `runtimes`, `nodes` (arrays of strings), `usable` (array of strings, or null) and `home` (string) are shown by the settings page; anything else is ignored."
           }
         }
       },
@@ -529,7 +582,8 @@
               "enum": [
                 "sweep",
                 "discover",
-                "exec"
+                "exec",
+                "address"
               ]
             }
           }

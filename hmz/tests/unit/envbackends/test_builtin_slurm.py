@@ -206,12 +206,12 @@ async def test_a_job_is_submitted_with_its_share_labelled_and_reached_where_it_r
         "worker",
         str(os.getuid()),
     )
-    assert (labels[HOST], labels[PID]) == (socket.gethostname(), str(os.getpid()))
+    # The process the host opens machines for: the host's parent, here this test's.
+    assert (labels[HOST], labels[PID]) == (socket.gethostname(), str(os.getppid()))
     assert made["name"].startswith("humanize-c-worker-")
-    assert labels[NAME] == made["name"]
+    assert labels[NAME] == "hmz-c-worker-1"
     assert (box.target, box.workdir) == ("slurm://77", "/srv/x")
     assert box.handle == f"77:{made['name']}"
-    assert box.mirrors == str(tmp_path / "state" / "envs" / "mirrors" / made["name"])
     assert box.resources.model_fields_set == {"cpu_count", "memory", "gpu_count"}
     assert (box.resources.cpu_count, box.resources.memory, box.resources.gpu_count) == (
         4,
@@ -362,12 +362,7 @@ def _scancels(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     return ran
 
 
-async def test_closing_cancels_the_job_and_takes_its_mirrors_away(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(hmz, "state", lambda: tmp_path)
-    mirrors = tmp_path / "envs" / "mirrors" / "humanize-c-1"
-    mirrors.mkdir(parents=True)
+async def test_closing_cancels_the_job(monkeypatch: pytest.MonkeyPatch) -> None:
     ran = _scancels(monkeypatch)
 
     await SlurmBackend().close(
@@ -375,7 +370,6 @@ async def test_closing_cancels_the_job_and_takes_its_mirrors_away(
     )
 
     assert ran == [["scancel", "77"]]
-    assert not mirrors.exists()
 
 
 async def test_a_job_left_by_a_run_that_is_gone_is_swept(
@@ -417,6 +411,7 @@ async def test_a_check_counts_the_nodes_that_may_take_a_job(
 
     assert said.ok
     assert said.message == "Slurm 23.11.4; 2 nodes may take a job: n1, n2"
+    assert said.details == {"version": "23.11.4", "nodes": ["n1", "n2"], "short": []}
     assert said.resources is not None
     assert (said.resources.cpu_count, said.resources.memory) == (16, 32000 << 20)
 
@@ -432,4 +427,8 @@ async def test_a_check_says_what_a_runtime_is_short_of(
     assert said.message == (
         "no node of partition gpu may take a job; it is to hand out 4 CPUs and has 0"
     )
+    assert said.details["short"] == [
+        "no node of partition gpu may take a job",
+        "it is to hand out 4 CPUs and has 0",
+    ]
     assert said.resources is not None

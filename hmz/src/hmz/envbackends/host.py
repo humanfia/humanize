@@ -15,10 +15,10 @@ that nothing it says can be taken for a message.
 
 It lives exactly as long as the process that started it: it reads its standard input until
 that ends, which is when its opener closes it or dies, and then gives up every call still
-being carried out and exits. The `humanize.pid` label :func:`hmz.envbackends.sharing.labels`
-writes here is its opener's number, not its own: a process alive for as long as the run that
-brought the machine up, even across a host of it that died and was started again. A machine
-whose process is gone was left by a run that is gone too.
+being carried out and exits. That is what makes the `humanize.pid` label
+:func:`hmz.envbackends.sharing.labels` writes -- this process's number -- name a process alive
+for as long as the run that brought the machine up: a machine whose process is gone was left
+by a run that is gone too.
 
 Every call is carried out as a task of its own on one event loop, so that a backend's methods
 are called concurrently, as :class:`~hmz.envbackends.EnvBackend` says they may be. One that
@@ -47,6 +47,7 @@ from hmz.flows import EnvError, EnvUnavailable, ResourceUnmet
 from hmz.rpc import Closed, Code, Peer, RpcError
 
 from . import (
+    CanAddress,
     CanDiscover,
     CanExec,
     CanSweep,
@@ -54,7 +55,6 @@ from . import (
     Config,
     OpenRequest,
     Sandbox,
-    sharing,
 )
 from ._loaded import loaded, put_first
 
@@ -72,7 +72,16 @@ __all__ = ["BRIDGED", "METHODS", "bridge", "main"]
 BRIDGED = "exec"
 
 #: Every method a host serves, as `prot/envbackend/host.openrpc.json` states them.
-METHODS = ("describe", "config-schema", "open", "close", "check", "sweep", "discover")
+METHODS = (
+    "describe",
+    "config-schema",
+    "open",
+    "close",
+    "check",
+    "sweep",
+    "discover",
+    "address",
+)
 
 #: What an error the backend raised is answered with: its kind, by name, is in its `data`.
 FAILED = Code.CONFLICT
@@ -190,6 +199,7 @@ class _Served:
             "check": self.check,
             "sweep": self.sweep,
             "discover": self.discover,
+            "address": self.address,
         }.get(name)
 
     async def describe(
@@ -203,6 +213,7 @@ class _Served:
                 ("sweep", CanSweep),
                 ("discover", CanDiscover),
                 ("exec", CanExec),
+                ("address", CanAddress),
             )
             if isinstance(backend, kind)
         ]
@@ -235,7 +246,8 @@ class _Served:
                 )
             target = bridge(self.package, self.site, config.name, box.handle)
             box = box.model_copy(update={"target": target})
-        # Only what the backend set: a field it left unset is read as what the machine has.
+        # What the backend left unset is left out, so that the opener reads it as unset: a
+        # field of `resources` the backend did not say is one read off the machine.
         return box.model_dump(mode="json", exclude_unset=True)
 
     async def close(
@@ -270,12 +282,36 @@ class _Served:
     async def discover(
         self, params: dict[str, Any], progress: Callable[[str], None]
     ) -> list[dict[str, Any]]:
-        del params, progress
+        del progress
         backend = self._held()
         if not isinstance(backend, CanDiscover):
             return []
-        found = await cast("CanDiscover[Config]", backend).discover()
+        discovering = cast("CanDiscover[Config]", backend)
+        source: object = params.get("source")
+        # Passed only where somebody named a place, so that a backend whose `discover`
+        # takes no argument is served as well.
+        found = (
+            await discovering.discover(source)
+            if isinstance(source, str) and source
+            else await discovering.discover()
+        )
         return [one.model_dump(mode="json") for one in found]
+
+    async def address(
+        self, params: dict[str, Any], progress: Callable[[str], None]
+    ) -> dict[str, Any]:
+        del progress
+        backend = self._held()
+        if not isinstance(backend, CanAddress):
+            raise EnvUnavailable(
+                "this env backend reaches no machine nobody saved: name a runtime saved "
+                "for it"
+            )
+        given: object = params.get("address")
+        said = cast("object", await backend.address(str(given or "")))
+        if not isinstance(said, Config):
+            raise EnvError(f"address answered {type(said).__name__}, not a Config")
+        return said.model_dump(mode="json")
 
 
 async def _serve(served: _Served, read: int, write: int) -> None:
@@ -360,9 +396,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.site:
         put_first(args.site)
-    # What this host brings up is its opener's: labelled with that process, not this one, a
-    # machine outlives a host that died and was started again while its opener goes on.
-    sharing._serves(os.getppid())  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
     # The messages go out of the standard output this was started with, and anything the
     # backend prints out of the standard error instead.
     write = os.dup(1)

@@ -593,7 +593,9 @@ def package(id_: str, mixins: tuple[str, ...], pool: str) -> SimpleNamespace:
     return SimpleNamespace(
         id=id_,
         manifest=SimpleNamespace(
-            backend=SimpleNamespace(env_mixins=mixins, pool=pool, here_default=False)
+            backend=SimpleNamespace(
+                env_mixins=mixins, pool=pool, here_default=False, address=None
+            )
         ),
     )
 
