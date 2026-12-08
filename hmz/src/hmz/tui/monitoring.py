@@ -37,7 +37,7 @@ from textual.widgets.option_list import Option
 
 from hmz.coganchor.agents import ANYONE, FLOW
 from hmz.model.figures import lasting, money, short, thousands
-from hmz.runtime.watching.monitor import Shape, tallied
+from hmz.model.watching import Shape, tallied
 from hmz.words import t
 
 from . import humanfia
@@ -71,7 +71,7 @@ if TYPE_CHECKING:
 
     from hmz.model.agents import Runs
     from hmz.model.flows import EnvRole
-    from hmz.runtime.watching.monitor import Counted, Monitor, Under
+    from hmz.model.watching import Counted, Figures, Under
 
 __all__ = [
     "OUTWORLDER",
@@ -1472,7 +1472,7 @@ class Details(Sheet[None]):
     def __init__(
         self,
         epic: Callable[[], Mapping[str, Any]],
-        monitor: Callable[[], Monitor],
+        monitor: Callable[[], Figures],
         calls: Callable[[], Sequence[Mapping[str, Any]]],
         stop: Callable[[bool], None],
     ) -> None:
@@ -1724,7 +1724,7 @@ class Monitoring(Screen[str | None]):
     def __init__(
         self,
         *,
-        monitor: Callable[[], Monitor],
+        monitor: Callable[[], Figures],
         drawn: Callable[[], Sequence[Drawn]],
         setup: Callable[[], tuple[str, tuple[str, ...], list[Runs], BaseModel | None]],
         reading: Callable[[], str] = lambda: "",
@@ -2073,7 +2073,7 @@ class Monitoring(Screen[str | None]):
         self._says(monitor, shape)
         self._status()
 
-    def _rows(self, monitor: Monitor, shape: Shape) -> list[_Row]:
+    def _rows(self, monitor: Figures, shape: Shape) -> list[_Row]:
         """Every row of the graph, top to bottom, drawn against where the cursor is now.
 
         Args:
@@ -2090,7 +2090,7 @@ class Monitoring(Screen[str | None]):
             *self._lines(),
         ]
 
-    def _epic_row(self, monitor: Monitor, shape: Shape) -> _Row:
+    def _epic_row(self, monitor: Figures, shape: Shape) -> _Row:
         """The first row: the epic in one line, which opens its page once there is one.
 
         No log is read from it: there is no transcript every agent is on, each node under it
@@ -2360,7 +2360,7 @@ class Monitoring(Screen[str | None]):
             return self._agents(shape)  # which says why there is nothing
         return [_Row(_COLUMNS, columns(width), landing=False), *floated(nodes)]
 
-    def _says(self, monitor: Monitor, shape: Shape) -> None:
+    def _says(self, monitor: Figures, shape: Shape) -> None:
         """Puts what the graph cannot say under it, which is not much, and that is the point.
 
         Which flows are running, what this one was set up with, the handovers no arrow could

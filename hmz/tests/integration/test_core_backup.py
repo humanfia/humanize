@@ -18,7 +18,7 @@ import tomlkit
 from hmz import config
 from hmz.cli import main
 from hmz.runtime import backing
-from hmz.runtime.epic import logs, read
+from hmz.runtime.epic import logs, read, sessions
 from hmz.sdk import Hmz
 from tests.homes import QUIET, rehome
 from tests.integration.doubles_core import AGENT, hmz_exec, install, write_flow
@@ -101,8 +101,16 @@ def _exec(*argv: str) -> subprocess.CompletedProcess[str]:
     return ran
 
 
+def _at(project: Path, name: str) -> Path:
+    """Where the daemon keeps an epic of the project, by its name."""
+    ran = Hmz(project).epics.read(name)
+    assert ran is not None
+    return ran.at
+
+
 def _epic(project: Path) -> Path:
-    return Hmz(project).epics.all()[-1]
+    """Where the daemon keeps the newest epic of the project."""
+    return _at(project, Hmz(project).epics.all()[-1])
 
 
 def test_an_epic_is_backed_up_once_it_ends_with_no_credential_in_it(
@@ -319,8 +327,8 @@ def test_an_epic_backed_up_on_one_machine_is_downloaded_on_another(
     assert epics.all() == []
     (held,) = Hmz().backups.listed("t")
     assert (held.key, held.epic, held.flow, held.task, held.how) == (
-        backing.where(first),
-        first.name,
+        backing.where(before.at),
+        first,
         "goal",
         "hi",
         "done",
@@ -329,27 +337,26 @@ def test_an_epic_backed_up_on_one_machine_is_downloaded_on_another(
     assert main(["backup", "list", "--target", "t"]) == 0
     assert held.key in capsys.readouterr().out
 
-    assert main(["backup", "pull", first.name, "--target", "t"]) == 0
+    assert main(["backup", "pull", first, "--target", "t"]) == 0
     (back,) = epics.all()
 
-    assert capsys.readouterr().out == f"{back.name}\n"
+    assert capsys.readouterr().out == f"{back}\n"
     # As it ran, its sessions kept in the epic since the stand-in's home is the other
     # machine's, and none of that machine's targets or backups.
     after = epics.read(back)
     assert after is not None
     assert after == before._replace(
-        at=back,
+        # This machine's home, not the other's.
+        at=after.at,
         sessions=tuple(
             one._replace(where=f"sessions/{one.backend}") for one in before.sessions
         ),
         backup=(),
         backed={},
-        # Last written as it was read in here.
-        updated=after.updated,
     )
-    assert after.updated >= before.updated
-    for was, now in zip(before.sessions, epics.sessions(back), strict=True):
-        assert set(logs(back, now)) == set(logs(first, was))
+    assert after.at.name == back
+    for was, now in zip(sessions(before.at), sessions(after.at), strict=True):
+        assert set(logs(after.at, now)) == set(logs(before.at, was))
     assert epics.foreign(back) == ""
     with pytest.raises(ValueError, match="already here"):
         Hmz().backups.pulled("t", held.key)
@@ -387,6 +394,7 @@ def test_epics_of_two_runs_share_one_repository(bare: Path, project: Path) -> No
         )
 
     first, second = Hmz(project).epics.all()
+    at = _at(project, first)
     listed = subprocess.run(
         [
             "git",
@@ -395,10 +403,10 @@ def test_epics_of_two_runs_share_one_repository(bare: Path, project: Path) -> No
             "ls-tree",
             "-d",
             "--name-only",
-            "main:" + backing.where(first).rpartition("/")[0],
+            "main:" + backing.where(at).rpartition("/")[0],
         ],
         capture_output=True,
         text=True,
         check=True,
     ).stdout.split()
-    assert listed == [first.name, second.name]
+    assert listed == [first, second]

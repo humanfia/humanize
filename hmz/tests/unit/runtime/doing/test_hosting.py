@@ -92,7 +92,19 @@ def _record(
     return record(cast("Any", agent), cast("Any", session), cast("Any", event), **said)
 
 
-def test_an_event_is_written_down_the_one_way_every_frontend_reads_it() -> None:
+@pytest.fixture
+def cost(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
+    """`hmz.coganchor.prices.cost`, mocked: half a dollar unless told otherwise."""
+    import hmz.coganchor.prices
+
+    held = mock.Mock(return_value=0.5)
+    monkeypatch.setattr(hmz.coganchor.prices, "cost", held)
+    return held
+
+
+def test_an_event_is_written_down_the_one_way_every_frontend_reads_it(
+    cost: mock.Mock,
+) -> None:
     said = _record(
         Agent(),
         Session(named="abc"),
@@ -115,6 +127,8 @@ def test_an_event_is_written_down_the_one_way_every_frontend_reads_it() -> None:
         "whose",
         "tokens",
         "spent",
+        "cost",
+        "money",
         "at",
         "mono",
     }
@@ -131,9 +145,42 @@ def test_an_event_is_written_down_the_one_way_every_frontend_reads_it() -> None:
     )
     assert (said["ident"], said["kind"], said["text"]) == ("abc", "result", "done")
     assert (said["tokens"], said["spent"]) == ({"out": 3}, {"cost": 0.5})
+    assert (said["cost"], said["money"]) == (0.5, "$0.50")
+    # Priced as the one model the turn named, over the one the agent was configured with.
+    cost.assert_called_once_with({"cost": 0.5}, "out")
 
 
-def test_what_the_agent_said_for_every_conversation_names_none() -> None:
+def test_a_turn_is_priced_as_the_agents_model_where_it_named_none_or_several(
+    cost: mock.Mock,
+) -> None:
+    assert hosting.priced({"input": 9}, {}, "opus") == (0.5, "$0.50")
+    cost.assert_called_with({"input": 9}, "opus")
+    hosting.priced({"input": 9}, {"a": 1, "b": 2}, "opus")
+    cost.assert_called_with({"input": 9}, "opus")
+
+
+def test_a_turn_nobody_prices_has_no_money_and_one_that_spent_nothing_is_not_asked(
+    cost: mock.Mock,
+) -> None:
+    cost.return_value = None
+    assert hosting.priced({"input": 9}, {}, "opus") == (None, "")
+    cost.reset_mock()
+    assert hosting.priced({}, {"m": 1}, "opus") == (None, "")
+    cost.assert_not_called()
+
+
+def test_a_price_list_nobody_can_read_is_a_bill_nobody_can_read(
+    cost: mock.Mock,
+) -> None:
+    from hmz.coganchor.prices import PriceError
+
+    cost.side_effect = PriceError("NaN")
+    assert hosting.priced({"input": 9}, {}, "opus") == (None, "$?")
+
+
+def test_what_the_agent_said_for_every_conversation_names_none(
+    cost: mock.Mock,
+) -> None:
     said = _record(Agent(), None, Event(), key="NeiKos496")
 
     assert (said["session"], said["ident"], said["run"]) == ("", "", 0)

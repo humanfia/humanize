@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cli
+from hmz import cli, machine
+from hmz.model.figures import money
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
 from tests.integration.doubles_core import AGENT, MODEL, install, started
@@ -110,6 +111,47 @@ def test_events_are_the_turns_records_and_then_the_document(
         for one in records
     )
     assert (last["answer"], last["detached"]) == ("did: hello", False)
+
+
+def test_a_turn_is_priced_by_the_daemon_where_its_model_is_listed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def results() -> list[dict[str, Any]]:
+        assert cli.main(["chat", "start", "--events", "-a", AGENT, "hello"]) == 0
+        records = [json.loads(one) for one in capsys.readouterr().out.splitlines()]
+        return [
+            one
+            for one in records
+            if (one.get("type"), one.get("kind")) == ("event", "result")
+        ]
+
+    (unpriced,) = results()
+    assert unpriced["spent"]
+    assert (unpriced["cost"], unpriced["money"]) == (None, "")
+
+    (machine() / "prices.json").write_text(
+        json.dumps(
+            {
+                "source": "test",
+                "etag": "",
+                "fetched": 0,
+                "date": "2026-12-07",
+                "models": {
+                    MODEL: {
+                        "provider": "anthropic",
+                        "name": MODEL,
+                        "per_million": {"input": 1e6, "output": 1e6},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (priced,) = results()
+    # A dollar a token, and every token is of a priced kind.
+    whole = sum(priced["spent"].get(kind, 0) for kind in ("input", "output"))
+    assert priced["cost"] == whole
+    assert priced["money"] == money(whole)
 
 
 def test_a_shell_line_prints_what_it_printed_and_takes_no_turn(

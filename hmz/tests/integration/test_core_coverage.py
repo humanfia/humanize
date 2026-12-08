@@ -55,6 +55,11 @@ UNTYPED = {
     "hosts.env.grep": (
         "`hmz env search` searches the same environment through `env.search`"
     ),
+    "runs.traced": (
+        "a Chrome trace is a file a program gathers and opens in Perfetto, which "
+        "`Epics.traced` of the SDK does; a person reads what each session did with "
+        "`hmz runs trace` and `hmz runs timeline`"
+    ),
 }
 
 

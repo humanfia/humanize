@@ -12,7 +12,7 @@ from textual.content import Content
 import hmz.tui.pick
 from hmz.coganchor.agents import ANYONE, FLOW
 from hmz.model.flows import EnvRole
-from hmz.runtime.watching.monitor import Shape, Under
+from hmz.model.watching import Shape, Under
 from hmz.tui.monitoring import (
     OUTWORLDER,
     BoardSeen,

@@ -124,7 +124,7 @@ _GIVEN = "    outworlder=Reviewer(),\n"
 _SPENT = """
 usage = run.usage
 print(f"spent: {usage.output_tokens} output tokens, {usage.duration.total_seconds():.0f}s")
-print("epic:", run.epic.name)
+print("epic:", run.epic)
 """
 
 #: Step 6: what replaces `run.wait()`, to stop a run that takes too long.
