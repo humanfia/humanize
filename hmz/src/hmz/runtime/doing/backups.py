@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from hmz.model.epics import Ran
     from hmz.runtime.backing import Stored
-    from hmz.runtime.epic import Ran
     from hmz.runtime.settings import Target
 
 __all__ = ["Backups"]

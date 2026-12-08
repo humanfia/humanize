@@ -303,6 +303,27 @@ def test_nous_and_runtimes_are_written_into_the_settings_file(
     _refused(client, 404, "runtimes.remove", backend="ssh", name="gpu")
 
 
+def test_whether_epics_are_listed_machine_wide_is_the_machines_to_remember(
+    client: Peer, tmp_path: Path
+) -> None:
+    here, there = tmp_path / "here", tmp_path / "there"
+    for one in (here, there):
+        one.mkdir()
+
+    assert _call(client, "settings.get", workspace=str(here))["every_epic"] is False
+    said = _call(client, "settings.set", workspace=str(here), every_epic=True)
+
+    assert said["every_epic"] is True
+    assert _file()["every_epic"] is True
+    # The machine's rather than a workspace's: read the same from anywhere.
+    assert _call(client, "settings.get", workspace=str(there))["every_epic"] is True
+    assert _call(client, "settings.get")["every_epic"] is True
+    _refused(client, -32602, "settings.set", workspace=str(here), every_epic="yes")
+    assert _file()["every_epic"] is True
+    _call(client, "settings.set", workspace=str(there), every_epic=False)
+    assert _call(client, "settings.get", workspace=str(here))["every_epic"] is False
+
+
 def test_a_runtime_described_and_not_saved_is_checked_and_left_unsaved(
     client: Peer, tmp_path: Path
 ) -> None:

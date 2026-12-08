@@ -35,8 +35,8 @@ from hmz.rpc import Code, RpcError
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
 
+    from hmz.model.epics import Called, Ran
     from hmz.rpc import Call, Handler
-    from hmz.runtime.epic import Called, Ran
 
 __all__ = [
     "BUNDLE",
@@ -614,7 +614,7 @@ def listed(
       hers: The epic of every Ai-chan conversation, by its name, which is left out, as is
         one a host of an `ai:` slot says it holds.
     """
-    from hmz.runtime.epic import found
+    from hmz.model.epics import found
 
     every = runs.all(workspace)
     if kept is not None:

@@ -60,7 +60,7 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import App, ComposeResult
 
-    from hmz.runtime.epic import Ran
+    from hmz.model.epics import Ran
 
 __all__ = ["VIEWS", "Download", "Export", "Import", "Moving", "moves", "moving"]
 
