@@ -218,8 +218,8 @@ class Held:
             # An agent and a directory the call chooses, which the host confines by no reach.
             scope = "never"
         if method == "runtimes.check" and params.get("fields") is not None:
-            # A runtime the call spells out, never written down: reaching it runs what its
-            # fields say, which only a runtime somebody saved is held to.
+            # A runtime reached as it is described runs what it says -- an ssh option, a
+            # docker image -- which only a write could have saved for it to be reached by.
             writes = True
         if method == "flows.check":
             from hmz.runtime.flowing.loading import parse

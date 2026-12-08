@@ -12,6 +12,7 @@ import pytest
 from hmz.coganchor import machines, transport
 from hmz.coganchor.machines import apple_container, sshconfig, store, swarm
 from hmz.flows import EnvConnectionError
+from hmz.model import machines as kinds
 from hmz.runtime import Runtimes
 from hmz.runtime.doing.runtimes import Checked
 from hmz.runtime.flowing import environing_ssh
@@ -33,7 +34,7 @@ ONE = cast("Any", object())
             "new",
             ("docker", "d"),
             {"cpus": 2},
-            store,
+            kinds,
             "new",
             ("docker", "d"),
             {"cpus": 2},
@@ -156,14 +157,24 @@ class Machine:
         return subprocess.CompletedProcess(argv, status, out, err)
 
 
+def _daemon(one: Docker | Swarm) -> Daemon:
+    return one.daemon()
+
+
+def _target(one: SSH) -> str:
+    return one.target()
+
+
 @pytest.fixture
 def machine(monkeypatch: pytest.MonkeyPatch) -> Machine:
     made = Machine()
     monkeypatch.setattr(subprocess, "run", made.run)
-    monkeypatch.setattr(store, "SSHRuntime", SSH)
-    monkeypatch.setattr(store, "SwarmRuntime", Swarm)
-    monkeypatch.setattr(store, "AppleContainerRuntime", Apple)
-    monkeypatch.setattr(store, "SlurmRuntime", Slurm)
+    monkeypatch.setattr(kinds, "SSHRuntime", SSH)
+    monkeypatch.setattr(kinds, "SwarmRuntime", Swarm)
+    monkeypatch.setattr(kinds, "AppleContainerRuntime", Apple)
+    monkeypatch.setattr(kinds, "SlurmRuntime", Slurm)
+    monkeypatch.setattr(store, "daemon", _daemon)
+    monkeypatch.setattr(store, "target", _target)
     return made
 
 

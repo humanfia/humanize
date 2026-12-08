@@ -8075,7 +8075,7 @@
     {
       "name": "runtimes.check",
       "summary": "Reach a runtime and say what it has.",
-      "description": "Reaches the runtime without a password prompt and answers reached, said, home, cpus, memory, gpus, usable, gpu_memory, runtimes, version, short, nodes; an unreachable runtime is reached false, not an error. fields, where given, is a runtime not written down, as runtimes.set takes it, checked as it is and written nowhere: backend or name inside fields, or an invalid runtime, is 400. A call with fields counts as x-hmz-writes for an Ai-chan reach.",
+      "description": "Reaches the runtime without a password prompt and answers reached, said, home, cpus, memory, gpus, usable, gpu_memory, runtimes, version, short, nodes; an unreachable runtime is reached false, not an error. With fields, the runtime they describe is reached as described and saved nowhere, which counts as x-hmz-writes for an Ai-chan reach; backend or name inside fields, or an invalid runtime, is 400.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8164,9 +8164,16 @@
     {
       "name": "runtimes.hosts",
       "summary": "The hosts of the ssh configuration.",
-      "description": "hosts: every Host of the ssh configuration (alias, host, user, port, identity_files, proxy_jump, saved); unreadable config 503.",
+      "description": "hosts: every Host of the ssh configuration (alias, host, user, port, identity_files, proxy_jump, saved): config, a path on the daemon's machine, or the user's own; unreadable config 503.",
       "paramStructure": "by-name",
-      "params": [],
+      "params": [
+        {
+          "name": "config",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "result": {
         "name": "hosts",
         "schema": {
@@ -8207,7 +8214,7 @@
     {
       "name": "runtimes.import",
       "summary": "Save an ssh runtime per host.",
-      "description": "Saves an ssh runtime per name (update true overwrites); empty or unknown 400. Answers as runtimes.list.",
+      "description": "Saves an ssh runtime per name of the ssh configuration: config, a path on the daemon's machine, or the user's own (update true overwrites); empty or unknown 400. Answers as runtimes.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8224,6 +8231,12 @@
           "name": "update",
           "schema": {
             "type": "boolean"
+          }
+        },
+        {
+          "name": "config",
+          "schema": {
+            "type": "string"
           }
         },
         {
