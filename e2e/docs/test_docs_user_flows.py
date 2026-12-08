@@ -226,10 +226,11 @@ def test_what_is_installed_and_a_newer_version(world: World, tmp_path: Path) -> 
         page.get_by_role("tab", name="Flowverses").click()
         page.get_by_role("tab", name=_VERSE).click()
         expect(page.get_by_text("v0.1.0 installed")).to_be_visible()
-        pick = page.get_by_role("combobox", name="Release of review")
-        pick.select_option("v0.2.0")
-        switch = page.get_by_role("button", name="Switch")
-        shots.web(page, f"{_PAGE}-flowverse", window="desktop", pointer=switch)
+        pick = page.get_by_role("combobox", name="Version of review")
+        # The newer version out is picked already, and what installs it updates.
+        expect(pick).to_have_value("v0.2.0")
+        update = page.get_by_role("button", name="Update", exact=True)
+        shots.web(page, f"{_PAGE}-flowverse", window="desktop", pointer=update)
 
 
 def test_a_flowverse_is_added_in_the_app(world: World, tmp_path: Path) -> None:

@@ -153,3 +153,26 @@ export function effortName(id) {
 
 /** A flowverse as the page names it: Humanize's own with a capital, another as it was called. */
 export const verseName = (name) => (name === 'official' ? t('Official') : name)
+
+/**
+ * A flow's name without the entry point it names, as a flowverse installs and updates it:
+ * `@theirs/demo:x` is `@theirs/demo`, and one with no `:<key>` is itself.
+ */
+export const flowOf = (name) => String(name || '').replace(/:[^/:]*$/, '')
+
+/** The entry point a flow's name names, '' for one that names none: `@theirs/demo:x` is `x`. */
+export const entryOf = (name) => /:([^/:]*)$/.exec(String(name || ''))?.[1] ?? ''
+
+/**
+ * Where a flowverse is fetched from, by its URL: `git` for `git+<url>`, `archive` for an
+ * `https://` URL of one, `path` for one on the daemon's machine, '' for one with no URL.
+ */
+export function sourceKind(url) {
+  const said = String(url || '')
+  if (!said) return ''
+  if (said.startsWith('git+')) return 'git'
+  return /^https?:\/\//.test(said) ? 'archive' : 'path'
+}
+
+/** A version as the page says it: a prerelease marked so. */
+export const versionName = (one) => (one.prerelease ? t('{version} (pre)', { version: one.version }) : one.version)

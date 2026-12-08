@@ -272,7 +272,7 @@ def test_a_flowverse_is_added_and_its_flow_installed_updated_and_switched(
         page.get_by_role("tab", name="Flowverses").click()
         page.get_by_role("tab", name=_VERSE).click()
         expect(page.get_by_text("v0.2.0 installed")).to_be_visible()
-        pick = page.get_by_role("combobox", name="Release of review")
+        pick = page.get_by_role("combobox", name="Version of review")
         pick.select_option("v0.1.0")
         switch = page.get_by_role("button", name="Switch")
         shots.web(
