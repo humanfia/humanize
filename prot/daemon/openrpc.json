@@ -12,7 +12,7 @@
     {
       "name": "session.hello",
       "summary": "Open the session: say the client's protocol and name.",
-      "description": "MUST be the first call of a session (else -32600 `A client says session.hello first.`); a second one is refused -32600. `protocol` is a SemVer; the daemon admits the same major and a minor no greater than its own, else 426 with data {protocol}; a refused client calls nothing more and starts no daemon beside it. kind `ai-chan` only on a scoped link, which admits no other kind (403). Result: version, protocol, machine (host name to its first `.`), wsl (distro or null), newer (a newer hmz release or ``), device (`local` on a trusted carrier, else the secret's name).",
+      "description": "MUST be the first call of a session (else -32600 `A client says session.hello first.`); a second one is refused -32600. `protocol` is a SemVer; the daemon admits the same major and a minor no greater than its own, else 426 with data {protocol}; a refused client calls nothing more and starts no daemon beside it. kind `ai-chan` only on a scoped link, which admits no other kind (403). Result: version, protocol, machine (host name to its first `.`), wsl (distro or null), newer (a newer hmz release or ``; where the daemon never learned the newest release, it asks once, each hello waiting on that asking at most 5 s), device (`local` on a trusted carrier, else the secret's name).",
       "paramStructure": "by-name",
       "params": [
         {

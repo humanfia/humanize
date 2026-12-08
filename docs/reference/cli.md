@@ -282,7 +282,7 @@ hmz update
 | Updated | `Updated hmz to <new>` | `0` |
 | Run from source, installed from a URL, installer missing or failed, daemon not reached | A line starting `hmz update: ` on stderr. | `1` |
 
-The newest release is the one this machine's daemon has learned, which it starts where none runs: the daemon asks PyPI, or the URL or file the setting [`releases`](/reference/settings) names, at most once a day. If that setting is `false` or empty, the daemon knows of no newer release and the command changes nothing.
+The newest release is the one this machine's daemon has learned, which it starts where none runs: the daemon asks PyPI, or the URL or file the setting [`releases`](/reference/settings) names, at most once a day, and before it answers where it never learned one. If that setting is `false` or empty, the daemon knows of no newer release and the command changes nothing.
 
 Running daemons continue on the old release until restarted. See [Install and update](/user/install).
 

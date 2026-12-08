@@ -12,8 +12,9 @@ hmz-update - update hmz to its newest release
 
 *hmz update* asks this machine's daemon, starting it where none runs, for the
 newest release of hmz it has learned (*newer* of *session.hello*: what PyPI, or
-the source the setting *releases* names, said within the last day, pre-releases
-excluded), and updates hmz to it with what installed it: *uv tool upgrade hmz*, *pipx upgrade hmz*, or otherwise pip in the
+the source the setting *releases* names, said within the last day, and asked
+first where the daemon never learned it; pre-releases excluded), and updates
+hmz to it with what installed it: *uv tool upgrade hmz*, *pipx upgrade hmz*, or otherwise pip in the
 running interpreter (*uv pip* where pip is not importable), keeping the extras
 whose distributions are installed.
 
