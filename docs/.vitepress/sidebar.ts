@@ -229,6 +229,7 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
         { text: 'Events and records', link: '/reference/events' },
         { text: 'Trace formats', link: '/reference/tracing' },
         { text: 'settings.toml', link: '/reference/settings' },
+        { text: 'hmz.toml', link: '/reference/hmz-toml' },
         { text: 'Environment variables', link: '/reference/environment' },
         { text: 'Files on disk', link: '/reference/files' },
       ],

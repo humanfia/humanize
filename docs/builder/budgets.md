@@ -39,8 +39,9 @@ Set `graceful=False` on a turn's budget. A graceful limit lets the current turn 
 
 This flow sets a time limit on each turn and stops early when few tokens remain:
 
-```python
-# .hmz/flows/capped/__init__.py, its entry point capped declared in .hmz/flows/capped/hmz.toml
+::: code-group
+
+```python [.hmz/flows/capped/__init__.py]
 import datetime
 
 from hmz.flows import (
@@ -95,6 +96,18 @@ async def capped(
     return f"{cut} turns cut off, {ctx.usage.output_tokens} output tokens written"
 ```
 
+```toml [.hmz/flows/capped/hmz.toml]
+format = "0"
+type = "flow"
+id = "capped"
+name = "Capped"
+
+[entries.capped]
+function = "__init__:capped"
+```
+
+:::
+
 When a turn passes its own limit, it stops at once and `run` raises `BudgetExceeded` with `own` set to `True`. File changes remain in place, and the session can take another turn. When `own` is `False`, an outer flow or epic budget is spent, and any later turn will raise too.
 
 Run the flow with a two-second turn limit to see a turn cut off:
@@ -112,9 +125,10 @@ hmz exec -f @local/capped -a coder=claude/claude-haiku-4-5 \
 
 Pass `budget=` when you call a flow. The called flow runs under the tighter of that budget and your remaining budget. Its `duration` is a deadline counted from the start of the call. Its cost and token spending also count against your flow and the epic.
 
-```python
-# .hmz/flows/drafted/__init__.py, its entry point drafted declared in .hmz/flows/drafted/hmz.toml
-@flow(agents=Agents, envs=Envs, params=FlowParams, hidden=True)
+::: code-group
+
+```python [.hmz/flows/drafted/__init__.py]
+@flow(agents=Agents, envs=Envs, params=FlowParams)
 async def polish(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> None:
@@ -145,6 +159,18 @@ async def drafted(
         pass  # the polish spent its share; the next turn raises if the epic's is spent too
     return await coder.run("Summarise the change.", session=session)
 ```
+
+```toml [.hmz/flows/drafted/hmz.toml]
+format = "0"
+type = "flow"
+id = "drafted"
+name = "Drafted"
+
+[entries.drafted]
+function = "__init__:drafted"
+```
+
+:::
 
 `drafted` uses the same imports, `Agents`, and `Envs` as `capped`. `polish` loops until it spends its 300 tokens. Its next turn raises `OutputTokensExceeded`, which exits `polish` and reaches `drafted` at the `await`. `drafted` catches it and continues. An exception raised for a called flow's budget always has `own` set to `False`.
 

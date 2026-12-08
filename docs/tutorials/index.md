@@ -24,7 +24,7 @@ Run agents with Humanize Desktop, the browser page, the terminal or the command 
 
 Write flows in Python.
 
-- [Write your first flow](/tutorials/first-flow): write a flow file with one agent and a loop, then run it from the command line and the app.
+- [Write your first flow](/tutorials/first-flow): write a flow and its `hmz.toml` with one agent and a loop, then run it from the command line and the app.
 - [Build an actor–reviewer loop under test](/tutorials/review-loop): combine two roles and a typed verdict, testing first against fake agents.
 - [Build a flow that asks you](/tutorials/ask-the-person): ask a question with a form, answer it in the app and the terminal, and stand in for the person in tests.
 - [Fan out agents across git worktrees](/tutorials/parallel-worktrees): run agents in parallel in separate worktrees and keep the best one.

@@ -26,7 +26,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from tests.integration.doubles_anchor import fakes
 from tests.integration.doubles_tui import shows
@@ -333,7 +333,7 @@ def test_a_role_lands_on_the_runtime_fallen_back_to(
     _saved(world)
     flow = world.workspace / ".hmz" / "flows" / "on_box"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_ON_BOX)
+    write_flow(flow, _ON_BOX)
     world.says({"discount": {**_WORK, "after": 0.8}})
     monkeypatch.setenv("FAKE_DOWN", _HOST)
     reel = shots.Reel(f"{_PAGE}-exec")

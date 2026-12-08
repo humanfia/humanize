@@ -60,7 +60,7 @@ function = "__init__:tidy_once"
 description = "Do the task in one turn."
 ```
 
-`id` is what the flow is called (`[a-z][a-z0-9_-]*`). `<module>` is a dotted path from the flow's directory, and `__init__` means its own `__init__.py`. Humanize never guesses an entry point: a function the file does not declare is not one, and one that is not decorated with `@flow` is refused.
+`id` is what the flow is called (`[a-z][a-z0-9_-]*`). `<module>` is a dotted path from the flow's directory, and `__init__` means its own `__init__.py`. Humanize never guesses an entry point: a function the file does not declare is not one, and one that is not decorated with `@flow` is refused. Every key of the file, and how it is checked, is in [The hmz.toml file](/reference/hmz-toml).
 
 ## Declare what the flow takes
 
@@ -108,9 +108,9 @@ Any other parameter must have a default value. The function's return value becom
 | Argument | Description |
 | --- | --- |
 | `agents`, `envs`, `params`, `pools` | Optional. The collections and params model, as described above. |
-| `name` | The flow name inside its module. Defaults to the function name. Allows letters, digits, `_`, `.`, and `-`, and cannot start with `.` or `-`. |
-| `description` | The summary shown in flow pickers. Defaults to the first line of the function docstring. If the flow named after its module has neither, pickers show the first line of the module docstring. |
-| `hidden` | `True` hides the flow from pickers while keeping it runnable by name. Defaults to `False`. |
+| `name` | The name the flow is shown under when its entry point in `hmz.toml` gives none. Defaults to the function name. Allows letters, digits, `_`, `.`, and `-`, and cannot start with `.` or `-`. |
+| `description` | The summary shown in flow pickers when the entry point in `hmz.toml` gives none. Defaults to the first line of the function docstring. |
+| `hidden` | `True` marks a helper flow: a module you import yourself, outside any flow's directory, never stands for it (see [Test a flow](/builder/testing#what-run-fake-takes)). Pickers list only the entry points `hmz.toml` declares, whatever this says. Defaults to `False`. |
 | `resumable` | `True` allows resuming a stopped run and gives the flow persistent state. Defaults to `False`. See [Resumable flows](/builder/resumable). |
 
 The decorator returns a `Flow` object exposing `description`, `expected_agents`, `expected_envs`, `expected_params`, `expected_pools`, and `resumable`. Other flows can call this object directly; see [Call another flow](/builder/calling-flows).
@@ -140,7 +140,7 @@ Humanize searches each folder all the way down. Every directory holding an `hmz.
 
 Names starting with `_` or `.` are skipped, and so is a directory with no `hmz.toml` anywhere below it. A flow whose `hmz.toml` cannot be read, or whose `id` another flow in the same folder already has, is skipped with the reason, which `hmz flows list` prints after the flows. An archive is unpacked once into Humanize's cache (see [Files](/reference/files#the-cache-directory)) and loaded from there. Use `skills/` in the flow's directory for skills it brings (see [Skills and permissions](/builder/skills)).
 
-## Put multiple flows in one module
+## Declare several entry points
 
 A flow can declare any number of entry points, in any of its modules. Address each as `<id>:<key>`, such as `tidy:once`. A flow that declares one entry point is also called by its bare `id`; naming a flow with several by its bare `id` is refused with the keys it declares. A `name` or `description` on an entry point is shown instead of the function's own name and docstring.
 
@@ -160,7 +160,7 @@ Qualify the name to target a specific source:
 | `@user/tidy:main` | Your user flow in `~/.local/share/hmz/flows/`. |
 | `@theirs/review` | A flow installed from the `theirs` flowverse. |
 | `./drafts/tidy:main` | A path starting with `.`, `/`, or `~` to a flow directory or archive. |
-| `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr` | A flow directory (or archive) in a git repository, run directly without installing. |
+| `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr` | A flow directory (or archive) in a git repository, run directly without installing. |
 
 Pickers list flows in a different order: official, other flowverses alphabetically, project, then user. A name finds only your own flows and installed flows. If you name an uninstalled flow from a known flowverse, the run is refused with a message that says where to install it. See [Find and install flows](/user/flows) and the [catalogue of official flows](https://humanfia.ai/flows/).
 
@@ -182,7 +182,7 @@ Pickers list flows in a different order: official, other flowverses alphabetical
 2. Assign an agent to `coder`, set the parameters and budget, and select **Save**.
 3. Type `/flow tidy:main <task>` to start the run.
 
-![The terminal interface after /flow tidy: a row for the coder role, then params, budget, profiling and backup, and a Save button](/shots/builder-flow-tui.svg)
+![The terminal interface after /flow tidy:main: a row for the coder role, then params, budget, profiling and backup, and a Save button](/shots/builder-flow-tui.svg)
 
 ### From the command line
 
@@ -192,7 +192,7 @@ hmz exec -f tidy:main -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "A
 
 Pass `-a` for each agent role, `-e` for each environment role, and `-p` for parameters and budget limits. Every run requires a budget. You can omit `-e` for `workspace` because `LocalEnv` defaults to the current directory. See [Start an epic](/user/epics) for all CLI flags.
 
-![hmz exec -f tidy in a terminal: the agent edits a file and answers, then is told to read it again, runs the tests and answers again](/shots/builder-flow-exec.svg)
+![hmz exec -f tidy:main in a terminal: the agent edits a file and answers, then is told to read it again, runs the tests and answers again](/shots/builder-flow-exec.svg)
 
 ### From Python
 

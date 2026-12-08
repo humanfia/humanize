@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -255,7 +255,7 @@ def _flow(world: World, body: str) -> None:
     """Writes the page's flow in the project, with one body or the other."""
     flow = world.workspace / ".hmz" / "flows" / "review_loop"
     flow.mkdir(parents=True, exist_ok=True)
-    (flow / "__init__.py").write_text(_HEAD + body)
+    write_flow(flow, _HEAD + body)
 
 
 def _uvx(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,11 +1,11 @@
 ---
 title: Write your first flow
-description: Write a flow in one Python file, run it from the command line and from the app, give it a loop and a param, and read back what it did.
+description: Write a flow in one Python file and its hmz.toml, run it from the command line and from the app, give it a loop and a param, and read back what it did.
 ---
 
 # Write your first flow
 
-Write a flow in one Python file and run it from the command line and the app. A flow is a Python function that tells agents what to do and in what order. Your flow runs an agent on a task, then sends it back to review and fix its work for as many rounds as you ask.
+Write a flow in one Python file, describe it in an `hmz.toml`, and run it from the command line and the app. A flow is a Python function that tells agents what to do and in what order. Your flow runs an agent on a task, then sends it back to review and fix its work for as many rounds as you ask.
 
 ![A terminal runs hmz exec with the new flow: the agent works, edits a file, runs the tests and answers](/shots/tutorials-first-flow-exec.svg)
 
@@ -15,16 +15,16 @@ Write a flow in one Python file and run it from the command line and the app. A 
 - A project folder, such as `~/shop`. An empty folder works too.
 - Enough Python to read an `async` function.
 
-## 1. Create the flow file
+## 1. Create the flow files
 
-Create `.hmz/flows/` in your project folder, where your own flows live:
+Create a directory for the flow under `.hmz/flows/` in your project folder, where your own flows live:
 
 ```sh
 cd ~/shop
-mkdir -p .hmz/flows
+mkdir -p .hmz/flows/polish
 ```
 
-Create `.hmz/flows/polish/__init__.py` (with an `hmz.toml` beside it declaring the entry point `polish`, as in [Anatomy of a flow](/builder/flow#write-a-flow)) with this code:
+Create `.hmz/flows/polish/__init__.py` with this code:
 
 ```python
 from hmz.flows import (
@@ -70,11 +70,21 @@ Then describe the flow beside it, in `.hmz/flows/polish/hmz.toml`. `id` is the n
 format = "0"
 type = "flow"
 id = "polish"
-name = "polish"
+name = "Polish"
+description = "Do the task, then read it over and fix it."
 
 [entries.polish]
 function = "__init__:polish"
 ```
+
+Humanize finds every directory under `.hmz/flows/` that holds an `hmz.toml`. Check that it finds yours:
+
+```sh
+hmz flows list
+hmz flows show polish
+```
+
+`hmz flows list` prints `@local/polish` among the flows on offer. `hmz flows show polish` prints the role `coder` the flow needs and the line to start it. If the flow is missing, `hmz flows list` prints the reason after the flows. Every key of the file is in [hmz.toml](/reference/hmz-toml).
 
 ## 2. Run it from the command line
 
@@ -147,7 +157,7 @@ hmz exec -f polish -a coder=claude/claude-haiku-4-5 -p rounds=3 \
 
 Each name in the file maps to a flag on the command line:
 
-![The file name is what follows -f, the agent role what follows -a, the param what follows -p, and the workspace is the folder you run in](/diagrams/tutorials-first-flow-1.svg)
+![The id in hmz.toml is what follows -f, the agent role what follows -a, the param what follows -p, and the workspace is the folder you run in](/diagrams/tutorials-first-flow-1.svg)
 
 ## 5. Run it from the app
 
@@ -172,7 +182,7 @@ Click the session under the agent in the sidebar. Each run is recorded as an epi
 
 ## What you did
 
-- Wrote a flow in `.hmz/flows/polish/` with one agent role and one environment, and described it in its `hmz.toml`.
+- Wrote a flow in `.hmz/flows/polish/` with one agent role and one environment, described it in its `hmz.toml`, and checked that Humanize finds it.
 - Ran it with `hmz exec` and from **New epic** in the app.
 - Turned a single turn into a multi-turn loop in one session.
 - Added a param and set it with `-p` and in the form.

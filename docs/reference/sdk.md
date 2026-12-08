@@ -459,17 +459,17 @@ FakeOutworlder(reply=None, *, away=False)
 
 Driver objects cannot cross process boundaries. When you pass a driver to `run_fake` or `Hmz.run`, an in-process private daemon runs the epic in a temporary home directory without touching the machine's daemon. The temporary directory is deleted when the epic ends, so fake runs never appear in `Hmz().epics`.
 
-In this example, `./once.py` is a flow file with one agent role, `worker`:
+In this example, `./once/` is a flow directory whose `hmz.toml` declares one entry point, a flow with one agent role, `worker`:
 
 ```python
 import asyncio
 
 from hmz.sdk import Hmz, fakes
 
-print(asyncio.run(fakes.run_fake("./once.py", "say hi", agents={"worker": "hi"})))
+print(asyncio.run(fakes.run_fake("./once", "say hi", agents={"worker": "hi"})))
 
 worker = fakes.FakeAgentDriver(reply="done")
-run = Hmz().run("./once.py", "say hi", agents={"worker": worker}, budget={"cost": 1})
+run = Hmz().run("./once", "say hi", agents={"worker": worker}, budget={"cost": 1})
 print(run.run(), worker.prompts)
 ```
 

@@ -1,0 +1,187 @@
+---
+title: hmz.toml
+description: Every type and key of the hmz.toml that describes a flow, a flowverse, a flow-ref and a flowverse-ref, how it is checked, the archives and URLs it may name, and how tags become versions.
+---
+
+# hmz.toml
+
+A flow and a flowverse are each a directory, or an archive of one, whose root holds an
+`hmz.toml`. The file says which of four things the directory is. To write one step by step,
+see [Anatomy of a flow](/builder/flow#write-a-flow) and
+[Publish and version a flow](/builder/publishing).
+
+## Common keys
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `format` | string | yes | Always `"0"`. A number, as in `format = 0`, is refused. |
+| `type` | string | yes | `flow`, `flowverse`, `flow-ref` or `flowverse-ref`. |
+
+Any other key the type does not define is ignored, so a file written for a later Humanize of
+the same format still reads.
+
+## `flow`
+
+```toml
+format = "0"
+type = "flow"
+id = "ralph_loop"
+name = "Ralph loop"
+description = "The task again and again, a fresh session every round."
+url = "git+https://github.com/humanfia/flows#ralph_loop"
+
+[entries.ralph_loop]
+function = "__init__:ralph_loop"
+name = "Ralph loop"
+description = "The task again and again, a fresh session every round."
+```
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `id` | string | yes | What the flow is called and run by. Matches `[a-z][a-z0-9_-]*`. Unique within one folder of flows or one flowverse. |
+| `name` | string | yes | What the flow is shown as. |
+| `description` | string | no | One line about the flow. Default `""`. |
+| `url` | string | no | Where the flow is published: a [git or archive URL](#urls), not a path. |
+| `entries` | table | yes | The entry points, at least one, each a table `[entries.<key>]`. |
+
+Each `[entries.<key>]`:
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `<key>` | table name | yes | What the entry point is called in `<id>:<key>`. Matches `[A-Za-z0-9_][A-Za-z0-9_.-]*`. |
+| `function` | string | yes | `<module>:<function>`. `<module>` is a dotted path from the flow's root, `__init__` for its own `__init__.py`; each part and `<function>` is a Python identifier that is not a keyword. |
+| `name` | string | no | Shown instead of the `@flow` function's own name. Default `""`. |
+| `description` | string | no | Shown instead of the function's docstring. Default `""`. |
+
+A flow is called `<id>:<key>`, or `<id>` alone when it declares one entry point. Naming a flow
+of several entry points by its `id` alone is refused with the keys it has. When a flow is
+loaded, the object `function` names must be a function decorated with `@flow`; anything else
+raises `FlowDefinitionError`. Nothing is imported to list flows: listing reads only the
+`hmz.toml` files.
+
+## `flowverse`
+
+```toml
+format = "0"
+type = "flowverse"
+name = "Team flows"
+description = "The flows the team runs."
+url = "git+https://github.com/alex/flowverse"
+flows = "flows"
+```
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `name` | string | yes | What the flowverse is shown as. |
+| `description` | string | no | One line about it. Default `""`. |
+| `url` | string | no | Where it is published: a [git or archive URL](#urls), not a path. |
+| `flows` | string | yes | The directory its entries are searched in, relative to its root, written with `/`; `.` for the root itself. It may not be absolute or hold `..`. |
+
+Under `flows`, an entry is a `flow` the flowverse holds or a `flow-ref`. See
+[Publish and version a flow](/builder/publishing#list-a-flow) for how each is listed.
+
+## `flow-ref`
+
+```toml
+format = "0"
+type = "flow-ref"
+url = "git+https://github.com/alex/review-flow#review"
+```
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `url` | string | yes | Where the flow is: a [git or archive URL](#urls), or a path relative to the directory holding this `hmz.toml` (for an archive, the directory holding the archive). |
+
+A flow-ref is taken only inside a flowverse. It is listed under the id its URL ends in: the
+last part of the directory after `#`, else the repository's name without `.git`, else the
+archive's or the path's name without its archive extension. That id must match
+`[a-z][a-z0-9_-]*`, and every version must hold an `hmz.toml` of type `flow` with the same
+`id`; a version that does not is refused when installed and passed over from then on.
+
+## `flowverse-ref`
+
+```toml
+format = "0"
+type = "flowverse-ref"
+url = "git+https://github.com/alex/flowverse"
+```
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `url` | string | yes | Where the flowverse is: a [git or archive URL](#urls), or a path relative to the directory holding this `hmz.toml`. |
+
+A flowverse-ref is taken only in a folder of your own flows, `.hmz/flows/` in a project or
+`~/.local/share/hmz/flows/`. The flowverse is named after the directory holding the
+`hmz.toml`, or the archive's name without its extension. The name matches
+`[A-Za-z0-9][A-Za-z0-9._-]*` and is not `official`, `local` or `user`. When two refs give one
+name, the project's wins over yours and a shallower one over a deeper one; the other is
+skipped with the reason. `hmz flowverses add` writes `<name>/hmz.toml` of this type into
+`~/.local/share/hmz/flows/`.
+
+## Where each type is taken
+
+Every place is searched the same way, all the way down:
+
+- A directory holding an `hmz.toml` is an entry, and nothing under it is searched.
+- So is a file named `*.zip`, `*.tar`, `*.tar.gz`, `*.tgz` or `*.tar.xz` holding an
+  `hmz.toml` at its root or inside its one top-level directory.
+- A name starting with `.` or `_` is skipped. The directory searched is never an entry itself.
+- A symbolic link leading outside the directory searched is followed only to an entry, and an
+  entry reached twice through links is found once.
+
+| Place | Types taken | Others |
+| --- | --- | --- |
+| `.hmz/flows/`, `~/.local/share/hmz/flows/` | `flow`, `flowverse-ref` | Skipped with the reason: a `flow-ref` is followed only inside a flowverse. |
+| A flowverse's `flows` directory | `flow`, `flow-ref` | Skipped with the reason. |
+| `<data>/flowverses/<verse>/installed/` | `flow` | Skipped with the reason. |
+
+An entry whose `hmz.toml` cannot be read, does not validate, or has an `id` an earlier entry of
+the same place already has, is skipped. `hmz flows list` and `hmz flowverses show` print what
+was skipped and why.
+
+## Archives
+
+| Rule | Detail |
+| --- | --- |
+| Formats | `.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`, told by the end of the file's name, in any case. |
+| Where `hmz.toml` is | At the archive's root, or inside its one top-level directory. Names starting with `.` and `__MACOSX` beside that directory do not count. |
+| Refused | A member with an absolute path or `..`, a symbolic or hard link, two files of one name, more than 100,000 members, or more than 4 GiB unpacked. Also an encrypted or damaged archive. |
+| Unpacked to | `${XDG_CACHE_HOME:-~/.cache}/hmz/archives/<sha256>/`, named by the SHA-256 of the archive's bytes, once per content. See [Files on disk](/reference/files#the-cache-directory). |
+
+## URLs
+
+| Form | For | Example |
+| --- | --- | --- |
+| `git+<scheme>://<repository>[@<ref>][#<dir>]` | every `url` | `git+https://github.com/alex/flows@v1.0.0#review` |
+| `https://…` ending in an archive extension, with no `#` | every `url` | `https://example.com/review.tar.gz` |
+| A path, absolute or relative, or starting with `~` | `flow-ref` and `flowverse-ref` only | `../review`, `~/flows/review.zip` |
+
+- `<scheme>` is `https`, `http`, `ssh`, `git` or `file`. A repository URL names a host, except
+  with `file`.
+- `@<ref>` is a branch, a tag or a commit, told by an `@` in the last part of the repository's
+  path. Without it, the repository's default branch is used, or for a `flow-ref`, its tags.
+- `#<dir>` is a directory inside the repository, written with `/`, with no `..` and not
+  absolute.
+
+## Versions from tags
+
+A `flow-ref` whose `url` is a git URL with no `@<ref>` has the repository's tags as its
+versions:
+
+| Tag | Kind |
+| --- | --- |
+| `v<semver>`, such as `v1.2.0` or `v1.3.0-rc.1` | In order, by [SemVer](https://semver.org/). A pre-release part makes it a prerelease. |
+| `<dir>-v<semver>`, such as `review-v1.2.0` | In order too, where `<dir>` is the last part of the URL's `#<dir>`. |
+| Any other tag | Listed and installable by name; never ordered, never the default and never offered as an update. |
+
+| Flow | Versions |
+| --- | --- |
+| Held in the flowverse | One, `current`: what the flowverse holds now. |
+| `flow-ref` with `@<ref>` | One, the ref. In order if the ref is a SemVer tag as above. |
+| `flow-ref` to an archive or a path | One, `current`. |
+| `flow-ref` with neither | Every tag, the ones in order newest first, then the rest by name. A repository with no tags is skipped. |
+
+Installing with no version takes the newest version in order that is not a prerelease, else the
+newest prerelease, else the one version there is. An update is offered only from a version in
+order to a newer one in order, and to a prerelease only from a prerelease. The tags of a
+repository are asked once after each fetch of the flowverse.

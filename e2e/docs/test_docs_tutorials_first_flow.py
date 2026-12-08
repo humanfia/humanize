@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -132,11 +132,16 @@ _SAYS = {
 
 
 def _written(world: World, source: str) -> None:
-    """Writes the flow where the page says to: `.hmz/flows/polish.py`, the project's only."""
+    """Writes the flow where the page says to: `.hmz/flows/polish/`, the project's only."""
     flows = world.workspace / ".hmz" / "flows"
     shutil.rmtree(flows)
     flows.mkdir()
-    (flows / "polish.py").write_text(source.lstrip())
+    write_flow(
+        flows / "polish",
+        source.lstrip(),
+        name="Polish",
+        description="Do the task, then read it over and fix it.",
+    )
 
 
 def _exec(*params: str) -> list[str]:

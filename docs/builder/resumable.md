@@ -15,8 +15,9 @@ Pass `resumable=True` to `@flow`. Your flow receives `ctx.state`, a mapping save
 
 This flow runs for four rounds, saving the round count and the conversation after each turn.
 
-```python
-# .hmz/flows/in_rounds/__init__.py, its entry point in_rounds declared in .hmz/flows/in_rounds/hmz.toml
+::: code-group
+
+```python [.hmz/flows/in_rounds/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -57,6 +58,18 @@ async def in_rounds(
         state["done"] = n  # on disk before this line returns
     return params.rounds
 ```
+
+```toml [.hmz/flows/in_rounds/hmz.toml]
+format = "0"
+type = "flow"
+id = "in_rounds"
+name = "In rounds"
+
+[entries.in_rounds]
+function = "__init__:in_rounds"
+```
+
+:::
 
 Humanize saves only what you write to `ctx.state`. On a first run, `ctx.state` is empty. On a resumed run, it holds what the earlier epic saved, and `ctx.resumed` is `True`.
 

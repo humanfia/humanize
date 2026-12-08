@@ -46,7 +46,7 @@ When a flowverse lists a newer `v<semver>` version for an installed flow, the si
 
 | To | Do this |
 | --- | --- |
-| Update | Open the card and click **Update to 0.2.0**, or right-click the card and select it from the menu. |
+| Update | Open the card and click **Update to v0.2.0**, or right-click the card and select it from the menu. |
 | Switch to another version | On the **Flowverses** tab, select the version next to the flow and click **Switch**. A `✓` marks the installed version. |
 | Uninstall | Click **Uninstall** on the open card or on the **Flowverses** tab, then confirm. |
 | Copy a flow's name | Right-click the card and select **Copy name**. The menu also offers **New epic** and **Show**. |
@@ -115,7 +115,7 @@ Uninstalling a flow and removing a flowverse ask first and name what goes. While
 
 ## Add your own flows
 
-Place a Python file or folder in `.hmz/flows/` to use it in the current project, or in `~/.local/share/hmz/flows/` to use it everywhere. Humanize loads these flows directly and reloads them whenever you save changes. To build one, see [Write your first flow](/tutorials/first-flow) and [Anatomy of a flow](/builder/flow).
+Place a flow, a folder or archive whose `hmz.toml` declares it, anywhere under `.hmz/flows/` to use it in the current project, or under `~/.local/share/hmz/flows/` to use it everywhere. Humanize loads these flows directly and reloads them whenever you save changes. To build one, see [Write your first flow](/tutorials/first-flow) and [Anatomy of a flow](/builder/flow).
 
 In the app, the **Flows** page lists installed flows and those in `~/.local/share/hmz/flows/`, but not a project's. Select project flows from the **New epic** page.
 
@@ -139,7 +139,7 @@ If a skill shares a name with a flow, the chat preference determines which one `
 
 ## From the command line
 
-Run `hmz exec -f` to execute an installed flow by name. `hmz exec` never installs flows; if a flow is available in a flowverse but not installed, the command fails and tells you which flowverse provides it. `-f` also takes a path to a flow file or folder, starting with `.`, `/` or `~`.
+Run `hmz exec -f` to execute an installed flow by name. `hmz exec` never installs flows; if a flow is available in a flowverse but not installed, the command fails and tells you which flowverse provides it. `-f` also takes a path to a flow's folder or archive, starting with `.`, `/` or `~`.
 
 ![hmz exec refuses rlar because it is not installed](/shots/user-flows-exec-refused.svg)
 

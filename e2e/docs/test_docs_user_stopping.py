@@ -27,7 +27,7 @@ import psutil
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from tests.integration.doubles_tui import screen, shows
 
@@ -126,7 +126,7 @@ def _tidy(world: World) -> None:
     """Writes the project's own loop, the one that lingers on its way out."""
     at = world.workspace / ".hmz" / "flows" / "tidy_loop"
     at.mkdir(parents=True)
-    (at / "__init__.py").write_text(_TIDY_LOOP)
+    write_flow(at, _TIDY_LOOP)
 
 
 def _row(page: Page, title: str = "Add a discount") -> Locator:

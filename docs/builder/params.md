@@ -13,8 +13,9 @@ Params are the settings the caller can change when running a flow, such as the n
 
 Subclass `FlowParams`, add one field per param, and pass the class to `@flow(params=...)`. If a flow takes no params, pass `FlowParams` itself.
 
-```python
-# .hmz/flows/polish/__init__.py, its entry point polish declared in .hmz/flows/polish/hmz.toml
+::: code-group
+
+```python [.hmz/flows/polish/__init__.py]
 from typing import Literal
 
 from pydantic import Field, model_validator
@@ -82,6 +83,18 @@ async def polish(
         how = f"the message {params.message!r}" if params.message else "your own message"
         await coder.run(f"Commit your work with {how}.", session=session)
 ```
+
+```toml [.hmz/flows/polish/hmz.toml]
+format = "0"
+type = "flow"
+id = "polish"
+name = "Polish"
+
+[entries.polish]
+function = "__init__:polish"
+```
+
+:::
 
 Inside the flow, `params` is an instance of your class, never `None`. Unset fields hold their defaults.
 
