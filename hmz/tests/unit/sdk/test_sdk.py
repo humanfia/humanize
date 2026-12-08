@@ -10,6 +10,7 @@ import hmz.runtime.flowing.fakes
 import hmz.runtime.flowing.spi
 import hmz.sdk
 import hmz.sdk.accounts
+import hmz.sdk.epics
 import hmz.sdk.flows
 import hmz.sdk.nous
 import hmz.sdk.running
@@ -21,7 +22,7 @@ import hmz.sdk.runtimes
     [
         ("Accounts", hmz.sdk.accounts),
         ("Ask", hmz.runtime.flowing.spi),
-        ("Epics", hmz.runtime),
+        ("Epics", hmz.sdk.epics),
         ("NousBook", hmz.sdk.nous),
         ("Flows", hmz.sdk.flows),
         ("Flowverses", hmz.sdk.flows),

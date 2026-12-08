@@ -61,7 +61,7 @@ run.start()
 run.wait()
 print("raised:", run.raised)
 print("spent:", run.usage.output_tokens, "output tokens")
-print("epic:", run.epic.name)
+print("epic:", run.epic)
 """
 
 #: "Answer the person's questions": a driver for a flow's `Outworlder` role, `answer.py`.
@@ -113,9 +113,9 @@ _READ = """
 from hmz.sdk import Hmz
 
 epics = Hmz().epics
-for path in epics.all():
-    ran = epics.read(path)
-    print(ran.began[:19], ran.flow, epics.ending(ran), ran.task)
+for name in epics.all():
+    ran = epics.read(name)
+    print(ran.began[:19], ran.flow, epics.ending(name), ran.task)
 
 last = epics.all()[-1]
 for session in epics.transcripts(last):

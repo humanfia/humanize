@@ -242,13 +242,13 @@ def _backs_up(running: Run, say: Callable[[str], object]) -> None:
         return
     try:
         with Client.over(dial("unix:"), kind="cli") as client:
-            if backed(client, epic.name):
+            if backed(client, epic):
                 return
             say("hmz exec: backing the epic up")
             ending = time.monotonic() + BACKING
             while time.monotonic() < ending:
                 time.sleep(_LOOKING)
-                if backed(client, epic.name):
+                if backed(client, epic):
                     return
         say(
             f"hmz exec: a backup took longer than {BACKING:.0f}s and was left; "
@@ -539,7 +539,7 @@ def opens() -> int:
         # before the interface takes the screen.
         with Out() as out:
             out.spins(lambda: "connecting to the runs held here")
-            link = daemon.attach("tui")
+            link = daemon.attach("tui", figures=True)
     except daemon.Older as why:
         # This machine's runs held by an older Humanize, which nothing here can read and
         # which a second daemon beside it would fight over the socket with.

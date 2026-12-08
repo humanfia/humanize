@@ -12,7 +12,7 @@
     {
       "name": "session.hello",
       "summary": "Open the session: say the client's protocol and name.",
-      "description": "MUST be the first call of a session (else -32600 `A client says session.hello first.`); a second one is refused -32600. `protocol` is a SemVer; the daemon admits the same major and a minor no greater than its own, else 426 with data {protocol}; a refused client calls nothing more and starts no daemon beside it. kind `ai-chan` only on a scoped link, which admits no other kind (403). Result: version, protocol, machine (host name to its first `.`), wsl (distro or null), newer (a newer hmz release or ``), device (`local` on a trusted carrier, else the secret's name).",
+      "description": "MUST be the first call of a session (else -32600 `A client says session.hello first.`); a second one is refused -32600. `protocol` is a SemVer; the daemon admits the same major and a minor no greater than its own, else 426 with data {protocol}; a refused client calls nothing more and starts no daemon beside it. kind `ai-chan` only on a scoped link, which admits no other kind (403). Result: version, protocol, machine (host name to its first `.`), wsl (distro or null), newer (a newer hmz release or ``; where the daemon never learned the newest release, it asks once, each hello waiting on that asking at most 5 s), device (`local` on a trusted carrier, else the secret's name).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4541,7 +4541,7 @@
     {
       "name": "runs.get",
       "summary": "One epic.",
-      "description": "The EpicRow plus at, whole task, ref, agents (name, role, runs, backend, model, effort, provider), sessions, envs, used, params, budget, picked_up, profile_flow, profile_environment, picks_up, foreign, calls (tree). A backup counts as finished once backed holds the target with at >= ended. Unknown name 404 `There is no epic <name>.`",
+      "description": "The EpicRow plus at, whole task, ref, agents (name, role, runs, backend, model, effort, provider), sessions (agent, backend, provider, ident, name, at, flow, parent, record, where, harness), envs, used, params, budget, picked_up, profile_flow, profile_environment, picks_up, foreign, state (what the epic's own flow kept as ctx.state, {} for nothing), calls (tree: flow, task, record, began, ended, how, calls). A backup counts as finished once backed holds the target with at >= ended. Unknown name 404 `There is no epic <name>.`",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4635,6 +4635,93 @@
         "epic": "name"
       },
       "x-hmz-writes": false
+    },
+    {
+      "name": "runs.traced",
+      "summary": "Gather an epic's sessions into a Chrome trace and give a read handle of it.",
+      "description": "Gathers the sessions the epic opened, and its profiles, into one Chrome trace; start and end bound the sessions by time, in any wording dateparser reads. With keep (default true) the trace is also written into the epic's traces/ as `<YYYYMMDDTHHMMSSZ>.trace.json`, at saying where; without, nothing is written there and at is \"\". Answers at, handle (a read handle for files.read), filename, size. A time it cannot read is 400 `Cannot parse time: <text>.`; an unknown name 404.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "start",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "end",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "keep",
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "traced",
+        "schema": {
+          "type": "object",
+          "required": [
+            "at",
+            "handle",
+            "filename",
+            "size"
+          ],
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "handle": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "filename": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "epic",
+        "epic": "name"
+      },
+      "x-hmz-writes": true
     },
     {
       "name": "runs.timeline",
@@ -4778,7 +4865,7 @@
     {
       "name": "runs.bundle",
       "summary": "Write an epic's .hmzepic and give a read handle of it.",
-      "description": "Writes the epic's .hmzepic and answers handle (a read handle for files.read), filename `<name>.hmzepic`, size, type `application/vnd.hmz.epic+gzip`.",
+      "description": "Writes the epic's .hmzepic and answers handle (a read handle for files.read), filename `<name>.hmzepic`, size, type `application/vnd.hmz.epic+gzip`, and manifest, the archive's manifest.json as written.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4797,7 +4884,8 @@
             "handle",
             "filename",
             "size",
-            "type"
+            "type",
+            "manifest"
           ],
           "properties": {
             "handle": {
@@ -4811,6 +4899,9 @@
             },
             "type": {
               "const": "application/vnd.hmz.epic+gzip"
+            },
+            "manifest": {
+              "type": "object"
             }
           }
         }
@@ -6691,6 +6782,77 @@
           ],
           "properties": {
             "paths": {}
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "daemon"
+      },
+      "x-hmz-writes": false
+    },
+    {
+      "name": "harnesses.skills",
+      "summary": "Where each harness finds its user's skills.",
+      "description": "Every harness, in the order harnesses are listed: harness (its name), aliases (every name a command line may call it, its name included), installed (whether its program is found on the daemon's machine), folders (the absolute paths of the user-level skills folders it loads skills from, each holding one folder per skill: its own first, then the configuration directory's, then those shared under the user's home; empty for a harness that can be given no skills). Reads and writes no skill.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "skills",
+        "schema": {
+          "type": "object",
+          "required": [
+            "harnesses"
+          ],
+          "properties": {
+            "harnesses": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "harness",
+                  "aliases",
+                  "installed",
+                  "folders"
+                ],
+                "properties": {
+                  "harness": {
+                    "type": "string"
+                  },
+                  "aliases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "installed": {
+                    "type": "boolean"
+                  },
+                  "folders": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -10176,7 +10338,7 @@
             "type": "integer"
           }
         },
-        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event, asked, answered, withdrawn (why away|over), shown, said, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how done|stopped|budget|refused|failed|crashed, why, mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls, waiting, pending, usage (at most 1/s), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
+        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event (spent tokens by kind; cost, US dollars they came to or null where unpriced; money, the cost as a line says it, `$?` where the price list is unreadable and `` where unpriced), asked, answered, withdrawn (why away|over), shown, said, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how done|stopped|budget|refused|failed|crashed, why, mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls, waiting, pending, usage (at most 1/s), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
       },
       "Notice": {
         "type": "object",

@@ -13,22 +13,15 @@ filesystem:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
     - ${XDG_DATA_HOME}/hmz/providers/**
-    - ${XDG_DATA_HOME}/hmz/epics/**
-    - ${XDG_DATA_HOME}/hmz/chats/**
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
     - ${HOME}/.ssh/config  # and the files it includes
-    - "{harness:home}/**"  # the harness homes an epic's sessions were kept in
     - "{arg:archive}"  # a .hmzepic to import
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `workspaces`, under its lock
-    - ${XDG_DATA_HOME}/hmz/epics/**  # traced, bundled, imported, pulled from a backup
-    - ${XDG_DATA_HOME}/hmz/chats/**
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
     - ${TMPDIR}/hmz-{uid}/daemon.log
-    - ${XDG_RUNTIME_DIR}/hmz/backup/**  # `Backups`
-    - ${TMPDIR}/hmz-{uid}/backup/**
-    - "{arg:destination}"
+    - "{arg:destination}"  # what a member is told to write, as the `output` of `Epics.bundled` and `Epics.traced`
   create:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_DATA_HOME}/hmz/
@@ -36,6 +29,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/
     - ${TMPDIR}/hmz.*/  # a private daemon's home and machine directory
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
+    - "{arg:destination}/"  # the directories an `output` of `Epics.bundled` or `Epics.traced` is in
   delete:
     - ${TMPDIR}/hmz.*/
     - /tmp/*/
@@ -44,7 +38,6 @@ filesystem:
 network:
   outbound:
     - https://o4511914126344192.ingest.us.sentry.io:443
-    - git+{settings:backup}  # each backup target
   listen: []
 
 env:
@@ -60,12 +53,8 @@ env:
     - TMP
     - HOME
     - PATH
-    - GIT_SSH_COMMAND
-    - GIT_SSH
   write:
     - TMPDIR  # on the daemon it starts
-    - GIT_TERMINAL_PROMPT  # `Backups`
-    - GIT_SSH_COMMAND  # `Backups`, where neither it nor GIT_SSH is set
 
 subprocess:
   exec:

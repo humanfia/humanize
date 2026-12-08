@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import os
 import secrets
@@ -27,13 +28,13 @@ from hmz.runtime import Hmz as Workspace
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
-    from pathlib import Path
 
     from hmz.flows import Budget, Flow, FlowParams, Usage
     from hmz.runtime.flowing import AgentDriver, EnvDriver, OutworlderDriver
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.sdk.accounts import Accounts
     from hmz.sdk.client import Client
+    from hmz.sdk.epics import Backups, Epics
     from hmz.sdk.families.epics import Frontend
     from hmz.sdk.families.flows import Backends, Model
     from hmz.sdk.flows import Flows as SdkFlows
@@ -320,6 +321,14 @@ def checked(
         "backup": None if backup is None else list(backup),
     }
     runner = Runner(where.workspace(workspace), started, {}, fakes or None)
+    if isinstance(resume, str) and resume and not {"/", os.sep} & set(resume):
+        # An epic by its name, as the SDK names every epic: picked up from where it is kept.
+        try:
+            with runner.client() as client:
+                started["resume"] = str(client.runs.get(resume)["at"])
+        except BaseException:
+            fakes.close()
+            raise
     if started["flow"].startswith("git+"):
         # Loaded only once fetched, which a check does not do: `epic.start` checks it there.
         fakes.close()
@@ -338,6 +347,20 @@ def checked(
 
 class Hmz(Workspace):
     """One workspace, and everything Humanize can be asked to do in it, through a daemon."""
+
+    @functools.cached_property
+    def epics(self) -> Epics:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """The epics of this workspace, as this machine's daemon holds them."""
+        from hmz.sdk.epics import Epics
+
+        return Epics(self._workspace)
+
+    @functools.cached_property
+    def backups(self) -> Backups:  # pyright: ignore[reportIncompatibleMethodOverride]
+        """This machine's daemon's backup targets, and backing its epics up by hand."""
+        from hmz.sdk.epics import Backups
+
+        return Backups()
 
     #: The flows on offer, asked of the daemon: made when first asked for.
     _sdk_flows: SdkFlows | None = None
@@ -467,7 +490,8 @@ class Hmz(Workspace):
           profile_flow: Whether to sample the flow's own Python while it runs.
           profile_environment: Whether to profile the programs its agents start, as well as
             trace them.
-          resume: Whether to pick up the newest epic of it here, or the epic to pick up.
+          resume: Whether to pick up the newest epic of it here, or the epic to pick up:
+            by its name, or by its directory.
           backup: The backup targets the epic goes to, by name, or None for the defaults.
 
         Returns:
@@ -523,7 +547,8 @@ class Hmz(Workspace):
           profile_flow: Whether to sample the flow's own Python while it runs.
           profile_environment: Whether to profile the programs its agents start, as well as
             trace them.
-          resume: Whether to pick up the newest epic of it here, or the epic to pick up.
+          resume: Whether to pick up the newest epic of it here, or the epic to pick up:
+            by its name, or by its directory.
           outworlder: Whoever answers its `Outworlder` roles, or None for nobody.
           backup: The backup targets the epic goes to, by name, or None for the defaults.
 
@@ -696,13 +721,10 @@ class Run:
             return dict(self._names)
 
     @property
-    def epic(self) -> Path | None:
-        """The epic directory, once the `run` snapshot names it."""
-        from hmz.runtime.doing.epics import Epics
-
+    def epic(self) -> str | None:
+        """The epic's name, once the `run` snapshot names it."""
         with self._lock:
-            name = self._epic
-        return Epics(self._runner.workspace).under() / name if name else None
+            return self._epic or None
 
     @property
     def running(self) -> bool:

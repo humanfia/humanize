@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from textual.app import App
 
-from hmz.runtime.watching.monitor import Monitor
+from hmz.model.watching import Figures
 from hmz.tui import Humanize
 from hmz.tui.monitoring import Details, Halts, Monitoring
 from tests.integration.doubles_tui import (
@@ -286,7 +286,7 @@ class _Holding(App[None]):
         self.state = ""
 
     def on_mount(self) -> None:
-        self.push_screen(Details(self.epic, Monitor, tuple, self.stops))
+        self.push_screen(Details(self.epic, Figures, tuple, self.stops))
 
 
 async def test_an_epic_stopping_is_forced_from_its_page_once_asked() -> None:

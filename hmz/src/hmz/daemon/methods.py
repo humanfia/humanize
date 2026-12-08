@@ -785,10 +785,36 @@ def _version() -> str:
         return "0.0.0"
 
 
+#: How long a hello waits for the first asking of the newest release, where none was kept.
+_LEARNING = 5.0
+
+#: That first asking, once begun: every hello after it waits on the same one, or not at all.
+_learning: threading.Thread | None = None
+_LEARNS = threading.Lock()
+
+
 def _newer() -> str:
-    """A newer release of hmz, as the daemon last learned it, or ""."""
+    """A newer release of hmz, as the daemon last learned it, or "".
+
+    Where it never learned one -- a daemon of a machine nothing was kept on -- it asks first,
+    once for the process, and the hello waits on that asking a few seconds at most: "" would
+    otherwise say this is the newest release, which nobody asked.
+    """
+    global _learning  # noqa: PLW0603 -- one asking per process, held beside it
     with contextlib.suppress(Exception):
         from hmz.coganchor import releases
 
+        if releases.latest() is None:
+            with _LEARNS:
+                if _learning is None:
+                    _learning = threading.Thread(
+                        target=releases.refresh,
+                        kwargs={"wait": True},
+                        daemon=True,
+                        name="humanize-releases-hello",
+                    )
+                    _learning.start()
+                asking = _learning
+            asking.join(_LEARNING)
         return releases.newer() or ""
     return ""

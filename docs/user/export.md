@@ -134,7 +134,7 @@ Importing an epic that is already there exits 1. See [The hmz command](/referenc
 
 ## From Python
 
-Call `Hmz().epics.bundled(epic, output=...)` to write an archive and return its path and manifest, and `Hmz().epics.imported(archive)` to import an archive and return the epic's location. See [The Python SDK](/builder/sdk).
+Call `Hmz().epics.bundled(epic, output=...)` to write an archive and return its path and manifest, and `Hmz().epics.imported(archive)` to import an archive and return the epic's name. See [The Python SDK](/builder/sdk).
 
 ## Good to know
 
