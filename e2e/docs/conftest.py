@@ -378,8 +378,8 @@ def _loops_installed(_humanize_home: None) -> None:
     Humanize ships no flow, and nothing is fetched here: the loops are the ones the
     integration tests run, written in the shape of the ones the official index lists.
     """
+    from hmz.model.verses import OFFICIAL
     from hmz.runtime.flowing.index import kept
-    from hmz.runtime.flowing.verses import OFFICIAL
 
     shutil.copytree(
         FLOWS,

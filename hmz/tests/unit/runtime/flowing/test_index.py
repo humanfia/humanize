@@ -8,6 +8,7 @@ import pydantic
 import pytest
 
 from hmz.flows import FlowNotFound
+from hmz.model.verses import INDEX, OFFICIAL
 from hmz.runtime.flowing import loading
 from hmz.runtime.flowing.index import (
     RECORD,
@@ -24,7 +25,7 @@ from hmz.runtime.flowing.index import (
     uninstall,
     updates,
 )
-from hmz.runtime.flowing.verses import INDEX, OFFICIAL, Flowverse, under
+from hmz.runtime.flowing.verses import Flowverse, under
 from tests.unit.runtime.flowing.doubles_u10 import (
     COMMIT,
     cloned,

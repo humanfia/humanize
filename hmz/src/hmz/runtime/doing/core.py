@@ -26,8 +26,9 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.backends import Model, Profile
     from hmz.flows import Budget, FlowParams
+    from hmz.model.chat import Prefer
     from hmz.reach.daemons import Daemons
-    from hmz.runtime.chatting import Person, Prefer, Role
+    from hmz.runtime.chatting import Person, Role
     from hmz.runtime.doing.accounts import Accounts
     from hmz.runtime.doing.backups import Backups
     from hmz.runtime.doing.epics import Epics
