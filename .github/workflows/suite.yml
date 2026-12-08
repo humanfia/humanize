@@ -264,7 +264,7 @@ jobs:
             if gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$here?ref=$BASE" > "$RUNNER_TEMP/base.yml"; then
               same() { [[ "$(yq -o=json "$1" "$RUNNER_TEMP/base.yml")" == "$(yq -o=json "$1" "$here")" ]]; }
               same '.env' && same '.permissions' && same '.on' || changed+=('*')
-              for job in tests js vendor coganchor; do
+              for job in tests js vendor coganchor landlock; do
                 same ".jobs.\"$job\" | del(.if)" || changed+=("$job")
               done
             else
@@ -288,8 +288,11 @@ jobs:
                  | select(. != []) | {os: $os, suites: join(" ")}] | tojson)",
                "packages=\($packages | join(" "))",
                "systems=\($systems | tojson)",
-               "jobs=\(["static"] + [("js", "vendor", "coganchor") | select(hit(.))]
-                 + (if $full then ["landlock", "desktop", "desktop-windows"] else [] end) | tojson)"' \
+               "jobs=\(["static"]
+                 + [("js", "vendor", "coganchor", "landlock")
+                   | select(hit(.) or (. == "landlock" and hit("coganchor")))]
+                 + (if $full then ["landlock", "desktop", "desktop-windows"] else [] end)
+                 | unique | tojson)"' \
             --args ${changed[@]+"${changed[@]}"} | tee -a "$GITHUB_OUTPUT"
 
   # Every pre-commit hook: ruff, pyright, actionlint, zizmor and the file hygiene. Then what a

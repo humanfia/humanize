@@ -211,3 +211,12 @@ def test_every_suite_runs_in_one_shard() -> None:
     placed = [suite for shard in shards for suite in shard]
 
     assert sorted(placed) == sorted({"unit", *TOPICS})
+
+
+def test_landlock_runs_for_coganchor_changes() -> None:
+    workflow = yaml.safe_load(SUITE.read_text())
+    step = next(s for s in workflow["jobs"]["plan"]["steps"] if s.get("id") == "run")
+    script = cast("str", step["run"])
+
+    assert "for job in tests js vendor coganchor landlock; do" in script
+    assert re.search(r'\. == "landlock" and hit\("coganchor"\)', script)
