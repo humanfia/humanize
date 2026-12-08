@@ -3,10 +3,10 @@
 A daemon writes down every epic it runs, and this is what was written, of an epic going or
 long ended: the list the web page searches, one epic whole, what its sessions did
 (:meth:`Runs.trace`), the same laid out as the Exomyth view draws it (:meth:`Runs.timeline`,
-:meth:`Runs.span`), the epic as one `.hmzepic` file and back (:meth:`Runs.export`,
-:meth:`Runs.import_`), a backup made now (:meth:`Runs.backup`) and what epics spent
-(:meth:`Runs.usage`). An epic is a dictionary as the daemon answered it -- an epic row --
-since what it holds is the daemon's to say.
+:meth:`Runs.span`) or gathered as a Chrome trace (:meth:`Runs.traced`), the epic as one
+`.hmzepic` file and back (:meth:`Runs.export`, :meth:`Runs.import_`), a backup made now
+(:meth:`Runs.backup`) and what epics spent (:meth:`Runs.usage`). An epic is a dictionary as
+the daemon answered it -- an epic row -- since what it holds is the daemon's to say.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from . import Family
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-__all__ = ["Bundle", "Exported", "Imported", "Listing", "Runs"]
+__all__ = ["Bundle", "Exported", "Imported", "Listing", "Runs", "Traced"]
 
 #: What `Runs.trace` returns, named here since `list` is a method where it is said.
 type _Sessions = list[dict[str, Any]]
@@ -65,6 +65,22 @@ class Bundle:
     """How many bytes it is."""
     type: str
     """Its media type, `application/vnd.hmz.epic+gzip`."""
+    manifest: dict[str, Any]
+    """Its `manifest.json`, as it was written into it."""
+
+
+@dataclass(frozen=True)
+class Traced:
+    """An epic's Chrome trace, gathered now and waiting on the daemon's machine to be read."""
+
+    at: str
+    """Where the epic keeps it, on the daemon's machine; "" for one it does not."""
+    handle: str
+    """The read handle of it, for :meth:`hmz.sdk.families.files.Files.download`."""
+    filename: str
+    """What the file is called."""
+    size: int
+    """How many bytes it is."""
 
 
 @dataclass(frozen=True)
@@ -100,6 +116,7 @@ class Runs(Family):
         "runs.list",
         "runs.get",
         "runs.trace",
+        "runs.traced",
         "runs.timeline",
         "runs.span",
         "runs.bundle",
@@ -168,6 +185,36 @@ class Runs(Family):
         """
         return list(self._call("runs.trace", name=name)["sessions"])
 
+    def traced(
+        self,
+        name: str,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        keep: bool | None = None,
+    ) -> Traced:
+        """Has the daemon gather an epic's sessions, and its profiles, into a Chrome trace.
+
+        Args:
+          name: The epic.
+          start: The earliest session time to include, in any wording dateparser reads.
+          end: The latest.
+          keep: Whether it is also written into the epic's own `traces/`; True for None.
+
+        Returns:
+          The trace, by a read handle the caller reads and ends.
+
+        Raises:
+          hmz.sdk.Refused: 404 for a name no epic has, 400 for a time that cannot be read.
+        """
+        said = self._call("runs.traced", name=name, start=start, end=end, keep=keep)
+        return Traced(
+            str(said["at"]),
+            str(said["handle"]),
+            str(said["filename"]),
+            int(said["size"]),
+        )
+
     def timeline(self, name: str) -> dict[str, Any]:
         """An epic's Exomyth timeline, as one document.
 
@@ -212,6 +259,7 @@ class Runs(Family):
             str(said["filename"]),
             int(said["size"]),
             str(said["type"]),
+            dict(said.get("manifest") or {}),
         )
 
     def export(self, name: str, to: str | os.PathLike[str] | None = None) -> Exported:

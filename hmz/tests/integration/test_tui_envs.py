@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from textual.widgets import TextArea
 
-from hmz.daemon import Link
+from hmz.reach.link import Link
 from hmz.tui import Humanize
 from hmz.tui.envs import Changes, Conflict, Editing, Envs, Files
 from tests.integration.doubles_tui import (

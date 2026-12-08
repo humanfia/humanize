@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import pytest
 from pydantic import BaseModel, Field
 
-from hmz import daemon as daemons
 from hmz.model.agents import Runs
+from hmz.reach import local
 from hmz.runtime import Hmz
 from hmz.runtime.epic import JOURNAL, epics
 from hmz.tui import Humanize
@@ -554,7 +554,7 @@ async def test_flow_opens_on_the_roles_of_an_epic_another_frontend_started(
     async with app.run_test(size=SIZE) as pilot:
         await opened(pilot)
         # Started elsewhere: this interface is set up on no flow, and follows the epic.
-        link = daemons.attach("sdk", "other", workspace=workspace)
+        link = local.attach("sdk", "other", workspace=workspace)
         try:
             await asyncio.to_thread(
                 link.start,

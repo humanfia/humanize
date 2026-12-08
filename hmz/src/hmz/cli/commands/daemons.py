@@ -113,10 +113,10 @@ def _secret(name: str, routes: list[str]) -> str:
             ),
             code=400,
         )
-    from hmz.trust.secrets import Secret
+    from hmz.reach.daemons import secret
 
     try:
-        return Secret.read(said.strip()).text
+        return secret(said.strip())
     except ValueError as why:
         raise Refused(t("That is not a secret."), code=400) from why
 

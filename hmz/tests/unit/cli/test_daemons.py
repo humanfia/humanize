@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import sys
-import types
 from typing import Any
 from unittest import mock
 
@@ -36,14 +34,12 @@ def routes(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(hmz.reach, "Route", mock.Mock(parse=parse))
 
-    def read(text: str) -> mock.Mock:
+    def secret(text: str) -> str:
         if len(text.replace("-", "")) != 32:
             raise ValueError("A secret is 32 letters and digits 2-7, in groups of 4.")
-        return mock.Mock(text=text.lower())
+        return text.lower()
 
-    secrets = types.ModuleType("hmz.trust.secrets")
-    secrets.Secret = mock.Mock(read=read)  # pyright: ignore[reportAttributeAccessIssue]
-    monkeypatch.setitem(sys.modules, "hmz.trust.secrets", secrets)
+    monkeypatch.setattr(hmz.reach.daemons, "secret", secret)
 
 
 class _Stdin(io.StringIO):

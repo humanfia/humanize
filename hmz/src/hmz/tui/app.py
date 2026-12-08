@@ -151,10 +151,10 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.coganchor.backends import Model
-    from hmz.daemon import Link
     from hmz.model.budget import Budget
     from hmz.model.chat import Prefer
     from hmz.model.watching import Figures
+    from hmz.reach.link import Link
     from hmz.runtime.epic import Ran
 
     from .followed import Opened
@@ -457,11 +457,12 @@ def _chats(
                 method, params, idem=idem, seconds=_PATIENCE * 3
             )
         return dict(answered or {})
-    from hmz import daemon, where
-    from hmz.daemon.link import dialed
+    from hmz import where
+    from hmz.reach.link import dialed
+    from hmz.reach.local import start
     from hmz.rpc import Closed, RpcError
 
-    daemon.start()
+    start()
     peer, _ = dialed(where.at(), kind="tui")
     try:
         answered = peer.call(
@@ -1888,13 +1889,13 @@ class Humanize(App[None]):
         Returns:
           The link, attached as an interface.
         """
-        from hmz import daemon
-
         if afar is not None:
-            from hmz.daemon.link import remote
+            from hmz.reach.link import remote
 
             return remote(remotes(), afar[0], afar[1], slot, figures=True)
-        return daemon.attach(
+        from hmz.reach.local import attach
+
+        return attach(
             "tui", workspace=there or self.hmz.workspace, slot=slot, figures=True
         )
 
@@ -7677,7 +7678,7 @@ def _glances(*methods: str) -> dict[str, dict[str, Any]]:
       Each answer, by its method.
     """
     from hmz import where
-    from hmz.daemon.link import dialed
+    from hmz.reach.link import dialed
 
     answered: dict[str, dict[str, Any]] = {}
     until = time.monotonic() + _GLANCE
@@ -7708,7 +7709,7 @@ def _newer() -> str:
     The daemon this interface reached as it opened, which is not started again for this.
     """
     from hmz import where
-    from hmz.daemon.link import dialed
+    from hmz.reach.link import dialed
 
     try:
         peer, said = dialed(where.at(), kind="tui")

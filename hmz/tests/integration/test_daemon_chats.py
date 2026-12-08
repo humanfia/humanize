@@ -24,9 +24,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz import config, daemon, data, state, where
-from hmz.daemon.link import dialed, reached
+from hmz import config, data, state, where
 from hmz.model import Refused
+from hmz.reach import local
+from hmz.reach.link import Link, dialed, reached
 from hmz.rpc import RpcError
 from hmz.runtime import Hmz, backing
 from hmz.runtime.chatting import STOPPED, TURN_OPEN
@@ -100,7 +101,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A project whose chats are the chat itself, with the stand-in `claude` as assistant."""
     at = install(tmp_path, monkeypatch)
     with hosting():
-        daemon.start()
+        local.start()
         yield at
 
 
@@ -125,9 +126,9 @@ def _asked(heard: Heard, text: str) -> Callable[[], bool]:
 
 def _chat(
     workspace: Path, said: str, agent: str = AGENT, **given: object
-) -> tuple[daemon.Link, Heard, str, str]:
+) -> tuple[Link, Heard, str, str]:
     """A chat started on a new slot of its own, with a frontend following it."""
-    link = daemon.attach("sdk", workspace=workspace, slot=where.chat())
+    link = local.attach("sdk", workspace=workspace, slot=where.chat())
     heard = Heard()
     link.heard(heard)
     started = link.chat(agent, said, **given)  # pyright: ignore[reportArgumentType]
@@ -149,7 +150,7 @@ def _row(user: Peer, name: str) -> dict[str, Any]:
     return user.call("chat.get", {"chat": name}, timeout=30)
 
 
-def _ended(link: daemon.Link, user: Peer, name: str) -> None:
+def _ended(link: Link, user: Peer, name: str) -> None:
     """Ends a chat as an empty next message does, and waits for it to rest."""
     link.chat_say("")
     assert until(lambda: _row(user, name)["state"] == "resting")
@@ -170,12 +171,12 @@ def _directory(name: str) -> Path:
 
 def test_two_chats_and_a_flow_go_at_once_in_one_workspace(workspace: Path) -> None:
     written(workspace, "waits", WAITS)
-    with daemon.attach("sdk", workspace=workspace) as flow:
+    with local.attach("sdk", workspace=workspace) as flow:
         flow.start("./waits", "forever", budget={"cost": 1})
         first, _, slot_first, chat_first = _chat(workspace, "first")
         second, _, slot_second, chat_second = _chat(workspace, "second")
         try:
-            hosts = {one.slot: one.status() for one in daemon.daemons()}
+            hosts = {one.slot: one.status() for one in local.daemons()}
             assert set(hosts) == {"", slot_first, slot_second}
             assert {one["state"] for one in hosts.values()} == {"running"}
             assert {slot: one["epic_kind"] for slot, one in hosts.items()} == {
@@ -259,7 +260,7 @@ def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
     commands = link.chat_commands()
     assert (commands["prefer"], commands["prefer_from"]) == ("flow", "chat")
 
-    status = daemon.running(workspace, slot=slot)
+    status = local.running(workspace, slot=slot)
     assert status is not None
     said = status.status()
     assert (said["epic_kind"], said["turn"]) == ("chat", "done")
@@ -267,7 +268,7 @@ def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
     link.close()
 
     # Between turns with nobody reading: it folds, and its host goes.
-    assert until(lambda: daemon.running(workspace, slot=slot) is None)
+    assert until(lambda: local.running(workspace, slot=slot) is None)
     with pytest.raises(OSError, match=r"This chat has folded away\."):
         reached(where.at(), where.workspace(workspace), slot=slot)
     peer, _ = dialed(where.at())
@@ -345,7 +346,7 @@ def test_a_chat_started_remembering_its_agent_is_offered_it_next_time(
 def test_a_chat_that_cannot_be_started_is_refused_before_anything_starts(
     workspace: Path,
 ) -> None:
-    with daemon.attach("sdk", workspace=workspace, slot=where.chat()) as link:
+    with local.attach("sdk", workspace=workspace, slot=where.chat()) as link:
         with pytest.raises(Refused, match="a chat starts with something said"):
             link.chat(AGENT, "")
         with pytest.raises(Refused, match="an agent for the chat is named"):
@@ -372,7 +373,7 @@ def test_a_chat_carried_on_while_it_is_going_elsewhere_is_refused_saying_so(
     with hosting(), Epic("", "first", at, kind="chat", agents=[drove]) as chat:
         assert going(chat.path)
         with (
-            daemon.attach("sdk", workspace=at, slot=where.chat()) as link,
+            local.attach("sdk", workspace=at, slot=where.chat()) as link,
             pytest.raises(Refused, match=f"{chat.path.name} is going on already"),
         ):
             link.chat(AGENT, "second voice", resume=chat.path.name)
@@ -505,7 +506,7 @@ def test_a_chat_is_written_down_as_a_chat_and_is_no_epic(
 def test_a_chat_whose_first_turn_fails_is_listed_failed(
     project: Path, user: Peer
 ) -> None:
-    link = daemon.attach("sdk", workspace=project, slot=where.chat())
+    link = local.attach("sdk", workspace=project, slot=where.chat())
     heard = Heard()
     link.heard(heard)
     try:
@@ -642,7 +643,7 @@ def titling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Peer]:
     at = install(tmp_path, monkeypatch)
     del at
     with hosting():
-        daemon.start()
+        local.start()
         peer, _ = dialed(where.at())
         try:
             yield peer
@@ -1097,7 +1098,7 @@ def test_a_chat_started_in_no_folder_works_in_a_directory_kept_as_long_as_it_is(
     (at / "notes.md").write_text("kept")
     user.call("chat.say", {**host, "text": ""}, timeout=30)
     assert until(lambda: _row(user, name)["state"] == "resting")
-    assert until(lambda: daemon.running(at, slot=host["slot"]) is None)
+    assert until(lambda: local.running(at, slot=host["slot"]) is None)
     assert (at / "notes.md").read_text() == "kept"
 
     # Cleaned away by the machine, it is made again for the chat carried on.
@@ -1397,7 +1398,7 @@ def test_the_chats_an_earlier_hmz_kept_as_epics_are_chats_once_the_daemon_starts
     }
     mine = sorted(one.name for one in (old, older, half))
 
-    daemon.start()
+    local.start()
     user = _dialed()
     try:
         # Each is the directory it was, among the chats, its record the bytes it was.
@@ -1499,7 +1500,7 @@ def test_a_daemon_started_again_moves_nothing_and_leaves_one_going_for_later(
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     try:
         with hosting():
-            daemon.start()
+            local.start()
             first = int(where.held(where.at())["pid"])
             user = _dialed()
             try:
@@ -1524,7 +1525,7 @@ def test_a_daemon_started_again_moves_nothing_and_leaves_one_going_for_later(
 
     # Started again once that one has ended, it moves it, and touches nothing it moved.
     assert until(lambda: not where.alive(first))
-    daemon.start()
+    local.start()
     user = _dialed()
     try:
         listed = user.call("chat.list", {}, timeout=30)
@@ -1603,7 +1604,7 @@ def test_a_chat_carried_on_with_nothing_said_holds_its_workspace_and_writes_noth
     assert len(started(tmp_path)) == 1
 
     # Its workspace is open there, before anything is said.
-    again = daemon.attach("sdk", workspace=project, slot=woke["slot"])
+    again = local.attach("sdk", workspace=project, slot=woke["slot"])
     heard = Heard()
     again.heard(heard)
     try:
@@ -1673,7 +1674,7 @@ def test_a_chat_moved_with_nothing_said_reads_as_where_it_now_works(
     assert _row(user, name)["env"] == _spelled(on)
 
     # What is said then is said there, and its record says where from then on.
-    again = daemon.attach("sdk", workspace=project, slot=woke["slot"])
+    again = local.attach("sdk", workspace=project, slot=woke["slot"])
     heard = Heard()
     again.heard(heard)
     try:
@@ -1731,7 +1732,7 @@ def test_an_old_chat_is_carried_on_with_another_model_and_effort_across_a_restar
     legacy: Path, tmp_path: Path
 ) -> None:
     with hosting():
-        daemon.start()
+        local.start()
         earlier = int(where.held(where.at())["pid"])
         user = _dialed()
         try:
@@ -1780,7 +1781,7 @@ def test_an_old_chat_is_carried_on_with_another_model_and_effort_across_a_restar
 
     # A daemon started again reads it so, and carries it on at them in its conversation.
     assert until(lambda: not where.alive(earlier))
-    daemon.start()
+    local.start()
     user = _dialed()
     try:
         got = _row(user, name)
@@ -2007,7 +2008,7 @@ def test_the_daemon_answers_once_the_directory_it_was_started_in_is_removed(
     ghost.mkdir()
     monkeypatch.chdir(ghost)
     with hosting():
-        daemon.start()
+        local.start()
         monkeypatch.chdir(at)
         shutil.rmtree(ghost)
         peer, _ = dialed(where.at())

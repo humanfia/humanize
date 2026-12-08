@@ -202,8 +202,8 @@ def test_aichan_calls_reach_this_machine_s_daemon_and_writes_carry_an_idem() -> 
     peer = mock.MagicMock()
     peer.call.return_value = {"conversations": []}
     with (
-        mock.patch("hmz.daemon.start"),
-        mock.patch("hmz.daemon.link.dialed", return_value=(peer, None)),
+        mock.patch("hmz.reach.local.start"),
+        mock.patch("hmz.reach.link.dialed", return_value=(peer, None)),
     ):
         assert ai_chan("list") == {"conversations": []}
         ai_chan("forget", id=3)

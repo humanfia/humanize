@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import daemon, where
+from hmz import where
+from hmz.reach import local
 from hmz.runtime import epic
 from tests.integration.doubles_daemon import (
     SAYS,
@@ -45,7 +46,7 @@ def _record(workspace: Path) -> Path:
     return where.hosted(where.at(), where.workspace(workspace), "")
 
 
-def _going(held: daemon.Daemon) -> Heard:
+def _going(held: local.Daemon) -> Heard:
     """Starts `says`, which waits for a file `go`, and comes back once it is going."""
     heard = Heard()
     link = held.link(name="starter")
@@ -59,7 +60,7 @@ def _going(held: daemon.Daemon) -> Heard:
 def test_a_daemon_killed_outright_leaves_the_run_going_for_the_next_one(
     workspace: Path,
 ) -> None:
-    held = daemon.host()
+    held = local.host()
     _going(held)
     first = where.held(where.at())["pid"]
 
@@ -69,7 +70,7 @@ def test_a_daemon_killed_outright_leaves_the_run_going_for_the_next_one(
     assert held.alive, "the host went with its daemon"
     (going,) = epic.epics(workspace)
     assert epic.going(going)
-    again = daemon.host()
+    again = local.host()
     assert where.held(where.at())["pid"] != first
     assert again.pid == held.pid, "the next daemon started another host"
 
@@ -85,7 +86,7 @@ def test_a_daemon_killed_outright_leaves_the_run_going_for_the_next_one(
 def test_a_worker_killed_outright_is_settled_and_its_epic_failed(
     workspace: Path,
 ) -> None:
-    held = daemon.host()
+    held = local.host()
     _going(held)
     record = _record(workspace)
     worker = where.recorded(record)["worker"]

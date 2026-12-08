@@ -12,6 +12,11 @@ carrier is `hmz.p2p`'s.
 handshake; :class:`Backoff` spaces the tries of one lost. :func:`splice` is `hmz daemon
 connect --stdio`, its standard streams joined to the daemon's carrier once it has written
 :data:`SYNC`, which an `ssh` or `wsl` carrier begins after.
+
+Above the carriers, and not imported with them: the daemons a frontend may switch between
+(:mod:`hmz.reach.daemons`), a frontend's end of a workspace's runs (:mod:`hmz.reach.link`), and
+this machine's daemon as a client starts it and asks it about the hosts it holds
+(:mod:`hmz.reach.local`).
 """
 
 from __future__ import annotations
