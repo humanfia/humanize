@@ -187,10 +187,10 @@ def test_what_an_install_fetched_is_read_from_the_flow(
     skill(tmp_path, "theirs")
     record = Installed(
         verse="v",
-        name="f",
-        version="1.0.0",
+        id="f",
+        version="v1.0.0",
         commit="c",
-        repo="r",
+        url="git+file:///srv/r",
         skills={URL: ["theirs"]},
     )
     (tmp_path / RECORD).write_text(record.model_dump_json())

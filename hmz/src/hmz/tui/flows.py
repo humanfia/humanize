@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path, PurePath
@@ -228,13 +229,13 @@ class Offer:
 
 @dataclass(frozen=True)
 class Installed:
-    """One flow installed out of an index, as `flowverses.list` answers it.
+    """One flow installed out of a flowverse, as `flowverses.list` answers it.
 
     Attributes:
       called: What it is offered under.
       verse: The flowverse it was installed out of.
-      listed: What that flowverse's index calls it.
-      version: The release installed.
+      listed: Its id, which is what that flowverse lists it as.
+      version: The version installed: a tag, a ref, or `current`.
     """
 
     called: str
@@ -265,17 +266,18 @@ class Flowverse:
 
 @dataclass(frozen=True)
 class Release:
-    """One release an index lists, as `flowverses.get` answers it.
+    """One version of a flow a flowverse lists, as `flowverses.get` answers it.
 
     Attributes:
-      listed: What the index calls its flow.
-      version: The release.
-      description: What it says it does.
+      listed: The flow's id.
+      version: The version: a tag, a ref, or `current`.
+      description: What the flow says it does.
       prerelease: Whether it says it is not ready.
-      license: Its licence.
-      dependencies: The flows it needs, each with the range of releases it takes.
-      ref: Where it was cut, where the daemon says.
+      license: Unused; "" always.
+      dependencies: Unused; empty always.
+      ref: The git ref it is, where the daemon says.
       commit: The commit it is, where the daemon says.
+      ordered: Whether it is a `v<semver>` version, which compares with the others.
     """
 
     listed: str
@@ -286,11 +288,19 @@ class Release:
     dependencies: Mapping[str, str] = field(default_factory=dict[str, str])
     ref: str = ""
     commit: str = ""
+    ordered: bool = False
 
-    @property
-    def semver(self) -> semver.Version:
-        """The version, as something that compares."""
-        return semver.Version.parse(self.version)
+
+#: The semver of a tag, `v<semver>` or `<id>-v<semver>`.
+_TAGGED = re.compile(r"(?:\A|-)v?(\d[^\s]*)\Z")
+
+
+def ordered(version: str) -> semver.Version | None:
+    """The semver a version in order is, or None for any other."""
+    found = _TAGGED.search(version)
+    if found is None or not semver.Version.is_valid(found.group(1)):
+        return None
+    return semver.Version.parse(found.group(1))
 
 
 @dataclass(frozen=True)
@@ -312,8 +322,10 @@ class Index:
 
     Attributes:
       verse: The flowverse.
-      releases: Every release of each flow it lists, by what it calls the flow, newest first.
-      skipped: Every manifest that did not read, with why.
+      releases: Every version of each flow it lists, by id, in order newest first.
+      skipped: Every entry that did not read, with why.
+      defaults: The version of each flow installed when none is named.
+      error: Why it lists nothing, or "".
     """
 
     verse: str
@@ -321,6 +333,8 @@ class Index:
         default_factory=dict[str, tuple[Release, ...]]
     )
     skipped: tuple[Skipped, ...] = ()
+    defaults: Mapping[str, str] = field(default_factory=dict[str, str])
+    error: str = ""
 
     def flows(self) -> list[str]:
         """Every flow it has a release of, by what it calls it, alphabetically."""
@@ -337,11 +351,9 @@ class Index:
         )
 
     def newest(self, flow: str) -> Release | None:
-        """The newest release of a flow that is not a prerelease, else the newest prerelease."""
-        found = self.versions(flow)
-        return next((one for one in found if not one.prerelease), None) or next(
-            iter(found), None
-        )
+        """The version installed by default, or None where one has to be named."""
+        chosen = self.defaults.get(flow, "")
+        return next((one for one in self.versions(flow) if one.version == chosen), None)
 
 
 def _text(said: Mapping[str, Any], key: str) -> str:
@@ -368,11 +380,10 @@ def _installed_of(said: Mapping[str, Any]) -> list[Installed]:
         Installed(
             _text(one, "flow"),
             _text(one, "verse"),
-            _text(one, "listed"),
+            _text(one, "id"),
             _text(one, "version"),
         )
         for one in _rows(said, "installed")
-        if semver.Version.is_valid(_text(one, "version"))
     ]
 
 
@@ -396,30 +407,22 @@ def _verses_of(said: Mapping[str, Any]) -> list[Flowverse]:
 def _index_of(said: Mapping[str, Any]) -> Index:
     """What `flowverses.get` answers, as an index."""
     releases: dict[str, tuple[Release, ...]] = {}
+    defaults: dict[str, str] = {}
     for one in _rows(said, "flows"):
-        listed = _text(one, "listed")
-        found = [
+        listed = _text(one, "id")
+        releases[listed] = tuple(
             Release(
                 listed,
                 _text(each, "version"),
-                _text(each, "description"),
+                _text(one, "description"),
                 each.get("prerelease") is True,
-                _text(each, "license"),
-                {
-                    str(name): str(spec)
-                    for name, spec in cast(
-                        "dict[str, object]", each.get("dependencies") or {}
-                    ).items()
-                },
-                _text(each, "ref"),
-                _text(each, "commit"),
+                ref=_text(each, "ref"),
+                commit=_text(each, "commit"),
+                ordered=each.get("semver") is True,
             )
-            for each in _rows(one, "releases")
-            if semver.Version.is_valid(_text(each, "version"))
-        ]
-        releases[listed] = tuple(
-            sorted(found, key=lambda each: each.semver, reverse=True)
+            for each in _rows(one, "versions")
         )
+        defaults[listed] = _text(one, "default")
     return Index(
         _text(said, "name"),
         releases,
@@ -427,6 +430,8 @@ def _index_of(said: Mapping[str, Any]) -> Index:
             Skipped(PurePath(_text(one, "at")), _text(one, "why"))
             for one in _rows(said, "skipped")
         ),
+        defaults,
+        _text(said, "error"),
     )
 
 
@@ -503,6 +508,10 @@ class Shelf:
             return {}
         return said
 
+    def _here(self) -> dict[str, str]:
+        """The workspace, as a `flowverses.*` call names it: its flowverse-refs count too."""
+        return {"workspace": self.workspace} if self.workspace else {}
+
     def all(self) -> list[Offer]:
         """Every flow there is to run."""
         if self._offers is None:
@@ -516,7 +525,7 @@ class Shelf:
     def _listed(self) -> Mapping[str, Any]:
         """What `flowverses.list` answers, asked once."""
         if self._listing is None:
-            self._listing = self._reads("flowverses.list")
+            self._listing = self._reads("flowverses.list", self._here())
         return self._listing
 
     def installs(self) -> dict[tuple[str, str], Installed]:
@@ -538,7 +547,7 @@ class Shelf:
         held = self._indexes.get(verse)
         if held is None:
             held = self._indexes[verse] = _index_of(
-                self._reads("flowverses.get", {"name": verse})
+                self._reads("flowverses.get", {"name": verse, **self._here()})
             )
         return held
 
@@ -599,12 +608,12 @@ class Shelf:
         asked = called(verse, flow)
         before = {
             (one.called, one.version)
-            for one in _installed_of(self.asks("flowverses.list"))
+            for one in _installed_of(self.asks("flowverses.list", self._here()))
         }
         after = _installed_of(
             self.asks(
                 "flowverses.install",
-                {"flow": asked, "version": version},
+                {"flow": asked, "version": version, **self._here()},
                 writes=True,
             )
         )
@@ -638,7 +647,7 @@ class Shelf:
         from hmz.model.verses import called
 
         named = called(verse, flow)
-        self.asks("flowverses.uninstall", {"flow": named}, writes=True)
+        self.asks("flowverses.uninstall", {"flow": named, **self._here()}, writes=True)
         return t("{name} is uninstalled.", name=named)
 
     def fetch(self, name: str) -> str:
@@ -648,7 +657,7 @@ class Shelf:
           LookupError, OSError, RuntimeError, ValueError: If it could not be fetched, saying
             why.
         """
-        self.asks("flowverses.fetch", {"name": name}, writes=True)
+        self.asks("flowverses.fetch", {"name": name, **self._here()}, writes=True)
         return t("Fetched {name}.", name=name)
 
     def add(self, url: str, name: str = "") -> tuple[str, str]:
@@ -658,9 +667,15 @@ class Shelf:
           LookupError, OSError, RuntimeError, ValueError: If it could not be cloned, saying
             why.
         """
-        before = {one.name for one in _verses_of(self.asks("flowverses.list"))}
+        before = {
+            one.name for one in _verses_of(self.asks("flowverses.list", self._here()))
+        }
         after = _verses_of(
-            self.asks("flowverses.add", {"url": url, "name": name}, writes=True)
+            self.asks(
+                "flowverses.add",
+                {"url": url, "name": name, **self._here()},
+                writes=True,
+            )
         )
         added = next((one.name for one in after if one.name not in before), name)
         return t("Fetched {name}.", name=added), added
@@ -671,7 +686,7 @@ class Shelf:
         Raises:
           LookupError, OSError, RuntimeError, ValueError: If it could not be, saying why.
         """
-        self.asks("flowverses.remove", {"name": name}, writes=True)
+        self.asks("flowverses.remove", {"name": name, **self._here()}, writes=True)
         return t("{name} is removed.", name=name)
 
     def fork(self, flow: str) -> str:
@@ -719,7 +734,8 @@ def offered(release: Release, held: Installed | None) -> str:
         return t("Install {version}", version=release.version)
     if held.version == release.version:
         return t("Installed")
-    if release.semver > semver.Version.parse(held.version):
+    new, old = ordered(release.version), ordered(held.version)
+    if release.ordered and new is not None and (old is None or new > old):
         return t("Update to {version}", version=release.version)
     return t("Switch to {version}", version=release.version)
 
@@ -830,7 +846,7 @@ class Fetches(Form[tuple[str, str]]):
             Question(
                 "repository",
                 t("URL"),
-                t("owner/repo or URL"),
+                t("git+URL, archive URL or path"),
                 needed=not self._typed_in.get("repository", "").strip(),
             ),
             Question("name", t("Name"), t("Name (optional)")),
@@ -838,7 +854,7 @@ class Fetches(Form[tuple[str, str]]):
 
     def done_about(self) -> str:
         """What answering it does."""
-        return t("clones the flowverse's index; flows are installed from it next")
+        return t("fetches the flowverse; flows are installed from it next")
 
     def _ask(self) -> None:
         """Says what a flowverse is."""
@@ -2107,9 +2123,9 @@ class Flows(Drafts[Chosen]):
 
     @staticmethod
     def _newest(listed: Index, name: str) -> Release:
-        """The release a flow of an index is shown by: the newest that is not a prerelease."""
-        found = listed.newest(name)
-        assert found is not None  # noqa: S101 -- the flow is one the index lists
+        """The version a flow of a flowverse is shown by: its default, else its first."""
+        found = listed.newest(name) or next(iter(listed.versions(name)), None)
+        assert found is not None  # noqa: S101 -- the flow is one with a version
         return found
 
     @staticmethod
@@ -2136,8 +2152,6 @@ class Flows(Drafts[Chosen]):
 
     def _nothing_listed(self, listed: Index, shown: bool) -> str:  # noqa: FBT001
         """What to say under a flowverse's flows: why there are none, and what did not read."""
-        from hmz.model.verses import FLOWS, RELEASE
-
         said: list[str] = []
         one = self._verse_under()
         if not shown:
@@ -2148,13 +2162,13 @@ class Flows(Drafts[Chosen]):
                     t("Not fetched yet.")
                     + t(" Fetch this flowverse to see what it lists.")
                 )
+            elif listed.error:
+                said.append(listed.error)
             else:
                 said.append(t("This flowverse lists no flow."))
         if listed.skipped:
             first = listed.skipped[0]
-            # What of `flows/` it is: `<flow>/<version>`, `<user>/<flow>/<version>`, `<user>`.
-            parts = first.at.parts[:-1] if first.at.name == RELEASE else first.at.parts
-            where = "/".join(parts[len(parts) - parts[::-1].index(FLOWS) :])
+            where = first.at.name
             more = len(listed.skipped) - 1
             said.append(
                 iffy(
@@ -2247,7 +2261,7 @@ class Flows(Drafts[Chosen]):
         for one in releases:
             here = one.version == landing
             marks: list[str] = []
-            if one.semver.prerelease:
+            if one.prerelease:
                 marks.append(t("prerelease"))
             if held is not None and held.version == one.version:
                 marks.append(f"{_INFORCE} {t('Installed')}")

@@ -317,7 +317,7 @@ export function mount(root, { query }) {
   }
 
   function addVerse() {
-    const url = h('input', { type: 'text', placeholder: t('owner/repo or URL'), 'aria-label': t('URL'), required: true })
+    const url = h('input', { type: 'text', placeholder: t('git+URL, archive URL or path'), 'aria-label': t('URL'), required: true })
     const name = h('input', { type: 'text', placeholder: t('Name (optional)'), 'aria-label': t('Name') })
     const form = h('form', { class: 'form', 'data-hmz': 'add-verse-form' }, h('h2', {}, t('Add flowverse')), h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', { class: 'label' }, t('URL')), url), h('label', { class: 'field' }, h('span', { class: 'label' }, t('Name')), name)), h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, t('Add'))))
     form.addEventListener('submit', async (event) => {
@@ -399,7 +399,9 @@ export function mount(root, { query }) {
       fetching.click()
     }
     const nothing = () =>
-      index.fetched || !fetching
+      index.error
+        ? null
+        : index.fetched || !fetching
         ? empty(
             t('This flowverse lists no flow.'),
             t(' Add another flowverse to find more.'),
@@ -414,6 +416,7 @@ export function mount(root, { query }) {
       h('header', {}, h('div', { class: 'verse-head' }, h('h2', { title: verseName(name) }, verseName(name)), fetching, fetching ? going : null), remove ? h('div', { class: 'row' }, remove) : null),
       h('p', { class: 'dim mono' }, index.url || t('local')),
       index.edited ? h('p', { class: 'note' }, t('Something is written into it: fetching resets it to what its repository says.')) : null,
+      index.error ? h('p', { class: 'error', 'data-hmz': 'verse-error' }, index.error) : null,
       index.flows.length
         ? h('div', { class: 'releases', 'data-hmz': 'index' }, index.flows.map((one) => release(name, one)))
         : nothing(),
@@ -426,10 +429,10 @@ export function mount(root, { query }) {
   function release(name, one) {
     const pick = h(
       'select',
-      { 'aria-label': t('Release of {name}', { name: one.listed }) },
-      one.releases.map((each) => h('option', { value: each.version, selected: each.version === one.installed }, `${each.prerelease ? t('{version} (pre)', { version: each.version }) : each.version}${each.version === one.installed ? ' ✓' : ''}`)),
+      { 'aria-label': t('Release of {name}', { name: one.id }) },
+      one.versions.map((each) => h('option', { value: each.version, selected: each.version === one.installed }, `${each.prerelease ? t('{version} (pre)', { version: each.version }) : each.version}${each.version === one.installed ? ' ✓' : ''}`)),
     )
-    const newest = one.releases.find((each) => !each.prerelease) || one.releases[0]
+    const newest = one.versions.find((each) => each.version === one.default) || one.versions[0]
     if (!one.installed && newest) pick.value = newest.version
     const go = acting(one.installed ? t('Switch') : t('Install'), async () => {
       await change('flowverses.install', { flow: one.flow, version: pick.value })
@@ -439,11 +442,11 @@ export function mount(root, { query }) {
       await change('flowverses.uninstall', { flow: one.flow })
       openVerse(name)
     } }) : null
-    const about = (one.releases.find((each) => each.version === (one.installed || (newest && newest.version))) || {}).description
+    const about = one.description
     return h(
       'div',
       { class: 'release', 'data-hmz': 'release', 'data-flow': one.flow },
-      h('div', {}, h('b', {}, one.listed), one.installed ? h('span', { class: 'node-tag' }, t('{version} installed', { version: one.installed })) : null, about ? h('div', { class: 'dim' }, about) : null),
+      h('div', {}, h('b', {}, one.name || one.id), one.installed ? h('span', { class: 'node-tag' }, t('{version} installed', { version: one.installed })) : null, about ? h('div', { class: 'dim' }, about) : null),
       // The release and what installs it end the line, whatever else it offers standing before them.
       h('div', { class: 'row' }, remove, pick, go),
     )

@@ -464,8 +464,8 @@ def resolved(named_: str) -> FlowImpl:
 def _missing(named_: str) -> str:
     """Why a flow that was named is not there, where something other than a typo is why.
 
-    An index lists flows nobody has installed, so "no such flow" would be the answer to a name
-    that is right, given by the one thing that knows where it could be had. And an index is
+    A flowverse lists flows nobody has installed, so "no such flow" would be the answer to a name
+    that is right, given by the one thing that knows where it could be had. And a flowverse is
     offered before it is fetched -- `official` is there from the start -- so a name could be
     right about an index that has not been downloaded yet. A name that said which place it came
     from is a question about that place alone; a bare one is asked of every one of them. And
@@ -492,9 +492,7 @@ def _missing(named_: str) -> str:
         if one.url and (one.name == whose if outright else True)
     ]
     listing = [
-        one.name
-        for one in places
-        if any(listed.rpartition("/")[2] == flow for listed in index(one).flows())
+        one.name for one in places if index(one, resolve=False).find(flow) is not None
     ]
     if listing:
         return f"not installed -- install it from /flow (flowverse {listing[0]})"

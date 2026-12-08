@@ -11,7 +11,7 @@ from hmz.model import Refused
 from hmz.sdk import client as client_module
 from hmz.sdk.families.flows import Flows as FlowsFamily
 from hmz.sdk.families.flowverses import Flowverses as FlowversesFamily
-from hmz.sdk.flows import Flows, Flowverses, Installed, Release
+from hmz.sdk.flows import Flows, Flowverses, Installed, Listed, Version
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -22,15 +22,11 @@ if TYPE_CHECKING:
 REVIEW: dict[str, Any] = {
     "flow": "@team/review",
     "verse": "team",
-    "name": "review",
-    "listed": "review",
-    "owner": "",
-    "version": "1.0.0",
+    "id": "review",
+    "version": "v1.0.0",
     "commit": "a" * 40,
-    "repo": "alex/review-flow",
-    "ref": "v1.0.0",
-    "subdir": "review",
-    "dependencies": {"lint": ">=1.0.0,<2.0.0"},
+    "url": "git+https://example.com/flows#review",
+    "path": "review",
     "skills": {"https://example.com/skills": ["plot"]},
 }
 
@@ -44,6 +40,7 @@ KEPT: dict[str, Any] = {
             "fixed": True,
             "edited": False,
             "installed": 0,
+            "error": "",
         },
         {
             "name": "team",
@@ -52,26 +49,21 @@ KEPT: dict[str, Any] = {
             "fixed": False,
             "edited": True,
             "installed": 1,
+            "error": "",
         },
     ],
     "installed": [REVIEW],
-    "updates": [{"flow": "@team/review", "from": "1.0.0", "to": "1.1.0"}],
+    "updates": [{"flow": "@team/review", "from": "v1.0.0", "to": "v1.1.0"}],
 }
 
 
-def _release(version: str, **more: Any) -> dict[str, Any]:
+def _version(version: str, **more: Any) -> dict[str, Any]:
     return {
-        "name": "review",
-        "owner": "",
         "version": version,
-        "description": "Reviews.",
+        "semver": version.startswith("v"),
         "prerelease": "-" in version,
-        "license": "MIT",
-        "repo": "alex/review-flow",
-        "ref": f"v{version}",
+        "ref": version,
         "commit": "b" * 40,
-        "subdir": "review",
-        "dependencies": {},
         **more,
     }
 
@@ -328,10 +320,13 @@ def test_an_added_flowverse_is_the_one_the_list_did_not_hold(
     before = {**KEPT, "verses": KEPT["verses"][:1]}
     one = daemon({"flowverses.list": before, "flowverses.add": {**KEPT, "said": "x"}})
 
-    added = Flowverses().add("alex/flowverse")
+    added = Flowverses().add("/srv/flowverse")
 
     assert added.name == "team"
-    assert one.calls[-1] == ("flowverses.add", {"url": "alex/flowverse"})
+    assert one.calls[-1] == (
+        "flowverses.add",
+        {"url": "/srv/flowverse", "workspace": str(Path.cwd())},
+    )
 
 
 def test_an_added_flowverse_named_is_the_one_of_that_name(
@@ -339,10 +334,14 @@ def test_an_added_flowverse_named_is_the_one_of_that_name(
 ) -> None:
     one = daemon({"flowverses.list": KEPT, "flowverses.add": {**KEPT, "said": "x"}})
 
-    assert Flowverses().add("alex/flowverse", "team").name == "team"
+    assert Flowverses().add("git+https://x/flowverse", "team").name == "team"
     assert one.calls[-1] == (
         "flowverses.add",
-        {"url": "alex/flowverse", "name": "team"},
+        {
+            "url": "git+https://x/flowverse",
+            "name": "team",
+            "workspace": str(Path.cwd()),
+        },
     )
 
 
@@ -365,32 +364,28 @@ def test_a_removal_says_whether_there_was_one(
     assert verses.remove("nobody") is False
 
 
-def test_an_install_answers_every_flow_it_came_to_the_one_asked_for_last(
+def test_an_install_answers_the_flow_installed(
     daemon: Callable[[dict[str, Any]], _Daemon],
 ) -> None:
-    lint = {**REVIEW, "flow": "@team/lint", "name": "lint", "listed": "lint"}
-    one = daemon(
-        {"flowverses.install": {**KEPT, "said": "x", "touched": [lint, REVIEW]}}
-    )
+    one = daemon({"flowverses.install": {**KEPT, "said": "x", "touched": [REVIEW]}})
 
     touched = Flowverses().install("@team/review")
 
-    assert [each.called for each in touched] == ["@team/lint", "@team/review"]
-    assert touched[-1] == Installed(
-        verse="team",
-        name="review",
-        version="1.0.0",
-        commit="a" * 40,
-        repo="alex/review-flow",
-        ref="v1.0.0",
-        subdir="review",
-        dependencies={"lint": ">=1.0.0,<2.0.0"},
-        skills={"https://example.com/skills": ["plot"]},
-        owner="",
-        called="@team/review",
-    )
-    assert touched[-1].listed == "review"
-    assert one.calls == [("flowverses.install", {"flow": "@team/review"})]
+    assert touched == [
+        Installed(
+            verse="team",
+            id="review",
+            version="v1.0.0",
+            commit="a" * 40,
+            url="git+https://example.com/flows#review",
+            path="review",
+            skills={"https://example.com/skills": ["plot"]},
+            called="@team/review",
+        )
+    ]
+    assert one.calls == [
+        ("flowverses.install", {"flow": "@team/review", "workspace": str(Path.cwd())})
+    ]
 
 
 def test_an_uninstall_says_whether_it_was_installed(
@@ -419,10 +414,10 @@ def test_what_is_installed_and_what_is_newer(
     (newer,) = verses.updates()
 
     assert held.called == "@team/review"
-    assert (newer.installed, newer.version) == (held, "1.1.0")
+    assert (newer.installed, newer.version) == (held, "v1.1.0")
 
 
-def test_an_index_is_every_release_and_what_did_not_read(
+def test_an_index_is_every_version_and_what_did_not_read(
     daemon: Callable[[dict[str, Any]], _Daemon],
 ) -> None:
     said = {
@@ -431,71 +426,68 @@ def test_an_index_is_every_release_and_what_did_not_read(
         "fetched": True,
         "fixed": False,
         "edited": False,
+        "error": "",
         "flows": [
             {
-                "listed": "review",
+                "id": "review",
                 "flow": "@team/review",
+                "kind": "flow-ref",
+                "name": "Review",
+                "description": "Reviews.",
+                "url": "git+https://example.com/flows#review",
+                "path": "",
                 "installed": "",
-                "releases": [
-                    _release("0.3.0-rc.1"),
-                    _release("0.2.0"),
-                    _release("0.1.0"),
+                "default": "v0.2.0",
+                "versions": [
+                    _version("v0.3.0-rc.1"),
+                    _version("v0.2.0"),
+                    _version("main"),
                 ],
             },
             {
-                "listed": "alice/lint",
-                "flow": "@team/alice/lint",
-                "installed": "",
-                "releases": [
-                    _release(
-                        "1.0.0", name="lint", owner="alice", repo="https://x.org/l"
-                    )
-                ],
+                "id": "held",
+                "flow": "@team/held",
+                "kind": "flow",
+                "name": "held",
+                "description": "",
+                "url": "https://example.com/team.git",
+                "path": "flows/held",
+                "installed": "current",
+                "default": "current",
+                "versions": [_version("current", ref="", commit="")],
             },
         ],
-        "skipped": [{"at": "/i/flows/review/0.4.0/flow.yaml", "why": "short commit"}],
+        "skipped": [{"at": "/i/flows/broken", "why": "not TOML"}],
     }
     daemon({"flowverses.get": said})
 
     index = Flowverses().index("team")
 
     assert index.verse == "team"
-    assert index.flows() == ["alice/lint", "review"]
-    assert [one.version for one in index.versions("review")] == [
-        "0.3.0-rc.1",
-        "0.2.0",
-        "0.1.0",
-    ]
-    newest = index.newest("review")
-    assert newest is not None
-    assert newest.version == "0.2.0"
-    ranged = index.newest("review", ">=0.1.0,<0.2.0")
-    assert ranged is not None
-    assert ranged.version == "0.1.0"
-    assert index.newest("review", ">=1.0.0") is None
-    assert index.release("review", "0.2.0") == Release(
-        name="review",
-        version="0.2.0",
-        description="Reviews.",
-        repo="alex/review-flow",
-        ref="v0.2.0",
-        commit="b" * 40,
-        subdir="review",
-        license="MIT",
-        dependencies={},
-        owner="",
+    assert index.error == ""
+    assert [one.id for one in index.flows] == ["review", "held"]
+    review = index.find("review")
+    assert review is not None
+    assert [one.version for one in review.versions] == ["v0.3.0-rc.1", "v0.2.0", "main"]
+    assert review.default() == Version(
+        "v0.2.0", semver=True, prerelease=False, ref="v0.2.0", commit="b" * 40
     )
-    (theirs,) = index.versions("alice/lint")
-    assert (theirs.listed, theirs.owned, theirs.url) == (
-        "alice/lint",
-        "",
-        "https://x.org/l",
+    assert review.version("main") == Version(
+        "main", semver=False, prerelease=False, ref="main", commit="b" * 40
     )
-    assert (newest.owned, newest.url) == ("alex", "https://github.com/alex/review-flow")
+    assert index.find("held") == Listed(
+        id="held",
+        kind="flow",
+        name="held",
+        description="",
+        url="https://example.com/team.git",
+        path="flows/held",
+        versions=(Version("current", semver=False, prerelease=False),),
+        chosen="current",
+    )
+    assert index.find("nothing") is None
     (bad,) = index.skipped
-    assert (bad.at.parent.name, bad.why) == ("0.4.0", "short commit")
-    with pytest.raises(ValueError, match="not a version range"):
-        index.newest("review", "soon")
+    assert (bad.at.name, bad.why) == ("broken", "not TOML")
 
 
 def test_an_unknown_flowverse_has_an_empty_index(
@@ -508,7 +500,12 @@ def test_an_unknown_flowverse_has_an_empty_index(
 
     index = Flowverses().index("nobody")
 
-    assert (index.verse, index.releases, index.skipped) == ("nobody", (), ())
+    assert (index.verse, index.flows, index.skipped, index.error) == (
+        "nobody",
+        (),
+        (),
+        "",
+    )
 
 
 def test_a_flowverse_holds_the_flows_offered_under_its_name(

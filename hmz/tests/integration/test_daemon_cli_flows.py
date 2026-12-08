@@ -1,9 +1,9 @@
 """`hmz flows`, `hmz flowverses` and `hmz workspaces`, asked of a real daemon over its socket.
 
 A flow the test writes into its project, and a flowverse that is a git repository on this
-disk listing two releases of a flow kept in another: listed, shown, checked, set up, forked,
-installed, updated, uninstalled and removed, each change read back by the command that reads
-it, and the same asked through the SDK's families.
+disk holding one flow and pointing at another kept in a repository of several, tagged: listed,
+shown, checked, set up, forked, installed, updated, uninstalled and removed, each change read
+back by the command that reads it, and the same asked through the SDK's families.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cli
+from hmz import cli, data
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
 from tests.integration.doubles_daemon import hosting, project
@@ -60,7 +60,7 @@ async def tells(task, *, agents, envs, params, ctx):
     return task
 '''
 
-#: A flow kept in a repository of its own, which a flowverse lists releases of.
+#: A flow kept in a repository of several, `review/`, which a flowverse points at.
 REVIEW = '''
 """Reviews what it is given."""
 
@@ -82,39 +82,60 @@ def _manifest(id_: str, function: str, description: str) -> str:
     )
 
 
-def _committed(at: Path, message: str) -> str:
-    """Commits everything in a directory, a repository from then on, and answers the commit."""
+def _git(at: Path, *said: str) -> str:
+    """Runs git in a repository, answering what it printed."""
     git = ["git", "-C", str(at), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    done = subprocess.run([*git, *said], check=True, capture_output=True, text=True)
+    return done.stdout.strip()
+
+
+def _committed(at: Path, message: str, *tags: str) -> str:
+    """Commits everything in a directory, a repository from then on, tags it, and answers it."""
     if not (at / ".git").exists():
-        subprocess.run([*git, "init", "-q"], check=True)
-    subprocess.run([*git, "add", "."], check=True)
-    subprocess.run([*git, "commit", "-q", "-m", message], check=True)
-    said = subprocess.run(
-        [*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True
-    )
-    return said.stdout.strip()
+        _git(at, "init", "-q")
+    _git(at, "add", ".")
+    _git(at, "commit", "-q", "-m", message)
+    for tag in tags:
+        _git(at, "tag", tag)
+    return _git(at, "rev-parse", "HEAD")
+
+
+#: The versions of `review` the flowverse lists, as `show` orders them.
+VERSIONS = ["review-v1.2.0-rc.1", "v1.1.0", "v1.0.0", "other"]
 
 
 @pytest.fixture
 def team(tmp_path: Path) -> Path:
-    """A flowverse on this disk: an index listing releases 1.0.0 and 1.1.0 of `review`."""
-    flow = tmp_path / "review.git"
-    flow.mkdir()
-    (flow / "review.py").write_text(REVIEW)
-    (flow / "hmz.toml").write_text(
+    """A flowverse on this disk holding `held` and pointing at `review`, tagged four ways.
+
+    `review` is in `flows.git/review/`, tagged `v1.0.0`, then `v1.1.0` and `other`, then
+    `review-v1.2.0-rc.1`, a prerelease named the way a repository of several flows names one.
+    """
+    flows = tmp_path / "flows.git"
+    (flows / "review").mkdir(parents=True)
+    (flows / "review" / "review.py").write_text(REVIEW)
+    (flows / "review" / "hmz.toml").write_text(
         _manifest("review", "review:review", "Reviews what it is given.")
     )
-    commits = {"1.0.0": _committed(flow, "one")}
-    (flow / "review.py").write_text(REVIEW + "\n# two\n")
-    commits["1.1.0"] = _committed(flow, "two")
+    _committed(flows, "one", "v1.0.0")
+    (flows / "review" / "review.py").write_text(REVIEW + "\n# two\n")
+    _committed(flows, "two", "v1.1.0", "other")
+    (flows / "review" / "review.py").write_text(REVIEW + "\n# three\n")
+    _committed(flows, "three", "review-v1.2.0-rc.1")
     index = tmp_path / "team.git"
-    for version, commit in commits.items():
-        release = index / "flows" / "review" / version
-        release.mkdir(parents=True)
-        (release / "flow.yaml").write_text(
-            f"name: review\nversion: {version}\nrepo: file://{flow}\n"
-            f"commit: {commit}\ndescription: Reviews what it is given\nlicense: MIT\n"
-        )
+    (index / "flows" / "review").mkdir(parents=True)
+    (index / "hmz.toml").write_text(
+        'format = "0"\ntype = "flowverse"\nname = "Team"\nflows = "flows"\n'
+    )
+    (index / "flows" / "review" / "hmz.toml").write_text(
+        f'format = "0"\ntype = "flow-ref"\nurl = "git+file://{flows}#review"\n'
+    )
+    held = index / "flows" / "mine" / "held"
+    held.mkdir(parents=True)
+    (held / "held.py").write_text(REVIEW.replace("review", "held"))
+    (held / "hmz.toml").write_text(_manifest("held", "held:held", "Holds."))
+    (index / "flows" / "broken").mkdir()
+    (index / "flows" / "broken" / "hmz.toml").write_text("not toml")
     _committed(index, "index")
     return index
 
@@ -275,38 +296,64 @@ def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
     capsys: pytest.CaptureFixture[str], team: Path, workspace: Path
 ) -> None:
     assert _json(capsys, "flowverses", "list")["installed"] == []
-    assert _text(capsys, "flowverses", "add", str(team), "--name", "team") == (
-        "added team\n"
-    )
-    assert _text(capsys, "flowverses", "show", "team").splitlines() == [
-        f"team  {team}",
-        "@team/review  1.1.0  -  Reviews what it is given",
-        "@team/review  1.0.0  -  Reviews what it is given",
+    url = f"git+file://{team}"
+    assert _text(capsys, "flowverses", "add", url, "--name", "team") == ("added team\n")
+    ref = (data() / "flows" / "team" / "hmz.toml").read_text()
+    assert 'type = "flowverse-ref"' in ref
+    assert url in ref
+    shown = _text(capsys, "flowverses", "show", "team").splitlines()
+    assert shown[0] == f"team  {url}"
+    assert [line.split()[:2] for line in shown[1:6]] == [
+        ["@team/held", "current"],
+        ["@team/review", "review-v1.2.0-rc.1"],
+        ["@team/review", "v1.1.0"],
+        ["@team/review", "v1.0.0"],
+        ["@team/review", "other"],
     ]
+    assert shown[2].split()[2] == "(pre)"
+    assert shown[5].split()[2] == "*"
+    assert shown[6] == "1 skipped"
+    assert "flows/broken" in shown[7]
     index = _json(capsys, "flowverses", "show", "team")
-    assert index["flows"][0]["flow"] == "@team/review"
-    assert [one["version"] for one in index["flows"][0]["releases"]] == [
-        "1.1.0",
-        "1.0.0",
-    ]
+    assert index["error"] == ""
+    held, review = index["flows"]
+    assert (held["kind"], held["path"], held["default"]) == (
+        "flow",
+        "flows/mine/held",
+        "current",
+    )
+    assert (review["flow"], review["kind"], review["default"]) == (
+        "@team/review",
+        "flow-ref",
+        "v1.1.0",
+    )
+    assert [one["version"] for one in review["versions"]] == VERSIONS
+    assert [one["semver"] for one in review["versions"]] == [True, True, True, False]
 
     line = ("flowverses", "install", "@team/review")
-    assert _text(capsys, *line, "--version", "1.0.0") == "@team/review 1.0.0\n"
+    assert _text(capsys, *line, "--version", "v1.0.0") == "@team/review v1.0.0\n"
     listed = _text(capsys, "flowverses", "list").splitlines()
-    assert listed[-2:] == ["Installed", "  @team/review  1.0.0  team  1.1.0 out"]
+    assert listed[-2:] == ["Installed", "  @team/review  v1.0.0  team  v1.1.0 out"]
     assert _json(capsys, "flowverses", "list")["updates"] == [
-        {"flow": "@team/review", "from": "1.0.0", "to": "1.1.0"}
+        {"flow": "@team/review", "from": "v1.0.0", "to": "v1.1.0"}
     ]
     assert "@team/review  team   Reviews what it is given." in _text(
         capsys, "flows", "list"
     )
 
     updated = _json(capsys, *line)
-    assert updated["said"] == "@team/review 1.1.0"
+    assert updated["said"] == "@team/review v1.1.0"
     assert updated["updates"] == []
-    assert _text(capsys, "flowverses", "show", "team").splitlines()[1] == (
-        "@team/review  1.1.0  Installed  Reviews what it is given"
+    assert _text(capsys, *line, "--version", "other") == "@team/review other\n"
+    assert _json(capsys, "flowverses", "list")["updates"] == []
+    assert _text(capsys, *line, "--version", "review-v1.2.0-rc.1") == (
+        "@team/review review-v1.2.0-rc.1\n"
     )
+    assert _text(capsys, "flowverses", "install", "@team/held") == (
+        "@team/held current\n"
+    )
+    assert cli.main(["flowverses", "install", "@team/review", "--version", "v9"]) == 1
+    assert "no version v9 of review" in capsys.readouterr().err
 
     forked = _json(capsys, "flows", "fork", "@team/review")
     assert forked["at"].startswith(str(workspace / ".hmz" / "flows"))
@@ -319,22 +366,65 @@ def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
     assert _text(capsys, "flowverses", "fetch", "team") == "fetched team\n"
     assert cli.main(["flowverses", "uninstall", "@team/review"]) == 1
     assert "run it again with `-y`" in capsys.readouterr().err
-    assert _json(capsys, "flowverses", "list")["verses"][-1]["installed"] == 1
+    assert _json(capsys, "flowverses", "list")["verses"][-1]["installed"] == 2
     assert _text(capsys, "flowverses", "uninstall", "@team/review", "-y") == (
         "uninstalled @team/review\n"
     )
-    assert _json(capsys, "flowverses", "list")["installed"] == []
+    assert [one["id"] for one in _json(capsys, "flowverses", "list")["installed"]] == [
+        "held"
+    ]
 
-    assert _text(capsys, *line) == "@team/review 1.1.0\n"
+    assert _text(capsys, *line) == "@team/review v1.1.0\n"
     removed = _json(capsys, "flowverses", "remove", "team", "-y")
     assert removed["said"] == "removed team"
     assert [one["name"] for one in removed["verses"]] == ["official"]
     assert removed["installed"] == []
+    assert not (data() / "flows" / "team").exists()
     assert _json(capsys, "flowverses", "show", "team", status=1) == {
         "error": {"code": 404, "message": "There is no flowverse team."}
     }
     assert cli.main(["flowverses", "remove", "official", "-y"]) == 1
     assert capsys.readouterr().err.startswith("hmz flowverses remove: official is")
+    assert cli.main(["flowverses", "add", str(team / "flows" / "mine")]) == 1
+    assert "is no flowverse" in capsys.readouterr().err
+    assert not (data() / "flows" / "mine").exists()
+
+
+def test_a_flowverse_is_read_from_an_archive_and_named_by_a_ref_of_yours(
+    capsys: pytest.CaptureFixture[str], team: Path, workspace: Path
+) -> None:
+    import tarfile
+
+    packed = team.parent / "team.tar.gz"
+    with tarfile.open(packed, "w:gz") as packing:
+        packing.add(
+            team,
+            arcname="team",
+            filter=lambda one: None if "/.git" in one.name else one,
+        )
+    assert _text(capsys, "flowverses", "add", str(packed)) == "added team\n"
+    index = _json(capsys, "flowverses", "show", "team")
+    assert [one["id"] for one in index["flows"]] == ["held", "review"]
+    ref = data() / "flows" / "deep" / "u"
+    ref.mkdir(parents=True)
+    (ref / "hmz.toml").write_text(
+        f'format = "0"\ntype = "flowverse-ref"\nurl = "{team}"\n'
+    )
+    near = workspace / ".hmz" / "flows" / "near"
+    near.mkdir()
+    (near / "hmz.toml").write_text(
+        f'format = "0"\ntype = "flowverse-ref"\nurl = "{team}"\n'
+    )
+    names = [one["name"] for one in _json(capsys, "flowverses", "list")["verses"]]
+    assert names == ["official", "near", "team", "u"]
+    assert (
+        _text(capsys, "flowverses", "install", "@near/held") == "@near/held current\n"
+    )
+    assert "@near/held" in _text(capsys, "flows", "list")
+    assert [one["id"] for one in _json(capsys, "flowverses", "show", "u")["flows"]] == [
+        "held",
+        "review",
+    ]
 
 
 def test_a_workspace_is_added_listed_and_forgotten_and_a_folder_browsed_to(
@@ -412,14 +502,14 @@ def test_the_same_is_asked_through_the_sdk(team: Path, workspace: Path) -> None:
 
         assert client.flowverses.add(str(team), "team").said == "added team"
         index = client.flowverses.get("team")
-        assert [one.flow for one in index.flows] == ["@team/review"]
-        assert [each.version for each in index.flows[0].releases] == ["1.1.0", "1.0.0"]
-        kept = client.flowverses.install("@team/review", "1.0.0")
+        assert [one.flow for one in index.flows] == ["@team/held", "@team/review"]
+        assert [each.version for each in index.flows[1].versions] == VERSIONS
+        kept = client.flowverses.install("@team/review", "v1.0.0")
         assert [(one.flow, one.version) for one in kept.installed] == [
-            ("@team/review", "1.0.0")
+            ("@team/review", "v1.0.0")
         ]
         assert [(one.flow, one.was, one.to) for one in kept.updates] == [
-            ("@team/review", "1.0.0", "1.1.0")
+            ("@team/review", "v1.0.0", "v1.1.0")
         ]
         assert client.flowverses.install("@team/review").updates == ()
         forked = client.flows.fork(here, "@team/review")
@@ -474,31 +564,29 @@ def test_the_sdk_flows_and_flowverses_are_the_daemons(
     assert (added.name, added.fixed) == ("team", False)
     assert verses.whence(added) == str(team)
     index = verses.index("team")
-    assert index.flows() == ["review"]
-    newest = index.newest("review")
+    assert [one.id for one in index.flows] == ["held", "review"]
+    review = index.find("review")
+    assert review is not None
+    newest = review.default()
     assert newest is not None
-    assert (newest.version, newest.name, newest.owner, newest.listed) == (
-        "1.1.0",
-        "review",
-        "",
-        "review",
-    )
+    assert (newest.version, newest.semver, newest.prerelease) == ("v1.1.0", True, False)
     assert len(newest.commit) == 40
-    assert newest.url == f"file://{team.parent / 'review.git'}"
-    first = index.release("review", "1.0.0")
+    assert review.url == f"git+file://{team.parent / 'flows.git'}#review"
+    first = review.version("v1.0.0")
     assert first is not None
-    assert tuple(verses.index("nobody")) == ("nobody", (), ())
+    assert tuple(verses.index("nobody")) == ("nobody", (), (), "")
 
-    (installed,) = verses.install("@team/review", "1.0.0")
-    assert (installed.called, installed.verse, installed.name) == (
+    (installed,) = verses.install("@team/review", "v1.0.0")
+    assert (installed.called, installed.verse, installed.id, installed.path) == (
         "@team/review",
         "team",
+        "review",
         "review",
     )
     assert installed.commit == first.commit
     assert verses.installed() == [installed]
     (newer,) = verses.updates()
-    assert (newer.installed, newer.version) == (installed, "1.1.0")
+    assert (newer.installed, newer.version) == (installed, "v1.1.0")
     assert [one.name for one in verses.holds(added)] == ["@team/review"]
 
     at = hmz.flows.fork("@team/review")
@@ -519,30 +607,40 @@ def test_the_sdk_flows_and_flowverses_are_the_daemons(
 def test_the_new_fields_of_the_flowverses_are_on_the_wire(team: Path) -> None:
     with Client.local() as client:
         client.call("flowverses.add", {"url": str(team), "name": "team"})
-        (listed,) = client.call("flowverses.get", {"name": "team"})["flows"]
-        release = listed["releases"][0]
-        assert {key: release[key] for key in ("name", "owner", "ref", "subdir")} == {
-            "name": "review",
-            "owner": "",
-            "ref": "",
-            "subdir": "",
+        (verse,) = [
+            one
+            for one in client.call("flowverses.list", {})["verses"]
+            if one["name"] == "team"
+        ]
+        assert verse["error"] == ""
+        held, review = client.call("flowverses.get", {"name": "team"})["flows"]
+        assert held["versions"] == [
+            {
+                "version": "current",
+                "semver": False,
+                "prerelease": False,
+                "ref": "",
+                "commit": "",
+            }
+        ]
+        version = review["versions"][1]
+        assert {key: version[key] for key in ("version", "semver", "prerelease")} == {
+            "version": "v1.1.0",
+            "semver": True,
+            "prerelease": False,
         }
-        assert len(release["commit"]) == 40
+        assert len(version["commit"]) == 40
 
         done = client.call("flowverses.install", {"flow": "@team/review"})
         (touched,) = done["touched"]
         assert touched == done["installed"][0]
-        assert {key: touched[key] for key in ("flow", "name", "owner", "version")} == {
+        assert {key: touched[key] for key in ("flow", "id", "version", "path")} == {
             "flow": "@team/review",
-            "name": "review",
-            "owner": "",
-            "version": "1.1.0",
+            "id": "review",
+            "version": "v1.1.0",
+            "path": "review",
         }
-        assert touched["commit"] == release["commit"]
-        assert (touched["subdir"], touched["dependencies"], touched["skills"]) == (
-            "",
-            {},
-            {},
-        )
+        assert touched["commit"] == version["commit"]
+        assert touched["skills"] == {}
         assert "touched" not in client.call("flowverses.fetch", {"name": "team"})
         client.call("flowverses.remove", {"name": "team"})

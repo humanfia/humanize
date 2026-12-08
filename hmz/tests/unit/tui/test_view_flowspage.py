@@ -39,7 +39,7 @@ class _Daemon:
                 {
                     "flow": f"@theirs/{listed}",
                     "verse": "theirs",
-                    "listed": listed,
+                    "id": listed,
                     "version": version,
                 }
                 for listed, version in self.held
@@ -74,10 +74,14 @@ class _Daemon:
                 ]
             }
         if method == "flowverses.get":
-            versions = [{"version": "1.1.0"}, {"version": "1.0.0"}]
+            versions = [
+                {"version": "1.1.0", "semver": True},
+                {"version": "1.0.0", "semver": True},
+            ]
             return {
                 "name": said["name"],
-                "flows": [{"listed": "kernel", "releases": versions}],
+                "error": "",
+                "flows": [{"id": "kernel", "default": "1.1.0", "versions": versions}],
                 "skipped": [],
             }
         assert writes or method == "flowverses.list"

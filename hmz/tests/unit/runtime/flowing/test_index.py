@@ -1,490 +1,350 @@
-"""What an index lists and installing out of one: `index`, with fetching a release stood in for."""
+"""What a flowverse lists and installing out of one: `index`, with git stood in for."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import json
+from typing import TYPE_CHECKING
 
-import pydantic
 import pytest
 
+from hmz import data
 from hmz.flows import FlowNotFound
-from hmz.model.verses import INDEX, OFFICIAL
-from hmz.runtime.flowing import loading
+from hmz.model.verses import LOCAL, USER
+from hmz.runtime.flowing import loading, verses
 from hmz.runtime.flowing.index import (
+    CURRENT,
     RECORD,
-    Index,
     Installed,
-    Release,
     Update,
+    Version,
     index,
     install,
     installed,
     kept,
-    plan,
-    satisfies,
     uninstall,
     updates,
 )
-from hmz.runtime.flowing.verses import Flowverse, under
+from hmz.runtime.flowing.verses import TAGS, fetch, under
 from tests.unit.runtime.flowing.doubles_u10 import (
-    COMMIT,
-    cloned,
     flow_dir,
-    release,
+    manifest,
+    ref,
     settle,
+    verse,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
 THEIRS = "theirs"
 
+#: Where the flow-refs' repository is, as their URLs name it.
+REPO = "file:///srv/flows"
 
-@pytest.fixture
-def theirs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """A fetched flowverse called `theirs`: the clone of its index."""
-    settle(monkeypatch, tmp_path)
-    return cloned(under() / THEIRS / INDEX, "file:///srv/theirs.git")
-
-
-# ----------------------------------------------------------------------------- ranges
-
-
-@pytest.mark.parametrize(
-    ("version", "spec", "expected"),
-    [
-        ("0.1.5", ">=0.1.0,<0.2.0", True),
-        ("0.2.0", ">=0.1.0,<0.2.0", False),
-        ("1.0.0", "1.0.0", True),
-        ("1.0.1", "1.0.0", False),
-        ("1.0.1", " != 1.0.0 ", True),
-        ("2.0.0-rc.1", ">=1.0.0", True),
-    ],
-)
-def test_satisfies_holds_every_clause(
-    version: str, spec: str, *, expected: bool
-) -> None:
-    assert satisfies(version, spec) is expected
-
-
-@pytest.mark.parametrize(
-    ("version", "spec"), [("x", "1.0.0"), ("1.0.0", ""), ("1.0.0", ">=x")]
-)
-def test_satisfies_refuses_what_is_no_version(version: str, spec: str) -> None:
-    with pytest.raises(ValueError):  # noqa: PT011 -- both say only that much
-        satisfies(version, spec)
-
-
-# --------------------------------------------------------------------------- releases
-
-
-def test_a_release_reads_what_a_manifest_says() -> None:
-    one = Release.model_validate(
-        {
-            "name": "kernel",
-            "version": "1.0.0",
-            "repo": " Alice/Kernel ",
-            "commit": COMMIT.upper(),
-            "subdir": "/flows/./kernel/",
-            "description": None,
-            "dependencies": {"alice/base": ">=0.1.0"},
-            "later": "ignored",
-        }
-    )
-    assert (one.version, one.repo, one.commit, one.subdir) == (
-        "1.0.0",
-        "Alice/Kernel",
-        COMMIT,
-        "flows/kernel",
-    )
-    assert one.description == ""
-    assert (one.listed, one.owned, one.url) == (
-        "kernel",
-        "alice",
-        "https://github.com/Alice/Kernel",
-    )
-    assert one.model_copy(update={"owner": "alice"}).listed == "alice/kernel"
-
-
-@pytest.mark.parametrize(
-    ("repo", "owned"),
-    [
-        ("https://github.com/Alice/x", "alice"),
-        ("https://github.com/humanfia/../evil/x", "evil"),
-        ("https://github.com/humanfia/%2e%2e/evil/x", "evil"),
-        ("https://gitlab.com/alice/x", ""),
-        ("file:///srv/x", ""),
-    ],
-)
-def test_who_owns_a_release_is_read_as_it_is_fetched(repo: str, owned: str) -> None:
-    one = Release(name="x", version="1.0.0", repo=repo, commit=COMMIT)
-    assert one.owned == owned
-    assert one.url == repo
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("name", "Bad-Name"),
-        ("version", "1.0"),
-        ("version", 1.0),
-        ("repo", "not a repo"),
-        ("commit", "abc"),
-        ("subdir", "../up"),
-        ("subdir", ".hidden"),
-        ("dependencies", {"Bad Name": ">=1.0.0"}),
-        ("dependencies", {"ok": "whenever"}),
-    ],
-)
-def test_a_release_refuses(field: str, value: object) -> None:
-    said: dict[str, object] = {
-        "name": "x",
-        "version": "1.0.0",
-        "repo": "o/r",
-        "commit": COMMIT,
-    }
-    said[field] = value
-    with pytest.raises(pydantic.ValidationError):
-        Release.model_validate(said)
-
-
-def releases(*versions: str, flow: str = "x", owner: str = "") -> tuple[Release, ...]:
-    return tuple(
-        Release(name=flow, version=one, repo="o/r", commit=COMMIT, owner=owner)
-        for one in versions
-    )
-
-
-def test_an_index_finds_the_release_to_install() -> None:
-    listed = Index(
-        THEIRS,
-        releases("1.0.0", "1.1.0", "2.0.0-rc.1")
-        + releases("0.1.0", flow="y", owner="al"),
-    )
-    assert listed.flows() == ["al/y", "x"]
-    assert [one.version for one in listed.versions("x")] == [
-        "2.0.0-rc.1",
-        "1.1.0",
-        "1.0.0",
-    ]
-    newest = listed.newest("x")
-    assert newest is not None
-    assert newest.version == "1.1.0"
-    within = listed.newest("x", "<1.1.0")
-    assert within is not None
-    assert within.version == "1.0.0"
-    assert listed.newest("x", ">=3.0.0") is None
-    assert listed.newest("nothing") is None
-    found = listed.release("al/y", "0.1.0")
-    assert found is not None
-    assert found.owner == "al"
-    assert listed.release("x", "9.9.9") is None
-    only = Index(THEIRS, releases("2.0.0-rc.1"))
-    prerelease = only.newest("x")
-    assert prerelease is not None
-    assert prerelease.version == "2.0.0-rc.1"
-
-
-# ----------------------------------------------------------------------------- reading
-
-
-def test_reading_an_index(theirs: Path) -> None:
-    release(theirs, "x", "1.0.0")
-    release(theirs, "x", "1.1.0")
-    release(theirs, "kernel", "0.1.0", owner="alice")
-    listed = index(THEIRS)
-    assert listed.verse == THEIRS
-    assert [(one.listed, one.version) for one in listed.releases] == [
-        ("alice/kernel", "0.1.0"),
-        ("x", "1.1.0"),
-        ("x", "1.0.0"),
-    ]
-    assert listed.skipped == ()
-    named = Flowverse(
-        THEIRS, "file:///srv/theirs.git", theirs, fetched=True, fixed=False
-    )
-    assert index(named) == listed
-
-
-SKIPS: list[tuple[Callable[[Path], object], str]] = [
-    (lambda at: release(at, "x", "1.0.0", name="y"), "is not the directory"),
-    (lambda at: release(at, "x", "1.0.0", version="1.0.1"), "is not the directory"),
-    (lambda at: release(at, "x", "1.0.0", commit="nope"), "commit"),
-    (lambda at: release(at, "x", "1.0.0", owner="alice", repo="bob/x"), "bob's"),
-    (lambda at: (at / "flows" / "Not_A_User" / "x").mkdir(parents=True), "neither"),
-    (
-        lambda at: (at / "flows" / "humanfia" / "x").mkdir(parents=True),
-        "listed bare",
-    ),
-    (
-        lambda at: release(at, "x", "1.0.0").write_text(": : :"),
-        "unreadable",
-    ),
-    (lambda at: release(at, "x", "1.0.0").write_text("- a list"), "not a mapping"),
-    (lambda at: release(at, "x", "1.0.0").unlink(), "no flow.yaml"),
+#: A commit per tag, as `git ls-remote --tags` would say.
+TAGGED = [
+    ("v1.0.0", "1" * 40),
+    ("v1.1.0", "2" * 40),
+    ("v2.0.0-rc.1", "3" * 40),
+    ("x-v1.5.0", "4" * 40),
+    ("y-v9.0.0", "5" * 40),
+    ("other", "6" * 40),
 ]
 
 
-@pytest.mark.parametrize(("write", "says"), SKIPS)
-def test_reading_an_index_skips_what_does_not_read(
-    theirs: Path, write: Callable[[Path], object], says: str
-) -> None:
-    write(theirs)
-    release(theirs, "fine", "1.0.0")
-    listed = index(THEIRS)
-    assert [one.listed for one in listed.releases] == ["fine"]
-    (skipped,) = listed.skipped
-    assert says in skipped.why
+class Tags:
+    """`verses.tags`, stood in for: what a repository tags, and who asked."""
 
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        self.tagged = list(TAGGED)
+        self.fails = False
 
-def test_official_lists_bare_only_humanfias_own(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    settle(monkeypatch, tmp_path)
-    at = cloned(under() / OFFICIAL / INDEX, "https://github.com/humanfia/flowverse")
-    release(at, "ours", "1.0.0")
-    release(at, "stranger", "1.0.0", repo="someone/stranger")
-    listed = index(OFFICIAL)
-    assert [one.listed for one in listed.releases] == ["ours"]
-    assert "only humanfia's" in listed.skipped[0].why
-
-
-def test_an_index_not_fetched_lists_nothing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    settle(monkeypatch, tmp_path)
-    assert index(OFFICIAL) == Index(OFFICIAL)
-    assert index("local") == Index("local")
-    assert index("nowhere") == Index("nowhere")
-
-
-# ---------------------------------------------------------------- installing, planned
-
-
-def record(name: str, version: str, owner: str = "", **said: object) -> Installed:
-    """Writes the record of a flow installed out of `theirs`, as an install leaves it."""
-    one = Installed.model_validate(
-        {
-            "verse": THEIRS,
-            "name": name,
-            "version": version,
-            "commit": COMMIT,
-            "repo": "o/r",
-            "owner": owner,
-            **said,
-        }
-    )
-    at = kept(THEIRS) / one.listed
-    at.mkdir(parents=True, exist_ok=True)
-    (at / RECORD).write_text(one.model_dump_json())
-    return one
-
-
-def test_installed_reads_the_records(theirs: Path) -> None:
-    del theirs
-    plain = record("x", "1.0.0")
-    owned = record("kernel", "0.1.0", owner="alice")
-    (kept(THEIRS) / "by_hand").mkdir()
-    record("liar", "1.0.0").model_dump_json()
-    (kept(THEIRS) / "liar" / RECORD).write_text(
-        plain.model_copy(update={"name": "other"}).model_dump_json()
-    )
-    (kept(THEIRS) / "bad").mkdir()
-    (kept(THEIRS) / "bad" / RECORD).write_text("{not json")
-    assert installed(THEIRS) == [owned, plain]
-    assert installed() == [owned, plain]
-    assert (plain.called, owned.called) == ("@theirs/x", "@theirs/alice/kernel")
-    assert owned.at == kept(THEIRS) / "alice" / "kernel"
-
-
-def test_updates_offer_what_is_newer(theirs: Path) -> None:
-    release(theirs, "x", "1.0.0")
-    release(theirs, "x", "1.2.0")
-    release(theirs, "x", "2.0.0-rc.1")
-    release(theirs, "y", "1.0.0-rc.1")
-    release(theirs, "y", "1.0.0-rc.2")
-    release(theirs, "z", "1.0.0")
-    x = record("x", "1.0.0")
-    y = record("y", "1.0.0-rc.1")
-    record("z", "1.0.0")
-    assert updates() == [Update(x, "1.2.0"), Update(y, "1.0.0-rc.2")]
-
-
-def test_plan_puts_what_a_release_needs_first(theirs: Path) -> None:
-    release(
-        theirs, "app", "1.0.0", dependencies={"lib": ">=1.0.0", "alice/base": "0.1.0"}
-    )
-    release(theirs, "lib", "1.0.0", dependencies={"alice/base": ">=0.1.0"})
-    release(theirs, "lib", "1.5.0", dependencies={"alice/base": ">=0.1.0"})
-    release(theirs, "base", "0.1.0", owner="alice")
-    assert [(one.listed, one.version) for one in plan(THEIRS, "app")] == [
-        ("alice/base", "0.1.0"),
-        ("lib", "1.5.0"),
-        ("app", "1.0.0"),
-    ]
-    assert [one.listed for one in plan(THEIRS, "lib", "1.0.0")] == ["alice/base", "lib"]
-
-
-def test_plan_leaves_out_what_is_installed_and_takes_the_range(theirs: Path) -> None:
-    release(theirs, "app", "1.0.0", dependencies={"lib": ">=1.0.0"})
-    release(theirs, "lib", "1.5.0")
-    record("lib", "1.0.0")
-    assert [one.listed for one in plan(THEIRS, "app")] == ["app"]
-
-
-PLANS: list[tuple[list[tuple[str, str, dict[str, Any]]], tuple[str, ...], str]] = [
-    ([], ("nowhere", "x"), "no flowverse called"),
-    ([], ("local", "x"), "your own flows"),
-    ([], (OFFICIAL, "x"), "not been fetched"),
-    ([], (THEIRS, "x"), "lists no flow called x"),
-    ([("x", "1.0.0", {})], (THEIRS, "x", "2.0.0"), "no release 2.0.0 of x"),
-    (
-        [("x", "1.0.0", {"dependencies": {"x": ">=1.0.0"}})],
-        (THEIRS, "x"),
-        "needs itself",
-    ),
-    (
-        [
-            ("a", "1.0.0", {"dependencies": {"b": ">=1.0.0"}}),
-            ("b", "1.0.0", {"dependencies": {"a": ">=1.0.0"}}),
-        ],
-        (THEIRS, "a"),
-        "needs itself, through a -> b -> a",
-    ),
-    (
-        [("a", "1.0.0", {"dependencies": {"b": ">=2.0.0"}}), ("b", "1.0.0", {})],
-        (THEIRS, "a"),
-        "no release of it in that range",
-    ),
-    (
-        [
-            ("a", "1.0.0", {"dependencies": {"b": ">=1.0.0", "c": ">=2.0.0"}}),
-            ("b", "1.0.0", {"dependencies": {"c": "<1.5.0"}}),
-            ("c", "1.0.0", {}),
-            ("c", "2.0.0", {}),
-        ],
-        (THEIRS, "a"),
-        "is what the rest of this install needs",
-    ),
-]
-
-
-@pytest.mark.parametrize(("setup", "asked", "says"), PLANS)
-def test_plan_refuses(
-    theirs: Path,
-    setup: list[tuple[str, str, dict[str, Any]]],
-    asked: tuple[str, ...],
-    says: str,
-) -> None:
-    for flow, version, said in setup:
-        release(theirs, flow, version, **said)
-    with pytest.raises(ValueError, match=says):
-        plan(*asked)
-
-
-def test_plan_refuses_to_break_what_is_installed(theirs: Path) -> None:
-    release(theirs, "lib", "2.0.0")
-    record("app", "1.0.0", dependencies={"lib": "<2.0.0"})
-    with pytest.raises(ValueError, match="would break it"):
-        plan(THEIRS, "lib")
-
-
-def test_plan_refuses_a_flow_where_a_user_of_its_name_is(theirs: Path) -> None:
-    release(theirs, "alice", "1.0.0")
-    record("kernel", "0.1.0", owner="alice")
-    with pytest.raises(ValueError, match="uninstall alice/kernel first"):
-        plan(THEIRS, "alice")
-
-
-# ------------------------------------------------------------------ installing, done
+    def __call__(self, url: str) -> list[tuple[str, str]]:
+        self.asked.append(url)
+        if self.fails:
+            raise OSError("fatal: could not read from remote repository")
+        return list(self.tagged)
 
 
 @pytest.fixture
-def checkout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[str, str]]:
-    """A release's repository, fetched: `loading.pinned` answering with a directory here."""
+def tags(monkeypatch: pytest.MonkeyPatch) -> Tags:
+    held = Tags()
+    monkeypatch.setattr(verses, "tags", held)
+    return held
+
+
+@pytest.fixture
+def theirs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tags: Tags) -> Path:
+    """A flowverse called `theirs`, a directory a ref of yours names: its `flows/`."""
+    del tags
+    settle(monkeypatch, tmp_path)
+    root = verse(tmp_path / "theirs")
+    ref(data() / "flows" / THEIRS, str(root))
+    return root / "flows"
+
+
+@pytest.fixture
+def checkouts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[str, str]]:
+    """`loading.pinned`, answering with a checkout per commit holding the flow `x` in `x/`.
+
+    And at its root, as a repository of one flow would.
+    """
     fetched: list[tuple[str, str]] = []
-    at = tmp_path / "checkout"
-    at.mkdir()
+    commits = dict(TAGGED)
 
     def pinned(url: str, rev: str | None) -> Path:
         if url.endswith("/gone"):
             raise FlowNotFound(f"{url} could not be fetched")
         fetched.append((url, rev or ""))
+        sha = rev if rev and len(rev) == 40 else commits.get(rev or "", "f" * 40)
+        at = tmp_path / "pinned" / sha
+        if not at.exists():
+            flow_dir(at, "x")
+            (at / "hmz.toml").write_text(manifest("x"))
         return at
 
     monkeypatch.setattr(loading, "pinned", pinned)
     return fetched
 
 
-def test_install_copies_a_release_into_place_with_its_record(
-    theirs: Path, checkout: list[tuple[str, str]], tmp_path: Path
-) -> None:
-    entry = flow_dir(tmp_path / "checkout" / "flows", "x")
-    (entry.parent / "__pycache__").mkdir()
-    release(theirs, "x", "1.0.0", subdir="flows/x", ref="v1.0.0")
-    (done,) = install(THEIRS, "x")
-    assert (done.name, done.version, done.ref, done.subdir) == (
-        "x",
-        "1.0.0",
-        "v1.0.0",
-        "flows/x",
+# ----------------------------------------------------------------------------- reading
+
+
+def test_a_flow_held_has_one_version_and_a_flow_ref_its_tags(theirs: Path) -> None:
+    flow_dir(theirs / "deep" / "er", "inner")
+    ref(theirs / "x", f"git+{REPO}#x", "flow-ref")
+    listed = index(THEIRS)
+    assert listed.error == ""
+    assert [one.id for one in listed.flows] == ["inner", "x"]
+    inner, x = listed.flows
+    assert (inner.kind, inner.path, inner.url) == (
+        "flow",
+        "flows/deep/er/inner",
+        str(theirs.parent),
     )
-    assert checkout == [("https://github.com/humanfia/x", COMMIT)]
-    at = kept(THEIRS) / "x"
+    assert inner.versions == (Version(CURRENT, False, False, ""),)
+    assert inner.default() == inner.versions[0]
+    assert (x.kind, x.url, x.path) == ("flow-ref", f"git+{REPO}#x", "")
+    assert [one.version for one in x.versions] == [
+        "v2.0.0-rc.1",
+        "x-v1.5.0",
+        "v1.1.0",
+        "v1.0.0",
+        "other",
+        "y-v9.0.0",
+    ]
+    assert [one.semver for one in x.versions] == [True] * 4 + [False] * 2
+    assert x.versions[0].prerelease
+    assert x.versions[0].commit == "3" * 40
+    chosen = x.default()
+    assert chosen is not None
+    assert chosen.version == "x-v1.5.0"
+
+
+def test_a_flow_ref_naming_a_ref_has_that_one_version(theirs: Path, tags: Tags) -> None:
+    ref(theirs / "a", f"git+{REPO}@v3.0.0#x", "flow-ref")
+    ref(theirs / "b", f"git+{REPO}/y.git@main", "flow-ref")
+    ref(theirs / "c", "https://x.test/z.tar.gz", "flow-ref")
+    x, y, z = index(THEIRS).flows
+    assert x.versions == (Version("v3.0.0", True, False, "v3.0.0"),)
+    assert y.versions == (Version("main", False, False, "main"),)
+    assert z.versions == (Version(CURRENT, False, False, ""),)
+    assert (x.id, y.id, z.id) == ("x", "y", "z")
+    assert tags.asked == []
+
+
+def test_the_tags_are_asked_once_per_fetch(theirs: Path, tags: Tags) -> None:
+    ref(theirs / "x", f"git+{REPO}#x", "flow-ref")
+    index(THEIRS)
+    index(THEIRS)
+    assert tags.asked == [REPO]
+    assert index(THEIRS, resolve=False).flows[0].versions
+    fetch(THEIRS)
+    assert not (under() / THEIRS / TAGS).exists()
+    assert index(THEIRS, resolve=False).flows[0].versions == ()
+    index(THEIRS)
+    assert tags.asked == [REPO, REPO]
+
+
+def test_what_cannot_be_listed_is_skipped_with_why(theirs: Path, tags: Tags) -> None:
+    flow_dir(theirs / "one", "same")
+    flow_dir(theirs / "two", "same")
+    (theirs / "broken").mkdir()
+    (theirs / "broken" / "hmz.toml").write_text('format = "0"\ntype = "nope"\n')
+    ref(theirs / "verse", "git+file:///srv/v", "flowverse-ref")
+    ref(theirs / "bad", "git+file:///srv/Bad", "flow-ref")
+    ref(theirs / "far", f"git+{REPO}#far", "flow-ref")
+    tags.fails = True
+    listed = index(THEIRS)
+    assert [one.id for one in listed.flows] == ["same"]
+    whys = {one.at.name: one.why for one in listed.skipped}
+    assert set(whys) == {"same", "broken", "verse", "bad", "far"}
+    assert "a flow called same already" in whys["same"]
+    assert "names no flow id" in whys["bad"]
+    assert "could not read" in whys["far"]
+    tags.fails = False
+    again = {one.at.name: one.why for one in index(THEIRS).skipped}
+    assert "could not read" in again["far"]
+    assert tags.asked == [REPO]
+    fetch(THEIRS)
+    tags.tagged = []
+    assert (
+        "has no tags" in {one.at.name: one.why for one in index(THEIRS).skipped}["far"]
+    )
+
+
+def test_a_flowverse_with_no_flowverse_at_its_root_says_why(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settle(monkeypatch, tmp_path)
+    (tmp_path / "empty").mkdir()
+    ref(data() / "flows" / "empty", str(tmp_path / "empty"))
+    assert "has no hmz.toml" in index("empty").error
+    (tmp_path / "flowish").mkdir()
+    (tmp_path / "flowish" / "hmz.toml").write_text(manifest("x"))
+    ref(data() / "flows" / "flowish", str(tmp_path / "flowish"))
+    assert "is a flow, not a flowverse" in index("flowish").error
+    assert index("official").error == ""
+    assert index("official").flows == ()
+    assert index("nothing").verse == "nothing"
+
+
+def test_your_own_list_only_what_they_skip(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    project = settle(monkeypatch, tmp_path)
+    ref(data() / "flows" / "official", "git+file:///srv/o")
+    ref(project / ".hmz" / "flows" / "x", "git+file:///srv/x", "flow-ref")
+    assert [one.at.name for one in index(USER).skipped] == ["official"]
+    assert [one.at.name for one in index(LOCAL).skipped] == ["x"]
+    assert index(USER).flows == ()
+
+
+# ----------------------------------------------------------------------------- installing
+
+
+def test_install_copies_a_flow_held_into_place_with_its_record(theirs: Path) -> None:
+    entry = flow_dir(theirs / "deep", "inner")
+    (entry.parent / "__pycache__").mkdir()
+    (done,) = install(THEIRS, "inner")
+    assert done == Installed(
+        verse=THEIRS,
+        id="inner",
+        version=CURRENT,
+        url=str(theirs.parent),
+        path="flows/deep/inner",
+    )
+    at = kept(THEIRS) / "inner"
     assert (at / "__init__.py").read_text() == entry.read_text()
     assert not (at / "__pycache__").exists()
+    assert json.loads((at / RECORD).read_text())["version"] == CURRENT
     assert installed(THEIRS) == [done]
+    assert installed() == [done]
+    assert done.called == "@theirs/inner"
+    assert install(THEIRS, "inner") == [done]
+
+
+def test_install_takes_the_newest_tag_in_order_or_the_one_named(
+    theirs: Path, checkouts: list[tuple[str, str]]
+) -> None:
+    ref(theirs / "x", f"git+{REPO}#x", "flow-ref")
+    (done,) = install(THEIRS, "x")
+    assert (done.version, done.commit, done.url, done.path) == (
+        "x-v1.5.0",
+        "4" * 40,
+        f"git+{REPO}#x",
+        "x",
+    )
+    assert checkouts == [(REPO, "4" * 40)]
     assert install(THEIRS, "x") == [done]
-    assert len(checkout) == 1
-    assert sorted(one.name for one in kept(THEIRS).iterdir()) == ["x"]
+    assert len(checkouts) == 1
+    (other,) = install(THEIRS, "x", "other")
+    assert other.version == "other"
+    assert installed(THEIRS) == [other]
+
+
+def test_updates_offer_only_newer_versions_in_order(
+    theirs: Path, checkouts: list[tuple[str, str]]
+) -> None:
+    del checkouts
+    ref(theirs / "x", f"git+{REPO}#x", "flow-ref")
+    flow_dir(theirs, "inner")
+    (old,) = install(THEIRS, "x", "v1.0.0")
+    install(THEIRS, "inner")
+    assert updates() == [Update(old, "x-v1.5.0")]
+    install(THEIRS, "x", "v2.0.0-rc.1")
+    assert updates() == []
+    install(THEIRS, "x", "other")
+    assert updates() == []
+
+
+def test_a_version_holding_no_such_flow_is_refused_and_passed_over_after(
+    theirs: Path, checkouts: list[tuple[str, str]], tmp_path: Path
+) -> None:
+    del checkouts
+    ref(theirs / "x", f"git+{REPO}#x", "flow-ref")
+    (tmp_path / "pinned" / ("2" * 40)).mkdir(parents=True)
+    with pytest.raises(ValueError, match="holds no flow"):
+        install(THEIRS, "x", "v1.1.0")
+    skipped = index(THEIRS).skipped
+    assert [one.why.partition(":")[0] for one in skipped] == ["v1.1.0"]
+    flow = index(THEIRS).find("x")
+    assert flow is not None
+    assert flow.version("v1.1.0") is None
+    assert installed(THEIRS) == []
 
 
 @pytest.mark.parametrize(
-    ("said", "raised", "says"),
+    ("verse_", "flow", "version", "raised", "says"),
     [
-        ({}, ValueError, "has no flow in its root"),
-        ({"repo": "https://github.com/o/gone"}, OSError, "could not be fetched"),
+        ("nothing", "x", "", ValueError, "no flowverse called"),
+        (LOCAL, "x", "", ValueError, "of your own"),
+        ("official", "x", "", ValueError, "not been fetched"),
+        (THEIRS, "none", "", ValueError, "lists no flow called none"),
+        (THEIRS, "x", "v9.9.9", ValueError, "no version v9.9.9"),
+        (THEIRS, "only", "", ValueError, "no version in order"),
+        (THEIRS, "gone", "", OSError, "could not be fetched"),
+        (THEIRS, "named", "", ValueError, "calls it x"),
     ],
 )
 def test_install_refuses(
     theirs: Path,
-    checkout: list[tuple[str, str]],
-    said: dict[str, Any],
+    tags: Tags,
+    checkouts: list[tuple[str, str]],
+    verse_: str,
+    flow: str,
+    version: str,
     raised: type[Exception],
     says: str,
 ) -> None:
-    del checkout
-    release(theirs, "x", "1.0.0", **said)
+    del checkouts
+    tags.tagged = [("a", "a" * 40), ("b", "b" * 40), ("v1.0.0", "1" * 40)]
+    ref(theirs / "x", f"git+{REPO}#x", "flow-ref")
+    ref(theirs / "gone", "git+file:///srv/gone", "flow-ref")
+    ref(theirs / "named", f"git+{REPO}/named", "flow-ref")
+    ref(theirs / "only", f"git+{REPO}#only", "flow-ref")
+    if flow == "only":
+        tags.tagged = tags.tagged[:2]
     with pytest.raises(raised, match=says):
-        install(THEIRS, "x")
-    assert installed(THEIRS) == []
+        install(verse_, flow, version)
+    assert installed() == []
 
 
 def test_uninstall_takes_a_flow_away(theirs: Path) -> None:
-    del theirs
-    record("x", "1.0.0")
-    record("kernel", "0.1.0", owner="alice")
-    assert uninstall(THEIRS, "x") is True
-    assert uninstall(THEIRS, "x") is False
-    assert uninstall(THEIRS, "alice/kernel") is True
-    assert not (kept(THEIRS) / "alice").exists()
-    assert uninstall(THEIRS, "nothing") is False
-
-
-def test_uninstall_refuses_what_another_flow_needs(theirs: Path) -> None:
-    del theirs
-    record("lib", "1.0.0")
-    record("app", "1.0.0", dependencies={"lib": ">=1.0.0"})
-    with pytest.raises(ValueError, match="@theirs/app needs lib"):
-        uninstall(THEIRS, "lib")
-
-
-def test_a_record_whose_release_is_not_semver_is_not_an_install(theirs: Path) -> None:
-    del theirs
-    with pytest.raises(pydantic.ValidationError):
-        Installed(verse=THEIRS, name="x", version="one", commit=COMMIT, repo="o/r")
-    good = record("x", "1.0.0")
-    (good.at / RECORD).write_text(good.model_dump_json().replace("1.0.0", "one"))
+    flow_dir(theirs, "inner")
+    install(THEIRS, "inner")
+    assert uninstall(THEIRS, "inner") is True
     assert installed(THEIRS) == []
-    assert uninstall(THEIRS, "x") is False
+    assert uninstall(THEIRS, "inner") is False
+    flow_dir(kept(THEIRS), "by_hand")
+    assert uninstall(THEIRS, "by_hand") is False
+
+
+def test_a_record_that_does_not_read_is_not_an_install(theirs: Path) -> None:
+    del theirs
+    at = flow_dir(kept(THEIRS), "x").parent
+    (at / RECORD).write_text(json.dumps({"verse": THEIRS, "name": "x"}))
+    assert installed() == []
+    (at / RECORD).write_text(json.dumps({"verse": "other", "id": "x", "version": "v"}))
+    assert installed() == []

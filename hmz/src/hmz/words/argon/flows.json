@@ -556,29 +556,9 @@
    "text": "add flowverses and install, update and uninstall their flows"
   },
   {
-   "wants": "paragraph for `hmz flowverses`: a flowverse is an index of flows kept in a git repository. These commands list the flowverses and the flows installed from them, show the flows and releases one lists, add, fetch and remove a flowverse, and install, update, switch and uninstall a flow. Flows cannot be installed, uninstalled or removed while an epic is running",
-   "where": "paragraph of --help, 3 sentences at most; may exceed 30 words",
-   "text": "A flowverse is an index of flows kept in a git repository. These commands list the flowverses and the flows installed from them, show the flows and releases one lists, add, fetch and remove a flowverse, and install, update, switch and uninstall a flow. Flows cannot be installed, uninstalled or removed while an epic is running."
-  },
-  {
-   "wants": "summary of `hmz flowverses list`: list the flowverses, the installed flows and their newer releases",
-   "where": "command summary in a --help listing",
-   "text": "list the flowverses, the installed flows and their newer releases"
-  },
-  {
-   "wants": "what `hmz flowverses list` prints as text: under Flowverses, one line per flowverse: its name, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its release, its flowverse, and the newer release where there is one (Flowverses and Installed are the headings printed)",
-   "where": "sentence in the Output section of --help",
-   "text": "Under Flowverses, one line per flowverse: its name, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its release, its flowverse, and the newer release where there is one."
-  },
-  {
    "wants": "example: list the flowverses and the installed flows",
    "where": "what an example command does, lower case start, no full stop",
    "text": "list the flowverses and the installed flows"
-  },
-  {
-   "wants": "example: print each installed flow that has a newer release and that release, with jq",
-   "where": "what an example command does, lower case start, no full stop",
-   "text": "print each installed flow that has a newer release and that release, with jq"
   },
   {
    "wants": "JSON field said: what was done, in words",
@@ -601,19 +581,9 @@
    "text": "where it is fetched from, without credentials; empty for a local one"
   },
   {
-   "wants": "JSON field verses[].fetched: whether its index has been fetched",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "whether its index has been fetched"
-  },
-  {
    "wants": "JSON field verses[].fixed: whether it is built in and cannot be removed",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "whether it is built in and cannot be removed"
-  },
-  {
-   "wants": "JSON field verses[].edited: whether something is written into its index, which fetching resets",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "whether something is written into its index, which fetching resets"
   },
   {
    "wants": "JSON field verses[].installed: how many flows are installed from it",
@@ -636,39 +606,9 @@
    "text": "the flowverse it was installed from"
   },
   {
-   "wants": "JSON field installed[].listed: the name its flowverse lists it under",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the name its flowverse lists it under"
-  },
-  {
-   "wants": "JSON field installed[].version: the release installed",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the release installed"
-  },
-  {
-   "wants": "JSON field installed[].repo: the repository the release came from",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the repository the release came from"
-  },
-  {
-   "wants": "JSON field installed[].ref: the git ref of the release",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the git ref of the release"
-  },
-  {
-   "wants": "JSON field updates: the installed flows that have a newer release",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the installed flows that have a newer release"
-  },
-  {
    "wants": "JSON field updates[].flow: the name of the flow",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the name of the flow"
-  },
-  {
-   "wants": "JSON field updates[].from: the release installed",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the release installed"
   },
   {
    "wants": "JSON field updates[].to: the newest release",
@@ -676,24 +616,9 @@
    "text": "the newest release"
   },
   {
-   "wants": "summary of `hmz flowverses show NAME`: show the flows one flowverse lists and every release of each",
-   "where": "command summary in a --help listing",
-   "text": "show the flows one flowverse lists and every release of each"
-  },
-  {
    "wants": "the NAME argument: the name of the flowverse, as `hmz flowverses list` prints it; keep the backticks",
    "where": "argument description, lower case start, no full stop",
    "text": "the name of the flowverse, as `hmz flowverses list` prints it"
-  },
-  {
-   "wants": "what `hmz flowverses show` prints as text: the flowverse's name and URL, then one line per release, newest first under each flow: the flow as `hmz flowverses install` takes it, the release, whether it is the one installed, and its description; then what its index skipped and why (keep the backticks)",
-   "where": "sentence in the Output section of --help",
-   "text": "Prints the flowverse's name and URL, then one line per release, newest first under each flow: the flow as `hmz flowverses install` takes it, the release, whether it is installed, and its description; then what its index skipped and why."
-  },
-  {
-   "wants": "example: show the flows and releases the flowverse `official` lists",
-   "where": "what an example command does, lower case start, no full stop",
-   "text": "show the flows and releases the flowverse `official` lists"
   },
   {
    "wants": "example: print the flows of `official` that are not installed, with jq",
@@ -711,64 +636,14 @@
    "text": "where it is fetched from, without credentials; empty for a local one"
   },
   {
-   "wants": "JSON field fetched: whether its index has been fetched",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "whether its index has been fetched"
-  },
-  {
    "wants": "JSON field fixed: whether it is built in and cannot be removed",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "whether it is built in and cannot be removed"
   },
   {
-   "wants": "JSON field edited: whether something is written into its index, which fetching resets",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "whether something is written into its index, which fetching resets"
-  },
-  {
-   "wants": "JSON field flows: the flows its index lists",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the flows its index lists"
-  },
-  {
-   "wants": "JSON field flows[].listed: the name the flowverse lists the flow under",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the name the flowverse lists the flow under"
-  },
-  {
    "wants": "JSON field flows[].flow: the name `hmz flowverses install` takes for it (keep the backticks)",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the name `hmz flowverses install` takes for it"
-  },
-  {
-   "wants": "JSON field flows[].installed: the release installed, or empty",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the release installed, or empty"
-  },
-  {
-   "wants": "JSON field flows[].releases: every release, newest first, each `name`, `owner`, `version`, `description`, `prerelease`, `license`, `repo`, `ref`, `commit`, `subdir` and `dependencies`",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "every release, newest first, each `name`, `owner`, `version`, `description`, `prerelease`, `license`, `repo`, `ref`, `commit`, `subdir` and `dependencies`"
-  },
-  {
-   "wants": "JSON field skipped: what in the index could not be read, each `at` and `why` (keep the backticks)",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "what in the index could not be read, each `at` and `why`"
-  },
-  {
-   "wants": "summary of `hmz flowverses add URL`: add a flowverse by its repository",
-   "where": "command summary in a --help listing",
-   "text": "add a flowverse by its repository"
-  },
-  {
-   "wants": "the URL argument of `hmz flowverses add`: the flowverse's git repository, as `owner/repo` on GitHub or a URL; keep the backticks",
-   "where": "argument description, lower case start, no full stop",
-   "text": "the flowverse's git repository, as `owner/repo` on GitHub or a URL"
-  },
-  {
-   "wants": "the --name NAME option of `hmz flowverses add`: the name to keep the flowverse under; the name its URL gives when not given",
-   "where": "option description, lower case start, no full stop",
-   "text": "the name to keep the flowverse under; the name its URL gives when not given"
   },
   {
    "wants": "what a command that changes the flowverses prints as text: what was done, in one line",
@@ -781,39 +656,9 @@
    "text": "add the flowverse kept in the GitHub repository `acme/flows`"
   },
   {
-   "wants": "example: add a flowverse from a git URL and keep it under the name `team`",
-   "where": "what an example command does, lower case start, no full stop",
-   "text": "add a flowverse from a git URL and keep it under the name `team`"
-  },
-  {
-   "wants": "summary of `hmz flowverses fetch NAME`: fetch a flowverse's index again to see its new releases",
-   "where": "command summary in a --help listing",
-   "text": "fetch a flowverse's index again to see its new releases"
-  },
-  {
-   "wants": "paragraph for `hmz flowverses fetch`: fetches the flowverse's index from its repository, so that `hmz flowverses list` shows the newer releases. Fetching resets anything written into the index. Keep the backticks",
-   "where": "paragraph of --help, 2 sentences at most; may exceed 30 words",
-   "text": "Fetches the flowverse's index from its repository, so that `hmz flowverses list` shows the newer releases. Fetching resets anything written into the index."
-  },
-  {
-   "wants": "example: fetch the index of the flowverse `official`",
-   "where": "what an example command does, lower case start, no full stop",
-   "text": "fetch the index of the flowverse `official`"
-  },
-  {
-   "wants": "example: fetch `official` and print the flows that now have a newer release, with jq",
-   "where": "what an example command does, lower case start, no full stop",
-   "text": "fetch `official` and print the flows that now have a newer release, with jq"
-  },
-  {
    "wants": "summary of `hmz flowverses remove NAME`: remove a flowverse and every flow installed from it",
    "where": "command summary in a --help listing",
    "text": "remove a flowverse and every flow installed from it"
-  },
-  {
-   "wants": "paragraph for `hmz flowverses remove`: removes the flowverse and uninstalls every flow installed from it. Asks first unless `-y` is given; any answer but yes changes nothing and exits with status 1. Refused while an epic is running. Keep `-y` in backticks",
-   "where": "paragraph of --help, 4 sentences at most; may exceed 30 words",
-   "text": "Removes the flowverse and uninstalls every flow installed from it. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running."
   },
   {
    "wants": "example: remove the flowverse `team` after confirming",
@@ -826,34 +671,9 @@
    "text": "remove the flowverse `team` without asking"
   },
   {
-   "wants": "summary of `hmz flowverses install FLOW`: install a flow, or update or switch its release",
-   "where": "command summary in a --help listing",
-   "text": "install a flow, or update or switch its release"
-  },
-  {
-   "wants": "paragraph for `hmz flowverses install`: installs the newest release of a flow, or the release `--version` names. For a flow already installed this updates it or switches its release. Refused while an epic is running. Keep `--version` in backticks",
-   "where": "paragraph of --help, 3 sentences at most; may exceed 30 words",
-   "text": "Installs the newest release of a flow, or the release `--version` names. For a flow already installed this updates it or switches its release. Refused while an epic is running."
-  },
-  {
    "wants": "the FLOW argument of `hmz flowverses install`: the flow, as `hmz flowverses show` prints it: bare for the official flowverse, `@FLOWVERSE/FLOW` for another; keep the backticks",
    "where": "argument description, lower case start, no full stop",
    "text": "the flow, as `hmz flowverses show` prints it: bare for the official flowverse, `@FLOWVERSE/FLOW` for another"
-  },
-  {
-   "wants": "the --version VERSION option of `hmz flowverses install`: the release to install; the newest when not given",
-   "where": "option description, lower case start, no full stop",
-   "text": "the release to install; the newest when not given"
-  },
-  {
-   "wants": "example: install the newest release of `ralph_loop`, or update it to that release",
-   "where": "what an example command does, lower case start, no full stop",
-   "text": "install the newest release of `ralph_loop`, or update it to that release"
-  },
-  {
-   "wants": "example: install release 1.2.0 of the flow `review` from the flowverse `team`",
-   "where": "what an example command does, lower case start, no full stop",
-   "text": "install release 1.2.0 of the flow `review` from the flowverse `team`"
   },
   {
    "wants": "summary of `hmz flowverses uninstall FLOW`: uninstall a flow",
@@ -1166,29 +986,9 @@
    "text": "whether its flow can be picked up again"
   },
   {
-   "wants": "JSON field installed[].name: the name of the flow, without the user it is listed under",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the name of the flow, without the user it is listed under"
-  },
-  {
-   "wants": "JSON field installed[].owner: the user its flowverse lists it under, or empty",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the user its flowverse lists it under, or empty"
-  },
-  {
-   "wants": "JSON field installed[].commit: the commit the release was installed at",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the commit the release was installed at"
-  },
-  {
    "wants": "JSON field installed[].subdir: the folder of the repository the flow is in, or empty for its top",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the folder of the repository the flow is in, or empty for its top"
-  },
-  {
-   "wants": "JSON field installed[].dependencies: the flows it needs, each to the range of releases it takes",
-   "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the flows it needs, each to the range of releases it takes"
   },
   {
    "wants": "JSON field installed[].skills: each skill URL its roles name, to the skills fetched from it",
@@ -1199,6 +999,236 @@
    "wants": "JSON field touched: every flow the install came to, as `installed` lists each, the one asked for last",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "every flow the install came to, as `installed` lists each, the one asked for last"
+  },
+  {
+   "wants": "A flowverse is a directory or archive, often a git repository, whose hmz.toml lists flows it holds and flows it points at. These commands list the flowverses and the flows installed from them, show the flows and versions one lists, add, fetch and remove a flowverse, and install, update, switch and uninstall a flow. Flows cannot be installed, uninstalled or removed while an epic is running. (keep the backticks)",
+   "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
+   "text": "A flowverse is a directory or archive, often a git repository, whose hmz.toml lists flows it holds and flows it points at. These commands list the flowverses and the flows installed from them, show the flows and versions one lists, add, fetch and remove a flowverse, and install, update, switch and uninstall a flow. Flows cannot be installed, uninstalled or removed while an epic is running."
+  },
+  {
+   "wants": "Fetches the flowverse again -- a repository pulled, an archive downloaded -- and asks its flow-refs' repositories for their tags again, so that `hmz flowverses list` shows the newer versions. Fetching resets anything written into a clone. (keep the backticks)",
+   "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
+   "text": "Fetches the flowverse again -- a repository pulled, an archive downloaded -- and asks its flow-refs' repositories for their tags again, so that `hmz flowverses list` shows the newer versions. Fetching resets anything written into a clone."
+  },
+  {
+   "wants": "Installs the newest `v<semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running. (keep the backticks)",
+   "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
+   "text": "Installs the newest `v<semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running."
+  },
+  {
+   "wants": "Prints the flowverse's name and URL, or why it lists nothing, then one line per version under each flow, the `v<semver>` ones newest first and the rest marked `*`: the flow as `hmz flowverses install` takes it, the version, whether it is installed, and its description; then what it skipped and why. (keep the backticks)",
+   "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
+   "text": "Prints the flowverse's name and URL, or why it lists nothing, then one line per version under each flow, the `v<semver>` ones newest first and the rest marked `*`: the flow as `hmz flowverses install` takes it, the version, whether it is installed, and its description; then what it skipped and why."
+  },
+  {
+   "wants": "Removes the flowverse-ref naming the flowverse and what was fetched of it, and uninstalls every flow installed from it. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running. (keep the backticks)",
+   "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
+   "text": "Removes the flowverse-ref naming the flowverse and what was fetched of it, and uninstalls every flow installed from it. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running."
+  },
+  {
+   "wants": "Under Flowverses, one line per flowverse: its name, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one. (keep the backticks)",
+   "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
+   "text": "Under Flowverses, one line per flowverse: its name, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one."
+  },
+  {
+   "wants": "`flow` for one the flowverse holds, `flow-ref` for one it points at (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "`flow` for one the flowverse holds, `flow-ref` for one it points at"
+  },
+  {
+   "wants": "add a flowverse by where it is (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "add a flowverse by where it is"
+  },
+  {
+   "wants": "add a flowverse from an archive on this machine and keep it under the name `team` (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "add a flowverse from an archive on this machine and keep it under the name `team`"
+  },
+  {
+   "wants": "do it without asking first (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "do it without asking first"
+  },
+  {
+   "wants": "every version, the `v<semver>` ones newest first and the rest after, each `version`, `semver`, `prerelease`, `ref` and `commit` (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "every version, the `v<semver>` ones newest first and the rest after, each `version`, `semver`, `prerelease`, `ref` and `commit`"
+  },
+  {
+   "wants": "fetch `official` and print the flows that now have a newer version, with jq (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "fetch `official` and print the flows that now have a newer version, with jq"
+  },
+  {
+   "wants": "fetch a flowverse again to see its new flows and versions (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "fetch a flowverse again to see its new flows and versions"
+  },
+  {
+   "wants": "fetch the flowverse `official` again (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "fetch the flowverse `official` again"
+  },
+  {
+   "wants": "install a flow, or update or switch its version (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "install a flow, or update or switch its version"
+  },
+  {
+   "wants": "install the newest version of `ralph_loop`, or update it to that version (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "install the newest version of `ralph_loop`, or update it to that version"
+  },
+  {
+   "wants": "install version v1.2.0 of the flow `review` from the flowverse `team` (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "install version v1.2.0 of the flow `review` from the flowverse `team`"
+  },
+  {
+   "wants": "list the flowverses, the installed flows and their newer versions (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "list the flowverses, the installed flows and their newer versions"
+  },
+  {
+   "wants": "one line about it (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "one line about it"
+  },
+  {
+   "wants": "print each installed flow that has a newer version and that version, with jq (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "print each installed flow that has a newer version and that version, with jq"
+  },
+  {
+   "wants": "show the flows and versions the flowverse `official` lists (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "show the flows and versions the flowverse `official` lists"
+  },
+  {
+   "wants": "show the flows one flowverse lists and every version of each (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "show the flows one flowverse lists and every version of each"
+  },
+  {
+   "wants": "the commit it was installed at, or empty where it came from no repository (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the commit it was installed at, or empty where it came from no repository"
+  },
+  {
+   "wants": "the daemon refused it, or you did not answer yes (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the daemon refused it, or you did not answer yes"
+  },
+  {
+   "wants": "the flow installed, as `installed` lists it (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the flow installed, as `installed` lists it"
+  },
+  {
+   "wants": "the flows it lists (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the flows it lists"
+  },
+  {
+   "wants": "the folder of the flowverse it is in; empty for a flow-ref (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the folder of the flowverse it is in; empty for a flow-ref"
+  },
+  {
+   "wants": "the folder of the repository or flowverse it was copied out of (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the folder of the repository or flowverse it was copied out of"
+  },
+  {
+   "wants": "the id of the flow (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the id of the flow"
+  },
+  {
+   "wants": "the installed flows that have a newer `v<semver>` version (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the installed flows that have a newer `v<semver>` version"
+  },
+  {
+   "wants": "the name it is shown as (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the name it is shown as"
+  },
+  {
+   "wants": "the name to keep the flowverse under; the name its URL ends in when not given (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the name to keep the flowverse under; the name its URL ends in when not given"
+  },
+  {
+   "wants": "the newest version (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the newest version"
+  },
+  {
+   "wants": "the version installed (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the version installed"
+  },
+  {
+   "wants": "the version installed when none is named, or empty where one must be (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the version installed when none is named, or empty where one must be"
+  },
+  {
+   "wants": "the version installed, or empty (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the version installed, or empty"
+  },
+  {
+   "wants": "the version installed: a tag, a ref, or `current` (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the version installed: a tag, a ref, or `current`"
+  },
+  {
+   "wants": "the version to install; the newest `v<semver>` when not given (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "the version to install; the newest `v<semver>` when not given"
+  },
+  {
+   "wants": "what it could not list, each `at` and `why` (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "what it could not list, each `at` and `why`"
+  },
+  {
+   "wants": "where it came from, without credentials (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "where it came from, without credentials"
+  },
+  {
+   "wants": "where it is, without credentials: the flow-ref's URL, or the flowverse's (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "where it is, without credentials: the flow-ref's URL, or the flowverse's"
+  },
+  {
+   "wants": "where it is, without credentials; empty for one nothing names any more (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "where it is, without credentials; empty for one nothing names any more"
+  },
+  {
+   "wants": "where the flowverse is: `git+URL[@REF][#DIR]`, an https:// URL of an archive, or a directory or archive on this machine (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "where the flowverse is: `git+URL[@REF][#DIR]`, an https:// URL of an archive, or a directory or archive on this machine"
+  },
+  {
+   "wants": "whether it has been fetched (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "whether it has been fetched"
+  },
+  {
+   "wants": "whether something is written into its clone, which fetching resets (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "whether something is written into its clone, which fetching resets"
+  },
+  {
+   "wants": "why it lists no flow: no or no valid hmz.toml at its root; empty for none (keep the backticks)",
+   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "text": "why it lists no flow: no or no valid hmz.toml at its root; empty for none"
   }
  ],
  "model": "gcp/google/gemini-4-argon"

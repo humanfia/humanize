@@ -32,13 +32,12 @@ from hmz.runtime.flowing.finding import (
 from hmz.runtime.flowing.index import RECORD, kept
 from hmz.runtime.flowing.verses import named, under
 from tests.unit.runtime.flowing.doubles_u10 import (
-    cloned,
     flow_dir,
     flow_file,
     manifest,
-    release,
     settle,
     source,
+    verse,
 )
 
 
@@ -280,11 +279,12 @@ def test_resolved_says_why_a_name_is_not_there(places: Places) -> None:
         FlowNotFound, match="the official flowverse has not been fetched yet"
     ):
         resolved("zz_none")
-    cloned(under() / OFFICIAL / INDEX, "https://github.com/humanfia/flowverse")
+    (under() / OFFICIAL / INDEX / ".git").mkdir(parents=True)
+    verse(under() / OFFICIAL / INDEX)
     with pytest.raises(FlowNotFound) as no_reason:
         resolved("zz_none")
     assert str(no_reason.value).count(":") == 1
-    release(under() / OFFICIAL / INDEX, "zz_listed", "1.0.0")
+    flow_dir(under() / OFFICIAL / INDEX / "flows" / "deep", "zz_listed")
     with pytest.raises(FlowNotFound, match="not installed -- install it from /flow"):
         resolved("zz_listed")
     flow_file(places.mine, "zz_old")

@@ -72,19 +72,21 @@ class Flowverses:
             return verses.named(name)
 
     def add(self, url: str, name: str = "") -> Flowverse:
-        """Fetches an index, and offers what is installed out of it under a name.
+        """Names a flowverse with a flowverse-ref in your own flows, and fetches it.
 
         Args:
-          url: A URL, a path, or `owner/repo` for one on GitHub.
-          name: What to keep it under, defaulting to the repository's own name.
+          url: `git+<url>[@<ref>][#<dir>]`, an archive's `https://` URL, or an absolute path
+            to a directory or an archive.
+          name: What to keep it under, defaulting to the name its URL ends in.
 
         Returns:
           The flowverse, fetched.
 
         Raises:
-          ValueError: If the name is taken, is one of the ones always there, or is not one a
-            directory may be called.
-          OSError: If it cannot be cloned or kept.
+          ValueError: If the URL is none of those, the name is taken, is one of the ones
+            always there, or is not one a directory may be called, or what is there is no
+            flowverse.
+          OSError: If it cannot be fetched or kept.
         """
         with _within(self._workspace):
             from hmz.runtime.flowing import verses
@@ -102,7 +104,7 @@ class Flowverses:
 
         Raises:
           ValueError: If no place answers to that name, or it is one nothing fetches.
-          OSError: If git refused.
+          OSError: If git or the download refused.
         """
         with _within(self._workspace):
             from hmz.runtime.flowing import verses
@@ -110,7 +112,7 @@ class Flowverses:
             return verses.fetch(name)
 
     def remove(self, name: str) -> bool:
-        """Takes one away: its index, and every flow installed out of it.
+        """Takes one away: the ref naming it, what was fetched, and every flow installed out of it.
 
         Args:
           name: What it is listed under.
@@ -146,14 +148,15 @@ class Flowverses:
             return offers(one)
 
     def index(self, name: str) -> Index:
-        """Every release one place's index lists, as it was last fetched.
+        """Every flow one place lists, with its versions, as it was last fetched.
 
         Args:
           name: The flowverse.
 
         Returns:
-          Its releases, newest first within each flow, and the manifests that did not read
-          with why. Nothing for a place that is not an index or has not been fetched.
+          Its flows by id, each with every version, what could not be listed with why, and
+          why it lists nothing where something is wrong with it. Nothing for a place that has
+          not been fetched.
         """
         with _within(self._workspace):
             from hmz.runtime.flowing.index import index
@@ -161,28 +164,27 @@ class Flowverses:
             return index(name)
 
     def install(self, flow: str, version: str = "") -> list[Installed]:
-        """Installs one release of a flow out of its index, and what it needs.
+        """Installs one version of a flow a flowverse lists.
 
         Args:
-          flow: The name it is offered under once installed: `ralph_loop` or `alice/kernel` for
-            one of `official`'s, `@<flowverse>/<flow>` or `@<flowverse>/<user>/<flow>`
-            for one of another index's.
-          version: The release, or "" for the newest that is not a prerelease. Naming another
-            release of a flow that is installed switches it to that one.
+          flow: The name it is offered under once installed: `ralph_loop` for one of
+            `official`'s, `@<flowverse>/<id>` for one of another's.
+          version: The version, or "" for the newest `v<semver>` that is not a prerelease.
+            Naming another version of a flow that is installed switches it to that one.
 
         Returns:
-          What is installed now of each flow the install came to, the one asked for last.
+          What is installed now: the one flow.
 
         Raises:
-          ValueError: If that is no flow's name, the index lists no such release, or what it
-            needs cannot be had without a cycle or without breaking another installed flow.
-          OSError: If a repository cannot be fetched, or the flow cannot be copied.
+          ValueError: If that is no flow's name, the flowverse lists no such version, or the
+            version holds no flow of that id.
+          OSError: If a repository or archive cannot be fetched, or the flow cannot be copied.
         """
         with _within(self._workspace):
             from hmz.model.verses import split
             from hmz.runtime.flowing.index import install
 
-            return install(*split(flow, owned=True), version)
+            return install(*split(flow), version)
 
     def uninstall(self, flow: str) -> bool:
         """Takes one installed flow away.
@@ -194,24 +196,24 @@ class Flowverses:
           Whether there was one to take away.
 
         Raises:
-          ValueError: If that is no flow's name, or another installed flow needs it.
+          ValueError: If that is no flow's name.
           OSError: If it will not go.
         """
         with _within(self._workspace):
             from hmz.model.verses import split
             from hmz.runtime.flowing.index import uninstall
 
-            return uninstall(*split(flow, owned=True))
+            return uninstall(*split(flow))
 
     def installed(self) -> list[Installed]:
-        """Every flow installed out of an index, and the release each is at."""
+        """Every flow installed out of a flowverse, and the version each is at."""
         with _within(self._workspace):
             from hmz.runtime.flowing.index import installed
 
             return installed()
 
     def updates(self) -> list[Update]:
-        """Every installed flow its index lists a newer release of, as last fetched."""
+        """Every installed flow its flowverse lists a newer `v<semver>` version of."""
         with _within(self._workspace):
             from hmz.runtime.flowing.index import updates
 
@@ -229,12 +231,26 @@ class Flowverses:
 
         Returns:
           Whether there is anything of somebody's own in it, and False for one that is not a
-          clone at all -- there being no fetch to take anything away.
+          clone of a repository -- there being no fetch to take anything away.
         """
         with _within(self._workspace):
             from hmz.runtime.flowing import verses
 
-            return verses.edited(one.at)
+            return one.kind == "git" and verses.edited(one.at)
+
+    def problem(self, one: Flowverse) -> str:
+        """Why one lists nothing, or "": no `hmz.toml` at its root, one no flowverse's.
+
+        Args:
+          one: The flowverse.
+
+        Returns:
+          The reason in a line, "" for one not fetched yet and for your own two.
+        """
+        with _within(self._workspace):
+            from hmz.runtime.flowing import verses
+
+            return verses.problem(one)
 
     def standing(self, one: Flowverse) -> str:
         """Which commit its clone stands at, which a fetch moves only where it brought something.

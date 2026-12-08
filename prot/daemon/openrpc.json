@@ -6259,9 +6259,16 @@
     {
       "name": "flowverses.list",
       "summary": "Every flowverse and installed flow.",
-      "description": "verses (name, url without credentials, fetched, fixed, edited, installed), installed (flow, verse, name, listed, owner, version, commit, repo, ref, subdir, dependencies, skills), updates (flow, from, to).",
+      "description": "verses (name, url without credentials, fetched, fixed, edited, installed, error: why it lists no flow, `` for none), installed (flow, verse, id, version: a tag, a ref or `current`, commit, url without credentials, path, skills), updates (flow, from, to): an installed flow at a `v<semver>` or `<id>-v<semver>` tag whose flow-ref's repository tags a newer one, a prerelease only for one on a prerelease. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
-      "params": [],
+      "params": [
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        }
+      ],
       "result": {
         "name": "list",
         "schema": {
@@ -6293,7 +6300,7 @@
     {
       "name": "flowverses.get",
       "summary": "One flowverse.",
-      "description": "name, url, fetched, fixed, edited, flows (listed, flow, installed, releases newest first, each {name, owner, version, description, prerelease, license, repo, ref, commit, subdir, dependencies}), skipped [{at, why}]: what an index could not list, and for local and user every directory or archive whose hmz.toml cannot be read, is not a flow or flowverse-ref, or repeats an id. Unknown name 404.",
+      "description": "name, url, fetched, fixed, edited, error (why it lists no flow: no hmz.toml at its root, or one of another type; `` for none), flows (id, flow as flowverses.install takes it, kind `flow` or `flow-ref`, name, description, url without credentials, path in the flowverse, installed version or ``, default version or `` where one must be named, versions: the `v<semver>` and `<id>-v<semver>` tags newest first then the other tags, or the one ref a flow-ref's url names, or `current` for a flow it holds, each {version, semver, prerelease, ref, commit}), skipped [{at, why}]: every entry whose hmz.toml cannot be read or repeats an id, every flow-ref whose repository cannot be reached, every version found to hold no flow of its id, and for local and user every directory or archive whose hmz.toml cannot be read, is not a flow or flowverse-ref, or repeats an id, and every flowverse-ref whose name is taken. Asks each flow-ref's repository for its tags once per fetch. Unknown name 404. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6301,6 +6308,12 @@
           "required": true,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
           }
         }
       ],
@@ -6314,6 +6327,7 @@
             "fetched",
             "fixed",
             "edited",
+            "error",
             "flows",
             "skipped"
           ],
@@ -6323,6 +6337,7 @@
             "fetched": {},
             "fixed": {},
             "edited": {},
+            "error": {},
             "flows": {},
             "skipped": {}
           }
@@ -6356,7 +6371,7 @@
     {
       "name": "flowverses.add",
       "summary": "Add a flowverse.",
-      "description": "Clones the index at url (URL, path or GitHub owner/repo) under name (`` = the repository's name); installs nothing. Answers said and what flowverses.list answers. 400 for a taken or reserved name (official, local, user).",
+      "description": "Writes a flowverse-ref `<name>/hmz.toml` holding url into the user's flows (${XDG_DATA_HOME}/hmz/flows) and fetches it; installs nothing. url is `git+<url>[@<ref>][#<dir>]`, an https:// URL of a .zip, .tar, .tar.gz, .tgz or .tar.xz, or an absolute path to a directory or such an archive; name `` is the name the url ends in. Answers said and what flowverses.list answers. 400 for another url, a taken or reserved name (official, local, user), a fetch that fails, or what has no hmz.toml of type flowverse at its root; nothing is left written. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6370,6 +6385,12 @@
           "name": "name",
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
           }
         },
         {
@@ -6426,7 +6447,7 @@
     {
       "name": "flowverses.fetch",
       "summary": "Fetch a flowverse's index.",
-      "description": "Fetches the index again, discarding local changes; changes no installed flow.",
+      "description": "Fetches the flowverse again -- a repository cloned or reset to its remote, discarding local changes; an archive downloaded again; a path read in place -- and forgets the tags its flow-refs' repositories were asked for; changes no installed flow. 400 for local, user, or one nothing names. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6434,6 +6455,12 @@
           "required": true,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
           }
         },
         {
@@ -6490,7 +6517,7 @@
     {
       "name": "flowverses.remove",
       "summary": "Remove a flowverse and what was installed from it.",
-      "description": "Deletes the index and every flow installed from it. 409 while an epic is going on this machine.",
+      "description": "Deletes the flowverse-ref naming it, what was fetched of it and every flow installed from it. 400 for official, local and user; 409 while an epic is going on this machine. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6498,6 +6525,12 @@
           "required": true,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
           }
         },
         {
@@ -6557,7 +6590,7 @@
     {
       "name": "flowverses.install",
       "summary": "Install a release of a flow.",
-      "description": "Installs the release (version `` = newest non-prerelease, else newest prerelease) and its dependencies. Answers said, touched (every flow the install came to, as installed lists each, the asked-for one last) and what flowverses.list answers. 409 while an epic is going; 400 for unknown, unfetched, cyclic or unsatisfiable.",
+      "description": "Installs a version of a flow (version `` = the default: the newest `v<semver>` tag that is not a prerelease, else the newest prerelease, else the one version there is) into the flowverse's installed flows, switching one installed. Answers said, touched (the flow installed, as installed lists it) and what flowverses.list answers. 409 while an epic is going; 400 for an unknown or unfetched flowverse, flow or version, a version with no hmz.toml of type flow and that id, or a fetch that fails. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6571,6 +6604,12 @@
           "name": "version",
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
           }
         },
         {
@@ -6637,7 +6676,7 @@
     {
       "name": "flowverses.uninstall",
       "summary": "Uninstall a flow.",
-      "description": "Removes an installed flow; 400 where another depends on it; 409 while an epic is going.",
+      "description": "Removes an installed flow; answers said and what flowverses.list answers. 409 while an epic is going. A workspace, as a whole path, adds the flowverses its `.hmz/flows` flowverse-refs name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6645,6 +6684,12 @@
           "required": true,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
           }
         },
         {

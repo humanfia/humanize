@@ -11,11 +11,13 @@ from hmz.tui.flows import (
     INSTALLED,
     VERSES,
     Fetches,
+    Installed,
     Lists,
     Offer,
     Release,
     Removes,
     Shelf,
+    offered,
 )
 
 if TYPE_CHECKING:
@@ -60,7 +62,7 @@ def test_adding_a_flowverse_asks_where_it_is_then_what_to_call_it() -> None:
     assert (repository.held, repository.needed) == ("repository", True)
     assert (name.held, name.needed) == ("name", False)
     assert form.done_about() == (
-        "clones the flowverse's index; flows are installed from it next"
+        "fetches the flowverse; flows are installed from it next"
     )
 
 
@@ -96,7 +98,7 @@ _LISTED: dict[str, Any] = {
         {
             "flow": "@theirs/solo",
             "verse": "theirs",
-            "listed": "solo",
+            "id": "solo",
             "version": "1.0.0",
         }
     ],
@@ -127,24 +129,29 @@ def test_what_the_shelf_lists_is_what_the_daemon_answers() -> None:
     assert shelf.asked[0] == ("flows.list", {"workspace": "/w"}, False)
 
 
-def test_an_index_lists_releases_newest_first_and_installs_the_newest_ready_one() -> (
-    None
-):
+def test_an_index_lists_versions_as_the_daemon_orders_them_and_its_default() -> None:
     shelf = _Asked(
         {
             "flowverses.get": {
                 "name": "theirs",
+                "error": "",
                 "flows": [
                     {
-                        "listed": "solo",
-                        "releases": [
-                            {"version": "1.0.0", "description": "old"},
-                            {"version": "2.0.0-rc.1", "prerelease": True},
-                            {"version": "1.1.0", "dependencies": {"x": ">=1"}},
+                        "id": "solo",
+                        "description": "old",
+                        "default": "v1.1.0",
+                        "versions": [
+                            {
+                                "version": "v2.0.0-rc.1",
+                                "semver": True,
+                                "prerelease": True,
+                            },
+                            {"version": "v1.1.0", "semver": True, "ref": "v1.1.0"},
+                            {"version": "main", "semver": False},
                         ],
                     }
                 ],
-                "skipped": [{"at": "/i/flows/bad/1.0.0/flow.yaml", "why": "no name"}],
+                "skipped": [{"at": "/i/flows/bad", "why": "no name"}],
             }
         }
     )
@@ -153,24 +160,37 @@ def test_an_index_lists_releases_newest_first_and_installs_the_newest_ready_one(
 
     assert index.flows() == ["solo"]
     assert [one.version for one in index.versions("solo")] == [
-        "2.0.0-rc.1",
-        "1.1.0",
-        "1.0.0",
+        "v2.0.0-rc.1",
+        "v1.1.0",
+        "main",
     ]
     newest = index.newest("solo")
     assert newest is not None
-    assert (newest.version, dict(newest.dependencies)) == ("1.1.0", {"x": ">=1"})
-    assert index.release("solo", "1.0.0") == Release("solo", "1.0.0", "old")
+    assert (newest.version, newest.ref, newest.ordered) == ("v1.1.0", "v1.1.0", True)
+    assert index.release("solo", "main") == Release("solo", "main", "old")
     (skipped,) = index.skipped
-    assert (skipped.at.name, skipped.why) == ("flow.yaml", "no name")
+    assert (skipped.at.name, skipped.why) == ("bad", "no name")
+
+
+def test_installing_a_version_is_said_as_an_update_only_in_order() -> None:
+    held = Installed("@t/x", "t", "x", "v1.0.0")
+    assert offered(Release("x", "v1.1.0", ordered=True), held) == "Update to v1.1.0"
+    assert offered(Release("x", "v0.9.0", ordered=True), held) == "Switch to v0.9.0"
+    assert offered(Release("x", "main"), held) == "Switch to main"
+    assert offered(Release("x", "v1.0.0", ordered=True), held) == "Installed"
+    assert offered(Release("x", "current"), None) == "Install current"
+    other = Installed("@t/x", "t", "x", "main")
+    assert (
+        offered(Release("x", "x-v2.0.0", ordered=True), other) == "Update to x-v2.0.0"
+    )
 
 
 def test_an_install_says_the_flows_it_came_to_beside_the_one_asked_for() -> None:
-    needed = {"flow": "@theirs/x", "verse": "theirs", "listed": "x", "version": "2.0.0"}
+    needed = {"flow": "@theirs/x", "verse": "theirs", "id": "x", "version": "2.0.0"}
     solo = {
         "flow": "@theirs/solo",
         "verse": "theirs",
-        "listed": "solo",
+        "id": "solo",
         "version": "1.1.0",
     }
     shelf = _Asked(
@@ -186,7 +206,7 @@ def test_an_install_says_the_flows_it_came_to_beside_the_one_asked_for() -> None
     assert touched == {"@theirs/solo", "@theirs/x"}
     assert shelf.asked[-1] == (
         "flowverses.install",
-        {"flow": "@theirs/solo", "version": "1.1.0"},
+        {"flow": "@theirs/solo", "version": "1.1.0", "workspace": "/w"},
         True,
     )
 
@@ -203,7 +223,7 @@ def test_a_flowverse_added_is_named_by_what_the_daemon_lists_new() -> None:
     assert shelf.add("owner/mine") == ("Fetched mine.", "mine")
     assert shelf.asked[-1] == (
         "flowverses.add",
-        {"url": "owner/mine", "name": ""},
+        {"url": "owner/mine", "name": "", "workspace": "/w"},
         True,
     )
 

@@ -75,7 +75,7 @@ if TYPE_CHECKING:
         within,
     )
     from .harnesses import open_agent, open_outworlder
-    from .index import Index, Installed, Release, Update
+    from .index import Index, Installed, Listed, Update, Version
     from .journaling import FlowStateImpl, Journal
     from .loading import FlowModule, Remote, forget
     from .skills import brought
@@ -141,13 +141,13 @@ __all__ = [
     "Installed",
     "Journal",
     "Limits",
+    "Listed",
     "LiveCall",
     "Offer",
     "OutworlderDriver",
     "OutworlderView",
     "Placement",
     "Recorder",
-    "Release",
     "Remote",
     "SessionHandle",
     "SessionView",
@@ -155,6 +155,7 @@ __all__ = [
     "TurnRequest",
     "Update",
     "UsageSink",
+    "Version",
     "about",
     "at",
     "away_answer",
@@ -237,13 +238,14 @@ _WRITTEN = {
     "OutworlderView": "hmz.runtime.flowing.viewing",
     "Placement": "hmz.runtime.flowing.spi",
     "Recorder": "hmz.runtime.flowing.engine",
-    "Release": "hmz.runtime.flowing.index",
     "Remote": "hmz.runtime.flowing.loading",
     "SessionHandle": "hmz.runtime.flowing.spi",
     "SessionView": "hmz.runtime.flowing.viewing",
     "Skill": "hmz.runtime.flowing.spi",
     "TurnRequest": "hmz.runtime.flowing.spi",
     "Update": "hmz.runtime.flowing.index",
+    "Version": "hmz.runtime.flowing.index",
+    "Listed": "hmz.runtime.flowing.index",
     "UsageSink": "hmz.runtime.flowing.spi",
     "about": "hmz.runtime.flowing.finding",
     "at": "hmz.runtime.flowing.finding",

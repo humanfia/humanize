@@ -70,7 +70,6 @@ NOT_CONNECTED = {
     "www.w3.org": "the SVG namespace of the page's drawings, an identifier and not a destination",
     "www.apple.com": "the public identifier of the plist DTD in the launchd agent hmz writes",
     "example.com": "an example in the text the interfaces show",
-    "git.example.com": "an example in the help of `hmz flowverses add`",
     "llm.example.org": "an example in the help of `hmz accounts add`",
     "llm2.example.org": "an example in the help of `hmz accounts add`",
     "api.example.com": "an example in a docstring",

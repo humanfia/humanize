@@ -24,21 +24,42 @@ Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) on flowverses, the indexes flows
-are installed from. A _URL_ beginning *./* or *../* is sent as an absolute
-path read against the current directory; any other is sent as written.
+A group of declared commands (see *hmz*(1)) on flowverses: directories or
+archives (.zip, .tar, .tar.gz, .tgz, .tar.xz) whose root *hmz.toml* says
+*type = "flowverse"* and names the subdirectory, *flows*, searched for the
+flows they list -- each a flow the flowverse holds or a *flow-ref* to one
+elsewhere. A _URL_ is *git+*_URL_[*@*_REF_][*#*_DIR_], an *https://* URL of an
+archive, or a directory or archive on the daemon's machine; one beginning
+*./* or *../* is sent as an absolute path read against the current directory,
+any other as written. Every form sends the current directory, whole, as the
+workspace: the flowverse-refs in its _.hmz/flows_ name flowverses too.
+
+A flow the flowverse holds has one version, *current*. A flow-ref is listed by
+the last part of its _DIR_, else its repository's or archive's name; its
+versions are the one _REF_ its URL names, else every tag of its repository.
+Tags *v*_SEMVER_ and _ID_*-v*_SEMVER_ are in order: the newest that is not a
+prerelease is installed by default and only they are offered as updates.
+Other tags are installed only when named.
 
 *list*, *show*
-	The flowverses and the flows installed out of them; one flowverse.
+	The flowverses and the flows installed out of them; one flowverse, its
+	flows and every version of each, or why it lists none.
 
-*add*, *fetch*
-	Add the flowverse at _URL_; fetch its index.
+*add*
+	Write a flowverse-ref to _URL_ named _NAME_ into the user's flows and
+	fetch it. Refused, leaving nothing written, where the fetch fails or
+	what is there has no *hmz.toml* of type *flowverse* at its root.
+
+*fetch*
+	Fetch the flowverse again and forget the tags its flow-refs'
+	repositories were asked for.
 
 *remove*
-	Remove the flowverse and every flow installed out of it, asking first.
+	Remove the flowverse-ref, what was fetched and every flow installed out
+	of it, asking first.
 
 *install*
-	Install _FLOW_, or update it to the newest release, or switch it to
+	Install _FLOW_, or update it to the default version, or switch it to
 	*--version*.
 
 *uninstall*
@@ -47,10 +68,11 @@ path read against the current directory; any other is sent as written.
 # OPTIONS
 
 *--name* _NAME_
-	*add*: the name; by default the daemon names it from its URL.
+	*add*: the name; by default the name _URL_ ends in.
 
 *--version* _VERSION_
-	*install*: the release; the newest by default.
+	*install*: the version, a tag, the ref or *current*; the default by
+	default.
 
 *-y*, *--yes*
 	*remove*, *uninstall*: do not ask.
@@ -73,11 +95,20 @@ None.
 
 # FILES
 
-None.
+On the daemon's machine:
+
+_${XDG_DATA_HOME}/hmz/flows/NAME/hmz.toml_
+	The flowverse-ref *add* writes and *remove* deletes. A flowverse-ref in
+	_.hmz/flows_ of the workspace or anywhere under this directory names a
+	flowverse after its directory too.
+
+_${XDG_DATA_HOME}/hmz/flowverses/NAME/_
+	What was fetched of a flowverse, and its installed flows under
+	_installed/ID/_, each with its *.installed.json*.
 
 # EXAMPLES
 
 ```
-hmz flowverses add https://git.example.com/team/flows.git --name team
-hmz flowverses install @team/review --version 1.2.0
+hmz flowverses add git+https://github.com/acme/flows --name team
+hmz flowverses install @team/review --version v1.2.0
 ```

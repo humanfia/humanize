@@ -388,41 +388,49 @@ class Flows:
         """Every flow call in progress in the daemon, oldest first."""
 
 class Flowverses:
-    """The flowverses: `official`, added ones, and `local` and `user`, which are not clones.
+    """The flowverses: `official`, the ones flowverse-refs name, and `local` and `user`.
 
-    Asked of this machine's daemon (`flowverses.*`, and `flows.list` for `holds`); every
-    member but `plain` and `whence` raises `OSError` where it cannot be reached or started.
-    A `flow` argument is the name it is offered under: `<flow>` or `<user>/<flow>` for
-    `official`, `@<verse>/<flow>` or `@<verse>/<user>/<flow>` otherwise.
+    A flowverse is a directory or archive whose root `hmz.toml` says `type = "flowverse"`;
+    it lists the flows it holds and the flow-refs it points at. Asked of this machine's
+    daemon (`flowverses.*`, and `flows.list` for `holds`); every member but `plain` and
+    `whence` raises `OSError` where it cannot be reached or started. A `flow` argument is
+    the name it is offered under: `<id>` for `official`, `@<verse>/<id>` otherwise.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
     def all(self) -> list[Flowverse]:
-        """`official`, each added one by name, `local`, `user`."""
+        """`official`, each one a flowverse-ref names by name, `local`, `user`."""
 
     def nearest(self) -> list[Flowverse]:
-        """In lookup order: `local`, `user`, `official`, each added one."""
+        """In lookup order: `local`, `user`, `official`, the rest."""
 
     def find(self, name: str) -> Flowverse | None: ...
     def add(self, url: str, name: str = "") -> Flowverse:
-        """Clone the index at `url` (a URL, a path, or GitHub `owner/repo`); install nothing.
+        """Write a flowverse-ref to `url` into the daemon's user flows, and fetch it.
 
-        It is named `name`, or after the repository where `name` is `""`.
+        `url` is `git+<url>[@<ref>][#<dir>]`, an `https://` URL of an archive, or an absolute
+        path to a directory or archive. It is named `name`, or the name `url` ends in where
+        `name` is `""`. Nothing is installed.
 
         Raises:
-            Refused: The name is taken, reserved or not a valid directory name, or the
-                clone fails.
+            Refused: Another `url`, a name taken, reserved or not a valid directory name, a
+                failed fetch, or no `hmz.toml` of type `flowverse` at its root; nothing is
+                left written.
         """
 
     def fetch(self, name: str) -> Flowverse:
-        """Fetch the index, discarding local changes; installed flows are unchanged.
+        """Fetch it again, discarding changes to a clone; installed flows are unchanged.
+
+        The tags of its flow-refs' repositories are asked again when it is next listed.
 
         Raises:
-            Refused: An unknown name, `local` or `user`, or git fails.
+            Refused: An unknown name, `local`, `user`, or the fetch fails.
         """
 
     def remove(self, name: str) -> bool:
-        """Delete the index and every flow installed from it; return whether it existed.
+        """Delete its flowverse-ref, what was fetched and every flow installed from it.
+
+        Returns whether it existed.
 
         Raises:
             Refused: `official`, `local` or `user`; 409 while an epic is going.
@@ -432,36 +440,36 @@ class Flowverses:
         """What it offers to run, each imported: installed flows, or the files of `local`/`user`."""
 
     def index(self, name: str) -> Index:
-        """What the index lists as last fetched; empty for `local`, `user`, unfetched or unknown."""
+        """What it lists as last fetched; empty for `local`, `user`, unfetched or unknown."""
 
     def install(self, flow: str, version: str = "") -> list[Installed]:
-        """Install a release and its dependencies; return all touched, the asked-for flow last.
+        """Install a version of a flow; return the one flow installed.
 
-        `version=""` is the newest non-prerelease, else the newest prerelease. Another
+        `version=""` is the default: the newest `v<semver>` or `<id>-v<semver>` tag that is
+        not a prerelease, else the newest prerelease, else the one version there is. Another
         installed version is switched. Installing copies files and executes none.
 
         Raises:
-            Refused: An unknown flowverse, flow or release, an unfetched index, a
-                dependency cycle, an unsatisfiable range, a range of another installed
-                flow broken, or fetching or copying fails; 409 while an epic is going.
+            Refused: An unknown or unfetched flowverse, flow or version, a version with no
+                `hmz.toml` of type `flow` and that id, or fetching or copying fails; 409
+                while an epic is going.
         """
 
     def uninstall(self, flow: str) -> bool:
         """Remove an installed flow; return whether it was installed.
 
         Raises:
-            Refused: Another installed flow depends on it, or it cannot be removed; 409
-                while an epic is going.
+            Refused: It cannot be removed; 409 while an epic is going.
         """
 
     def installed(self) -> list[Installed]:
-        """Every installed flow, by flowverse then name."""
+        """Every installed flow, by flowverse then id."""
 
     def updates(self) -> list[Update]:
-        """Every installed flow whose index, as last fetched, lists a newer release."""
+        """Every installed flow at a `v<semver>` tag whose flow-ref has a newer one."""
 
     def edited(self, one: Flowverse) -> bool:
-        """Whether the clone holds changes a fetch would discard; `False` for a non-clone."""
+        """Whether its clone holds changes a fetch would discard; `False` for a non-clone."""
 
     def plain(self, url: str) -> str:
         """`url` with credentials removed."""
@@ -471,7 +479,7 @@ class Flowverses:
 
         `local`: `your own flows in .hmz/flows`; `user`: `your own flows in <dir>`, the
         user's flows in this machine's data directory, a leading home written `~`; `nowhere`
-        for a directory with no readable origin.
+        for a directory nothing names any more.
         """
 
 class Accounts:
@@ -1231,64 +1239,77 @@ class LiveCall:
 
 @type_check_only
 class Flowverse:
-    """`url` is credential-free, and `""` for `local` and `user`."""
+    """`url` is credential-free, and `""` for `local` and `user`.
+
+    `error` is why it lists no flow -- no `hmz.toml` at its root, or one of another type --
+    and `""` for none.
+    """
 
     name: str
     url: str
     fetched: bool
     fixed: bool
+    error: str
 
 @type_check_only
 class Index(NamedTuple):
+    """`error` is why it lists nothing, `""` for none."""
+
     verse: str
-    releases: tuple[Release, ...]
+    flows: tuple[Listed, ...]
     skipped: tuple[Skipped, ...]
-    def flows(self) -> list[str]: ...
-    def versions(self, flow: str) -> list[Release]: ...
-    def release(self, flow: str, version: str) -> Release | None: ...
-    def newest(self, flow: str, spec: str = "") -> Release | None: ...
+    error: str
+    def find(self, flow: str) -> Listed | None: ...
 
 @type_check_only
-class Release:
+class Listed:
+    """A flow a flowverse lists: `kind` is `flow` for one it holds, `flow-ref` for one it points at.
+
+    `url` is credential-free; `path` the directory of the flowverse it is in, `""` for a
+    flow-ref. `versions` are the `v<semver>` versions newest first, then the rest.
+    """
+
+    id: str
+    kind: str
     name: str
-    version: str
     description: str
-    repo: str
+    url: str
+    path: str
+    versions: tuple[Version, ...]
+    chosen: str
+    def version(self, said: str) -> Version | None: ...
+    def default(self) -> Version | None: ...
+
+@type_check_only
+class Version:
+    """`version` is a tag, the ref a flow-ref names, or `current`.
+
+    `semver` is whether it is `v<semver>` or `<id>-v<semver>`; `commit` is `""` where unknown.
+    """
+
+    version: str
+    semver: bool
+    prerelease: bool
     ref: str
     commit: str
-    subdir: str
-    license: str
-    dependencies: dict[str, str]
-    owner: str
-    @property
-    def listed(self) -> str: ...
-    @property
-    def owned(self) -> str: ...
-    @property
-    def semver(self) -> Any: ...
-    @property
-    def url(self) -> str: ...
 
 @type_check_only
 class Installed:
     """`skills` maps each skill URL the roles name to the skills fetched from it at install.
 
-    `called` is the name it is offered under, which `install` and `uninstall` take.
+    `version` is a tag, a ref or `current`; `commit` is `""` for what is no repository; `url`
+    is credential-free; `called` is the name it is offered under, which `install` and
+    `uninstall` take.
     """
 
     verse: str
-    name: str
+    id: str
     version: str
     commit: str
-    repo: str
-    ref: str
-    subdir: str
-    dependencies: dict[str, str]
+    url: str
+    path: str
     skills: dict[str, list[str]]
-    owner: str
     called: str
-    @property
-    def listed(self) -> str: ...
 
 @type_check_only
 class Update(NamedTuple):
@@ -1297,7 +1318,7 @@ class Update(NamedTuple):
 
 @type_check_only
 class Skipped(NamedTuple):
-    """`at` is the manifest's file on the daemon's machine."""
+    """`at` is the entry's directory or archive on the daemon's machine."""
 
     at: Path
     why: str

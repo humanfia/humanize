@@ -1,144 +1,141 @@
 ---
 title: Publish and version a flow
-description: Write a flow.yaml manifest for each release of a flow, list it in a flowverse index, and know which release an install or an update picks.
+description: Describe a flowverse with an hmz.toml, list flows in it or point at them with flow-refs, version them with git tags, and know which version an install or an update picks.
 ---
 
 # Publish and version a flow
 
-Publish a flow by adding a `flow.yaml` manifest for each release to a flowverse index. Users who add the flowverse can then install, update, and run the flow by name.
+Publish a flow by listing it in a flowverse. Users who add the flowverse can then install, update, and run the flow by name.
 
-![A flowverse index holds one flow.yaml per release, listed bare or under a user; each one names a commit in the flow's own repository](/diagrams/builder-publishing-1.svg)
+![A flowverse's hmz.toml names its flows directory, which holds flows of its own and flow-refs; a flow-ref points at a repository whose v-semver tags are the flow's versions](/diagrams/builder-publishing-1.svg)
 
-A flowverse is a git repository that holds manifests, not code. Each `flow.yaml` points to the repository and commit of one release. For a full walkthrough, see [Publish a flow to a flowverse](/tutorials/publish-a-flow).
+A flowverse is a directory, or an archive of one (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`), usually kept in a git repository. Its root holds an `hmz.toml` that says it is a flowverse and names the directory its flows are searched in. Under that directory, every directory or archive holding an `hmz.toml` is one entry: a flow the flowverse holds, or a `flow-ref` pointing at a flow kept somewhere else. For a full walkthrough, see [Publish a flow to a flowverse](/tutorials/publish-a-flow).
 
 ## Lay out the flow's repository
 
-Put your flow in a directory of the same name, with an `__init__.py` inside. Name the flow function after the directory.
+A flow is a directory whose `hmz.toml` declares its `id` and entry points (see [Anatomy of a flow](/builder/flow#write-a-flow)). It may sit at the root of its repository or in a directory of it, so one repository can hold several flows:
 
 ```text
 review-flow/
 ├── review/              installed
-│   ├── __init__.py
+│   ├── hmz.toml
+│   ├── review.py
 │   └── skills/
 ├── tests/               not installed
 └── README.md
 ```
 
-Humanize installs only the flow's directory and its contents, so keep any files the flow imports inside that directory. The directory must hold the flow's `hmz.toml` (see [Anatomy of a flow](/builder/flow#write-a-flow)), or the install is refused. When a role references skills by a git URL, Humanize fetches them at install time; see [Skills and permissions](/builder/skills).
+Humanize installs only the flow's directory and its contents, so keep any files the flow imports inside that directory. When a role references skills by a git URL, Humanize fetches them at install time; see [Skills and permissions](/builder/skills).
 
-## Write a manifest
+## Describe the flowverse
 
-Write one `flow.yaml` manifest for each release:
+Put this `hmz.toml` at the root of the flowverse:
 
-```yaml
-name: review
-version: 0.2.0
-description: Review the current diff and write the findings to REVIEW.md.
-repo: alex/review-flow
-ref: v0.2.0
-commit: 7c2285711cae4b1f0c9e2d7a83f5c6e0b9a1d2c3
-subdir: review
-license: MIT
-dependencies:
-  lint: ">=1.0.0,<2.0.0"
+```toml
+format = "0"
+type = "flowverse"
+name = "Team flows"
+description = "The flows the team runs."
+url = "git+https://github.com/alex/flowverse"
+flows = "flows"
 ```
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `name` | yes | Flow name. Lower-case letters, digits, and `_`, starting with a letter. Must match the flow's directory in the index. |
-| `version` | yes | Release version as SemVer. Must match the version's directory in the index. |
-| `repo` | yes | Source repository: `owner/repo` on GitHub, or a URL starting with `https://`, `http://`, `ssh://`, `git://`, or `file://`. |
-| `commit` | yes | Full 40-digit hexadecimal commit hash to install. |
-| `description` | no | One-line summary shown beside the flow. |
-| `ref` | no | Release tag or branch. Shown to readers, never used for installation. |
-| `subdir` | no | Repository directory holding the flow. Omit if the flow is at the root. |
-| `license` | no | SPDX license identifier. |
-| `dependencies` | no | Other flows in the same flowverse that this flow requires, mapped to version ranges. |
+| `format` | yes | Always the string `"0"`. |
+| `type` | yes | `flowverse`. |
+| `name` | yes | What the flowverse is shown as. |
+| `flows` | yes | The directory searched for entries, relative to the root; `.` for the root itself. |
+| `description` | no | One line about it. |
+| `url` | no | Where it is published. |
 
-Humanize ignores unknown keys.
+Humanize ignores unknown keys. A flowverse whose root has no `hmz.toml`, or one of another type, lists nothing and says why.
 
-## Add the manifest to an index
+## List a flow
 
-Place the manifest in the index repository under one of two paths:
+Under `flows`, an entry is either a flow or a flow-ref. Humanize searches all the way down and stops at the first `hmz.toml` on each path, so `flows/review/hmz.toml` and `flows/tools/lint/hmz.toml` are both entries. Names starting with `.` or `_` are passed over.
 
-| Path in the index | Name once installed from a flowverse added as `team` | Name once installed from `official` |
-| --- | --- | --- |
-| `flows/<flow>/<version>/flow.yaml` | `@team/review` | `review` |
-| `flows/<user>/<flow>/<version>/flow.yaml` | `@team/alex/kernel` | `alex/kernel` |
+| Entry | `hmz.toml` | Listed as | Versions |
+| --- | --- | --- | --- |
+| A flow the flowverse holds | `type = "flow"`, the flow's own | its `id` | One, `current`: what the flowverse holds now. |
+| A flow-ref | `type = "flow-ref"` and a `url` | the last part of the URL's `#<dir>`, else the repository's or archive's name | The ref after `@` in the URL, else every tag of the repository. |
 
-`<user>` is a lower-case GitHub username or organization, and any GitHub repository under `flows/<user>/` must belong to that owner. A directory under `flows/` can hold either versions or users, never both. Nothing can be listed under `humanfia`.
+A flow-ref holds only where the flow is:
 
-To publish to your own flowverse, commit the manifest and push the index. Users can then add your flowverse by URL; see [Find and install flows](/user/flows).
+```toml
+format = "0"
+type = "flow-ref"
+url = "git+https://github.com/alex/review-flow#review"
+```
 
-To publish to the official flowverse, open a pull request to [humanfia/flowverse](https://github.com/humanfia/flowverse) adding your manifest under `flows/<your-github-user>/`. Only `humanfia` flows are listed bare there.
+Its `url` is `git+<repository>[@<ref>][#<dir>]`, an `https://` URL of an archive, or a path relative to the flow-ref's directory. Ids must be unique within a flowverse; a second entry of the same id is skipped and the reason shown.
+
+In a flowverse added as `team`, these install as `@team/review` and `@team/lint`. In the official flowverse they install bare, as `review` and `lint`.
+
+## Version with tags
+
+The versions of a flow-ref without an `@<ref>` are the tags of its repository:
+
+| Tag | Kind |
+| --- | --- |
+| `v0.2.0`, `v1.0.0-rc.1` | In order, by SemVer. |
+| `review-v0.2.0` | In order too, for the flow at `#review` of a repository holding several flows. |
+| Anything else, such as `nightly` | Listed and installable by name, never ordered and never offered as an update. |
+
+A version that turns out to hold no `hmz.toml` of type `flow`, or one whose `id` is not the one the flow-ref is listed as, is refused when somebody installs it and passed over with the reason from then on.
 
 ## Publish a new version
 
-1. Commit your changes in the flow's repository and tag the release, such as `v0.3.0`.
-2. Add a new manifest at `flows/review/0.3.0/flow.yaml` with the updated `version`, `ref`, and `commit`.
-3. Push the index.
+1. Commit your changes in the flow's repository.
+2. Tag the commit, such as `v0.3.0`, and push the tag.
 
-Keep older manifests in the index so users can still install or roll back to previous releases. Add a suffix like `0.3.0-rc.1` to mark a version as a prerelease.
+Nothing in the flowverse changes. Users see the new version once they fetch the flowverse. Add a suffix like `v0.3.0-rc.1` to mark a version as a prerelease.
 
-## Depend on another flow
+## See which version gets installed
 
-List required flows from the same flowverse under `dependencies` using their index names, such as `lint` or `alice/kernel`. Write version ranges as one or more comparisons joined by `,` using `<`, `<=`, `>`, `>=`, `==`, or `!=`. All comparisons must hold, and a bare version matches that exact release.
-
-Inside an installed flow, call `load("lint")` to load `lint` from the same flowverse. See [Call another flow](/builder/calling-flows).
-
-## See which release gets installed
-
-| Action | Release chosen |
+| Action | Version chosen |
 | --- | --- |
-| Install with no version | Newest non-prerelease, or newest prerelease if only prereleases exist. |
-| Install a named version | That exact release, switching the installed version if already present. |
-| Dependency | Newest non-prerelease within the range, or newest prerelease if the range holds nothing else. Keeps the current version if already installed and in range. |
-| Update | Newest release after the installed one. Offers prereleases only if a prerelease is currently installed. |
+| Install with no version | The newest tag in order that is not a prerelease, else the newest prerelease, else the one version there is. A flow-ref with several tags and none in order needs a version named. |
+| Install a named version | That tag, the ref, or `current`, switching the installed version if one is already there. |
+| Update | The newest tag in order after the installed one. Offers prereleases only if a prerelease is installed. A flow installed at `current` or at a tag out of order is never offered one. |
 
-Installing copies the flow's directory at the manifest's `commit` without running any code. Moving a git tag later has no effect because Humanize installs by commit.
-
-Humanize refuses an install and reports the reason if a dependency has no matching release, if dependencies form a cycle, if two flows need the same flow in ranges no single release satisfies, or if the change would break another installed flow's dependency range. It also refuses to uninstall a flow that another installed flow requires.
-
-### In the app
-
-Open **Flows**, select the **Flowverses** tab, and click your flowverse to see its flows and releases. If Humanize cannot read a manifest, click the `skipped` line to see the file path and reason.
-
-![The team flowverse in Humanize Desktop: lint and review with their installed releases, and one skipped manifest whose commit is not written out in full](/shots/builder-publishing-index.svg)
+Installing copies the flow's directory at that version without running any code, and records the commit it came from.
 
 ### In the terminal
 
-Type `/flow` and press <kbd>enter</kbd>. Press <kbd>tab</kbd>, then <kbd>enter</kbd> on **Browse Flowverses**. Select the flowverse and then the flow to see its releases listed newest first with their ref, commit, license, and dependencies.
+```sh
+hmz flowverses add git+https://github.com/alex/flowverse --name team
+hmz flowverses show team
+hmz flowverses install @team/review
+hmz flowverses install @team/review --version v0.1.0
+```
 
-![The releases of review in the terminal: 0.3.0-rc.1 marked prerelease, 0.2.0 installed and needing lint, and 0.1.0](/shots/builder-publishing-releases.svg)
+`show` lists every version under each flow, the ones in order newest first and the rest marked `*`, then what was skipped and why.
 
 ### From Python
 
-Use `Hmz().verses` to manage flowverses from a script. This script adds an index, installs `review`, and prints any skipped manifests:
+Use `Hmz().verses` to manage flowverses from a script. This script adds a flowverse, installs `review`, and prints anything skipped:
 
 ```python
 from hmz.sdk import Hmz
 
 verses = Hmz().verses
-verses.add("alex/flowverse", "team")
+verses.add("git+https://github.com/alex/flowverse", "team")
 
 for one in verses.install("@team/review"):
     print("installed", one.called, one.version)
 
 for bad in verses.index("team").skipped:
-    print("skipped", bad.at.parent.name, "-", bad.why)
+    print("skipped", bad.at.name, "-", bad.why)
 ```
-
-![The script's output: lint 1.1.0 and review 0.2.0 are installed, and the manifest of 0.4.0 is skipped because its commit is too short](/shots/builder-publishing-install.svg)
-
-The index lists `review` up to `0.3.0-rc.1` and `lint` up to `2.0.0`. The install picks `0.2.0` (the newest non-prerelease) and `lint` `1.1.0` (the newest within range).
 
 | Call | Action |
 | --- | --- |
-| `verses.add(url, name)` | Clones an index without installing flows. Defaults `name` to the repository name. |
-| `verses.fetch(name)` | Pulls the latest index so new releases appear. |
-| `verses.index(name)` | Returns index contents: `flows()`, `versions(flow)`, `newest(flow)`, and `skipped`. |
-| `verses.install(flow, version)` | Installs or switches to a release and its dependencies. |
-| `verses.updates()` | Lists installed flows that have newer releases available. |
+| `verses.add(url, name)` | Writes a flowverse-ref into your flows and fetches it, installing nothing. Defaults `name` to the name the URL ends in. |
+| `verses.fetch(name)` | Fetches the flowverse again so new flows and tags appear. |
+| `verses.index(name)` | Returns what it lists: `flows` (each with `versions`, `version(name)` and `default()`), `find(id)`, `skipped` and `error`. |
+| `verses.install(flow, version)` | Installs or switches to a version. |
+| `verses.updates()` | Lists installed flows that have newer versions in order. |
 | `verses.installed()` | Lists all installed flows. |
 | `verses.uninstall(flow)` | Removes an installed flow. |
 | `verses.remove(name)` | Removes a flowverse and all flows installed from it. |
@@ -173,14 +170,15 @@ print([one.name for one in flows.all() if one.whose == "local"])
 
 `fork` returns the path to the new directory, and the copy is offered as `@local/<name>`. It raises `Refused` (a `ValueError`) if the source flow does not exist or the destination already exists.
 
-To publish your modified flow, move the directory into its own repository and add a manifest to an index.
+To publish your modified flow, move the directory into its own repository and point a flow-ref at it.
 
 ## Good to know
 
-- Keep flow imports free of side effects like network calls or file writes, because Humanize imports every installed flow to list it.
-- Fetching an index updates available releases without changing installed flows, and discards any local edits to the index in `~/.local/share/hmz/flowverses/<name>/index/` (installed flows live beside it in `installed/`).
+- Keep flow imports free of side effects like network calls or file writes, because Humanize imports a flow to show what it declares and to run it.
+- Fetching a flowverse updates the flows and versions on offer without changing installed flows. A git flowverse is a clone in `~/.local/share/hmz/flowverses/<name>/index/`, and fetching discards local edits to it; installed flows live beside it in `installed/`. A flowverse on your disk is read where it is.
+- What a flow-ref's repository tags is asked once after each fetch and kept until the next one.
 - `hmz exec` never installs flows and refuses to run a listed flow that is not yet installed.
-- Pass `-f 'git+https://github.com/alex/review-flow@v0.2.0#review'` to run a release directly by URL without installing it; see [Call another flow](/builder/calling-flows).
+- Pass `-f 'git+https://github.com/alex/review-flow@v0.2.0#review'` to run a version directly by URL without installing it; see [Call another flow](/builder/calling-flows).
 - The built-in flowverses `official`, `local`, and `user` cannot be removed or used as names for added flowverses. A flowverse name uses letters, digits, `.`, `_`, and `-`.
-- Humanize skips any manifest that is missing a required key, has a `name` or `version` that does not match its directory, or uses a shortened `commit`.
-- Test your flow before tagging a release; see [Test a flow](/builder/testing).
+- To publish to the official flowverse, open a pull request to [humanfia/flowverse](https://github.com/humanfia/flowverse) adding a flow-ref.
+- Test your flow before tagging a version; see [Test a flow](/builder/testing).

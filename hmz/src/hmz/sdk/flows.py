@@ -2,8 +2,8 @@
 
 What :class:`hmz.runtime.Flows` and :class:`hmz.runtime.Flowverses` answer in the process that
 asks, asked here of this machine's daemon instead: every flow on offer, what one declares, a
-copy of one, the flows running, and the flowverses -- what each index lists, what is installed
-out of it, adding, fetching and removing one and installing and uninstalling a flow. Each call
+copy of one, the flows running, and the flowverses -- what each lists, what is installed out of
+it, adding, fetching and removing one and installing and uninstalling a flow. Each call
 is one session with the daemon, opened for it and closed after: nothing is read from or written
 into Humanize's own directories by this process, which is the daemon's to do.
 
@@ -13,11 +13,8 @@ flow's, is a place on the daemon's machine and is not among them.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
-from posixpath import normpath
 from typing import TYPE_CHECKING, Any, NamedTuple
-from urllib.parse import unquote, urlsplit
 
 from hmz.model import Refused
 from hmz.model.verses import FLOWS, LOCAL, MINE, USER, plain, tilded
@@ -25,8 +22,6 @@ from hmz.model.verses import FLOWS, LOCAL, MINE, USER, plain, tilded
 if TYPE_CHECKING:
     import os
     from pathlib import Path
-
-    import semver
 
     from hmz.sdk.client import Client
     from hmz.sdk.families.flows import Declared, Flow
@@ -37,17 +32,15 @@ __all__ = [
     "Flowverses",
     "Index",
     "Installed",
+    "Listed",
     "LiveCall",
-    "Release",
     "Skipped",
     "Update",
+    "Version",
 ]
 
 #: The code a daemon answers a flowverse it has none of with.
 _NOT_FOUND = 404
-
-#: `owner/repo`, which is how a repository on GitHub is named in an index.
-_OWNED = re.compile(r"[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*\Z")
 
 
 def _session() -> Client:
@@ -92,70 +85,63 @@ class LiveCall:
 
 
 @dataclass(frozen=True, slots=True)
-class Release:
-    """One release of one flow, as its flowverse's index lists it.
+class Version:
+    """One version of a flow a flowverse lists.
 
     Attributes:
-      name: The flow, without the user it is listed under.
-      version: Its SemVer.
-      description: What the manifest says of it.
-      repo: Where it is fetched from: `owner/repo` on GitHub, or a URL.
-      ref: The tag or branch it is, "" for none.
-      commit: The commit it is installed at.
-      subdir: The directory of the repository it is in, "" for the top.
-      license: Its licence, as the manifest says it.
-      dependencies: The flows it needs, by what the index calls each, to a range of releases.
-      owner: The user it is listed under, "" for none.
+      version: A tag, the ref a flow-ref names, or `current` for what a flowverse holds.
+      semver: Whether it is `v<semver>` or `<id>-v<semver>`: in order, installed by default
+        and offered as an update.
+      prerelease: Whether it is such a version that says it is not ready.
+      ref: The git ref it is, "" for none.
+      commit: The commit it is at, "" where that is not known.
     """
 
-    name: str
     version: str
+    semver: bool
+    prerelease: bool
+    ref: str = ""
+    commit: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Listed:
+    """One flow a flowverse lists.
+
+    Attributes:
+      id: What it is listed, installed and run as.
+      kind: `flow` for one the flowverse holds, `flow-ref` for one it points at.
+      name: What it is shown as.
+      description: One line about it.
+      url: Where it is: the flow-ref's URL, or the flowverse's, with nothing signed in.
+      path: The directory of the flowverse it is in; "" for a flow-ref.
+      versions: Every version: the ones in order newest first, then the rest.
+      chosen: The version installed when none is named, "" where one has to be.
+    """
+
+    id: str
+    kind: str
+    name: str
     description: str
-    repo: str
-    ref: str
-    commit: str
-    subdir: str
-    license: str
-    dependencies: dict[str, str]
-    owner: str
+    url: str
+    path: str
+    versions: tuple[Version, ...]
+    chosen: str = ""
 
-    @property
-    def listed(self) -> str:
-        """What the index calls it: `<flow>`, or `<user>/<flow>` for one listed under a user."""
-        return f"{self.owner}/{self.name}" if self.owner else self.name
+    def version(self, said: str) -> Version | None:
+        """The version called this, or None."""
+        return next((one for one in self.versions if one.version == said), None)
 
-    @property
-    def owned(self) -> str:
-        """Who owns its repository on GitHub, in lower case, or "" for one elsewhere."""
-        if _OWNED.match(self.repo):
-            return self.repo.partition("/")[0].lower()
-        said = urlsplit(self.repo)
-        if (said.hostname or "") not in ("github.com", "www.github.com"):
-            return ""
-        # Read as it will be fetched: `%2e` is a dot, and `humanfia/../evil/x` is evil's.
-        path = normpath("/" + unquote(said.path).strip("/"))
-        return path.lstrip("/").partition("/")[0].lower()
-
-    @property
-    def semver(self) -> semver.Version:
-        """The version, as something that compares."""
-        import semver
-
-        return semver.Version.parse(self.version)
-
-    @property
-    def url(self) -> str:
-        """What git fetches it from: GitHub's address for `owner/repo`, else the URL itself."""
-        return (
-            f"https://github.com/{self.repo}" if _OWNED.match(self.repo) else self.repo
-        )
+    def default(self) -> Version | None:
+        """The version installed when none is named, or None where one has to be."""
+        return self.version(self.chosen) if self.chosen else None
 
 
 class Skipped(NamedTuple):
-    """A manifest of an index that was not listed, and why.
+    """Something a flowverse could not list, and why.
 
     Attributes:
-      at: The file, on the daemon's machine.
+      at: Its `hmz.toml`'s directory or archive, on the daemon's machine.
       why: What was wrong with it, in a line.
     """
 
@@ -164,104 +150,56 @@ class Skipped(NamedTuple):
 
 
 class Index(NamedTuple):
-    """Everything one flowverse's index lists, as it was last fetched, and what it could not.
+    """Everything one flowverse lists, as it was last fetched, and what it could not.
 
     Attributes:
       verse: The flowverse.
-      releases: Every release that read, by what the index calls its flow and then newest
-        first.
-      skipped: Every manifest that did not, with why.
+      flows: Every flow it lists, by id.
+      skipped: Every entry and version that could not be listed, with why.
+      error: Why it lists nothing at all, or "".
     """
 
     verse: str
-    releases: tuple[Release, ...] = ()
+    flows: tuple[Listed, ...] = ()
     skipped: tuple[Skipped, ...] = ()
+    error: str = ""
 
-    def flows(self) -> list[str]:
-        """Every flow it has a release of, by what it calls it, alphabetically."""
-        return sorted({one.listed for one in self.releases})
-
-    def versions(self, flow: str) -> list[Release]:
-        """Every release of one flow, by what the index calls it, newest first."""
-        return sorted(
-            (one for one in self.releases if one.listed == flow),
-            key=lambda one: one.semver,
-            reverse=True,
-        )
-
-    def release(self, flow: str, version: str) -> Release | None:
-        """One release of one flow, or None for one it does not list."""
-        return next(
-            (one for one in self.versions(flow) if one.version == version), None
-        )
-
-    def newest(self, flow: str, spec: str = "") -> Release | None:
-        """The release to install of a flow when nobody said which.
-
-        The newest that is not a prerelease, else the newest prerelease.
-
-        Args:
-          flow: The flow, by what the index calls it.
-          spec: A range it must fall in, as a dependency writes one, or "" for any.
-
-        Returns:
-          The release, or None where there is none -- or none in the range.
-
-        Raises:
-          ValueError: If `spec` is not a range.
-        """
-        fits = [
-            one
-            for one in self.versions(flow)
-            if not spec or _satisfies(one.semver, spec)
-        ]
-        return next((one for one in fits if not one.semver.prerelease), None) or next(
-            iter(fits), None
-        )
+    def find(self, flow: str) -> Listed | None:
+        """The flow of this id, or None."""
+        return next((one for one in self.flows if one.id == flow), None)
 
 
 @dataclass(frozen=True, slots=True)
 class Installed:
-    """One flow installed out of a flowverse, and the release it is at.
+    """One flow installed out of a flowverse, and the version it is at.
 
     Attributes:
       verse: The flowverse.
-      name: The flow, without the user it is listed under.
-      version: The release.
-      commit: The commit it was installed at.
-      repo: Where it was fetched from.
-      ref: The tag or branch it is, "" for none.
-      subdir: The directory of its repository it is in, "" for the top.
-      dependencies: The flows it needs, each to the range of releases it takes.
+      id: The flow.
+      version: The version: a tag, a ref, or `current`.
+      commit: The commit it was installed at, "" for what is no repository.
+      url: Where it came from, with nothing signed in.
+      path: The directory of the repository or flowverse it was copied out of.
       skills: Each skill URL its roles name, to the skills fetched from it when installed.
-      owner: The user it is listed under, "" for none.
       called: What it is offered under, which `install` and `uninstall` take.
     """
 
     verse: str
-    name: str
+    id: str
     version: str
-    commit: str
-    repo: str
-    ref: str
-    subdir: str
-    dependencies: dict[str, str] = field(default_factory=dict[str, str])
+    commit: str = ""
+    url: str = ""
+    path: str = ""
     skills: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
-    owner: str = ""
     called: str = ""
-
-    @property
-    def listed(self) -> str:
-        """What its index calls it: `<flow>`, or `<user>/<flow>`."""
-        return f"{self.owner}/{self.name}" if self.owner else self.name
 
 
 class Update(NamedTuple):
-    """A flow with a newer release in its index than the one installed.
+    """A flow with a newer version in order than the one installed.
 
     Attributes:
       installed: What is installed.
-      version: The newest release after it.
+      version: The newest version after it.
     """
 
     installed: Installed
@@ -279,6 +217,10 @@ class Flowverses:
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None:
         self._workspace = workspace
 
+    def _where(self) -> str:
+        """The workspace, as the daemon takes one: its flowverse-refs name flowverses too."""
+        return _whole(self._workspace)
+
     def all(self) -> list[Verse]:
         """Every place there is, in the order their flows are offered.
 
@@ -286,7 +228,7 @@ class Flowverses:
         your own, fetched from nowhere and always there.
         """
         with _session() as client:
-            return [*client.flowverses.list().verses, *_own()]
+            return [*client.flowverses.list(self._where()).verses, *_own()]
 
     def nearest(self) -> list[Verse]:
         """The same places, in the order a flow's name is looked up in: yours first."""
@@ -300,22 +242,24 @@ class Flowverses:
         return next((one for one in self.all() if one.name == name), None)
 
     def add(self, url: str, name: str = "") -> Verse:
-        """Clones an index and keeps it under a name, installing nothing.
+        """Names a flowverse with a flowverse-ref in the daemon's user flows, and fetches it.
 
         Args:
-          url: A URL, a path, or `owner/repo` for one on GitHub.
-          name: What to keep it under, "" for the repository's own name.
+          url: `git+<url>[@<ref>][#<dir>]`, an archive's `https://` URL, or an absolute path
+            to a directory or an archive on the daemon's machine.
+          name: What to keep it under, "" for the name its URL ends in.
 
         Returns:
           The flowverse, fetched.
 
         Raises:
-          Refused: If the name is taken, reserved or not a directory's, or the clone failed.
+          Refused: If the URL is none of those, the name is taken, reserved or not a
+            directory's, the fetch failed, or what is there is no flowverse.
           OSError: If the daemon cannot be reached.
         """
         with _session() as client:
-            before = {one.name for one in client.flowverses.list().verses}
-            kept = client.flowverses.add(url, name or None)
+            before = {one.name for one in client.flowverses.list(self._where()).verses}
+            kept = client.flowverses.add(url, name or None, workspace=self._where())
         if name:
             return _named(kept.verses, name)
         # Named by the daemon after the repository: the one the list did not hold before.
@@ -325,18 +269,18 @@ class Flowverses:
         return new[0]
 
     def fetch(self, name: str) -> Verse:
-        """Fetches one's index again, or for the first time, discarding what was written in it.
+        """Fetches one again, or for the first time, discarding what was written in its clone.
 
         Raises:
           Refused: For an unknown name, `local` or `user`, or a fetch git refused.
           OSError: If the daemon cannot be reached.
         """
         with _session() as client:
-            kept = client.flowverses.fetch(name)
+            kept = client.flowverses.fetch(name, workspace=self._where())
         return _named(kept.verses, name)
 
     def remove(self, name: str) -> bool:
-        """Takes one away, and every flow installed out of it.
+        """Takes one away: the ref naming it, what was fetched, every flow installed out of it.
 
         Returns:
           Whether there was one to take away.
@@ -346,8 +290,8 @@ class Flowverses:
           OSError: If the daemon cannot be reached.
         """
         with _session() as client:
-            before = {one.name for one in client.flowverses.list().verses}
-            kept = client.flowverses.remove(name)
+            before = {one.name for one in client.flowverses.list(self._where()).verses}
+            kept = client.flowverses.remove(name, workspace=self._where())
         return name in before and name not in {one.name for one in kept.verses}
 
     def holds(self, one: Verse) -> list[Flow]:
@@ -357,15 +301,15 @@ class Flowverses:
         return [each for each in offered if each.whose == one.name]
 
     def index(self, name: str) -> Index:
-        """Every release one place's index lists, as last fetched.
+        """Every flow one place lists, with every version, as last fetched.
 
         Returns:
-          Its releases, and the manifests that did not read with why; nothing for `local`,
-          `user`, an index not fetched, or a name no place answers to.
+          Its flows, what could not be listed with why, and why it lists nothing where that
+          is so; nothing for `local`, `user`, one not fetched, or a name no place answers to.
         """
         with _session() as client:
             try:
-                said = client.flowverses.get(name)
+                said = client.flowverses.get(name, self._where())
             except Refused as why:
                 if why.code == _NOT_FOUND:
                     return Index(name)
@@ -375,43 +319,51 @@ class Flowverses:
         return Index(
             name,
             tuple(
-                Release(
-                    name=each.name,
-                    version=each.version,
-                    description=each.description,
-                    repo=each.repo,
-                    ref=each.ref,
-                    commit=each.commit,
-                    subdir=each.subdir,
-                    license=each.license,
-                    dependencies=dict(each.dependencies or {}),
-                    owner=each.owner,
+                Listed(
+                    id=one.id,
+                    kind=one.kind,
+                    name=one.name,
+                    description=one.description,
+                    url=one.url,
+                    path=one.path,
+                    versions=tuple(
+                        Version(
+                            version=each.version,
+                            semver=each.semver,
+                            prerelease=each.prerelease,
+                            ref=each.ref,
+                            commit=each.commit,
+                        )
+                        for each in one.versions
+                    ),
+                    chosen=one.default,
                 )
                 for one in said.flows
-                for each in one.releases
             ),
             tuple(Skipped(Path(one.at), one.why) for one in said.skipped),
+            said.error,
         )
 
     def install(self, flow: str, version: str = "") -> list[Installed]:
-        """Installs one release of a flow and what it needs, switching one installed.
+        """Installs one version of a flow, switching one installed.
 
         Args:
           flow: The name it is offered under once installed.
-          version: The release, or "" for the newest that is not a prerelease, else the
-            newest prerelease.
+          version: The version, or "" for the newest `v<semver>` that is not a prerelease,
+            else the newest prerelease.
 
         Returns:
-          What is installed now of each flow the install came to, the one asked for last.
+          What is installed now: the one flow.
 
         Raises:
-          Refused: For an unknown flowverse, flow or release, an unfetched index, a cycle, a
-            range nothing satisfies or one of another flow broken, a failed fetch or copy, or
-            while an epic runs.
+          Refused: For an unknown flowverse, flow or version, one not fetched, a version
+            holding no flow of that id, a failed fetch or copy, or while an epic runs.
           OSError: If the daemon cannot be reached.
         """
         with _session() as client:
-            kept = client.flowverses.install(flow, version or None)
+            kept = client.flowverses.install(
+                flow, version or None, workspace=self._where()
+            )
         return [_installed(one) for one in kept.touched]
 
     def uninstall(self, flow: str) -> bool:
@@ -421,24 +373,26 @@ class Flowverses:
           Whether it was installed.
 
         Raises:
-          Refused: If another installed flow needs it, it will not go, or an epic runs.
+          Refused: If it will not go, or an epic runs.
           OSError: If the daemon cannot be reached.
         """
         with _session() as client:
-            before = {one.flow for one in client.flowverses.list().installed}
-            kept = client.flowverses.uninstall(flow)
+            before = {
+                one.flow for one in client.flowverses.list(self._where()).installed
+            }
+            kept = client.flowverses.uninstall(flow, workspace=self._where())
         return bool(before - {one.flow for one in kept.installed})
 
     def installed(self) -> list[Installed]:
-        """Every flow installed out of an index, by flowverse then name."""
+        """Every flow installed out of a flowverse, by flowverse then id."""
         with _session() as client:
-            kept = client.flowverses.list()
+            kept = client.flowverses.list(self._where())
         return [_installed(one) for one in kept.installed]
 
     def updates(self) -> list[Update]:
-        """Every installed flow its index, as last fetched, lists a newer release of."""
+        """Every installed flow its flowverse, as last fetched, lists a newer version of."""
         with _session() as client:
-            kept = client.flowverses.list()
+            kept = client.flowverses.list(self._where())
         return _updates(kept)
 
     def edited(self, one: Verse) -> bool:
@@ -446,7 +400,7 @@ class Flowverses:
         if one.name in MINE:
             return False
         with _session() as client:
-            held = client.flowverses.list().verses
+            held = client.flowverses.list(self._where()).verses
         return any(each.name == one.name and each.edited for each in held)
 
     def plain(self, url: str) -> str:
@@ -585,15 +539,12 @@ def _installed(one: Any) -> Installed:
     """An installed flow, as the daemon lists it."""
     return Installed(
         verse=one.verse,
-        name=one.name,
+        id=one.id,
         version=one.version,
         commit=one.commit,
-        repo=one.repo,
-        ref=one.ref,
-        subdir=one.subdir,
-        dependencies=dict(one.dependencies),
+        url=one.url,
+        path=one.path,
         skills={url: list(names) for url, names in one.skills.items()},
-        owner=one.owner,
         called=one.flow,
     )
 
@@ -602,25 +553,3 @@ def _updates(kept: Kept) -> list[Update]:
     """Every newer release the daemon lists, each with what is installed of its flow."""
     held = {one.flow: _installed(one) for one in kept.installed}
     return [Update(held[one.flow], one.to) for one in kept.updates if one.flow in held]
-
-
-#: One clause of a range, as python-semver reads it: an operator and a version.
-_CLAUSE = re.compile(r"(<=|>=|==|!=|<|>)?(.+)\Z")
-
-
-def _satisfies(version: semver.Version, spec: str) -> bool:
-    """Whether a version is one a range of clauses joined by `,` takes, every clause holding.
-
-    Raises:
-      ValueError: If the range is not one.
-    """
-    import semver
-
-    clauses: list[str] = []
-    for part in spec.split(","):
-        said = re.sub(r"\s+", "", part)
-        found = _CLAUSE.match(said)
-        if not said or found is None or not semver.Version.is_valid(found.group(2)):
-            raise ValueError(f"{spec!r} is not a version range like >=0.1.0,<0.2.0")
-        clauses.append(said if found.group(1) else f"=={said}")
-    return all(version.match(clause) for clause in clauses)
