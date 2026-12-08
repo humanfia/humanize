@@ -40,7 +40,7 @@ def test_local_starts_the_daemon_and_holds_a_session_of_its_own(
     reached.connects.return_value.settimeout.assert_called_once_with(None)
     reached.pipe.assert_called_once_with(reached.connects.return_value, trusted=True)
     reached.over.assert_called_once_with(
-        reached.pipe.return_value, name="ci", kind="cli"
+        reached.pipe.return_value, name="ci", kind="cli", newest=False
     )
 
 
@@ -69,7 +69,7 @@ def test_ai_chan_speaks_over_her_scoped_link_and_starts_no_daemon(
         "/tmp/humanize-1/ai-ab.sock"
     )
     reached.over.assert_called_once_with(
-        reached.pipe.return_value, name="", kind="ai-chan"
+        reached.pipe.return_value, name="", kind="ai-chan", newest=False
     )
 
 
