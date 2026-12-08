@@ -128,8 +128,10 @@ def test_a_workspace_lists_its_flows_and_the_backends_installed(
     assert "worker" in [one["name"] for one in goal["agents"]]
 
     backends = client.call("flows.backends")
-    assert set(backends) == {"clis", "installable", "envs"}
+    assert set(backends) == {"clis", "installable", "adding", "envs"}
     assert "claude" in backends["clis"]
+    assert isinstance(backends["clis"]["claude"]["ready"], bool)
+    assert backends["adding"]["claude"]
 
     missing = client.refused("flows.get", workspace=str(project), name="./elsewhere")
     assert missing.code == Code.NOT_FOUND
