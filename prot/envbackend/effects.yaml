@@ -40,11 +40,13 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:backend}.{arg:runtime}.lock
     - ${TMPDIR}/hmz-{uid}/.{arg:backend}.{arg:runtime}.lock
-    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker backend: a container's private mirror and the --cidfile docker writes
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker backend: a container's private mirror and the --cidfile docker writes; used by hmz's built-in slurm backend: the directory a job's anchor keeps its mirror in
     - ${XDG_RUNTIME_DIR}/hmz/**  # used by hmz's built-in docker backend: the coganchor controller it asks a new container of, started where none runs
     - ${TMPDIR}/hmz-{uid}/**
   delete:
-    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker backend: a container's private mirror, with the container
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker backend: a container's private mirror, with the container; used by hmz's built-in slurm backend: that directory, as its job is cancelled
+    - ${XDG_STATE_HOME}/hmz/envs/mirrors/**  # used by hmz's built-in slurm backend: the mirrors of a job a dead run left, on sweep
+    - ~/.local/state/hmz/envs/mirrors/**  # used by hmz's built-in slurm backend, where XDG_STATE_HOME names no absolute path
   tmpdir: true  # used by hmz's built-in swarm backend: ${TMPDIR}/hmz.* per service, made and removed with it; used by hmz's built-in docker backend: a container's private mirror, hmz.* in it
 
 network:
@@ -58,9 +60,10 @@ env:
     - TMPDIR  # where XDG_RUNTIME_DIR names none, as Python's temporary directory is found
     - TEMP
     - TMP
+    - XDG_STATE_HOME  # used by hmz's built-in slurm backend: where a dead run's job's mirrors are kept
     - XDG_CONFIG_HOME  # used by hmz's built-in swarm backend: where settings.toml is; used by hmz's built-in docker backend: the same
-    - HOME  # hmz's built-in apple-container backend: a `~/...` workdir read as this Mac's home; hmz's built-in ssh backend: ~ of an ssh config, as ssh reads it; used by hmz's built-in swarm backend: a `~/...` workdir and TLS directory; used by hmz's built-in docker backend: a ~/ workdir on docker's default here, and a TLS directory
-    - PATH  # used by hmz's built-in swarm backend: where `docker` is; used by hmz's built-in docker backend: the same, and the front of it a daemon's ssh shim goes on
+    - HOME  # hmz's built-in apple-container backend: a `~/...` workdir read as this Mac's home; hmz's built-in ssh backend: ~ of an ssh config, as ssh reads it; used by hmz's built-in swarm backend: a `~/...` workdir and TLS directory; used by hmz's built-in docker backend: a ~/ workdir on docker's default here, and a TLS directory; used by hmz's built-in slurm backend: a workdir under ~/, and the state directory without XDG_STATE_HOME
+    - PATH  # used by hmz's built-in swarm backend: where `docker` is; used by hmz's built-in docker backend: the same, and the front of it a daemon's ssh shim goes on; used by hmz's built-in slurm backend: where sbatch and squeue are found
   write:
     - SSH_ASKPASS_REQUIRE  # used by hmz's built-in ssh backend: "never", in check's ssh only; used by hmz's built-in docker backend: "never", for the `docker` that checks a runtime
     - PATH  # used by hmz's built-in docker backend: an ssh shim first on it, for a daemon reached over ssh with options
@@ -75,6 +78,10 @@ subprocess:
     - docker  # used by hmz's built-in swarm backend: info, node ls/inspect, service create/ls/inspect/ps/rm, inspect --type task, and run --rm to ask whose a remote workspace is; used by hmz's built-in docker backend: info, ps, inspect, run, rm, and run --entrypoint nvidia-smi asking which GPUs answer
     - env  # used by hmz's built-in docker backend: `env -u DOCKER_HOST ... docker`, for a daemon other than the default
     - coganchor  # used by hmz's built-in docker backend: the controller, started where none runs, which checks a container it brought up
+    - sbatch  # used by hmz's built-in slurm backend: a job submitted
+    - squeue  # used by hmz's built-in slurm backend: its jobs, and how one waits
+    - scancel  # used by hmz's built-in slurm backend: a job given up, closed or left by a dead run
+    - sinfo  # used by hmz's built-in slurm backend: check, which nodes may take a job
     - container  # hmz's built-in apple-container backend: system status, list, run, delete --force
     - ssh  # used by hmz's built-in ssh backend: check, one sh script down the runtime's target, in a session of its own
   ipc:
@@ -82,8 +89,8 @@ subprocess:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock  # used by hmz's built-in docker backend: the coganchor controller, asked to reach a new container
 
 system:
-  clock: true  # used by hmz's built-in swarm backend: how long a manager has taken to answer; used by hmz's built-in docker backend: how long a daemon has taken to answer a check
-  random: true  # used by hmz's built-in swarm backend: 8 hex digits of a service's name; used by hmz's built-in docker backend: 8 hex digits of a container's name, where no request names it
+  clock: true  # used by hmz's built-in swarm backend: how long a manager has taken to answer; used by hmz's built-in docker backend: how long a daemon has taken to answer a check; used by hmz's built-in slurm backend: how long a job has waited, against max_wait
+  random: true  # used by hmz's built-in swarm backend: 8 hex digits of a service's name; used by hmz's built-in docker backend: 8 hex digits of a container's name, where no request names it; used by hmz's built-in slurm backend: the 8 hex characters a job's name ends in
   hardware: []
 
 observability:

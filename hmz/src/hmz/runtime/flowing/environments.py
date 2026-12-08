@@ -32,7 +32,6 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from hmz.flows import EnvBackendKind, EnvError, EnvUnavailable, ResourceUnmet
-from hmz.model import machines
 
 from .environing import MachineEnvDriver, tidy_workdir
 
@@ -166,43 +165,10 @@ def _local_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
     return local_env(Path(spec.workdir).expanduser())
 
 
-def _slurm_env(spec: EnvSpec, role: EnvRole | None) -> EnvDriver:
-    """The driver for a job of its own on the Slurm cluster this machine submits to.
-
-    Raises:
-      EnvUnavailable: If no Slurm runtime is written down under that name -- none named
-        being the cluster's defaults.
-    """
-    from hmz.coganchor.machines import store
-
-    from .environing_slurm import LOCAL, SlurmMachine
-
-    stored = store.find(machines.SLURM, spec.provider)
-    if stored is not None and not isinstance(stored, machines.SlurmRuntime):
-        stored = None
-    if stored is None and spec.provider:
-        if _unreadable(spec.provider, machines.SLURM):
-            raise EnvUnavailable(
-                f"the Slurm cluster {spec.provider!r} cannot be read; fix or "
-                f"remove it: {_kept(machines.SLURM, spec.provider)}"
-            )
-        raise EnvUnavailable(
-            f"Slurm cluster {spec.provider!r} not found: add one, or name none for the "
-            "cluster's defaults, as slurm/<workdir>"
-        )
-    # Under the home of this machine's user, who is whom the job runs as on its node.
-    workdir = PurePosixPath(Path(str(tidy_workdir(spec.workdir))).expanduser())
-    machine = SlurmMachine(
-        spec.provider or LOCAL, workdir, stored=stored, role=role, named=spec.role
-    )
-    return MachineEnvDriver(machine, workdir)
-
-
 #: The backends Humanize opens itself, by id, until each is an env backend package of its
 #: own: an id an env backend package answers is opened by that package instead.
 _LEGACY: dict[str, Callable[[EnvSpec, EnvRole | None], EnvDriver]] = {
     EnvBackendKind.LOCAL.value: _local_env,
-    EnvBackendKind.SLURM.value: _slurm_env,
 }
 
 

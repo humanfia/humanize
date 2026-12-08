@@ -286,55 +286,6 @@ def test_docker_is_opened_by_its_package_on_a_runtime_saved_or_the_default_here(
         open_env(_spec(EnvBackendKind.DOCKER, "nobody"))
 
 
-# ---------------------------------------------------------------------------------- Slurm
-
-
-_RUNTIMES = [
-    (EnvBackendKind.SLURM, machines.SLURM, "Slurm cluster"),
-]
-
-
-@pytest.mark.parametrize(("backend", "kind", "called"), _RUNTIMES)
-def test_a_runtime_e_names_one_saved_or_the_default_here(
-    saved: dict[tuple[str, str], Runtime],
-    backend: EnvBackendKind,
-    kind: str,
-    called: str,
-) -> None:
-    saved[kind, "box"] = Runtime(image="debian:13")
-
-    named = open_env(_spec(backend, "box"))
-    default = open_env(_spec(backend))
-
-    assert (named.backend, named.provider, named.workdir) == (
-        backend,
-        "box",
-        PurePosixPath("/srv/x"),
-    )
-    assert (default.backend, default.provider) == (backend, "local")
-    assert not named.available
-
-
-@pytest.mark.parametrize(("backend", "kind", "called"), _RUNTIMES)
-def test_a_runtime_nobody_saved_or_that_cannot_be_read_is_unavailable(
-    saved: dict[tuple[str, str], Runtime],
-    backend: EnvBackendKind,
-    kind: str,
-    called: str,
-) -> None:
-    with pytest.raises(EnvUnavailable, match=f"{called} 'nobody' not found"):
-        open_env(_spec(backend, "nobody"))
-    with pytest.raises(EnvUnavailable, match=rf"runtimes\.{kind}\.broken"):
-        open_env(_spec(backend, "broken"))
-
-
-@pytest.mark.parametrize("backend", [EnvBackendKind.SLURM])
-def test_a_workdir_under_home_is_this_users(backend: EnvBackendKind) -> None:
-    driver = open_env(_spec(backend, workdir="~/repo"))
-
-    assert driver.workdir == PurePosixPath(Path.home() / "repo")
-
-
 # ------------------------------------------------------------------------------ settling
 
 

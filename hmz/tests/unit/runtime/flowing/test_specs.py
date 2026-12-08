@@ -87,17 +87,21 @@ SSH = package(
 )
 
 
+#: The slurm backend: a job asked of the cluster's defaults where no runtime is named.
+SLURM = package("slurm", here=True)
+
+
 @pytest.fixture(autouse=True)
 def ssh(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The ssh backend, the one package found."""
-    found = Found((SSH,))  # pyright: ignore[reportArgumentType]
+    """The ssh and slurm backends, the packages found."""
+    found = Found((SSH, SLURM))  # pyright: ignore[reportArgumentType]
     monkeypatch.setattr(known, "backends", lambda: found)
 
 
 @pytest.fixture
 def toys(monkeypatch: pytest.MonkeyPatch) -> None:
     """Two env backends found as packages: `toy`, with a default here, and `far`, without."""
-    found = Found((package("toy", here=True), package("far"), SSH))  # pyright: ignore[reportArgumentType]
+    found = Found((package("toy", here=True), package("far"), SSH, SLURM))  # pyright: ignore[reportArgumentType]
     monkeypatch.setattr(known, "backends", lambda: found)
 
 

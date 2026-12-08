@@ -5,9 +5,9 @@ Slurm cluster this machine submits to, written down under a name, which an `-e` 
 instead of spelling out how it is reached.
 The store is :mod:`hmz.coganchor.machines.store` and reading an ssh config is
 :mod:`hmz.coganchor.machines.sshconfig`; both are reached from here, and so is asking one of
-them what it has -- which is the cluster's `sinfo`, or the `check` of the env backend package
-a runtime is of (an ssh host's, a docker daemon's, a docker swarm's and Apple's containers'
-among them) -- so that a runtime written down one way is one every way in offers a moment
+them what it has -- which is the `check` of the env backend package a runtime is of (an ssh
+host's, a docker daemon's, a docker swarm's, Apple's containers' and a Slurm cluster's among
+them) -- so that a runtime written down one way is one every way in offers a moment
 later, and checked the same way wherever it is checked from.
 """
 
@@ -16,8 +16,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import os
-import subprocess
-import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -29,7 +27,6 @@ if TYPE_CHECKING:
     from hmz.envbackends import Check
     from hmz.model.machines import (
         Runtime,
-        SlurmRuntime,
         SSHHost,
         SSHRuntime,
     )
@@ -266,9 +263,9 @@ class Runtimes:
     def check(self, runtime: Runtime, seconds: float = CHECKING) -> Checked:
         """Asks a runtime what it has, waiting at most so long for it to answer.
 
-        A Slurm cluster is asked `sinfo`, which nodes of its partition may take a job. A
-        runtime of a backend that is a package -- an ssh host's, a docker daemon's, a docker
-        swarm's and Apple's containers' among them -- is checked by that
+        A runtime of a backend that is a package -- an ssh host's, a docker daemon's, a
+        docker swarm's, Apple's containers' and a Slurm cluster's among them -- is checked by
+        that
         backend's own `check`, in this process's host of it: an ssh host is asked what a run
         asks one when it is first reached -- its home, CPUs, memory and GPUs -- with nobody
         to type a password.
@@ -281,7 +278,7 @@ class Runtimes:
           What it said, or why it said nothing -- never raising, even for a runtime that
           can no longer be reached the way it was written down.
         """
-        from hmz.model.machines import SlurmRuntime, SSHRuntime
+        from hmz.model.machines import SSHRuntime
 
         try:
             if isinstance(runtime, SSHRuntime):
@@ -293,42 +290,9 @@ class Runtimes:
                         checked, home=message.removeprefix("home: ")
                     )
                 return checked
-            if isinstance(runtime, SlurmRuntime):
-                return _slurm(runtime, seconds)
             return _packaged(runtime, seconds)
         except (ValueError, OSError, RuntimeError) as error:
             return Checked(reached=False, said=str(error))
-
-
-def _asked(argv: list[str], seconds: float) -> tuple[int, str, str]:
-    """Runs one short command with nobody to answer it, for its status and both streams.
-
-    In a session of its own, so that an `ssh` wanting a password or a host key confirmed has
-    no terminal to ask on, and told never to ask a program instead, so that it fails rather
-    than waits on nobody.
-    """
-    try:
-        said = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=seconds,
-            stdin=subprocess.DEVNULL,
-            start_new_session=True,
-            env={**os.environ, "SSH_ASKPASS_REQUIRE": "never"},
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return 124, "", f"it did not answer within {seconds:g}s"
-    except OSError as error:
-        return 127, "", str(error)
-    return said.returncode, said.stdout, said.stderr
-
-
-def _last(said: str, status: int) -> str:
-    """The last thing a command said, or its status where it said nothing."""
-    lines = [line for line in said.strip().splitlines() if line.strip()]
-    return lines[-1].strip() if lines else f"exit status {status}"
 
 
 def _hosted[T](backend: str, asking: Callable[[Host], Awaitable[T]]) -> T:
@@ -482,69 +446,4 @@ def _packaged(runtime: Runtime, seconds: float) -> Checked:
         version=str(details.get("version") or (said.message if said.ok else "")),
         short=listed("short") or (() if said.ok else (said.message,)),
         nodes=listed("nodes"),
-    )
-
-
-#: The states of a Slurm node that may be given a job, as `sinfo` names them, less the `~`,
-#: `#`, `!`, `%`, `$`, `@` and `^` it adds for a node powered down, powering up or down,
-#: rebooting or reserved -- but not the `*` of one that is not responding, which may not.
-_TAKING = frozenset(
-    {"idle", "mix", "mixed", "alloc", "allocated", "comp", "completing"}
-)
-
-
-def _slurm(saved: SlurmRuntime, seconds: float) -> Checked:
-    """A Slurm cluster, asked `sinfo` which nodes of its partition may take a job.
-
-    `sinfo --version` says whether there is a Slurm here to ask at all; the nodes of the
-    runtime's partition -- the cluster's default where it names none -- and what each has
-    are then held up against what it was written down as handing out.
-    """
-    began = time.monotonic()
-    status, out, err = _asked(["sinfo", "--version"], seconds)
-    if status:
-        return Checked(reached=False, said=_last(err, status))
-    version = out.strip().removeprefix("slurm").strip()
-    left = seconds - (time.monotonic() - began)
-    if left <= 0:
-        return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
-    partition = ["--partition", saved.partition] if saved.partition else []
-    status, out, err = _asked(
-        ["sinfo", "--noheader", "--Node", *partition, "--format", "%N|%c|%m|%t"], left
-    )
-    if status:
-        return Checked(reached=False, said=_last(err, status))
-    seen: dict[str, tuple[float, int]] = {}
-    for line in out.splitlines():
-        name, cpus, memory, state = [*line.strip().split("|"), "", "", "", ""][:4]
-        if (
-            not name
-            or state.endswith("*")
-            or state.rstrip("~#!%$@^").lower() not in _TAKING
-        ):
-            continue
-        try:
-            seen[name] = (float(cpus), int(memory.rstrip("+")) << 20)
-        except ValueError:
-            continue
-    cpus = sum(one[0] for one in seen.values())
-    memory = sum(one[1] for one in seen.values())
-    short: list[str] = []
-    if not seen:
-        short.append(
-            f"no node of partition {saved.partition} may take a job"
-            if saved.partition
-            else "no node of the cluster may take a job"
-        )
-    if saved.cpus > cpus:
-        short.append(f"it is to hand out {saved.cpus:g} CPUs and has {cpus:g}")
-    if saved.memory > memory:
-        short.append(f"it is to hand out {saved.memory} bytes and has {memory}")
-    return Checked(
-        reached=True,
-        cpus=cpus,
-        memory=memory,
-        version=version,
-        short=tuple(short),
-        nodes=tuple(sorted(seen)),
     )

@@ -48,7 +48,17 @@ from .docker import CPUS, GPUS, MEMORY, Allocation
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-__all__ = ["SRUN", "TCP", "VIA", "Slurm", "SlurmConfig", "Unplaced", "jobs"]
+__all__ = [
+    "POLL",
+    "POLL_MOST",
+    "SRUN",
+    "TCP",
+    "VIA",
+    "Slurm",
+    "SlurmConfig",
+    "Unplaced",
+    "jobs",
+]
 
 log = logging.getLogger(__name__)
 
@@ -83,10 +93,10 @@ _OVER = frozenset(
 )
 
 #: How often a job that has not yet started is asked after.
-_POLL = 1.0
+POLL = 1.0
 
 #: And how long it may go between two questions at the most, once it has been waiting a while.
-_POLL_MOST = 10.0
+POLL_MOST = 10.0
 
 #: What `squeue` says of a job it no longer has, which is a job that has gone.
 _GONE = "Invalid job id"
@@ -388,13 +398,41 @@ class Slurm(MachineBase):
         self._mirror.cleanup()
         self._mirror = None
 
+    def poll(self) -> tuple[str, str, str] | None:
+        """Asks the cluster once how the submitted job is: its state, why, and its node.
+
+        Returns:
+          `(state, reason, node)` as `squeue` names them -- `PENDING` and the scheduler's
+          reason while it waits, `RUNNING` and its node once it runs -- or None where the
+          cluster did not answer, or answered with an error of its own: a question to ask
+          again rather than the job's end.
+
+        Raises:
+          RuntimeError: If the job ended, or went, before it ran.
+        """
+        try:
+            said = _asked(
+                ["squeue", "--noheader", "--jobs", self.job, "--format", _FIELDS],
+                _ASKING,
+            )
+        except OSError:
+            return None
+        if said.returncode != 0 and _GONE not in said.stderr:
+            return None
+        _, state, reason, _, node = [*said.stdout.strip().split("|"), *[""] * 5][:5]
+        if state != "RUNNING" and (state in _OVER or not state):
+            raise RuntimeError(
+                f"job {self.job} is {state.lower() or 'gone'} before it ran"
+                + (f": {reason}" if reason and reason != "None" else "")
+            )
+        return state, reason, node.strip()
+
     def _running(self) -> str:
         """Waits for the job to be running, and says on which node.
 
-        Asked less and less often while it waits, up to :data:`_POLL_MOST` apart: a cluster's
+        Asked less and less often while it waits, up to :data:`POLL_MOST` apart: a cluster's
         controller answers every run's every job, and a few dozen jobs asking each second is
-        a load it may stop answering under. A question it did not answer, or answered with an
-        error of its own, is asked again rather than taken for the job's end.
+        a load it may stop answering under.
 
         Raises:
           Unplaced: If it was still waiting once :attr:`SlurmConfig.placing` was over.
@@ -402,34 +440,20 @@ class Slurm(MachineBase):
         """
         placing = self._config.placing
         began = time.monotonic()
-        state, reason, pause = "", "", _POLL
+        state, reason, pause = "", "", POLL
         while True:
-            try:
-                said = _asked(
-                    ["squeue", "--noheader", "--jobs", self.job, "--format", _FIELDS],
-                    _ASKING,
-                )
-            except OSError:
-                said = None
-            if said is not None and (said.returncode == 0 or _GONE in said.stderr):
-                _, state, reason, _, node = [
-                    *said.stdout.strip().split("|"),
-                    *[""] * 5,
-                ][:5]
+            seen = self.poll()
+            if seen is not None:
+                state, reason, node = seen
                 if state == "RUNNING":
-                    return node.strip()
-                if state in _OVER or not state:
-                    raise RuntimeError(
-                        f"job {self.job} is {state.lower() or 'gone'} before it ran"
-                        + (f": {reason}" if reason and reason != "None" else "")
-                    )
+                    return node
             if placing is not None and time.monotonic() - began > placing:
                 raise Unplaced(
                     f"job {self.job} was not given a node within {placing:g}s: it is "
                     f"{state.lower() or 'waiting'} for {reason or 'no reason Slurm gave'}"
                 )
             time.sleep(pause)
-            pause = min(pause * 2, _POLL_MOST)
+            pause = min(pause * 2, POLL_MOST)
 
     def _labelled(self) -> str:
         """The job's comment: the caller's labels, then whose it is and what it holds."""

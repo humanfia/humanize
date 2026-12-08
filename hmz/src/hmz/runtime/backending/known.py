@@ -96,12 +96,6 @@ OWN: Mapping[str, Kind] = MappingProxyType(
                 "accelerated",
                 here_default=True,
             ),
-            Kind(
-                EnvBackendKind.SLURM,
-                frozenset(MIXINS),
-                "accelerated",
-                here_default=True,
-            ),
         )
     }
 )

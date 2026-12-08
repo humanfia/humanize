@@ -63,7 +63,7 @@ Under **SSH config**, click **Read SSH config**, tick the hosts to add, and clic
 
 ### Check, edit and remove
 
-Click **Check** to query a runtime without running work on it. The **Resources** column displays its CPUs, memory, GPUs, nodes, and version, or `not asked` before you check. A Docker swarm is checked by its env backend, and shows the CPUs and memory of the nodes that may take a task. If the runtime has fewer resources than configured, `short of:` lists what is missing. If it is unreachable, the column shows the error.
+Click **Check** to query a runtime without running work on it. The **Resources** column displays its CPUs, memory, GPUs, nodes, and version, or `not asked` before you check. A Docker swarm is checked by its env backend, and shows the CPUs and memory of the nodes that may take a task. If the runtime has fewer resources than configured, `short of:` lists what is missing. If it is unreachable, the column shows the error. A Slurm cluster is checked by its env backend too, and shows the nodes of its partition that may take a job.
 
 ![Check is clicked on each runtime in turn, and each row shows what the runtime has](/shots/user-runtimes-check.svg)
 
