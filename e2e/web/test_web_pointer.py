@@ -127,7 +127,9 @@ def test_a_runtime_is_set_up_field_by_field(project: Path, engine: str) -> None:
     with served() as site, opened(site, engine=engine) as page:
         go(page, "/settings/runtimes")
         # Read whole -- what is saved and what the SSH config names -- before anything is typed.
-        expect(page.locator("[data-hmz=import-runtimes] button")).to_be_visible()
+        expect(
+            page.locator("[data-hmz=discover-runtimes] #discover-backend")
+        ).to_be_visible()
         page.locator("#runtime-backend").select_option("ssh")
         page.locator("#runtime-name").fill("box")
         page.locator("#runtime-host").fill("box.example")

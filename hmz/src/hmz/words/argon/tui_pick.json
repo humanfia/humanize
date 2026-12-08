@@ -2352,6 +2352,16 @@
    "text": "Add node"
   },
   {
+   "wants": "which GPUs a runtime may hand out: GPUs",
+   "where": "label of a row of a runtime's form in the terminal interface, as the page writes a field's name: sentence case, a word or two, no full stop",
+   "text": "GPUs"
+  },
+  {
+   "wants": "quiet hint beside the alias field: a host in your SSH config",
+   "where": "quiet hint beside a row of a form in the terminal interface, sentence case, no full stop",
+   "text": "A host in your SSH config"
+  },
+  {
    "wants": "what the runtimes page of /settings is: machines environments run on, each a runtime of an env backend, named by -e and /flow; a change takes effect at once",
    "where": "a sentence or two under the title of a sheet in the terminal interface, up to 40 words",
    "text": "Machines flow environments run on, each a runtime of an env backend with what it may hand out, named as flow environments by -e and /flow. A change takes effect at once."

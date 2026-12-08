@@ -75,6 +75,7 @@ def test_the_app_and_the_daemon_are_set_apart(project: Path, engine: str) -> Non
                 "Accounts",
                 "Nous",
                 "Runtimes",
+                "Env backends",
                 "Backup",
                 "Usage",
             ]
@@ -427,16 +428,12 @@ def test_a_host_of_the_ssh_config_is_picked(project: Path, engine: str) -> None:
         expect(form.locator("#daemon-alias")).to_have_value("gpu")
 
 
-#: The hosts of the ssh config, as `ssh -G` resolves them, which reads the real home's.
+#: The hosts of the ssh config, as its ssh backend finds them, which reads the real home's.
 _HOSTS = {
-    "hosts": [
+    "found": [
         {
-            "alias": "gpu",
-            "host": "gpu.example",
-            "user": "ann",
-            "port": 2200,
-            "identity_files": ["~/.ssh/gpu"],
-            "proxy_jump": "",
+            "name": "gpu",
+            "config": {"alias": "gpu", "made": "imported"},
             "saved": False,
         }
     ]
@@ -446,7 +443,7 @@ _HOSTS = {
 def test_a_custom_daemon_is_written_a_part_at_a_time(
     project: Path, engine: str
 ) -> None:
-    wire = Wire(faked={"runtimes.hosts": lambda _: {"result": _HOSTS}})
+    wire = Wire(faked={"runtimes.discover": lambda _: {"result": _HOSTS}})
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         go(page, "/settings/daemons")
         form = page.locator("[data-hmz=write-daemon]")

@@ -24,7 +24,7 @@ Humanize stores runtimes under `runtimes` in `~/.config/hmz/settings.toml`. Chan
 
 ## In the app
 
-Open **Settings** and select **Runtimes**. **This machine** is first, marked **Built in**, and cannot be edited or removed. Saved runtimes appear below it with their backend, name, address, and work directory.
+Open **Settings** and select **Runtimes**. **This machine** is first, marked **Built in**, and cannot be edited or removed. Saved runtimes appear below it with their backend, name, the settings they set apart from their backend's defaults, and work directory.
 
 ### Add a runtime
 
@@ -36,34 +36,36 @@ Open **Settings** and select **Runtimes**. **This machine** is first, marked **B
 
 *A Docker runtime that uses a running container.*
 
+The form is drawn from the backend itself: each field its [env backend](/builder/env-backends) declares, in its order and under its label, so a backend you installed gets a form the same way the built-in ones do. A yes-or-no field is a checkbox, a field of fixed choices a list, a list of values a row each, a name-to-value table a pair a row, a path a field with a folder button, and a secret a masked field that is never shown again: leave it empty when you edit the runtime to keep it. A memory field takes GiB, or a size with its unit, such as `512 MiB`. If the backend refuses a value, it says why under that field.
+
 | Backend | Fields |
 | --- | --- |
-| **SSH host** | **Host**, **User**, **Port**, **Identity file**, **Proxy jump**, **SSH options**, **Alias** (a host in your SSH config), **SSH config** (an alternate config file) |
-| **Docker container** | **Endpoint**, **TLS directory**, **Image**, **Runtime**, **Run arguments**, **Name prefix**, **CPUs**, **Memory, GiB**, **GPUs**, **GPU memory, GiB**, **Max containers**. For a running container: **Container**, **Exec user**, **Exec env**, **Exec wrapper** |
-| **Docker swarm** | **Endpoint** (a manager), **TLS directory**, **Image**, **Run arguments**, **Name prefix**, **CPUs**, **Memory, GiB**, **Gpu resource**, **Constraints**, **Max tasks**, **Nodes** |
-| **Apple container** | **Image**, **Run arguments**, **CPUs**, **Memory, GiB**, **Max containers** |
-| **Slurm cluster** | **Partition**, **Account**, **Qos**, **Time**, **Constraint**, **Python**, **Via**, **Run arguments**, **CPUs**, **Memory, GiB**, **Max jobs**, **Max wait** |
+| **SSH host** | **Host**, **User**, **Port**, **Identity file**, **Jump host**, **Options**, **Alias** (a host in your SSH config), **SSH config** (an alternate config file) |
+| **Docker container** | **Endpoint**, **TLS directory**, **Image**, **OCI runtime**, **Run arguments**, **Name prefix**, **CPUs**, **Memory**, **GPUs**, **GPU memory**, **Max containers**. For a running container: **Running container**, **Exec user**, **Exec variables**, **Exec wrapper** |
+| **Docker swarm** | **Manager**, **TLS directory**, **Image**, **Run arguments**, **Name prefix**, **CPUs**, **Memory**, **GPU resource**, **Constraints**, **Tasks**, **Nodes** |
+| **Apple container** | **Image**, **Run arguments**, **CPUs**, **Memory**, **Max containers** |
+| **Slurm cluster** | **Partition**, **Account**, **Quality of service**, **Time limit**, **Constraint**, **CPUs**, **Memory**, **Max jobs**, **Max wait (s)**, **Python**, **sbatch arguments**, **Via** |
 
-Every backend also includes **Workdir** and **Falls back to**. Every field is optional, except an SSH host requires either a **Host** or an **Alias**. See [Environments and runtimes](/reference/environments) for all field meanings and defaults.
+Every backend also includes **Workdir** and **Falls back to**, under **Where it works**. Every field is optional, except an SSH host requires either a **Host** or an **Alias**. See [Environments and runtimes](/reference/environments) for all field meanings and defaults.
 
 Key fields control how the runtime behaves:
 
 - **Workdir** sets the default directory when you name the runtime without a path.
 - **Endpoint** on a Docker runtime accepts `local`, `unix:///PATH`, `tcp://HOST:PORT`, `ssh://[USER@]HOST[:PORT]`, `ssh:` followed by a saved SSH runtime name, or `context:` followed by a Docker context name.
 - **Image** sets the container base image, defaulting to `python:3.12-slim`.
-- **CPUs**, **Memory, GiB**, and **GPUs** cap the total resources the runtime hands out across all environments. **Max containers**, **Max tasks**, and **Max jobs** cap concurrent runs.
-- **Container** targets a running container. When set, leave **Image**, **Runtime**, **Run arguments**, **Name prefix**, the resource fields, and **Max containers** empty. **Workdir** then refers to a path inside that container.
-- **Via** on a Slurm runtime is `srun` or `tcp`; it is accepted and no longer used, since the coganchor controller picks how it reaches the job node. **Max wait** sets how many seconds a job waits in the queue before cancellation.
+- **CPUs**, **Memory**, and **GPUs** cap the total resources the runtime hands out across all environments. **Max containers**, **Tasks**, and **Max jobs** cap concurrent runs.
+- **Running container** targets a running container. When set, leave **Image**, **OCI runtime**, **Run arguments**, **Name prefix**, the resource fields, and **Max containers** empty. **Workdir** then refers to a path inside that container.
+- **Via** on a Slurm runtime is `srun` or `tcp`; it is accepted and no longer used, since the coganchor controller picks how it reaches the job node. **Max wait (s)** sets how many seconds a job waits in the queue before cancellation.
 
-### Import hosts from your SSH config
+### Find runtimes a backend already knows
 
-Under **SSH config**, click **Read SSH config**, tick the hosts to add, and click **Import**. Each host becomes an SSH runtime named after its `Host` entry and keeps its alias so `ssh` still uses your config. Saved hosts are greyed out and marked `saved`. Wildcard patterns such as `Host *` are skipped.
+Some backends find the runtimes already set up on the daemon's machine; SSH finds the hosts of your SSH config. Under **Find runtimes**, pick the **Backend**, optionally type **Where it looks** (for SSH, another config file on the daemon's machine), and click **Find**. Tick the ones to add and click **Add picked**, or click **Edit first** to open one on the form. An SSH host becomes a runtime named after its `Host` entry and keeps its alias so `ssh` still uses your config. Saved ones are greyed out and marked `saved`. Wildcard patterns such as `Host *` are skipped.
 
 ![Read SSH config lists three hosts; build-1 is ticked and imported, and appears in the list of runtimes](/shots/user-runtimes-import.svg)
 
 ### Check, edit and remove
 
-Click **Check** to query a runtime without running work on it. The **Resources** column displays its CPUs, memory, GPUs, nodes, and version, or `not asked` before you check. A Docker swarm is checked by its env backend, and shows the CPUs and memory of the nodes that may take a task. If the runtime has fewer resources than configured, `short of:` lists what is missing. If it is unreachable, the column shows the error. A Slurm cluster is checked by its env backend too, and shows the nodes of its partition that may take a job.
+Click **Check** to query a runtime without running work on it. The **Resources** column displays what its backend found, the same for every backend: its CPUs, memory, GPUs (and how many of them answer), the memory of each GPU, nodes, container runtimes, version and home directory, or `not asked` before you check. If the runtime has fewer resources than configured, `short of:` lists what is missing. If it is unreachable, the column shows the error.
 
 ![Check is clicked on each runtime in turn, and each row shows what the runtime has](/shots/user-runtimes-check.svg)
 
@@ -72,6 +74,10 @@ Click **Edit** to open the runtime in the form. You cannot change **Backend** or
 ![The end of the form of the SSH host gpu-box: Workdir ~/shop, Falls back to ssh:build-1](/shots/user-runtimes-form.svg)
 
 Click **Batch apply** to copy the runtimes on this page to other daemons. See [Settings](/user/settings).
+
+### Env backends
+
+The **Env backends** page of Settings lists every env backend the daemon has: its name and id, where it was found (**Built in**, **Installed**, out of a **Flowverse**, or the **Workspace**'s own `.hmz/backends`), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env backend**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an `https://` archive, or `@<verse>/<id>` out of a flowverse, with an optional **Version** -- and click **Install**. Click **Remove** on an installed one to remove it; a built-in one, or a workspace's, has none. `hmz backends` does the same from the command line; see [Env backends](/builder/env-backends) to write one.
 
 ### Browse server directories
 

@@ -26,6 +26,7 @@ const PAGES = {
   accounts: { group: 'daemon', label: t('Accounts'), about: t('Credentials agents run as'), load: () => import('./settings/accounts.js') },
   nous: { group: 'daemon', label: t('Nous'), about: t('Who takes a turn, and where it goes once it fails'), load: () => import('./settings/nous.js') },
   runtimes: { group: 'daemon', label: t('Runtimes'), about: t('Machines environments run on'), load: () => import('./settings/runtimes.js') },
+  backends: { group: 'daemon', label: t('Env backends'), about: t('What a runtime and an environment may be of'), load: () => import('./settings/backends.js') },
   backup: { group: 'daemon', label: t('Backup'), about: t('Git repositories epics go to'), load: () => import('./settings/backup.js') },
   usage: { group: 'daemon', label: t('Usage'), about: t('What everything on this daemon spent, by day and flow'), load: () => import('./settings/usage.js') },
 }

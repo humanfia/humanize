@@ -303,7 +303,29 @@ test('Folder says on its chip that the folder picked is gone', async () => {
 
 test('no chip is a choice of a daemon: which hmz serves the page is picked at the foot of the sidebar and under Daemons', async () => {
   const chips = await import('../static/chips/environment.js')
-  assert.deepEqual(Object.keys(chips).sort(), ['envSaid', 'environmentChip', 'folderChip', 'kindSaid'])
+  assert.deepEqual(Object.keys(chips).sort(), ['envSaid', 'environmentChip', 'folderChip', 'kindSaid', 'learnKinds'])
+})
+
+test('a kind of runtime is said by the backend list: one shipped in the page’s words and icon, any other by its name and a generic icon', async () => {
+  const { kindSaid, learnKinds } = await import('../static/chips/environment.js')
+  try {
+    // Before the daemon said what it has: the ones shipped by the page's own, any other by its id.
+    learnKinds([])
+    assert.deepEqual(kindSaid('ssh'), ['SSH host', 'remote'])
+    assert.deepEqual(kindSaid('toy'), ['toy', 'server'])
+    learnKinds([
+      { id: 'ssh', name: 'SSH', source: 'builtin' },
+      { id: 'toy', name: 'Toy cloud', source: 'local' },
+      { id: 'docker', name: 'My docker', origin: 'user' },
+    ])
+    assert.deepEqual(kindSaid('ssh'), ['SSH host', 'remote'])
+    assert.deepEqual(kindSaid('toy'), ['Toy cloud', 'server'])
+    // One installed over a shipped one is called what it calls itself, and keeps the icon of its id.
+    assert.deepEqual(kindSaid('docker'), ['My docker', 'box'])
+    assert.deepEqual(kindSaid('gone'), ['gone', 'server'])
+  } finally {
+    learnKinds([])
+  }
 })
 
 test('a folder’s settings are a dialog of its own, at an address that names the folder, and No folder’s its archived chats', () => {
