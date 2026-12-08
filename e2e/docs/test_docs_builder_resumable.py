@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -108,7 +108,7 @@ def _staged(world: World) -> None:
     flows = world.workspace / ".hmz" / "flows"
     shutil.rmtree(flows)
     (flows / "in_rounds").mkdir(parents=True)
-    (flows / "in_rounds" / "__init__.py").write_text(_IN_ROUNDS.lstrip())
+    write_flow(flows / "in_rounds", _IN_ROUNDS.lstrip())
     world.says({"discount": {"text": _ROUNDS}})
 
 

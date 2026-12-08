@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from playwright.sync_api import expect
 
 from e2e.docs import home, shots
+from e2e.docs.conftest import flow_files
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -206,7 +207,7 @@ def _asked(world: World, page: Page, *, short: bool) -> str:
       The epic's name.
     """
     flow = _TITLED if short else _FLOW
-    world.committed("Add our rlar", {".hmz/flows/rlar/__init__.py": flow})
+    world.committed("Add our rlar", flow_files(".hmz/flows/rlar", flow))
     world.says(_says(short=short))
     name = world.epic("@local/rlar", home.TASK, until="asked")
     go(page, f"/epics/{name}")

@@ -15,8 +15,9 @@ Call `on_<moment>` on an agent to attach a hook. Each moment has a matching para
 
 This flow attaches two hooks: one prepends a rule to the session's first prompt, and the other keeps the turn going until the agent reports test results.
 
-```python
-# .hmz/flows/tested/__init__.py, its entry point tested declared in .hmz/flows/tested/hmz.toml
+::: code-group
+
+```python [.hmz/flows/tested/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -60,6 +61,18 @@ async def tested(
     coder.on_stop(until_tested)
     return await coder.run(task, session=await coder.spawn())
 ```
+
+```toml [.hmz/flows/tested/hmz.toml]
+format = "0"
+type = "flow"
+id = "tested"
+name = "Tested"
+
+[entries.tested]
+function = "__init__:tested"
+```
+
+:::
 
 Run the flow:
 

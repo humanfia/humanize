@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, flow_files
 from e2e.web.doubles_browser import go
 from hmz.tui.flows import Flows
 from hmz.tui.pick import Configures, Confirms
@@ -229,7 +229,7 @@ def _own(world: World, source: str, *, face: bool = False) -> None:
     Committed only to keep the staged tree clean: `git diff` leaves untracked files out, so
     the diff the person is shown is of what the agent changed alone either way.
     """
-    files = {".hmz/flows/sign_off/__init__.py": source}
+    files = flow_files(".hmz/flows/sign_off", source)
     if face:
         files[".hmz/flows/sign_off/review.html"] = _FACE
     world.committed("Add the sign_off flow", files)

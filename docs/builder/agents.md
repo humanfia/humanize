@@ -13,8 +13,9 @@ A flow declares roles instead of naming coding agents or models. The person who 
 
 Declare each role as a parameter of the flow function, or group them in an `AgentCollection` subclass with one annotated attribute per role. Type each role as `Agent` or a subclass that requests extra capabilities.
 
-```python
-# .hmz/flows/careful/__init__.py, its entry point careful declared in .hmz/flows/careful/hmz.toml
+::: code-group
+
+```python [.hmz/flows/careful/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -47,6 +48,18 @@ async def careful(task: str, agents: Agents) -> str:
         session=await reader.spawn(),
     )
 ```
+
+```toml [.hmz/flows/careful/hmz.toml]
+format = "0"
+type = "flow"
+id = "careful"
+name = "Careful"
+
+[entries.careful]
+function = "__init__:careful"
+```
+
+:::
 
 `coder` is required; a run without an agent for it is refused before starting. `reviewer` is typed `Agent | None` with the default `None`, so you can omit it; then `agents.reviewer` is `None`. (`NotRequired[Agent]`, as collections declared it before, still works.) A role typed `Outworlder` represents the person; Humanize fills it automatically, and nobody can assign an agent to it (see [The person as an agent](/builder/outworlder)).
 

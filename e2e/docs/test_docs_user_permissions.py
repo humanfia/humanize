@@ -25,7 +25,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from tests.integration.doubles_tui import shows
 
@@ -188,7 +188,7 @@ def test_a_read_only_role_cannot_write(world: World) -> None:
     _runs_commands()
     flows = world.workspace / ".hmz" / "flows"
     flows.mkdir(parents=True, exist_ok=True)
-    (flows / "audit.py").write_text(_FLOW)
+    write_flow(flows / "audit", _FLOW)
     world.says(
         {
             "AUDIT": _tries(

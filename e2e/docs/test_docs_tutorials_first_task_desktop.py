@@ -7,24 +7,22 @@ once it is done. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_tutorials_first_task_desktop.py`.
 
 The official flowverse is staged here, since the world comes with its flows already installed
-and nothing is fetched: an index and a repository per flow, made up on this machine where the
-suite tells git GitHub is, so that the page lists, fetches and installs them as it would the
-real ones, under the real names.
+and nothing is fetched: a flowverse of flow-refs and a tagged repository per flow, made up on
+this machine where the suite tells git GitHub is (`official` in `conftest.py`), so that the
+page lists, fetches and installs them as it would the real ones, under the real names.
 """
 
 from __future__ import annotations
 
 import re
 import shutil
-import subprocess
 from typing import TYPE_CHECKING
 
-import yaml
 from playwright.sync_api import expect
 
 from e2e.docs import shots
+from e2e.docs.conftest import official
 from e2e.web.doubles_browser import go
-from tests.integration.conftest import FLOWS
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -91,79 +89,6 @@ _WORK = {
     "writes": {"shop/checkout.py": _CHECKOUT},
     "after": 1.5,
 }
-
-_ABOUT = {
-    "continue_loop": (
-        'Send the task once, then keep nudging "continue" until the budget is spent.'
-    ),
-    "flame_chase": "Two agents take turns on the same task until the budget is spent.",
-    "goal": "The task set once as the agent's own goal.",
-    "ralph_loop": "The task again and again, a fresh session every round.",
-    "rlar": "An actor works in one session until a fresh reviewer says the task is done.",
-    "stateful_ralph": "The task again and again, in one session that remembers.",
-}
-
-
-def _git(at: Path, *argv: str) -> str:
-    said = subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Humanfia",
-            "-c",
-            "user.email=flows@example.com",
-            *argv,
-        ],
-        cwd=at,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return said.stdout.strip()
-
-
-def _official(tmp_path: Path) -> None:
-    """Stages the official flowverse with nothing installed out of it: its index, fetched.
-
-    The suite tells git that `https://github.com/` is `<tmp_path>/no-github/`: a repository
-    made there is the one a flow's `humanfia/<name>` is fetched from.
-    """
-    from hmz.model.verses import INDEX, OFFICIAL
-    from hmz.runtime.flowing import verses
-    from hmz.runtime.flowing.index import kept
-
-    shutil.rmtree(kept(OFFICIAL), ignore_errors=True)
-    github = tmp_path / "no-github" / "humanfia"
-    listing = github / "flowverse"
-    for name, about in _ABOUT.items():
-        repo = github / f"{name.replace('_', '-')}-flow"
-        shutil.copytree(
-            FLOWS / name, repo, ignore=shutil.ignore_patterns("__pycache__")
-        )
-        _git(repo, "init", "-q", "-b", "main")
-        _git(repo, "add", "-A")
-        _git(repo, "commit", "-q", "-m", name)
-        at = listing / "flows" / name / "1.0.0"
-        at.mkdir(parents=True)
-        (at / "flow.yaml").write_text(
-            yaml.safe_dump(
-                {
-                    "name": name,
-                    "version": "1.0.0",
-                    "description": about,
-                    "repo": f"humanfia/{repo.name}",
-                    "ref": "v1.0.0",
-                    "commit": _git(repo, "rev-parse", "HEAD"),
-                    "license": "MIT",
-                }
-            )
-        )
-    _git(listing, "init", "-q", "-b", "main")
-    _git(listing, "add", "-A")
-    _git(listing, "commit", "-q", "-m", "index")
-    at = verses.where(OFFICIAL) / INDEX
-    at.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["git", "clone", "-q", str(listing), str(at)], check=True)
 
 
 def _ready(page: Page) -> Locator:
@@ -255,7 +180,7 @@ def test_a_folder_is_opened_and_a_question_asked(world: World) -> None:
 def test_a_flow_is_installed_out_of_the_official_flowverse(
     world: World, tmp_path: Path
 ) -> None:
-    _official(tmp_path)
+    official(world, tmp_path, installed=())
     shutil.rmtree(world.workspace / ".hmz" / "flows")
     with world.page(desktop=True) as page:
         go(page, "/new/chat")
@@ -272,7 +197,7 @@ def test_a_flow_is_installed_out_of_the_official_flowverse(
         expect(install).to_be_visible()
         reel.web(page, hold=1.6, pointer=install, click=True)
         install.click()
-        installed = page.get_by_text("1.0.0 installed")
+        installed = page.get_by_text("v1.0.0 installed")
         expect(installed).to_be_visible()
         installed.hover()
         reel.web(page, hold=4, pointer=installed, poster=True)
@@ -280,13 +205,13 @@ def test_a_flow_is_installed_out_of_the_official_flowverse(
 
 
 def test_the_flow_is_started_watched_and_done(world: World, tmp_path: Path) -> None:
-    _official(tmp_path)
+    official(world, tmp_path, installed=())
     shutil.rmtree(world.workspace / ".hmz" / "flows")
     world.says({"discount": _WORK})
     with world.page(desktop=True) as page:
         go(page, "/flows?tab=verses")
         _installs(page).click()
-        expect(page.get_by_text("1.0.0 installed")).to_be_visible()
+        expect(page.get_by_text("v1.0.0 installed")).to_be_visible()
 
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")

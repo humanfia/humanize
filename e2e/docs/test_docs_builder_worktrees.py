@@ -19,7 +19,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, flow_files
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -144,7 +144,7 @@ _BROKEN = (
 
 def _own(world: World, name: str, source: str) -> None:
     """Commits one of the page's flows among the project's own, as `@local/<name>`."""
-    world.committed(f"Add the {name} flow", {f".hmz/flows/{name}/__init__.py": source})
+    world.committed(f"Add the {name} flow", flow_files(f".hmz/flows/{name}", source))
 
 
 @pytest.fixture

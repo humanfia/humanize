@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, flow_files
 from e2e.web.doubles_browser import go
 from tests.integration.doubles_tui import shows
 
@@ -172,7 +172,7 @@ _WORK = {
 
 def _own(world: World, *, face: bool = False) -> None:
     """Commits the scene's flow into the project, as `@local/ship_it`."""
-    files = {".hmz/flows/ship_it/__init__.py": _FACED if face else _FLOW}
+    files = flow_files(".hmz/flows/ship_it", _FACED if face else _FLOW)
     if face:
         files[".hmz/flows/ship_it/release.html"] = _FACE
     world.committed("Add the ship_it flow", files)
