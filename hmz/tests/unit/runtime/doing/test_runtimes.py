@@ -10,10 +10,13 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from hmz.coganchor import machines, transport
-from hmz.coganchor.machines import apple_container, sshconfig, store, swarm
-from hmz.flows import EnvConnectionError
+from hmz.coganchor.machines import sshconfig, store, swarm
+from hmz.envbackends import Check
+from hmz.envbackends import Resources as Has
+from hmz.flows import EnvConnectionError, EnvUnavailable
 from hmz.model import machines as kinds
 from hmz.runtime import Runtimes
+from hmz.runtime.backending import finding, hosting
 from hmz.runtime.doing.runtimes import Checked
 from hmz.runtime.flowing import environing_ssh
 
@@ -128,6 +131,18 @@ class Swarm:
 class Apple:
     cpus: float = 0.0
     memory: int = 0
+    backend: str = "apple-container"
+    name: str = "mac"
+
+    def held(self) -> dict[str, Any]:
+        return {
+            "backend": self.backend,
+            "name": self.name,
+            "cpus": self.cpus,
+            "memory": self.memory,
+            "workdir": "/w",
+            "fallback": [],
+        }
 
 
 @dataclass
@@ -526,37 +541,88 @@ def test_a_swarm_with_no_time_left_to_list_its_nodes_did_not_answer(
 # ------------------------------------------------------------------ apple
 
 
-def test_apple_containers_are_held_up_against_the_mac(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch
+@dataclass
+class Host:
+    """A backend's host, answering `check` with what it is told."""
+
+    said: Check
+    asked: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+
+    async def check(self, config: dict[str, Any]) -> Check:
+        self.asked.append(config)
+        return self.said
+
+
+def _unfound(id_: str) -> None:
+    """No package answers the id."""
+    del id_
+
+
+@pytest.fixture
+def host(monkeypatch: pytest.MonkeyPatch) -> Host:
+    made = Host(Check(ok=True))
+
+    def named(id_: str) -> Any:
+        del id_
+        return ONE
+
+    def hosted(backend: object) -> Host:
+        del backend
+        return made
+
+    monkeypatch.setattr(finding, "named", named)
+    monkeypatch.setattr(hosting, "hosted", hosted)
+    return made
+
+
+@pytest.mark.usefixtures("machine")
+def test_a_runtime_of_a_package_is_checked_by_it_with_its_own_settings(
+    host: Host,
 ) -> None:
-    def status(seconds: float) -> dict[str, Any]:
-        return {"server": {"version": "0.5"}}
-
-    def capacity(said: dict[str, Any]) -> tuple[float, int]:
-        return 10.0, 64
-
-    monkeypatch.setattr(apple_container, "status", status)
-    monkeypatch.setattr(apple_container, "capacity", capacity)
+    host.said = Check(ok=True, message="0.5", resources=Has(cpu_count=10, memory=64))
 
     assert _check(Apple(cpus=4, memory=32)) == Checked(
         reached=True, cpus=10.0, memory=64, version="0.5"
     )
-    assert _check(Apple(cpus=12, memory=128)).short == (
-        "it is to hand out 12 CPUs and has 10",
-        "it is to hand out 128 bytes and has 64",
+    assert host.asked == [{"name": "mac", "cpus": 4, "memory": 32}]
+
+
+@pytest.mark.usefixtures("machine")
+def test_a_runtime_of_a_package_that_is_short_says_of_what(host: Host) -> None:
+    host.said = Check(
+        ok=False,
+        message="it is to hand out 12 CPUs and has 10",
+        resources=Has(cpu_count=10, memory=64),
+    )
+
+    assert _check(Apple(cpus=12)) == Checked(
+        reached=True,
+        cpus=10.0,
+        memory=64,
+        short=("it is to hand out 12 CPUs and has 10",),
     )
 
 
-def test_apple_containers_that_are_not_running_say_why(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.usefixtures("machine")
+def test_a_runtime_of_a_package_that_is_not_usable_says_why(
+    host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def status(seconds: float) -> dict[str, Any]:
-        raise OSError("the container system is not running")
-
-    monkeypatch.setattr(apple_container, "status", status)
+    host.said = Check(ok=False, message="the container system is not running")
 
     assert _check(Apple()) == Checked(
         reached=False, said="the container system is not running"
+    )
+
+    async def broken(config: dict[str, Any]) -> Check:
+        raise EnvUnavailable("the env backend apple-container ended")
+
+    monkeypatch.setattr(host, "check", broken)
+    assert _check(Apple()) == Checked(
+        reached=False, said="the env backend apple-container ended"
+    )
+    monkeypatch.setattr(finding, "named", _unfound)
+    assert _check(Apple()) == Checked(
+        reached=False, said="there is no env backend apple-container"
     )
 
 

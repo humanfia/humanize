@@ -202,7 +202,6 @@ def test_an_ssh_workdir_neither_absolute_nor_under_home_is_unavailable(
 _RUNTIMES = [
     (EnvBackendKind.DOCKER, machines.DOCKER, "docker host"),
     (EnvBackendKind.SWARM, machines.SWARM, "docker swarm"),
-    (EnvBackendKind.APPLE_CONTAINER, machines.APPLE_CONTAINER, "apple-container host"),
     (EnvBackendKind.SLURM, machines.SLURM, "Slurm cluster"),
 ]
 
@@ -259,9 +258,7 @@ def test_a_home_workdir_is_only_for_a_daemon_on_this_machine(
             open_env(_spec(backend, name, "~/repo"))
 
 
-@pytest.mark.parametrize(
-    "backend", [EnvBackendKind.APPLE_CONTAINER, EnvBackendKind.SLURM]
-)
+@pytest.mark.parametrize("backend", [EnvBackendKind.SLURM])
 def test_a_workdir_under_home_is_this_users(backend: EnvBackendKind) -> None:
     driver = open_env(_spec(backend, workdir="~/repo"))
 
