@@ -106,9 +106,9 @@ def daemon() -> Iterator[_Daemon]:
     held = _Daemon()
     pick.forget_declared()
     with (
-        mock.patch("hmz.daemon.start"),
+        mock.patch("hmz.reach.local.start"),
         mock.patch("hmz.where.at"),
-        mock.patch("hmz.daemon.link.dialed", return_value=(held, None)),
+        mock.patch("hmz.reach.link.dialed", return_value=(held, None)),
     ):
         yield held
     pick.forget_declared()
@@ -156,7 +156,7 @@ def test_a_flow_is_asked_of_the_daemon_once_until_it_is_let_go_of(
 
 
 def test_a_daemon_not_reached_is_asked_again() -> None:
-    with mock.patch("hmz.daemon.link.dialed", side_effect=OSError("not up")):
+    with mock.patch("hmz.reach.link.dialed", side_effect=OSError("not up")):
         assert pick.declared_of("loop") is None
     assert pick.declared_of("loop") is not None
 

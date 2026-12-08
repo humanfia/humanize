@@ -124,7 +124,7 @@ def _drawn(flow: str) -> tuple[EnvRole, ...]:
 @pytest.fixture
 def daemon() -> Iterator[None]:
     hmz.tui.pick.forget_declared()
-    with mock.patch("hmz.daemon.start"), mock.patch("hmz.where.at"):
+    with mock.patch("hmz.reach.local.start"), mock.patch("hmz.where.at"):
         yield
     hmz.tui.pick.forget_declared()
 
@@ -134,7 +134,7 @@ def test_declared_places_asks_the_daemon_off_the_loop_once() -> None:
     envs = [{"name": "ws", "cpu": 1}, {"name": "gpu", "cpu": 2, "gpu": 1}]
     peer = _asked({"name": "u15-flow", "envs": envs})
 
-    with mock.patch("hmz.daemon.link.dialed", return_value=(peer, None)):
+    with mock.patch("hmz.reach.link.dialed", return_value=(peer, None)):
         found = _drawn("u15-flow")
         assert declared_places("u15-flow") == found
 
@@ -148,7 +148,7 @@ def test_a_flow_that_will_not_load_declares_nothing() -> None:
 
     peer = _asked(RpcError(404, "u15-broken cannot be set up: it will not import"))
 
-    with mock.patch("hmz.daemon.link.dialed", return_value=(peer, None)):
+    with mock.patch("hmz.reach.link.dialed", return_value=(peer, None)):
         declared_places("u15-broken")
         deadline = time.monotonic() + 10
         while peer.call.call_count == 0 and time.monotonic() < deadline:
