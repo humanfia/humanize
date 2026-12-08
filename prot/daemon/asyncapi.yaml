@@ -228,13 +228,14 @@ components:
       description: |
         The first call of a session is `session.hello` (otherwise -32600 `A client says
         session.hello first.`; a second one -32600 `This session has already said hello.`). It
-        takes `protocol` (SemVer; the protocol this document defines is 4.0.0) and
-        `client {name, kind}`. The daemon admits the same major version with a minor version no
-        greater than its own, and refuses every other with 426, `data {protocol}`, the message
-        being `` held for frontends by a newer Humanize; `hmz` of it reads it `` for an older
-        client and `the runs on this machine are held by an older Humanize (pid <pid>); stop it
-        with that version` for a newer one; a refused client calls nothing more on the session and
-        starts no daemon beside the one that refused.
+        takes `protocol` (SemVer; the protocol this document defines is 4.0.0),
+        `client {name, kind}` and, optionally, `newest` (see openrpc.json). The daemon admits
+        the same major version with a minor version no greater than its own, and refuses every
+        other with 426, `data {protocol}`, the message being `` held for frontends by a newer
+        Humanize; `hmz` of it reads it `` for an older client and `the runs on this machine are
+        held by an older Humanize (pid <pid>); stop it with that version` for a newer one; a
+        refused client calls nothing more on the session and starts no daemon beside the one
+        that refused.
       payload:
         type: object
         required: [jsonrpc, id, method]

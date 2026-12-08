@@ -694,6 +694,7 @@ class _Session:
         client: str = "",
         kind: Kind = "sdk",
         until: float | None = None,
+        newest: bool = False,
     ) -> None:
         """Opens the session over a carrier secured.
 
@@ -706,6 +707,7 @@ class _Session:
           kind: What this client is.
           until: When, on the monotonic clock, the 30 seconds its carrier was started with
             end; 30 seconds from now where it is `None`.
+          newest: Whether hello asks the daemon to learn the newest release first.
 
         Raises:
           _Failed: If the daemon refused hello or did not answer it by then, or the carrier
@@ -723,7 +725,7 @@ class _Session:
         try:
             left = OPENING if until is None else max(until - time.monotonic(), 0)
             here = client or socket.gethostname().split(".")[0]
-            self.said = hello(self.peer, here, kind, timeout=left)
+            self.said = hello(self.peer, here, kind, timeout=left, newest=newest)
         except RpcError as why:
             self.peer.close()
             raise _Failed(why.message) from why
@@ -795,13 +797,17 @@ class Client:
         self._closed = False
 
     @classmethod
-    def over(cls, pipe: Pipe, *, name: str = "", kind: Kind = "sdk") -> Self:
+    def over(
+        cls, pipe: Pipe, *, name: str = "", kind: Kind = "sdk", newest: bool = False
+    ) -> Self:
         """A client of a session of its own, over a trusted pipe to a daemon: hello said.
 
         Args:
           pipe: The pipe: this machine's daemon's socket, or a socket pair to a private one.
           name: What this client is called, `""` for this machine's host name.
           kind: What it is: `sdk`, `cli`, `tui`.
+          newest: Whether hello asks the daemon to learn the newest release first, where it
+            never did: what `newer` is to be read for, waiting a few seconds at most.
 
         Raises:
           OSError: If the daemon refused hello or did not answer it -- `EADDRINUSE`, saying
@@ -814,7 +820,12 @@ class Client:
 
         try:
             session = _Session(
-                pipe, Route.parse("unix:"), "this daemon", client=name, kind=kind
+                pipe,
+                Route.parse("unix:"),
+                "this daemon",
+                client=name,
+                kind=kind,
+                newest=newest,
             )
         except _Failed as why:
             cause = why.__cause__
