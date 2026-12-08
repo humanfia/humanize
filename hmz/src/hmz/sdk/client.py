@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
     from .families.accounts import Accounts
     from .families.aichan import AiChan
+    from .families.backends import Backends
     from .families.backups import Backups
     from .families.btw import SideQuestions
     from .families.chats import Chats
@@ -202,6 +203,13 @@ class Client(Session):
         from .families.flowverses import Flowverses
 
         return Flowverses(self)
+
+    @functools.cached_property
+    def backends(self) -> Backends:
+        """Env backends (`backends.*`)."""
+        from .families.backends import Backends
+
+        return Backends(self)
 
     @functools.cached_property
     def workspaces(self) -> Workspaces:

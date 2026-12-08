@@ -1,0 +1,445 @@
+"""Env backends as packages: their `hmz.toml`, where they are found, installing and removing one.
+
+`uv` is stood in for: nothing here starts a process.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import tarfile
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from hmz import cache, data
+from hmz.runtime import backending
+from hmz.runtime.backending import (
+    RECORD,
+    backends,
+    finding,
+    install,
+    installing,
+    named,
+    prepared,
+    remove,
+    site,
+)
+from hmz.runtime.flowing import verses
+from hmz.runtime.flowing.index import fetched, index
+from hmz.runtime.flowing.manifest import (
+    EnvBackend,
+    EnvBackendRef,
+    ManifestError,
+    loads,
+)
+from tests.unit.runtime.flowing.doubles_u10 import ref, settle, verse
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _toml(
+    id_: str = "toy",
+    *,
+    dependencies: tuple[str, ...] = (),
+    python: str = "",
+    object_: str = "toy_backend:Toy",
+) -> str:
+    deps = ", ".join(f'"{one}"' for one in dependencies)
+    return (
+        f'format = "0"\ntype = "env-backend"\nid = "{id_}"\nname = "Toy {id_}"\n'
+        f"dependencies = [{deps}]\n"
+        + (f'requires-python = "{python}"\n' if python else "")
+        + f'\n[backend]\nobject = "{object_}"\nenv-mixins = ["image", "gpu"]\n'
+        'pool = "accelerated"\nhere-default = true\n'
+    )
+
+
+def _package(at: Path, id_: str = "toy", **said: Any) -> Path:
+    """Writes a backend package into `at`: its `hmz.toml` and its module."""
+    at.mkdir(parents=True, exist_ok=True)
+    (at / "hmz.toml").write_text(_toml(id_, **said))
+    (at / "toy_backend.py").write_text("class Toy:\n    pass\n")
+    return at
+
+
+@pytest.fixture
+def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """A project and a home of the test's own, Humanize's own backends in `builtin/`."""
+    project = settle(monkeypatch, tmp_path)
+    builtin = tmp_path / "builtin"
+    builtin.mkdir()
+    monkeypatch.setattr(finding, "builtin", lambda: builtin)
+    return project
+
+
+class Uv:
+    """`uv pip install --target`, stood in for: it writes a module per requirement."""
+
+    def __init__(self) -> None:
+        self.argv: list[list[str]] = []
+        self.fails = False
+
+    def __call__(self, argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        self.argv.append(argv)
+        if self.fails:
+            return subprocess.CompletedProcess(argv, 1, "", "error: no such package\n")
+        target = argv[argv.index("--target") + 1]
+        from pathlib import Path
+
+        Path(target).mkdir(parents=True)
+        for one in argv[argv.index(target) + 1 :]:
+            (Path(target) / f"{one.split('=')[0].split('>')[0]}.py").write_text("")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+
+@pytest.fixture
+def uv(monkeypatch: pytest.MonkeyPatch) -> Uv:
+    held = Uv()
+    monkeypatch.setattr(installing.subprocess, "run", held)
+
+    def which(_: str) -> str:
+        return "/bin/uv"
+
+    monkeypatch.setattr(installing.shutil, "which", which)
+    return held
+
+
+# ----------------------------------------------------------------------------- hmz.toml
+
+
+def test_an_env_backend_reads_with_its_backend_and_dependencies() -> None:
+    said = loads(
+        _toml(dependencies=("six>=1.16", "e2b; python_version>'3.0'"), python=">=3.12")
+    )
+
+    assert isinstance(said, EnvBackend)
+    assert (said.id, said.name) == ("toy", "Toy toy")
+    assert said.backend.object == "toy_backend:Toy"
+    assert (said.backend.module, said.backend.attr) == ("toy_backend", "Toy")
+    assert said.backend.env_mixins == ("image", "gpu")
+    assert said.backend.pool == "accelerated"
+    assert said.backend.here_default
+    assert said.dependencies == ("six>=1.16", "e2b; python_version>'3.0'")
+    assert said.requires_python == ">=3.12"
+    assert said.runs_on("3.14.0")
+    assert not said.runs_on("3.11.9")
+
+
+def test_a_backend_says_little_and_is_given_the_rest() -> None:
+    said = loads(
+        'format = "0"\ntype = "env-backend"\nid = "apple-container"\nname = "A"\n'
+        '[backend]\nobject = "a:B"\n'
+    )
+
+    assert isinstance(said, EnvBackend)
+    assert said.backend.env_mixins == ()
+    assert said.backend.pool == "none"
+    assert not said.backend.here_default
+    assert said.dependencies == ()
+    assert said.requires_python is None
+    assert said.runs_on("3.0")
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        (_toml("Toy"), "is not an env backend id"),
+        (_toml("toy_box"), "is not an env backend id"),
+        (_toml(object_="toy"), "is not <module>:<object>"),
+        (_toml(dependencies=("not a requirement!",)), "is no PEP 508 requirement"),
+        (_toml(python="three"), "is no PEP 440 version specifier"),
+        (_toml().replace('"image", "gpu"', '"GPU"'), "is not an env mixin"),
+        (_toml().replace('"image", "gpu"', '"gpu", "gpu"'), "names a mixin twice"),
+        (_toml().replace('"accelerated"', '"quantum"'), "pool"),
+        (_toml().replace('[backend]\nobject = "toy_backend:Toy"\n', ""), "backend"),
+    ],
+)
+def test_a_backend_said_wrong_is_refused_saying_why(text: str, why: str) -> None:
+    with pytest.raises(ManifestError, match=why):
+        loads(text)
+
+
+def test_an_env_backend_ref_holds_a_url() -> None:
+    said = loads('format = "0"\ntype = "env-backend-ref"\nurl = "../toy"\n')
+
+    assert isinstance(said, EnvBackendRef)
+    assert said.source.kind == "path"
+
+
+# ----------------------------------------------------------------------------- finding
+
+
+def test_each_id_is_answered_by_the_nearest_place(home: Path, tmp_path: Path) -> None:
+    _package(finding.builtin() / "toy")
+    _package(finding.builtin() / "docker", "docker")
+    _package(data() / "flowverses" / "team" / "backends" / "toy")
+    _package(data() / "flowverses" / "team" / "backends" / "e2b", "e2b")
+    _package(data() / "backends" / "toy")
+    _package(home / ".hmz" / "backends" / "mine", "toy")
+
+    found = backends()
+
+    assert [(one.id, one.origin) for one in found.backends] == [
+        ("docker", "builtin"),
+        ("e2b", "flowverse"),
+        ("toy", "local"),
+    ]
+    assert found.find("e2b") is not None
+    assert found.backends[1].verse == "team"
+    assert [one.origin for one in found.shadowed] == ["user", "flowverse", "builtin"]
+    assert found.skipped == ()
+    toy = named("toy")
+    assert toy is not None
+    assert toy.root == home / ".hmz" / "backends" / "mine"
+    assert toy.installed is None
+    assert named("nothing") is None
+
+
+def test_no_place_need_be_there(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del home
+    monkeypatch.setattr(finding, "builtin", lambda: tmp_path / "gone")
+
+    assert backends() == backending.Found()
+
+
+def test_what_cannot_be_taken_is_skipped_with_why(home: Path) -> None:
+    mine = home / ".hmz" / "backends"
+    _package(mine / "a")
+    _package(mine / "b")
+    _package(mine / "old", "old", python="<3.0")
+    (mine / "broken").mkdir()
+    (mine / "broken" / "hmz.toml").write_text("not toml")
+    (mine / "flow").mkdir()
+    (mine / "flow" / "hmz.toml").write_text(
+        'format = "0"\ntype = "flow"\nid = "f"\nname = "f"\n'
+        '[entries.f]\nfunction = "__init__:f"\n'
+    )
+
+    found = backends()
+
+    assert [one.at for one in found.backends] == [mine / "a"]
+    whys = {one.at.name: one.why for one in found.skipped}
+    assert set(whys) == {"b", "old", "broken", "flow"}
+    assert "is an env backend called toy already" in whys["b"]
+    assert "runs on Python <3.0" in whys["old"]
+    assert "is not TOML" in whys["broken"]
+    assert "a flow is not taken here" in whys["flow"]
+
+
+def test_a_backend_may_be_an_archive(home: Path, tmp_path: Path) -> None:
+    packed = _package(tmp_path / "toy")
+    archive = home / ".hmz" / "backends" / "toy.tar.gz"
+    archive.parent.mkdir(parents=True)
+    with tarfile.open(archive, "w:gz") as writing:
+        writing.add(packed, arcname="toy")
+
+    toy = named("toy")
+
+    assert toy is not None
+    assert toy.at == archive
+    assert (toy.root / "toy_backend.py").is_file()
+    assert toy.root.is_relative_to(cache())
+
+
+# ----------------------------------------------------------------------------- installing
+
+
+def test_a_directory_is_installed_into_the_users_backends_with_its_record(
+    home: Path, tmp_path: Path, uv: Uv
+) -> None:
+    del home
+    source = _package(tmp_path / "toy")
+    (source / "__pycache__").mkdir()
+
+    one = install(str(source))
+
+    assert (one.id, one.origin) == ("toy", "user")
+    assert one.at == data() / "backends" / "toy"
+    assert (one.at / "toy_backend.py").is_file()
+    assert not (one.at / "__pycache__").exists()
+    assert one.installed == backending.Installed(id="toy", url=str(source))
+    assert (one.at / RECORD).is_file()
+    assert site(one) is None
+    assert prepared(one) is None
+    assert uv.argv == []
+
+
+def test_what_a_backend_depends_on_is_installed_once_for_this_python(
+    home: Path, tmp_path: Path, uv: Uv
+) -> None:
+    del home
+    source = _package(tmp_path / "toy", dependencies=("six",))
+
+    one = install(str(source))
+    at = site(one)
+
+    assert at is not None
+    assert at.is_relative_to(cache() / "backends" / "toy")
+    assert at.name == "site"
+    assert (at / "six.py").is_file()
+    (argv,) = uv.argv
+    assert argv[1:4] == ["pip", "install", "--quiet"]
+    assert argv[-1] == "six"
+    assert prepared(one) == at
+    install(str(source))
+    assert len(uv.argv) == 1
+    other = loads(_toml(dependencies=("six", "attrs")))
+    assert isinstance(other, EnvBackend)
+    assert site(other) != at
+
+
+def test_a_failed_dependency_install_installs_nothing(
+    home: Path, tmp_path: Path, uv: Uv
+) -> None:
+    del home
+    uv.fails = True
+    source = _package(tmp_path / "toy", dependencies=("nothing-at-all",))
+
+    with pytest.raises(OSError, match="no such package"):
+        install(str(source))
+
+    assert named("toy") is None
+    assert not list((cache() / "backends" / "toy").iterdir())
+
+
+def test_no_uv_is_said(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del home
+
+    def which(_: str) -> None:
+        return None
+
+    monkeypatch.setattr(installing.shutil, "which", which)
+    source = _package(tmp_path / "toy", dependencies=("six",))
+
+    with pytest.raises(OSError, match="takes uv, which is not on PATH"):
+        install(str(source))
+
+
+def test_an_archive_and_a_ref_are_installed_too(home: Path, tmp_path: Path) -> None:
+    del home
+    packed = _package(tmp_path / "toy")
+    archive = tmp_path / "toy.tgz"
+    with tarfile.open(archive, "w:gz") as writing:
+        writing.add(packed, arcname="toy")
+    pointing = ref(tmp_path / "pointing", "../toy", "env-backend-ref")
+
+    assert install(str(archive)).installed == backending.Installed(
+        id="toy", url=str(archive)
+    )
+    assert install(str(pointing)).at == data() / "backends" / "toy"
+
+
+@pytest.mark.parametrize(
+    ("said", "version", "why"),
+    [
+        ("{tmp}/nowhere", "", "neither a directory nor an archive"),
+        ("{tmp}/flow", "", "holds no env backend: its hmz.toml is a flow"),
+        ("{tmp}/old", "", "runs on Python <3.0"),
+        ("{tmp}/toy", "v1", "a version is named only for a backend a flowverse lists"),
+        ("@team", "", "is not @<flowverse>/<backend>"),
+        ("ftp://x/y", "", "is not git"),
+    ],
+)
+def test_install_refuses(
+    home: Path, tmp_path: Path, said: str, version: str, why: str
+) -> None:
+    del home
+    _package(tmp_path / "toy")
+    _package(tmp_path / "old", "old", python="<3.0")
+    (tmp_path / "flow").mkdir()
+    (tmp_path / "flow" / "hmz.toml").write_text(
+        'format = "0"\ntype = "flow"\nid = "f"\nname = "f"\n'
+        '[entries.f]\nfunction = "__init__:f"\n'
+    )
+
+    with pytest.raises(ValueError, match=why):
+        install(said.format(tmp=tmp_path), version)
+
+
+@pytest.fixture
+def team(home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A flowverse called `team` holding the backend `toy` and a flow, read where it is."""
+    del home
+
+    def tags(_url: str) -> list[tuple[str, str]]:
+        return []
+
+    monkeypatch.setattr(verses, "tags", tags)
+    root = verse(tmp_path / "team")
+    _package(root / "flows" / "backends" / "toy")
+    ref(data() / "flows" / "team", str(root))
+    return root
+
+
+def test_a_flowverse_lists_its_backends_apart_from_its_flows(team: Path) -> None:
+    listed = index("team")
+
+    assert listed.flows == ()
+    assert [(one.id, one.kind, one.path) for one in listed.backends] == [
+        ("toy", "env-backend", "flows/backends/toy")
+    ]
+    assert listed.backend("toy") is not None
+    got = fetched("team", "toy", backend=True)
+    assert (got.at, got.version) == (team / "flows" / "backends" / "toy", "current")
+    with pytest.raises(ValueError, match="lists no flow called toy"):
+        fetched("team", "toy")
+
+
+def test_a_backend_of_a_flowverse_is_installed_beside_it(team: Path) -> None:
+    del team
+    one = install("@team/toy")
+
+    assert (one.origin, one.verse) == ("flowverse", "team")
+    assert one.at == data() / "flowverses" / "team" / "backends" / "toy"
+    assert one.installed is not None
+    assert (one.installed.verse, one.installed.version) == ("team", "current")
+    assert remove("@other/toy") is False
+    assert remove("@team/toy") is True
+    assert named("toy") is None
+
+
+def test_remove_takes_the_nearest_installed_copy(
+    home: Path, tmp_path: Path, uv: Uv
+) -> None:
+    del uv
+    _package(finding.builtin() / "docker", "docker")
+    _package(home / ".hmz" / "backends" / "mine", "mine")
+    install(str(_package(tmp_path / "toy")))
+
+    assert remove("toy") is True
+    assert remove("toy") is False
+    assert named("toy") is None
+    with pytest.raises(ValueError, match="built into Humanize"):
+        remove("docker")
+    with pytest.raises(ValueError, match="this project's"):
+        remove("mine")
+
+
+def test_a_skipped_entry_claims_no_id(home: Path) -> None:
+    mine = home / ".hmz" / "backends"
+    _package(mine / "a-old", python="<3.0")
+    _package(mine / "b-new")
+
+    toy = named("toy")
+
+    assert toy is not None
+    assert toy.at == mine / "b-new"
+
+
+def test_an_install_that_no_longer_runs_is_still_removed(
+    home: Path, tmp_path: Path
+) -> None:
+    del home
+    install(str(_package(tmp_path / "toy")))
+    (data() / "backends" / "toy" / "hmz.toml").write_text(_toml(python="<3.0"))
+    assert named("toy") is None
+
+    assert remove("toy") is True
+    assert not (data() / "backends" / "toy").exists()
+    with pytest.raises(ValueError, match="is not @<flowverse>/<backend>"):
+        remove("@/toy")

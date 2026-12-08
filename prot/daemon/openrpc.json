@@ -6747,6 +6747,296 @@
       "x-hmz-writes": true
     },
     {
+      "name": "backends.list",
+      "summary": "Every env backend.",
+      "description": "backends (the backend each id is answered by, by id: the nearest of local, user, flowverse, builtin), shadowed (every backend a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not an env-backend, repeats an id within its place, cannot be unpacked, or whose requires-python excludes the daemon's Python. A backend is {id, name, description, origin: `local` (.hmz/backends of the workspace), `user` (backends/ of the data directory), `flowverse` (flowverses/<verse>/backends/ of the data directory) or `builtin` (shipped in hmz), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [backend], env_mixins, pool: `accelerated`, `compute` or `none`, here_default, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/backends/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there}. A workspace, as a whole path, adds the backends of its `.hmz/backends`; none, those of `.hmz/backends` in the home directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        }
+      ],
+      "result": {
+        "name": "list",
+        "schema": {
+          "$ref": "#/components/schemas/Backends"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "any"
+      },
+      "x-hmz-writes": false
+    },
+    {
+      "name": "backends.get",
+      "summary": "One env backend.",
+      "description": "The backend the id is answered by, as backends.list lists it, and shadowed: every one of that id a nearer place hides. No backend of that id 404. A workspace, as a whole path, adds the backends of its `.hmz/backends`; none, those of `.hmz/backends` in the home directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        }
+      ],
+      "result": {
+        "name": "get",
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "description",
+            "origin",
+            "verse",
+            "at",
+            "object",
+            "env_mixins",
+            "pool",
+            "here_default",
+            "dependencies",
+            "requires_python",
+            "url",
+            "installed",
+            "site",
+            "ready",
+            "shadowed"
+          ],
+          "properties": {
+            "id": {},
+            "name": {},
+            "description": {},
+            "origin": {},
+            "verse": {},
+            "at": {},
+            "object": {},
+            "env_mixins": {},
+            "pool": {},
+            "here_default": {},
+            "dependencies": {},
+            "requires_python": {},
+            "url": {},
+            "installed": {},
+            "site": {},
+            "ready": {},
+            "shadowed": {}
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "any"
+      },
+      "x-hmz-writes": false
+    },
+    {
+      "name": "backends.install",
+      "summary": "Install an env backend.",
+      "description": "Installs the backend source names, and what its dependencies name, in place of one installed. source `@<verse>/<id>` is one the fetched flowverse lists (version `` = the default, as flowverses.install takes it), copied into `${XDG_DATA_HOME}/hmz/flowverses/<verse>/backends/<id>/`; any other source is a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/backends/<id>/`, version then being ``. An env-backend-ref there is followed once. Each copy holds an .installed.json. Dependencies are installed by `uv pip install --target` for the daemon's Python before the copy is moved into place. Answers said, touched (the backend installed, as backends.list lists it) and what backends.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no env-backend, a version for a source that is no flowverse's, an unknown or unfetched flowverse, backend or version, a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. A workspace, as a whole path, adds the backends of its `.hmz/backends`; none, those of `.hmz/backends` in the home directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "source",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "idem",
+          "schema": {
+            "$ref": "#/components/schemas/Idem"
+          }
+        }
+      ],
+      "result": {
+        "name": "install",
+        "schema": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/Backends"
+            },
+            {
+              "type": "object",
+              "required": [
+                "said",
+                "touched"
+              ],
+              "properties": {
+                "said": {},
+                "touched": {
+                  "type": "object"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "daemon"
+      },
+      "x-hmz-writes": true
+    },
+    {
+      "name": "backends.remove",
+      "summary": "Remove an installed env backend.",
+      "description": "Removes the nearest installed copy of the backend id names -- the user's, else a flowverse's -- or, for id `@<verse>/<id>`, the one installed out of that flowverse; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what backends.list answers. 409 while an epic is going; 400 for one that is the workspace's or built in, which is not installed. A workspace, as a whole path, adds the backends of its `.hmz/backends`; none, those of `.hmz/backends` in the home directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "idem",
+          "schema": {
+            "$ref": "#/components/schemas/Idem"
+          }
+        }
+      ],
+      "result": {
+        "name": "remove",
+        "schema": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/Backends"
+            },
+            {
+              "type": "object",
+              "required": [
+                "said",
+                "removed"
+              ],
+              "properties": {
+                "said": {},
+                "removed": {
+                  "type": "boolean"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "daemon"
+      },
+      "x-hmz-writes": true
+    },
+    {
       "name": "paths.list",
       "summary": "List one directory.",
       "description": "at (`~` expanded, home by default), files, hidden; answers at (from `~` under home), whole, up, entries (name, dir; directories first; at most 500) and more. With env (`ssh@<name>` etc.) lists that runtime's machine; unreadable 404.",
@@ -11489,6 +11779,19 @@
         },
         "additionalProperties": false,
         "description": "How the terminal interface looks, kept under `tui` in settings.toml: its preset (`` where none is kept: the interface's first), which side of it is drawn (auto where none is kept), and the language its texts are said in (`` for the system's)."
+      },
+      "Backends": {
+        "type": "object",
+        "required": [
+          "backends",
+          "shadowed",
+          "skipped"
+        ],
+        "properties": {
+          "backends": {},
+          "shadowed": {},
+          "skipped": {}
+        }
       }
     },
     "errors": {

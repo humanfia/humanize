@@ -14,7 +14,7 @@ from hmz.sdk.families.harnesses import Harness, Harnesses
 from hmz.sdk.families.secrets import Secret, Secrets
 
 FAMILIES = (
-    "accounts", "aichan", "backups", "btw", "chats", "envs", "epics", "files", "flows",
+    "accounts", "aichan", "backends", "backups", "btw", "chats", "envs", "epics", "files", "flows",
     "flowverses", "harnesses", "hosts", "notices", "nous", "paths", "runs", "runtimes",
     "secrets", "settings", "workspaces",
 )  # fmt: skip

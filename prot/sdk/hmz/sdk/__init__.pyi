@@ -41,6 +41,7 @@ from hmz.sdk import fakes as fakes
 __all__ = [
     "Accounts",
     "Ask",
+    "EnvBackends",
     "Epics",
     "Flows",
     "Flowverses",
@@ -59,8 +60,8 @@ def __getattr__(name: str) -> object: ...
 class Hmz:
     """hmz for one workspace; constructing it reads no file, starts no process and imports no flow.
 
-    `flows`, `accounts`, `runtimes`, `nous`, `epics`, `backups` and `daemons` each
-    return the same object on every access; `verses` is `flows.verses`.
+    `flows`, `accounts`, `runtimes`, `env_backends`, `nous`, `epics`, `backups` and
+    `daemons` each return the same object on every access; `verses` is `flows.verses`.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
@@ -80,6 +81,8 @@ class Hmz:
     def accounts(self) -> Accounts: ...
     @property
     def runtimes(self) -> Runtimes: ...
+    @property
+    def env_backends(self) -> EnvBackends: ...
     @property
     def nous(self) -> NousBook: ...
     @property
@@ -482,6 +485,46 @@ class Flowverses:
         for a directory nothing names any more.
         """
 
+class EnvBackends:
+    """The env backends of a workspace and its daemon's machine (`backends.*`).
+
+    An env backend is a directory or archive whose root `hmz.toml` says
+    `type = "env-backend"`, found in `.hmz/backends` of the workspace (`local`), the user
+    backends (`user`), those installed out of a flowverse (`flowverse`) and those shipped in
+    hmz (`builtin`); an id is answered by the nearest. Every member raises `OSError` where the
+    daemon cannot be reached or started.
+    """
+
+    def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
+    def all(self) -> list[EnvBackend]:
+        """The backend each id is answered by, by id."""
+
+    def find(self, id: str) -> EnvBackend | None:  # noqa: A002
+        """The backend `id` is answered by, or `None` for one no place holds."""
+
+    def install(self, source: str, version: str = "") -> EnvBackend:
+        """Install a backend and the Python packages its `dependencies` name; return it.
+
+        `source` is `@<verse>/<id>`, one the fetched flowverse lists, installed into that
+        flowverse's backends, `version` being one of its versions or `""` for the default; or
+        an absolute path to a directory or archive on the daemon's machine,
+        `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, installed into the user
+        backends, `version` being `""`. An installed one of the same id is replaced. Installing
+        copies files and runs `uv pip install --target`; it executes no file of the backend.
+
+        Raises:
+            Refused: No env backend there, a `version` for a source that is no flowverse's, a
+                `requires-python` excluding the daemon's Python, `uv` missing, or a failed
+                fetch or install; 409 while an epic is going.
+        """
+
+    def remove(self, id: str) -> bool:  # noqa: A002
+        """Remove the nearest installed copy of `id`, or `@<verse>/<id>`'s; return whether one was.
+
+        Raises:
+            Refused: A backend of the workspace or shipped in hmz; 409 while an epic is going.
+        """
+
 class Accounts:
     """Accounts per backend, as this machine's daemon holds them.
 
@@ -859,6 +902,43 @@ class Epics:
         """
 
 # Returned types: not offered names, and not importable from here.
+
+@type_check_only
+class EnvBackendInstall:
+    """What an installed backend's `.installed.json` says: `url` is credential-free."""
+
+    version: str
+    commit: str
+    url: str
+    path: str
+
+@type_check_only
+class EnvBackend:
+    """One env backend.
+
+    `origin` is `local`, `user`, `flowverse` or `builtin`; `verse` is its flowverse or `""`;
+    `at` its directory or archive and `site` the directory its dependencies are installed in,
+    `""` for none, both on the daemon's machine; `object` is `<module>:<attr>`; `pool` is
+    `accelerated`, `compute` or `none`; `installed` is `None` for one no install put there;
+    `ready` is whether `site` is `""` or there.
+    """
+
+    id: str
+    name: str
+    description: str
+    origin: str
+    verse: str
+    at: str
+    object: str
+    env_mixins: tuple[str, ...]
+    pool: str
+    here_default: bool
+    dependencies: tuple[str, ...]
+    requires_python: str
+    url: str
+    installed: EnvBackendInstall | None
+    site: str
+    ready: bool
 
 @type_check_only
 class Settings:

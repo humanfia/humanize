@@ -1,0 +1,249 @@
+{
+ "entries": [
+  {
+   "wants": "list, install and remove env backends",
+   "where": "text of `hmz backends --help`",
+   "text": "list, install and remove env backends"
+  },
+  {
+   "wants": "An env backend opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = \"env-backend\"`, found in this project's .hmz/backends, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install one with the Python packages it depends on, and remove one. Backends cannot be installed or removed while an epic is running.",
+   "where": "text of `hmz backends --help`",
+   "text": "An env backend opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = \"env-backend\"`, found in this project's .hmz/backends, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install one with the Python packages it depends on, and remove one. Backends cannot be installed or removed while an epic is running."
+  },
+  {
+   "wants": "list the env backends",
+   "where": "text of `hmz backends --help`",
+   "text": "list the env backends"
+  },
+  {
+   "wants": "Under Env backends, one line per env backend: its id, where it was found, the version installed, and whether its dependencies still have to be installed; then the ones a nearer place hides, and what was skipped and why.",
+   "where": "text of `hmz backends --help`",
+   "text": "Under Env backends, one line per env backend: its id, where it was found, the version installed, and whether its dependencies still have to be installed; then the ones a nearer place hides, and what was skipped and why."
+  },
+  {
+   "wants": "print why each skipped env backend was skipped, with jq",
+   "where": "text of `hmz backends --help`",
+   "text": "print why each skipped env backend was skipped, with jq"
+  },
+  {
+   "wants": "the env backend each id is answered by",
+   "where": "text of `hmz backends --help`",
+   "text": "the env backend each id is answered by"
+  },
+  {
+   "wants": "the id of the env backend, as `-e` names it",
+   "where": "text of `hmz backends --help`",
+   "text": "the id of the env backend, as `-e` names it"
+  },
+  {
+   "wants": "where it was found: `local`, `user`, `flowverse` or `builtin`",
+   "where": "text of `hmz backends --help`",
+   "text": "where it was found: `local`, `user`, `flowverse` or `builtin`"
+  },
+  {
+   "wants": "the flowverse it was installed from, or empty",
+   "where": "text of `hmz backends --help`",
+   "text": "the flowverse it was installed from, or empty"
+  },
+  {
+   "wants": "its folder or archive",
+   "where": "text of `hmz backends --help`",
+   "text": "its folder or archive"
+  },
+  {
+   "wants": "the object that implements it, `module:attr`",
+   "where": "text of `hmz backends --help`",
+   "text": "the object that implements it, `module:attr`"
+  },
+  {
+   "wants": "the env mixins it can grant",
+   "where": "text of `hmz backends --help`",
+   "text": "the env mixins it can grant"
+  },
+  {
+   "wants": "the env pool it offers: `accelerated`, `compute` or `none`",
+   "where": "text of `hmz backends --help`",
+   "text": "the env pool it offers: `accelerated`, `compute` or `none`"
+  },
+  {
+   "wants": "whether it may open an env no `-e` names",
+   "where": "text of `hmz backends --help`",
+   "text": "whether it may open an env no `-e` names"
+  },
+  {
+   "wants": "the Python packages it depends on",
+   "where": "text of `hmz backends --help`",
+   "text": "the Python packages it depends on"
+  },
+  {
+   "wants": "the Python versions it runs on, or empty for any",
+   "where": "text of `hmz backends --help`",
+   "text": "the Python versions it runs on, or empty for any"
+  },
+  {
+   "wants": "where it is published, without credentials",
+   "where": "text of `hmz backends --help`",
+   "text": "where it is published, without credentials"
+  },
+  {
+   "wants": "what it was installed from, `version`, `commit`, `url` and `path`; null for one not installed",
+   "where": "text of `hmz backends --help`",
+   "text": "what it was installed from, `version`, `commit`, `url` and `path`; null for one not installed"
+  },
+  {
+   "wants": "the folder its dependencies are installed in, or empty for none",
+   "where": "text of `hmz backends --help`",
+   "text": "the folder its dependencies are installed in, or empty for none"
+  },
+  {
+   "wants": "whether its dependencies are installed",
+   "where": "text of `hmz backends --help`",
+   "text": "whether its dependencies are installed"
+  },
+  {
+   "wants": "the env backends a nearer place hides, as `backends`",
+   "where": "text of `hmz backends --help`",
+   "text": "the env backends a nearer place hides, as `backends`"
+  },
+  {
+   "wants": "what could not be taken, each `at` and `why`",
+   "where": "text of `hmz backends --help`",
+   "text": "what could not be taken, each `at` and `why`"
+  },
+  {
+   "wants": "show one env backend",
+   "where": "text of `hmz backends --help`",
+   "text": "show one env backend"
+  },
+  {
+   "wants": "Prints the env backend's id, name and place, then its folder, object, env mixins, pool, dependencies, site and what it was installed from, and the ones of its id a nearer place hides.",
+   "where": "text of `hmz backends --help`",
+   "text": "Prints the env backend's id, name and place, then its folder, object, env mixins, pool, dependencies, site and what it was installed from, and the ones of its id a nearer place hides."
+  },
+  {
+   "wants": "the id of the env backend",
+   "where": "text of `hmz backends --help`",
+   "text": "the id of the env backend"
+  },
+  {
+   "wants": "show the env backend `docker`",
+   "where": "text of `hmz backends --help`",
+   "text": "show the env backend `docker`"
+  },
+  {
+   "wants": "the env backends of this id a nearer place hides",
+   "where": "text of `hmz backends --help`",
+   "text": "the env backends of this id a nearer place hides"
+  },
+  {
+   "wants": "install an env backend and what it depends on",
+   "where": "text of `hmz backends --help`",
+   "text": "install an env backend and what it depends on"
+  },
+  {
+   "wants": "Copies the env backend into your own, or, for `@FLOWVERSE/ID`, into that flowverse's, and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running.",
+   "where": "text of `hmz backends --help`",
+   "text": "Copies the env backend into your own, or, for `@FLOWVERSE/ID`, into that flowverse's, and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running."
+  },
+  {
+   "wants": "where the env backend is: a folder or archive, `git+URL[@REF][#DIR]`, an https:// URL of an archive, or `@FLOWVERSE/ID`",
+   "where": "text of `hmz backends --help`",
+   "text": "where the env backend is: a folder or archive, `git+URL[@REF][#DIR]`, an https:// URL of an archive, or `@FLOWVERSE/ID`"
+  },
+  {
+   "wants": "for `@FLOWVERSE/ID`, the version to install; the newest `v<semver>` when not given",
+   "where": "text of `hmz backends --help`",
+   "text": "for `@FLOWVERSE/ID`, the version to install; the newest `v<semver>` when not given"
+  },
+  {
+   "wants": "install the env backend in the folder `e2b-backend`",
+   "where": "text of `hmz backends --help`",
+   "text": "install the env backend in the folder `e2b-backend`"
+  },
+  {
+   "wants": "install version v1.0.0 of the env backend `e2b` from the flowverse `team`",
+   "where": "text of `hmz backends --help`",
+   "text": "install version v1.0.0 of the env backend `e2b` from the flowverse `team`"
+  },
+  {
+   "wants": "the env backend installed, as `backends` lists it",
+   "where": "text of `hmz backends --help`",
+   "text": "the env backend installed, as `backends` lists it"
+  },
+  {
+   "wants": "remove an installed env backend",
+   "where": "text of `hmz backends --help`",
+   "text": "remove an installed env backend"
+  },
+  {
+   "wants": "Removes the nearest installed copy of the env backend, or with `@FLOWVERSE/ID` the one installed from that flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.",
+   "where": "text of `hmz backends --help`",
+   "text": "Removes the nearest installed copy of the env backend, or with `@FLOWVERSE/ID` the one installed from that flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running."
+  },
+  {
+   "wants": "the installed env backend: its id, or `@FLOWVERSE/ID`",
+   "where": "text of `hmz backends --help`",
+   "text": "the installed env backend: its id, or `@FLOWVERSE/ID`"
+  },
+  {
+   "wants": "remove the env backend `e2b` after confirming",
+   "where": "text of `hmz backends --help`",
+   "text": "remove the env backend `e2b` after confirming"
+  },
+  {
+   "wants": "Env backends",
+   "where": "a line `hmz backends` prints",
+   "text": "Env backends"
+  },
+  {
+   "wants": "Shadowed",
+   "where": "a line `hmz backends` prints",
+   "text": "Shadowed"
+  },
+  {
+   "wants": "Object",
+   "where": "a line `hmz backends` prints",
+   "text": "Object"
+  },
+  {
+   "wants": "Env mixins",
+   "where": "a line `hmz backends` prints",
+   "text": "Env mixins"
+  },
+  {
+   "wants": "Pool",
+   "where": "a line `hmz backends` prints",
+   "text": "Pool"
+  },
+  {
+   "wants": "Dependencies",
+   "where": "a line `hmz backends` prints",
+   "text": "Dependencies"
+  },
+  {
+   "wants": "Site",
+   "where": "a line `hmz backends` prints",
+   "text": "Site"
+  },
+  {
+   "wants": "No env backends found.",
+   "where": "a line `hmz backends` prints",
+   "text": "No env backends found."
+  },
+  {
+   "wants": "{site} (not installed yet)",
+   "where": "a line `hmz backends` prints",
+   "text": "{site} (not installed yet)"
+  },
+  {
+   "wants": "Dependencies not installed yet.",
+   "where": "a line `hmz backends` prints",
+   "text": "Dependencies not installed yet."
+  },
+  {
+   "wants": "whether there was one to remove",
+   "where": "text of `hmz backends --help`",
+   "text": "whether there was one to remove"
+  }
+ ]
+}

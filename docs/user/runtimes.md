@@ -142,6 +142,25 @@ hmz runtimes remove docker sandbox
 
 Repeat `--set` for each item of a list field (`--set gpus=0 --set gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`--set options=Compression=yes`). See the [CLI reference](/reference/cli#hmz-runtimes).
 
+### Env backends
+
+Each backend, such as `docker` or `ssh`, is an env backend package: a folder whose `hmz.toml`
+says `type = "env-backend"`. Humanize ships its own, and you can add others, such as one for a
+cloud sandbox service:
+
+```sh
+hmz backends list
+hmz backends install ./e2b-backend
+hmz backends install @team/e2b
+hmz backends remove e2b
+```
+
+A backend in your project's `.hmz/backends/` hides one of the same id that you installed, which
+hides one from a flowverse, which hides Humanize's own. `hmz backends install` also installs the
+Python packages the backend depends on, with `uv`. See
+[env-backend](/reference/hmz-toml#env-backend) and the
+[CLI reference](/reference/cli#hmz-backends).
+
 ## Fall back to another runtime
 
 List backup runtimes in **Falls back to** using `BACKEND:NAME` entries such as `ssh:build-1`. Humanize tries the list in order if the primary runtime is unreachable, lacks the work directory, hits its container, task, or job limit, lacks requested role resources, or exceeds **Max wait** in Slurm.

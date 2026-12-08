@@ -1,10 +1,10 @@
 """What an `hmz.toml` says, and opening the directory or archive that holds one.
 
-A flow and a flowverse are each a directory, or an archive of one, whose root holds an
-`hmz.toml`. It says which of four things the directory is::
+A flow, a flowverse and an env backend are each a directory, or an archive of one, whose root
+holds an `hmz.toml`. It says which of six things the directory is::
 
     format = "0"
-    type = "flow"                  # or "flowverse", "flow-ref", "flowverse-ref"
+    type = "flow"   # or "flowverse", "flow-ref", "flowverse-ref", "env-backend", "env-backend-ref"
 
 A `flow` names itself by an `id` and declares every entry point it has under `[entries.<key>]`,
 each a `function` written `<module>:<attr>` with the module a dotted path from the flow's root
@@ -12,6 +12,12 @@ each a `function` written `<module>:<attr>` with the module a dotted path from t
 not an entry point. A `flowverse` names the subdirectory, `flows`, under which its flows are
 searched for. A `flow-ref` and a `flowverse-ref` hold only a `url`, saying where the flow or
 flowverse they stand for is.
+
+An `env-backend` is what environments of one backend -- the `docker` of `-e docker@name/...` --
+are opened by: it names itself by an `id`, the object implementing the backend under
+`[backend]`, written `<module>:<attr>` as an entry point's function is, what it can give an env
+(`env-mixins`, `pool`, `here-default`), and the PEP 508 `dependencies` installed beside it. An
+`env-backend-ref` holds only the `url` of one, as a `flow-ref` does.
 
 A `url` is `git+<scheme>://<repository>[@<ref>][#<directory>]`, an `https://` URL of an
 archive, or -- for a ref only -- a path on this machine.
@@ -66,7 +72,10 @@ __all__ = [
     "FILE",
     "FORMAT",
     "TYPES",
+    "Backend",
     "Entry",
+    "EnvBackend",
+    "EnvBackendRef",
     "Flow",
     "FlowRef",
     "Flowverse",
@@ -74,6 +83,7 @@ __all__ = [
     "Found",
     "Manifest",
     "ManifestError",
+    "Said",
     "Skipped",
     "Source",
     "archived",
@@ -91,13 +101,26 @@ FILE = "hmz.toml"
 FORMAT = "0"
 
 #: What an `hmz.toml` may say it is.
-TYPES = ("flow", "flowverse", "flow-ref", "flowverse-ref")
+TYPES = (
+    "flow",
+    "flowverse",
+    "flow-ref",
+    "flowverse-ref",
+    "env-backend",
+    "env-backend-ref",
+)
 
 #: The archives a flow or a flowverse may come as, by the end of the file's name.
 ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz")
 
 #: What a flow may be called: what a ref names it by, and the directory it is installed into.
 _ID = re.compile("[a-z][a-z0-9_-]*")
+
+#: What an env backend may be called: what `-e <backend>@<runtime>/<path>` names it by.
+_BACKEND = re.compile("[a-z][a-z0-9-]*")
+
+#: What a mixin an env backend can give is called, as a role's type names it.
+_MIXIN = re.compile("[a-z][a-z0-9_-]*")
 
 #: The schemes a git URL may be fetched over.
 _GIT = frozenset({"https", "http", "ssh", "git", "file"})
@@ -287,10 +310,7 @@ class Entry(BaseModel):
     @field_validator("function")
     @classmethod
     def _function(cls, value: str) -> str:
-        module, colon, attr = value.strip().partition(":")
-        if not colon or not all(_identifier(one) for one in [*module.split("."), attr]):
-            raise ValueError(f"{value!r} is not <module>:<function>, as loop:ralph is")
-        return f"{module}:{attr}"
+        return _pointed(value, "<module>:<function>, as loop:ralph is")
 
     @property
     def module(self) -> str:
@@ -305,6 +325,18 @@ class Entry(BaseModel):
 
 def _identifier(said: str) -> bool:
     return said.isidentifier() and not keyword.iskeyword(said)
+
+
+def _pointed(value: str, shown: str) -> str:
+    """`<module>:<attr>`, each part an identifier, as written without the blanks around it.
+
+    Raises:
+      ValueError: For anything else, saying it is not `shown`.
+    """
+    module, colon, attr = value.strip().partition(":")
+    if not colon or not all(_identifier(one) for one in [*module.split("."), attr]):
+        raise ValueError(f"{value!r} is not {shown}")
+    return f"{module}:{attr}"
 
 
 class _Located(_Manifest):
@@ -426,20 +458,148 @@ class FlowverseRef(_Ref):
     type: Literal["flowverse-ref"]
 
 
+class Backend(BaseModel):
+    """What an env backend's `[backend]` says it is and can do.
+
+    Attributes:
+      object: `<module>:<attr>`, the module a dotted path from the backend's root and the
+        attribute the object implementing :class:`hmz.envbackends.EnvBackend`.
+      env_mixins: The env mixins -- `image`, `gpu` -- an env of it can be granted, as
+        `env-mixins` lists them.
+      pool: What an env pool of it is: `accelerated` for one handing out GPUs, `compute` for
+        one handing out CPUs and memory, `none` for no pool at all.
+      here_default: Whether a role nothing names an env for may be opened by it, as
+        `here-default` says.
+    """
+
+    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+
+    object: str
+    env_mixins: tuple[str, ...] = Field(default=(), alias="env-mixins")
+    pool: Literal["accelerated", "compute", "none"] = "none"
+    here_default: bool = Field(default=False, alias="here-default")
+
+    @field_validator("object")
+    @classmethod
+    def _object(cls, value: str) -> str:
+        return _pointed(value, "<module>:<object>, as docker_backend:DockerBackend is")
+
+    @field_validator("env_mixins")
+    @classmethod
+    def _mixins(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for one in value:
+            if not _MIXIN.fullmatch(one):
+                raise ValueError(f"{one!r} is not an env mixin: {_MIXIN.pattern}")
+        if len(set(value)) != len(value):
+            raise ValueError("env-mixins names a mixin twice")
+        return value
+
+    @property
+    def module(self) -> str:
+        """The module, as a dotted path from the backend's root."""
+        return self.object.partition(":")[0]
+
+    @property
+    def attr(self) -> str:
+        """The object's name in its module."""
+        return self.object.partition(":")[2]
+
+
+class EnvBackend(_Located):
+    """An env backend.
+
+    Attributes:
+      id: What it is called by: `[a-z][a-z0-9-]*`, the backend of `-e <id>@<runtime>/...`.
+      name: What it is shown as.
+      description: One line about it.
+      url: Where it is published, or None.
+      backend: Its `[backend]`.
+      dependencies: The PEP 508 requirements installed beside it, each as written.
+      requires_python: The PEP 440 versions of Python it runs on, as `requires-python`
+        says them, or None for any.
+    """
+
+    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+
+    type: Literal["env-backend"]
+    id: str
+    backend: Backend
+    dependencies: tuple[str, ...] = ()
+    requires_python: str | None = Field(default=None, alias="requires-python")
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, value: str) -> str:
+        if not _BACKEND.fullmatch(value):
+            raise ValueError(f"{value!r} is not an env backend id: {_BACKEND.pattern}")
+        return value
+
+    @field_validator("dependencies")
+    @classmethod
+    def _dependencies(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        from packaging.requirements import InvalidRequirement, Requirement
+
+        held: list[str] = []
+        for one in value:
+            try:
+                Requirement(one)
+            except InvalidRequirement as why:
+                raise ValueError(f"{one!r} is no PEP 508 requirement: {why}") from None
+            held.append(one.strip())
+        return tuple(held)
+
+    @field_validator("requires_python")
+    @classmethod
+    def _python(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        from packaging.specifiers import InvalidSpecifier, SpecifierSet
+
+        try:
+            SpecifierSet(value)
+        except InvalidSpecifier:
+            raise ValueError(
+                f"{value!r} is no PEP 440 version specifier, as >=3.12 is"
+            ) from None
+        return value.strip()
+
+    def runs_on(self, version: str) -> bool:
+        """Whether it runs on this version of Python, as `requires-python` says."""
+        if self.requires_python is None:
+            return True
+        from packaging.specifiers import SpecifierSet
+
+        return SpecifierSet(self.requires_python).contains(version, prereleases=True)
+
+
+class EnvBackendRef(_Ref):
+    """An env backend that is somewhere else.
+
+    Attributes:
+      url: Where.
+    """
+
+    type: Literal["env-backend-ref"]
+
+
+#: Everything an `hmz.toml` may say it is.
+type Said = Flow | Flowverse | FlowRef | FlowverseRef | EnvBackend | EnvBackendRef
+
 #: What an `hmz.toml` says, told apart by its `type`.
 Manifest = Annotated[
-    Flow | Flowverse | FlowRef | FlowverseRef, Field(discriminator="type")
+    Flow | Flowverse | FlowRef | FlowverseRef | EnvBackend | EnvBackendRef,
+    Field(discriminator="type"),
 ]
 
-_MANIFEST: TypeAdapter[Flow | Flowverse | FlowRef | FlowverseRef] = TypeAdapter(
-    Manifest
-)
+_MANIFEST: TypeAdapter[
+    Flow | Flowverse | FlowRef | FlowverseRef | EnvBackend | EnvBackendRef
+] = TypeAdapter(Manifest)
 
 
 # ------------------------------------------------------------------------ reading
 
 
-def loads(text: str) -> Flow | Flowverse | FlowRef | FlowverseRef:
+def loads(text: str) -> Said:
     """Reads what an `hmz.toml` says.
 
     Raises:
@@ -474,7 +634,7 @@ def _errors(why: ValidationError) -> str:
     return "; ".join(said)
 
 
-def read(root: Path) -> Flow | Flowverse | FlowRef | FlowverseRef:
+def read(root: Path) -> Said:
     """Reads the `hmz.toml` at a directory's root.
 
     Raises:
@@ -731,7 +891,7 @@ class Found(NamedTuple):
     """
 
     at: Path
-    manifest: Flow | Flowverse | FlowRef | FlowverseRef
+    manifest: Said
 
 
 class Skipped(NamedTuple):
