@@ -51,8 +51,9 @@ def _loops_installed(
     _humanize_home: None, _no_real_agents: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Fetches the official index and installs the loops out of it, into the test's home."""
+    from hmz.model.verses import OFFICIAL
     from hmz.runtime.flowing.index import install
-    from hmz.runtime.flowing.verses import OFFICIAL, fetch
+    from hmz.runtime.flowing.verses import fetch
 
     # What the root sets to make every clone from GitHub fail at once.
     for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
