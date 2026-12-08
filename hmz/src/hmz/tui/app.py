@@ -122,6 +122,7 @@ from .pick import (
     budget_of,
     daemon_names,
     declared_of,
+    forget_declared,
     kept_here,
     let_go,
     named_as,
@@ -1672,6 +1673,8 @@ class Humanize(App[None]):
         threading.Thread(
             target=self._requested, daemon=True, name="humanize-requests"
         ).start()
+        # The flows a `$` or `/flow` offers, read off the loop before the first is typed.
+        threading.Thread(target=flow_names, daemon=True, name="flows-offered").start()
         self._draw()
         self.shell.starts()
         self.set_interval(_REFRESH, self._draw)
@@ -3729,11 +3732,7 @@ class Humanize(App[None]):
                 workdir=str(placed.get("workdir") or ""),
                 given=given.get(role, ""),
                 anchored=bool(placed.get("anchored")),
-                grants=tuple(
-                    sorted(
-                        one.__name__.removesuffix("EnvMixin") for one in of.capabilities
-                    )
-                )
+                grants=tuple(one.removesuffix("EnvMixin") for one in of.capabilities)
                 if of is not None
                 else (),
                 needs=needs(of) if of is not None else (),
@@ -4609,6 +4608,11 @@ class Humanize(App[None]):
         going = self._run.flow if running and self._run is not None else ""
         flow = named or going or self._flow_named
         holding = flow == self._flow_named
+        # What every flow declares is asked afresh for the menu, and the one it opens on
+        # asked now, off the event loop, for the menu to find it answered.
+        forget_declared()
+        if flow:
+            await asyncio.to_thread(declared_of, flow)
         chosen = await self.push_screen_wait(
             Flows(
                 flow,
@@ -4716,7 +4720,7 @@ class Humanize(App[None]):
                 f"hmz: {t('A flow cannot be chosen while one is running.')}", "red"
             )
             return
-        chosen = self._remembered_for(named)
+        chosen = await asyncio.to_thread(self._remembered_for, named)
         if chosen is None:
             chosen = await self._chooses(named, running=False)
             if chosen is None:
@@ -4849,6 +4853,8 @@ class Humanize(App[None]):
             # None is the defaults, left for whatever they are when an epic starts.
             backup=chosen.backup,
         )
+        # What the daemon said this workspace last set the flow up with is that no longer.
+        forget_declared(chosen.flow)
         if running:
             self._reconfigured()
         elif not same and not starting:

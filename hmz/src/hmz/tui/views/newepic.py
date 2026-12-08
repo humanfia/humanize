@@ -1292,6 +1292,10 @@ def _made(app: App[None]) -> NewEpic:
                     "first."
                 )
             )
+        from hmz.tui.pick import declared_of
+
+        # What the flow declares is what its params are read back through: asked off the loop.
+        await asyncio.to_thread(declared_of, str(start["flow"]))
         _starts_here(host, start)
 
     async def picks(kind: str, flow: str, role: str, now: str) -> str | None:
@@ -1374,7 +1378,7 @@ async def _picked(
         )
     agents, unavailable = await asyncio.to_thread(agents_here)
     agents.update(unavailable)
-    declared = declared_of(flow)
+    declared = await asyncio.to_thread(declared_of, flow)
     chosen = await host.push_screen_wait(
         Agent(
             role,
