@@ -6,6 +6,8 @@ description = "A job of its own on the Slurm cluster this machine submits to, re
 
 [backend]
 object = "hmz.envbackends.builtin.slurm:SlurmBackend"
-env-mixins = ["cpu", "memory", "gpu"]
+# `image` is accepted and read past, as it always was: a job is no container, and runs on
+# whatever its node has.
+env-mixins = ["cpu", "memory", "gpu", "image"]
 pool = "accelerated"
 here-default = true
