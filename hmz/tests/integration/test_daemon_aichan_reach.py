@@ -365,7 +365,7 @@ def test_a_read_only_ai_chan_reaches_no_runtime_nobody_saved(
     workspace: tuple[Path, Path],
 ) -> None:
     del workspace
-    daemon.start()
+    local.start()
     user = _session(where.at() / where.SOCKET)
     said = user.call(
         "aichan.create",
