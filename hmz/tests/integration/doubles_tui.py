@@ -488,6 +488,24 @@ async def until(pilot: Pilot[None], ready: Callable[[], bool], what: str) -> Non
         await asyncio.sleep(0.02)
 
 
+async def worked(pilot: Pilot[None], group: str) -> None:
+    """Pumps the interface until no worker of one group is left going: what it reads, read.
+
+    Args:
+      pilot: What drives the interface.
+      group: The group, as the workers are started in it.
+    """
+    app = _app(pilot)
+    await until(
+        pilot,
+        lambda: (
+            not any(one.group == group and not one.is_finished for one in app.workers)
+        ),
+        f"the {group} workers",
+    )
+    await pilot.pause()
+
+
 async def shows(pilot: Pilot[None], *texts: str) -> str:
     """Waits until the screen shows every one of `texts`, and answers what it shows.
 

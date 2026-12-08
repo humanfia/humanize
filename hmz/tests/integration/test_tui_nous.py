@@ -22,6 +22,7 @@ from tests.integration.doubles_tui import (
     shows,
     stand_in,
     typed,
+    worked,
 )
 
 if TYPE_CHECKING:
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
 
     from textual.pilot import Pilot
 
-    from hmz.coganchor.nous import Nous
+    from hmz.model.nous import Nous
 
 #: Every epic here is held by a daemon of the test's own, in this process.
 pytestmark = pytest.mark.usefixtures("daemon")
@@ -46,7 +47,9 @@ async def into_nous(pilot: Pilot[None]) -> Adjusts:
     """Opens `/settings nous`."""
     await opened(pilot)
     await typed(pilot, "/settings nous")
-    return await on(pilot, Adjusts)
+    adjusts = await on(pilot, Adjusts)
+    await worked(pilot, "nous")
+    return adjusts
 
 
 def listing(pilot: Pilot[None]) -> None:
@@ -264,3 +267,44 @@ async def test_removing_a_virtual_nous_another_names_is_refused(
         await leaves(pilot)
 
     assert written("smart").virtual
+
+
+async def test_a_nous_naming_a_virtual_one_not_saved_yet_is_held_and_saved_after_it(
+    workspace: Path,
+) -> None:
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await into_nous(pilot)
+        for name, use in (("fast", "claude/opus"), ("smart", "fast")):
+            await pilot.click("#act-add")
+            await on(pilot, NousForm)
+            await writes(pilot, "name", name)
+            await opens(pilot, "graph")
+            await on(pilot, GraphForm)
+            await opens(pilot, "add")
+            await on(pilot, NodeForm)
+            await writes(pilot, "use", use)
+            await done(pilot, GraphForm)
+            await done(pilot, NousForm)
+            await done(pilot, Adjusts)
+        await shows(pilot, "fast", "smart", "● Unsaved")
+        await leaves(pilot)
+
+    graph = written("smart").graph
+    assert graph is not None
+    assert graph.chained() == ("fast",)
+
+
+async def test_a_concrete_nous_the_daemon_cannot_read_is_refused_in_its_words(
+    workspace: Path,
+) -> None:
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await into_nous(pilot)
+        await pilot.click("#act-add")
+        await on(pilot, NousForm)
+        await writes(pilot, "name", "nobody/model")
+        await picks(pilot, "tries", "2")
+
+        await pilot.click("#act-done")
+
+        await shows(pilot, "nobody/model is not a nous")
+        await on(pilot, NousForm)
