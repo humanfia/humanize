@@ -44,7 +44,8 @@ def _heard(ready: Iterable[str], adding: dict[str, str] | None = None) -> None:
             for cli in ("claude", "codex", "mine")
         },
         "installable": {cli: [] for cli in adding or {}},
-        "adding": dict(adding or {}),
+        # Every CLI hmz drives says what adds it, installed or not.
+        "adding": {"claude": "install claude", **(adding or {})},
         "envs": ["local"],
     }
     with _daemon(answer):
@@ -88,7 +89,10 @@ def test_a_cli_still_to_install_serves_a_role_that_names_no_other_harness() -> N
     assert not pick.serves("kimi", _role("r", "claude", ("claude",)))
     assert not pick.serves("nowhere", _role("r"))
     assert pick.adding("kimi") == "install kimi"
-    assert pick.adding("claude") == ""
+    assert pick.adding("claude") == "install claude"
+    assert pick.adding("nowhere") == ""
+    # An installed CLI the daemon did not name for the role does not fill it.
+    assert not pick.serves("codex", _role("r", clis=("claude",)))
 
 
 @pytest.mark.parametrize(

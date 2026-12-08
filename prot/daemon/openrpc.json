@@ -5563,7 +5563,7 @@
     {
       "name": "flows.backends",
       "summary": "The CLIs installed, their accounts and models.",
-      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be fallen back on in workspace (the user's home where absent) without being chosen; installable, adding {cli: the line that installs it}, and envs (env kinds, `local` first).",
+      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be picked as a fallback unasked in workspace (the user's home where absent; never litellm; dsh only once its local account there is configured); installable; adding {cli: what is missing and the command that adds it} for every CLI hmz drives; and envs (env kinds, `local` first).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7790,7 +7790,7 @@
     {
       "name": "runtimes.check",
       "summary": "Reach a runtime and say what it has.",
-      "description": "Reaches the runtime without a password prompt and answers reached, said, home, cpus, memory, gpus, usable, gpu_memory, runtimes, version, short, nodes; an unreachable runtime is reached false, not an error.",
+      "description": "Reaches the runtime without a password prompt and answers reached, said, home, cpus, memory, gpus, usable, gpu_memory, runtimes, version, short, nodes; an unreachable runtime is reached false, not an error. fields, where given, is a runtime not written down, as runtimes.set takes it, checked as it is and written nowhere: backend or name inside fields, or an invalid runtime, is 400. A call with fields counts as x-hmz-writes for an Ai-chan reach.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7805,6 +7805,12 @@
           "required": true,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "fields",
+          "schema": {
+            "type": "object"
           }
         }
       ],
@@ -7860,6 +7866,9 @@
         },
         {
           "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
         }
       ],
       "x-hmz-reach": {

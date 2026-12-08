@@ -2292,11 +2292,12 @@ def declared_of(flow: str, daemon: str | None = None) -> Declared | None:
 
 
 #: What this machine's daemon last said of each CLI as `flows.backends` answered it: whether
-#: it may be fallen back on in this workspace, and the line that installs one whose extra is
-#: missing. Written wherever that is asked (:func:`agents_here`), and read beside what was
-#: answered with it.
+#: it may be fallen back on in this workspace, what is missing for each and the line that
+#: adds it, and which are still to install. Written wherever that is asked
+#: (:func:`agents_here`), and read beside what was answered with it.
 _READY: dict[str, bool] = {}
 _INSTALLS: dict[str, str] = {}
+_UNINSTALLED: set[str] = set()
 
 
 def serves(backend: str, role: AgentRole | None) -> bool:
@@ -2317,7 +2318,7 @@ def serves(backend: str, role: AgentRole | None) -> bool:
     """
     if role is None or backend in role.clis:
         return True
-    return backend in _INSTALLS and role.harness in ("", backend)
+    return backend in _UNINSTALLED and role.harness in ("", backend)
 
 
 def adding(backend: str) -> str:
@@ -12848,6 +12849,8 @@ def agents_here() -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, 
             for cli, held in clis.items()
         }
     )
+    _UNINSTALLED.clear()
+    _UNINSTALLED.update(str(cli) for cli in installable)
     _INSTALLS.clear()
     _INSTALLS.update(
         {

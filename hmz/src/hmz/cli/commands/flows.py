@@ -751,8 +751,8 @@ COMMANDS = (
                     Field(
                         "clis.<harness>.ready",
                         "boolean",
-                        "whether the harness may be the agent a new prompt falls back "
-                        "on without anybody choosing it",
+                        "whether the harness may be picked to fall back on without "
+                        "anyone picking it",
                     ),
                     Field(
                         "installable",
@@ -763,8 +763,8 @@ COMMANDS = (
                     Field(
                         "adding",
                         "object",
-                        "the command that installs each harness under `installable`, "
-                        "by name",
+                        "every harness hmz drives, by name, to what is missing for "
+                        "it and the command that adds it",
                     ),
                     Field(
                         "envs",

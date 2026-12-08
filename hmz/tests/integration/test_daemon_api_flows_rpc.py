@@ -130,6 +130,8 @@ def test_a_workspace_lists_its_flows_and_the_backends_installed(
     backends = client.call("flows.backends")
     assert set(backends) == {"clis", "installable", "adding", "envs"}
     assert "claude" in backends["clis"]
+    assert isinstance(backends["clis"]["claude"]["ready"], bool)
+    assert backends["adding"]["claude"]
 
     missing = client.refused("flows.get", workspace=str(project), name="./elsewhere")
     assert missing.code == Code.NOT_FOUND
@@ -186,16 +188,15 @@ def test_an_environment_role_says_what_it_grants_and_the_memory_of_each_gpu(
     assert box["capabilities"] == ["ShellEnvMixin"]
 
 
-def test_backends_say_which_cli_is_fallen_back_on_and_what_installs_the_rest(
+def test_backends_say_which_cli_is_fallen_back_on_in_the_workspace_named(
     client: Client, project: Path
 ) -> None:
     here = client.call("flows.backends", workspace=str(project))
     # An installed CLI on the path is one somebody chose to run agents on, wherever it runs.
     assert here["clis"]["claude"]["ready"] is True
     assert client.call("flows.backends")["clis"]["claude"]["ready"] is True
-    # Every CLI whose extra is missing is offered with the line that adds it.
-    assert set(here["adding"]) == set(here["installable"])
-    assert all(isinstance(line, str) and line for line in here["adding"].values())
+    # Every CLI hmz drives says what adds it, whichever workspace is named.
+    assert here["adding"] == client.call("flows.backends")["adding"]
 
     relative = client.refused("flows.backends", workspace="project")
     assert relative.code == Code.REFUSED

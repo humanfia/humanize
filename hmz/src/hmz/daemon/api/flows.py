@@ -276,10 +276,13 @@ def remembers(hmz: Any, said: Mapping[str, Any]) -> Callable[[], None]:
 def backends(hmz: Any, here: Any = None) -> dict[str, Any]:
     """The CLIs installed here, each account they run as and its models, and those to install.
 
+    Each CLI installed says whether it may be picked as the agent to fall back on with nobody
+    picking it, and every CLI Humanize drives what it is missing and the line that adds it.
+
     Args:
       hmz: Humanize, for the user's home.
       here: Humanize for the workspace a CLI would be opened in, for whether each may be
-        fallen back on there without somebody choosing it; None for the home.
+        fallen back on there; None for the home.
     """
     accounts = hmz.accounts
     here = hmz if here is None else here
@@ -312,8 +315,9 @@ def backends(hmz: Any, here: Any = None) -> dict[str, Any]:
             cli: [{"name": one.name, "efforts": list(one.efforts)} for one in found]
             for cli, found in installable.items()
         },
-        # What adds each of those, said where it is offered rather than hidden.
-        "adding": {cli: hmz.adding(cli) for cli in installable},
+        "adding": {
+            profile.name: hmz.adding(profile.name) for profile in hmz.backends()
+        },
         "envs": hmz.runtimes.kinds(),
     }
 
