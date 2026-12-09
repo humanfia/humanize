@@ -7,9 +7,9 @@ dead run left, work out the share (`shared`), and bring the machine up labelled 
 `labels`, all while held. Labels are string key-value pairs a driver stores on a machine
 however its platform allows.
 
-`PID` is the process `labels` is called in. hmz runs a driver in a process of its own
-per hmz process that opens environments of it, which lives exactly as long as that process
-and ends with it: a machine whose `PID` is gone was left by a run that is gone.
+`PID` is the process `labels` is called in. hmz imports a driver into each of its processes
+that opens environments of it and calls it there, so that is the process whose run brought
+the machine up: a machine whose `PID` is gone was left by a run that is gone.
 
 Importing it imports no hmz module but `hmz.flows`. `__all__` lists exactly the names
 below.

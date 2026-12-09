@@ -161,9 +161,9 @@ class ContainerConfig(Config):
 class AppleContainerDriver:
     """Apple's containers on this Mac, one brought up per environment.
 
-    One instance lives in the host process of each hmz process that opens environments of it,
-    and remembers what it brought up there; a container another process's host brought up is
-    taken down by its name alone.
+    One instance lives in each hmz process that opens environments of it, and remembers what
+    it brought up there; a container another process brought up is taken down by its name
+    alone.
     """
 
     config = ContainerConfig
@@ -424,6 +424,9 @@ def _deleted(name: str) -> None:
             stdin=subprocess.DEVNULL,
             timeout=_ASKING,
             check=False,
+            # In a session of its own: an interrupt typed at a terminal the process opening
+            # environments runs in must not end the cleanup it is doing.
+            start_new_session=True,
         )
 
 

@@ -188,8 +188,6 @@ jobs:
               - Cargo.lock
               # The controller's methods, as test_anchor_controller.py calls them.
               - prot/coganchor/openrpc.json
-              # An env driver host's methods, as test_anchor_envdrivers_host.py holds it to them.
-              - prot/envdriver/host.openrpc.json
               - hmz/tests/integration/*_anchor*.py
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json

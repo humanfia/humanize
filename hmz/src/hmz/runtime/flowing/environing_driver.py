@@ -1,14 +1,14 @@
 """A machine an env driver brings up, as an environment driver does its work on it.
 
 An env driver (:mod:`hmz.envdrivers`) is a package found by
-:mod:`hmz.runtime.envdriving.finding` and called through the host process this process runs it
-in (:mod:`hmz.runtime.envdriving.hosting`). What it does is the lifecycle of one machine: it
+:mod:`hmz.runtime.envdriving.finding`, imported into this process and called on a loop of its
+own (:mod:`hmz.runtime.envdriving.hosting`). What it does is the lifecycle of one machine: it
 opens one for a role and says how to reach it, as a :class:`~hmz.envdrivers.Sandbox`, and
 closes it again. Everything done on the machine in between is Humanize's, and the same as on a
 machine of any other driver.
 
 So :class:`DriverMachine` is two things. Brought up the first time anything is asked of it --
-as a docker container is -- it asks its host to take down what runs that died left on its
+as a docker container is -- it asks its driver to take down what runs that died left on its
 runtime, where the driver can, and then to open its machine. Where the sandbox's target is
 `local`, the machine is this one, and everything is done on it directly (:class:`~.here.Here`),
 an agent working there put here too -- which is what the `local` driver's machine always is,
@@ -20,7 +20,7 @@ root driver closes the anchor, and then the sandbox, where the driver brought it
 
 A runtime's settings are its config, as the store keeps it under `runtimes.<driver>.<runtime>`
 in the settings file without what is Humanize's own -- the runtimes it falls back to and the
-workdir it was saved with -- handed to the host as they are, for the driver's `Config` to read.
+workdir it was saved with -- handed to the driver as they are, for the driver's `Config` to read.
 """
 
 from __future__ import annotations
@@ -210,9 +210,7 @@ class DriverMachine(SSHMachine):
         host = self.host
         if self.address:
             self.config = await host.address(self.address)
-        # Never from a host started again after one of this process's ended: the machines
-        # the first brought up carry its number, gone, and are this process's still.
-        if "sweep" in await host.can() and not host.replaced:
+        if "sweep" in await host.can():
             await host.sweep(self.config)
         await asyncio.to_thread(_swept_mirrors)
         return await host.open(self.config, self.request)

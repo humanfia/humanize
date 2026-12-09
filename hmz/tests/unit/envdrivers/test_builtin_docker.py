@@ -294,7 +294,7 @@ async def test_a_container_is_brought_up_with_its_share_and_labelled_with_it(
     assert labels[sharing.PROVIDER] == "gpubox"
     assert labels[sharing.ROLE] == "trainer"
     assert labels[sharing.OWNER] == str(os.getuid())
-    assert labels[sharing.PID] == str(os.getppid())
+    assert labels[sharing.PID] == str(os.getpid())
     assert labels[sharing.HOST] == socket.gethostname()
     assert daemon.started == 1
     assert box.target == f"docker://{made['name']}@ssh://me@gpubox:2222"
@@ -434,7 +434,7 @@ def _ours(**said: str) -> dict[str, str]:
         sharing.OWNER: str(os.getuid()),
         sharing.PROVIDER: "local",
         sharing.HOST: socket.gethostname(),
-        sharing.PID: str(os.getppid()),
+        sharing.PID: str(os.getpid()),
         **said,
     }
 
@@ -443,7 +443,7 @@ def _ours(**said: str) -> dict[str, str]:
     ("labels", "removed"),
     [
         (_ours(), True),
-        (_ours(**{sharing.PID: str(os.getppid() + 1)}), False),
+        (_ours(**{sharing.PID: str(os.getpid() + 1)}), False),
         (_ours(**{sharing.HOST: "elsewhere"}), False),
         (_ours(**{sharing.OWNER: str(os.getuid() + 1)}), False),
     ],

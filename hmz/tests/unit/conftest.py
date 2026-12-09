@@ -24,7 +24,7 @@ def _offline(_coganchor_stand_in: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
     No build of `coganchor` it depends on, no asking it whether this machine can fence -- a
     test about a machine that cannot says so itself -- no controller reached, its turns
-    spawned through whatever is where `subprocess.Popen` was by then, and no env driver host
-    started, every machine opened as this one.
+    spawned through whatever is where `subprocess.Popen` was by then, and no env driver
+    loaded, every machine opened as this one.
     """
     standing.offline(_coganchor_stand_in, monkeypatch)

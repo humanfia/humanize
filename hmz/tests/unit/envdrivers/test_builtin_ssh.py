@@ -52,7 +52,7 @@ def test_the_package_says_what_it_is() -> None:
     said = tomllib.loads((PACKAGE / "hmz.toml").read_text())
 
     assert (said["type"], said["id"]) == ("env-driver", "ssh")
-    assert said["driver"]["object"] == "ssh_driver:SSHDriver"
+    assert said["driver"]["object"] == "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver"
     assert said["driver"]["pool"] == "accelerated"
     assert said["driver"]["here-default"] is False
 
