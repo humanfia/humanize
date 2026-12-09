@@ -821,7 +821,7 @@
     "text": "{\"$version\": 3, \"general\": {\"enableAutoUpdate\": true, \"vimMode\": true}, \"model\": {\"name\": \"theirs\", \"reasoningEffort\": \"low\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \"x\"}], \"Other\": 1}, \"disableAllHooks\": true, \"mcpServers\": {\"theirs\": {\"command\": \"t\"}}}"
    }
   },
-  "dumps": "{\"variable\":\"QWEN_HOME\",\"default\":\".qwen\",\"rewrites\":[\"settings.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.qwen:_merged\",\"{\\\"managed\\\": {\\\"model\\\": {\\\"reasoningEffort\\\": \\\"high\\\"}, \\\"hooks\\\": {\\\"PreToolUse\\\": [{\\\"matcher\\\": \\\"\\\", \\\"hooks\\\": [{\\\"type\\\": \\\"command\\\", \\\"command\\\": \\\"hmz gate\\\", \\\"timeout\\\": 600000}]}], \\\"Stop\\\": [{\\\"hooks\\\": []}]}, \\\"disableAllHooks\\\": false, \\\"mcpServers\\\": {\\\"humanize\\\": {\\\"command\\\": \\\"hmz\\\", \\\"args\\\": [\\\"toolbox\\\"], \\\"trust\\\": true}}}, \\\"headless\\\": true}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"QWEN_HOME\",\"default\":\".qwen\",\"rewrites\":[\"settings.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged\",\"{\\\"managed\\\": {\\\"model\\\": {\\\"reasoningEffort\\\": \\\"high\\\"}, \\\"hooks\\\": {\\\"PreToolUse\\\": [{\\\"matcher\\\": \\\"\\\", \\\"hooks\\\": [{\\\"type\\\": \\\"command\\\", \\\"command\\\": \\\"hmz gate\\\", \\\"timeout\\\": 600000}]}], \\\"Stop\\\": [{\\\"hooks\\\": []}]}, \\\"disableAllHooks\\\": false, \\\"mcpServers\\\": {\\\"humanize\\\": {\\\"command\\\": \\\"hmz\\\", \\\"args\\\": [\\\"toolbox\\\"], \\\"trust\\\": true}}}, \\\"headless\\\": true}\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": [
    [
@@ -840,7 +840,7 @@
    }
   },
   "dropped": {},
-  "dumps": "{\"variable\":\"QWEN_HOME\",\"default\":\".qwen\",\"rewrites\":[\"settings.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.qwen:_merged\",\"{\\\"managed\\\": {\\\"model\\\": {\\\"reasoningEffort\\\": \\\"medium\\\"}}, \\\"headless\\\": false}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"QWEN_HOME\",\"default\":\".qwen\",\"rewrites\":[\"settings.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged\",\"{\\\"managed\\\": {\\\"model\\\": {\\\"reasoningEffort\\\": \\\"medium\\\"}}, \\\"headless\\\": false}\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": [
    [

@@ -77,10 +77,6 @@ PROFILES: tuple[AgentProfile, ...] = (
         name="mcode",
         state_paths=("~/.minimax", "~/.mavis"),
     ),
-    AgentProfile(
-        name="qwen",
-        state_paths=("~/.qwen",),
-    ),
     # opencode and mimocode are one program under two names, and each keeps its install, its
     # settings, its cached model catalogue and the database its sessions are rows of in four
     # directories of its own -- and the locks it takes around refreshing that catalogue in a

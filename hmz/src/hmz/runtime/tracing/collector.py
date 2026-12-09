@@ -24,7 +24,6 @@ from .readers import (
     mcode,
     mimo,
     opencode,
-    qwen,
 )
 
 if TYPE_CHECKING:
@@ -46,7 +45,6 @@ _READERS = {
     "mcode": mcode.collect,
     "mimo": mimo.collect,
     "opencode": opencode.collect,
-    "qwen": qwen.collect,
 }
 
 

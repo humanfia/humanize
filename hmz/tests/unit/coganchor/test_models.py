@@ -54,7 +54,7 @@ class Ran:
 @pytest.fixture
 def backend(asking: None, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Ran]:
     """Answers for the backend `ask` would start, with every endpoint it could ask unset."""
-    for profile in backends.PROFILES:
+    for profile in backends.harnesses():
         if profile.endpoint:
             monkeypatch.delenv(profile.endpoint, raising=False)
 

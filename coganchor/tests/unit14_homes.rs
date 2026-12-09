@@ -312,7 +312,7 @@ fn a_virtual_home_reads_back_as_itself() {
         made: vec![s("sessions")],
         skills: vec![(s("review"), s("/flow/review"))],
         merges: vec![(
-            s("hmz.coganchor.agents.qwen:_merged"),
+            s("hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged"),
             s("{\"effort\": \"high\"}"),
         )],
         records: vec![(s("state_*.sqlite"), s("threads"), s("rollout_path"))],
@@ -615,7 +615,7 @@ fn what_a_driver_manages_is_merged_into_the_copies() {
         default: s(".qwen"),
         rewrites: vec![s("settings.json")],
         merges: vec![(
-            s("hmz.coganchor.agents.qwen:_merged"),
+            s("hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged"),
             s(r#"{"managed": {"effort": "high"}, "headless": false}"#),
         )],
         ..Virtual::default()
@@ -1034,8 +1034,12 @@ fn a_qwen_settings_file_that_is_not_an_object_is_refused() {
         ("{,}", "cannot be read as plain JSON"),
     ] {
         write(&tmp.path.join("settings.json"), text);
-        let error = mergers::merge("hmz.coganchor.agents.qwen:_merged", &tmp.path, &said)
-            .expect_err("refused");
+        let error = mergers::merge(
+            "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged",
+            &tmp.path,
+            &said,
+        )
+        .expect_err("refused");
         assert!(error.to_string().contains(wanted), "{error}");
     }
 }

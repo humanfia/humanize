@@ -79,6 +79,14 @@ def loaded(ref: str, asking: dict[str, Any] | None = None) -> FlowImpl:
         ("git+https://host:8443/o/r", "https://host:8443/o/r", None, "", ""),
         ("git+file:///srv/r#a/b/", "file:///srv/r", None, "a/b", ""),
         ("git+ssh://git@host/r@main#:x", "ssh://git@host/r", "main", "", "x"),
+        (
+            "git+https://github.com/o/r@feat/x#humanize1:rlcr",
+            "https://github.com/o/r",
+            "feat/x",
+            "humanize1",
+            "rlcr",
+        ),
+        ("git+https://h.com/o/r@feat/x:go", "https://h.com/o/r", "feat/x", "", "go"),
     ],
 )
 def test_parse_reads_a_ref(

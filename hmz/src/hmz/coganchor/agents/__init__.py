@@ -73,7 +73,6 @@ from .litellm import LiteLLMAgent, LiteLLMAgentConfig, LiteLLMSession
 from .mimo import MimoCodeAgent, MimoCodeAgentConfig, MimoCodeSession
 from .minimax import MiniMaxCodeAgent, MiniMaxCodeAgentConfig, MiniMaxCodeSession
 from .opencode import OpencodeAgent, OpencodeAgentConfig, OpencodeSession
-from .qwen import QwenCodeAgent, QwenCodeAgentConfig, QwenCodeSession
 from .tools import Toolbox
 
 #: What each coding agent CLI is driven by here, under the name a command line calls it --
@@ -93,7 +92,6 @@ DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "mcode": (MiniMaxCodeAgent, MiniMaxCodeAgentConfig),
     "mimo": (MimoCodeAgent, MimoCodeAgentConfig),
     "opencode": (OpencodeAgent, OpencodeAgentConfig),
-    "qwen": (QwenCodeAgent, QwenCodeAgentConfig),
 }
 
 
@@ -203,9 +201,6 @@ __all__ = [
     "OpencodeAgentConfig",
     "OpencodeSession",
     "Question",
-    "QwenCodeAgent",
-    "QwenCodeAgentConfig",
-    "QwenCodeSession",
     "Reading",
     "ReflectiveCommand",
     "ReflectiveTool",
