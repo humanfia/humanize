@@ -3,9 +3,11 @@
 //!
 //! `stdio` serves one control channel on standard input and output (which are then pointed at
 //! `/dev/null`): a pipe whoever started this already trusts. `tcp:` serves one per connection,
-//! inside TLS-PSK under the secret of the first line of standard input. The operations of the
-//! channel are [`AnchorOps`]; every edge whose server side this anchor is carries HTTP/2, gRPC
-//! ([`crate::anchor::grpc`]) beside S3 ([`crate::anchor::s3`]), over its exports.
+//! inside TLS-PSK under the secret of the first line of standard input. `--listen unix:PATH` is
+//! the user's shared anchor of this machine, held apart from its starter
+//! ([`crate::anchor::daemon`]). The operations of each channel are an [`AnchorOps`] of its own;
+//! every edge whose server side this anchor is carries HTTP/2, gRPC ([`crate::anchor::grpc`])
+//! beside S3 ([`crate::anchor::s3`]), over its exports.
 //!
 //! Interrupted from the keyboard, it stops what its channels and edges started and exits 0.
 
@@ -22,7 +24,7 @@ use crate::cli::AnchorArgs;
 use crate::exit;
 use crate::fence::Able;
 use crate::log;
-use crate::node::control::{Ops, Start};
+use crate::node::control::{Many, Ops, Start};
 use crate::node::edges::{self, BoxFuture, Delivered, Side, Wiring};
 use crate::node::ops::AnchorOps;
 use crate::node::wiring;
@@ -30,7 +32,52 @@ use crate::node::wiring;
 /// Runs `coganchor anchor`, returning its exit status.
 pub fn main(args: AnchorArgs) -> i32 {
     log::init(args.log_level.as_deref(), "warning");
-    control(&args, &args.control)
+    match (&args.control, &args.listen) {
+        (Some(spec), None) => control(&args, spec),
+        (None, Some(listen)) => crate::anchor::daemon::main(&args, listen),
+        // clap holds to exactly one of the two.
+        _ => exit::USAGE,
+    }
+}
+
+/// The exports given as `--export`, which then are all every channel serves; `None` where
+/// none are, and `Err` with the exit status where they are malformed.
+pub(crate) fn given_exports(args: &AnchorArgs) -> Result<Option<Arc<ExportTable>>, i32> {
+    if args.exports.is_empty() {
+        return Ok(None);
+    }
+    match ExportTable::parse(&args.exports) {
+        Ok(table) => Ok(Some(Arc::new(table))),
+        Err(message) => {
+            log::say(message);
+            Err(exit::USAGE)
+        }
+    }
+}
+
+/// What an anchor is wired with: TLS-PSK, p2p, and its edges served over its exports. `able`
+/// is asked while this is the only thread (see `server::fences`).
+pub(crate) fn anchor_wiring(able: Able) -> Wiring {
+    Wiring {
+        psk: wiring::psk(),
+        p2p: Some(wiring::p2p()),
+        deliver: Arc::new(move |edge| serve_edge(edge, able)),
+    }
+}
+
+/// What an anchor says of itself in `node.hello`: [`crate::node::control::about`] and the
+/// digest of the build it runs ([`crate::transport::ship::own`]).
+pub(crate) fn anchor_about() -> serde_json::Value {
+    let mut about = crate::node::control::about();
+    if let Ok(digest) = crate::transport::ship::own() {
+        about["digest"] = serde_json::Value::from(digest);
+    }
+    about
+}
+
+/// The operations of one more control channel.
+pub(crate) fn fresh_ops() -> Arc<dyn Ops> {
+    Arc::new(AnchorOps::new())
 }
 
 /// What were standard input and output, duplicated away, fds 0 and 1 then pointing at
@@ -51,16 +98,9 @@ pub(crate) fn stdio_fds() -> io::Result<(OwnedFd, OwnedFd)> {
 /// exports it is started with or, without
 /// any, those its control channel names.
 fn control(args: &AnchorArgs, control: &str) -> i32 {
-    let exports = if args.exports.is_empty() {
-        None
-    } else {
-        match ExportTable::parse(&args.exports) {
-            Ok(table) => Some(Arc::new(table)),
-            Err(message) => {
-                log::say(message);
-                return exit::USAGE;
-            }
-        }
+    let exports = match given_exports(args) {
+        Ok(exports) => exports,
+        Err(status) => return status,
     };
     let tcp = match control {
         "stdio" => None,
@@ -80,12 +120,7 @@ fn control(args: &AnchorArgs, control: &str) -> i32 {
     };
     // Asked now, while this is the only thread (see `server::fences`).
     let able = server::fences();
-    let wiring = Wiring {
-        psk: wiring::psk(),
-        p2p: Some(wiring::p2p()),
-        deliver: Arc::new(move |edge| serve_edge(edge, able)),
-    };
-    let ops: Arc<dyn Ops> = Arc::new(AnchorOps::new());
+    let wiring = anchor_wiring(able);
     let Some((host, port)) = tcp else {
         let channel = match stdio_fds() {
             Ok(channel) => channel,
@@ -94,8 +129,8 @@ fn control(args: &AnchorArgs, control: &str) -> i32 {
         let start = Start {
             kind: edges::Role::Anchor,
             exports,
-            about: crate::node::control::about(),
-            ops: Some(ops),
+            about: anchor_about(),
+            ops: Some(fresh_ops()),
         };
         stop_on_interrupt();
         return crate::node::control::main(start, wiring, channel, true);
@@ -115,8 +150,8 @@ fn control(args: &AnchorArgs, control: &str) -> i32 {
     let start = Start {
         kind: edges::Role::Anchor,
         exports,
-        about: crate::node::control::about(),
-        ops: Some(ops),
+        about: anchor_about(),
+        ops: None,
     };
     if let Ok(bound) = listener.local_addr() {
         let mut err = io::stderr().lock();
@@ -129,7 +164,8 @@ fn control(args: &AnchorArgs, control: &str) -> i32 {
         let _ = err.flush();
     }
     stop_on_interrupt();
-    crate::node::control::serve_tcp(start, wiring, listener, secret)
+    let many = Many::new(start, wiring, Arc::new(fresh_ops));
+    crate::node::control::serve_tcp(many, listener, secret)
 }
 
 /// The text of the first line of standard input where it is `{"secret": <text>}`, standard

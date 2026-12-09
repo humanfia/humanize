@@ -21,19 +21,28 @@ fn unb64(said: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-/// A controller started for one test, stopped when the test ends.
+/// A controller started for one test, stopped when the test ends, with the shared anchor of
+/// the test's own machine directory it started.
 struct Started {
     pid: i32,
     socket: PathBuf,
     record: PathBuf,
+    /// The record of the shared anchor, in the machine directory the test gives it.
+    anchor: PathBuf,
 }
 
 impl Drop for Started {
     fn drop(&mut self) {
-        let _ = nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(self.pid),
-            nix::sys::signal::Signal::SIGTERM,
-        );
+        let anchor = std::fs::read(&self.anchor)
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+            .and_then(|said| said["pid"].as_i64());
+        for pid in [Some(i64::from(self.pid)), anchor].into_iter().flatten() {
+            let _ = nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(pid as i32),
+                nix::sys::signal::Signal::SIGTERM,
+            );
+        }
     }
 }
 
@@ -48,6 +57,8 @@ fn start(dir: &Path, idle: &str, stdin: &str) -> Result<Started, String> {
         .arg("--record")
         .arg(&record)
         .args(["--idle", idle])
+        // The machine directory, where a shared anchor listens, is the test's own.
+        .env("XDG_RUNTIME_DIR", dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(std::fs::File::create(&errors).unwrap())
@@ -66,6 +77,7 @@ fn start(dir: &Path, idle: &str, stdin: &str) -> Result<Started, String> {
             pid: pid.parse().unwrap(),
             socket,
             record,
+            anchor: dir.join("hmz").join("anchor.json"),
         }),
         _ => Err(std::fs::read_to_string(&errors).unwrap_or_default()),
     }
@@ -334,6 +346,9 @@ fn an_anchor_carries_files_and_commands() {
     let checked = client.ok("targets.check", json!({"target": "local"}));
     assert!(checked["hostname"].is_string(), "{checked}");
     assert!(checked["pid"].is_number(), "{checked}");
+    // One anchor on a machine, shared, outliving the channel that asked.
+    let again = client.ok("targets.check", json!({"target": "local"}));
+    assert_eq!(again["pid"], checked["pid"]);
 
     let opened = client.ok(
         "anchors.open",

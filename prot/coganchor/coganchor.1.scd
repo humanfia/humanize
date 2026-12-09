@@ -10,6 +10,10 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 *coganchor* [*--no-ssh-reuse*] *anchor* *--control* stdio|tcp:[_host_:]_port_ [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
 
+*coganchor* [*--no-ssh-reuse*] *anchor* *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
+
+*coganchor* [*--no-ssh-reuse*] *attach* *anchor* [*--idle* _seconds_] [*--log-level* _level_]
+
 *coganchor* [*--no-ssh-reuse*] *controller* *--socket* _path_ *--record* _path_ [*--idle* _seconds_] [*--log-level* _level_]
 
 *coganchor* [*--no-ssh-reuse*] *host* *--socket* _path_ *--record* _path_ [*--stop-wait* _seconds_] [*--log-level* _level_] [*--*] _program_ [_arg_...]
@@ -20,9 +24,9 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 # DESCRIPTION
 
-*coganchor* has exactly the modes *cog*, *anchor*, *controller*, *host* and
-*internal*. No mode, or an unknown one, is a usage error. The help lists *cog*,
-*anchor*, *controller* and *host*. *internal* is reserved for *coganchor*
+*coganchor* has exactly the modes *cog*, *anchor*, *attach*, *controller*,
+*host* and *internal*. No mode, or an unknown one, is a usage error. The help
+lists *cog*, *anchor*, *controller*, *attach* and *host*. *internal* is reserved for *coganchor*
 starting itself and is not an interface.
 
 *controller*
@@ -49,9 +53,46 @@ starting itself and is not an interface.
 	{"secret": _text_} from standard input, then closes it, serves each
 	accepted TCP connection as a control channel inside TLS 1.3 PSK under
 	that secret, writes *hmz internal anchor serve listening* _host_ _port_
-	to standard error once bound, and runs until interrupted. The control
+	to standard error once bound, and runs until interrupted. Under
+	*--listen unix:*_path_ it is the user's shared anchor of the machine,
+	held apart from the calling process as *controller* is: while another
+	process holds _record_*.lock* it writes *hmz:* _record_ *is held by pid*
+	_pid_ and exits 1; otherwise it writes its record, binds _path_, points
+	its standard output and standard error at its log (see FILES), writes
+	*listening* _pid_ and a line feed to standard output, and the starting
+	process exits 0, the anchor running on in a session of its own. It
+	serves each connection to _path_ from a process of the same user as a
+	control channel, and closes any other. Each control channel, under any
+	*--control* or *--listen*, has its own exports, edges, commands and
+	tunnels, which end with it and with no other channel. Under *--listen*,
+	once no channel has been open for *--idle* seconds, or on SIGUSR1, it
+	stops listening: it removes _path_, releases its lock, serves the
+	channels already open to their end, and then exits 0. On SIGTERM or
+	SIGINT it ends every channel and exits 0; it ignores SIGHUP. The control
 	channel is _control.openrpc.json_; the wire between nodes is
 	_node.proto_.
+
+*attach anchor*
+	Run on a machine, by the controller down that machine's road: makes
+	standard input and output a control channel to the user's shared anchor
+	of the machine, the one listening on _anchor.sock_ in the machine
+	directory (see FILES). Where the anchor listening there runs a build
+	whose *digest* (in its record) is not this program's, it sends that
+	anchor SIGUSR1 and starts one of its own build in its place; where none
+	listens, it starts one, as *coganchor anchor --listen*
+	*unix:*_machine_*/anchor.sock* *--record* _machine_*/anchor.json* *--idle*
+	_seconds_, losing quietly to
+	another *attach* starting one at the same moment and using that one; an
+	anchor holding the lock but unreachable for 3 seconds is sent SIGUSR1.
+	It then carries bytes unread between its standard input and output and
+	the connection, ends the connection's writing half at the end of its
+	standard input, and exits 0 once the anchor ends the channel. A build's
+	*digest* is _digest_ where the program runs as *coganchor-*_digest_ (16
+	lowercase hex digits, as the controller ships it), and otherwise the
+	first 16 hex digits of the SHA-256 of its path, a NUL, its size in
+	decimal, a NUL, and its modification time as _seconds_*.*_nanoseconds_.
+	It exits 1 where no anchor comes to listen within 30 seconds or one
+	cannot be started.
 
 *cog*
 	A node beside an agent on the harness machine: it runs _program_ once,
@@ -134,12 +175,31 @@ channel.
 ## anchor
 
 *--control* stdio|tcp:[_host_:]_port_
-	Required. _host_ defaults to 127.0.0.1; _port_ 0 picks a free port.
+	Exactly one of *--control* and *--listen* is required. _host_ defaults
+	to 127.0.0.1; _port_ 0 picks a free port.
+
+*--listen* unix:_path_
+	_path_ absolute; it MUST be in a directory owned by the user and
+	writable by no other user, and is created with mode 0600 in place of
+	whatever is there. Requires *--record*.
+
+*--record* _path_
+	(*--listen*) The record file; see FILES. While another process holds
+	_path_*.lock*, the mode writes *hmz:* _path_ *is held by pid* _pid_ and
+	exits 1 without touching the socket.
+
+*--idle* _seconds_
+	(*--listen*) Positive number; default 600.
 
 *--export* _virtual_[:_real_]
 	Repeatable; split at the first *:*, _real_ defaulting to _virtual_. An
 	anchor given exports serves those alone and refuses exports from its
 	control channel; one given none serves what the channel configures.
+
+## attach anchor
+
+*--idle* _seconds_
+	Positive number; default 600. The *--idle* of an anchor it starts.
 
 ## cog
 
@@ -254,8 +314,10 @@ controller's *turns.start*.
 
 *0*
 	*--version* or a help was written; *cog* or *anchor* served until its
-	control channel ended or it was interrupted; *controller* or *host* is
-	listening apart from its starter, or *controller* stopped.
+	control channel ended or it was interrupted; *controller*, *host* or
+	*anchor --listen* is listening apart from its starter, or *controller* or
+	*anchor --listen* stopped; *attach anchor* carried its channel to its
+	end.
 
 *1*
 	A connection, protocol, operating-system or value error; the record is
@@ -290,12 +352,30 @@ _record_
 	_schemas/host-record.schema.json_.
 
 _record_*.lock*
-	Held with an exclusive flock(2) while the mode runs. A reader takes the
-	controller or host as running exactly while a shared flock on it cannot be
-	granted.
+	Held with an exclusive flock(2) while the mode runs; *anchor --listen*
+	releases it once it stops listening. A reader takes the controller, host
+	or anchor as running exactly while a shared flock on it cannot be granted.
+
+_record_ of *anchor --listen*
+	As the controller's, exactly *pid*, *started*, *socket*, *version*,
+	*protocol* (the node protocol) and *digest* (the *digest* of its build,
+	as under *attach anchor*). It does not remove it. JSON Schema:
+	_schemas/anchor-record.schema.json_.
+
+_record_ with its extension replaced by *.log*
+	The log of *anchor --listen*, mode 0600, made anew as it starts.
+
+_machine_*/anchor.sock*, _machine_*/anchor.json*, _machine_*/anchor.json.lock*, _machine_*/anchor.log*
+	The socket, record, lock and log of the user's shared anchor of the
+	machine, as *attach anchor* starts it. _machine_ is the machine
+	directory: *$XDG_RUNTIME_DIR/hmz* where *XDG_RUNTIME_DIR* names an
+	absolute directory of the user's, otherwise *hmz-*_uid_ in the temporary
+	directory (the first of *TMPDIR*, *TEMP*, *TMP*, _/tmp_, _/var/tmp_,
+	_/usr/tmp_ the user can write in), made with mode 0700.
 
 The socket, the record and the lock have their modification time renewed at
-least every 3600 seconds while the mode runs. The socket is removed on exit.
+least every 3600 seconds while the mode runs. The socket is removed on exit,
+and by *anchor --listen* as it stops listening.
 
 # EXAMPLES
 
@@ -305,6 +385,12 @@ Start a controller and wait for it to listen:
 echo '{"ice_servers": []}' | coganchor controller \\
     --socket "$XDG_RUNTIME_DIR/hmz/coganchor.sock" \\
     --record "$XDG_STATE_HOME/hmz/coganchor.json"
+```
+
+Reach this user's shared anchor of a machine over ssh, as the controller does:
+
+```
+ssh box '"$HOME/.cache/hmz/coganchor-0123456789abcdef" attach anchor'
 ```
 
 Serve a project directory over TCP for a *tcp://* target:

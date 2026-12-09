@@ -1,7 +1,7 @@
 //! `coganchor`: the command line, routed to the part of a session it names.
 
 use clap::Parser;
-use coganchor::cli::{Cli, Internal, Mode};
+use coganchor::cli::{Attach, Cli, Internal, Mode};
 
 fn main() {
     let cli = Cli::parse();
@@ -13,6 +13,7 @@ fn main() {
         Mode::Anchor(args) => coganchor::anchor::main(args),
         Mode::Host(args) => coganchor::host::main(args),
         Mode::Controller(args) => coganchor::controller::main(args),
+        Mode::Attach(Attach::Anchor(args)) => coganchor::anchor::attach::main(args),
         Mode::Internal(Internal::Fence(args)) => coganchor::fence::main(args),
         Mode::Internal(Internal::Cred(args)) => cred(args),
         Mode::Internal(Internal::Able(args)) => {

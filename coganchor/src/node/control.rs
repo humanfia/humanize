@@ -4,7 +4,9 @@
 //! answers calls and sends notifications, and never calls. `coganchor cog|anchor --control
 //! stdio` serves one channel on standard input and output, a carrier the controller trusts;
 //! `coganchor anchor --control tcp:…` serves one per TCP connection, inside TLS-PSK under the
-//! secret of its first line ([`serve_tcp`]).
+//! secret of its first line ([`serve_tcp`]), and `coganchor anchor --listen unix:…` one per
+//! connection to its Unix-domain socket (`crate::anchor::daemon`): both through [`Many`], each
+//! channel with operations, edges and exports of its own.
 //!
 //! This module serves `node.hello`, `node.configure`, `link.listen`, `link.dial`,
 //! `link.signal`, `link.splice` and `link.close`, and sends `node.status` and `link.signal`.
@@ -37,7 +39,7 @@ use crate::node::edges::{
 use crate::node::relay;
 
 /// The node protocol.
-pub const PROTOCOL: &str = "1.1.0";
+pub const PROTOCOL: &str = "1.2.0";
 
 /// The longest line read.
 const MAX_LINE: usize = 32 * 1024 * 1024;
@@ -159,7 +161,7 @@ pub fn main(start: Start, wiring: Wiring, channel: (OwnedFd, OwnedFd), threads: 
     0
 }
 
-fn runtime(threads: bool) -> io::Result<tokio::runtime::Runtime> {
+pub(crate) fn runtime(threads: bool) -> io::Result<tokio::runtime::Runtime> {
     if threads {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -171,19 +173,75 @@ fn runtime(threads: bool) -> io::Result<tokio::runtime::Runtime> {
     }
 }
 
-/// `coganchor anchor --control tcp:…`: serves a control channel on every connection to
-/// `listener`, each inside TLS-PSK under `secret` and with edges of its own, until interrupted.
-pub fn serve_tcp(
+/// Makes the operations of one more control channel.
+pub type Fresh = Arc<dyn Fn() -> Arc<dyn Ops> + Send + Sync>;
+
+/// A node serving many control channels at once, each with operations ([`Fresh`]), edges and
+/// exports of its own, and counting those still open.
+#[derive(Clone)]
+pub struct Many {
     start: Start,
     wiring: Wiring,
-    listener: std::net::TcpListener,
-    secret: String,
-) -> i32 {
+    fresh: Fresh,
+    open: Arc<tokio::sync::watch::Sender<usize>>,
+}
+
+/// Counts one channel as open for as long as it is held.
+struct Open(Arc<tokio::sync::watch::Sender<usize>>);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.send_modify(|open| *open -= 1);
+    }
+}
+
+impl Many {
+    pub fn new(start: Start, wiring: Wiring, fresh: Fresh) -> Many {
+        Many {
+            start,
+            wiring,
+            fresh,
+            open: Arc::new(tokio::sync::watch::channel(0).0),
+        }
+    }
+
+    /// How many channels are open, and word of every change.
+    pub fn open(&self) -> tokio::sync::watch::Receiver<usize> {
+        self.open.subscribe()
+    }
+
+    /// Serves one control channel on `reader` and `writer` until it ends, with operations of
+    /// its own. It counts as open from this call on, before the future is first polled.
+    pub fn serve<R, W>(
+        &self,
+        reader: R,
+        writer: W,
+    ) -> impl Future<Output = ()> + Send + 'static + use<R, W>
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
+        self.open.send_modify(|open| *open += 1);
+        let open = Open(Arc::clone(&self.open));
+        let mut start = self.start.clone();
+        start.ops = Some((self.fresh)());
+        let wiring = self.wiring.clone();
+        async move {
+            let _open = open;
+            serve(start, wiring, reader, writer).await;
+        }
+    }
+}
+
+/// `coganchor anchor --control tcp:…`: serves a control channel on every connection to
+/// `listener`, each inside TLS-PSK under `secret` and with operations and edges of its own,
+/// until interrupted.
+pub fn serve_tcp(many: Many, listener: std::net::TcpListener, secret: String) -> i32 {
     let runtime = match runtime(true) {
         Ok(runtime) => runtime,
         Err(error) => return crate::exit::failed(error),
     };
-    let identity = match wiring.psk.identity(&secret) {
+    let identity = match many.wiring.psk.identity(&secret) {
         Ok(identity) => identity,
         Err(error) => return crate::exit::failed(error),
     };
@@ -198,17 +256,18 @@ pub fn serve_tcp(
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
             };
-            let (start, wiring) = (start.clone(), wiring.clone());
+            let many = many.clone();
             let (secret, identity) = (secret.clone(), identity.clone());
             tokio::spawn(async move {
                 let _ = stream.set_nodelay(true);
                 let lookup: Lookup =
                     Arc::new(move |offered: &str| (offered == identity).then(|| secret.clone()));
-                let secured = within(HANDSHAKE, wiring.psk.answer(Box::new(stream), lookup)).await;
+                let secured =
+                    within(HANDSHAKE, many.wiring.psk.answer(Box::new(stream), lookup)).await;
                 match secured {
                     Ok((_, carrier)) => {
                         let (reader, writer) = tokio::io::split(carrier);
-                        serve(start, wiring, reader, writer).await;
+                        many.serve(reader, writer).await;
                     }
                     Err(error) => tracing::warn!("control connection from {peer}: {error}"),
                 }
