@@ -70,9 +70,7 @@ from .hooks import (
 from .human import HumanAgent, HumanSession
 from .kimi import KimiCodeCLIAgent, KimiCodeCLIAgentConfig, KimiCodeCLISession
 from .litellm import LiteLLMAgent, LiteLLMAgentConfig, LiteLLMSession
-from .mimo import MimoCodeAgent, MimoCodeAgentConfig, MimoCodeSession
 from .minimax import MiniMaxCodeAgent, MiniMaxCodeAgentConfig, MiniMaxCodeSession
-from .opencode import OpencodeAgent, OpencodeAgentConfig, OpencodeSession
 from .tools import Toolbox
 
 #: What each coding agent CLI is driven by here, under the name a command line calls it --
@@ -90,8 +88,6 @@ DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "kimi": (KimiCodeCLIAgent, KimiCodeCLIAgentConfig),
     "litellm": (LiteLLMAgent, LiteLLMAgentConfig),
     "mcode": (MiniMaxCodeAgent, MiniMaxCodeAgentConfig),
-    "mimo": (MimoCodeAgent, MimoCodeAgentConfig),
-    "opencode": (OpencodeAgent, OpencodeAgentConfig),
 }
 
 
@@ -189,17 +185,11 @@ __all__ = [
     "LiteLLMSession",
     "McpServer",
     "Meter",
-    "MimoCodeAgent",
-    "MimoCodeAgentConfig",
-    "MimoCodeSession",
     "MiniMaxCodeAgent",
     "MiniMaxCodeAgentConfig",
     "MiniMaxCodeSession",
     "Moment",
     "Occasion",
-    "OpencodeAgent",
-    "OpencodeAgentConfig",
-    "OpencodeSession",
     "Question",
     "Reading",
     "ReflectiveCommand",

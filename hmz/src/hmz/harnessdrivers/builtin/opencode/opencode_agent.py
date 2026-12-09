@@ -6,8 +6,9 @@ of it rather than a conversation held open on a server. What it writes on stdout
 ``--format json`` is a protocol rather than the agent talking: the events of the turn, one per
 line, which is where the session it opened, what it reached for and what it spent all are.
 
-mimocode is the same program under another name, and is driven from here: what differs is what
-the command is called and which of its own variables it takes.
+mimocode is the same program under another name, and is driven by these classes, subclassed in
+its own driver (:mod:`hmz.harnessdrivers.builtin.mimo`): what differs is what the command is
+called and which of its own variables it takes.
 
 In a chat, a `/` command and an `@` file are what a run can carry, and each is a flag of
 ``opencode run`` rather than words for it to read: a run sends its message to the server as
@@ -34,17 +35,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.coganchor.launch import run
-
-from .base import AgentBase, CommandSessionBase
-from .config import AgentConfig, Unserved
-from .event import Event, Failed, Usage
-from .native import NativeCommand
+from hmz.harnessdrivers.engine import (
+    AgentBase,
+    AgentConfig,
+    CommandSessionBase,
+    Event,
+    Failed,
+    NativeCommand,
+    Unserved,
+    Usage,
+    run,
+    runs_elsewhere,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
-    from hmz.coganchor.fence import Fence
+    from hmz.harnessdrivers.engine import Fence
 
 #: What each kind of event reads as. A step beginning or ending is the turn's own plumbing,
 #: and is read for what it cost rather than shown. `reasoning` arrives only where the turn was
@@ -605,10 +612,8 @@ class OpencodeSession(CommandSessionBase):
         Returns:
           The directory holding each one's `SKILL.md`.
         """
-        from hmz.coganchor.anchor import elsewhere
-
         anchor = self._agent.anchor
-        if anchor is not None and (anchor.native or elsewhere(anchor)):
+        if anchor is not None and (anchor.native or runs_elsewhere(anchor)):
             return []
         return [str(one.at) for one in self._carrying() if one.name]
 

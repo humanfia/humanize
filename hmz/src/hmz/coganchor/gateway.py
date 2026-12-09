@@ -119,7 +119,7 @@ _ANY = "0"
 #: base URL with the API's version in it and add only the operation, as OpenAI's SDKs do --
 #: where Anthropic's add `/v1/messages` themselves, and a CLI that adds the whole OpenAI path
 #: itself is given the bare URL by not being here.
-_VERSIONED_FOR = frozenset({"opencode", "mimo"})
+_VERSIONED_FOR: frozenset[str] = frozenset()
 _VERSIONED = "/v1"
 
 #: What asks it, past any proxy the environment names.

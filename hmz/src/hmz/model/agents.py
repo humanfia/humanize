@@ -20,8 +20,10 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 __all__ = [
+    "Found",
     "How",
     "NativeCommand",
     "Runs",
@@ -132,6 +134,33 @@ Sigil = Literal["/", "$", "!", "@"]
 #: harness's interface would have, and ``refuse`` turns it away, since only the harness's own
 #: interactive interface serves it.
 How = Literal["pass", "call", "emulate", "refuse"]
+
+
+class Found(NamedTuple):
+    """One session a harness had of its own, which a chat may list and carry on.
+
+    Here, at the bottom, because what lists one is the harness's driver -- the one that knows
+    where its CLI keeps them -- and what holds the list is the runtime: neither is the other's.
+
+    Attributes:
+      harness: The CLI that had it.
+      ident: What that CLI calls it.
+      title: The first line it was told, or "" where its head says none.
+      began: When it began, as its log first says, else when its log was last written.
+      updated: When its log was last written.
+      cwd: Where it worked.
+      model: The model it last ran on, or "" where its log says none.
+      log: Its log.
+    """
+
+    harness: str
+    ident: str
+    title: str
+    began: str
+    updated: str
+    cwd: str
+    model: str
+    log: Path
 
 
 @dataclass(frozen=True, slots=True)

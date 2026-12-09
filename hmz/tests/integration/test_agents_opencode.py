@@ -17,14 +17,18 @@ from hmz.coganchor.agents import (
     AgentBase,
     AgentConfig,
     Failed,
-    MimoCodeAgent,
-    MimoCodeAgentConfig,
-    OpencodeAgent,
-    OpencodeAgentConfig,
     ReflectiveTool,
 )
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.gateway import gatewayable
+from hmz.harnessdrivers.builtin.mimo.mimo_agent import (
+    MimoCodeAgent,
+    MimoCodeAgentConfig,
+)
+from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
+    OpencodeAgent,
+    OpencodeAgentConfig,
+)
 from tests.homes import setting
 from tests.integration.doubles_agents import (
     CHATTING,

@@ -41,8 +41,6 @@ PRODUCTS: Mapping[str, str] = {
     "kimi": "Kimi Code",
     "litellm": "LiteLLM",
     "mcode": "MiniMax Code",
-    "mimo": "MiMo Code",
-    "opencode": "OpenCode",
 }
 
 #: The driver that starts no program: a model called from the daemon's own process, which

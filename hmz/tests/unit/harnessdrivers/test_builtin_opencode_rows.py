@@ -1,4 +1,4 @@
-"""opencode and mimocode, which keep the same three tables in databases of their own name."""
+"""opencode's and mimocode's drivers read into a trace: the same three tables, two databases."""
 
 from __future__ import annotations
 
@@ -9,13 +9,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.runtime.tracing.readers import mimo, opencode
+from hmz.harnessdrivers.builtin.mimo import mimo_driver
+from hmz.harnessdrivers.builtin.opencode import opencode_driver
 from tests.unit.runtime.tracing.logs import ALL
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from hmz.runtime.tracing.session import Session
+    from hmz.harnessdrivers.engine import Session
 
 T0 = 1_767_225_600
 WORKSPACE = "/work/repo"
@@ -25,8 +26,16 @@ FULL = "id, directory, title, parent_id, version, agent, model, time_created"
 FORK = "id, directory, title, parent_id, time_created"
 
 READERS = [
-    pytest.param(opencode.collect, opencode.DATABASE, "opencode", FULL, id="opencode"),
-    pytest.param(mimo.collect, mimo.DATABASE, "mimo", FORK, id="mimo"),
+    pytest.param(
+        opencode_driver.OpencodeDriver().collect,
+        opencode_driver.DATABASE,
+        "opencode",
+        FULL,
+        id="opencode",
+    ),
+    pytest.param(
+        mimo_driver.MimoDriver().collect, mimo_driver.DATABASE, "mimo", FORK, id="mimo"
+    ),
 ]
 
 
@@ -241,12 +250,14 @@ def test_missing_or_unreadable_database_is_no_sessions(
 
 
 def test_window_cuts_messages(tmp_path: Path) -> None:
-    store = Store(tmp_path / opencode.DATABASE, FULL)
+    store = Store(tmp_path / opencode_driver.DATABASE, FULL)
     store.session("s")
     store.message("a", "s", 1, None, role="user")
     store.message("b", "s", 50, None, role="user")
     store.close()
-    [session] = opencode.collect(tmp_path, None, None, (T0, T0 + 10))
+    [session] = opencode_driver.OpencodeDriver().collect(
+        tmp_path, None, None, (T0, T0 + 10)
+    )
     assert [(a.name, a.start, a.end) for a in session.actions] == [
         ("turn: ", T0 + 1, T0 + 1)
     ]
