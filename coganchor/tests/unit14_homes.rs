@@ -648,7 +648,10 @@ fn what_a_merge_made_its_own_is_never_written_back() {
         variable: s(""),
         default: s(".gemini/antigravity-cli"),
         flag: s("--app_data_dir"),
-        merges: vec![(s("hmz.harnessdrivers.builtin.agy.agy_agent:_agents"), s("null"))],
+        merges: vec![(
+            s("hmz.harnessdrivers.builtin.agy.agy_agent:_agents"),
+            s("null"),
+        )],
         ..Virtual::default()
     };
 
