@@ -7,8 +7,8 @@ turn. Run it by naming it: `uv run pytest e2e/docs/test_docs_user_usage.py`.
 
 Two things are staged that the world comes without:
 
-- prices: a file of made-up list prices for the stand-in's models, read as `HUMANIZE_PRICES`
-  names it, since nothing is fetched here and a model nobody prices is shown with no money;
+- prices: a file of made-up list prices for the stand-in's models, named by the setting
+  `prices`, since nothing is fetched here and a model nobody prices is shown with no money;
 - earlier days: every chat and epic of a scene is run now, so some are then written down as
   begun a few days ago -- each moment of their records moved back by whole days, and their
   directories named for it -- for a page of spending by day to have more than today on it.
@@ -32,6 +32,7 @@ from e2e.web.doubles_browser import go
 from hmz.coganchor import prices
 from hmz.rpc.errors import RpcError
 from hmz.runtime.kept import Runs
+from tests.homes import setting
 from tests.integration.doubles_tui import screen, shows, until
 
 if TYPE_CHECKING:
@@ -78,7 +79,7 @@ def _priced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *models: str) -> No
             }
         )
     )
-    monkeypatch.setenv("HUMANIZE_PRICES", str(at))
+    setting("prices", value=str(at))
     # One list is held per process: a scene run after another reads its own, not the last's.
     monkeypatch.setattr(prices, "_listing", None)
     monkeypatch.setattr(prices, "_read_from", None)

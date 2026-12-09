@@ -59,7 +59,7 @@ Under **New daemon**, select a connection kind, fill in the fields, and click **
 | Kind | What to fill |
 | --- | --- |
 | **SSH** | **Name** and a **Host** from `~/.ssh/config`. Or select **Custom** and fill **Host**, **User**, **Port**, **Identity file**, **Proxy jump**, and **SSH options**. |
-| **TCP** | **Name**, **Host**, **Port**, and **Secret**. |
+| **TCP** | **Name**, **Address** (`host:port`), and **Secret**. |
 | **P2P** | **Name** and **Secret**. |
 
 ![The New daemon form on SSH, with the host gpu-box picked from the ssh config](/shots/user-daemons-ssh.svg)

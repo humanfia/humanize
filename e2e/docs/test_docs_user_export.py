@@ -93,7 +93,8 @@ def _exported(world: World, name: str) -> Path:
     downloads.mkdir(exist_ok=True)
     with world.page(desktop=True) as page:
         _open(page, name)
-        export = page.locator("[data-hmz=bar]").get_by_role("button", name="Export")
+        page.locator("[data-hmz=epic-menu]").click()
+        export = page.get_by_role("menuitem", name="Export")
         with page.expect_download() as saving:
             export.click()
         archive = downloads / saving.value.suggested_filename
@@ -149,8 +150,10 @@ def test_an_epic_is_exported_from_its_page_and_its_menu(world: World) -> None:
     name = _ran(world)
     with world.page(desktop=True) as page:
         _open(page, name)
-        bar = page.locator("[data-hmz=bar]")
-        export = bar.get_by_role("button", name="Export")
+        # The menu beside the epic's title, where Export is.
+        page.locator("[data-hmz=epic-menu]").click()
+        export = page.get_by_role("menuitem", name="Export")
+        expect(export).to_be_visible()
         export.hover()
         page.wait_for_timeout(500)
         shots.web(
