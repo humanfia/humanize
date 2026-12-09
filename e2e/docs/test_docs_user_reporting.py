@@ -6,13 +6,15 @@ lists `What is sent` reads out; the version a command prints, and the button tha
 epic to attach. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_user_reporting.py`.
 
-Nothing is reported from here: every scene but the first-start question runs under
-`HUMANIZE_SENTRY=off`, as the whole suite does, and that one leaves the question unanswered
-with the reporter's start taken away as well.
+Nothing is reported from here: every scene but the first-start question runs with reports
+answered off in its settings, as the whole suite does, and that one leaves the question
+unanswered with the reporter's start taken away as well.
 """
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from playwright.sync_api import expect
@@ -49,10 +51,23 @@ async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
     await pilot.pause()
 
 
+def _unasked() -> None:
+    """Takes the answer to whether to report out of the settings: nobody has been asked."""
+    settings = Path(os.environ["XDG_CONFIG_HOME"]) / "hmz" / "settings.toml"
+    settings.write_text(
+        "".join(
+            line
+            for line in settings.read_text().splitlines(keepends=True)
+            if not line.startswith("enable_sentry")
+        )
+    )
+
+
 # -- in the app -----------------------------------------------------------------------
 
 
 def test_the_switch_in_the_app(world: World) -> None:
+    _unasked()
     with world.page(desktop=True) as page:
         go(page, "/settings/general")
         dialog = page.get_by_role("dialog", name="Settings")
@@ -83,10 +98,19 @@ def test_an_epic_is_exported_to_attach(world: World) -> None:
         expect(page.get_by_role("link", name="Resume").first).to_be_visible()
         expect(page.get_by_text("Reading handovers")).to_have_count(0)
         bar = page.locator("[data-hmz=bar]")
-        export = bar.get_by_role("button", name="Export")
+        # The menu beside the epic's title, where Export is.
+        bar.locator("[data-hmz=epic-menu]").click()
+        export = page.get_by_role("menuitem", name="Export")
+        expect(export).to_be_visible()
         export.hover()
         page.wait_for_timeout(500)
-        shots.web(page, f"{_PAGE}-export", clip=bar, pad=40, pointer=export)
+        shots.web(
+            page,
+            f"{_PAGE}-export",
+            clip=page.get_by_role("menu"),
+            pad=12,
+            pointer=export,
+        )
 
 
 # -- in the terminal ------------------------------------------------------------------
@@ -98,9 +122,9 @@ async def test_the_question_at_first_start(
     from hmz.runtime import telemetry
     from hmz.runtime.settings import Settings
 
-    # A machine nobody has asked: no answer in the environment and none written down. And
-    # nothing can start reporting from here, whatever a key does.
-    monkeypatch.delenv("HUMANIZE_SENTRY")
+    # A machine nobody has asked: no answer written down. And nothing can start reporting
+    # from here, whatever a key does.
+    _unasked()
     monkeypatch.setattr(telemetry, "start", lambda: False)
     telemetry.again()
     try:
@@ -118,7 +142,6 @@ async def test_the_question_at_first_start(
             await pilot.press("right", "enter")
             await shows(pilot, "Error reporting is disabled")
     finally:
-        monkeypatch.setenv("HUMANIZE_SENTRY", "off")
         telemetry.again()
     assert Settings(world.home).enable_sentry is False
 

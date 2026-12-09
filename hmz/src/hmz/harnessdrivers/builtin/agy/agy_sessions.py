@@ -2,8 +2,9 @@
 
 Every conversation is a row of the summaries database Antigravity keeps under its home, beside
 its own database under `conversations/`; listing a workspace's is one query of the first,
-opened read-only. Moved here from :mod:`hmz.runtime.doing.adopting`, whose `_STORED` entry it
-was, which still caches what this reads and asks it only once the database has been written.
+opened read-only, each row a :class:`~hmz.model.agents.Found`. Moved here from
+:mod:`hmz.runtime.doing.adopting`, whose `_STORED` entry it was, which still caches what this
+reads and asks it only once the database has been written.
 """
 
 from __future__ import annotations
@@ -12,41 +13,19 @@ import datetime
 import json
 import sqlite3
 import urllib.parse
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, cast
+
+from hmz.model.agents import Found
 
 from .agy_traces import CONVERSATIONS, SUMMARIES
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["SUMMARIES", "Summarised", "summarised"]
+__all__ = ["SUMMARIES", "summarised"]
 
 #: How long a title is, at most: as long as any other harness's session's.
 _TITLE = 240
-
-
-class Summarised(NamedTuple):
-    """One conversation, with every field `hmz.runtime.doing.adopting.Found` is made of.
-
-    Attributes:
-      harness: The CLI that had it.
-      ident: What that CLI calls it.
-      title: The first line it was told, or "" where nothing says one.
-      began: When its database was last written: nothing says when it began.
-      updated: The same.
-      cwd: Where it worked: one workspace of those it names.
-      model: Nothing: the summary names none.
-      log: Its database.
-    """
-
-    harness: str
-    ident: str
-    title: str
-    began: str
-    updated: str
-    cwd: str
-    model: str
-    log: Path
 
 
 def _moment(seconds: float) -> str:
@@ -63,9 +42,9 @@ def _queried(store: Path, query: str) -> list[sqlite3.Row]:
         connection.close()
 
 
-def summarised(harness: str, store: Path) -> list[Summarised]:
+def summarised(harness: str, store: Path) -> list[Found]:
     """Every conversation Antigravity summarises that no other one started, per workspace."""
-    found: list[Summarised] = []
+    found: list[Found] = []
     for row in _queried(
         store,
         "select * from conversation_summaries where parent_conversation_id = ''",
@@ -79,7 +58,7 @@ def summarised(harness: str, store: Path) -> list[Summarised]:
         except (OSError, TypeError, ValueError):
             continue
         found += [
-            Summarised(
+            Found(
                 harness=harness,
                 ident=str(row["conversation_id"]),
                 title=told.strip().partition("\n")[0][:_TITLE],

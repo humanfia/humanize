@@ -7,8 +7,8 @@ stopped by a limit, and warned of a cost limit over a model nobody prices. Run i
 it: `uv run pytest e2e/docs/test_docs_user_budgets.py`.
 
 A price list is staged for the scenes that show a cost counted, since the world comes with
-none: a file of made-up list prices for the stand-in's models, read as `HUMANIZE_PRICES`
-names it. The scene of the unpriced model leaves the world as it comes, with no list.
+none: a file of made-up list prices for the stand-in's models, named by the setting
+`prices`. The scene of the unpriced model leaves the world as it comes, with no list.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from e2e.web.doubles_browser import go
 from hmz.coganchor import prices
 from hmz.tui.flows import Flows
 from hmz.tui.pick import Configures, Confirms
+from tests.homes import setting
 from tests.integration.doubles_tui import on, onto, screen, shows, until
 
 if TYPE_CHECKING:
@@ -77,7 +78,7 @@ def priced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             }
         )
     )
-    monkeypatch.setenv("HUMANIZE_PRICES", str(at))
+    setting("prices", value=str(at))
     # One list is held per process: a scene run after another reads its own, not the last's.
     monkeypatch.setattr(prices, "_listing", None)
     monkeypatch.setattr(prices, "_read_from", None)
