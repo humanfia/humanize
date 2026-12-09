@@ -5,7 +5,8 @@ import { test } from 'node:test'
 import { EFFORTS, HARNESSES, effortName, harnessName, learnHarnesses, modelName, modelRoute, verseName } from '../static/names.js'
 
 test('every harness Humanize drives is named as its vendor names it, one unknown as written', () => {
-  // The ids of `DRIVEN` (hmz/src/hmz/coganchor/agents/__init__.py).
+  // The ids of `DRIVEN` (hmz/src/hmz/coganchor/agents/__init__.py) and of hmz's own harness
+  // drivers (hmz/src/hmz/harnessdrivers/builtin/).
   const driven = ['agy', 'claude', 'codex', 'cursor-agent', 'dsh', 'grok', 'kimi', 'litellm', 'mcode', 'mimo', 'omp', 'opencode', 'pi', 'qwen']
   assert.deepEqual(Object.keys(HARNESSES).sort(), driven)
   // The other ids a harness is asked for by (`aliases`, hmz/src/hmz/coganchor/backends.py).

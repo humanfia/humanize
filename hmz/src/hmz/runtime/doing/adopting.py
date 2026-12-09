@@ -26,7 +26,6 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz import data
 from hmz.coganchor import backends
 from hmz.model.agents import Found
-from hmz.runtime.tracing.readers import agy
 from hmz.runtime.tracing.session import mapping
 
 if TYPE_CHECKING:
@@ -94,7 +93,7 @@ CARRIED = ("grok", "pi", "omp")
 
 #: The harnesses whose own sessions are listed, and so can be read: those that keep a
 #: session as a log, and those that keep every session as rows of one database.
-HARNESSES = (*_LAID, "agy")
+HARNESSES = (*_LAID,)
 
 #: What is installed of a harness that is a package of this Python and no program.
 _PACKAGES = {"dsh": "deepseek_harness"}
@@ -203,52 +202,9 @@ def _moment(seconds: float) -> str:
     return datetime.datetime.fromtimestamp(seconds, datetime.UTC).isoformat()
 
 
-def _queried(store: Path, query: str) -> list[sqlite3.Row]:
-    """What one query answers of a database that is its harness's own: only ever read."""
-    connection = sqlite3.connect(f"{store.as_uri()}?mode=ro", uri=True)
-    connection.row_factory = sqlite3.Row
-    try:
-        return list(connection.execute(query))
-    finally:
-        connection.close()
-
-
-def _summarised(harness: str, store: Path) -> list[Found]:
-    """Every conversation Antigravity summarises that no other one started, per workspace."""
-    found: list[Found] = []
-    for row in _queried(
-        store,
-        "select * from conversation_summaries where parent_conversation_id = ''",
-    ):
-        log = store.parent / agy.CONVERSATIONS / f"{row['conversation_id']}.db"
-        # Titled by what it was first told, where the CLI gave it no title of its own.
-        told = str(row["title"] or ("preview" in row.keys() and row["preview"]) or "")  # noqa: SIM118 -- a Row is no mapping
-        try:
-            written = _moment(log.stat().st_mtime)
-            uris: object = json.loads(row["workspace_uris"])
-        except (OSError, TypeError, ValueError):
-            continue
-        found += [
-            Found(
-                harness=harness,
-                ident=str(row["conversation_id"]),
-                title=told.strip().partition("\n")[0][:_TITLE],
-                began=written,
-                updated=written,
-                cwd=urllib.parse.unquote(urllib.parse.urlsplit(str(uri)).path),
-                model="",
-                log=log,
-            )
-            for uri in cast("list[Any]", uris if isinstance(uris, list) else [])
-        ]
-    return found
-
-
 #: Each harness that keeps its sessions as rows: the database they are in, under its home,
 #: and what reads every one of them out of it.
-_STORED: dict[str, tuple[str, Callable[[str, Path], list[Found]]]] = {
-    "agy": (agy.SUMMARIES, _summarised),
-}
+_STORED: dict[str, tuple[str, Callable[[str, Path], list[Found]]]] = {}
 
 
 def _adoption(harness: str) -> Adoption | None:

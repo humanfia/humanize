@@ -14,7 +14,8 @@ agent (:class:`Moment`, :class:`Occasion`, :class:`Verdict` ...), the helpers th
 program as a turn of this run starts one (:func:`popen`, :func:`run`), a CLI's home built for
 one run (:func:`merged`, :func:`merger`), the preload that watches a Node CLI from inside
 (:func:`preloaded`), the flow's own tools served to a CLI (:class:`Toolbox`, :func:`serve`),
-and the session readers a trace is built of (:class:`Session`, :class:`Action`, ...).
+and the session readers a trace is built of (:class:`Session`, :class:`Action`, ..., and
+:mod:`wire`, protobuf read by field number with no schema to read it against).
 
 Everything here is the very object Humanize's own drivers use, re-exported: a package
 importing it from here rather than from `hmz.coganchor` keeps working when the engine's
@@ -129,6 +130,7 @@ from hmz.coganchor.homes import Home, Virtual, merged, merger
 from hmz.coganchor.launch import popen, run, signalled, spawnable
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers.redirect import supervises
+from hmz.runtime.tracing.readers import _wire as wire
 from hmz.runtime.tracing.session import (
     Action,
     Session,
@@ -248,6 +250,7 @@ __all__ = [
     "title_of",
     "truncate",
     "wanted",
+    "wire",
 ]
 
 

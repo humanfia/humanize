@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.agy`: Antigravity's CLI held open on stream-json, or one `--print`."""
+"""`hmz.harnessdrivers.builtin.agy.agy_agent`: agy held open on stream-json, or one `--print`."""
 
 from __future__ import annotations
 
@@ -16,9 +16,6 @@ import pytest
 
 from hmz.coganchor import fence, gateway, providers
 from hmz.coganchor.agents import (
-    AntigravityCLIAgent,
-    AntigravityCLIAgentConfig,
-    AntigravityCLISession,
     Failed,
     ReflectiveTool,
     Toolbox,
@@ -27,10 +24,22 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import build
+from hmz.harnessdrivers.builtin.agy.agy_agent import (
+    AntigravityCLIAgent,
+    AntigravityCLIAgentConfig,
+    AntigravityCLISession,
+)
 from hmz.model.accounts import Provider
-
-from .doubles_u4 import fenceable
-from .doubles_u5 import afar, carried, configured, heard, line, option, spawning
+from tests.unit.coganchor.agents.doubles_u4 import fenceable
+from tests.unit.coganchor.agents.doubles_u5 import (
+    afar,
+    carried,
+    configured,
+    heard,
+    line,
+    option,
+    spawning,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable

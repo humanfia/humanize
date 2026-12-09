@@ -14,7 +14,6 @@ from hmz.coganchor import backends
 
 from . import chrome
 from .readers import (
-    agy,
     dsh,
     grok,
     litellm,
@@ -31,7 +30,6 @@ if TYPE_CHECKING:
 #: Which reader reads which backend's logs. Where those logs are, and in what order the
 #: backends are gone through, is :mod:`hmz.coganchor.backends`.
 _READERS = {
-    "agy": agy.collect,
     "dsh": dsh.collect,
     "grok": grok.collect,
     "litellm": litellm.collect,

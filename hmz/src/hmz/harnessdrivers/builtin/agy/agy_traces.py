@@ -1,10 +1,10 @@
-"""Collector for Antigravity conversations, which are protobuf in a database apiece.
+"""Antigravity's driver's reader of its conversations, which are protobuf in a database apiece.
 
 A directory of `conversations/<id>.db`, one SQLite file per conversation, whose
 `steps` table holds a row per step with its `metadata` as a protobuf message --
 and no schema anywhere on this machine to read that message against. So it is
 read by field number, which is the half of the wire format that describes itself;
-:mod:`hmz.runtime.tracing.readers._wire` is that reading, and what the numbers
+:data:`hmz.harnessdrivers.engine.wire` is that reading, and what the numbers
 mean is worked out here. Checked against `agy` built on go1.28, over the 21
 conversations on the machine this was written against.
 
@@ -41,8 +41,7 @@ import json
 import sqlite3
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.runtime.tracing.readers import _wire
-from hmz.runtime.tracing.session import (
+from hmz.harnessdrivers.engine import (
     Action,
     Session,
     summarize,
@@ -50,6 +49,7 @@ from hmz.runtime.tracing.session import (
     truncate,
     wanted,
 )
+from hmz.harnessdrivers.engine import wire as _wire
 
 if TYPE_CHECKING:
     import pathlib

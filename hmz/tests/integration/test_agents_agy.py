@@ -18,14 +18,16 @@ import pytest
 
 from hmz.coganchor import providers
 from hmz.coganchor.agents import (
-    AntigravityCLIAgent,
-    AntigravityCLIAgentConfig,
     Failed,
     ReflectiveTool,
     Unserved,
 )
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.gateway import gatewayable
+from hmz.harnessdrivers.builtin.agy.agy_agent import (
+    AntigravityCLIAgent,
+    AntigravityCLIAgentConfig,
+)
 from tests.homes import rehome, setting
 from tests.integration.doubles_agents import (
     Endpoint,

@@ -132,7 +132,7 @@
       "default": ".gemini/antigravity-cli",
       "lodges": "skills",
       "flag": "--app_data_dir",
-      "merges": [["hmz.coganchor.agents.agy:_agents", null]]
+      "merges": [["hmz.harnessdrivers.builtin.agy.agy_agent:_agents", null]]
     },
     "user": [
       {"path": "user/.gemini/antigravity-cli/agents/mine.md", "text": "the user's own\n"},
@@ -148,7 +148,7 @@
       "variable": "",
       "default": ".gemini/antigravity-cli",
       "flag": "--app_data_dir",
-      "merges": [["hmz.coganchor.agents.agy:_agents", null]]
+      "merges": [["hmz.harnessdrivers.builtin.agy.agy_agent:_agents", null]]
     },
     "user": [],
     "session": []

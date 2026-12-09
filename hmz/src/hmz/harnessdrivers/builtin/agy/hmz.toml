@@ -1,0 +1,14 @@
+# Antigravity CLI, `agy`: a harness driver of Humanize's own, found and loaded as any other is.
+format = "0"
+type = "harness-driver"
+id = "agy"
+name = "Antigravity"
+description = "Google's Antigravity CLI, held open on its stream-json protocol."
+
+[driver]
+object = "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver"
+aliases = ["antigravity"]
+# It neither forks nor answers a hook a flow hangs: the whole of what it serves is a turn.
+agent-mixins = []
+reflective = ["cli", "mcp"]
+environment = true

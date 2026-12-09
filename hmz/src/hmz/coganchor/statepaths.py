@@ -30,10 +30,6 @@ class AgentProfile:
 
 PROFILES: tuple[AgentProfile, ...] = (
     AgentProfile(
-        name="agy",
-        state_paths=("~/.gemini",),
-    ),
-    AgentProfile(
         name="dsh",
         state_paths=("~/.dsh",),
     ),
