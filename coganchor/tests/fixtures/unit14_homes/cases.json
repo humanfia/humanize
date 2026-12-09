@@ -161,7 +161,7 @@
       "default": ".grok",
       "rewrites": ["config.toml"],
       "lodges": "skills",
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "hmz-0123456789ab/grok-4", "entry": {"model": "grok-4", "base_url": "http://gw.example/v1", "api_backend": "responses", "env_key": "XAI_API_KEY", "hidden": true}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "hmz-0123456789ab/grok-4", "entry": {"model": "grok-4", "base_url": "http://gw.example/v1", "api_backend": "responses", "env_key": "XAI_API_KEY", "hidden": true}}]]
     },
     "user": [
       {"path": "user/.grok/config.toml", "text": "# theirs\ntheme = \"dark\" # a comment\n\n[model.\"mine\"]\nmodel = \"m\"\nlist = [\n  1, # one\n  2,\n]\n\n[ui]\nwrap = true\n"}
@@ -175,7 +175,7 @@
       "variable": "GROK_HOME",
       "default": ".grok",
       "rewrites": ["config.toml"],
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "hmz-x/mé", "entry": {"model": "mé\n", "hidden": true}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "hmz-x/mé", "entry": {"model": "mé\n", "hidden": true}}]]
     },
     "user": [],
     "session": []
@@ -187,7 +187,7 @@
       "variable": "GROK_HOME",
       "default": ".grok",
       "rewrites": ["config.toml"],
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "plain", "entry": {"model": "x"}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "plain", "entry": {"model": "x"}}]]
     },
     "user": [
       {"path": "user/.grok/config.toml", "text": "theme = 'dark'\ntext = \"\"\"\n[model.not]\n\"\"\"\n"}
@@ -201,7 +201,7 @@
       "variable": "GROK_HOME",
       "default": ".grok",
       "rewrites": ["config.toml"],
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "plain", "entry": {"model": "x"}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "plain", "entry": {"model": "x"}}]]
     },
     "user": [
       {"path": "user/.grok/config.toml", "text": "[ui\n"}
@@ -215,7 +215,7 @@
       "variable": "GROK_HOME",
       "default": ".grok",
       "rewrites": ["config.toml"],
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "k", "entry": {"model": "x", "hidden": true}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "k", "entry": {"model": "x", "hidden": true}}]]
     },
     "user": [
       {"path": "user/.grok/config.toml", "text": "a = 1\r\nmodel.foo.x = 1 # theirs\r\n# c\r\n[ui]\rz = 1\r\n"}
@@ -229,7 +229,7 @@
       "variable": "GROK_HOME",
       "default": ".grok",
       "rewrites": ["config.toml"],
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "k", "entry": {"model": "x", "hidden": true}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "k", "entry": {"model": "x", "hidden": true}}]]
     },
     "user": [
       {"path": "user/.grok/config.toml", "text": "[model.a]\nx = 1\n\n[model.k]\nmodel = \"old\"\n\n[model.k.sub]\ny = 2\n\n[ui]\nz = 1\n"}
@@ -243,7 +243,7 @@
       "variable": "GROK_HOME",
       "default": ".grok",
       "rewrites": ["config.toml"],
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "k", "entry": {"model": "x"}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "k", "entry": {"model": "x"}}]]
     },
     "user": [
       {"path": "user/.grok/config.toml", "text": "[ui]\nz = 1\nz = 2\n"}

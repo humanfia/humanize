@@ -1,4 +1,4 @@
-"""grok: one `grok agent stdio` held open per conversation, and a run per shaped turn.
+"""Grok Build's agent: one `grok agent stdio` held open per conversation, and a run per shaped turn.
 
 Grok Build serves the Agent Client Protocol on its own stdin and stdout -- `grok agent stdio`
 -- and that is one process for the whole conversation rather than one per turn: `session/new`
@@ -86,23 +86,34 @@ import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.coganchor.homes import merged, merger
-
 # What the protocol says a thing is, what a client may do, how a tool call is permitted and
 # what ends a turn having answered are the protocol's rather than Grok Build's, so they are
-# taken from the ACP client every such CLI here is driven through rather than said again.
-from .acp import _ALWAYS, _ANSWERED, _CAPABILITIES, _GRANTS, _VERSION, _bridged
-from .acp import _SAYS as _TOLD
-from .base import (
-    _IN_SHAPE,
+# taken from the ACP client every such CLI is driven through rather than said again.
+from hmz.harnessdrivers.engine import ACP_ALWAYS as _ALWAYS
+from hmz.harnessdrivers.engine import ACP_ANSWERED as _ANSWERED
+from hmz.harnessdrivers.engine import ACP_CAPABILITIES as _CAPABILITIES
+from hmz.harnessdrivers.engine import ACP_GRANTS as _GRANTS
+from hmz.harnessdrivers.engine import ACP_SAYS as _TOLD
+from hmz.harnessdrivers.engine import ACP_VERSION as _VERSION
+from hmz.harnessdrivers.engine import IN_SHAPE as _IN_SHAPE
+from hmz.harnessdrivers.engine import (
     AgentBase,
+    AgentConfig,
     CommandSessionBase,
+    Event,
+    Failed,
+    Saying,
     SessionBase,
     StreamSessionBase,
-    _ended,
+    Unfenced,
+    Unrecoverable,
+    Unserved,
+    Usage,
+    merged,
+    merger,
 )
-from .config import AgentConfig, Unfenced, Unserved
-from .event import Event, Failed, Saying, Unrecoverable, Usage
+from hmz.harnessdrivers.engine import acp_bridged as _bridged
+from hmz.harnessdrivers.engine import ended as _ended
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -707,7 +718,7 @@ class GrokBuildSession(StreamSessionBase):
             under a harness on another machine -- neither is started in a virtual home this
             machine builds -- or on any target for one speaking Anthropic's API.
         """
-        from hmz.coganchor.anchor import elsewhere
+        from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
 
         environ = self._environ() or os.environ
         speaks = environ.get(_SPEAKS, "").strip()
@@ -1179,7 +1190,7 @@ class GrokBuildSession(StreamSessionBase):
             # Held as Codex's models hold one, closed and every property required: a grok
             # account behind a gateway runs a model that refuses a structured output that is
             # not, and every model takes one that is.
-            from .codex import strict
+            from .shaped import strict
 
             argv += ["--json-schema", json.dumps(strict(schema.model_json_schema()))]
         if self._id is not None:

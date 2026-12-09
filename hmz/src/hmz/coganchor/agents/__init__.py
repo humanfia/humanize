@@ -54,7 +54,6 @@ from .event import (
     Unrecoverable,
     Usage,
 )
-from .grok import GrokBuildAgent, GrokBuildAgentConfig, GrokBuildSession
 from .hooks import (
     EVERYWHERE,
     SUBAGENTS,
@@ -89,7 +88,6 @@ DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "codex": (CodexAgent, CodexAgentConfig),
     "cursor-agent": (CursorAgent, CursorAgentConfig),
     "dsh": (DshAgent, DshAgentConfig),
-    "grok": (GrokBuildAgent, GrokBuildAgentConfig),
     "kimi": (KimiCodeCLIAgent, KimiCodeCLIAgentConfig),
     "litellm": (LiteLLMAgent, LiteLLMAgentConfig),
     "mcode": (MiniMaxCodeAgent, MiniMaxCodeAgentConfig),
@@ -177,9 +175,6 @@ __all__ = [
     "Event",
     "Failed",
     "Gate",
-    "GrokBuildAgent",
-    "GrokBuildAgentConfig",
-    "GrokBuildSession",
     "Hook",
     "Hooks",
     "HumanAgent",

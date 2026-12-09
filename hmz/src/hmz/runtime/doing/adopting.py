@@ -130,7 +130,6 @@ _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
         ("sessions/**/rollout-*.jsonl", "archived_sessions/**/rollout-*.jsonl"),
         _rolled,
     ),
-    "grok": (("sessions/{quoted}/*/updates.jsonl",), _within),
     "pi": (("sessions/*/*.jsonl",), _dated),
     "omp": (("sessions/*/*.jsonl",), _dated),
     "qwen": (("projects/{plain}/chats/*.jsonl",), _stemmed),
@@ -143,7 +142,7 @@ _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
 
 #: The harnesses a session of whose own is carried on in a chat: exactly those that keep a
 #: session as files of its own, name them by its id, and carry one on from a copy of them.
-CARRIED = ("claude", "codex", "grok", "pi", "omp", "qwen")
+CARRIED = ("claude", "codex", "pi", "omp", "qwen")
 
 #: The harnesses whose own sessions are listed, and so can be read: those that keep a
 #: session as a log, and those that keep every session as rows of one database.
@@ -423,12 +422,7 @@ def _read(harness: str, ident: str, path: Path, worked: str = "") -> Found | Non
     except OSError:
         return None
     cwd = _CWD.search(head)
-    # Grok Build says where a session worked by the directory its log is in, and nowhere else.
-    worked = (
-        worked
-        or (urllib.parse.unquote(path.parent.parent.name) if harness == "grok" else "")
-        or (str(json.loads(cwd[1])) if cwd else "")
-    )
+    worked = worked or (str(json.loads(cwd[1])) if cwd else "")
     if not ident or not worked or _CHILD.search(head.partition("\n")[0]):
         return None
     written = _moment(stat.st_mtime)

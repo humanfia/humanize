@@ -58,10 +58,6 @@ PROFILES: tuple[AgentProfile, ...] = (
         state_paths=("~/.dsh",),
     ),
     AgentProfile(
-        name="grok",
-        state_paths=("~/.grok",),
-    ),
-    AgentProfile(
         name="kimi",
         state_paths=("~/.kimi-code", "~/.kimi"),
     ),

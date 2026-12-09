@@ -20,8 +20,6 @@ from pydantic import BaseModel
 from hmz.coganchor import providers
 from hmz.coganchor.agents import (
     Failed,
-    GrokBuildAgent,
-    GrokBuildAgentConfig,
     Moment,
     ReflectiveTool,
     Unhooked,
@@ -31,6 +29,7 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.gateway import gatewayable
+from hmz.harnessdrivers.builtin.grok.agent import GrokBuildAgent, GrokBuildAgentConfig
 from tests.homes import rehome, setting
 from tests.integration.doubles_agents import (
     MCP,

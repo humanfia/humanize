@@ -54,7 +54,7 @@ class Ran:
 @pytest.fixture
 def backend(asking: None, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Ran]:
     """Answers for the backend `ask` would start, with every endpoint it could ask unset."""
-    for profile in backends.PROFILES:
+    for profile in backends.harnesses():
         if profile.endpoint:
             monkeypatch.delenv(profile.endpoint, raising=False)
 
@@ -443,17 +443,6 @@ def test_ask_agy_reads_the_effort_off_the_name(backend: Callable[..., Ran]) -> N
         Model("gemini-3-pro", profile.efforts),
         Model("gateway-model", ()),
     )
-
-
-def test_ask_grok_reads_the_marked_lines(backend: Callable[..., Ran]) -> None:
-    backend(
-        "Signed in with an API key.\n"
-        "Default model: grok-5\n"
-        "* grok-5 (default)\n"
-        "- grok-5-mini\n"
-        "- \n"
-    )
-    assert [one.name for one in models.ask("grok")] == ["grok-5", "grok-5-mini"]
 
 
 def test_ask_cursor_offers_the_rungs_its_list_spells(

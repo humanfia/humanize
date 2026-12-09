@@ -367,7 +367,10 @@ an epic is going. A driver of the workspace's or hmz's own is not installed, and
 
 hmz's own drivers live in
 [`hmz/src/hmz/harnessdrivers/builtin/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin),
-one directory per harness. A harness hmz still drives itself has its driver in
+one directory per harness. `acp` is the protocol itself, the harness every CLI added by hand
+is driven as: its agent is the engine's `AcpAgent`, whose pieces (`ACP_*`, `acp_bridged`) are
+what a driver of a CLI speaking the protocol under its own name builds on, as Grok Build's
+(`grok/`) does. A harness hmz still drives itself has its driver in
 `hmz/src/hmz/coganchor/agents/` and its facts in hmz's tables; `hmz harness-drivers list`
 shows it as `legacy`.
 
