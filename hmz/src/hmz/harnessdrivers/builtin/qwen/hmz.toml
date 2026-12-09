@@ -1,0 +1,17 @@
+# Qwen Code, driven as Humanize has always driven it: one `qwen` held open across the turns of
+# a conversation and spoken to in stream-json, its effort, hooks and the flow's callbacks
+# merged into a copy of the user's `settings.json` in a virtual home of its own.
+format = "0"
+type = "harness-driver"
+id = "qwen"
+name = "Qwen Code"
+description = "Qwen Code, Alibaba's coding agent CLI, held open over stream-json."
+
+[driver]
+object = "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver"
+aliases = ["qwen-code"]
+# What `hmz.flows.QwenCodeAgent` declares: a tool call it gates before it runs, and a session
+# forked by resuming it under `--fork-session`.
+agent-mixins = ["blocking-pre-tool-use-hook", "fork-in-place"]
+reflective = ["cli", "mcp"]
+environment = true
