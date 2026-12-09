@@ -333,8 +333,10 @@ was skipped and why.
 
 - `<scheme>` is `https`, `http`, `ssh`, `git` or `file`. A repository URL names a host, except
   with `file`.
-- `@<ref>` is a branch, a tag or a commit, told by an `@` in the last part of the repository's
-  path. Without it, the repository's default branch is used, or for a ref to a flow, its tags.
+- `@<ref>` is a branch, a tag or a commit, and may hold a `/`, as `@feat/x` does. It starts at
+  the first `@` inside a part of the repository's path; an `@` that starts a part, as in
+  `/@scope/repo`, is the path's. Without it, the repository's default branch is used, or for
+  a ref to a flow, its tags.
 - `#<dir>` is a directory inside the repository, written with `/`, with no `..` and not
   absolute.
 

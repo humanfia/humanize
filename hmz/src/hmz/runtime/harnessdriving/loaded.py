@@ -86,6 +86,12 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
         does not -- another id, or fewer names -- or cannot be imported or made, saying why.
       OSError: If what it depends on is not installed, and `prepare` is False; or cannot be.
     """
+    # The engine's agents first, before the lock and before any of a driver's modules is
+    # begun: importing them reads every harness there is, which loads every driver -- this one
+    # among them, then, whole -- and a driver asked for again while its own module was half
+    # run would be refused as one with no driver in it. Outside the lock, which a thread
+    # importing them would otherwise wait on while holding the import another thread waits on.
+    importlib.import_module("hmz.coganchor.agents")
     root = package.root.absolute()
     try:
         stamp = (root / FILE).stat().st_mtime_ns
