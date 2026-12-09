@@ -62,7 +62,7 @@
     "text": "c\n"
    }
   },
-  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[[\"hmz.coganchor.agents.agy:_agents\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[[\"hmz.harnessdrivers.builtin.agy.agy_agent:_agents\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [
    "conversations"
   ],
@@ -91,7 +91,7 @@
    }
   },
   "dropped": {},
-  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[[\"hmz.coganchor.agents.agy:_agents\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[[\"hmz.harnessdrivers.builtin.agy.agy_agent:_agents\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": []
  },

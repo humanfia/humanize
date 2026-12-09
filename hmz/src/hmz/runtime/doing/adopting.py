@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from hmz import data
 from hmz.coganchor import backends
-from hmz.runtime.tracing.readers import agy, mcode, mimo, opencode
+from hmz.runtime.tracing.readers import mcode, mimo, opencode
 from hmz.runtime.tracing.session import mapping
 
 if TYPE_CHECKING:
@@ -147,7 +147,7 @@ CARRIED = ("claude", "codex", "grok", "pi", "omp", "qwen")
 
 #: The harnesses whose own sessions are listed, and so can be read: those that keep a
 #: session as a log, and those that keep every session as rows of one database.
-HARNESSES = (*_LAID, "opencode", "mimo", "agy")
+HARNESSES = (*_LAID, "opencode", "mimo")
 
 #: What is installed of a harness that is a package of this Python and no program.
 _PACKAGES = {"dsh": "deepseek_harness"}
@@ -178,7 +178,7 @@ def listed(workspace: Path, owned: Collection[tuple[str, str]] = ()) -> list[Fou
                 for one in _of(harness, spelled)
                 if (harness, one.ident) not in owned
             ]
-        except (OSError, ValueError, sqlite3.Error):
+        except (OSError, ValueError, TypeError, AttributeError, sqlite3.Error):
             continue  # one harness that cannot be read is not every harness unread
     if len(_seen) > _KEPT:
         _seen.clear()
@@ -204,9 +204,11 @@ def _of(harness: str, spelled: Collection[str]) -> Iterator[Found]:
     if kept.stored is not None:
         database, rows = kept.stored
         store = under / database
-        held: list[Found] = (
-            _cached(store, functools.partial(rows, harness, store)) or []
-        )
+        # A driver's rows have Found's fields by name, Found being nothing it may import.
+        held = [
+            Found(**{name: getattr(one, name) for name in Found._fields})
+            for one in _cached(store, functools.partial(rows, harness, store)) or []
+        ]
         # Once each, where a session says both spellings of the workspace.
         yield from {one.ident: one for one in held if one.cwd in spelled}.values()
         return
@@ -319,43 +321,11 @@ def _rows(harness: str, store: Path) -> list[Found]:
     return found
 
 
-def _summarised(harness: str, store: Path) -> list[Found]:
-    """Every conversation Antigravity summarises that no other one started, per workspace."""
-    found: list[Found] = []
-    for row in _queried(
-        store,
-        "select * from conversation_summaries where parent_conversation_id = ''",
-    ):
-        log = store.parent / agy.CONVERSATIONS / f"{row['conversation_id']}.db"
-        # Titled by what it was first told, where the CLI gave it no title of its own.
-        told = str(row["title"] or ("preview" in row.keys() and row["preview"]) or "")  # noqa: SIM118 -- a Row is no mapping
-        try:
-            written = _moment(log.stat().st_mtime)
-            uris: object = json.loads(row["workspace_uris"])
-        except (OSError, TypeError, ValueError):
-            continue
-        found += [
-            Found(
-                harness=harness,
-                ident=str(row["conversation_id"]),
-                title=told.strip().partition("\n")[0][:_TITLE],
-                began=written,
-                updated=written,
-                cwd=urllib.parse.unquote(urllib.parse.urlsplit(str(uri)).path),
-                model="",
-                log=log,
-            )
-            for uri in cast("list[Any]", uris if isinstance(uris, list) else [])
-        ]
-    return found
-
-
 #: Each harness that keeps its sessions as rows: the database they are in, under its home,
 #: and what reads every one of them out of it.
 _STORED: dict[str, tuple[str, Callable[[str, Path], list[Found]]]] = {
     "opencode": (opencode.DATABASE, _rows),
     "mimo": (mimo.DATABASE, _rows),
-    "agy": (agy.SUMMARIES, _summarised),
 }
 
 

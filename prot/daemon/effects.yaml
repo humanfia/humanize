@@ -30,9 +30,6 @@ filesystem:
     - /Library/Managed Preferences/${USER}/com.anthropic.claudecode.plist
     - /Library/Application Support/ClaudeCode/**
     - /etc/claude-code/**
-    - /Library/Application Support/Antigravity/admin_settings.json
-    - ${PROGRAMDATA}/Antigravity/admin_settings.json
-    - /etc/antigravity/admin_settings.json
     - /Library/Application Support/QwenCode/**
     - C:\ProgramData\qwen-code\**
     - /etc/qwen-code/**
@@ -179,7 +176,6 @@ env:
     - no_proxy
     - USER
     - LOGNAME
-    - PROGRAMDATA
     - CLAUDE_CONFIG_DIR
     - CODEX_HOME
     - CURSOR_CONFIG_DIR
@@ -301,7 +297,6 @@ subprocess:
     - pi
     - mcode
     - grok
-    - agy
     - qwen
     - "{dsh:runtime}"  # the runtime the DeepSeek Harness SDK bundles
     - "{settings:acp}"  # an ACP harness's command, verbatim

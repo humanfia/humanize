@@ -32,7 +32,6 @@ __all__ = ["METHODS", "PRODUCTS", "described", "listed"]
 #: The product each of Humanize's own harness drivers that is not a package yet drives, whose
 #: `hmz.toml` would say it as `name`: what the interfaces call a harness, by its id.
 PRODUCTS: Mapping[str, str] = {
-    "agy": "Antigravity",
     "claude": "Claude Code",
     "codex": "Codex",
     "cursor-agent": "Cursor CLI",

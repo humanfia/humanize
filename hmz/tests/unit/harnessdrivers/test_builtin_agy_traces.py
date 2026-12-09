@@ -1,3 +1,5 @@
+"""`hmz.harnessdrivers.builtin.agy.agy_traces`: Antigravity's conversations read into a trace."""
+
 from __future__ import annotations
 
 import json
@@ -7,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from hmz.runtime.tracing.readers import agy
+from hmz.harnessdrivers.builtin.agy import agy_traces as agy
 from tests.unit.runtime.tracing.logs import ALL, field, stamp, varint
 
 T0 = 1_767_225_600

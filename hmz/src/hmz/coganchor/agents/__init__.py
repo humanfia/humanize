@@ -7,11 +7,6 @@ from hmz.model.accounts import SWARM
 from hmz.model.board import ANYONE, FLOW, USER, WHOSE
 
 from .acp import AcpAgent, AcpAgentConfig, AcpSession, McpServer
-from .agy import (
-    AntigravityCLIAgent,
-    AntigravityCLIAgentConfig,
-    AntigravityCLISession,
-)
 from .allowance import (
     MILLION,
     Allowance,
@@ -84,7 +79,6 @@ from .tools import Toolbox
 #: whoever offers the backends at a prompt asks what each of them can do, and neither should
 #: have to know that `kimi` is a `KimiCodeCLIAgent` for itself.
 DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
-    "agy": (AntigravityCLIAgent, AntigravityCLIAgentConfig),
     "claude": (ClaudeCodeAgent, ClaudeCodeAgentConfig),
     "codex": (CodexAgent, CodexAgentConfig),
     "cursor-agent": (CursorAgent, CursorAgentConfig),
@@ -156,9 +150,6 @@ __all__ = [
     "AgentBase",
     "AgentConfig",
     "Allowance",
-    "AntigravityCLIAgent",
-    "AntigravityCLIAgentConfig",
-    "AntigravityCLISession",
     "Board",
     "Budget",
     "ClaudeCodeAgent",

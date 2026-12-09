@@ -1,6 +1,7 @@
 //! The mergers a virtual home names: each folds what a driver manages into the copy of a CLI's
 //! configuration in the home just built. Ports of the `@merger` functions in
-//! `hmz.coganchor.agents.{agy,grok,codex,pi,qwen}`. [Unit 14]
+//! `hmz.coganchor.agents.{grok,codex,pi,qwen}` and
+//! `hmz.harnessdrivers.builtin.agy.agy_agent`. [Unit 14]
 //!
 //! Python finds a merger by its module and its name, importing the module where nothing has
 //! yet (`homes._merging`); here the same names are matched, so a `Virtual` said by `hmz`
@@ -20,7 +21,7 @@ use serde_json::Value;
 
 /// Every merger's name, as `homes.merger` registers it: `<module>:<qualified name>`.
 pub const NAMES: [&str; 5] = [
-    "hmz.coganchor.agents.agy:_agents",
+    "hmz.harnessdrivers.builtin.agy.agy_agent:_agents",
     "hmz.coganchor.agents.codex:_ruled",
     "hmz.coganchor.agents.grok:_entered",
     "hmz.coganchor.agents.pi:_declare",
@@ -37,7 +38,7 @@ pub const NAMES: [&str; 5] = [
 /// write over (Python's `Unrecoverable` or `ValueError`), any other for the file system's.
 pub fn merge(name: &str, home: &Path, said: &Value) -> io::Result<()> {
     match name {
-        "hmz.coganchor.agents.agy:_agents" => agy::agents(home),
+        "hmz.harnessdrivers.builtin.agy.agy_agent:_agents" => agy::agents(home),
         "hmz.coganchor.agents.codex:_ruled" => codex::ruled(home, said),
         "hmz.coganchor.agents.grok:_entered" => grok::entered(home, said),
         "hmz.coganchor.agents.pi:_declare" => pi::declare(home, said),

@@ -29,31 +29,41 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.coganchor import backends
-from hmz.coganchor.homes import merged, merger
-
-from ._inputs import snapshot
-from .base import (
+from hmz.harnessdrivers.engine import (
     DRAIN_SECONDS,
     AgentBase,
+    AgentConfig,
+    AnchoredConfig,
     CommandSessionBase,
+    Event,
+    Failed,
+    Saying,
     SessionBase,
     StreamSessionBase,
+    Unserved,
+    Usage,
+    merged,
+    merger,
+    providers,
+    runs_elsewhere,
+    snapshot,
 )
-from .config import AgentConfig, Unserved
-from .event import Event, Failed, Saying, Usage
+
+from .agy_profile import PROFILE
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.anchor import AnchorConfig
-    from hmz.coganchor.fence import Fence
-    from hmz.coganchor.homes import Virtual
-
-    from .skills import Loaded
-    from .tools import ReflectiveTool, Toolbox
+    from hmz.harnessdrivers.engine import (
+        AnchorConfig,
+        Fence,
+        Loaded,
+        ReflectiveTool,
+        Toolbox,
+        Virtual,
+    )
 
 #: What the CLI is installed as. The tarball calls the file `antigravity` and the installer
 #: puts it down under this name, which is what a command line reaches for.
@@ -444,7 +454,8 @@ def _carried(model: str) -> bool:
     is right is the model's to say. This reads the name; :meth:`AntigravityCLISession._turn`
     sends the flag when the name has not already answered. The ladder itself is read off the
     one place it is written down rather than spelled again here, which is the same place
-    :mod:`hmz.coganchor.models` reads it to tell a listed id's rung from its model.
+    :mod:`~hmz.harnessdrivers.builtin.agy.agy_listing` reads it to tell a listed id's rung from its
+    model.
 
     Which leaves the third case, the model with no variants at all, reading from the outside
     exactly like a base name whose variants are chosen with the flag -- the CLI lists both
@@ -459,9 +470,7 @@ def _carried(model: str) -> bool:
     Returns:
       Whether its name ends in one of the rungs this backend has.
     """
-    profile = backends.named(_COMMAND)
-    efforts = profile.efforts if profile is not None else ()
-    return any(model.endswith(f"-{rung}") for rung in efforts)
+    return any(model.endswith(f"-{rung}") for rung in PROFILE.efforts)
 
 
 #: What a turn held by one of Humanize's agents is refused with under an account naming a
@@ -481,11 +490,11 @@ def _homes_itself(args: Iterable[str]) -> bool:
 def _settled(config: AgentConfig) -> AntigravityCLIAgentConfig:
     """This backend's own settings, off a config that may not be one of its own.
 
-    An agent of this backend is ordinarily made with the class
-    :data:`hmz.coganchor.agents.DRIVEN` names beside its driver, which carries all four. One
-    made with the common :class:`AgentConfig` -- a caller that named no backend, a record
-    written before there was anything to name -- carries none of them, and what a turn of it
-    runs as is the defaults rather than an attribute that is not there.
+    An agent of this backend is ordinarily made with the class its driver names as its
+    `config` (:class:`~hmz.harnessdrivers.builtin.agy.agy_driver.AgyDriver`), which carries
+    all four. One made with the common :class:`AgentConfig` -- a caller that named no backend,
+    a record written before there was anything to name -- carries none of them, and what a
+    turn of it runs as is the defaults rather than an attribute that is not there.
 
     Args:
       config: What the agent was configured with.
@@ -1248,9 +1257,6 @@ class AntigravityCLIAgent(AgentBase):
             _unheld(admin)
         if _defined(config) is None:
             return
-        from hmz.coganchor import providers
-        from hmz.coganchor.machines import AnchoredConfig
-
         machine = config.machine
         if isinstance(machine, AnchoredConfig) and machine.anchor.native:
             raise Unserved(
@@ -1283,11 +1289,8 @@ class AntigravityCLIAgent(AgentBase):
           on the target or as a harness put elsewhere -- whose settings are its own.
         """
         anchor: AnchorConfig | None = getattr(config.machine, "anchor", None)
-        if anchor is not None:
-            from hmz.coganchor.anchor import elsewhere
-
-            if anchor.native or elsewhere(anchor):
-                return None
+        if anchor is not None and (anchor.native or runs_elsewhere(anchor)):
+            return None
         return _admin(self.admin)
 
     def _instead(self) -> str | None:

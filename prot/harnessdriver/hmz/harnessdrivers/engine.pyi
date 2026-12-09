@@ -29,7 +29,8 @@ names, and what each is for, are:
 - The flow's own tools and skills: `Toolbox`, `serve`, `ReflectiveTool`, `ReflectiveCommand`,
   `Loaded`, `Skill`.
 - A trace's sessions, what `CanReadTraces.collect` answers: `Session`, `Action`, `label`,
-  `mapping`, `records`, `summarize`, `text_of`, `title_of`, `truncate`, `wanted`.
+  `mapping`, `records`, `summarize`, `text_of`, `title_of`, `truncate`, `wanted`; and `wire`,
+  a module reading protobuf by field number, for a log kept with no schema to read it against.
 - Whole modules: `backends`, `gateway`, `models`, `prices`, `providers`, `settings`.
 """
 
@@ -134,6 +135,7 @@ __all__ = [
     "title_of",
     "truncate",
     "wanted",
+    "wire",
 ]
 
 def __getattr__(name: str) -> Any:
