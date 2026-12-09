@@ -428,8 +428,9 @@ LITELLM_WAYS: tuple[Way, ...] = (
     ),
 )
 
-#: Every backend Humanize drives, as each of them reported itself. Codex says which efforts
-#: each of its models takes and they differ, so they are written down as it gave them.
+#: The backends Humanize drives from this table rather than through a harness driver: none,
+#: every one of its own being a built-in harness driver (:mod:`hmz.harnessdrivers.builtin`),
+#: whose profile is asked first.
 PROFILES: tuple[Profile, ...] = ()
 
 
