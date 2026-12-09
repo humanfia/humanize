@@ -59,23 +59,30 @@ import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.coganchor import models
-from hmz.coganchor.homes import merged, merger
+from hmz.harnessdrivers.engine import (
+    EVERYWHERE,
+    SUBAGENTS,
+    AgentBase,
+    AgentConfig,
+    CommandSessionBase,
+    Event,
+    Failed,
+    Moment,
+    Unfenced,
+    Unrecoverable,
+    Unserved,
+    Usage,
+    merged,
+    merger,
+    models,
+)
 from hmz.model.accounts import AUTO
-
-from .base import AgentBase, CommandSessionBase
-from .config import AgentConfig, Unfenced, Unserved
-from .event import Event, Failed, Unrecoverable, Usage
-from .hooks import EVERYWHERE, SUBAGENTS, Moment
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
     from pathlib import Path
 
-    from hmz.coganchor.fence import Fence
-    from hmz.coganchor.homes import Home
-
-    from .skills import Loaded
+    from hmz.harnessdrivers.engine import Fence, Home, Loaded
 
 #: What the CLI is installed as.
 _COMMAND = "mcode"
@@ -198,7 +205,7 @@ def _plugged(home: Path, given: dict[str, Any]) -> None:
 
     Args:
       home: The virtual home, whose copy is not there for a user with no file of their own.
-      given: `servers`, the entries :meth:`~hmz.coganchor.agents.tools.Toolbox.config`
+      given: `servers`, the entries :meth:`~hmz.harnessdrivers.engine.Toolbox.config`
         makes.
 
     Raises:
@@ -321,7 +328,7 @@ class MiniMaxCodeSession(CommandSessionBase):
         if (schema := self._shaping) is not None:
             # Held closed and with every property required, as the strict structured output
             # it asks its models for has to be.
-            from .codex import strict
+            from hmz.harnessdrivers.engine import strict
 
             argv += [
                 "--output-schema",
@@ -562,7 +569,7 @@ class MiniMaxCodeAgent(AgentBase):
         super()._serves(config)
         taken(config.model, config.effort, config.provider)
         if not config.model and config.provider:
-            from hmz.coganchor import providers
+            from hmz.harnessdrivers.engine import providers
 
             if providers.routed(providers.find(self.backend, config.provider)):
                 raise Unserved(
@@ -672,7 +679,7 @@ class MiniMaxCodeAgent(AgentBase):
         Raises:
           subprocess.CalledProcessError: If it fails, or does not finish in time.
         """
-        from hmz.coganchor.backends import elsewhere
+        from hmz.harnessdrivers.engine import elsewhere
 
         hushed = self.hushed()
         env = home.environ(
@@ -767,8 +774,7 @@ class MiniMaxCodeAgent(AgentBase):
         fence = self._config.fence
         if fence is None or fence.open:
             return kept
-        from hmz.coganchor.backends import named
-        from hmz.coganchor.providers.redirect import supervises
+        from hmz.harnessdrivers.engine import named, supervises
 
         if not kept and self._config.machine is None and not supervises():
             return kept

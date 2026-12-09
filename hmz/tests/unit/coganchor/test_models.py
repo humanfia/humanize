@@ -493,35 +493,6 @@ def test_ask_opencode_and_mimo_read_provider_ids(
     ]
 
 
-def test_ask_mcode_puts_the_selected_model_first(backend: Callable[..., Ran]) -> None:
-    backend(
-        json.dumps(
-            {
-                "providers": [
-                    {
-                        "providerId": "gw",
-                        "models": [
-                            {"modelId": "a"},
-                            {"modelId": "b", "selected": True},
-                        ],
-                    },
-                    {
-                        "providerId": "off",
-                        "enabled": False,
-                        "models": [{"modelId": "c"}],
-                    },
-                    {"providerId": "x", "models": [{"modelId": ""}]},
-                ]
-            }
-        )
-    )
-    found = models.ask("minimax")
-    assert [one.name for one in found[:2]] == ["gw/b", "gw/a"]
-    assert all(one.efforts == () for one in found[:2])
-    assert "off/c" not in [one.name for one in found]
-    assert len(found) > 2  # MiniMax's own after what was added
-
-
 @pytest.mark.parametrize("cli", ["dsh", "qwen"])
 def test_ask_an_advisory_backend_starts_nothing(
     backend: Callable[..., Ran], cli: str

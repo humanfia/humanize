@@ -73,12 +73,6 @@ _KINDS: dict[str, tuple[tuple[str, str], ...]] = {
         ("output", "output_tokens"),
         ("cache_read", "cached_input_tokens"),
     ),
-    "mcode": (
-        ("input", "input"),
-        ("output", "output"),
-        ("cache_read", "cacheRead"),
-        ("cache_write", "cacheWrite"),
-    ),
     "litellm": (
         ("input", "input"),
         ("output", "output"),
@@ -204,8 +198,7 @@ def _spent(
     that produced it, and names the model on it -- which is how a sub-agent's cheaper model is
     counted as itself. Codex writes a `token_count` event whose `last_token_usage` is the
     request that just came back, the `total_token_usage` beside it being the thread so far.
-    Kimi writes a `turn.step.completed` whose usage is that step's. MiniMax Code writes each
-    answer with the usage of the request it came back on.
+    Kimi writes a `turn.step.completed` whose usage is that step's.
 
     Two of them say one request more than once. Claude writes a row per block of a message --
     its thinking, its words, each tool it calls -- and puts the whole of the request's usage
@@ -254,12 +247,11 @@ def _spent(
             broken,
             None,
         )
-    if backend in ("mcode", "litellm"):
-        # One record per message of the conversation, and an answer carries what the request
-        # it came back on cost, under pi's names -- the cache beside the input, not inside it
-        # -- and the provider and model that answered, which is what it is counted against.
-        # litellm's conversations are written by Humanize in the same shape, its model
-        # already carrying the provider in front.
+    if backend == "litellm":
+        # One record per message of the conversation, written by Humanize in pi's shape: an
+        # answer carries what the request it came back on cost, under pi's names -- the cache
+        # beside the input, not inside it -- and the model that answered, which already
+        # carries the provider in front and is what it is counted against.
         said: dict[str, Any] = row.get("message") or {}
         if said.get("role") != "assistant":
             return None, 0, {}, None
@@ -335,7 +327,7 @@ def _written(backend: str, row: dict[str, Any]) -> float | None:
         return packaged.written(row)
     if backend == "dsh":
         return _moment(row.get("time"))
-    if backend in ("mcode", "litellm"):
+    if backend == "litellm":
         said: dict[str, Any] = row.get("message") or {}
         return _moment(said.get("timestamp") or row.get("timestamp"))
     envelope: dict[str, Any] = row.get("envelope") or {}

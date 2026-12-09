@@ -14,16 +14,18 @@ from pydantic import BaseModel
 from hmz.coganchor import fence, gateway, models, providers
 from hmz.coganchor.agents import (
     Failed,
-    MiniMaxCodeAgent,
-    MiniMaxCodeAgentConfig,
-    MiniMaxCodeSession,
     ReflectiveTool,
     Unfenced,
     Unrecoverable,
     Unserved,
 )
-from hmz.coganchor.agents.minimax import taken
 from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers.builtin.mcode.mcode_agent import (
+    MiniMaxCodeAgent,
+    MiniMaxCodeAgentConfig,
+    MiniMaxCodeSession,
+    taken,
+)
 from hmz.model.accounts import Model, Provider
 from tests.unit.coganchor.agents.doubles_u4 import Spawner, fenceable, offering
 

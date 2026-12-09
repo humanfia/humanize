@@ -74,6 +74,7 @@ from hmz.coganchor.agents.base import (
 from hmz.coganchor.agents.base import (
     _programs as programs,  # pyright: ignore[reportPrivateUsage]
 )
+from hmz.coganchor.agents.codex import strict
 from hmz.coganchor.agents.config import (
     CUTOFFS,
     OUTCOMES,
@@ -125,6 +126,7 @@ from hmz.coganchor.gateway import Gateway
 from hmz.coganchor.homes import Home, Virtual, merged, merger
 from hmz.coganchor.launch import popen, run, signalled, spawnable
 from hmz.coganchor.machines import AnchoredConfig
+from hmz.coganchor.providers.redirect import supervises
 from hmz.runtime.tracing.session import (
     Action,
     Session,
@@ -232,7 +234,9 @@ __all__ = [
     "signalled",
     "snapshot",
     "spawnable",
+    "strict",
     "summarize",
+    "supervises",
     "text_of",
     "title_of",
     "truncate",
