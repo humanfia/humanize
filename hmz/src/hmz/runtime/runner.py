@@ -783,7 +783,7 @@ class Runner:
             finally:
                 given_up.set()
             await self._settled(noticed)
-            # Off the loop: opening the workspace waits on its driver's host.
+            # Off the loop: opening the workspace waits on its driver.
             local = self._local or await asyncio.to_thread(local_env, self._workspace)
         except BaseException as why:
             # Stopped, or refused, before the run began: what it was given goes either way.

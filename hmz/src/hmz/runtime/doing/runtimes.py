@@ -4,9 +4,9 @@ A runtime is a machine of an env driver -- an ssh host, a docker daemon, a docke
 Mac's Apple containers, the Slurm cluster this machine submits to, or one of any driver found
 as a package -- written down under a name, which an `-e` then names instead of spelling out how
 it is reached. Every one is the same record (:class:`~hmz.model.machines.Runtime`), whatever
-its driver: what its config may be is that driver's `Config`'s to say, asked of the host the
-driver runs in (:mod:`hmz.runtime.envdriving.hosting`) -- its schema, whether settings are
-what it takes, what it finds set up on this machine, and what a runtime has when it is
+its driver: what its config may be is that driver's `Config`'s to say, asked of the driver
+imported into this process (:mod:`hmz.runtime.envdriving.hosting`) -- its schema, whether
+settings are what it takes, what it finds set up on this machine, and what a runtime has when it is
 checked. The store is :mod:`hmz.coganchor.machines.store`; both are reached from here, so that
 a runtime written down one way is one every way in offers a moment later, and checked the
 same way wherever it is checked from.
@@ -41,7 +41,7 @@ __all__ = ["Checked", "Described", "Discovered", "Runtimes", "checked"]
 #: How long a runtime is given to answer when it is checked.
 CHECKING = 30.0
 
-#: How long a driver's host is given to say what it is, as every driver is described.
+#: How long a driver is given to say what it is, as every driver is described.
 DESCRIBING = 30.0
 
 
@@ -99,11 +99,11 @@ class Described:
       pool: The pool roles it fills: `accelerated`, `compute` or `none`.
       here_default: Whether `-e <id>/<path>`, naming no runtime, is it on this machine.
       schema: The JSON Schema of its `Config`, each field's form hints in it (`label`,
-        `order`, `secret`, `file`, `textarea`, `advanced`, `readOnly`); None where its host
+        `order`, `secret`, `file`, `textarea`, `advanced`, `readOnly`); None where its driver
         could not say.
       discovers: Whether it finds runtimes set up on this machine (`runtimes.discover`).
       addresses: Whether it reaches a machine nobody saved, `-e <id>@[<address>]/...`.
-      error: Why its host could not be asked, or "" where it answered.
+      error: Why its driver could not be asked, or "" where it answered.
     """
 
     id: str
@@ -195,7 +195,7 @@ class Runtimes:
 
         Raises:
           ValueError: For a name, a workdir or a fallback no runtime may have; a driver
-            there is none of, or whose host cannot be started; or a config its `Config` does
+            there is none of, or that cannot be loaded; or a config its `Config` does
             not take, saying why in its words.
         """
         from hmz.flows import EnvError
@@ -254,8 +254,8 @@ class Runtimes:
         """Every env driver a runtime may be written down for, and what one of it is made of.
 
         Every driver found but `local` -- the machine hmz runs on, which has no runtimes --
-        by id: what its `hmz.toml` says, and what its host says of its `Config`. Each host is
-        asked at once, and a driver whose host cannot be started is described all the same,
+        by id: what its `hmz.toml` says, and what the driver says of its `Config`. Each is
+        asked at once, and a driver that cannot be loaded is described all the same,
         saying why.
         """
         from hmz.runtime.envdriving.finding import drivers
@@ -369,7 +369,7 @@ class Runtimes:
     def check(self, runtime: Runtime, seconds: float = CHECKING) -> Checked:
         """Asks a runtime what it has, waiting at most so long for it to answer.
 
-        Its driver's own `check`, in this process's host of it, given what the runtime is
+        Its driver's own `check`, as this process holds it, given what the runtime is
         written down as -- its config, its name under `name` -- and read the same way
         whatever the driver (:func:`checked`).
 
@@ -448,7 +448,7 @@ async def _described(found: Driver) -> Described:
         can = await asyncio.wait_for(host.can(), DESCRIBING)
         schema = await asyncio.wait_for(host.schema(), DESCRIBING)
     except TimeoutError:
-        error = f"its host did not answer within {DESCRIBING:g}s"
+        error = f"it did not answer within {DESCRIBING:g}s"
     except Exception as why:  # noqa: BLE001 -- one driver's failure is said beside it
         error = str(why) or type(why).__name__
     return Described(
@@ -478,10 +478,10 @@ def _on_a_thread[T](asking: Callable[[], Coroutine[Any, Any, T]]) -> T:
 
 
 def _hosted[T](driver: str, asking: Callable[[Host], Awaitable[T]]) -> T:
-    """Asks the host of the env driver of an id something, from a thread that may wait.
+    """Asks the env driver of an id something, from a thread that may wait.
 
     Raises:
-      EnvUnavailable: If no driver of that id is found, or its host cannot be started.
+      EnvUnavailable: If no driver of that id is found, or it cannot be loaded.
       EnvError: What the driver raised.
     """
     from hmz.flows import EnvUnavailable

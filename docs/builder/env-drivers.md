@@ -210,18 +210,26 @@ returns.
 
 ## How hmz runs a driver
 
-hmz never imports a driver into its daemon. Each process of hmz's that opens environments of a
-driver -- the daemon, a run, a worker -- starts one *host* process for it, as its child, on
-hmz's own interpreter, and calls it with JSON-RPC over the host's standard input and output. The
-host lives exactly as long as the process that started it. What the driver prints goes to the
-host's standard error, which hmz logs.
+A driver is imported into each process of hmz's that opens environments of it -- the daemon,
+a run, a worker -- the first time that process asks something of it, as a harness driver is.
+There is no process of its own: what the driver prints goes to that process's output, so
+report how opening goes with `req.progress`, and anything else with `logging`, never `print`.
 
-- One instance of your class lives in each host. It may remember what it brought up, but must
-  not rely on it: `close` may be called on a machine another host opened.
+- Its top-level module is imported from its own directory, and that directory and the site its
+  `dependencies` are installed into go last on the module path, after hmz's own: nothing a
+  driver ships hides a module hmz imports. Name your modules after the driver
+  (`sandbox_driver`, not `driver`): a driver whose top-level module is already imported from
+  somewhere else is refused. hmz's own drivers, modules of hmz named whole, put nothing on it.
 - `dependencies` are installed with `uv pip install --target` into a site of the driver's own
-  under `~/.cache/hmz/envdrivers/<id>/`, once per set of requirements and Python, and put first on
-  the host's module path. `uv` must be on the daemon's `PATH`. `hmz env-drivers install` installs
-  them; a driver found in a workspace has them installed the first time it is started.
+  under `~/.cache/hmz/envdrivers/<id>/`, once per set of requirements and Python. `uv` must be
+  on the daemon's `PATH`. `hmz env-drivers install` installs them; a driver found in a
+  workspace has them installed the first time it is loaded.
+- One instance of your class lives in each such process, and every one of its methods is
+  called on one event loop of hmz's, on a thread of its own: a lock or a subprocess your
+  driver makes in one call is the same loop's in the next. It may remember what it brought
+  up, but must not rely on it: `close` may be called on a machine another process opened.
+- A driver that loaded is kept for as long as the process runs. Edit it, or install it again,
+  and the daemon says once in its log that it is called as it was until hmz is restarted.
 - A `CanExec` driver's machines are reached through its *bridge*: a process coganchor runs
   for every command there, which loads the driver again and calls `exec`. The bridge is handed
   the package, the runtime's name and the handle -- not the runtime's settings.
@@ -236,7 +244,7 @@ driver:
 | --- | --- |
 | `held_async(driver, runtime)` | Holds a lock on the runtime against every other run here, for as long as the block runs (`held` for a thread). |
 | `allocation(name, labels)` | Reads what a running machine holds off its labels. |
-| `stale(allocation)` | Whether a run which died left it: brought up on this host, by this user, by a process now gone. |
+| `stale(allocation)` | Whether a run which died left it: brought up on this host, by this user, by a process of hmz's now gone. |
 | `shared(asked, has, held, where=..., role=...)` | The share this role gets of what is left, as a `Share`; or `ResourceUnmet` naming everything short and who holds it. |
 | `labels(provider, role, share, extra)` | What to label the machine with, so that the next run counts it and `stale` can tell. |
 

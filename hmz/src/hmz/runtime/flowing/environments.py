@@ -183,10 +183,10 @@ def local_env(workdir: Path) -> EnvDriver:
     """Makes the driver for a directory on this machine: what fills a `LocalEnv` role.
 
     A machine of Humanize's own `local` env driver -- never one a nearer place has under
-    that id -- opened as every driver's is, through its host, once per process started, and
+    that id -- opened as every driver's is, the driver imported into this process, and
     opened now, before it is handed back: what it has and whether its directory is there are
     known at once, as of this machine they always are, and everything done there is then
-    done directly, through no host. Opening blocks; a caller on a loop calls it off the loop.
+    done directly, through no anchor. Opening blocks; a caller on a loop calls it off the loop.
 
     Args:
       workdir: The directory, which is the workspace a run was started in; a relative one

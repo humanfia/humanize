@@ -1,14 +1,16 @@
 """A harness driver, loaded into this process: its object imported, checked and kept.
 
 A harness runs in the process that drives its CLI -- an agent's sessions are threads of it --
-so its driver is imported here rather than in a process of its own as an env driver's is.
-Being imported into a process hmz itself runs in, it comes after hmz on the module path rather
-than before: the driver's directory, and the site what it depends on is installed into
-(:func:`hmz.runtime.envdriving.prepared`, under `harnessdrivers/`), are added at the end of
-`sys.path`, so that nothing a driver ships hides a module hmz or its dependencies import. The
-object its `hmz.toml` names under `[driver] object` is then imported, made where it is a class,
-and checked: it is a :class:`hmz.harnessdrivers.HarnessDriver`, its profile is called by the
-driver's id, and it answers to every name the driver does.
+so its driver is imported here, as an env driver is into whichever process opens its
+environments (:mod:`hmz.runtime.envdriving.hosting`). Being imported into a process hmz
+itself runs in, it comes after hmz on the module path rather than before
+(:mod:`hmz.runtime.envdriving.importing`): the driver's directory, and the site what it
+depends on is installed into (:func:`hmz.runtime.envdriving.prepared`, under
+`harnessdrivers/`), are added at the end of `sys.path`, so that nothing a driver ships hides
+a module hmz or its dependencies import. The object its `hmz.toml` names under
+`[driver] object` is then imported, made where it is a class, and checked: it is a
+:class:`hmz.harnessdrivers.HarnessDriver`, its profile is called by the driver's id,
+and it answers to every name the driver does.
 
 A driver's modules share this process's module namespace with every other's, so a driver
 names its own top-level modules after itself -- `claude_driver`, not `driver` -- and one whose
@@ -35,21 +37,19 @@ its modules -- which nothing holds -- are imported afresh.
 from __future__ import annotations
 
 import importlib
-import importlib.machinery
-import importlib.util
 import logging
-import site
-import sys
 import threading
-from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from hmz.coganchor.harnessed import HarnessDriver
+from hmz.runtime.envdriving.importing import forget_modules, imported, put_last
 from hmz.runtime.envdriving.sites import prepared
 from hmz.runtime.envdriving.sites import site as where_installed
 from hmz.runtime.flowing.manifest import FILE
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from .finding import Package
 
 __all__ = ["forget", "loaded", "put_last", "refused", "site_of"]
@@ -64,12 +64,6 @@ _told: set[tuple[Path, int]] = set()
 #: Every driver loaded or refused, by its root: the stamp of the `hmz.toml` it was loaded
 #: from, and the driver or why it would not load.
 _held: dict[Path, tuple[int, HarnessDriver | Exception]] = {}
-
-
-def put_last(at: str) -> None:
-    """Puts a directory last on the module path, with what its `.pth` files add after it."""
-    if at not in sys.path:
-        site.addsitedir(at)
 
 
 def site_of(package: Package) -> Path | None:
@@ -131,7 +125,7 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
                 )
             prepared(said, "harnessdrivers")
         if held is not None:
-            _forget_modules(root)
+            forget_modules(root)
         try:
             found = _made(package, root, site_at)
         except Exception as why:
@@ -174,37 +168,7 @@ def refused(package: Package) -> Exception | None:
 def _made(package: Package, root: Path, site_at: Path | None) -> HarnessDriver:
     """Imports and makes a driver's object, and checks it against its `hmz.toml`."""
     said = package.manifest
-    if site_at is not None:
-        put_last(str(site_at))
-    # Humanize's own are modules of `hmz.harnessdrivers.builtin` already, each named whole:
-    # their directory on the path would make each of their modules a top-level one besides,
-    # under names as plain as `agent`.
-    if package.origin != "builtin" and str(root) not in sys.path:
-        sys.path.append(str(root))
-    named = said.driver.module
-    already = sys.modules.get(named.partition(".")[0])
-    if already is not None and not _within(already, root):
-        raise ValueError(
-            f"{said.driver.object}: a module {named.partition('.')[0]} is imported "
-            "from elsewhere already; name the driver's modules after it"
-        )
-    top = named.partition(".")[0]
-    if already is None:
-        # Found in the driver's own directory whatever else the path holds: another copy of
-        # the driver, nearer or farther, names the same module.
-        spec = importlib.machinery.PathFinder.find_spec(top, [str(root)])
-        if spec is None or spec.loader is None:
-            raise ValueError(f"{said.driver.object}: {root} holds no module {top}")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[top] = module
-        try:
-            spec.loader.exec_module(module)
-        except BaseException:
-            sys.modules.pop(top, None)
-            raise
-    found: object = importlib.import_module(named)
-    for part in said.driver.attr.split("."):
-        found = getattr(found, part)
+    found = imported(said.driver, root, site_at, builtin=package.origin == "builtin")
     if isinstance(found, type):
         found = found()
     if not isinstance(found, HarnessDriver):
@@ -224,28 +188,6 @@ def _made(package: Package, root: Path, site_at: Path | None) -> HarnessDriver:
             f"{', '.join(missing)}, which the driver is called"
         )
     return found
-
-
-def _within(module: object, root: Path) -> bool:
-    """Whether a module imported is one of the driver's own, or of Humanize's."""
-    where = getattr(module, "__file__", None) or ""
-    held: list[str] = list(getattr(module, "__path__", None) or [])
-    paths = [str(where), *held]
-    if any(Path(one).is_relative_to(root) for one in paths if one):
-        return True
-    # Humanize's own drivers are modules of `hmz`, imported long before any is loaded.
-    return getattr(module, "__name__", "") == "hmz"
-
-
-def _forget_modules(root: Path) -> None:
-    """Drops every module imported from a refused driver's directory, to be imported afresh.
-
-    Only ever one that never loaded: nothing made of it holds its classes.
-    """
-    for name, module in list(sys.modules.items()):
-        where = getattr(module, "__file__", None)
-        if isinstance(where, str) and Path(where).is_relative_to(root):
-            del sys.modules[name]
 
 
 def forget() -> None:

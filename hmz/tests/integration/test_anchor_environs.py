@@ -261,7 +261,7 @@ async def test_a_docker_environment_works_in_a_container_of_its_own(
         await driver.close()
 
     run = _run_of(far)
-    # Labelled with this process, which opened it through the driver's host.
+    # Labelled with this process, which the driver is imported into.
     assert {f"{PROVIDER}=local", f"{PID}={os.getpid()}"} <= _labels(run)
     assert any(one[:2] == ["rm", "--force"] for one in far.calls("docker"))
     assert placement.workdir == PurePosixPath(work)
@@ -621,7 +621,7 @@ WITHIN = BOUND + 10
 def bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     """Has every question for a daemon, and every container made, wait `BOUND`.
 
-    In this process: a swarm's services are made in its driver's host, and a manager that
+    In this process: a swarm's services are made by its driver, and a manager that
     stalls is the swarm driver's unit tests'; a docker daemon that stalls is asked of the
     docker driver driven here.
     """

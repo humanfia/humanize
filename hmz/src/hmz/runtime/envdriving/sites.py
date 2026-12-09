@@ -5,14 +5,14 @@ Humanize runs on, into `envdrivers/<id>/<digest>/site/` of the cache directory: 
 of the requirements and the Python, so one set is installed once however many copies name it,
 and a changed set is installed beside the old one. It is installed beside that place and
 renamed into it, so that two installs at once never leave half of one. :func:`site` says
-where it is, for the process a driver runs in to put first on its path; :func:`prepared`
+where it is, for the process a driver is imported into to put on its path; :func:`prepared`
 installs it there where it is not yet.
 
 The same for a harness driver (:mod:`hmz.runtime.harnessdriving`), under `harnessdrivers/<id>/`
 instead: `under` says which, so that an env driver and a harness driver of one id never share one.
 
-Apart from :mod:`.installing`, which copies packages into place, because what starts a
-driver's process asks only this of it.
+Apart from :mod:`.installing`, which copies packages into place, because what loads a
+driver asks only this of it.
 """
 
 from __future__ import annotations
@@ -53,8 +53,8 @@ def site(
       under: The directory of the cache it is kept under: `envdrivers`, or `harnessdrivers`.
 
     Returns:
-      The `site` directory to put first on the path of the process it runs in, or None for a
-      driver that depends on nothing.
+      The `site` directory to put on the path of the process it is imported into, or None
+      for a driver that depends on nothing.
     """
     said = driver.manifest if isinstance(driver, Driver) else driver
     if not said.dependencies:

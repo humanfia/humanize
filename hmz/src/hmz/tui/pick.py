@@ -11793,8 +11793,8 @@ class Machines(Pages):
     def _read_machines(self, *, drivers: bool = False) -> None:
         """Asks the daemon for every runtime, which the rows are drawn from.
 
-        And for every driver a runtime may be written for, once a daemon: that starts each
-        driver's host, which what a runtime is saved as does not change.
+        And for every driver a runtime may be written for, once a daemon: that loads each
+        driver into the daemon, which what a runtime is saved as does not change.
 
         Args:
           drivers: Whether to ask for the drivers again, which installing one changes.
@@ -11812,7 +11812,7 @@ class Machines(Pages):
     async def _reads_drivers(self, daemon: str) -> None:
         """Asks a daemon for every driver a runtime may be written for, off the loop.
 
-        Off it because the daemon starts each driver's host to answer: a page drawn while
+        Off it because the daemon loads each driver to answer: a page drawn while
         that happens is a page that answers keys. The rows are drawn again once it is read;
         a daemon that cannot say leaves the runtimes listed, and says why.
 
