@@ -149,7 +149,7 @@ def carried(
             (
                 "runtimes.set",
                 {
-                    "backend": one["backend"],
+                    "driver": one["driver"],
                     "name": one["name"],
                     "config": dict(one.get("config") or {}),
                     "workdir": one.get("workdir") or "",

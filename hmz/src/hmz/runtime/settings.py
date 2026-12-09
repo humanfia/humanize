@@ -353,7 +353,7 @@ class Settings:
           flow: The flow they were for.
 
         Returns:
-          One `<backend>[@<provider>][/<workdir>]` per role, and nothing at all for a flow
+          One `<driver>[@<provider>][/<workdir>]` per role, and nothing at all for a flow
           that was given none here -- one whose environments are the workspace it runs in.
           One kept the way `-e` spelled it before an `@` was a provider's alone was written
           again as it is spelled now when the file was first read.

@@ -1,31 +1,31 @@
 // What the Runtimes page offers, apart from how it is drawn. Nothing here touches the page, so
 // it is read the same by the page and by its tests.
 //
-// A runtime's form is drawn from its backend alone: `runtimes.backends` answers the JSON Schema
-// of the backend's `Config`, with the hints a backend gives each field beside its type -- what
+// A runtime's form is drawn from its driver alone: `runtimes.drivers` answers the JSON Schema
+// of the driver's `Config`, with the hints a driver gives each field beside its type -- what
 // it is called (`label`), where it comes (`order`), whether it is a secret, a path on the
-// daemon's machine or text of many lines -- and every field is read off that, whichever backend
+// daemon's machine or text of many lines -- and every field is read off that, whichever driver
 // it is, one shipped with hmz or one installed since. What is Humanize's own and never the
-// backend's -- the workdir and the runtimes a runtime falls back to -- is drawn after them, the
-// same for every backend.
+// driver's -- the workdir and the runtimes a runtime falls back to -- is drawn after them, the
+// same for every driver.
 
-/** The fields every runtime has beside its backend's config, which Humanize keeps and never a backend. */
+/** The fields every runtime has beside its driver's config, which Humanize keeps and never a driver. */
 export const OWN = ['workdir', 'fallback']
 
 /** Bytes in a GiB: what a size is said in where no unit is written. */
 export const GIB = 2 ** 30
 
 /**
- * The runtimes one may fall back to, as its list holds them: `<backend>:<name>`, which is the
- * only shape the daemon takes, of any backend, and never itself.
+ * The runtimes one may fall back to, as its list holds them: `<driver>:<name>`, which is the
+ * only shape the daemon takes, of any driver, and never itself.
  *
- * @param {{backend: string, name: string}[]} runtimes Every runtime saved.
- * @param {string} backend The backend of the runtime written.
+ * @param {{driver: string, name: string}[]} runtimes Every runtime saved.
+ * @param {string} driver The driver of the runtime written.
  * @param {string} name Its name, '' while it has none yet.
  * @returns {string[]}
  */
-export function fallbacks(runtimes, backend, name) {
-  return runtimes.filter((one) => one.name !== name || one.backend !== backend).map((one) => `${one.backend}:${one.name}`)
+export function fallbacks(runtimes, driver, name) {
+  return runtimes.filter((one) => one.name !== name || one.driver !== driver).map((one) => `${one.driver}:${one.name}`)
 }
 
 /**
@@ -61,27 +61,27 @@ const worded = (key) => {
 }
 
 /**
- * Whether a field holds a size in bytes: an integer called for memory, as every backend of
+ * Whether a field holds a size in bytes: an integer called for memory, as every driver of
  * Humanize's says one, which the form takes in GiB -- or with a unit of its own -- and writes in
  * bytes.
  */
 const sized = (key, type) => type === 'integer' && /(^|_)memory$/.test(key)
 
 /**
- * The fields of a backend's config, as its form draws them, in order.
+ * The fields of a driver's config, as its form draws them, in order.
  *
  * Each is `{key, kind, label, value, ...}`: `kind` one of `text`, `secret`, `textarea`, `file`,
  * `integer`, `number`, `bytes`, `boolean`, `enum`, `list`, `pairs` or `json` (an object the form
  * has no better way of drawing, written as JSON), `value` the default it is drawn with, `options`
  * an enum's values, `items` what a list holds (`text`, `integer`, `number` or `enum`), and
  * `directory` for a path that is a directory. Left out: what only the daemon writes (`readOnly`)
- * and the runtime's name, which the form asks of every backend, and Humanize's own fields
+ * and the runtime's name, which the form asks of every driver, and Humanize's own fields
  * (`OWN`), which it draws after them.
  *
  * Ordered by each field's `order` hint, lower first; one without one after those with one, in
  * the order the schema declares them.
  *
- * @param {object|null} schema The JSON Schema of the backend's `Config`.
+ * @param {object|null} schema The JSON Schema of the driver's `Config`.
  * @returns {object[]}
  */
 export function fieldsOf(schema) {
@@ -249,7 +249,7 @@ export function configOf(fields, raw, was = {}) {
 }
 
 /**
- * What a config refused by its backend says, each field's part by that field: the lines
+ * What a config refused by its driver says, each field's part by that field: the lines
  * pydantic writes under `N validation error(s) for <Config>` -- a field's name, then why, its
  * `[type=...]` trailer left off -- read off the message the daemon answered, and the rest of it
  * as it was. Only the fields the form has are taken out; a message of no such lines is the rest.
@@ -286,11 +286,11 @@ export function fieldErrors(message, keys) {
 }
 
 /**
- * What a runtime's row says of it: the fields it sets that its backend does not default, in
+ * What a runtime's row says of it: the fields it sets that its driver does not default, in
  * the order its form draws them, each as `label value` -- a secret never -- at most `most`.
  *
  * @param {object} config Its config.
- * @param {object[]} fields Its backend's fields, as `fieldsOf` says them.
+ * @param {object[]} fields Its driver's fields, as `fieldsOf` says them.
  * @param {number} [most]
  * @returns {string[]}
  */

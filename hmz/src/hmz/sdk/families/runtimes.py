@@ -10,23 +10,23 @@ from . import Family
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-__all__ = ["Backend", "Checked", "Discovered", "Listed", "Runtime", "Runtimes"]
+__all__ = ["Checked", "Discovered", "Driver", "Listed", "Runtime", "Runtimes"]
 
 
 @dataclass(frozen=True)
 class Runtime:
-    """One runtime a daemon has written down: the same record whatever its backend."""
+    """One runtime a daemon has written down: the same record whatever its driver."""
 
-    backend: str
-    """The env backend it is of, by id: `ssh`, `docker`, or any backend found as a package."""
+    driver: str
+    """The env driver it is of, by id: `ssh`, `docker`, or any driver found as a package."""
     name: str
-    """What it is called, which with its backend is what an environment names."""
+    """What it is called, which with its driver is what an environment names."""
     config: dict[str, Any]
-    """Its settings as its backend's `Config` reads them, but its name: what `set` takes back."""
+    """Its settings as its driver's `Config` reads them, but its name: what `set` takes back."""
     workdir: str = ""
     """Where an environment naming it with no workdir works, or ""."""
     fallback: tuple[str, ...] = ()
-    """The runtimes it falls back to, in order, each `<backend>:<name>`."""
+    """The runtimes it falls back to, in order, each `<driver>:<name>`."""
 
     @property
     def made(self) -> str:
@@ -46,8 +46,8 @@ class Listed:
 
 
 @dataclass(frozen=True)
-class Backend:
-    """One env backend a runtime may be written down for, and what one of it is made of."""
+class Driver:
+    """One env driver a runtime may be written down for, and what one of it is made of."""
 
     id: str
     """What `-e` names it by."""
@@ -67,14 +67,14 @@ class Backend:
 
 @dataclass(frozen=True)
 class Discovered:
-    """One runtime a backend found set up on the daemon's machine, as it says to save it."""
+    """One runtime a driver found set up on the daemon's machine, as it says to save it."""
 
     name: str
     """What it would be saved as."""
     config: dict[str, Any]
     """Its settings, as `set` takes a config."""
     saved: bool
-    """Whether a runtime of that backend is saved under that name already."""
+    """Whether a runtime of that driver is saved under that name already."""
 
 
 @dataclass(frozen=True)
@@ -100,7 +100,7 @@ class Checked:
 def runtime_of(said: Mapping[str, Any]) -> Runtime:
     """One runtime as the daemon answers it."""
     return Runtime(
-        str(said["backend"]),
+        str(said["driver"]),
         str(said["name"]),
         dict(said.get("config") or {}),
         str(said.get("workdir") or ""),
@@ -119,7 +119,7 @@ class Runtimes(Family):
 
     METHODS: ClassVar = (
         "runtimes.list",
-        "runtimes.backends",
+        "runtimes.drivers",
         "runtimes.set",
         "runtimes.remove",
         "runtimes.check",
@@ -130,15 +130,15 @@ class Runtimes(Family):
         """Every runtime, and the daemon's own machine."""
         return _listed(self._call("runtimes.list"))
 
-    def backends(self, workspace: str | None = None) -> tuple[Backend, ...]:
-        """Every env backend a runtime may be written down for, and its `Config`'s schema.
+    def drivers(self, workspace: str | None = None) -> tuple[Driver, ...]:
+        """Every env driver a runtime may be written down for, and its `Config`'s schema.
 
         Args:
-          workspace: The workspace whose own backends are found beside the machine's, as a
+          workspace: The workspace whose own drivers are found beside the machine's, as a
             whole path on the daemon's machine, or None for the machine's alone.
         """
         return tuple(
-            Backend(
+            Driver(
                 str(one["id"]),
                 str(one["name"]),
                 str(one["description"]),
@@ -147,12 +147,14 @@ class Runtimes(Family):
                 bool(one["discovers"]),
                 dict(one),
             )
-            for one in self._call("runtimes.backends", workspace=workspace)["backends"]
+            for one in self._call("runtimes.drivers", workspace=workspace)[
+                "env_drivers"
+            ]
         )
 
     def set(
         self,
-        backend: str,
+        driver: str,
         name: str,
         config: Mapping[str, Any] | None = None,
         *,
@@ -165,14 +167,14 @@ class Runtimes(Family):
         """Writes a runtime down.
 
         Args:
-          backend: The env backend it is of, by id.
+          driver: The env driver it is of, by id.
           name: What it is called.
-          config: Its settings as its backend's `Config` reads them; one left out is as the
+          config: Its settings as its driver's `Config` reads them; one left out is as the
             `Config` defaults it.
           workdir: Where an environment naming it with no workdir works.
-          fallback: The runtimes it falls back to, each `<backend>:<name>`.
-          replace: Whether it takes the place of the runtime of that backend and name.
-          workspace: The workspace whose own backends are found beside the machine's.
+          fallback: The runtimes it falls back to, each `<driver>:<name>`.
+          replace: Whether it takes the place of the runtime of that driver and name.
+          workspace: The workspace whose own drivers are found beside the machine's.
           idem: The key this is done once under.
 
         Returns:
@@ -185,7 +187,7 @@ class Runtimes(Family):
         return _listed(
             self._call(
                 "runtimes.set",
-                backend=backend,
+                driver=driver,
                 name=name,
                 config=dict(config or {}),
                 workdir=workdir or None,
@@ -196,7 +198,7 @@ class Runtimes(Family):
             )
         )
 
-    def remove(self, backend: str, name: str, *, idem: str | None = None) -> Listed:
+    def remove(self, driver: str, name: str, *, idem: str | None = None) -> Listed:
         """Removes a runtime.
 
         Returns:
@@ -206,12 +208,12 @@ class Runtimes(Family):
           hmz.sdk.Refused: If there is no such runtime.
         """
         return _listed(
-            self._call("runtimes.remove", backend=backend, name=name, idem=idem)
+            self._call("runtimes.remove", driver=driver, name=name, idem=idem)
         )
 
     def check(
         self,
-        backend: str,
+        driver: str,
         name: str,
         config: Mapping[str, Any] | None = None,
         *,
@@ -223,13 +225,13 @@ class Runtimes(Family):
         """Reaches a runtime and says what it has.
 
         Args:
-          backend: What it is.
+          driver: What it is.
           name: What it is called.
           config: A runtime not written down, as `set` takes one, to be checked as it is and
             written nowhere; None for the one written down under that name.
           workdir: Its workdir, beside `config`.
           fallback: Its fallback list, beside `config`.
-          workspace: The workspace whose own backends are found beside the machine's.
+          workspace: The workspace whose own drivers are found beside the machine's.
           wait: How many seconds an answer is waited for, None for as long as it takes.
 
         Raises:
@@ -238,7 +240,7 @@ class Runtimes(Family):
         """
         said = self._call(
             "runtimes.check",
-            backend=backend,
+            driver=driver,
             name=name,
             config=None if config is None else dict(config),
             workdir=(workdir or None) if config is not None else None,
@@ -257,24 +259,24 @@ class Runtimes(Family):
         )
 
     def discover(
-        self, backend: str, source: str | None = None, workspace: str | None = None
+        self, driver: str, source: str | None = None, workspace: str | None = None
     ) -> tuple[Discovered, ...]:
-        """The runtimes a backend finds set up on the daemon's machine.
+        """The runtimes a driver finds set up on the daemon's machine.
 
         Args:
-          backend: The backend, by id.
+          driver: The driver, by id.
           source: Where it is to look, as it reads it -- for ssh, an ssh config file on the
             daemon's machine -- or None for where it looks by default.
-          workspace: The workspace whose own backends are found beside the machine's.
+          workspace: The workspace whose own drivers are found beside the machine's.
 
         Raises:
-          hmz.sdk.Refused: If the backend cannot be found or started, or failed looking (503).
+          hmz.sdk.Refused: If the driver cannot be found or started, or failed looking (503).
         """
         return tuple(
             Discovered(str(one["name"]), dict(one["config"]), bool(one["saved"]))
             for one in self._call(
                 "runtimes.discover",
-                backend=backend,
+                driver=driver,
                 source=source or None,
                 workspace=workspace,
             )["found"]

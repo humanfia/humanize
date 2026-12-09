@@ -8,19 +8,19 @@ hmz-runtimes - list, write, check and remove the runtimes environments are put o
 
 *hmz runtimes list*
 
-*hmz runtimes backends*
+*hmz runtimes drivers*
 
-*hmz runtimes show* _BACKEND_ [_NAME_]
+*hmz runtimes show* _DRIVER_ [_NAME_]
 
-*hmz runtimes add* _BACKEND_ _NAME_ [_FIELD_=_VALUE_]... [*--replace*]
+*hmz runtimes add* _DRIVER_ _NAME_ [_FIELD_=_VALUE_]... [*--replace*]
 
-*hmz runtimes remove* _BACKEND_ _NAME_
+*hmz runtimes remove* _DRIVER_ _NAME_
 
-*hmz runtimes check* _BACKEND_ _NAME_
+*hmz runtimes check* _DRIVER_ _NAME_
 
-*hmz runtimes discover* _BACKEND_ [*--source* _PATH_]
+*hmz runtimes discover* _DRIVER_ [*--source* _PATH_]
 
-*hmz runtimes import* _BACKEND_ [_NAME_...] [*--source* _PATH_] [*--update*]
+*hmz runtimes import* _DRIVER_ [_NAME_...] [*--source* _PATH_] [*--update*]
 
 Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*; *add* and
 *import* take *--daemon* more than once.
@@ -28,30 +28,30 @@ Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*; *add* and
 # DESCRIPTION
 
 A group of declared commands (see *hmz*(1)) on runtimes, the machines
-environments are put on, each named by its _BACKEND_ and _NAME_ in the daemon's
-settings. _BACKEND_ is the id of any env backend the daemon finds but *local*:
+environments are put on, each named by its _DRIVER_ and _NAME_ in the daemon's
+settings. _DRIVER_ is the id of any env driver the daemon finds but *local*:
 Humanize's own (*ssh*, *docker*, *swarm*, *apple-container*, *slurm*) and those
-installed as packages, the current directory's _.hmz/backends_ among them, as
-*backends* lists them. Every runtime is the same
-record whatever its backend: its config, which the backend's own *Config*
-validates, and Humanize's own *workdir* and *fallback*. An unknown backend or an
+installed as packages, the current directory's _.hmz/drivers_ among them, as
+*drivers* lists them. Every runtime is the same
+record whatever its driver: its config, which the driver's own *Config*
+validates, and Humanize's own *workdir* and *fallback*. An unknown driver or an
 invalid runtime is refused (*400*), with the *Config*'s own message; a runtime
 not written is *404*; a name taken without *--replace* is *409*.
 
 *list*
 	The daemon's own machine and every runtime written.
 
-*backends*
-	Every env backend a runtime may be written for, with where it was found and
-	the JSON Schema of its *Config* (*runtimes.backends*).
+*drivers*
+	Every env driver a runtime may be written for, with where it was found and
+	the JSON Schema of its *Config* (*runtimes.drivers*).
 
 *show*
 	One runtime's fields, the ones it does not set at the defaults its
-	backend's schema gives; without _NAME_, those defaults.
+	driver's schema gives; without _NAME_, those defaults.
 
 *add*
 	Writes the runtime with the fields given, each read by the type its
-	backend's schema gives the field: a number as an integer or decimal; a
+	driver's schema gives the field: a number as an integer or decimal; a
 	boolean as *true* or *false*; a list item, or a whole JSON array; an object
 	member _KEY_=_MEMBER_, or a whole JSON object; an empty list or object value
 	as none; otherwise text. *workdir* and *fallback* are Humanize's own and
@@ -61,11 +61,11 @@ not written is *404*; a name taken without *--replace* is *409*.
 	Removes the runtime.
 
 *check*
-	Has the daemon check the runtime through its backend; exits 4 where it was
+	Has the daemon check the runtime through its driver; exits 4 where it was
 	not reached.
 
 *discover*
-	The runtimes the backend finds set up on the daemon's machine (for *ssh*,
+	The runtimes the driver finds set up on the daemon's machine (for *ssh*,
 	the hosts of the ssh config), each as it would be written, and whether one
 	of its name is.
 
@@ -84,7 +84,7 @@ _FIELD_=_VALUE_
 	its field; without it, the line's fields alone.
 
 *--source* _PATH_
-	*discover*, *import*: where the backend looks, a path on the daemon's
+	*discover*, *import*: where the driver looks, a path on the daemon's
 	machine; for *ssh*, an ssh config file in place of _~/.ssh/config_.
 
 *--update*

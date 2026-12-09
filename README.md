@@ -92,8 +92,8 @@ hmz exec -f git+https://github.com/humanfia/flows@ralph_loop-v0.2.0#ralph_loop \
 ```
 
 A flow's environments can be put on another machine with `-e`: an ssh host, a docker container,
-a Slurm job, or any [env backend](https://humanfia.ai/humanize/builder/env-backends) installed
-with `hmz backends install`.
+a Slurm job, or any [env driver](https://humanfia.ai/humanize/builder/env-drivers) installed
+with `hmz env-drivers install`.
 
 Or teach your coding agents the `hmz` command line, as a skill in each one's own folder:
 

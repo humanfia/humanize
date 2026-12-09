@@ -50,8 +50,8 @@ def test_a_runtime_is_written_shown_changed_and_removed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert _said(capsys, "runtimes", "list")["runtimes"] == []
-    backends = _said(capsys, "runtimes", "backends")["backends"]
-    assert {"ssh", "docker"} <= {one["id"] for one in backends}
+    drivers = _said(capsys, "runtimes", "drivers")["env_drivers"]
+    assert {"ssh", "docker"} <= {one["id"] for one in drivers}
     line = ["runtimes", "add", "ssh", "box", "host=10.0.0.7", "port=2222"]
     line += ["options=Compression=yes", "workdir=/srv/x", "fallback=docker:lab"]
 
@@ -59,7 +59,7 @@ def test_a_runtime_is_written_shown_changed_and_removed(
     assert capsys.readouterr().out == "Saved\n"
 
     shown = _said(capsys, "runtimes", "show", "ssh", "box")
-    assert (shown["backend"], shown["name"]) == ("ssh", "box")
+    assert (shown["driver"], shown["name"]) == ("ssh", "box")
     assert shown["fields"]["made"] == "typed"
     assert shown["fields"]["host"] == "10.0.0.7"
     assert shown["fields"]["port"] == 2222
@@ -81,13 +81,13 @@ def test_a_runtime_is_written_shown_changed_and_removed(
     assert (config["host"], config["port"], config["user"]) == ("10.0.0.7", 2222, "me")
     assert box["workdir"] == "/srv/x"
 
-    # What the backend's Config does not take is refused in its own words.
+    # What the driver's Config does not take is refused in its own words.
     assert cli.main(["runtimes", "add", "ssh", "bad", "port=many"]) == 1
     assert "port" in capsys.readouterr().err
     assert cli.main(["runtimes", "add", "ssh", "bad", "colour=red"]) == 1
     assert "colour" in capsys.readouterr().err
     assert cli.main(["runtimes", "add", "nope", "bad"]) == 1
-    assert "nope is not a runtime backend" in capsys.readouterr().err
+    assert "nope is not a runtime driver" in capsys.readouterr().err
 
     assert _said(capsys, "runtimes", "remove", "ssh", "box") == {"runtimes": []}
     assert cli.main(["runtimes", "remove", "ssh", "box"]) == 1
@@ -111,7 +111,7 @@ def test_the_hosts_of_the_ssh_config_are_discovered_and_imported(
     assert cli.main(["runtimes", "import", "ssh", "gpu-box"]) == 0
     assert capsys.readouterr().out == "Imported\n"
     listed = _said(capsys, "runtimes", "list")["runtimes"]
-    assert [(one["backend"], one["name"], one["config"]["made"]) for one in listed] == [
+    assert [(one["driver"], one["name"], one["config"]["made"]) for one in listed] == [
         ("ssh", "gpu-box", "imported")
     ]
     found = _said(capsys, "runtimes", "discover", "ssh")["found"]

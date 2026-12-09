@@ -7,7 +7,7 @@ export const WRITES = new Set([
   'epic.stop', 'epic.force', 'epic.afk', 'epic.claim', 'epic.release', 'epic.board', 'epic.quit',
   'runs.backup', 'runs.import', 'backups.pull', 'flows.setup', 'flows.fork', 'workspaces.add',
   'workspaces.forget', 'flowverses.add', 'flowverses.fetch', 'flowverses.remove',
-  'flowverses.install', 'flowverses.uninstall', 'backends.install', 'backends.remove',
+  'flowverses.install', 'flowverses.uninstall', 'envdrivers.install', 'envdrivers.remove',
   'settings.set', 'settings.forget',
   'accounts.create', 'accounts.login', 'accounts.correct', 'accounts.remove', 'accounts.models', 'accounts.copy',
   'nous.scan', 'nous.set', 'nous.rename', 'nous.clear', 'runtimes.set', 'runtimes.remove',

@@ -21,7 +21,7 @@ from hmz.flows import (
     Access,
     AskUserHookAgentMixin,
     AskUserHookResult,
-    EnvBackendKind,
+    EnvDriverKind,
     EnvUnavailable,
     HarnessKind,
     HarnessRefused,
@@ -209,7 +209,7 @@ class Env:
     )
 
     def placement(self) -> Placement:
-        return Placement(EnvBackendKind.LOCAL, "", PurePosixPath(str(self.workdir)))
+        return Placement(EnvDriverKind.LOCAL, "", PurePosixPath(str(self.workdir)))
 
     async def derive_worktree(self, *, ref: object, dir: object) -> Env:  # noqa: A002
         self.derived.append((ref, dir))

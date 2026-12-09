@@ -79,7 +79,7 @@ flows = "flows"
 | `flows` | string | yes | The directory its entries are searched in, relative to its root, written with `/`; `.` for the root itself. It may not be absolute or hold `..`. |
 
 Under `flows`, an entry is a `flow` the flowverse holds or a `ref` of `of = "flow"`, or an
-`env-driver` it holds or a `ref` of `of = "env-driver"`, which are listed apart as its backends. See
+`env-driver` it holds or a `ref` of `of = "env-driver"`, which are listed apart as its drivers. See
 [Publish and version a flow](/builder/publishing#list-a-flow) for how each is listed.
 
 ## `ref`
@@ -151,15 +151,15 @@ wrote and one you wrote by hand into `~/.local/share/hmz/flows/` are alike, so b
 
 ### A ref to an env driver
 
-Inside a flowverse, a ref of `of = "env-driver"` is listed among its backends under the id its
+Inside a flowverse, a ref of `of = "env-driver"` is listed among its drivers under the id its
 URL ends in, which must match `[a-z][a-z0-9-]*`, with versions as a ref to a flow has them.
-Given to `hmz backends install`, it is followed once.
+Given to `hmz env-drivers install`, it is followed once.
 
 ## `env-driver`
 
-An env driver opens the environments of one backend: the `docker` of
+An env driver opens the environments of one kind of machine: the `docker` of
 `-e docker@<runtime>/<path>`. Its code runs in a process of its own, never in the daemon.
-To write one, see [Env backends](/builder/env-backends).
+To write one, see [Env drivers](/builder/env-drivers).
 
 ```toml
 format = "0"
@@ -167,12 +167,12 @@ type = "env-driver"
 id = "e2b"
 name = "E2B"
 description = "Sandboxes in E2B's cloud."
-url = "git+https://github.com/alex/e2b-backend"
+url = "git+https://github.com/alex/e2b-driver"
 dependencies = ["e2b>=1.5"]
 requires-python = ">=3.12"
 
 [driver]
-object = "e2b_backend:E2BBackend"
+object = "e2b_driver:E2BDriver"
 env-mixins = ["cpu", "memory", "image"]
 pool = "compute"
 here-default = false
@@ -180,33 +180,33 @@ here-default = false
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `id` | string | yes | The backend `-e` names. Matches `[a-z][a-z0-9-]*`. |
-| `name` | string | yes | What the backend is shown as. |
+| `id` | string | yes | The driver `-e` names. Matches `[a-z][a-z0-9-]*`. |
+| `name` | string | yes | What the driver is shown as. |
 | `description` | string | no | One line about it. Default `""`. |
 | `url` | string | no | Where it is published: a [git or archive URL](#urls), not a path. |
 | `dependencies` | array of strings | no | [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs on. Default `[]`. |
-| `requires-python` | string | no | A [PEP 440](https://peps.python.org/pep-0440/) version specifier. A backend whose specifier excludes the Python Humanize runs on is skipped, and refused when installed. |
-| `driver` | table | yes | What the backend is and can do, below. |
+| `requires-python` | string | no | A [PEP 440](https://peps.python.org/pep-0440/) version specifier. A driver whose specifier excludes the Python Humanize runs on is skipped, and refused when installed. |
+| `driver` | table | yes | What the driver is and can do, below. |
 
 `[driver]`:
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `object` | string | yes | `<module>:<object>`, the module a dotted path from the backend's root; each part a Python identifier that is not a keyword. The object implements `hmz.envbackends.EnvBackend`. |
-| `env-mixins` | array of strings | no | The machine mixins of `hmz.flows` a role on it may be declared with, none twice: `cpu` (`CPUEnvMixin`), `memory` (`MemoryEnvMixin`), `gpu` (`GPUEnvMixin`), `image` (`ImageEnvMixin`). `ComputeEnvMixin` needs `cpu` and `memory`, `AcceleratedEnvMixin` those and `gpu`. A shell, files and git need none: every backend serves them. Default `[]`. |
+| `object` | string | yes | `<module>:<object>`, the module a dotted path from the driver's root; each part a Python identifier that is not a keyword. The object implements `hmz.envdrivers.EnvDriver`. |
+| `env-mixins` | array of strings | no | The machine mixins of `hmz.flows` a role on it may be declared with, none twice: `cpu` (`CPUEnvMixin`), `memory` (`MemoryEnvMixin`), `gpu` (`GPUEnvMixin`), `image` (`ImageEnvMixin`). `ComputeEnvMixin` needs `cpu` and `memory`, `AcceleratedEnvMixin` those and `gpu`. A shell, files and git need none: every driver serves them. Default `[]`. |
 | `pool` | string | no | The pool roles it fills: `accelerated` for those of `AcceleratedEnvPoolMixin` and below, `compute` for those of `ComputeEnvPoolMixin` and below, `none` for none. Default `none`. |
-| `here-default` | boolean | no | Whether `-e <role>=<id>/<path>`, naming no runtime, is a machine on this one that no runtime has to be saved for, opened with the backend's defaults. Default `false`. |
-| `address` | string | no | A Python regular expression the whole of `<address>` in `-e <role>=<id>@[<address>]/<path>` must match, for a machine nobody saved a runtime for. The object must then implement `hmz.envbackends.CanAddress`. Absent: brackets after the id are refused. |
+| `here-default` | boolean | no | Whether `-e <role>=<id>/<path>`, naming no runtime, is a machine on this one that no runtime has to be saved for, opened with the driver's defaults. Default `false`. |
+| `address` | string | no | A Python regular expression the whole of `<address>` in `-e <role>=<id>@[<address>]/<path>` must match, for a machine nobody saved a runtime for. The object must then implement `hmz.envdrivers.CanAddress`. Absent: brackets after the id are refused. |
 
-Nothing is imported to list backends: listing reads only the `hmz.toml` files.
+Nothing is imported to list drivers: listing reads only the `hmz.toml` files.
 
-### Where backends are found
+### Where drivers are found
 
 | Place | Path |
 | --- | --- |
-| `local` | `.hmz/backends/` of the workspace. |
-| `user` | `~/.local/share/hmz/backends/`. `hmz backends install` puts one given by a path or a URL in `<id>/` here. |
-| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/backends/`. `hmz backends install @<verse>/<id>` puts one the flowverse lists in `<id>/` here. |
+| `local` | `.hmz/envdrivers/` of the workspace. |
+| `user` | `~/.local/share/hmz/envdrivers/`. `hmz env-drivers install` puts one given by a path or a URL in `<id>/` here. |
+| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/`. `hmz env-drivers install @<verse>/<id>` puts one the flowverse lists in `<id>/` here. |
 | `builtin` | Shipped in the `hmz` package. |
 
 An id is answered by the first place in that order that holds one; the ones it hides are listed
@@ -214,9 +214,9 @@ as shadowed. Within one place, the first entry of an id is taken and a later one
 
 ### Dependencies
 
-`hmz backends install` installs `dependencies` with `uv pip install --target` for the Python
-Humanize runs on, into `~/.cache/hmz/backends/<id>/<digest>/site/`, where `<digest>` is of the
-requirements and that Python. They are installed before the backend is copied into place; if
+`hmz env-drivers install` installs `dependencies` with `uv pip install --target` for the Python
+Humanize runs on, into `~/.cache/hmz/envdrivers/<id>/<digest>/site/`, where `<digest>` is of the
+requirements and that Python. They are installed before the driver is copied into place; if
 that fails, nothing is installed. `uv` must be on the daemon's `PATH`.
 
 ## Where each type is taken
@@ -235,7 +235,7 @@ Every place is searched the same way, all the way down:
 | `.hmz/flows/`, `~/.local/share/hmz/flows/` | `flow`, a `ref` to a `flowverse` | Skipped with the reason: a ref to a flow is followed only inside a flowverse. |
 | A flowverse's `flows` directory | `flow`, `env-driver`, a `ref` to a `flow` or an `env-driver` | Skipped with the reason. |
 | `<data>/flowverses/<verse>/installed/` | `flow` | Skipped with the reason. |
-| [The places backends are found in](#where-backends-are-found) | `env-driver` | Skipped with the reason. |
+| [The places drivers are found in](#where-drivers-are-found) | `env-driver` | Skipped with the reason. |
 
 An entry whose `hmz.toml` cannot be read, does not validate, or has an `id` an earlier entry of
 the same place already has, is skipped. `hmz flows list` and `hmz flowverses show` print what

@@ -296,7 +296,7 @@ def carried(target: str, spelled: str) -> None:
 
     Args:
       target: The target reaching it, as a session's anchor names where its harness is.
-      spelled: The machine, as `<backend>[@<provider>]`.
+      spelled: The machine, as `<driver>[@<provider>]`.
     """
     _CARRIED[target] = spelled
 
@@ -309,7 +309,7 @@ def harnessed(machine: MachineConfig | None) -> str:
 
     Returns:
       `local` for a harness on this machine, `env` for the CLI the environment's machine
-      has, and `<backend>[@<provider>]` for a harness carried to another machine -- or the
+      has, and `<driver>[@<provider>]` for a harness carried to another machine -- or the
       target reaching it, for one :func:`carried` was told nothing of.
     """
     from hmz.coganchor.anchor import HERE

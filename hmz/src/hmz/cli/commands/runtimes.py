@@ -1,9 +1,9 @@
 """`hmz runtimes`: the machines environments are made on, listed, written, asked and removed.
 
-Generic over env backends: which there are, and what a runtime of each takes, is what the
-daemon's `runtimes.backends` says -- each backend's `Config` as a JSON Schema -- and a value
+Generic over env drivers: which there are, and what a runtime of each takes, is what the
+daemon's `runtimes.drivers` says -- each driver's `Config` as a JSON Schema -- and a value
 given on the line is read by the type that schema gives its field, then checked by the
-backend's `Config` when the daemon writes it.
+driver's `Config` when the daemon writes it.
 """
 
 from __future__ import annotations
@@ -19,14 +19,14 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from hmz.cli.tree import Call
-    from hmz.sdk.families.runtimes import Backend, Listed, Runtime
+    from hmz.sdk.families.runtimes import Driver, Listed, Runtime
 
 __all__ = ["COMMANDS"]
 
 #: The status `hmz runtimes check` ends with where the runtime did not answer.
 UNANSWERED = 4
 
-#: What a runtime is written with beside its config: Humanize's own, never its backend's.
+#: What a runtime is written with beside its config: Humanize's own, never its driver's.
 _BESIDE = ("workdir", "fallback")
 
 
@@ -40,7 +40,7 @@ def _pair(said: str) -> tuple[str, str]:
 
 def _one(runtime: Runtime) -> dict[str, Any]:
     return {
-        "backend": runtime.backend,
+        "driver": runtime.driver,
         "name": runtime.name,
         "config": runtime.config,
         "workdir": runtime.workdir,
@@ -64,16 +64,16 @@ def _list(call: Call) -> None:
         table(
             [
                 ["local", str(listed.local.get("host", "")), ""],
-                *([one.backend, one.name, one.made] for one in listed.runtimes),
+                *([one.driver, one.name, one.made] for one in listed.runtimes),
             ]
         ),
     )
 
 
-def _backends(call: Call) -> None:
-    found = call.client.runtimes.backends(whole("."))
+def _drivers(call: Call) -> None:
+    found = call.client.runtimes.drivers(whole("."))
     call.answers(
-        {"backends": [one.said for one in found]},
+        {"env_drivers": [one.said for one in found]},
         table(
             [
                 [
@@ -88,30 +88,30 @@ def _backends(call: Call) -> None:
     )
 
 
-def _backend(call: Call, backend: str) -> Backend:
-    """The backend a line names, as the daemon describes it.
+def _driver(call: Call, driver: str) -> Driver:
+    """The driver a line names, as the daemon describes it.
 
     Raises:
       Refused: 400 for one a runtime may not be written down for, naming those it may.
     """
     from hmz.sdk import Refused
 
-    found = {one.id: one for one in call.client.runtimes.backends(whole("."))}
-    if backend not in found:
+    found = {one.id: one for one in call.client.runtimes.drivers(whole("."))}
+    if driver not in found:
         raise Refused(
             t(
-                "{backend} is not a runtime backend; the backends are {backends}.",
-                backend=backend,
-                backends=", ".join(found) or t("none"),
+                "{driver} is not a runtime driver; the drivers are {drivers}.",
+                driver=driver,
+                drivers=", ".join(found) or t("none"),
             ),
             code=400,
         )
-    return found[backend]
+    return found[driver]
 
 
-def _fields(backend: Backend) -> dict[str, dict[str, Any]]:
-    """Each field of a backend's `Config` a runtime may set, by name, as its schema says it."""
-    said = (backend.schema or {}).get("properties")
+def _fields(driver: Driver) -> dict[str, dict[str, Any]]:
+    """Each field of a driver's `Config` a runtime may set, by name, as its schema says it."""
+    said = (driver.schema or {}).get("properties")
     fields = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
     return {
         str(name): cast("dict[str, Any]", one)
@@ -120,9 +120,9 @@ def _fields(backend: Backend) -> dict[str, dict[str, Any]]:
     }
 
 
-def _found(listed: Listed, backend: str, name: str) -> Runtime | None:
+def _found(listed: Listed, driver: str, name: str) -> Runtime | None:
     return next(
-        (one for one in listed.runtimes if (one.backend, one.name) == (backend, name)),
+        (one for one in listed.runtimes if (one.driver, one.name) == (driver, name)),
         None,
     )
 
@@ -130,26 +130,26 @@ def _found(listed: Listed, backend: str, name: str) -> Runtime | None:
 def _show(call: Call) -> None:
     from hmz.sdk import Refused
 
-    described = _backend(call, call.backend)
+    described = _driver(call, call.driver)
     blank: dict[str, Any] = {
         name: one.get("default") for name, one in _fields(described).items()
     }
     blank |= {"workdir": "", "fallback": []}
     if not call.name:
-        said: dict[str, Any] = {"backend": call.backend, "name": None, "fields": blank}
+        said: dict[str, Any] = {"driver": call.driver, "name": None, "fields": blank}
     else:
-        found = _found(call.client.runtimes.list(), call.backend, call.name)
+        found = _found(call.client.runtimes.list(), call.driver, call.name)
         if found is None:
             raise Refused(
                 t(
-                    "There is no {backend} runtime called {name}.",
-                    backend=call.backend,
+                    "There is no {driver} runtime called {name}.",
+                    driver=call.driver,
                     name=call.name,
                 ),
                 code=404,
             )
         said = {
-            "backend": call.backend,
+            "driver": call.driver,
             "name": call.name,
             "fields": blank
             | found.config
@@ -182,7 +182,7 @@ def _given(
 
     A number as an integer or a decimal; a boolean as `true` or `false`; a list item, or a
     whole JSON array; an object member `KEY=MEMBER`, or a whole JSON object; an empty list or
-    object value as none; anything else as text -- which the backend's `Config` is left to
+    object value as none; anything else as text -- which the driver's `Config` is left to
     refuse in its own words where it is not what the field takes.
     """
     kinds = _kinds(schema)
@@ -225,13 +225,13 @@ def _started(fields: Mapping[str, Any], name: str, empty: Any) -> Any:
 
 def _add(call: Call) -> None:
     runtimes = call.client.runtimes
-    described = _backend(call, call.backend)
+    described = _driver(call, call.driver)
     schemas = _fields(described) | {
         "workdir": {"type": "string"},
         "fallback": {"type": "array"},
     }
     fields: dict[str, Any] = {}
-    kept = _found(runtimes.list(), call.backend, call.name) if call.replace else None
+    kept = _found(runtimes.list(), call.driver, call.name) if call.replace else None
     if kept is not None:
         fields.update(kept.config)
         fields.update(workdir=kept.workdir, fallback=list(kept.fallback))
@@ -244,7 +244,7 @@ def _add(call: Call) -> None:
     workdir = fields.pop("workdir", "")
     fallback = fields.pop("fallback", [])
     after = runtimes.set(
-        call.backend,
+        call.driver,
         call.name,
         fields,
         workdir=workdir if isinstance(workdir, str) else str(workdir),
@@ -258,12 +258,12 @@ def _add(call: Call) -> None:
 
 
 def _remove(call: Call) -> None:
-    after = call.client.runtimes.remove(call.backend, call.name)
+    after = call.client.runtimes.remove(call.driver, call.name)
     call.answers(_all(after), [t("Removed")])
 
 
 def _check(call: Call) -> int:
-    checked = call.client.runtimes.check(call.backend, call.name, workspace=whole("."))
+    checked = call.client.runtimes.check(call.driver, call.name, workspace=whole("."))
     call.answers(
         checked.said,
         table([[name, _shown(value)] for name, value in checked.said.items()]),
@@ -272,7 +272,7 @@ def _check(call: Call) -> int:
 
 
 def _source(call: Call) -> str | None:
-    """Where a line says a backend is to look, as typed, or None for its default.
+    """Where a line says a driver is to look, as typed, or None for its default.
 
     A path on the daemon's machine, which may be another one: read there, never here.
     """
@@ -281,7 +281,7 @@ def _source(call: Call) -> str | None:
 
 
 def _discover(call: Call) -> None:
-    found = call.client.runtimes.discover(call.backend, _source(call), whole("."))
+    found = call.client.runtimes.discover(call.driver, _source(call), whole("."))
     call.answers(
         {
             "found": [
@@ -310,7 +310,7 @@ def _import(call: Call) -> None:
     from hmz.sdk import Refused
 
     runtimes = call.client.runtimes
-    found = runtimes.discover(call.backend, _source(call), whole("."))
+    found = runtimes.discover(call.driver, _source(call), whole("."))
     offered: dict[str, Any] = {}
     for one in found:
         for key in (str(one.config.get("alias") or ""), one.name):
@@ -326,14 +326,14 @@ def _import(call: Call) -> None:
     if missing := [one for one in wanted if one not in offered]:
         raise Refused(
             t(
-                "The {backend} backend found no {names}.",
-                backend=call.backend,
+                "The {driver} driver found no {names}.",
+                driver=call.driver,
                 names=", ".join(missing),
             ),
             code=400,
         )
     saved = {
-        one.name: one for one in runtimes.list().runtimes if one.backend == call.backend
+        one.name: one for one in runtimes.list().runtimes if one.driver == call.driver
     }
     # Every one to be written found first, so that one refused writes none of them.
     writing: list[tuple[Any, Runtime | None]] = []
@@ -357,7 +357,7 @@ def _import(call: Call) -> None:
     after: Listed | None = None
     for one, there in writing:
         after = runtimes.set(
-            call.backend,
+            call.driver,
             one.name,
             one.config,
             workdir=there.workdir if there is not None else "",
@@ -368,9 +368,9 @@ def _import(call: Call) -> None:
     call.answers(_all(after or runtimes.list()), [t("Imported")])
 
 
-_BACKEND = Arg(
-    ("backend",),
-    "the env backend the runtime is of, by id, as `hmz runtimes backends` lists them",
+_DRIVER = Arg(
+    ("driver",),
+    "the env driver the runtime is of, by id, as `hmz runtimes drivers` lists them",
 )
 _NAME = Arg(
     ("name",),
@@ -378,7 +378,7 @@ _NAME = Arg(
 )
 _SOURCE = Arg(
     ("--source",),
-    "where the backend looks, on the daemon's machine: for ssh, an ssh config file "
+    "where the driver looks, on the daemon's machine: for ssh, an ssh config file "
     "in place of ~/.ssh/config",
     metavar="PATH",
 )
@@ -390,13 +390,13 @@ _RUNTIMES = (
         "list",
         "every runtime written down after this command, in the daemon's order",
     ),
-    Field("runtimes[].backend", "string", "the env backend the runtime is of, by id"),
+    Field("runtimes[].driver", "string", "the env driver the runtime is of, by id"),
     Field("runtimes[].name", "string", "the name the runtime is written down under"),
     Field(
         "runtimes[].config",
         "object",
-        "its settings as its backend's Config reads them; `made` among them for a "
-        "backend that keeps how it was made",
+        "its settings as its driver's Config reads them; `made` among them for a "
+        "driver that keeps how it was made",
     ),
     Field(
         "runtimes[].workdir",
@@ -406,7 +406,7 @@ _RUNTIMES = (
     Field(
         "runtimes[].fallback",
         "list",
-        "the runtimes it falls back to, in order, each `<backend>:<name>`",
+        "the runtimes it falls back to, in order, each `<driver>:<name>`",
     ),
 )
 
@@ -415,8 +415,8 @@ COMMANDS = (
         "runtimes",
         "list, write, check and remove the runtimes environments are put on",
         says="A runtime is a machine an environment runs on, other "
-        "than the daemon's own, of any env backend. `-e` of `hmz exec` and "
-        "`hmz chat` names it as `<backend>@<name>`.",
+        "than the daemon's own, of any env driver. `-e` of `hmz exec` and "
+        "`hmz chat` names it as `<driver>@<name>`.",
         commands=(
             Command(
                 "list",
@@ -429,7 +429,7 @@ COMMANDS = (
                     ),
                 ),
                 prints="A first line for the daemon's own machine (`local` and "
-                "its host name), then one line per runtime: backend, "
+                "its host name), then one line per runtime: driver, "
                 "name, and how it was made.",
                 output=(
                     Field(
@@ -442,60 +442,60 @@ COMMANDS = (
                     *_RUNTIMES,
                 ),
                 methods=("runtimes.list",),
-                see=("runtimes backends", "runtimes show", "runtimes add"),
+                see=("runtimes drivers", "runtimes show", "runtimes add"),
                 run=_list,
             ),
             Command(
-                "backends",
-                "list the env backends a runtime may be written down for",
-                says="Every env backend the daemon finds but `local`, built in or "
+                "drivers",
+                "list the env drivers a runtime may be written down for",
+                says="Every env driver the daemon finds but `local`, built in or "
                 "installed, with the JSON Schema of the config a runtime of it takes.",
                 examples=(
-                    Example("hmz runtimes backends", "list the backends"),
+                    Example("hmz runtimes drivers", "list the drivers"),
                     Example(
-                        "hmz runtimes backends --json | "
-                        "jq '.backends[] | select(.id == \"docker\") | .schema'",
+                        "hmz runtimes drivers --json | "
+                        "jq '.env_drivers[] | select(.id == \"docker\") | .schema'",
                         "print the schema of a docker runtime's config",
                     ),
                 ),
-                prints="One line per backend: its id, where it was found, what it "
+                prints="One line per driver: its id, where it was found, what it "
                 "is, and `discovers` where it finds runtimes set up already.",
                 output=(
-                    Field("backends", "list", "every backend, by id"),
-                    Field("backends[].id", "string", "what `-e` names it by"),
+                    Field("env_drivers", "list", "every driver, by id"),
+                    Field("env_drivers[].id", "string", "what `-e` names it by"),
                     Field(
-                        "backends[].source",
+                        "env_drivers[].source",
                         "string",
                         "where it was found: builtin, local, user or flowverse",
                     ),
                     Field(
-                        "backends[].schema",
+                        "env_drivers[].schema",
                         "object|null",
                         "the JSON Schema of its Config, with form hints; null where "
                         "its host could not say, as `error` says",
                     ),
                     Field(
-                        "backends[].discovers",
+                        "env_drivers[].discovers",
                         "boolean",
                         "whether `hmz runtimes discover` finds runtimes of it",
                     ),
                 ),
-                methods=("runtimes.backends",),
+                methods=("runtimes.drivers",),
                 see=("runtimes show", "runtimes add", "runtimes discover"),
-                run=_backends,
+                run=_drivers,
             ),
             Command(
                 "show",
-                "print one runtime's fields, or the fields a backend takes",
+                "print one runtime's fields, or the fields a driver takes",
                 says="Prints one runtime's fields as lines `field=value`, the "
                 "form `add` takes. Without NAME, prints the fields a "
-                "runtime of the backend takes, with their defaults.",
+                "runtime of the driver takes, with their defaults.",
                 args=(
-                    _BACKEND,
+                    _DRIVER,
                     Arg(
                         ("name",),
                         "the runtime to print; left out, the fields a new runtime"
-                        " of the backend takes",
+                        " of the driver takes",
                         default="",
                     ),
                 ),
@@ -512,11 +512,11 @@ COMMANDS = (
                 prints="One line per field, `field=value`; a list or a mapping "
                 "is written as JSON.",
                 output=(
-                    Field("backend", "string", "the env backend, by id"),
+                    Field("driver", "string", "the env driver, by id"),
                     Field(
                         "name",
                         "string|null",
-                        "the runtime's name, or null where only a backend was named",
+                        "the runtime's name, or null where only a driver was named",
                     ),
                     Field(
                         "fields",
@@ -526,22 +526,22 @@ COMMANDS = (
                         "defaults",
                     ),
                 ),
-                methods=("runtimes.backends", "runtimes.list"),
-                see=("runtimes add", "runtimes backends"),
+                methods=("runtimes.drivers", "runtimes.list"),
+                see=("runtimes add", "runtimes drivers"),
                 run=_show,
             ),
             Command(
                 "add",
                 "add a runtime, or with `--replace` change one",
-                says="Writes a runtime down, its fields checked by its backend's "
+                says="Writes a runtime down, its fields checked by its driver's "
                 "config. A name already written is refused unless `--replace` is "
                 "given, which keeps the fields this line does not set.",
                 args=(
-                    _BACKEND,
+                    _DRIVER,
                     _NAME,
                     Arg(
                         ("field",),
-                        "one field of the runtime, as `hmz runtimes show BACKEND`"
+                        "one field of the runtime, as `hmz runtimes show DRIVER`"
                         " lists them; repeat for each list item, and write "
                         "`FIELD=KEY=VALUE` for each pair of a mapping",
                         metavar="FIELD=VALUE",
@@ -550,7 +550,7 @@ COMMANDS = (
                     ),
                     Arg(
                         ("--replace",),
-                        "change the runtime already written under this backend "
+                        "change the runtime already written under this driver "
                         "and name, keeping the fields this line does not set",
                     ),
                 ),
@@ -582,7 +582,7 @@ COMMANDS = (
                 ),
                 prints="The one word `Saved`.",
                 output=_RUNTIMES,
-                methods=("runtimes.backends", "runtimes.list", "runtimes.set"),
+                methods=("runtimes.drivers", "runtimes.list", "runtimes.set"),
                 see=("runtimes show", "runtimes check", "runtimes remove"),
                 run=_add,
                 several=True,
@@ -590,7 +590,7 @@ COMMANDS = (
             Command(
                 "remove",
                 "remove one runtime",
-                args=(_BACKEND, _NAME),
+                args=(_DRIVER, _NAME),
                 examples=(
                     Example(
                         "hmz runtimes remove ssh gpu-box",
@@ -606,10 +606,10 @@ COMMANDS = (
             Command(
                 "check",
                 "reach one runtime and print what it has",
-                says="Has the runtime's backend check it, as an environment put on "
+                says="Has the runtime's driver check it, as an environment put on "
                 "it would be reached, and prints what it has: CPUs, memory, GPUs, "
                 "version, and what it is short of.",
-                args=(_BACKEND, _NAME),
+                args=(_DRIVER, _NAME),
                 examples=(
                     Example(
                         "hmz runtimes check ssh gpu-box",
@@ -633,13 +633,13 @@ COMMANDS = (
                     Field(
                         "said",
                         "string",
-                        "the line its backend's check said: why it is not usable, "
+                        "the line its driver's check said: why it is not usable, "
                         "or what it found",
                     ),
                     Field(
                         "home",
                         "string",
-                        "the home directory of the login, where the backend says",
+                        "the home directory of the login, where the driver says",
                     ),
                     Field("cpus", "number", "how many CPUs it has"),
                     Field("memory", "integer", "its memory in bytes"),
@@ -647,7 +647,7 @@ COMMANDS = (
                     Field(
                         "usable",
                         "list|null",
-                        "the GPUs that answer, where the backend could ask; null "
+                        "the GPUs that answer, where the driver could ask; null "
                         "where it could not",
                     ),
                     Field(
@@ -664,7 +664,7 @@ COMMANDS = (
                     Field(
                         "version",
                         "string",
-                        "the version of what answered, as its backend says it",
+                        "the version of what answered, as its driver says it",
                     ),
                     Field(
                         "short",
@@ -691,11 +691,11 @@ COMMANDS = (
             ),
             Command(
                 "discover",
-                "list the runtimes a backend finds set up already",
-                says="Asks the backend for the runtimes it finds on the daemon's "
+                "list the runtimes a driver finds set up already",
+                says="Asks the driver for the runtimes it finds on the daemon's "
                 "machine -- for ssh, the hosts of the SSH config -- each as it "
                 "would be saved.",
-                args=(_BACKEND, _SOURCE),
+                args=(_DRIVER, _SOURCE),
                 examples=(
                     Example(
                         "hmz runtimes discover ssh", "list the hosts of the SSH config"
@@ -723,14 +723,14 @@ COMMANDS = (
                     ),
                 ),
                 methods=("runtimes.discover",),
-                see=("runtimes import", "runtimes backends"),
+                see=("runtimes import", "runtimes drivers"),
                 run=_discover,
             ),
             Command(
                 "import",
-                "save the runtimes a backend finds as runtimes",
+                "save the runtimes a driver finds as runtimes",
                 args=(
-                    _BACKEND,
+                    _DRIVER,
                     Arg(
                         ("names",),
                         "the runtimes to import, each by its name or, for ssh, its "
@@ -741,7 +741,7 @@ COMMANDS = (
                     _SOURCE,
                     Arg(
                         ("--update",),
-                        "write a runtime imported before again, as the backend finds"
+                        "write a runtime imported before again, as the driver finds"
                         " it now; one typed in is left alone",
                     ),
                 ),

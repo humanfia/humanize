@@ -19,7 +19,7 @@ from hmz.coganchor import prices, providers
 from hmz.flows import (
     Budget,
     BudgetExceeded,
-    EnvBackendKind,
+    EnvDriverKind,
     EnvError,
     FlowCancelled,
     FlowNotFound,
@@ -73,7 +73,7 @@ def test_a_whole_line_is_read() -> None:
         "reviewer=codex@me/o3:auto",
     ]
     assert line.envs == (
-        EnvSpec("box", line.envs[0].backend, "", PurePosixPath("/srv")),
+        EnvSpec("box", line.envs[0].driver, "", PurePosixPath("/srv")),
     )
     assert line.params == {"rounds": "3"}
     assert line.budget == Budget(cost=5.0, duration=datetime.timedelta(hours=1))
@@ -123,7 +123,7 @@ def test_repeated_flags_add_up_in_order() -> None:
         (["-f", "x", "-e", "", "t"], "an item is empty"),
         (["-f", "x", "-e", "box", "t"], "-e 'box'"),
         (["-f", "x", "-e", "box=local@/srv", "t"], "local takes no provider"),
-        (["-f", "x", "-e", "box=nowhere/srv", "t"], "is not a backend"),
+        (["-f", "x", "-e", "box=nowhere/srv", "t"], "is not a driver"),
         (["-f", "x", "-e", "1box=local/srv", "t"], "is not an identifier"),
         (["-f", "x", "-e", "box=ssh/srv", "t"], "ssh has nothing on this machine"),
         (["-f", "x", "-p", "rounds", "t"], "-p"),
@@ -184,7 +184,7 @@ class EnvRole:
     required: bool = True
     auto: bool = False
     resources: bool = False
-    backend: EnvBackendKind | None = None
+    driver: EnvDriverKind | None = None
 
 
 @dataclass(frozen=True)
@@ -263,7 +263,7 @@ class Agent:
 class Env:
     """An environment driver, as far as a runner reads one."""
 
-    backend: str = "local"
+    driver: str = "local"
     provider: str = ""
     workdir: str = "/srv"
     closed: int = 0
@@ -275,7 +275,7 @@ class Env:
             raise RuntimeError("would not close")
 
     def placement(self) -> str:
-        return f"{self.backend}:{self.workdir}"
+        return f"{self.driver}:{self.workdir}"
 
 
 @dataclass
@@ -316,7 +316,7 @@ class Flowing:
         if self.env_refuses is not None:
             raise self.env_refuses
         self.opened_envs.append(spec)
-        return Env(str(spec.backend), spec.provider, str(spec.workdir))
+        return Env(str(spec.driver), spec.provider, str(spec.workdir))
 
     async def run_flow(self, impl: Impl, task: str, **said: Any) -> Any:
         said["task"] = task
@@ -559,12 +559,12 @@ def test_environments_the_flow_cannot_take_are_refused(
         _runner(envs=envs)
 
 
-def test_a_role_typed_as_a_backends_own_takes_no_other_backend(
+def test_a_role_typed_as_a_drivers_own_takes_no_other_driver(
     engine_: Flowing,
 ) -> None:
     engine_.impl.declared = Declaration(
         agents=engine_.impl.declared.agents,
-        envs=(EnvRole("box", backend=EnvBackendKind.DOCKER),),
+        envs=(EnvRole("box", driver=EnvDriverKind.DOCKER),),
     )
 
     with pytest.raises(

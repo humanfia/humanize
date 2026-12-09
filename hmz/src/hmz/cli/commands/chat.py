@@ -602,7 +602,7 @@ def _chat_fields(under: str = "") -> tuple[Field, ...]:
         Field(
             f"{under}env",
             "string",
-            "the environment the agent works in, written BACKEND[@RUNTIME][/DIRECTORY]",
+            "the environment the agent works in, written DRIVER[@RUNTIME][/DIRECTORY]",
         ),
         Field(f"{under}workdir", "string", "the directory the agent works in"),
         Field(
@@ -794,7 +794,7 @@ COMMANDS = (
                     Arg(
                         ("-e", "--env"),
                         "the environment the agent works in, written "
-                        "BACKEND[@RUNTIME][/DIRECTORY]; when not given, the folder "
+                        "DRIVER[@RUNTIME][/DIRECTORY]; when not given, the folder "
                         "itself",
                         metavar="ENV",
                     ),
@@ -1183,7 +1183,7 @@ COMMANDS = (
                     Arg(
                         ("env",),
                         "the environment to move to, written "
-                        "BACKEND[@RUNTIME][/DIRECTORY]",
+                        "DRIVER[@RUNTIME][/DIRECTORY]",
                     ),
                 ),
                 examples=(

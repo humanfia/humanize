@@ -552,7 +552,7 @@ def detail(
                 "record": one.record,
                 "where": one.where,
                 # Where its harness ran: `local`, `env`, another environment's machine as
-                # `<backend>[@<provider>]`, or "" for work here; `self` is a run of before's `env`.
+                # `<driver>[@<provider>]`, or "" for work here; `self` is a run of before's `env`.
                 "harness": "env" if one.harness == "self" else one.harness,
             }
             for one in ran.sessions

@@ -306,7 +306,7 @@ test('no chip is a choice of a daemon: which hmz serves the page is picked at th
   assert.deepEqual(Object.keys(chips).sort(), ['envSaid', 'environmentChip', 'folderChip', 'kindSaid', 'learnKinds'])
 })
 
-test('a kind of runtime is said by the backend list: one shipped in the page’s words and icon, any other by its name and a generic icon', async () => {
+test('a kind of runtime is said by the driver list: one shipped in the page’s words and icon, any other by its name and a generic icon', async () => {
   const { kindSaid, learnKinds } = await import('../static/chips/environment.js')
   try {
     // Before the daemon said what it has: the ones shipped by the page's own, any other by its id.
@@ -358,10 +358,10 @@ test('an address of before leads to what it is now: a folder’s page of Setting
 test('Environment is where a chat works: this computer, a new worktree, or a runtime and the directory there', async () => {
   const { envSaid, environmentChip } = await import('../static/chips/environment.js')
   runtimes = [
-    { backend: 'ssh', name: 'gpu-box', workdir: '~/proj' },
-    { backend: 'docker', name: 'boxes', workdir: '' },
+    { driver: 'ssh', name: 'gpu-box', workdir: '~/proj' },
+    { driver: 'docker', name: 'boxes', workdir: '' },
   ]
-  let env = { backend: 'local', provider: '', workdir: '', worktree: false }
+  let env = { driver: 'local', provider: '', workdir: '', worktree: false }
   let unoffered = ''
   const picked = []
   const made = environmentChip({
@@ -401,7 +401,7 @@ test('Environment is where a chat works: this computer, a new worktree, or a run
     assert.equal(picked.at(-1).worktree, true)
     // Not on offer, it says why and picks nothing.
     unoffered = 'This folder is not a git repository'
-    env = { backend: 'local', provider: '', workdir: '', worktree: false }
+    env = { driver: 'local', provider: '', workdir: '', worktree: false }
     made.again()
     button.click()
     assert.equal(row('worktree').getAttribute('aria-disabled'), 'true')
@@ -411,7 +411,7 @@ test('Environment is where a chat works: this computer, a new worktree, or a run
     // A runtime saved with a directory is picked at once, and the chip names both.
     row('ssh@gpu-box').click()
     await until(() => button.textContent === 'gpu-box · proj')
-    assert.deepEqual(picked.at(-1), { backend: 'ssh', provider: 'gpu-box', workdir: '~/proj' })
+    assert.deepEqual(picked.at(-1), { driver: 'ssh', provider: 'gpu-box', workdir: '~/proj' })
     assert.equal(button.getAttribute('aria-label'), 'Environment: gpu-box, proj')
     assert.equal(button.dataset.env, 'ssh')
     // There, a directory is chosen as a folder is here: in a form, written or browsed for.
@@ -432,7 +432,7 @@ test('Environment is where a chat works: this computer, a new worktree, or a run
     sent.preventDefault = () => {}
     form.dispatchEvent(sent)
     await until(() => form.hidden)
-    assert.deepEqual(picked.at(-1), { backend: 'ssh', provider: 'gpu-box', workdir: '/srv/other' })
+    assert.deepEqual(picked.at(-1), { driver: 'ssh', provider: 'gpu-box', workdir: '/srv/other' })
     assert.equal(button.textContent, 'gpu-box · other')
     // A runtime saved with none asks for one before anything is picked.
     const before = picked.length
@@ -444,8 +444,8 @@ test('Environment is where a chat works: this computer, a new worktree, or a run
     button.click()
     assert.equal(form.hidden, true)
     // Said as the daemon spells it: this computer elsewhere than the folder names the directory.
-    assert.deepEqual(envSaid({ backend: 'local', provider: '', workdir: '/w/else' }, '/w/app'), { glyph: 'computer', name: 'This computer', dir: 'else', tip: '/w/else' })
-    assert.equal(envSaid({ backend: 'local', provider: '', workdir: '/w/app/' }, '/w/app').dir, '')
+    assert.deepEqual(envSaid({ driver: 'local', provider: '', workdir: '/w/else' }, '/w/app'), { glyph: 'computer', name: 'This computer', dir: 'else', tip: '/w/else' })
+    assert.equal(envSaid({ driver: 'local', provider: '', workdir: '/w/app/' }, '/w/app').dir, '')
   } finally {
     dismiss('route')
     made.node.remove()
@@ -459,7 +459,7 @@ test('Environment picks nothing while a turn is open, and says why', async () =>
   const refused = []
   let why = 'A turn is open. Move the chat once it is done.'
   const made = environmentChip({
-    now: () => ({ backend: 'local', provider: '', workdir: '/w/else' }),
+    now: () => ({ driver: 'local', provider: '', workdir: '/w/else' }),
     home: () => '/w/app',
     pick: (to) => {
       picked.push(to)
@@ -486,7 +486,7 @@ test('Environment picks nothing while a turn is open, and says why', async () =>
     assert.equal(row('local').getAttribute('aria-checked'), 'false')
     row('local').click()
     await until(() => refused.length === 1)
-    assert.deepEqual(picked, [{ backend: 'local', provider: '', workdir: '/w/app' }])
+    assert.deepEqual(picked, [{ driver: 'local', provider: '', workdir: '/w/app' }])
     assert.deepEqual(refused, ['The chat stays where it was: no such directory'])
   } finally {
     dismiss('route')
@@ -497,7 +497,7 @@ test('Environment picks nothing while a turn is open, and says why', async () =>
 test('Environment says this computer of a folderless chat as a directory of its own, never by its name', async () => {
   const { environmentChip } = await import('../static/chips/environment.js')
   const made = environmentChip({
-    now: () => ({ backend: 'local', provider: '', workdir: '/tmp/humanize-501/nofolder/k3x9' }),
+    now: () => ({ driver: 'local', provider: '', workdir: '/tmp/humanize-501/nofolder/k3x9' }),
     home: () => '/tmp/humanize-501/nofolder/k3x9',
     nowhere: () => true,
     pick: () => {},

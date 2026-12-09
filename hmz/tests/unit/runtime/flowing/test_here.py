@@ -15,7 +15,7 @@ import pytest
 
 from hmz import state
 from hmz.flows import (
-    EnvBackendKind,
+    EnvDriverKind,
     EnvError,
     EnvFileNotFound,
     EnvPermissionDenied,
@@ -47,13 +47,13 @@ def _no_nvidia_smi(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_this_machine_is_local_and_named_by_nothing() -> None:
     machine = Here()
 
-    assert (machine.backend, machine.provider, machine.identity) == (
-        EnvBackendKind.LOCAL,
+    assert (machine.driver, machine.provider, machine.identity) == (
+        EnvDriverKind.LOCAL,
         "",
         "local",
     )
     assert machine.placement(PurePosixPath("/w")) == Placement(
-        EnvBackendKind.LOCAL, "", PurePosixPath("/w"), None
+        EnvDriverKind.LOCAL, "", PurePosixPath("/w"), None
     )
 
 

@@ -12,16 +12,16 @@ An environment is a working directory on a machine. Use this page to look up env
 Pass one spec per environment role to `hmz exec -e`. Repeat the flag or separate specs with commas.
 
 ```text
-ROLE=BACKEND[@PROVIDER][/WORKDIR]
+ROLE=DRIVER[@PROVIDER][/WORKDIR]
 ```
 
-![The parts of an environment spec: role, backend, optional provider, optional workdir](/diagrams/reference-environments-1.svg)
+![The parts of an environment spec: role, driver, optional provider, optional workdir](/diagrams/reference-environments-1.svg)
 
 | Part | Rule |
 | --- | --- |
 | `ROLE` | A Python identifier. The name of a role in the flow's `EnvCollection`. Once per run. |
-| `BACKEND` | One of `local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`. |
-| `@PROVIDER` | The name of a saved runtime of that backend. Or, for a backend whose package says what it takes (`[driver] address` in its `hmz.toml`), a machine that is not saved, in brackets: for `ssh`, `[USER@]HOST[:PORT]` or an ssh config alias. Left off, it is this machine. `local` takes none. `ssh` always needs one. |
+| `DRIVER` | One of `local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`. |
+| `@PROVIDER` | The name of a saved runtime of that driver. Or, for a driver whose package says what it takes (`[driver] address` in its `hmz.toml`), a machine that is not saved, in brackets: for `ssh`, `[USER@]HOST[:PORT]` or an ssh config alias. Left off, it is this machine. `local` takes none. `ssh` always needs one. |
 | `/WORKDIR` | Starts at the first `/` after the provider. Absolute, or `/~/...` for a directory under the home. May be left off only for a runtime saved with a `workdir`. |
 
 Pass the same spec without `ROLE=` to `hmz chat start -e` and `hmz chat move`, to `env` in `chat.start` and `chat.move`, and to each value of the `envs` map when an epic starts.
@@ -50,17 +50,17 @@ hmz chat start -e ssh@build-box/~/shop "what does checkout do?"
 | `slurm/lustre/alex/shop` | A job on the cluster this machine submits to, with the cluster's defaults. |
 | `slurm@hpc/lustre/alex/shop` | A job asked for as the runtime saved as `hpc` says. |
 
-The backend is any env backend there is: the six above, and any other one installed as a package (see `hmz backends`), named by its `id`. One there is none of is refused, listing those there are. Without `@<runtime>`, a backend means this machine only where its package says `here-default = true` (`local`, `docker`, `swarm`, `apple-container` and `slurm` do); any other one needs a runtime saved for it. `local` takes no runtime at all.
+The driver is any there is: the six above, and any other one installed as a package (see `hmz env-drivers`), named by its `id`. One there is none of is refused, listing those there are. Without `@<runtime>`, a driver means this machine only where its package says `here-default = true` (`local`, `docker`, `swarm`, `apple-container` and `slurm` do); any other one needs a runtime saved for it. `local` takes no runtime at all.
 
 Invalid specs stop `hmz exec` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
 
 A `LocalEnv` role uses the directory where the run started and takes no `-e`. A role declared `X | None = None` (or `NotRequired`) may be left without one.
 
-### Backend-typed roles
+### Driver-typed roles
 
-A role typed as one backend's own environment type -- a `BackendEnv` subclass whose `backend` names it -- takes only that backend: another backend on `-e` is refused before the run starts, a saved runtime's `fallback` list skips runtimes of other backends, and a calling flow passing another backend's environment raises `CapabilityMissing`. Each type already includes what every machine provides: `ShellEnvMixin`, `FilesEnvMixin`, `TemporaryClonedDirEnvMixin` and `ScratchDirEnvMixin` (with `SubdirEnvMixin`). The container types also include `ImageEnvMixin`.
+A role typed as one driver's own environment type -- a `DriverEnv` subclass whose `driver` names it -- takes only that driver: another driver on `-e` is refused before the run starts, a saved runtime's `fallback` list skips runtimes of other drivers, and a calling flow passing another driver's environment raises `CapabilityMissing`. Each type already includes what every machine provides: `ShellEnvMixin`, `FilesEnvMixin`, `TemporaryClonedDirEnvMixin` and `ScratchDirEnvMixin` (with `SubdirEnvMixin`). The container types also include `ImageEnvMixin`.
 
-| Type | Backend | Pool type |
+| Type | Driver | Pool type |
 | --- | --- | --- |
 | `LocalEnv` | `local` | — |
 | `SshEnv` | `ssh` | `SshEnvPool[E]` |
@@ -69,42 +69,42 @@ A role typed as one backend's own environment type -- a `BackendEnv` subclass wh
 | `AppleContainerEnv` | `apple-container` | `AppleContainerEnvPool[E]` |
 | `SlurmEnv` | `slurm` | `SlurmEnvPool[E]` |
 
-A role may be declared only with the machine mixins its backend serves, as its package's `env-mixins` lists them (`cpu`, `memory`, `gpu`, `image`): `AppleContainerEnv` cannot declare `GPUEnvMixin`. Humanize's own other backends serve all four; an image on a machine that is no container is ignored. A pool type binds its pool, and its `E`, to its backend; each includes the CPU, memory and (except `AppleContainerEnvPool`) GPU pool caps. A backend whose package says `pool = "none"`, as `local`, fills no pool, and one saying `compute`, as `apple-container`, none deriving from `GPUEnvPoolMixin`.
+A role may be declared only with the machine mixins its driver serves, as its package's `env-mixins` lists them (`cpu`, `memory`, `gpu`, `image`): `AppleContainerEnv` cannot declare `GPUEnvMixin`. Humanize's own other drivers serve all four; an image on a machine that is no container is ignored. A pool type binds its pool, and its `E`, to its driver; each includes the CPU, memory and (except `AppleContainerEnvPool`) GPU pool caps. A driver whose package says `pool = "none"`, as `local`, fills no pool, and one saying `compute`, as `apple-container`, none deriving from `GPUEnvPoolMixin`.
 
-Any other backend installed is typed the same way, by subclassing `BackendEnv` or `BackendEnvPool[E]` and setting `backend` to its id:
+Any other driver installed is typed the same way, by subclassing `DriverEnv` or `DriverEnvPool[E]` and setting `driver` to its id:
 
 ```python
-class Sandbox(BackendEnv, CPUEnvMixin):
-    backend = "e2b"
+class Sandbox(DriverEnv, CPUEnvMixin):
+    driver = "e2b"
     cpu_count = 4
 
 
-class Sandboxes(BackendEnvPool[Sandbox], ComputeEnvPoolMixin):
+class Sandboxes(DriverEnvPool[Sandbox], ComputeEnvPoolMixin):
     max_cpu_count = 8
 ```
 
-A flow naming a backend nobody installed, or two backends at once, or a mixin or pool cap its backend does not serve, is refused with `FlowDefinitionError` when it is read.
+A flow naming a driver nobody installed, or two drivers at once, or a mixin or pool cap its driver does not serve, is refused with `FlowDefinitionError` when it is read.
 
-## Backends
+## Drivers
 
-| Backend | What a role gets | Created | Removed |
+| Driver | What a role gets | Created | Removed |
 | --- | --- | --- | --- |
 | `local` | A directory on the machine the daemon runs on, worked in directly. The directory must exist. The run's own workspace, which fills every `LocalEnv` role, is one too. | — | — |
-| `ssh` | A directory on a host reached with the system `ssh`. Opened by the built-in `ssh` env backend package. | — | — |
+| `ssh` | A directory on a host reached with the system `ssh`. Opened by the built-in `ssh` env driver package. | — | — |
 | `docker` | A container of its own on a docker daemon. The workdir is a directory of the daemon's host, mounted at the same path. | When the run opens its environments | When the run closes it |
 | `swarm` | A service of one task on a docker swarm, placed by the swarm's scheduler. The workdir must exist at the same path on every node. | When the run opens its environments | When the run closes it |
 | `apple-container` | A container of Apple's `container` tool on this Mac: a small Linux virtual machine. No GPUs. | When the run opens its environments | When the run closes it |
 | `slurm` | A job of one task on one node, submitted with `sbatch`. The workdir must be on a filesystem shared by this machine and every node. | When the run opens its environments | Cancelled with `scancel` when the run closes it |
 
-Any other backend installed (`hmz backends list`) is listed by its id, and creates and removes
+Any other driver installed (`hmz env-drivers list`) is listed by its id, and creates and removes
 what its package says. One shipped as a package replaces Humanize's own of the same id. See
-[Env backends](/builder/env-backends).
+[Env drivers](/builder/env-drivers).
 
 Machines reached over `ssh` require Linux or macOS on x86-64 or aarch64, `/bin/sh`, and passwordless login. Containers and Slurm nodes require Linux and `/bin/sh`. You do not need to install anything else on the target.
 
 ## Saved runtimes
 
-Save machines under `runtimes.<backend>.<name>` in `~/.config/hmz/settings.toml`. Start each name with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. Omitted fields take their defaults.
+Save machines under `runtimes.<driver>.<name>` in `~/.config/hmz/settings.toml`. Start each name with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. Omitted fields take their defaults.
 
 ```toml
 [runtimes.ssh.build-box]
@@ -128,7 +128,7 @@ max_wait = 600
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `workdir` | string | `""` | Default working directory when the spec omits one. Absolute, or under `~/`. |
-| `fallback` | list | `[]` | Runtimes to try in order when this one cannot hold a role, each `<backend>:<name>`, `<backend>` any env backend's id. Cannot contain itself or duplicates. An entry of a backend that is not installed is skipped. A fallback runtime does not follow its own fallback list. `docker:local`, `swarm:local`, `apple-container:local` and `slurm:local` name the default on this machine, unless a runtime is saved as `local`. |
+| `fallback` | list | `[]` | Runtimes to try in order when this one cannot hold a role, each `<driver>:<name>`, `<driver>` any env driver's id. Cannot contain itself or duplicates. An entry of a driver that is not installed is skipped. A fallback runtime does not follow its own fallback list. `docker:local`, `swarm:local`, `apple-container:local` and `slurm:local` name the default on this machine, unless a runtime is saved as `local`. |
 | `made` | string | `typed` | Origin: `typed`, or `imported` for an ssh host read from an ssh config. |
 
 ### `ssh`
@@ -168,7 +168,7 @@ Set `host` or `alias`. Configured fields override your ssh config.
 
 If you set `container`, do not set `image`, `runtime`, `run_args`, `name_prefix`, `cpus`, `memory`, `gpus`, `gpu_memory`, or `max_containers`.
 
-These fields are the `Config` of the `docker` env backend package Humanize ships, which `hmz backends list` shows as `builtin`. Its runtimes are read from `runtimes.docker.<name>` as before.
+These fields are the `Config` of the `docker` env driver package Humanize ships, which `hmz env-drivers list` shows as `builtin`. Its runtimes are read from `runtimes.docker.<name>` as before.
 
 Run `docker inspect` to view the resource labels on a container Humanize starts. Each is set only when the environment was given that resource. Humanize reads these labels to total the resources a runtime has allocated:
 
@@ -196,7 +196,7 @@ Run `docker inspect` to view the resource labels on a container Humanize starts.
 
 ### `apple-container`
 
-Read by hmz's own `apple-container` env backend package, as its `ContainerConfig` (see [Env backends](/builder/env-backends#read-hmz-s-own)).
+Read by hmz's own `apple-container` env driver package, as its `ContainerConfig` (see [Env drivers](/builder/env-drivers#read-hmz-s-own)).
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -222,7 +222,7 @@ Read by hmz's own `apple-container` env backend package, as its `ContainerConfig
 | `max_jobs` | integer | `0` | Maximum queued and running jobs. `0` means no limit. |
 | `max_wait` | integer | `0` | Seconds a job waits for a node before failing. `0` waits indefinitely. |
 
-The `slurm` backend is the env backend package shipped with hmz in `envbackends/builtin/slurm/`. While a job waits in the queue, its state and Slurm's reason are logged as the environment's progress. A run given up on while its job waits cancels the job. `hmz runtimes check` asks `sinfo` which nodes of the partition may take a job.
+The `slurm` driver is the package shipped with hmz in `envdrivers/builtin/slurm/`. While a job waits in the queue, its state and Slurm's reason are logged as the environment's progress. A run given up on while its job waits cancels the job. `hmz runtimes check` asks `sinfo` which nodes of the partition may take a job.
 | `python` | string | `""` | Accepted and ignored. Nodes do not require Python. If set, must be absolute or under `~/`. |
 
 ### Docker endpoints
@@ -307,7 +307,7 @@ Set these class attributes on the role class to request hardware or images.
 
 `ComputeEnvMixin` is `CPUEnvMixin` and `MemoryEnvMixin`; `AcceleratedEnvMixin` adds `GPUEnvMixin`. For pools, `ComputeEnvPoolMixin` and `AcceleratedEnvPoolMixin` bundle the pool caps the same way.
 
-| Backend | How resources apply |
+| Driver | How resources apply |
 | --- | --- |
 | `local`, `ssh` | Verified as minimums before the run starts. |
 | `docker` | Enforced as hard container limits (`--cpus`, `--memory`) and allocated GPU IDs. |

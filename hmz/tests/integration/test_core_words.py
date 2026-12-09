@@ -270,7 +270,7 @@ def test_every_text_of_the_page_is_said_in_each_of_its_languages(language: str) 
 
 
 #: The part of the terminal interface every text of which is said in each language: the
-#: runtimes and env backends of `/settings`, drawn from each backend's schema.
+#: runtimes and env drivers of `/settings`, drawn from each driver's schema.
 _SAID_IN_EVERY_LANGUAGE = (
     "hmz/src/hmz/tui/pick.py",
     "# -------------------------------------------------------------------------------- runtimes",

@@ -17,7 +17,7 @@ from hmz.flows import (
     AskUserHookAgentMixin,
     BashEnvMixin,
     ClaudeCodeAgent,
-    EnvBackendKind,
+    EnvDriverKind,
     ForkAgentMixin,
     ForkInPlaceAgentMixin,
     GitWorktreeEnvMixin,
@@ -105,12 +105,12 @@ def test_a_turn_asks_for_text_with_no_limit_by_default() -> None:
 
 
 def test_a_placement_is_this_machines_workspace_unless_told_otherwise() -> None:
-    placement = Placement(EnvBackendKind.LOCAL, "", PurePosixPath("/w"))
+    placement = Placement(EnvDriverKind.LOCAL, "", PurePosixPath("/w"))
 
     assert (placement.machine, placement.env) == (None, "")
-    assert placement == Placement(EnvBackendKind.LOCAL, "", PurePosixPath("/w"))
+    assert placement == Placement(EnvDriverKind.LOCAL, "", PurePosixPath("/w"))
     assert hash(placement) == hash(
-        Placement(EnvBackendKind.LOCAL, "", PurePosixPath("/w"))
+        Placement(EnvDriverKind.LOCAL, "", PurePosixPath("/w"))
     )
 
 

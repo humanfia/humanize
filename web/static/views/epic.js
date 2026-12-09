@@ -1348,7 +1348,7 @@ export function mount(root, { parts, query }) {
       const hidden = base.startsWith('.')
       // In a runtime, that machine's paths, where they can be listed.
       const at = envOf(detail.env || '')
-      const there = at.backend === 'local' ? '' : `${at.backend}${at.provider ? `@${at.provider}` : ''}`
+      const there = at.driver === 'local' ? '' : `${at.driver}${at.provider ? `@${at.provider}` : ''}`
       const key = `${there}\n${root}\n${hidden}\n${dir}`
       if (!pathsListed.has(key)) pathsListed.set(key, call('paths.list', { at: `${root.replace(/\/+$/, '')}/${dir}`, files: true, hidden, ...(there ? { env: there } : {}) }).then((read) => read.entries, () => []))
       const items = pathItems(dir, base, await pathsListed.get(key))
@@ -1770,7 +1770,7 @@ function placesOf(detail, run, chat = false) {
 
 /**
  * Where a session's harness went, as the run said it: `local` for this machine, `env` for the one
- * installed on its environment's machine, or the `<backend>[@<provider>]` of another
+ * installed on its environment's machine, or the `<driver>[@<provider>]` of another
  * environment's machine it was carried to. `self` is what a run of before wrote for `env`;
  * anything else of before is said as it was written.
  */
@@ -1881,7 +1881,7 @@ function facts(detail, chat = false) {
     h('dt', {}, said('workspace')),
     h('dd', {}, pathed(detail.workspace)),
     // A chat started in a worktree works there, in place of its folder.
-    chat && worksIn(detail) ? [h('dt', {}, said('workdir')), h('dd', { 'data-hmz': 'chat-workdir' }, envOf(detail.env || '').backend === 'local' ? null : h('div', { class: 'dim', 'data-hmz': 'chat-env' }, envSaid(envOf(detail.env), detail.workspace).name), pathed(worksIn(detail)))] : null,
+    chat && worksIn(detail) ? [h('dt', {}, said('workdir')), h('dd', { 'data-hmz': 'chat-workdir' }, envOf(detail.env || '').driver === 'local' ? null : h('div', { class: 'dim', 'data-hmz': 'chat-env' }, envSaid(envOf(detail.env), detail.workspace).name), pathed(worksIn(detail)))] : null,
     // When a chat began is said here: its bar says its title alone.
     chat && detail.began ? [h('dt', {}, said('began')), h('dd', { title: when(detail.began) }, ago(detail.began))] : null,
     h('dt', {}, said('agents')),

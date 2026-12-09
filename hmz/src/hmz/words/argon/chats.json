@@ -31,9 +31,9 @@
    "text": "the agent to talk to, written HARNESS[@ACCOUNT]/MODEL[:EFFORT]; when not given, the agent remembered for the folder"
   },
   {
-   "wants": "the -e/--env ENV option of `hmz chat start`: the environment the agent works in, written BACKEND[@RUNTIME][/DIRECTORY]; when not given, the folder itself. Keep BACKEND[@RUNTIME][/DIRECTORY] exactly.",
+   "wants": "the -e/--env ENV option of `hmz chat start`: the environment the agent works in, written DRIVER[@RUNTIME][/DIRECTORY]; when not given, the folder itself. Keep DRIVER[@RUNTIME][/DIRECTORY] exactly.",
    "where": "option description, lower case start, no full stop, at most 30 words",
-   "text": "the environment the agent works in, written BACKEND[@RUNTIME][/DIRECTORY]; when not given, the folder itself"
+   "text": "the environment the agent works in, written DRIVER[@RUNTIME][/DIRECTORY]; when not given, the folder itself"
   },
   {
    "wants": "the -w/--workspace DIR option of `hmz chat start`: the folder the chat is of; when not given, the current directory",
@@ -276,9 +276,9 @@
    "text": "the directory the agent works in"
   },
   {
-   "wants": "JSON field env: the environment the agent works in, written BACKEND[@RUNTIME][/DIRECTORY]. Keep BACKEND[@RUNTIME][/DIRECTORY] exactly.",
+   "wants": "JSON field env: the environment the agent works in, written DRIVER[@RUNTIME][/DIRECTORY]. Keep DRIVER[@RUNTIME][/DIRECTORY] exactly.",
    "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the environment the agent works in, written BACKEND[@RUNTIME][/DIRECTORY]"
+   "text": "the environment the agent works in, written DRIVER[@RUNTIME][/DIRECTORY]"
   },
   {
    "wants": "JSON field agent: the chat's agent, written HARNESS[@ACCOUNT]/MODEL[:EFFORT]. Keep HARNESS[@ACCOUNT]/MODEL[:EFFORT] exactly.",
@@ -601,9 +601,9 @@
    "text": "move a chat to another environment between turns"
   },
   {
-   "wants": "the ENV argument of `hmz chat move`: the environment to move to, written BACKEND[@RUNTIME][/DIRECTORY]. Keep BACKEND[@RUNTIME][/DIRECTORY] exactly.",
+   "wants": "the ENV argument of `hmz chat move`: the environment to move to, written DRIVER[@RUNTIME][/DIRECTORY]. Keep DRIVER[@RUNTIME][/DIRECTORY] exactly.",
    "where": "argument description, lower case start, no full stop, at most 30 words",
-   "text": "the environment to move to, written BACKEND[@RUNTIME][/DIRECTORY]"
+   "text": "the environment to move to, written DRIVER[@RUNTIME][/DIRECTORY]"
   },
   {
    "wants": "what `hmz chat move` prints as text: the environment the chat works in from then on",

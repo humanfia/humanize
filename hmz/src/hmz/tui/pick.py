@@ -4,7 +4,7 @@ Every one of them is drawn as `/settings` is (:mod:`hmz.tui.settings`), on a scr
 the way here across the top -- each menu it was opened from, any of them a click back to --
 then the question and a line about it, the list in a bordered box with the row under the
 cursor filled, a bar of buttons under it, and the keys under that. A value that is one of a
-few -- an effort, a switch, a backend -- is picked out of every value it can take, dropped under
+few -- an effort, a switch, a driver -- is picked out of every value it can take, dropped under
 its row (:mod:`hmz.tui.dropdown`), rather than stepped along with the arrows across: a value
 nobody has seen listed is a value nobody knows is there.
 
@@ -20,7 +20,7 @@ one that answers the menu last and apart, so that each menu is laid out as the l
 and its way out never looks like one more thing to pick.
 
 A flow is set up by role: each agent role it declares is a CLI, an account, a model and an
-effort (:class:`Agent`); each environment role is a backend, a machine and a directory there
+effort (:class:`Agent`); each environment role is a driver, a machine and a directory there
 (:class:`Placing`), which is what `-e` writes; and beside them are the flow's own params and
 what a run of it may spend. The order of one agent's
 rows is the order of what depends on what: an account belongs to a backend and a model belongs
@@ -144,7 +144,7 @@ __all__ = [
     "Does",
     "Doing",
     "Drafts",
-    "EnvBackends",
+    "EnvDrivers",
     "Epics",
     "GraphForm",
     "Held",
@@ -197,7 +197,7 @@ __all__ = [
     "params_model",
     "params_of",
     "ran_of",
-    "read_backends",
+    "read_drivers",
     "read_machines",
     "reads",
     "runs_of",
@@ -2731,8 +2731,8 @@ _ACT_AGAIN, _ACT_UNSAVED, _ACT_DETECT, _ACT_REMOVE = (
     "detect",
     "remove",
 )
-#: Opening the env backends a runtime may be written for, from the runtimes page.
-_ACT_BACKENDS = "backends"
+#: Opening the env drivers a runtime may be written for, from the runtimes page.
+_ACT_DRIVERS = "drivers"
 
 
 class Pages(Drafts["Adjusted"]):
@@ -9132,7 +9132,7 @@ class Providers(Pages):
 
 # -------------------------------------------------------------------------------- runtimes
 
-#: The backend no runtime is written down for: this machine, which `-e local/<path>` names.
+#: The driver no runtime is written down for: this machine, which `-e local/<path>` names.
 _THIS_MACHINE = "local"
 
 #: How many of a cluster's nodes a check names before it only counts the rest: a cluster's
@@ -9149,19 +9149,19 @@ _UNITS = "KMGTP"
 #: The row the `Host` of an ssh config is written on, on the form a daemon is added on.
 _ALIAS = "alias"
 
-#: Humanize's own rows of every runtime's form, beside its backend's fields: where an `-e`
-#: naming it with no workdir works, and what it falls back to. Neither reaches a backend.
+#: Humanize's own rows of every runtime's form, beside its driver's fields: where an `-e`
+#: naming it with no workdir works, and what it falls back to. Neither reaches a driver.
 _WORKDIR, _FALLEN_TO = "workdir", "fallback"
 
-#: The fields of a backend's `Config` no form asks: what Humanize says of a runtime itself.
-_NOT_ASKED = frozenset({"name", "backend", _WORKDIR, _FALLEN_TO})
+#: The fields of a driver's `Config` no form asks: what Humanize says of a runtime itself.
+_NOT_ASKED = frozenset({"name", "driver", _WORKDIR, _FALLEN_TO})
 
-#: The row that unfolds the fields a backend marks `advanced`: no field of a `Config` is
+#: The row that unfolds the fields a driver marks `advanced`: no field of a `Config` is
 #: called so, its names being Python's.
 _ADVANCED = "\x1eadvanced"
 
 #: The resources a check measures, by the field of a `Config` that limits each: what
-#: detecting writes into a form whose backend has such a field.
+#: detecting writes into a form whose driver has such a field.
 _DETECTED = ("cpus", "memory", "gpus")
 
 
@@ -9248,7 +9248,7 @@ def _unique(base: str, taken: frozenset[str]) -> str:
 def _called_after(where: str, fallback: str) -> str:
     """What a runtime reached at a place is called until somebody says: its first label.
 
-    The place as a backend's first field says it -- a host, `user@host:port`, an endpoint
+    The place as a driver's first field says it -- a host, `user@host:port`, an endpoint
     such as `ssh://me@box` or `context:lab`, a partition -- less the way it is reached; an
     address is called what it is, and anything a runtime's name cannot hold is a dash.
     """
@@ -9269,9 +9269,9 @@ def _listed(said: str) -> list[str]:
     return [one.strip() for one in said.split(",") if one.strip()]
 
 
-# ---------------------------------------------------------------- a backend's Config, as rows
+# ---------------------------------------------------------------- a driver's Config, as rows
 
-#: The kinds of field a backend's `Config` has, as its JSON Schema says each, and so how
+#: The kinds of field a driver's `Config` has, as its JSON Schema says each, and so how
 #: each is written on a form: text, a whole number, a number, a switch, one of a few values,
 #: a list of words, `KEY=VALUE` pairs, and anything else, which is written as JSON.
 _AS_TEXT, _AS_WHOLE, _AS_NUMBER, _AS_SWITCH = "text", "integer", "number", "boolean"
@@ -9286,11 +9286,11 @@ _ROLE = re.compile(r":[a-z]+:`([^`]*)`")
 
 
 class _Field(NamedTuple):
-    """One field of an env backend's `Config`, as the form a runtime of it is made on asks it.
+    """One field of an env driver's `Config`, as the form a runtime of it is made on asks it.
 
-    Read off the JSON Schema `runtimes.backends` answers -- its type, its default, whether it
-    is required -- and the hints the backend drew it with (`label`, `order`, `secret`, `file`,
-    `textarea`), so that a backend nobody here has heard of gets a form for nothing.
+    Read off the JSON Schema `runtimes.drivers` answers -- its type, its default, whether it
+    is required -- and the hints the driver drew it with (`label`, `order`, `secret`, `file`,
+    `textarea`), so that a driver nobody here has heard of gets a form for nothing.
 
     Attributes:
       key: The field, which is also its row's id.
@@ -9299,12 +9299,12 @@ class _Field(NamedTuple):
         docstring says of it under `Attributes:`.
       kind: How it is written: :data:`_AS_TEXT` and the rest.
       default: What it is where nothing is written, or None for a field that has none --
-        which is a field the backend requires.
+        which is a field the driver requires.
       choices: The values a field of one of a few takes, in its order.
       secret: Whether what is typed is drawn as bullets and never shown back.
       file: Whether it is a path on this machine, finished as it is typed.
       textarea: Whether it is text of many lines.
-      required: Whether the backend refuses a runtime without it.
+      required: Whether the driver refuses a runtime without it.
       advanced: Whether it is for rare needs, which a form folds away under `Advanced`.
     """
 
@@ -9324,7 +9324,7 @@ class _Field(NamedTuple):
     def sized(self) -> bool:
         """Whether it is an amount of memory, which is written as a number and a unit.
 
-        A whole number called `memory`, or `<something>_memory`: bytes, as every backend's
+        A whole number called `memory`, or `<something>_memory`: bytes, as every driver's
         resources are, which nobody types as bytes.
         """
         return self.kind == _AS_WHOLE and (
@@ -9433,14 +9433,14 @@ def _kind_of(field: Mapping[str, Any]) -> str:
 
 
 def _fields(schema: Mapping[str, Any] | None) -> list[_Field]:
-    """Every field of a backend's `Config` a form asks, in the order its hints put them.
+    """Every field of a driver's `Config` a form asks, in the order its hints put them.
 
     Those with an `order` first, by it, then the rest as the `Config` declares them; never
     what is read only -- how it was made -- nor what Humanize says of a runtime itself.
 
     Args:
-      schema: The JSON Schema of the `Config`, as `runtimes.backends` answers it, or None for
-        a backend whose host could not say.
+      schema: The JSON Schema of the `Config`, as `runtimes.drivers` answers it, or None for
+        a driver whose host could not say.
     """
     if not schema:
         return []
@@ -9491,7 +9491,7 @@ def _fields(schema: Mapping[str, Any] | None) -> list[_Field]:
 
 
 def _blanks(schema: Mapping[str, Any] | None) -> dict[str, Any]:
-    """What a runtime of a backend holds where nothing is written: every default its `Config` has.
+    """What a runtime of a driver holds where nothing is written: every default its `Config` has.
 
     Read only ones among them -- how it was made -- as well: what the forms wrote before they
     were drawn from the schemas, every field of a runtime and not only the ones typed.
@@ -9549,7 +9549,7 @@ def _typed_as(field: _Field, value: object) -> str:
 
 
 #: What reading a row back answers for a row nothing is written in whose field has no
-#: default: the field left out, for the backend to say it wants it.
+#: default: the field left out, for the driver to say it wants it.
 _LEFT_OUT = object()
 
 
@@ -9584,7 +9584,7 @@ def _read(field: _Field, said: str) -> object:
 
     Returns:
       The value; the field's default for a row left blank; or :data:`_LEFT_OUT` for one left
-      blank that has none, which the backend then says it wants.
+      blank that has none, which the driver then says it wants.
 
     Raises:
       ValueError: For a row that does not read as its field: a number that is not one.
@@ -9651,17 +9651,17 @@ def _value_said(field: _Field, value: object) -> str:
 def _machine_line(one: Runtime, schema: Mapping[str, Any] | None = None) -> str:
     """What a row says about one runtime: every field of it set to something, by its label.
 
-    In the order its backend's form asks them, each where it says something its backend
+    In the order its driver's form asks them, each where it says something its driver
     would not have said on its own -- a limit set, an image named -- a secret by bullets and
     never by what it is; then where it works and what it falls back to. A key is named by its
     path and never by what is in it, as everywhere here.
 
     Args:
       one: The runtime.
-      schema: The JSON Schema of its backend's `Config`, or None where it is not known --
+      schema: The JSON Schema of its driver's `Config`, or None where it is not known --
         which says each field by its name.
     """
-    # Without its backend's schema nothing says which field is a secret: each is said by
+    # Without its driver's schema nothing says which field is a secret: each is said by
     # its name alone, and never by what it holds.
     fields = _fields(schema)
     if not fields:
@@ -9674,7 +9674,7 @@ def _machine_line(one: Runtime, schema: Mapping[str, Any] | None = None) -> str:
                     else ()
                 ),
             ]
-        ) or t("as its backend sets one up where nothing is said")
+        ) or t("as its driver sets one up where nothing is said")
     said = [
         t("{what}: {value}", what=field.label, value=_value_said(field, value))
         for field in fields
@@ -9688,25 +9688,25 @@ def _machine_line(one: Runtime, schema: Mapping[str, Any] | None = None) -> str:
         said.append(
             t("{what}: {value}", what=t("Falls back to"), value=", ".join(one.fallback))
         )
-    return _DOT.join(said) or t("as its backend sets one up where nothing is said")
+    return _DOT.join(said) or t("as its driver sets one up where nothing is said")
 
 
 def _answered(one: Runtime, said: _Had) -> str:
     """What to say once a runtime has been asked what it has, as markup.
 
-    What it has -- its version or its home first, where its backend says either -- and in
+    What it has -- its version or its home first, where its driver says either -- and in
     yellow what it was saved as handing out and has not got: a resource it does not have is a
     run refused later, so it is said now. One that places each environment on a node of its
     own -- a swarm, a Slurm partition -- says which of its nodes may take one, what it has
     being all told.
     """
-    named = f"{one.backend}/{one.name}"
+    named = f"{one.driver}/{one.name}"
     if not said.reached:
         return bad(
             escape(t("{name} could not be reached: {why}", name=named, why=said.said))
         )
     lead = (
-        f": {one.backend} {said.version}"
+        f": {one.driver} {said.version}"
         if said.version
         else ": " + t("{what}: {value}", what=t("Home"), value=said.home)
         if said.home
@@ -9742,10 +9742,10 @@ def _naming(one: Runtime, gone: Runtime, *, reached: bool = False) -> bool:
     Args:
       one: The runtime.
       gone: The other.
-      reached: Whether the other is of a backend that reaches a machine, by whose bare name
+      reached: Whether the other is of a driver that reaches a machine, by whose bare name
         a mapping of one -- a swarm's nodes -- may name it too.
     """
-    spelled = f"{gone.backend}:{gone.name}"
+    spelled = f"{gone.driver}:{gone.name}"
 
     def names(value: object, *, paired: bool = False) -> bool:
         if isinstance(value, str):
@@ -9763,7 +9763,7 @@ def _naming(one: Runtime, gone: Runtime, *, reached: bool = False) -> bool:
 
 
 #: The directory this interface was opened in, once it says: the workspace whose
-#: `.hmz/backends` counts beside the machine's. Said once rather than read as it is wanted,
+#: `.hmz/envdrivers` counts beside the machine's. Said once rather than read as it is wanted,
 #: since a process reaching a socket of a long path stands in its directory for a moment.
 _OPENED_IN: list[str] = []
 
@@ -9778,7 +9778,7 @@ def opened_in(workspace: str) -> None:
 
 
 def _where(daemon: str) -> dict[str, str]:
-    """What a call says of the workspace whose `.hmz/backends` counts too, beside the machine's.
+    """What a call says of the workspace whose `.hmz/envdrivers` counts too, beside the machine's.
 
     The directory this interface was opened in, where the daemon is this machine's: another
     machine's daemon has no such directory.
@@ -9803,7 +9803,7 @@ async def _checked(daemon: str, one: Runtime, *, saved: bool = False) -> _Had | 
     """
     import asyncio
 
-    params: dict[str, Any] = {"backend": one.backend, "name": one.name}
+    params: dict[str, Any] = {"driver": one.driver, "name": one.name}
     if not saved:
         params |= _fields_of(one)
     try:
@@ -9813,14 +9813,14 @@ async def _checked(daemon: str, one: Runtime, *, saved: bool = False) -> _Had | 
     except _UNREACHED as why:
         return t(
             "{name} could not be checked: {why}",
-            name=f"{one.backend}/{one.name}",
+            name=f"{one.driver}/{one.name}",
             why=why,
         )
     return _had_of(said)
 
 
 def _fields_of(one: Runtime) -> dict[str, Any]:
-    """What a runtime says besides its backend and its name, as `runtimes.set` takes it."""
+    """What a runtime says besides its driver and its name, as `runtimes.set` takes it."""
     return {
         "config": dict(one.config),
         "workdir": one.workdir,
@@ -9833,13 +9833,13 @@ def _sets_runtime(daemon: str, one: Runtime, *, replace: bool) -> None:
 
     Raises:
       LookupError, OSError, RuntimeError, ValueError: If it was refused, saying why -- its
-        backend's `Config` refusing it in its own words among them.
+        driver's `Config` refusing it in its own words among them.
     """
     _rpc(
         daemon,
         "runtimes.set",
         {
-            "backend": one.backend,
+            "driver": one.driver,
             "name": one.name,
             **_fields_of(one),
             "replace": replace,
@@ -9856,7 +9856,7 @@ def _runtime_of(said: Mapping[str, Any]) -> Runtime | None:
     given = said.get("config")
     try:
         return Runtime(
-            backend=str(said.get("backend") or ""),
+            driver=str(said.get("driver") or ""),
             name=str(said.get("name") or ""),
             config=dict(cast("Mapping[str, Any]", given))
             if isinstance(given, Mapping)
@@ -9884,19 +9884,19 @@ def _machines_of(daemon: str) -> list[Runtime]:
     ]
 
 
-def _backends_of(daemon: str) -> dict[str, dict[str, Any]]:
-    """Every env backend a runtime may be written for on a daemon, by its id.
+def _drivers_of(daemon: str) -> dict[str, dict[str, Any]]:
+    """Every env driver a runtime may be written for on a daemon, by its id.
 
-    As `runtimes.backends` describes each: its name and what it is, where it was found, the
+    As `runtimes.drivers` describes each: its name and what it is, where it was found, the
     JSON Schema of its `Config`, whether it discovers runtimes or reaches one nobody saved,
     and why its host could not be asked where it could not.
 
     Raises:
       LookupError, OSError, RuntimeError, ValueError: If it was not reached, saying why.
     """
-    listed = _rpc(daemon, "runtimes.backends", _where(daemon))
+    listed = _rpc(daemon, "runtimes.drivers", _where(daemon))
     found: dict[str, dict[str, Any]] = {}
-    for one in listed.get("backends") or ():
+    for one in listed.get("env_drivers") or ():
         if isinstance(one, Mapping):
             held = dict(cast("Mapping[str, Any]", one))
             if held.get("id"):
@@ -9921,8 +9921,8 @@ async def read_machines(daemon: str) -> list[Runtime] | None:
         return None
 
 
-async def read_backends(daemon: str) -> dict[str, dict[str, Any]]:
-    """Every env backend a runtime may be written for on a daemon, read off the loop.
+async def read_drivers(daemon: str) -> dict[str, dict[str, Any]]:
+    """Every env driver a runtime may be written for on a daemon, read off the loop.
 
     Nothing where the daemon was not reached: a role is then placed on what `-e` is written
     as, which that daemon reads as a start is checked.
@@ -9933,15 +9933,15 @@ async def read_backends(daemon: str) -> dict[str, dict[str, Any]]:
     import asyncio
 
     try:
-        return await asyncio.to_thread(_backends_of, daemon)
+        return await asyncio.to_thread(_drivers_of, daemon)
     except _UNREACHED:
         return {}
 
 
-def _among(saved: Sequence[Runtime], backend: str, name: str) -> Runtime | None:
-    """The runtime of a backend saved under a name, of those a daemon has, or None."""
+def _among(saved: Sequence[Runtime], driver: str, name: str) -> Runtime | None:
+    """The runtime of a driver saved under a name, of those a daemon has, or None."""
     return next(
-        (one for one in saved if one.backend == backend and one.name == name), None
+        (one for one in saved if one.driver == driver and one.name == name), None
     )
 
 
@@ -10027,7 +10027,7 @@ async def provided(
     described: Mapping[str, Any],
     saved: Sequence[Runtime],
 ) -> Runtime | None:
-    """Asks for a runtime on the form its backend's schema draws, which saves it on a daemon.
+    """Asks for a runtime on the form its driver's schema draws, which saves it on a daemon.
 
     Here rather than beside either place that asks: the runtimes page of `/settings`,
     and the list a role's machine is chosen from on `/flow` -- which is where somebody finds
@@ -10036,7 +10036,7 @@ async def provided(
     Args:
       host: The interface, which the form is pushed onto.
       daemon: The daemon it is saved on, by name.
-      described: Its backend, as `runtimes.backends` describes it.
+      described: Its driver, as `runtimes.drivers` describes it.
       saved: Every runtime the daemon has.
 
     Returns:
@@ -10046,15 +10046,15 @@ async def provided(
 
 
 class Runtiming(Form["Runtime"]):
-    """A runtime of any env backend, on the form its `Config`'s JSON Schema draws.
+    """A runtime of any env driver, on the form its `Config`'s JSON Schema draws.
 
-    A row per field the backend asks, in the order its hints put them -- written, picked
+    A row per field the driver asks, in the order its hints put them -- written, picked
     from on and off or from a field's few values, a path finished as it is typed, a secret
-    drawn as bullets -- each called and said as the backend draws it; the name a runtime is
+    drawn as bullets -- each called and said as the driver draws it; the name a runtime is
     saved under after the first of them, which it follows until somebody types over it; and
     Humanize's own last, where it works and what it falls back to. What the rows come to is
-    checked by the backend's own `Config` as it is saved, and what that refuses is said here,
-    in its words, with the form still up to correct it. A backend whose runtimes have CPUs,
+    checked by the driver's own `Config` as it is saved, and what that refuses is said here,
+    in its words, with the form still up to correct it. A driver whose runtimes have CPUs,
     memory or GPUs to limit has `detect`, which asks the runtime as it is written so far and
     writes what it has in, for somebody to type less over.
 
@@ -10073,14 +10073,14 @@ class Runtiming(Form["Runtime"]):
         """Initializes the form on a runtime, or on nothing for one being added.
 
         Args:
-          described: Its backend, as `runtimes.backends` describes it.
+          described: Its driver, as `runtimes.drivers` describes it.
           one: The runtime being corrected, or None to add one.
           daemon: The daemon it is saved on, by name, which checks what it is given.
           saved: Every runtime that daemon has.
         """
         super().__init__()
-        self._backend = str(described.get("id") or "")
-        self._named = str(described.get("name") or self._backend)
+        self._driver = str(described.get("id") or "")
+        self._named = str(described.get("name") or self._driver)
         self._about = str(described.get("description") or "")
         schema = cast("Mapping[str, Any] | None", described.get("schema"))
         self._asks = _fields(schema)
@@ -10089,7 +10089,7 @@ class Runtiming(Form["Runtime"]):
         self._daemon = daemon
         self._saved = tuple(saved)
         self._taken = frozenset(
-            each.name for each in saved if each.backend == self._backend
+            each.name for each in saved if each.driver == self._driver
         )
         #: What a runtime of it holds before anything is typed, and what one corrected holds
         #: that no row asks: what is saved besides the rows.
@@ -10103,7 +10103,7 @@ class Runtiming(Form["Runtime"]):
             field.key: _typed_as(field, self._base.get(field.key, field.default))
             for field in self._asks
         }
-        # Folded away unless one of them already says something its backend would not.
+        # Folded away unless one of them already says something its driver would not.
         if any(field.advanced for field in self._asks):
             self._typed_in[_ADVANCED] = (
                 _YES
@@ -10149,7 +10149,7 @@ class Runtiming(Form["Runtime"]):
         first = self._first
         self._typed_in[_CALLED] = _unique(
             _called_after(
-                self._typed_in.get(first.key, "") if first else "", self._backend
+                self._typed_in.get(first.key, "") if first else "", self._driver
             ),
             self._taken,
         )
@@ -10179,7 +10179,7 @@ class Runtiming(Form["Runtime"]):
                     _ADVANCED,
                     t("Advanced"),
                     t(
-                        "the fields a backend keeps for rare needs; shown once any is set"
+                        "the fields a driver keeps for rare needs; shown once any is set"
                     ),
                     _STEPS,
                 )
@@ -10218,7 +10218,7 @@ class Runtiming(Form["Runtime"]):
         return [str(one) for one in field.choices] if field.kind == _AS_ONE_OF else ()
 
     def lines(self, held: str) -> bool:
-        """Whether a row takes text of many lines: a field the backend draws as a box of them.
+        """Whether a row takes text of many lines: a field the driver draws as a box of them.
 
         Args:
           held: The row.
@@ -10248,7 +10248,7 @@ class Runtiming(Form["Runtime"]):
         self._names()
 
     def _detects(self) -> bool:
-        """Whether its backend's runtimes have something detecting writes in: CPUs and so on."""
+        """Whether its driver's runtimes have something detecting writes in: CPUs and so on."""
         return any(key in self._of for key in _DETECTED)
 
     def beside(self) -> list[Action]:
@@ -10268,7 +10268,7 @@ class Runtiming(Form["Runtime"]):
         """The runtime the rows come to, checked as far as this side can and saved nowhere.
 
         Args:
-          probe: Whether it is only to be asked what it has: under its backend's name where
+          probe: Whether it is only to be asked what it has: under its driver's name where
             it has none yet, and with nothing set of what detecting writes in, which is what
             it is asked for.
 
@@ -10286,7 +10286,7 @@ class Runtiming(Form["Runtime"]):
                 continue
             value = _read(field, typed.get(field.key, ""))
             if field.key not in config and value == field.default:
-                continue  # left as it was saved: without it, as its backend's default
+                continue  # left as it was saved: without it, as its driver's default
             if value is _LEFT_OUT:
                 config.pop(field.key, None)
             else:
@@ -10294,12 +10294,12 @@ class Runtiming(Form["Runtime"]):
         name = (
             self._one.name
             if self._one is not None
-            else typed.get(_CALLED, "").strip() or (self._backend if probe else "")
+            else typed.get(_CALLED, "").strip() or (self._driver if probe else "")
         )
         if not name:
             raise ValueError(t("{what} still has to be filled in.", what=t("Name")))
         return Runtime(
-            backend=self._backend,
+            driver=self._driver,
             name=name,
             config=config,
             workdir="" if probe else typed.get(_WORKDIR, "").strip(),
@@ -10333,7 +10333,7 @@ class Runtiming(Form["Runtime"]):
                 if isinstance(said, str)
                 else t(
                     "{name} could not be reached: {why}",
-                    name=f"{probe.backend}/{probe.name}",
+                    name=f"{probe.driver}/{probe.name}",
                     why=said.said,
                 )
             )
@@ -10392,7 +10392,7 @@ class Runtiming(Form["Runtime"]):
     def done_about(self) -> str:
         """What answering it does: saves it, and asks it what it has."""
         name = self._one.name if self._one else self._typed_in.get(_CALLED, "").strip()
-        named = f"{self._backend}/{name}"
+        named = f"{self._driver}/{name}"
         does = (
             t("updates the runtime {name}", name=named)
             if self._one
@@ -10403,7 +10403,7 @@ class Runtiming(Form["Runtime"]):
     def _ask(self) -> None:
         """Says what is being added or corrected, and puts the questions up."""
         self.query_one("#asked", Label).update(
-            t("Edit {name}", name=escape(f"{self._backend}/{self._one.name}"))
+            t("Edit {name}", name=escape(f"{self._driver}/{self._one.name}"))
             if self._one
             else f"{t('New runtime')}{_DOT}{escape(self._named)}"
         )
@@ -10413,7 +10413,7 @@ class Runtiming(Form["Runtime"]):
         self._fill()
 
     def action_done(self) -> None:
-        """Saves it on the daemon, once everything said of it reads and its backend takes it."""
+        """Saves it on the daemon, once everything said of it reads and its driver takes it."""
         if self._busy:
             return
         name = (
@@ -10421,11 +10421,11 @@ class Runtiming(Form["Runtime"]):
             if self._one is not None
             else self._typed_in.get(_CALLED, "").strip()
         )
-        if self._one is None and _among(self._saved, self._backend, name) is not None:
+        if self._one is None and _among(self._saved, self._driver, name) is not None:
             self._wrong = t(
                 "A runtime {name} is there already; edit it from "
                 "its row, or pick another name.",
-                name=f"{self._backend}/{name}",
+                name=f"{self._driver}/{name}",
             )
             self._fill()
             return
@@ -10444,8 +10444,8 @@ class Runtiming(Form["Runtime"]):
     async def _saves(self, made: Runtime) -> None:
         """Writes it down on the daemon, off the loop, and answers with it once it is.
 
-        What its backend's `Config` refuses is said on the form, which stays up to be
-        corrected: the backend's words are the only ones that know what it wants.
+        What its driver's `Config` refuses is said on the form, which stays up to be
+        corrected: the driver's words are the only ones that know what it wants.
 
         Args:
           made: The runtime.
@@ -10469,17 +10469,17 @@ class Runtiming(Form["Runtime"]):
 
 
 class Found(NamedTuple):
-    """The runtimes a backend found to save, as the form they are switched on in answers.
+    """The runtimes a driver found to save, as the form they are switched on in answers.
 
     Attributes:
-      backend: The backend.
+      driver: The driver.
       source: Where it looked, as it was told, or "" for where it looks by default.
       chosen: Each one switched on, as `runtimes.discover` found it -- its `name` and its
         `config` -- with whether it is saved over one of its name already.
       left: The names of the ones switched off.
     """
 
-    backend: str
+    driver: str
     source: str
     chosen: tuple[tuple[Mapping[str, Any], bool], ...] = ()
     left: tuple[str, ...] = ()
@@ -10492,43 +10492,43 @@ _FOUND = "found:"
 
 
 class Discovering(Form[Found]):
-    """What an env backend finds set up on the daemon's machine, each switched on or off.
+    """What an env driver finds set up on the daemon's machine, each switched on or off.
 
-    Any backend that discovers, as `runtimes.discover` asks it: ssh the hosts of an ssh
+    Any driver that discovers, as `runtimes.discover` asks it: ssh the hosts of an ssh
     config, read as `ssh` reads them. Each is switched on unless a runtime of its name is
     saved already, so bringing in what is new is the one row; one an earlier import saved is
     saved again where it is switched on, and one somebody added by hand is never written
-    over. The first row is where the backend looks -- an ssh config of that machine's -- blank
+    over. The first row is where the driver looks -- an ssh config of that machine's -- blank
     for where it looks by default; nothing here writes there.
     """
 
     def __init__(
         self, daemon: str, described: Mapping[str, Any], saved: Sequence[Runtime]
     ) -> None:
-        """Initializes the form on where the backend looks by default, read once it is up.
+        """Initializes the form on where the driver looks by default, read once it is up.
 
         Args:
-          daemon: The daemon they are saved on, by name, whose machine the backend looks on.
-          described: The backend, as `runtimes.backends` describes it.
+          daemon: The daemon they are saved on, by name, whose machine the driver looks on.
+          described: The driver, as `runtimes.drivers` describes it.
           saved: The runtimes saved on it already.
         """
         super().__init__()
         self._daemon = daemon
-        self._backend = str(described.get("id") or "")
-        self._named = str(described.get("name") or self._backend)
+        self._driver = str(described.get("id") or "")
+        self._named = str(described.get("name") or self._driver)
         self._schema = cast("Mapping[str, Any] | None", described.get("schema"))
         self._typed_in = {_SOURCE: ""}
         self._found: list[Mapping[str, Any]] = []
         #: Where it last looked, as the row said it, or None before it did.
         self._read: str | None = None
         self._reading = False
-        #: The runtimes of the backend saved already, by name: what an import writes over.
-        self._saved = {one.name: one for one in saved if one.backend == self._backend}
+        #: The runtimes of the driver saved already, by name: what an import writes over.
+        self._saved = {one.name: one for one in saved if one.driver == self._driver}
         #: Why one starts switched off, by its name, for the ones that do.
         self._off: dict[str, str] = {}
 
     def _source(self) -> str:
-        """Where to look, as the backend is told it: a path here made whole for this daemon."""
+        """Where to look, as the driver is told it: a path here made whole for this daemon."""
         said = self._typed_in.get(_SOURCE, "").strip()
         if (
             said
@@ -10563,7 +10563,7 @@ class Discovering(Form[Found]):
         return off
 
     def _discovered(self) -> list[Mapping[str, Any]]:
-        """What the backend finds where the first row says, as the daemon's machine has it.
+        """What the driver finds where the first row says, as the daemon's machine has it.
 
         Raises:
           LookupError, OSError, RuntimeError, ValueError: If it could not look, saying why.
@@ -10573,7 +10573,7 @@ class Discovering(Form[Found]):
             self._daemon,
             "runtimes.discover",
             {
-                "backend": self._backend,
+                "driver": self._driver,
                 **({"source": source} if source else {}),
                 **_where(self._daemon),
             },
@@ -10591,7 +10591,7 @@ class Discovering(Form[Found]):
     def _about(self, one: Mapping[str, Any]) -> str:
         """What one's row says: what it would be saved as, and why it is off where it is."""
         name = str(one.get("name") or "")
-        made = _runtime_of({"backend": self._backend, "name": name, **one})
+        made = _runtime_of({"driver": self._driver, "name": name, **one})
         said = [
             *((_machine_line(made, self._schema),) if made is not None else ()),
             *((self._off[name],) if name in self._off else ()),
@@ -10604,7 +10604,7 @@ class Discovering(Form[Found]):
             Question(
                 _SOURCE,
                 t("Source"),
-                t("where the backend looks; blank for where it looks by default"),
+                t("where the driver looks; blank for where it looks by default"),
                 path=True,
             ),
             *(
@@ -10662,7 +10662,7 @@ class Discovering(Form[Found]):
         )
         self.query_one("#about", Label).update(
             t(
-                "Runtimes the backend finds set up on the daemon's machine. "
+                "Runtimes the driver finds set up on the daemon's machine. "
                 "Each is saved under its name; where it was found is never written."
             )
         )
@@ -10671,7 +10671,7 @@ class Discovering(Form[Found]):
 
     @work(exclusive=True)
     async def _reads(self) -> None:
-        """Asks the backend what it finds, off the loop, and lands on the row that imports.
+        """Asks the driver what it finds, off the loop, and lands on the row that imports.
 
         Exclusive, so that a source typed while another is being read is the one read.
         """
@@ -10682,7 +10682,7 @@ class Discovering(Form[Found]):
         self._fill()
         try:
             found = await asyncio.to_thread(self._discovered)
-        except _UNREACHED as why:  # no such file, or a backend that failed looking
+        except _UNREACHED as why:  # no such file, or a driver that failed looking
             found, self._wrong = [], f"{said or self._named}: {why}"
         # One a name apiece, the first found under it: two would be saved over each other.
         named: dict[str, Mapping[str, Any]] = {}
@@ -10730,7 +10730,7 @@ class Discovering(Form[Found]):
             return
         self.dismiss(
             Found(
-                self._backend,
+                self._driver,
                 self._source(),
                 tuple((one, str(one.get("name")) in self._saved) for one in on),
                 tuple(
@@ -10746,7 +10746,7 @@ class Machine(Picks):
     """What to do with one runtime: correct it, check it, or take it away.
 
     Its own menu, as an account's is: questions about the one under the cursor, and taking it
-    away the button under them. Each happens at once -- checking one asks its backend to
+    away the button under them. Each happens at once -- checking one asks its driver to
     reach it, one corrected is checked as it lands, and one taken away is gone; a run already
     on it keeps what it read as it started.
     """
@@ -10758,11 +10758,11 @@ class Machine(Picks):
 
         Args:
           one: The runtime.
-          schema: The JSON Schema of its backend's `Config`, which its line is said by.
+          schema: The JSON Schema of its driver's `Config`, which its line is said by.
         """
         super().__init__()
         self._one = one
-        self.asked = escape(f"{one.backend}/{one.name}")
+        self.asked = escape(f"{one.driver}/{one.name}")
         self.about = escape(_machine_line(one, schema))
 
     def rows(self) -> list[tuple[str, str, str]]:
@@ -10790,11 +10790,11 @@ class Machine(Picks):
 
 
 class Hosts(Picks):
-    """Which saved runtime of one backend a role's machine is -- or one more, added here.
+    """Which saved runtime of one driver a role's machine is -- or one more, added here.
 
     The runtimes saved on the runtimes page of `/settings`, each with what reaches it.
     Adding one is the button under them, on the form that page opens, and it comes back
-    chosen. For a role on a backend that reaches a machine nobody saved -- ssh -- such a one
+    chosen. For a role on a driver that reaches a machine nobody saved -- ssh -- such a one
     is a button as well: `-e` takes it in brackets, and saving one under a name is a
     convenience rather than a condition. It comes back in its brackets, which is how `-e`
     tells it from a name saved.
@@ -10802,7 +10802,7 @@ class Hosts(Picks):
 
     def __init__(
         self,
-        backend: str,
+        driver: str,
         current: str = "",
         *,
         daemon: str,
@@ -10812,23 +10812,21 @@ class Hosts(Picks):
         """Initializes the choosing.
 
         Args:
-          backend: The backend whose runtimes these are.
+          driver: The driver whose runtimes these are.
           current: The one chosen now, which the tick goes against.
           daemon: The daemon they are saved on, by name, where one added is saved.
           saved: Every runtime that daemon has.
-          described: Every backend a runtime may be written for there, by its id.
+          described: Every driver a runtime may be written for there, by its id.
         """
         super().__init__(current)
-        self._backend = backend
-        self._described = described.get(backend) or {}
+        self._driver = driver
+        self._described = described.get(driver) or {}
         self._unsaved = self._described.get("addresses") is True
         self._daemon = daemon
         self._saved = tuple(saved)
         self._said = ""
         self.adds = t("Add runtime") if self._described else ""
-        self.asked = t(
-            "Choose {what}", what=str(self._described.get("name") or backend)
-        )
+        self.asked = t("Choose {what}", what=str(self._described.get("name") or driver))
         self.about = t(
             "Saved on the Runtimes page of /settings; a "
             "runtime added here is saved there."
@@ -10839,12 +10837,12 @@ class Hosts(Picks):
         return t("Runtime")
 
     def rows(self) -> list[tuple[str, str, str]]:
-        """Every runtime of the backend saved here, each with what reaches it."""
+        """Every runtime of the driver saved here, each with what reaches it."""
         schema = cast("Mapping[str, Any] | None", self._described.get("schema"))
         return [
             (one.name, one.name, _machine_line(one, schema))
             for one in self._saved
-            if one.backend == self._backend
+            if one.driver == self._driver
         ]
 
     def actions(self) -> list[Action]:
@@ -10856,7 +10854,7 @@ class Hosts(Picks):
                 Action(
                     _ACT_UNSAVED,
                     t("Other host…"),
-                    t("names a machine nobody saved, as the backend reaches one"),
+                    t("names a machine nobody saved, as the driver reaches one"),
                     self._types,
                 ),
             )
@@ -10874,7 +10872,7 @@ class Hosts(Picks):
 
     @work
     async def _new(self) -> None:
-        """Adds a runtime of this backend without leaving the question, and chooses it."""
+        """Adds a runtime of this driver without leaving the question, and chooses it."""
         if self.opening():
             return
         showing = cast(
@@ -10912,7 +10910,7 @@ _ADDRESS = "address"
 
 
 class Unsaved(Form[str]):
-    """A machine nobody saved, named as its backend reaches one: for one role, and nowhere else."""
+    """A machine nobody saved, named as its driver reaches one: for one role, and nowhere else."""
 
     def __init__(self, host: str = "") -> None:
         """Initializes the form on a machine already named, or on none.
@@ -10967,7 +10965,7 @@ class Unsaved(Form[str]):
 
 
 def _spelled(role: str, spec: str) -> tuple[str, str, str] | None:
-    """What an `-e` spec comes to -- its backend, its machine, its directory -- read as `-e` is.
+    """What an `-e` spec comes to -- its driver, its machine, its directory -- read as `-e` is.
 
     Args:
       role: The role it is for.
@@ -10985,20 +10983,20 @@ def _spelled(role: str, spec: str) -> tuple[str, str, str] | None:
         return None
     # A directory the spec leaves out is its runtime's, followed rather than copied: `-e`
     # fills it in from the runtime, and a spec read back must not have it written in. It is
-    # what follows the backend and the provider, neither of which holds a slash.
+    # what follows the driver and the provider, neither of which holds a slash.
     kept = "/" in (spec.partition("@")[2] if "@" in spec else spec)
-    return one.backend.value, one.provider, str(one.workdir) if kept else ""
+    return one.driver.value, one.provider, str(one.workdir) if kept else ""
 
 
 #: The rows of the form an environment role is placed on, besides its workdir.
-_BACKEND, _PROVIDER, _SPELLED = "backend", "provider", "spelled"
+_DRIVER, _PROVIDER, _SPELLED = "driver", "provider", "spelled"
 
 
 class Placing(Form[str]):
-    """Where one environment role works: the backend, the machine, and the directory there.
+    """Where one environment role works: the driver, the machine, and the directory there.
 
     In the order they depend on each other, which is the order `-e` spells them in: the
-    backend -- this machine, or any a runtime may be written for, as `runtimes.backends`
+    driver -- this machine, or any a runtime may be written for, as `runtimes.drivers`
     lists them -- settles which machines there are to choose from, and a saved one brings
     where it works unless somebody says otherwise. What the rows come to is the last row,
     spelled as `-e` spells it; typing a whole one there sets the rows above, because a spec
@@ -11010,7 +11008,7 @@ class Placing(Form[str]):
         self,
         role: str,
         spec: str = "",
-        backend: str = "",
+        driver: str = "",
         *,
         daemon: str,
         saved: Sequence[Runtime] | None = (),
@@ -11021,14 +11019,14 @@ class Placing(Form[str]):
         Args:
           role: The environment role.
           spec: Where it is now, as `-e` spells it after `<role>=`, or "" for nowhere yet --
-            which starts on the first backend anything is saved for.
-          backend: The only backend the role may be filled by, typed as that backend's own,
+            which starts on the first driver anything is saved for.
+          driver: The only driver the role may be filled by, typed as that driver's own,
             or "" for any.
           daemon: The daemon the role's flow runs on, by name, whose runtimes these are.
           saved: Every runtime that daemon has, read once as the form opens, or None where
             it could not be read -- which leaves every name the rows hold as it is written.
-          described: Every backend a runtime may be written for on that daemon, by its id,
-            as `runtimes.backends` describes each -- or None for those any runtime saved
+          described: Every driver a runtime may be written for on that daemon, by its id,
+            as `runtimes.drivers` describes each -- or None for those any runtime saved
             there is of.
         """
         super().__init__()
@@ -11038,58 +11036,58 @@ class Placing(Form[str]):
         self._saved = tuple(saved or ())
         self._described = dict(described or {})
         if not self._described:
-            from hmz.model.kinds import EnvBackendKind
+            from hmz.model.kinds import EnvDriverKind
 
             # Where the daemon could not say: Humanize's own, as `-e` takes them, of which
             # ssh alone has no machine here and reaches one nobody saved.
             self._described = {
                 kind.value: {
                     "id": kind.value,
-                    "here_default": kind is not EnvBackendKind.SSH,
-                    "addresses": kind is EnvBackendKind.SSH,
+                    "here_default": kind is not EnvDriverKind.SSH,
+                    "addresses": kind is EnvDriverKind.SSH,
                 }
-                for kind in EnvBackendKind
-                if kind is not EnvBackendKind.LOCAL
+                for kind in EnvDriverKind
+                if kind is not EnvDriverKind.LOCAL
             }
         for one in self._saved:
-            self._described.setdefault(one.backend, {"id": one.backend})
-        self._kinds = [backend] if backend else [_THIS_MACHINE, *self._described]
+            self._described.setdefault(one.driver, {"id": one.driver})
+        self._kinds = [driver] if driver else [_THIS_MACHINE, *self._described]
         read = _spelled(role, spec) if spec else None
         if read is not None and read[0] not in self._kinds:
             read = None
         # One that does not read is kept as it was written, for somebody to correct.
         raw = spec if read is None else ""
         if read is None:
-            backend = next(
+            driver = next(
                 (
                     one
                     for one in self._kinds
-                    if any(each.backend == one for each in self._saved)
+                    if any(each.driver == one for each in self._saved)
                 ),
                 self._kinds[0],
             )
-            read = (backend, "", "")
+            read = (driver, "", "")
         self._reads_in(read)
         if raw:
             self._typed_in[_SPELLED] = raw
         else:
             self._spells()
 
-    def _here_default(self, backend: str) -> bool:
-        """Whether a backend names a machine of its own where no runtime is named: this one."""
-        return self._described.get(backend, {}).get("here_default") is not False
+    def _here_default(self, driver: str) -> bool:
+        """Whether a driver names a machine of its own where no runtime is named: this one."""
+        return self._described.get(driver, {}).get("here_default") is not False
 
-    def _addresses(self, backend: str) -> bool:
-        """Whether a backend reaches a machine nobody saved, as `-e` writes one in brackets."""
-        return self._described.get(backend, {}).get("addresses") is True
+    def _addresses(self, driver: str) -> bool:
+        """Whether a driver reaches a machine nobody saved, as `-e` writes one in brackets."""
+        return self._described.get(driver, {}).get("addresses") is True
 
     def _reads_in(self, read: tuple[str, str, str]) -> None:
-        """Puts a backend, a machine and a directory in the rows, the runtime's own if none.
+        """Puts a driver, a machine and a directory in the rows, the runtime's own if none.
 
         Args:
           read: The three, the directory "" for the one the runtime is saved with.
         """
-        self._typed_in |= dict(zip((_BACKEND, _PROVIDER, _WORKDIR), read, strict=True))
+        self._typed_in |= dict(zip((_DRIVER, _PROVIDER, _WORKDIR), read, strict=True))
         self._fresh.discard(_WORKDIR)
         found = self._machine()
         if not read[2] and found is not None and found.workdir:
@@ -11098,31 +11096,31 @@ class Placing(Form[str]):
 
     def _machine(self) -> Runtime | None:
         """The runtime the rows name, where one is saved under that name."""
-        backend, name = (self._typed_in.get(one, "") for one in (_BACKEND, _PROVIDER))
-        return _among(self._saved, backend, name) if name else None
+        driver, name = (self._typed_in.get(one, "") for one in (_DRIVER, _PROVIDER))
+        return _among(self._saved, driver, name) if name else None
 
     def _composed(self) -> str:
         """The rows, as `-e` spells them after `<role>=`, or "" where they say too little.
 
         Where the directory is still the one the runtime is saved with, it is left out, so
         that the role goes on working wherever that runtime is saved to. No machine is this
-        one, for a backend that has one here as for `local`; and a machine nobody saved goes
+        one, for a driver that has one here as for `local`; and a machine nobody saved goes
         in the brackets `-e` takes one in, however it came to be in the row.
         """
         from hmz.runtime.flowing.specs import where
 
-        backend, provider, workdir = (
+        driver, provider, workdir = (
             self._typed_in.get(one, "").strip()
-            for one in (_BACKEND, _PROVIDER, _WORKDIR)
+            for one in (_DRIVER, _PROVIDER, _WORKDIR)
         )
-        found = None if backend == _THIS_MACHINE else self._machine()
-        if backend == _THIS_MACHINE:
+        found = None if driver == _THIS_MACHINE else self._machine()
+        if driver == _THIS_MACHINE:
             provider = ""
-        elif not provider and not self._here_default(backend):
+        elif not provider and not self._here_default(driver):
             return ""
         elif (
             provider
-            and self._addresses(backend)
+            and self._addresses(driver)
             and not provider.startswith("[")
             and found is None
             and self._known
@@ -11134,40 +11132,40 @@ class Placing(Form[str]):
         if _WORKDIR in self._fresh and found is not None and workdir == found.workdir:
             workdir = ""
         if not workdir:
-            return where(backend, provider) if provider else ""
-        return where(backend, provider, workdir)
+            return where(driver, provider) if provider else ""
+        return where(driver, provider, workdir)
 
     def _spells(self) -> None:
         """Spells the last row out of the rows above it, to be typed over."""
         self._typed_in[_SPELLED] = self._composed()
         self._fresh.add(_SPELLED)
 
-    def _kind_about(self, backend: str) -> str:
-        """What a backend is, said beside its row and on the list it is picked from."""
-        if backend == _THIS_MACHINE:
+    def _kind_about(self, driver: str) -> str:
+        """What a driver is, said beside its row and on the list it is picked from."""
+        if driver == _THIS_MACHINE:
             return t("this machine")
-        return str(self._described.get(backend, {}).get("description") or "")
+        return str(self._described.get(driver, {}).get("description") or "")
 
     def asked(self) -> list[Question]:
-        """The backend, the machine where it has one, the directory, and all of it spelled."""
+        """The driver, the machine where it has one, the directory, and all of it spelled."""
         typed = self._typed_in
-        backend = typed.get(_BACKEND, "")
+        driver = typed.get(_DRIVER, "")
         rows = [
             Question(
-                _BACKEND,
-                t("Backend"),
-                self._kind_about(backend) or t("where the environment runs"),
+                _DRIVER,
+                t("Driver"),
+                self._kind_about(driver) or t("where the environment runs"),
                 _STEPS,
             )
         ]
         found = self._machine()
         saved = found.workdir if found is not None else ""
-        if backend != _THIS_MACHINE:
+        if driver != _THIS_MACHINE:
             provider = typed.get(_PROVIDER, "").strip()
-            needed = not self._here_default(backend)
+            needed = not self._here_default(driver)
             schema = cast(
                 "Mapping[str, Any] | None",
-                self._described.get(backend, {}).get("schema"),
+                self._described.get(driver, {}).get("schema"),
             )
             rows.append(
                 Question(
@@ -11176,16 +11174,16 @@ class Placing(Form[str]):
                     _machine_line(found, schema)
                     if found is not None
                     else t("a machine that is not saved: reached as it is written")
-                    if provider and self._addresses(backend)
+                    if provider and self._addresses(driver)
                     else t("Not saved")
                     if provider
                     else t("pick a saved runtime, or add one")
                     if needed
                     else t(
-                        "none named: {backend} on this machine, or pick a saved one",
-                        backend=backend,
+                        "none named: {driver} on this machine, or pick a saved one",
+                        driver=driver,
                     ),
-                    _OPENS_ONTO if backend in self._described else _WRITES,
+                    _OPENS_ONTO if driver in self._described else _WRITES,
                     needed=not provider and needed,
                 )
             )
@@ -11194,7 +11192,7 @@ class Placing(Form[str]):
                 _WORKDIR,
                 t("Workdir"),
                 t("Directory on this computer")
-                if backend == _THIS_MACHINE
+                if driver == _THIS_MACHINE
                 else t(
                     "blank for the working directory saved with the runtime: {saved}",
                     saved=saved,
@@ -11204,7 +11202,7 @@ class Placing(Form[str]):
                 needed=not typed.get(_WORKDIR, "").strip() and not saved,
                 # Finished only where it is a directory here: one on another machine is
                 # one this machine's disk says nothing about.
-                path=backend == _THIS_MACHINE,
+                path=driver == _THIS_MACHINE,
             )
         )
         rows.append(
@@ -11217,15 +11215,15 @@ class Placing(Form[str]):
         return rows
 
     def choices(self, held: str) -> Sequence[str]:
-        """Every backend `-e` may name here."""
-        return self._kinds if held == _BACKEND else ()
+        """Every driver `-e` may name here."""
+        return self._kinds if held == _DRIVER else ()
 
     def means(self, held: str, value: str) -> str:
-        """What each backend is, on the list it is picked from.
+        """What each driver is, on the list it is picked from.
 
         Args:
           held: The row.
-          value: The backend.
+          value: The driver.
 
         Returns:
           A few words.
@@ -11234,7 +11232,7 @@ class Placing(Form[str]):
         return _worded(self._kind_about(value))
 
     def stepped(self, held: str) -> None:
-        """Lets go of the machine and the directory, which were the last backend's.
+        """Lets go of the machine and the directory, which were the last driver's.
 
         Args:
           held: The row that moved.
@@ -11262,7 +11260,7 @@ class Placing(Form[str]):
         self._spells()
 
     def opens(self, held: str) -> None:
-        """Opens the machines of the backend chosen.
+        """Opens the machines of the driver chosen.
 
         Args:
           held: The row, which is the machine's.
@@ -11275,7 +11273,7 @@ class Placing(Form[str]):
         """Asks which machine, and moves on to what is still to be answered."""
         if self.opening():
             return
-        backend = self._typed_in.get(_BACKEND, "")
+        driver = self._typed_in.get(_DRIVER, "")
         showing = cast(
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
@@ -11283,7 +11281,7 @@ class Placing(Form[str]):
         try:
             chosen = await showing.push_screen_wait(
                 Hosts(
-                    backend,
+                    driver,
                     self._typed_in.get(_PROVIDER, ""),
                     daemon=self._daemon,
                     saved=self._saved,
@@ -11294,7 +11292,7 @@ class Placing(Form[str]):
             self.opened()
         if chosen is None:
             return
-        if not chosen.startswith("[") and _among(self._saved, backend, chosen) is None:
+        if not chosen.startswith("[") and _among(self._saved, driver, chosen) is None:
             # Added on the way, and so saved on the daemon since its runtimes were read.
             again = await read_machines(self._daemon)
             self._known = again is not None
@@ -11371,7 +11369,7 @@ class Placing(Form[str]):
         spec = typed.get(_SPELLED, "").strip()
         workdir = typed.get(_WORKDIR, "").strip()
         if (
-            typed.get(_BACKEND) == _THIS_MACHINE
+            typed.get(_DRIVER) == _THIS_MACHINE
             and _SPELLED in self._fresh
             and workdir
             and not workdir.startswith(("/", "~"))
@@ -11401,11 +11399,11 @@ class Placing(Form[str]):
         self.dismiss(spec)
 
 
-# ------------------------------------------------------------------------ env backends
+# ------------------------------------------------------------------------ env drivers
 
 
-def _backend_line(one: Mapping[str, Any]) -> str:
-    """What a row says about an installed env backend: where it is from and what it fills."""
+def _driver_line(one: Mapping[str, Any]) -> str:
+    """What a row says about an installed env driver: where it is from and what it fills."""
     verse = str(one.get("verse") or "")
     origin = str(one.get("origin") or "")
     mixins = [str(each) for each in one.get("env_mixins") or ()]
@@ -11433,16 +11431,16 @@ def _backend_line(one: Mapping[str, Any]) -> str:
     return _DOT.join(said)
 
 
-#: The rows of the form an env backend is installed on.
+#: The rows of the form an env driver is installed on.
 _FROM, _VERSION = "source", "version"
 
 #: What the row of a package that was skipped is put up under, in front of where it is: no
-#: backend's id holds a colon.
+#: driver's id holds a colon.
 _SKIPPED = "skipped:"
 
 
 class Installing(Form[str]):
-    """Where an env backend is installed from, on one form, installed from its button.
+    """Where an env driver is installed from, on one form, installed from its button.
 
     A directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an
     archive's `https://` URL, or `@<flowverse>/<id>` for one a flowverse lists -- the
@@ -11488,14 +11486,14 @@ class Installing(Form[str]):
 
     def done_about(self) -> str:
         """What answering it does."""
-        return t("installs the env backend, and what it depends on")
+        return t("installs the env driver, and what it depends on")
 
     def _ask(self) -> None:
         """Says what installing one is."""
-        self.query_one("#asked", Label).update(t("Install an env backend"))
+        self.query_one("#asked", Label).update(t("Install an env driver"))
         self.query_one("#about", Label).update(
             t(
-                "An env backend is a package Humanize puts environments on "
+                "An env driver is a package Humanize puts environments on "
                 "machines with. Runtimes of it are added on the Runtimes page."
             )
         )
@@ -11535,7 +11533,7 @@ class Installing(Form[str]):
             said = await asyncio.to_thread(
                 _rpc,
                 self._daemon,
-                "backends.install",
+                "envdrivers.install",
                 {
                     "source": source,
                     **({"version": version} if version else {}),
@@ -11554,12 +11552,12 @@ class Installing(Form[str]):
         self.dismiss(str(said.get("said") or source))
 
 
-class EnvBackends(Picks):
-    """Every env backend the daemon has: where each is from, what it fills, what went wrong.
+class EnvDrivers(Picks):
+    """Every env driver the daemon has: where each is from, what it fills, what went wrong.
 
     Humanize's own, the user's, this project's and those a flowverse installed, each with
     what it is called, the machine mixins an environment on it may be declared with and the
-    pool roles it fills; a backend whose host could not be started, and a package that was
+    pool roles it fills; a driver whose host could not be started, and a package that was
     skipped, say why in red. Installing one is the button under them, on its own form, and
     enter on one installed -- not one of Humanize's own -- removes it.
     """
@@ -11568,7 +11566,7 @@ class EnvBackends(Picks):
         """Initializes the list, read as it is put up.
 
         Args:
-          daemon: The daemon whose backends these are, by name.
+          daemon: The daemon whose drivers these are, by name.
         """
         super().__init__()
         self._daemon = daemon
@@ -11576,7 +11574,7 @@ class EnvBackends(Picks):
         #: What was installed or removed here, said once the list is left.
         self.done: list[str] = []
         self.adds = t("Install…")
-        self.asked = t("Env backends")
+        self.asked = t("Env drivers")
         self.about = t(
             "Packages Humanize puts environments on machines with. "
             "Enter on one installed removes it."
@@ -11584,23 +11582,23 @@ class EnvBackends(Picks):
 
     def crumb(self) -> str:
         """What a form opened from here was opened from."""
-        return t("Env backends")
+        return t("Env drivers")
 
     def rows(self) -> list[tuple[str, str, str]]:
-        """Every backend, then every package skipped, each with what it is or why not."""
+        """Every driver, then every package skipped, each with what it is or why not."""
         try:
-            listed = _rpc(self._daemon, "backends.list", _where(self._daemon))
+            listed = _rpc(self._daemon, "envdrivers.list", _where(self._daemon))
             errors = {
                 key: str(one.get("error") or "")
-                for key, one in _backends_of(self._daemon).items()
+                for key, one in _drivers_of(self._daemon).items()
             }
         except _UNREACHED as why:
             self._said = bad(escape(str(why)))
             return []
         rows: list[tuple[str, str, str]] = []
-        for one in listed.get("backends") or ():
+        for one in listed.get("env_drivers") or ():
             key = str(one.get("id") or "")
-            line = escape(_backend_line(one))
+            line = escape(_driver_line(one))
             if errors.get(key):
                 line += _DOT + bad(escape(errors[key]))
             rows.append((key, key, line))
@@ -11661,11 +11659,11 @@ class EnvBackends(Picks):
             self._doing(held)
 
     @work
-    async def _doing(self, backend: str) -> None:
+    async def _doing(self, driver: str) -> None:
         """Removes one installed, where it is not one of Humanize's own.
 
         Args:
-          backend: Its id.
+          driver: Its id.
         """
         import asyncio
 
@@ -11679,8 +11677,8 @@ class EnvBackends(Picks):
             listed = await asyncio.to_thread(
                 _rpc,
                 self._daemon,
-                "backends.get",
-                {"id": backend, **_where(self._daemon)},
+                "envdrivers.get",
+                {"id": driver, **_where(self._daemon)},
             )
         except _UNREACHED as why:
             self.opened()
@@ -11692,14 +11690,14 @@ class EnvBackends(Picks):
         try:
             chosen = await showing.push_screen_wait(
                 Acts(
-                    backend,
+                    driver,
                     []
                     if builtin
                     else [
                         Action(
                             _ACT_REMOVE,
                             t("Remove"),
-                            t("removes this env backend at once"),
+                            t("removes this env driver at once"),
                             _always,
                             variant="error",
                         )
@@ -11714,9 +11712,9 @@ class EnvBackends(Picks):
             said = await asyncio.to_thread(
                 _rpc,
                 self._daemon,
-                "backends.remove",
+                "envdrivers.remove",
                 {
-                    "id": f"@{verse}/{backend}" if verse else backend,
+                    "id": f"@{verse}/{driver}" if verse else driver,
                     **_where(self._daemon),
                 },
                 writes=True,
@@ -11725,28 +11723,28 @@ class EnvBackends(Picks):
             self._said = bad(escape(str(why)))
             self._fill()
             return
-        self._again(escape(str(said.get("said") or t("{name} removed", name=backend))))
+        self._again(escape(str(said.get("said") or t("{name} removed", name=driver))))
 
 
 class Machines(Pages):
     """The runtimes page of `/settings`: every saved machine a flow's environments may go on.
 
-    What a role's machine is chosen out of on `/flow`: the runtimes of every env backend,
-    each with what is set of it, under a heading per backend, over the buttons that bring one
-    in -- adding one of any backend on the form its schema draws, importing what a backend
-    that discovers finds, and the env backends themselves. Enter on one opens what can be
+    What a role's machine is chosen out of on `/flow`: the runtimes of every env driver,
+    each with what is set of it, under a heading per driver, over the buttons that bring one
+    in -- adding one of any driver on the form its schema draws, importing what a driver
+    that discovers finds, and the env drivers themselves. Enter on one opens what can be
     done to it: correcting it, checking it, taking it away.
 
     Nothing here is held until the menu is saved, so the page has no button to save from. What
-    is added or corrected is asked what it has as it lands -- its backend reaching it -- and
-    an import has its backend look: each is a command run, and something that has already
+    is added or corrected is asked what it has as it lands -- its driver reaching it -- and
+    an import has its driver look: each is a command run, and something that has already
     run is not a draft. Taking one away goes with them, as a flowverse's does, on a page that
     holds nothing.
     """
 
     #: What the page says it is.
     MACHINES_ABOUT = t(
-        "Machines flow environments run on, each a runtime of an env backend "
+        "Machines flow environments run on, each a runtime of an env driver "
         "with what it may hand out, named as flow environments by -e and /flow. "
         "A change takes effect at once."
     )
@@ -11759,36 +11757,36 @@ class Machines(Pages):
         """Holds nothing until the page is first read."""
         super().__init__()
         self._saved_machines: list[Runtime] = []
-        #: Every backend a runtime may be written for, by its id, as the daemon describes it.
-        self._backends: dict[str, dict[str, Any]] = {}
+        #: Every driver a runtime may be written for, by its id, as the daemon describes it.
+        self._drivers: dict[str, dict[str, Any]] = {}
         #: The daemon those were read from, by name: another's are another's.
-        self._backends_of = ""
-        #: The ones being asked what they have, as `backend/name`, which their rows say.
+        self._drivers_of = ""
+        #: The ones being asked what they have, as `driver/name`, which their rows say.
         self._checking: dict[str, object] = {}
 
-    def _read_machines(self, *, backends: bool = False) -> None:
+    def _read_machines(self, *, drivers: bool = False) -> None:
         """Asks the daemon for every runtime, which the rows are drawn from.
 
-        And for every backend a runtime may be written for, once a daemon: that starts each
-        backend's host, which what a runtime is saved as does not change.
+        And for every driver a runtime may be written for, once a daemon: that starts each
+        driver's host, which what a runtime is saved as does not change.
 
         Args:
-          backends: Whether to ask for the backends again, which installing one changes.
+          drivers: Whether to ask for the drivers again, which installing one changes.
         """
         try:
             self._saved_machines = _machines_of(self._target)
         except _UNREACHED as why:
             self._saved_machines = []
             self._tell(_MACHINES, bad(escape(str(why))))
-        if backends or self._backends_of != self._target:
-            self._backends_of = self._target
-            self._reads_backends(self._target)
+        if drivers or self._drivers_of != self._target:
+            self._drivers_of = self._target
+            self._reads_drivers(self._target)
 
-    @work(group="backends", exclusive=True)
-    async def _reads_backends(self, daemon: str) -> None:
-        """Asks a daemon for every backend a runtime may be written for, off the loop.
+    @work(group="drivers", exclusive=True)
+    async def _reads_drivers(self, daemon: str) -> None:
+        """Asks a daemon for every driver a runtime may be written for, off the loop.
 
-        Off it because the daemon starts each backend's host to answer: a page drawn while
+        Off it because the daemon starts each driver's host to answer: a page drawn while
         that happens is a page that answers keys. The rows are drawn again once it is read;
         a daemon that cannot say leaves the runtimes listed, and says why.
 
@@ -11798,43 +11796,43 @@ class Machines(Pages):
         import asyncio
 
         try:
-            found = await asyncio.to_thread(_backends_of, daemon)
+            found = await asyncio.to_thread(_drivers_of, daemon)
         except _UNREACHED as why:
             found = {}
             self._tell(_MACHINES, bad(escape(str(why))))
         if self._target != daemon:
-            return  # aimed at another daemon meanwhile, whose backends are being read
-        self._backends = found
+            return  # aimed at another daemon meanwhile, whose drivers are being read
+        self._drivers = found
         if self._tab == _MACHINES:
             self._fill()
 
     @staticmethod
     def _machine_key(one: Runtime) -> str:
-        """One runtime as it is keyed here: by its backend and its name."""
-        return f"{one.backend}/{one.name}"
+        """One runtime as it is keyed here: by its driver and its name."""
+        return f"{one.driver}/{one.name}"
 
-    def _schema_of(self, backend: str) -> Mapping[str, Any] | None:
-        """The JSON Schema of a backend's `Config`, or None where it is not known."""
+    def _schema_of(self, driver: str) -> Mapping[str, Any] | None:
+        """The JSON Schema of a driver's `Config`, or None where it is not known."""
         return cast(
-            "Mapping[str, Any] | None", self._backends.get(backend, {}).get("schema")
+            "Mapping[str, Any] | None", self._drivers.get(driver, {}).get("schema")
         )
 
     def _discovering(self) -> list[dict[str, Any]]:
-        """The backends that find runtimes set up on the daemon's machine."""
-        return [one for one in self._backends.values() if one.get("discovers")]
+        """The drivers that find runtimes set up on the daemon's machine."""
+        return [one for one in self._drivers.values() if one.get("discovers")]
 
     def _machine_actions(self) -> list[Action]:
-        """What is done about the machines: adding, importing, the backends, and searching.
+        """What is done about the machines: adding, importing, the drivers, and searching.
 
-        One button adds every kind, dropping the backends over it, as one `+` does in an
-        editor's panel: a button per backend was a bar wider than a terminal, and three ways
+        One button adds every kind, dropping the drivers over it, as one `+` does in an
+        editor's panel: a button per driver was a bar wider than a terminal, and three ways
         of saying add. No saving: nothing on this page is held.
         """
         return [
             Action(
                 _ACT_ADD,
                 t("Add runtime…"),
-                t("adds a runtime of any env backend"),
+                t("adds a runtime of any env driver"),
                 self._picks_kind,
             ),
             *(
@@ -11842,7 +11840,7 @@ class Machines(Pages):
                     Action(
                         _ACT_IMPORTS,
                         t("Import"),
-                        t("imports the runtimes a backend finds set up on its machine"),
+                        t("imports the runtimes a driver finds set up on its machine"),
                         self._imports_found,
                     ),
                 )
@@ -11850,35 +11848,35 @@ class Machines(Pages):
                 else ()
             ),
             Action(
-                _ACT_BACKENDS,
-                t("Env backends"),
-                t("lists, installs and removes env backends"),
-                self._lists_backends,
+                _ACT_DRIVERS,
+                t("Env drivers"),
+                t("lists, installs and removes env drivers"),
+                self._lists_drivers,
             ),
             self._searches(),
         ]
 
     def _fill_machines(self) -> None:
-        """Puts the runtimes up under a heading per backend."""
+        """Puts the runtimes up under a heading per driver."""
         listing = self.query_one("#choices", OptionList)
         self._follows(listing)
         lined = [
-            (one, _machine_line(one, self._schema_of(one.backend)))
+            (one, _machine_line(one, self._schema_of(one.driver)))
             for one in self._saved_machines
         ]
         shown = [
-            (one, line) for one, line in lined if self.fits(one.name, one.backend, line)
+            (one, line) for one, line in lined if self.fits(one.name, one.driver, line)
         ]
         landing = self._lands([self._machine_key(one) for one, _ in shown])
         rows: list[Option] = []
         group = ""
         for seen, (one, line) in enumerate(shown):
             keyed = self._machine_key(one)
-            if one.backend != group:
+            if one.driver != group:
                 # A heading, with a blank line above it once there is a group above it.
                 if group:
                     rows.append(Option("", disabled=True))
-                group = one.backend
+                group = one.driver
                 rows.append(Option(f" [$primary]{escape(group)}[/]", disabled=True))
             about = line + _DOT + t("Asking…") if keyed in self._checking else line
             rows.append(
@@ -11927,7 +11925,7 @@ class Machines(Pages):
         )
         try:
             said = await showing.push_screen_wait(
-                Machine(one, self._schema_of(one.backend))
+                Machine(one, self._schema_of(one.driver))
             )
         finally:
             self.opened()
@@ -11954,19 +11952,19 @@ class Machines(Pages):
 
     @work
     async def _picks_kind(self) -> None:
-        """Drops the backends over the button that adds one, and adds one of the one picked.
+        """Drops the drivers over the button that adds one, and adds one of the one picked.
 
         Esc, or a click off the list, adds nothing.
         """
         if self.opening():
             return
         try:
-            if not self._backends:
+            if not self._drivers:
                 # Pressed before the daemon said which there are: asked now, and waited on.
                 import asyncio
 
                 with contextlib.suppress(*_UNREACHED):
-                    self._backends = await asyncio.to_thread(_backends_of, self._target)
+                    self._drivers = await asyncio.to_thread(_drivers_of, self._target)
             picked = await self._dropped_over(
                 _ACT_ADD,
                 t("Add runtime"),
@@ -11976,7 +11974,7 @@ class Machines(Pages):
                         str(one.get("name") or key),
                         str(one.get("description") or ""),
                     )
-                    for key, one in self._backends.items()
+                    for key, one in self._drivers.items()
                 ],
             )
         finally:
@@ -11985,11 +11983,11 @@ class Machines(Pages):
             self._adds_machine(picked)
 
     @work
-    async def _adds_machine(self, backend: str) -> None:
-        """Asks for a runtime on the form its backend draws, which saves it; then checks it.
+    async def _adds_machine(self, driver: str) -> None:
+        """Asks for a runtime on the form its driver draws, which saves it; then checks it.
 
         Args:
-          backend: The backend's id.
+          driver: The driver's id.
         """
         if self.opening():
             return
@@ -12001,7 +11999,7 @@ class Machines(Pages):
             one = await provided(
                 showing,
                 self._target,
-                self._backends.get(backend) or {"id": backend},
+                self._drivers.get(driver) or {"id": driver},
                 self._saved_machines,
             )
         finally:
@@ -12035,7 +12033,7 @@ class Machines(Pages):
         )
         fixed = await showing.push_screen_wait(
             Runtiming(
-                self._backends.get(one.backend) or {"id": one.backend},
+                self._drivers.get(one.driver) or {"id": one.driver},
                 one,
                 daemon=self._target,
                 saved=self._saved_machines,
@@ -12067,7 +12065,7 @@ class Machines(Pages):
                 _rpc,
                 self._target,
                 "runtimes.remove",
-                {"backend": one.backend, "name": one.name},
+                {"driver": one.driver, "name": one.name},
                 writes=True,
             )
         except _UNREACHED as why:
@@ -12084,7 +12082,7 @@ class Machines(Pages):
             if _naming(
                 each,
                 one,
-                reached=self._backends.get(one.backend, {}).get("addresses") is True,
+                reached=self._drivers.get(one.driver, {}).get("addresses") is True,
             )
         ]
         if stranded:
@@ -12102,9 +12100,9 @@ class Machines(Pages):
 
     @work
     async def _imports_found(self) -> None:
-        """Asks which runtimes a backend finds to save, and saves them.
+        """Asks which runtimes a driver finds to save, and saves them.
 
-        Of the one backend that discovers, or of the one picked off the list dropped over the
+        Of the one driver that discovers, or of the one picked off the list dropped over the
         button where there are more.
         """
         if self.opening():
@@ -12115,7 +12113,7 @@ class Machines(Pages):
         )
         try:
             discovering = self._discovering()
-            backend = (
+            driver = (
                 str(discovering[0].get("id"))
                 if len(discovering) == 1
                 else await self._dropped_over(
@@ -12134,10 +12132,10 @@ class Machines(Pages):
             chosen = (
                 await showing.push_screen_wait(
                     Discovering(
-                        self._target, self._backends[backend], self._saved_machines
+                        self._target, self._drivers[driver], self._saved_machines
                     )
                 )
-                if backend in self._backends
+                if driver in self._drivers
                 else None
             )
         finally:
@@ -12152,7 +12150,7 @@ class Machines(Pages):
             self._fill()
             return
         names = ", ".join(one.name for one in made)
-        whence = chosen.source or str(self._backends[backend].get("name") or backend)
+        whence = chosen.source or str(self._drivers[driver].get("name") or driver)
         if made:
             self._told.append(
                 "[dim]"
@@ -12179,7 +12177,7 @@ class Machines(Pages):
     async def _imports(self, chosen: Found) -> list[Runtime]:
         """Saves the runtimes an import switched on, on the daemon, answering the ones saved.
 
-        Each as the backend found it, over one an earlier import saved of its name.
+        Each as the driver found it, over one an earlier import saved of its name.
 
         Raises:
           LookupError, OSError, RuntimeError, ValueError: If one was refused, saying why.
@@ -12188,7 +12186,7 @@ class Machines(Pages):
 
         made: list[Runtime] = []
         for found, again in chosen.chosen:
-            one = _runtime_of({"backend": chosen.backend, **found})
+            one = _runtime_of({"driver": chosen.driver, **found})
             if one is None:
                 raise ValueError(
                     t("{name} is no runtime Humanize can save", name=found.get("name"))
@@ -12198,21 +12196,21 @@ class Machines(Pages):
         return made
 
     @work
-    async def _lists_backends(self) -> None:
-        """Opens the env backends, and reads the backends again once they are left."""
+    async def _lists_drivers(self) -> None:
+        """Opens the env drivers, and reads the drivers again once they are left."""
         if self.opening():
             return
         showing = cast(
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
-        listed = EnvBackends(self._target)
+        listed = EnvDrivers(self._target)
         try:
             await showing.push_screen_wait(listed)
         finally:
             self.opened()
         self._told.extend(f"[dim]{one}[/dim]" for one in listed.done)
-        self._read_machines(backends=True)
+        self._read_machines(drivers=True)
         self._fill()
 
     @work

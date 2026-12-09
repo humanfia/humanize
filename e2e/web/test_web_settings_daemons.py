@@ -75,7 +75,7 @@ def test_the_app_and_the_daemon_are_set_apart(project: Path, engine: str) -> Non
                 "Accounts",
                 "Nous",
                 "Runtimes",
-                "Env backends",
+                "Env drivers",
                 "Backup",
                 "Usage",
             ]
@@ -428,7 +428,7 @@ def test_a_host_of_the_ssh_config_is_picked(project: Path, engine: str) -> None:
         expect(form.locator("#daemon-alias")).to_have_value("gpu")
 
 
-#: The hosts of the ssh config, as its ssh backend finds them, which reads the real home's.
+#: The hosts of the ssh config, as its ssh driver finds them, which reads the real home's.
 _HOSTS = {
     "found": [
         {

@@ -1,13 +1,13 @@
 """What a runtime is, written down: the machines a flow's environments may be put on.
 
 A runtime is one machine something can be put on, named by what somebody called it, of one
-env backend -- an ssh host, a docker daemon, a docker swarm, this Mac's Apple containers, the
-Slurm cluster this machine submits to, or any backend found as a package. Every one is the
-same record (:class:`Runtime`): its backend, its name, its config -- whatever that backend's
-`Config` reads, which only the backend checks -- and what is Humanize's own beside it, the
+env driver -- an ssh host, a docker daemon, a docker swarm, this Mac's Apple containers, the
+Slurm cluster this machine submits to, or any driver found as a package. Every one is the
+same record (:class:`Runtime`): its driver, its name, its config -- whatever that driver's
+`Config` reads, which only the driver checks -- and what is Humanize's own beside it, the
 workdir an `-e` naming it with none works in and the runtimes it falls back to. Where it is
 written down and what it is when it is reached are :mod:`hmz.coganchor.machines.store`'s and
-the backend's, which a client asks the daemon.
+the driver's, which a client asks the daemon.
 
 Here, at the bottom, because every end reads one: the daemon keeps them, the terminal
 interface writes one on a form, and the SDK hands them out.
@@ -20,7 +20,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
-from .kinds import ENV_BACKEND_ID
+from .kinds import ENV_DRIVER_ID
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 
 __all__ = [
     "APPLE_CONTAINER",
-    "BACKENDS",
     "DOCKER",
+    "DRIVERS",
     "HUMANIZE",
     "IMPORTED",
     "NAMED",
@@ -50,28 +50,28 @@ __all__ = [
     "new",
 ]
 
-#: The one backend no runtime is for: the machine hmz runs on, which `-e local/...` names.
+#: The one driver no runtime is for: the machine hmz runs on, which `-e local/...` names.
 _LOCAL = "local"
 
-#: Humanize's own env backends, by the id `-e` gives each.
+#: Humanize's own env drivers, by the id `-e` gives each.
 SSH = "ssh"
 DOCKER = "docker"
 SWARM = "swarm"
 APPLE_CONTAINER = "apple-container"
 SLURM = "slurm"
 
-#: The backends whose runtimes were written down before env backends were packages: what an
+#: The drivers whose runtimes were written down before env drivers were packages: what an
 #: `-e` kept from before an `@` was a provider's alone may name
 #: (:func:`hmz.coganchor.machines.store.respelled`). A runtime of any of them is the same
-#: record as one of any other backend.
-BACKENDS = (SSH, DOCKER, SWARM, APPLE_CONTAINER, SLURM)
+#: record as one of any other driver.
+DRIVERS = (SSH, DOCKER, SWARM, APPLE_CONTAINER, SLURM)
 
-#: How a runtime was made: typed in field by field, or found by its backend's `discover` --
-#: as a backend that keeps it in its config says it, under `made`.
+#: How a runtime was made: typed in field by field, or found by its driver's `discover` --
+#: as a driver that keeps it in its config says it, under `made`.
 TYPED = "typed"
 IMPORTED = "imported"
 
-#: What a runtime's entry holds that is Humanize's and not its backend's: the workdir an `-e`
+#: What a runtime's entry holds that is Humanize's and not its driver's: the workdir an `-e`
 #: naming it with none works in, and the runtimes it falls back to.
 HUMANIZE = ("workdir", "fallback")
 
@@ -176,32 +176,32 @@ def check_workdir(value: str) -> str:
     return value
 
 
-def check_fallback(backend: str, name: str, fallback: tuple[str, ...]) -> None:
-    """Refuses a fallback list that is not one: each a `<backend>:<name>` once, never itself.
+def check_fallback(driver: str, name: str, fallback: tuple[str, ...]) -> None:
+    """Refuses a fallback list that is not one: each a `<driver>:<name>` once, never itself.
 
     Whether the runtimes it names are there is asked when one is fallen back to, not here: a
     runtime taken away is one an environment cannot be held on, which is a refusal like any
     other, and the list may well be written before the runtimes it names are -- or before the
-    env backend they are of is installed.
+    env driver they are of is installed.
 
     Raises:
-      ValueError: For an entry that names no backend, or a name no runtime may have; for one
+      ValueError: For an entry that names no driver, or a name no runtime may have; for one
         named twice; and for the runtime itself.
     """
     seen: set[str] = set()
     for one in fallback:
         kind, colon, called = one.partition(":")
-        if not colon or not ENV_BACKEND_ID.match(kind) or not NAMED.match(called):
+        if not colon or not ENV_DRIVER_ID.match(kind) or not NAMED.match(called):
             raise ValueError(
-                f"{name}: fallback {one!r} must be <backend>:<name>, the backend an env "
-                f"backend's id, as {', '.join(BACKENDS)} are"
+                f"{name}: fallback {one!r} must be <driver>:<name>, the driver an env "
+                f"driver's id, as {', '.join(DRIVERS)} are"
             )
         if kind == _LOCAL:
             raise ValueError(
                 f"{name}: fallback {one!r} names local, which has no runtimes: the "
                 "machine hmz runs on is never fallen back to"
             )
-        if (kind, called) == (backend, name):
+        if (kind, called) == (driver, name):
             raise ValueError(f"{name}: a runtime cannot fall back to itself")
         if one in seen:
             raise ValueError(f"{name}: fallback {one} is named twice")
@@ -277,38 +277,38 @@ def docker_endpoint(spelled: str) -> str:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Runtime:
-    """One runtime of an env backend, written down under a name: whatever its `Config` takes.
+    """One runtime of an env driver, written down under a name: whatever its `Config` takes.
 
-    Its config is the backend's, and only the backend knows it: kept as it was written, and
-    checked by the backend's `Config` -- through the host it runs in -- where it is written,
+    Its config is the driver's, and only the driver knows it: kept as it was written, and
+    checked by the driver's `Config` -- through the host it runs in -- where it is written,
     opened or checked. What is Humanize's own is beside it.
 
     Attributes:
-      backend: The backend's id, as `-e <backend>@<name>/<workdir>` names it.
+      driver: The driver's id, as `-e <driver>@<name>/<workdir>` names it.
       name: What it is called.
-      config: Its settings as its backend's `Config` reads them, but its name: every field
-        as JSON holds it -- `made` among them, for a backend that keeps it.
+      config: Its settings as its driver's `Config` reads them, but its name: every field
+        as JSON holds it -- `made` among them, for a driver that keeps it.
       workdir: Where an `-e` naming it with no workdir works, or "" for nowhere said.
       fallback: The runtimes an environment an `-e` puts here moves to, in order, where this
-        one cannot hold it -- each `<backend>:<name>`, as `ssh:gpu2` or `docker:box`.
+        one cannot hold it -- each `<driver>:<name>`, as `ssh:gpu2` or `docker:box`.
     """
 
-    backend: str
+    driver: str
     name: str
     config: Mapping[str, Any] = field(default_factory=dict[str, Any], hash=False)
     workdir: str = ""
     fallback: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if not ENV_BACKEND_ID.match(self.backend):
-            raise ValueError(f"{self.backend!r} is not an env backend id")
-        if self.backend == _LOCAL:
+        if not ENV_DRIVER_ID.match(self.driver):
+            raise ValueError(f"{self.driver!r} is not an env driver id")
+        if self.driver == _LOCAL:
             raise ValueError(f"{self.name}: local has no runtimes")
         named(self.name)
         check_workdir(self.workdir)
-        check_fallback(self.backend, self.name, self.fallback)
+        check_fallback(self.driver, self.name, self.fallback)
         for key in self.config:
-            if key in ("backend", "name", *HUMANIZE):
+            if key in ("driver", "name", *HUMANIZE):
                 raise ValueError(f"{self.name}: {key} is no field of its config")
 
     @property
@@ -327,13 +327,13 @@ class Runtime:
         return _kept()
 
     def settings(self) -> dict[str, Any]:
-        """Its settings as its backend's `Config` reads them: its config, its name under `name`."""
+        """Its settings as its driver's `Config` reads them: its config, its name under `name`."""
         return {**self.config, "name": self.name}
 
     def held(self) -> dict[str, Any]:
-        """It as an answer says it: `backend`, `name`, `config`, `workdir` and `fallback`."""
+        """It as an answer says it: `driver`, `name`, `config`, `workdir` and `fallback`."""
         return {
-            "backend": self.backend,
+            "driver": self.driver,
             "name": self.name,
             "config": dict(self.config),
             "workdir": self.workdir,
@@ -341,10 +341,10 @@ class Runtime:
         }
 
     def entry(self) -> dict[str, Any]:
-        """It as the settings file keeps it under `runtimes.<backend>.<name>`.
+        """It as the settings file keeps it under `runtimes.<driver>.<name>`.
 
         Its config's fields, then its workdir where it has one, then its fallback list -- the
-        one table every backend's runtimes are kept as.
+        one table every driver's runtimes are kept as.
         """
         return {
             **self.config,
@@ -353,21 +353,21 @@ class Runtime:
         }
 
 
-def new(backend: str, name: str, **fields: Any) -> Runtime:
+def new(driver: str, name: str, **fields: Any) -> Runtime:
     """One runtime, as an entry of the settings file holds it, checked as far as Humanize can.
 
-    What only its backend can check -- each field of its config -- is not checked here.
+    What only its driver can check -- each field of its config -- is not checked here.
 
     Args:
-      backend: The backend's id.
+      driver: The driver's id.
       name: What it is called.
       **fields: The entry's fields: `workdir` a string and `fallback` a list of strings,
         Humanize's own; every other one its config's. `harness` and `affinity`, which an
-        older Humanize wrote for its own backends, are read past for those.
+        older Humanize wrote for its own drivers, are read past for those.
 
     Raises:
-      ValueError: For an id no backend may have, `local`, a name no runtime may have, a
-        workdir that is not one, or a fallback that is not a list of `<backend>:<name>`.
+      ValueError: For an id no driver may have, `local`, a name no runtime may have, a
+        workdir that is not one, or a fallback that is not a list of `<driver>:<name>`.
     """
     fallback = fields.pop("fallback", ())
     if not isinstance(fallback, (list, tuple)):
@@ -375,11 +375,11 @@ def new(backend: str, name: str, **fields: Any) -> Runtime:
     workdir = fields.pop("workdir", "")
     if not isinstance(workdir, str):
         raise ValueError(f"{name}: workdir cannot be {workdir!r}")  # noqa: TRY004
-    if backend in BACKENDS:
+    if driver in DRIVERS:
         for one in _HARNESS:
             fields.pop(one, None)
     return Runtime(
-        backend=backend,
+        driver=driver,
         name=name,
         config=fields,
         workdir=workdir,

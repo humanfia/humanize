@@ -2,7 +2,7 @@
 
 An environment is a working directory on a machine: this one, one reached over ssh, a
 container started for it on a docker daemon, a docker swarm or Apple's `container` on this Mac,
-the node of a job held for it on a Slurm cluster, or whatever else an env backend installed
+the node of a job held for it on a Slurm cluster, or whatever else an env driver installed
 brings one up on.
 A flow declares the environments it needs as an :class:`EnvCollection`, one role apiece, and
 says what it will do in each by the mixins the role's type carries::
@@ -18,8 +18,8 @@ The flow is then handed an environment that can do exactly that and nothing more
 
 Everything here is a protocol for a type checker. What a flow is handed at run time is the
 runtime's own object, shaped however is fastest, and answers to these structurally.
-:class:`EnvBackendKind` is written in :mod:`hmz.model.kinds`, where a frontend names it
-without the flow API, and is the very class found here: a backend's id, which any env backend
+:class:`EnvDriverKind` is written in :mod:`hmz.model.kinds`, where a frontend names it
+without the flow API, and is the very class found here: a driver's id, which any env driver
 package may have.
 """
 
@@ -36,7 +36,7 @@ from typing import (
     overload,
 )
 
-from hmz.model.kinds import EnvBackendKind
+from hmz.model.kinds import EnvDriverKind
 
 from .collecting import RoleCollection
 from .engine import registered
@@ -52,8 +52,6 @@ __all__ = [
     "Acquiring",
     "AppleContainerEnv",
     "AppleContainerEnvPool",
-    "BackendEnv",
-    "BackendEnvPool",
     "BashEnvMixin",
     "CPUEnvMixin",
     "CPUEnvPoolMixin",
@@ -62,9 +60,11 @@ __all__ = [
     "Deriving",
     "DockerEnv",
     "DockerEnvPool",
+    "DriverEnv",
+    "DriverEnvPool",
     "Env",
-    "EnvBackendKind",
     "EnvCollection",
+    "EnvDriverKind",
     "EnvPool",
     "EnvPoolCollection",
     "ExecResult",
@@ -886,10 +886,10 @@ class AcceleratedEnvPoolMixin(ComputeEnvPoolMixin, GPUEnvPoolMixin, Protocol):
     """Caps the CPUs, memory and GPUs a pool's environments may ask for."""
 
 
-# --------------------------------------------------------------------------- the backends
+# --------------------------------------------------------------------------- the drivers
 
 
-class BackendEnv(
+class DriverEnv(
     Env,
     ShellEnvMixin,
     FilesEnvMixin,
@@ -897,43 +897,43 @@ class BackendEnv(
     ScratchDirEnvMixin,
     Protocol,
 ):
-    """An environment on one env backend, and nowhere else.
+    """An environment on one env driver, and nowhere else.
 
-    A role typed as a subclass of it setting `backend` to a backend's id takes only that
-    backend: another on `-e` is refused before the run starts, a runtime's fallback list skips
-    runtimes of other backends, and a caller passing another backend's environment raises
+    A role typed as a subclass of it setting `driver` to a driver's id takes only that
+    driver: another on `-e` is refused before the run starts, a runtime's fallback list skips
+    runtimes of other drivers, and a caller passing another driver's environment raises
     :class:`~hmz.flows.CapabilityMissing`. It may be declared only with the machine mixins the
-    backend says it serves -- its `hmz.toml`'s `env-mixins` -- and a backend nobody has is
+    driver says it serves -- its `hmz.toml`'s `env-mixins` -- and a driver nobody has is
     refused as the flow is read::
 
-        class Box(BackendEnv, GPUEnvMixin):
-            backend = "e2b"
+        class Box(DriverEnv, GPUEnvMixin):
+            driver = "e2b"
 
     It is granted everything every machine serves.
 
     Attributes:
-      backend: The backend's id, as `-e <id>@<runtime>/<path>` names it.
+      driver: The driver's id, as `-e <id>@<runtime>/<path>` names it.
     """
 
-    backend: ClassVar[str] = ""
+    driver: ClassVar[str] = ""
 
 
-class BackendEnvPool[E: BackendEnv](EnvPool[E], Protocol):
-    """A pool whose environments are each brought up on one env backend.
+class DriverEnvPool[E: DriverEnv](EnvPool[E], Protocol):
+    """A pool whose environments are each brought up on one env driver.
 
-    Set `backend` to the backend's id, as on a :class:`BackendEnv`, or leave it to the `E`
-    handed out. Its caps are those of the pool mixins it derives from, as far as the backend's
+    Set `driver` to the driver's id, as on a :class:`DriverEnv`, or leave it to the `E`
+    handed out. Its caps are those of the pool mixins it derives from, as far as the driver's
     `pool` lets it: `accelerated` takes :class:`AcceleratedEnvPoolMixin`, `compute`
     :class:`ComputeEnvPoolMixin` alone, and `none` no pool at all.
 
     Attributes:
-      backend: The backend's id, or "" for the one `E` is bound to.
+      driver: The driver's id, or "" for the one `E` is bound to.
     """
 
-    backend: ClassVar[str] = ""
+    driver: ClassVar[str] = ""
 
 
-class LocalEnv(BackendEnv, Protocol):
+class LocalEnv(DriverEnv, Protocol):
     """An environment the runtime fills itself: the workspace the run was started in.
 
     A role typed as this, or as a subclass of it with mixins, needs no `-e`, and naming one
@@ -941,69 +941,69 @@ class LocalEnv(BackendEnv, Protocol):
     callee gets the run's. It is granted everything every machine serves.
     """
 
-    backend: ClassVar[str] = "local"
+    driver: ClassVar[str] = "local"
 
 
-class SshEnv(BackendEnv, Protocol):
+class SshEnv(DriverEnv, Protocol):
     """An environment on a machine reached over ssh, and nowhere else."""
 
-    backend: ClassVar[str] = "ssh"
+    driver: ClassVar[str] = "ssh"
 
 
-class DockerEnv(BackendEnv, ImageEnvMixin, Protocol):
+class DockerEnv(DriverEnv, ImageEnvMixin, Protocol):
     """An environment in a container of its own on a docker daemon, and nowhere else."""
 
-    backend: ClassVar[str] = "docker"
+    driver: ClassVar[str] = "docker"
 
 
-class SwarmEnv(BackendEnv, ImageEnvMixin, Protocol):
+class SwarmEnv(DriverEnv, ImageEnvMixin, Protocol):
     """An environment in a container of its own on a docker swarm, and nowhere else."""
 
-    backend: ClassVar[str] = "swarm"
+    driver: ClassVar[str] = "swarm"
 
 
-class AppleContainerEnv(BackendEnv, ImageEnvMixin, Protocol):
+class AppleContainerEnv(DriverEnv, ImageEnvMixin, Protocol):
     """An environment in a container of its own that Apple's `container` runs, and nowhere else.
 
     It has no GPU, so a role typed as it cannot declare :class:`GPUEnvMixin`.
     """
 
-    backend: ClassVar[str] = "apple-container"
+    driver: ClassVar[str] = "apple-container"
 
 
-class SlurmEnv(BackendEnv, Protocol):
+class SlurmEnv(DriverEnv, Protocol):
     """An environment in a job of its own on a Slurm cluster, and nowhere else."""
 
-    backend: ClassVar[str] = "slurm"
+    driver: ClassVar[str] = "slurm"
 
 
-class SshEnvPool[E: SshEnv](BackendEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+class SshEnvPool[E: SshEnv](DriverEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
     """A pool whose environments are each brought up over ssh."""
 
-    backend: ClassVar[str] = "ssh"
+    driver: ClassVar[str] = "ssh"
 
 
-class DockerEnvPool[E: DockerEnv](BackendEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+class DockerEnvPool[E: DockerEnv](DriverEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
     """A pool whose environments are each a container on a docker daemon."""
 
-    backend: ClassVar[str] = "docker"
+    driver: ClassVar[str] = "docker"
 
 
-class SwarmEnvPool[E: SwarmEnv](BackendEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+class SwarmEnvPool[E: SwarmEnv](DriverEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
     """A pool whose environments are each a container on a docker swarm."""
 
-    backend: ClassVar[str] = "swarm"
+    driver: ClassVar[str] = "swarm"
 
 
 class AppleContainerEnvPool[E: AppleContainerEnv](
-    BackendEnvPool[E], ComputeEnvPoolMixin, Protocol
+    DriverEnvPool[E], ComputeEnvPoolMixin, Protocol
 ):
     """A pool whose environments are each a container Apple's `container` runs."""
 
-    backend: ClassVar[str] = "apple-container"
+    driver: ClassVar[str] = "apple-container"
 
 
-class SlurmEnvPool[E: SlurmEnv](BackendEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+class SlurmEnvPool[E: SlurmEnv](DriverEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
     """A pool whose environments are each a job on a Slurm cluster."""
 
-    backend: ClassVar[str] = "slurm"
+    driver: ClassVar[str] = "slurm"

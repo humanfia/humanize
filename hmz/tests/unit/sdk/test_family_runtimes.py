@@ -10,16 +10,16 @@ import pytest
 import hmz.reach.daemons
 from hmz.sdk.client import Client
 from hmz.sdk.families.runtimes import (
-    Backend,
     Checked,
     Discovered,
+    Driver,
     Listed,
     Runtime,
     Runtimes,
 )
 
 ONE: dict[str, Any] = {
-    "backend": "ssh",
+    "driver": "ssh",
     "name": "box",
     "config": {"host": "h", "port": 22, "made": "typed"},
     "workdir": "/srv",
@@ -50,7 +50,7 @@ def client() -> mock.Mock:
 def test_the_family_covers_its_methods() -> None:
     assert Runtimes.METHODS == (
         "runtimes.list",
-        "runtimes.backends",
+        "runtimes.drivers",
         "runtimes.set",
         "runtimes.remove",
         "runtimes.check",
@@ -73,7 +73,7 @@ def test_a_runtime_of_a_config_that_keeps_no_made_was_made_no_way() -> None:
     assert Runtime("toy", "t", {"made": 3}).made == ""
 
 
-def test_the_backends_are_described_with_their_schema(client: mock.Mock) -> None:
+def test_the_drivers_are_described_with_their_schema(client: mock.Mock) -> None:
     one: dict[str, Any] = {
         "id": "docker",
         "name": "Docker",
@@ -88,10 +88,10 @@ def test_the_backends_are_described_with_their_schema(client: mock.Mock) -> None
         "error": "",
     }
     broken = one | {"id": "toy", "schema": None, "error": "gone"}
-    client.call.return_value = {"backends": [one, broken]}
+    client.call.return_value = {"env_drivers": [one, broken]}
 
-    assert Runtimes(client).backends() == (
-        Backend(
+    assert Runtimes(client).drivers() == (
+        Driver(
             "docker",
             "Docker",
             "A container per environment.",
@@ -100,7 +100,7 @@ def test_the_backends_are_described_with_their_schema(client: mock.Mock) -> None
             False,
             one,
         ),
-        Backend(
+        Driver(
             "toy",
             "Docker",
             "A container per environment.",
@@ -110,9 +110,7 @@ def test_the_backends_are_described_with_their_schema(client: mock.Mock) -> None
             broken,
         ),
     )
-    client.call.assert_called_once_with(
-        "runtimes.backends", {}, idem=None, seconds=None
-    )
+    client.call.assert_called_once_with("runtimes.drivers", {}, idem=None, seconds=None)
 
 
 def test_a_runtime_is_written_and_replaced(client: mock.Mock) -> None:
@@ -121,7 +119,7 @@ def test_a_runtime_is_written_and_replaced(client: mock.Mock) -> None:
     assert Runtimes(client).set("ssh", "box", {"host": "h"}) == LISTED
     client.call.assert_called_once_with(
         "runtimes.set",
-        {"backend": "ssh", "name": "box", "config": {"host": "h"}},
+        {"driver": "ssh", "name": "box", "config": {"host": "h"}},
         idem=None,
         seconds=None,
     )
@@ -138,7 +136,7 @@ def test_a_runtime_is_written_and_replaced(client: mock.Mock) -> None:
     client.call.assert_called_once_with(
         "runtimes.set",
         {
-            "backend": "ssh",
+            "driver": "ssh",
             "name": "box",
             "config": {},
             "workdir": "/srv",
@@ -155,7 +153,7 @@ def test_a_runtime_is_removed(client: mock.Mock) -> None:
 
     assert Runtimes(client).remove("ssh", "box", idem="k") == LISTED
     client.call.assert_called_once_with(
-        "runtimes.remove", {"backend": "ssh", "name": "box"}, idem="k", seconds=None
+        "runtimes.remove", {"driver": "ssh", "name": "box"}, idem="k", seconds=None
     )
 
 
@@ -182,7 +180,7 @@ def test_a_check_says_what_the_runtime_has(client: mock.Mock) -> None:
         False, "no route to host", 0.0, 0, ("0",), ("gpus",), CHECK
     )
     client.call.assert_called_once_with(
-        "runtimes.check", {"backend": "ssh", "name": "box"}, idem=None, seconds=5
+        "runtimes.check", {"driver": "ssh", "name": "box"}, idem=None, seconds=5
     )
 
 
@@ -197,7 +195,7 @@ def test_a_runtime_described_is_checked_with_what_is_beside_its_config(
     client.call.assert_called_once_with(
         "runtimes.check",
         {
-            "backend": "docker",
+            "driver": "docker",
             "name": "probe",
             "config": {"image": "x"},
             "workdir": "/w",
@@ -213,11 +211,11 @@ def test_a_workdir_without_a_config_is_not_sent(client: mock.Mock) -> None:
 
     Runtimes(client).check("ssh", "box", workdir="/w", fallback=["docker:x"])
     client.call.assert_called_once_with(
-        "runtimes.check", {"backend": "ssh", "name": "box"}, idem=None, seconds=None
+        "runtimes.check", {"driver": "ssh", "name": "box"}, idem=None, seconds=None
     )
 
 
-def test_what_a_backend_finds_is_discovered(client: mock.Mock) -> None:
+def test_what_a_driver_finds_is_discovered(client: mock.Mock) -> None:
     client.call.return_value = {
         "found": [{"name": "box", "config": {"alias": "box"}, "saved": True}]
     }
@@ -226,14 +224,14 @@ def test_what_a_backend_finds_is_discovered(client: mock.Mock) -> None:
         Discovered("box", {"alias": "box"}, True),
     )
     client.call.assert_called_once_with(
-        "runtimes.discover", {"backend": "ssh"}, idem=None, seconds=None
+        "runtimes.discover", {"driver": "ssh"}, idem=None, seconds=None
     )
 
     client.call.reset_mock()
     Runtimes(client).discover("ssh", "/etc/ssh_config")
     client.call.assert_called_once_with(
         "runtimes.discover",
-        {"backend": "ssh", "source": "/etc/ssh_config"},
+        {"driver": "ssh", "source": "/etc/ssh_config"},
         idem=None,
         seconds=None,
     )

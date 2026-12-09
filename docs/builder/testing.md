@@ -278,7 +278,7 @@ By default, the environment handles `true`, `:`, `false`, `echo`, `cat`, `ls`, `
 | --- | --- | --- |
 | `files` | none | Starting files relative to the workdir. Text is stored as UTF-8 |
 | `workdir` | `"/work"` | Path on the fake machine |
-| `backend`, `provider` | `"local"`, `""` | Reported machine kind and provider |
+| `driver`, `provider` | `"local"`, `""` | Reported machine kind and provider |
 | `capabilities` | every mixin | Environment mixins served |
 | `cpu_count`, `memory` | `8`, 64 GiB | Reported CPUs and memory in bytes |
 | `gpu_count`, `gpu_memory` | `0`, `0` | Reported GPUs and memory per GPU in bytes |

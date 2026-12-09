@@ -22,11 +22,11 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor.machines import AnchoredConfig, store
-from hmz.envbackends.sharing import HOST, PID, PROVIDER
+from hmz.envdrivers.sharing import HOST, PID, PROVIDER
 from hmz.flows import (
-    EnvBackendKind,
     EnvCommandTimeout,
     EnvConnectionError,
+    EnvDriverKind,
     EnvError,
     EnvFileNotFound,
     EnvUnavailable,
@@ -137,7 +137,7 @@ async def here(work: Path) -> AsyncIterator[EnvDriver]:
 async def test_a_directory_here_does_the_work_in_place(
     here: EnvDriver, work: Path
 ) -> None:
-    assert here.backend is EnvBackendKind.LOCAL
+    assert here.driver is EnvDriverKind.LOCAL
     assert here.available
 
     await _uses(here, work)
@@ -181,7 +181,7 @@ async def test_an_ssh_host_is_reached_only_once_asked(
     host = _host(tmp_path)
     driver = _opened(f"work=ssh@[{host}]{work}")
     try:
-        assert driver.backend is EnvBackendKind.SSH
+        assert driver.driver is EnvDriverKind.SSH
         assert driver.provider == f"[{host}]"
         assert not driver.available
         assert not far.calls("ssh")
@@ -261,7 +261,7 @@ async def test_a_docker_environment_works_in_a_container_of_its_own(
         await driver.close()
 
     run = _run_of(far)
-    # Labelled with this process, which opened it through the backend's host.
+    # Labelled with this process, which opened it through the driver's host.
     assert {f"{PROVIDER}=local", f"{PID}={os.getpid()}"} <= _labels(run)
     assert any(one[:2] == ["rm", "--force"] for one in far.calls("docker"))
     assert placement.workdir == PurePosixPath(work)
@@ -621,14 +621,14 @@ WITHIN = BOUND + 10
 def bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     """Has every question for a daemon, and every container made, wait `BOUND`.
 
-    In this process: a swarm's services are made in its backend's host, and a manager that
-    stalls is the swarm backend's unit tests'; a docker daemon that stalls is asked of the
-    docker backend driven here.
+    In this process: a swarm's services are made in its driver's host, and a manager that
+    stalls is the swarm driver's unit tests'; a docker daemon that stalls is asked of the
+    docker driver driven here.
     """
     from hmz.coganchor.machines import docker as docker_machine
-    from hmz.envbackends.builtin.docker import docker_backend
+    from hmz.envdrivers.builtin.docker import docker_driver
 
-    for module in (docker_machine, docker_backend):
+    for module in (docker_machine, docker_driver):
         monkeypatch.setattr(module, "_ASKING", BOUND)
     monkeypatch.setattr(docker_machine, "_MAKING", BOUND)
 
@@ -642,23 +642,23 @@ async def test_a_container_a_stalled_daemon_makes_after_all_is_removed_only_if_i
     monkeypatch: pytest.MonkeyPatch,
     theirs: bool,
 ) -> None:
-    from hmz.envbackends import OpenRequest
-    from hmz.envbackends.builtin.docker.docker_backend import (
-        DockerBackend,
+    from hmz.envdrivers import OpenRequest
+    from hmz.envdrivers.builtin.docker.docker_driver import (
         DockerConfig,
+        DockerDriver,
     )
 
     far.stall(
         monkeypatch, "run", labels={PID: str(os.getpid() + 1_000_000)} if theirs else {}
     )
-    # The backend itself, in this process: what bounds it here is what it is bound by.
+    # The driver itself, in this process: what bounds it here is what it is bound by.
     asked = OpenRequest(name="hmz-work", runtime="", role="work", workdir=str(work))
     began = time.monotonic()
     with pytest.raises(
         EnvConnectionError,
         match=r"could not connect to docker: .*did not answer within 1\.5s",
     ):
-        await DockerBackend().open(DockerConfig(), asked)
+        await DockerDriver().open(DockerConfig(), asked)
     took = time.monotonic() - began
 
     assert took < WITHIN
@@ -680,19 +680,19 @@ async def test_a_container_a_stalled_daemon_makes_after_all_is_removed_only_if_i
 async def test_a_daemon_that_does_not_take_a_container_down_does_not_hold_up_closing(
     far: Fakes, work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.envbackends import OpenRequest
-    from hmz.envbackends.builtin.docker.docker_backend import (
-        DockerBackend,
+    from hmz.envdrivers import OpenRequest
+    from hmz.envdrivers.builtin.docker.docker_driver import (
         DockerConfig,
+        DockerDriver,
     )
 
-    # The backend itself, in this process: what bounds it here is what it is bound by.
-    backend = DockerBackend()
+    # The driver itself, in this process: what bounds it here is what it is bound by.
+    driver = DockerDriver()
     asked = OpenRequest(name="hmz-work", runtime="", role="work", workdir=str(work))
-    box = await backend.open(DockerConfig(), asked)
+    box = await driver.open(DockerConfig(), asked)
     far.stall(monkeypatch, "rm")
     began = time.monotonic()
-    await backend.close(box)
+    await driver.close(box)
     took = time.monotonic() - began
 
     assert took < WITHIN
@@ -755,7 +755,7 @@ def test_a_placement_anchors_the_agent_to_the_machine_it_names(
 
     placement = driver.placement()
 
-    # Where it is reached is the backend's to say once it brings the container up.
+    # Where it is reached is the driver's to say once it brings the container up.
     assert placement.workdir == PurePosixPath(work)
     assert placement.machine is None
     assert not far.calls("docker")

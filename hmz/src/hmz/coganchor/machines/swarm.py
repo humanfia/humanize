@@ -168,7 +168,7 @@ class SwarmConfig(MachineConfig):
         )
 
     def create(self) -> Swarm:
-        """Builds the backend, without creating a service yet."""
+        """Builds the machine, without creating a service yet."""
         return Swarm(self)
 
 
@@ -402,7 +402,7 @@ class Swarm(MachineBase):
     _config: SwarmConfig
 
     def __init__(self, config: SwarmConfig) -> None:
-        """Initializes a backend holding no service.
+        """Initializes a machine holding no service.
 
         Args:
           config: The image, the workspace and the swarm the service is created on.

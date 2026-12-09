@@ -10,7 +10,7 @@ import hmz.runtime.flowing.fakes
 import hmz.runtime.flowing.spi
 import hmz.sdk
 import hmz.sdk.accounts
-import hmz.sdk.backends
+import hmz.sdk.envdrivers
 import hmz.sdk.epics
 import hmz.sdk.flows
 import hmz.sdk.nous
@@ -31,7 +31,7 @@ import hmz.sdk.runtimes
         ("Refused", hmz.model),
         ("Run", hmz.sdk.running),
         ("Runtimes", hmz.sdk.runtimes),
-        ("EnvBackends", hmz.sdk.backends),
+        ("EnvDrivers", hmz.sdk.envdrivers),
     ],
 )
 def test_each_name_is_the_object_its_layer_holds(name: str, layer: object) -> None:
@@ -42,7 +42,7 @@ def test_all_is_exactly_the_twelve_names() -> None:
     assert hmz.sdk.__all__ == [
         "Accounts",
         "Ask",
-        "EnvBackends",
+        "EnvDrivers",
         "Epics",
         "Flows",
         "Flowverses",

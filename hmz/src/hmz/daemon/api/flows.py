@@ -194,7 +194,7 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
                     # The environment mixins it asks for, by class name, sorted.
                     "capabilities": sorted(one.__name__ for one in role.capabilities),
                     "image": role.image,
-                    "backend": str(role.backend or ""),
+                    "driver": str(role.driver or ""),
                     "pool": False,
                 }
                 for role in flow.envs
@@ -214,7 +214,7 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
                         one.__name__ for one in pool.env.capabilities
                     ),
                     "image": pool.env.image,
-                    "backend": str(pool.env.backend or ""),
+                    "driver": str(pool.env.driver or ""),
                     "pool": True,
                     "max_cpu": pool.max_cpu_count,
                     "total_cpu": pool.total_cpu_count,

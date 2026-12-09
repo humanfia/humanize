@@ -20,7 +20,7 @@ command. [Set up a checkout](/maintainer/setup) and [the checks](/maintainer/che
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `Cargo.toml` | The Cargo workspace of `coganchor/` and `desktop/src-tauri/`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor`, `desktop` for the app |
 | `docs/` | The documentation site |
-| `e2e/` | The end-to-end tests: real agents on real tasks, and the web page in real browsers; never in CI ([where a test goes](/maintainer/tests)). `e2e/backends/` holds the two env backends the [builder guide](/builder/env-backends) prints, which `e2e/test_env_backends.py` installs and runs |
+| `e2e/` | The end-to-end tests: real agents on real tasks, and the web page in real browsers; never in CI ([where a test goes](/maintainer/tests)). `e2e/envdrivers/` holds the two env drivers the [builder guide](/builder/env-drivers) prints, which `e2e/test_env_drivers.py` installs and runs |
 | `tools/` | The scripts maintainers run by hand: the CLI reference's writer, and the checks and the writer of the interfaces' texts |
 | `pyproject.toml`, `uv.lock`, `conftest.py` | The uv workspace of `hmz/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree; and the plugin every test of `hmz/tests/` and `e2e/` starts from, `hmz/tests/homes.py`, which `conftest.py` loads |
 | `package.json`, `pnpm-workspace.yaml` | The pnpm workspace of `web/`, `desktop/` and `docs/`, on one `pnpm-lock.yaml` |
@@ -48,7 +48,7 @@ texts), is not in it.
 | `prot/tui/`, `prot/desktop/` | the terminal interface and Humanize Desktop: their effects alone |
 | `prot/flow/` | the flow API `hmz.flows`, which a flow is written against, every public signature in `hmz/**/*.pyi`, and the `hmz.toml` of a ref to a flow, a flowverse or an env driver (`schemas/ref.schema.json`) |
 | `prot/sdk/` | the SDK `hmz.sdk`, a client of the daemon that runs flows, every public signature in `hmz/**/*.pyi` |
-| `prot/envbackend/` | the env backend API `hmz.envbackends`, which an env backend is written against, every public signature in `hmz/**/*.pyi`, and the `hmz.toml` of an env driver (`schemas/env-backend.schema.json`) |
+| `prot/envdriver/` | the env driver API `hmz.envdrivers`, which an env driver is written against, every public signature in `hmz/**/*.pyi`, and the `hmz.toml` of an env driver (`schemas/env-driver.schema.json`) |
 
 Each directory also holds its unit's `effects.yaml`.
 
@@ -92,7 +92,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `atomic` | a file written whole, beside itself and then moved over itself | nothing |
 | `where` | where this machine's daemon is, and what is written down beside it | nothing |
 | `page` | where the page's files are: the checkout's `web/static`, else the wheel's copy; `web` serves them and `words` reads their catalogs | nothing |
-| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors and how one flag's items are split, `parse_duration`; `model.agents`, an agent written down and what a chat may type at its prompt; `model.figures`, how tokens, time, money and bytes are said; `model.budget`, what a run may spend and has spent, the errors a spent budget raises, and `-p` read into params and a budget; `model.kinds`, which harness an agent is and which backend an environment; `model.verses`, what a flow and a flowverse are called; `model.chat`, what a line typed in a chat is; `model.epics`, an epic as its record reads back and how a list of them is found; `model.watching`, a run's graph and bill, and a run read off the figures the daemon tells (`Figures`); `model.flows`, what a flow declares as `flows.get` answers it, its params schema read back into a model; `model.btw`, the snapshot a side question is asked with, and `Btw`, which asks it through the calls it is handed; `model.nous`, a nous, its envelope and its graphs, and how they are carried; `model.machines`, a runtime written down field by field and an ssh config's host; `model.accounts`, an account, the ways into a CLI and what each still asks, a model and its efforts; `model.board`, whose a board line is -- types and pure functions, and objects that hold only what they are told and touch nothing else | nothing |
+| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors and how one flag's items are split, `parse_duration`; `model.agents`, an agent written down and what a chat may type at its prompt; `model.figures`, how tokens, time, money and bytes are said; `model.budget`, what a run may spend and has spent, the errors a spent budget raises, and `-p` read into params and a budget; `model.kinds`, which harness an agent is and which driver an environment; `model.verses`, what a flow and a flowverse are called; `model.chat`, what a line typed in a chat is; `model.epics`, an epic as its record reads back and how a list of them is found; `model.watching`, a run's graph and bill, and a run read off the figures the daemon tells (`Figures`); `model.flows`, what a flow declares as `flows.get` answers it, its params schema read back into a model; `model.btw`, the snapshot a side question is asked with, and `Btw`, which asks it through the calls it is handed; `model.nous`, a nous, its envelope and its graphs, and how they are carried; `model.machines`, a runtime written down field by field and an ssh config's host; `model.accounts`, an account, the ways into a CLI and what each still asks, a model and its efforts; `model.board`, whose a board line is -- types and pure functions, and objects that hold only what they are told and touch nothing else | nothing |
 | `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
@@ -102,9 +102,9 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `reach.link` | a frontend's end of a workspace's runs, `Link`: through this machine's daemon over its socket, or another machine's over the session it is reached by | `coganchor`, `rpc` |
 | `reach.local` | this machine's daemon as a client reaches it: started where none runs, and the hosts it holds asked about and attached to | `reach.link`, `rpc` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports, `model.budget`'s and `model.kinds`' among them | `coganchor.faking` |
-| `envbackends` | the env backend API: the interface a backend implements, and sharing a runtime's machines between runs; and the host process a backend runs in and the bridge an `exec://` target runs commands through | `flows`, `rpc` |
-| `envbackends.builtin` | hmz's own env backends, each a package under `envbackends/builtin/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `envbackends`, `flows`, `rpc` |
-| `runtime` | the rest of `runtime/` not named below, `runtime.backending` among it: env backend packages found, installed, and called through the host each runs in | `envbackends`, `flows`, `rpc` |
+| `envdrivers` | the env driver API: the interface a driver implements, and sharing a runtime's machines between runs; and the host process a driver runs in and the bridge an `exec://` target runs commands through | `flows`, `rpc` |
+| `envdrivers.builtin` | hmz's own env drivers, each a package under `envdrivers/builtin/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `envdrivers`, `flows`, `rpc` |
+| `runtime` | the rest of `runtime/` not named below, `runtime.envdriving` among it: env driver packages found, installed, and called through the host each runs in | `envdrivers`, `flows`, `rpc` |
 | `runtime.kept` | an agent read back off this machine's settings, where a harness's name is no virtual nous | `coganchor.backends` |
 | `runtime.settings` | `settings.toml` | `runtime.kept`, `coganchor.machines.store`, `coganchor.settings` |
 | `runtime.telemetry` | | `runtime.settings` |
@@ -113,10 +113,10 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `runtime.epic` | what a run writes down | `coganchor`, `runtime.tracing` |
 | `runtime.exporting` | | `coganchor`, `runtime.epic`, `runtime.telemetry`, `runtime.tracing` |
 | `runtime.backing` | an epic backed up to git repositories | `runtime.epic`, `runtime.exporting`, `runtime.settings` |
-| `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers; and where flows come from: the `hmz.toml` of flows and flowverses, finding, loading and installing them | `coganchor`, `envbackends`, `flows`, `runtime.backending` (which env backends there are, and the host each runs in), `runtime.epic`, `runtime.telemetry` |
+| `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers; and where flows come from: the `hmz.toml` of flows and flowverses, finding, loading and installing them | `coganchor`, `envdrivers`, `flows`, `runtime.envdriving` (which env drivers there are, and the host each runs in), `runtime.epic`, `runtime.telemetry` |
 | `runtime.runner` | the `hmz exec` line | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings`, `.telemetry` |
 | `runtime.chatting` | a chat: one agent, one conversation | what `runtime.runner` may, and `runtime.runner` |
-| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `envbackends`, `reach.daemons`, `rpc`, `flows`, and `runtime.backing`, `.backending` (a runtime of a backend that is a package, checked and discovered through its host), `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
+| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `envdrivers`, `reach.daemons`, `rpc`, `flows`, and `runtime.backing`, `.envdriving` (a runtime of a driver that is a package, checked and discovered through its host), `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
 | `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `p2p`, `reach`, `rpc`, `runtime`, `trust` |
 | `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.local`, `reach.routes`, `rpc`, `runtime`, `words` (the languages the terminal interface may be set to) |
 | `sdk` | the Python API another program calls: a client of a daemon | `daemon`, `flows`, `reach`, `rpc`, `runtime` |
@@ -163,8 +163,8 @@ the words `hmz` and the docs use.
 | how the daemon side starts and reaches the controller | `coganchor/controller.py` |
 | a type, mixin, hook or error a flow imports | `flows/`, then check the flows flowverse lists still work |
 | how a flow runs | `runtime/flowing/`, then check those flows too |
-| how an environment's machine is reached: directly here, or over an anchor | `runtime/flowing/here.py`, `runtime/flowing/environing_ssh.py` (the anchor transport, whichever backend opened the machine); an ssh host as a runtime names it, `envbackends/builtin/ssh/`; an env backend's lifecycle, `runtime/flowing/environing_backend.py`; this machine as a backend, `envbackends/builtin/local/` |
-| how an env backend is run and called | `envbackends/host.py`, `envbackends/bridge.py`, and the caller's end, `runtime/backending/hosting.py` |
+| how an environment's machine is reached: directly here, or over an anchor | `runtime/flowing/here.py`, `runtime/flowing/environing_ssh.py` (the anchor transport, whichever driver opened the machine); an ssh host as a runtime names it, `envdrivers/builtin/ssh/`; an env driver's lifecycle, `runtime/flowing/environing_driver.py`; this machine as a driver, `envdrivers/builtin/local/` |
+| how an env driver is run and called | `envdrivers/host.py`, `envdrivers/bridge.py`, and the caller's end, `runtime/envdriving/hosting.py` |
 | the `hmz exec` line: a flag, a refusal | `runtime/runner.py` |
 | a chat: what a typed line means, how its turns go | `runtime/chatting/`; what a CLI takes natively is its driver's `natives()` in `coganchor/agents/` |
 | what a run writes down | `runtime/epic.py`; what an epic reads back as, `model/epics.py` |
@@ -208,23 +208,23 @@ uv run pytest hmz/tests/unit/coganchor hmz/tests/unit/flows hmz/tests/unit/runti
 uv run pytest -n0 e2e/test_harness_task.py -k <name>   # real tokens
 ```
 
-## Adding an env backend
+## Adding an env driver
 
-An env backend is a kind of machine an environment is brought up on, and needs no change to hmz
-at all: it is a package written against `hmz.envbackends` and installed with
-`hmz backends install` ([Env backends](/builder/env-backends)). One shipped with hmz is such a
-package under `envbackends/builtin/<module>/`, found as `builtin`:
+An env driver is a kind of machine an environment is brought up on, and needs no change to hmz
+at all: it is a package written against `hmz.envdrivers` and installed with
+`hmz env-drivers install` ([Env drivers](/builder/env-drivers)). One shipped with hmz is such a
+package under `envdrivers/builtin/<module>/`, found as `builtin`:
 
-1. **The package.** Its `hmz.toml` and module in `envbackends/builtin/<module>/`, its module
+1. **The package.** Its `hmz.toml` and module in `envdrivers/builtin/<module>/`, its module
    imported as top-level by its host, never as one of `hmz`'s.
-2. **A typed role**, where flows should be able to ask for it alone: a `BackendEnv` subclass
-   setting `backend` to its id and a `BackendEnvPool[E]` for its pool in `flows/envs.py`,
+2. **A typed role**, where flows should be able to ask for it alone: a `DriverEnv` subclass
+   setting `driver` to its id and a `DriverEnvPool[E]` for its pool in `flows/envs.py`,
    exported from `flows/__init__.py` and stated in `prot/flow/`.
-3. **Test it.** Unit tests in `hmz/tests/unit/envbackends/` with its platform's commands
+3. **Test it.** Unit tests in `hmz/tests/unit/envdrivers/` with its platform's commands
    mocked; `hmz/tests/integration/test_anchor_*.py` against a fake of the platform; an
    `e2e/test_machines_<id>.py` on the real one.
-4. **Say so** in the docs pages that list the backends: [Environments and
-   runtimes](/reference/environments#backends) and the user guide's
+4. **Say so** in the docs pages that list the drivers: [Environments and
+   runtimes](/reference/environments#drivers) and the user guide's
    [Environments](/user/environments).
 
 ## Adding a command

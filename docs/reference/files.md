@@ -14,9 +14,9 @@ Every file and directory Humanize writes: the home, the machine directory, a wor
 | Root | Path | Holds |
 | --- | --- | --- |
 | Config directory | `${XDG_CONFIG_HOME:-~/.config}/hmz/` | Settings. |
-| Data directory | `${XDG_DATA_HOME:-~/.local/share}/hmz/` | Accounts, flowverses and installed flows and env backends, your own flows and env backends, epics, chats, the secrets this machine's daemon accepts, Ai-chan. |
+| Data directory | `${XDG_DATA_HOME:-~/.local/share}/hmz/` | Accounts, flowverses and installed flows and env drivers, your own flows and env drivers, epics, chats, the secrets this machine's daemon accepts, Ai-chan. |
 | State directory | `${XDG_STATE_HOME:-~/.local/state}/hmz/` | Prompt history, the last web port, directories derived from a working directory, folderless workspaces, mirror records and LiteLLM sessions. |
-| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | What can be made again: flows and env backends that came as archives, unpacked, and what env backends depend on. See [The cache directory](#the-cache-directory). |
+| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | What can be made again: flows and env drivers that came as archives, unpacked, and what env drivers depend on. See [The cache directory](#the-cache-directory). |
 | Workspace directory | `<workspace>/.hmz/` | Flows of the flowverse `local`. |
 | Machine directory | `$XDG_RUNTIME_DIR/hmz/`, else `<tmp>/hmz-<uid>/` | The daemon's socket and log, caches, locks. `$XDG_RUNTIME_DIR` counts only when it names an absolute path to a directory you own. `<tmp>` is the temporary directory: the first of `$TMPDIR`, `$TEMP`, `$TMP` that exists and is writable, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is. `<uid>` is your numeric user id. |
 
@@ -63,8 +63,8 @@ See [Desktop app](/reference/desktop) for files specific to Humanize Desktop.
 │   ├── tags.json
 │   ├── downloads/
 │   ├── installed/<id>/
-│   └── backends/<id>/
-├── backends/<id>/
+│   └── envdrivers/<id>/
+├── envdrivers/<id>/
 ├── flows/
 │   └── <verse>/hmz.toml
 ├── secrets.json
@@ -90,8 +90,8 @@ See [Desktop app](/reference/desktop) for files specific to Humanize Desktop.
 | `<data>/flowverses/<verse>/tags.json` | What the repositories its refs to flows name were tagged when it was last listed after a fetch, and the commits found to hold no flow. A fetch deletes it. | umask | The tags are asked again. |
 | `<data>/flowverses/<verse>/downloads/` | Archives a ref to a flow names by an `https://` URL, downloaded to install. | umask | Downloaded again on the next install. |
 | `<data>/flowverses/<verse>/installed/<id>/` | One installed flow: the version's files, the skills it names by URL under `skills/<skill>/`, and `.installed.json`. | umask | The flow is no longer installed. |
-| `<data>/flowverses/<verse>/backends/<id>/` | One env backend installed out of the flowverse with `hmz backends install @<verse>/<id>`: its files and `.installed.json`. | umask | The backend is no longer installed. |
-| `<data>/backends/` | Your own env backends, found in any folder under it. `hmz backends install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [env-driver](/reference/hmz-toml#env-driver). | umask | Your env backends are gone. |
+| `<data>/flowverses/<verse>/envdrivers/<id>/` | One env driver installed out of the flowverse with `hmz env-drivers install @<verse>/<id>`: its files and `.installed.json`. | umask | The driver is no longer installed. |
+| `<data>/envdrivers/` | Your own env drivers, found in any folder under it. `hmz env-drivers install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [env-driver](/reference/hmz-toml#env-driver). | umask | Your env drivers are gone. |
 | `<data>/flows/` | Your own flows, of the flowverse `user`, found in any folder under it. Humanize writes here when you copy a flow in by name, and when you add a flowverse. | umask | Your flows and the flowverses you added are gone. |
 | `<data>/flows/<verse>/hmz.toml` | A ref to a flowverse: `format = "0"`, `type = "ref"` and a `[ref]` of `of = "flowverse"` and the flowverse's `url`. `hmz flowverses add` writes it and `remove` deletes it. A ref to a flowverse anywhere under `<data>/flows/` or `<workspace>/.hmz/flows/` adds the flowverse under its folder's name, unless the name is taken. | umask | The flowverse is no longer listed. |
 | `<state>/envs/` | Directories derived from a working directory. See [Environment state](#environment-state). | umask | Copies, scratch and worktrees are gone. |
@@ -335,9 +335,9 @@ Releases up to 0.3.0 kept these under `~/.cache/humanize/`. The first process th
 | --- | --- | --- |
 | `<cache>/archives/<sha256>/` | A flow that came as a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive, unpacked, named by the SHA-256 of the archive. Unpacked once per content and loaded from here. | Never; you can delete it, and it is unpacked again when next needed |
 | `<cache>/archives/.<hex32>/` | An archive being unpacked, renamed to its `<sha256>/` when done. | When the unpacking ends |
-| `<cache>/backends/<id>/<digest>/site/` | The Python packages an env backend's `dependencies` name, installed by `uv pip install --target` for the Python Humanize runs on; `<digest>` is of the requirements and that Python. | Never; you can delete it, and it is installed again when next needed |
-| `<cache>/backends/<id>/.<digest>.<hex32>/` | Dependencies being installed, renamed to `<digest>/` when done. | When the install ends |
-| `<cache>/backends/.downloads/<hash>/` | An env backend archive `hmz backends install` downloaded from an `https://` URL. | When the next one of that URL is downloaded |
+| `<cache>/envdrivers/<id>/<digest>/site/` | The Python packages an env driver's `dependencies` name, installed by `uv pip install --target` for the Python Humanize runs on; `<digest>` is of the requirements and that Python. | Never; you can delete it, and it is installed again when next needed |
+| `<cache>/envdrivers/<id>/.<digest>.<hex32>/` | Dependencies being installed, renamed to `<digest>/` when done. | When the install ends |
+| `<cache>/envdrivers/.downloads/<hash>/` | An env driver archive `hmz env-drivers install` downloaded from an `https://` URL. | When the next one of that URL is downloaded |
 
 ## A backup target
 

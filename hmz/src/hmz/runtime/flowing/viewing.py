@@ -65,8 +65,8 @@ from hmz.flows import (
     CapabilityMissing,
     CapabilityNotGranted,
     DurationExceeded,
-    EnvBackendKind,
     EnvCommandFailed,
+    EnvDriverKind,
     EnvError,
     ExecResult,
     FilesEnvMixin,
@@ -610,7 +610,7 @@ class AgentView:
         was = session._where
         if (
             was is not None
-            and (was.backend, was.provider) == (placement.backend, placement.provider)
+            and (was.driver, was.provider) == (placement.driver, placement.provider)
             and was.workdir != placement.workdir
             and ForkAgentMixin not in self._grant.capabilities
         ):
@@ -1411,7 +1411,7 @@ def _scratch_grant(role: str, grant: Grant, as_: type[Env]) -> Grant:
     return Grant.of(asked)
 
 
-def _machine_of(placement: Placement) -> tuple[EnvBackendKind, str, Hashable] | None:
+def _machine_of(placement: Placement) -> tuple[EnvDriverKind, str, Hashable] | None:
     """Which machine `placement` is on: None for this one, else what tells it from others.
 
     An anchored machine is its anchor's target -- the host, the container, the job -- which
@@ -1423,7 +1423,7 @@ def _machine_of(placement: Placement) -> tuple[EnvBackendKind, str, Hashable] | 
         return None
     target = getattr(getattr(machine, "anchor", None), "target", None)
     return (
-        placement.backend,
+        placement.driver,
         placement.provider,
         machine if target is None else target,
     )
@@ -1462,10 +1462,10 @@ class MachineView:
         key = self._key
         if key is None:
             return "<machine here>"
-        backend, provider, where = key
+        driver, provider, where = key
         if isinstance(where, str):
             return f"<machine {where}>"
-        return f"<machine {backend}:{provider}>"
+        return f"<machine {driver}:{provider}>"
 
     def __eq__(self, other: object) -> bool:
         if type(other) is not MachineView:
@@ -1545,8 +1545,8 @@ class EnvView:
         return self._driver.available
 
     @property
-    def backend(self) -> EnvBackendKind:
-        return self._driver.backend
+    def driver(self) -> EnvDriverKind:
+        return self._driver.driver
 
     @property
     def provider(self) -> str:
@@ -1566,7 +1566,7 @@ class EnvView:
         return self._grant
 
     @property
-    def driver(self) -> EnvDriver:
+    def spi(self) -> EnvDriver:
         """The driver underneath, for the runtime's own use."""
         return self._driver
 

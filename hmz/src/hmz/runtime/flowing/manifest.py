@@ -82,9 +82,9 @@ __all__ = [
     "FORMAT",
     "OF",
     "TYPES",
-    "Backend",
+    "Driver",
     "Entry",
-    "EnvBackend",
+    "EnvDriver",
     "Flow",
     "Flowverse",
     "Found",
@@ -129,10 +129,10 @@ ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz")
 #: What a flow may be called: what a ref names it by, and the directory it is installed into.
 _ID = re.compile("[a-z][a-z0-9_-]*")
 
-#: What an env backend may be called: what `-e <backend>@<runtime>/<path>` names it by.
-_BACKEND = re.compile("[a-z][a-z0-9-]*")
+#: What an env driver may be called: what `-e <driver>@<runtime>/<path>` names it by.
+_DRIVER = re.compile("[a-z][a-z0-9-]*")
 
-#: What a mixin an env backend can give is called, as a role's type names it.
+#: What a mixin an env driver can give is called, as a role's type names it.
 _MIXIN = re.compile("[a-z][a-z0-9_-]*")
 
 #: The schemes a git URL may be fetched over.
@@ -434,12 +434,12 @@ class Flowverse(_Located):
         return root / self.flows
 
 
-class Backend(BaseModel):
+class Driver(BaseModel):
     """What an env driver's `[driver]` says it is and can do.
 
     Attributes:
       object: `<module>:<attr>`, the module a dotted path from the driver's root and the
-        attribute the object implementing :class:`hmz.envbackends.EnvBackend`.
+        attribute the object implementing :class:`hmz.envdrivers.EnvDriver`.
       env_mixins: The env mixins -- `image`, `gpu` -- an env of it can be granted, as
         `env-mixins` lists them.
       pool: What an env pool of it is: `accelerated` for one handing out GPUs, `compute` for
@@ -462,7 +462,7 @@ class Backend(BaseModel):
     @field_validator("object")
     @classmethod
     def _object(cls, value: str) -> str:
-        return _pointed(value, "<module>:<object>, as docker_backend:DockerBackend is")
+        return _pointed(value, "<module>:<object>, as docker_driver:DockerDriver is")
 
     @field_validator("address")
     @classmethod
@@ -496,7 +496,7 @@ class Backend(BaseModel):
         return self.object.partition(":")[2]
 
 
-class EnvBackend(_Located):
+class EnvDriver(_Located):
     """An env driver.
 
     Attributes:
@@ -514,15 +514,15 @@ class EnvBackend(_Located):
 
     type: Literal["env-driver"]
     id: str
-    driver: Backend
+    driver: Driver
     dependencies: tuple[str, ...] = ()
     requires_python: str | None = Field(default=None, alias="requires-python")
 
     @field_validator("id")
     @classmethod
     def _id(cls, value: str) -> str:
-        if not _BACKEND.fullmatch(value):
-            raise ValueError(f"{value!r} is not an env backend id: {_BACKEND.pattern}")
+        if not _DRIVER.fullmatch(value):
+            raise ValueError(f"{value!r} is not an env driver id: {_DRIVER.pattern}")
         return value
 
     @field_validator("dependencies")
@@ -610,12 +610,12 @@ class Ref(_Manifest):
 
 
 #: Everything an `hmz.toml` may say it is.
-type Said = Flow | Flowverse | EnvBackend | Ref
+type Said = Flow | Flowverse | EnvDriver | Ref
 
 #: What an `hmz.toml` says, told apart by its `type`.
-Manifest = Annotated[Flow | Flowverse | EnvBackend | Ref, Field(discriminator="type")]
+Manifest = Annotated[Flow | Flowverse | EnvDriver | Ref, Field(discriminator="type")]
 
-_MANIFEST: TypeAdapter[Flow | Flowverse | EnvBackend | Ref] = TypeAdapter(Manifest)
+_MANIFEST: TypeAdapter[Flow | Flowverse | EnvDriver | Ref] = TypeAdapter(Manifest)
 
 
 def followed(of: Of, said: Said, where: str) -> Said:

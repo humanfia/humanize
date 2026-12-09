@@ -10,7 +10,7 @@
   function and keeps files in memory; a command it is asked to run on a pty is a
   :class:`FakeExec` the test speaks for. :func:`reach` hands it out where `Opened.open` would
   have opened one.
-- :class:`Runtime` is a saved runtime of any backend, as `hmz.coganchor.machines.store` keeps
+- :class:`Runtime` is a saved runtime of any driver, as `hmz.coganchor.machines.store` keeps
   one, and :class:`Held` a container a runtime already runs.
 """
 
@@ -25,7 +25,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.flows import (
-    EnvBackendKind,
+    EnvDriverKind,
     EnvError,
     EnvFileNotFound,
     EnvUnavailable,
@@ -171,7 +171,7 @@ class MemoryMachine(Machine):
     def __init__(
         self,
         *,
-        backend: EnvBackendKind = EnvBackendKind.LOCAL,
+        driver: EnvDriverKind = EnvDriverKind.LOCAL,
         provider: str = "",
         home: str = "/home/me",
         state: str = "/home/me/.hmz",
@@ -179,7 +179,7 @@ class MemoryMachine(Machine):
         claims: bool = False,
     ) -> None:
         super().__init__()
-        self.backend = backend
+        self.driver = driver
         self.provider = provider
         self.identity = f"memory-{next(_machines)}"
         self.home = PurePosixPath(home)
@@ -208,7 +208,7 @@ class MemoryMachine(Machine):
         return seen is True
 
     def placement(self, workdir: PurePosixPath) -> Placement:
-        return Placement(self.backend, self.provider, workdir)
+        return Placement(self.driver, self.provider, workdir)
 
     def has(self, tool: str) -> bool | None:
         return self.tools.get(tool)
@@ -607,7 +607,7 @@ def reach(
 
 @dataclass
 class Runtime:
-    """A saved runtime of any backend, with every field any of them has."""
+    """A saved runtime of any driver, with every field any of them has."""
 
     name: str = "box"
     endpoint: str = "local"

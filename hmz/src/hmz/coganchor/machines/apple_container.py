@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 CONTAINER = "container"
 
 #: Marks a container as one of ours, and whose: the label a docker container carries, read by
-#: whoever lists the containers, to whom the backends are not two things.
+#: whoever lists the containers, to whom the drivers are not two things.
 _LABEL = "humanize"
 
 #: What `container` takes as a container's name, which is its id.

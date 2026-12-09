@@ -716,7 +716,7 @@ class World:
         """Calls one method of the daemon, as the page would, and answers its result.
 
         Whatever a settings page writes is a call: `world.call(
-        "runtimes.set", backend="ssh", name="gpu", config={"host": "gpu.example"})`,
+        "runtimes.set", driver="ssh", name="gpu", config={"host": "gpu.example"})`,
         `world.call("nous.set", name="claude/claude-opus-4-1", then=[AGENT])`,
         `world.call("settings.set", workspace=str(world.workspace), chat=AGENT)`.
         """
@@ -728,12 +728,12 @@ class World:
 
         What **Import** does on a settings page: answers what `runtimes.list` does after.
         """
-        found = self.call("runtimes.discover", backend="ssh")["found"]
+        found = self.call("runtimes.discover", driver="ssh")["found"]
         for one in found:
             if one["name"] in names:
                 self.call(
                     "runtimes.set",
-                    backend="ssh",
+                    driver="ssh",
                     name=one["name"],
                     config=one["config"],
                     replace=one["saved"],

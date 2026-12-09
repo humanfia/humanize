@@ -144,7 +144,7 @@ def _written(workspace: Path) -> dict[str, Any]:
         )
     )
     backends.remember("", ["my-agent", "--acp"])
-    for backend, fields in (
+    for driver, fields in (
         (machines.SSH, {"host": "gpu.example", "user": "me", "port": 22}),
         (machines.DOCKER, {"image": "python:3.12", "gpus": ["0"]}),
         (
@@ -154,7 +154,7 @@ def _written(workspace: Path) -> dict[str, Any]:
         (machines.APPLE_CONTAINER, {"image": "python:3.12"}),
         (machines.SLURM, {"partition": "gpu", "time": "1:00:00"}),
     ):
-        store.add(machines.new(backend, "r1", **fields))
+        store.add(machines.new(driver, "r1", **fields))
     Daemons().write(
         "box",
         {
@@ -216,7 +216,7 @@ def test_the_schema_names_the_top_level_keys_the_code_has(tmp_path: Path) -> Non
     assert _props(_schema()) == set(_written(workspace)) | read
 
 
-#: A settings file an earlier release wrote, each runtime as its backend's own record held it.
+#: A settings file an earlier release wrote, each runtime as its driver's own record held it.
 _KEPT_BEFORE = """\
 [runtimes.ssh.gpu]
 host = "gpu.lab"
@@ -247,12 +247,12 @@ key = "value"
 """
 
 
-def test_a_runtime_of_any_backend_is_its_config_beside_humanizes_own() -> None:
+def test_a_runtime_of_any_driver_is_its_config_beside_humanizes_own() -> None:
     runtimes = _schema()["properties"]["runtimes"]
     (entry,) = runtimes["patternProperties"].values()
 
     assert runtimes["additionalProperties"] is False
-    assert entry == {"$ref": "#/$defs/backendRuntimes"}
+    assert entry == {"$ref": "#/$defs/driverRuntimes"}
     assert _errors(tomllib.loads(_KEPT_BEFORE)) == []
     assert _errors({"runtimes": {"local": {"x": {}}}}) != []
     assert _errors({"runtimes": {"toy": {"t": {"workdir": "relative"}}}}) != []
@@ -277,4 +277,4 @@ def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:
         POLICIES
     )
     assert _props(defs["target"]) == set(Target._fields)
-    assert "runtimes.backends" in top["runtimes"]["description"]
+    assert "runtimes.drivers" in top["runtimes"]["description"]

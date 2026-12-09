@@ -580,7 +580,7 @@ COMMANDS = (
                     ),
                     Arg(
                         ("-e", "--envs"),
-                        "where an environment role is, as `<backend>[@<runtime>]"
+                        "where an environment role is, as `<driver>[@<runtime>]"
                         "[/<directory>]`",
                         metavar="ROLE=SPEC",
                         many=True,

@@ -56,7 +56,7 @@ def _env(name: str, **said: Any) -> Said:
         "memory": None,
         "gpu": None,
         "image": None,
-        "backend": "",
+        "driver": "",
         "pool": False,
     }
     return Said(name=name, **(held | said))
@@ -143,7 +143,7 @@ def test_a_flow_is_shown_with_a_line_that_starts_it(
         ),
         envs=(
             _env("workspace", auto=True),
-            _env("box", cpu=2, image="py", backend="docker"),
+            _env("box", cpu=2, image="py", driver="docker"),
             _env("spare", required=False),
         ),
         params={
@@ -197,7 +197,7 @@ def test_a_flow_is_shown_with_a_line_that_starts_it(
         "  boss (a person, answering here)",
         "environments",
         "  workspace (the folder the epic runs in)",
-        "  box    required  backend=docker cpu=2 image=py",
+        "  box    required  driver=docker cpu=2 image=py",
         "  spare  optional",
         "params",
         "  rounds  integer      3         Rounds — How many",
