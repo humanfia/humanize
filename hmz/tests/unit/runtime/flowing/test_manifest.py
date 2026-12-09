@@ -330,6 +330,14 @@ def test_text_that_is_not_toml_says_so() -> None:
             Source("git", "https://example.com/@scope/repo", "v1", ""),
         ),
         (
+            "git+https://github.com/a/b@feat/x#flows/y",
+            Source("git", "https://github.com/a/b", "feat/x", "flows/y"),
+        ),
+        (
+            "git+https://example.com/@scope/repo@users/me/try",
+            Source("git", "https://example.com/@scope/repo", "users/me/try", ""),
+        ),
+        (
             "git+ssh://git@example.com/a/b.git",
             Source("git", "ssh://git@example.com/a/b.git", None, ""),
         ),

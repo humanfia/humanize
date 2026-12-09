@@ -300,7 +300,7 @@
       "default": ".qwen",
       "rewrites": ["settings.json"],
       "lodges": "skills",
-      "merges": [["hmz.coganchor.agents.qwen:_merged", {"managed": {
+      "merges": [["hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged", {"managed": {
         "model": {"reasoningEffort": "high"},
         "hooks": {"PreToolUse": [{"matcher": "", "hooks": [{"type": "command", "command": "hmz gate", "timeout": 600000}]}], "Stop": [{"hooks": []}]},
         "disableAllHooks": false,
@@ -319,7 +319,7 @@
       "variable": "QWEN_HOME",
       "default": ".qwen",
       "rewrites": ["settings.json"],
-      "merges": [["hmz.coganchor.agents.qwen:_merged", {"managed": {"model": {"reasoningEffort": "medium"}}, "headless": false}]]
+      "merges": [["hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged", {"managed": {"model": {"reasoningEffort": "medium"}}, "headless": false}]]
     },
     "user": [],
     "session": []
