@@ -16,8 +16,10 @@ it runs there. hmz spells that target, with _PYTHON_ the absolute path of its
 own interpreter, when the driver's *open* answers a sandbox whose target is
 *exec*.
 
-_DIR_, then whatever its *.pth* files add, and then _PACKAGE_ are put first on
-the module path, and the driver *[driver] object* of _PACKAGE/hmz.toml_
+_DIR_, then whatever its *.pth* files add, and then _PACKAGE_ are put last on
+the module path, after hmz's own, as in every process an env driver is
+imported into; the top-level module *[driver] object* of _PACKAGE/hmz.toml_
+names is found in _PACKAGE_ whatever else the path holds, and the driver it
 names is loaded into this process. Its *exec* is called with _HANDLE_, the
 machine as the sandbox said it, and _ARGV_, run by no shell: what this process
 reads on standard input is the command's input, its end the end of the

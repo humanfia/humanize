@@ -1,4 +1,4 @@
-"""The machines environments are put on: the store, each driver's host, and what one has."""
+"""The machines environments are put on: the store, each driver, and what one has."""
 
 from __future__ import annotations
 
@@ -50,12 +50,12 @@ def test_each_question_about_the_store_is_asked_of_it(
     assert asked.calls == [(forwarded, {})]
 
 
-# ------------------------------------------------------------------ a driver's host
+# ------------------------------------------------------------------ a driver, as it is called
 
 
 @dataclass
 class Host:
-    """A driver's host, as this process calls it."""
+    """A driver, as this process calls it."""
 
     said: Check | BaseException = field(default_factory=lambda: Check(ok=True))
     read: dict[str, Any] | BaseException = field(default_factory=dict[str, Any])
@@ -201,7 +201,7 @@ def test_every_driver_but_local_is_described_with_its_schema(
     assert said[0].addresses
 
 
-def test_a_driver_whose_host_cannot_start_is_described_saying_why(
+def test_a_driver_that_cannot_load_is_described_saying_why(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
@@ -209,7 +209,7 @@ def test_a_driver_whose_host_cannot_start_is_described_saying_why(
     )
 
     def hosted(found: object) -> Host:
-        raise EnvUnavailable("it would not start")
+        raise EnvUnavailable("it would not load")
 
     monkeypatch.setattr(hosting, "hosted", hosted)
 
@@ -218,7 +218,7 @@ def test_a_driver_whose_host_cannot_start_is_described_saying_why(
     assert (said.schema, said.discovers, said.error) == (
         None,
         False,
-        "it would not start",
+        "it would not load",
     )
 
 

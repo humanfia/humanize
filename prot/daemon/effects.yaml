@@ -7,6 +7,9 @@
 # {harness-driver:source} the source `harnessdrivers.install` names;
 # {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+# Env drivers are imported into this process and its flow runners, each process opening
+# environments of a driver importing it: what prot/envdriver/effects.yaml declares of
+# hmz.envdrivers and of Humanize's own drivers is declared here too, as this unit's own.
 version: 1
 unit: daemon
 
@@ -61,6 +64,7 @@ filesystem:
     - ${TMPDIR}/hmz.*/**
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
+    - /tmp/hmz-ssh-{uid}/  # the ssh env driver's ControlPath directory, where XDG_RUNTIME_DIR leaves too short a socket path
     - ${HUMANIZE_HOME}/.moved
     - ${HOME}/.hmz/.moved
     - "{workspace}/**"
@@ -72,6 +76,7 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/envdrivers/.downloads/**  # an archive half downloaded
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`, pruning its own cache
     - ${XDG_STATE_HOME}/hmz/**
+    - ~/.local/state/hmz/envs/mirrors/**  # the slurm env driver's sweep, where XDG_STATE_HOME names no absolute path
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
@@ -197,7 +202,7 @@ subprocess:
   exec:
     - ${SHELL}  # -ilc, once, by `hmz daemon serve`
     - /bin/sh
-    - "{python}"  # the daemon itself, its workers, settle runs, `-m hmz.envdrivers.host` (an env driver's host, one per driver per process opening its environments)
+    - "{python}"  # the daemon itself, its workers, settle runs
     - coganchor
     - "{harness:program}"  # each harness's CLI, as its driver's profile names it (prot/harnessdriver/effects.yaml names each built-in one's): started for a turn by the engine, and asked its version
     - env
@@ -207,7 +212,7 @@ subprocess:
     - sbatch
     - srun
     - squeue
-    - sinfo  # the slurm env driver's check, in its host
+    - sinfo  # the slurm env driver's check
     - "{target:argv}"  # the first word of an exec:// target's argv, a command run on it
     - scancel
     - git
@@ -218,7 +223,7 @@ subprocess:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/hosts/*.sock
     - fd:3  # a host's worker, its end of the pair `coganchor host` hands it
-    - "stdio:{python}"  # an env driver's host: prot/envdriver/host.openrpc.json over its standard input and output
+    - signal:0  # an env driver's sharing.stale, to a machine's humanize.pid label: whether that process still exists, nothing sent
     - signal:SIGTERM  # to a host not gone 20 s after it was closed
     - signal:SIGHUP  # ignored
 

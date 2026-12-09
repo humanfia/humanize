@@ -163,8 +163,8 @@ Flowverses do not list harness drivers yet: inside one, it is skipped with the r
 ## `env-driver`
 
 An env driver opens the environments of one kind of machine: the `docker` of
-`-e docker@<runtime>/<path>`. Its code runs in a process of its own, never in the daemon.
-To write one, see [Env drivers](/builder/env-drivers).
+`-e docker@<runtime>/<path>`. Its code is imported into each process that opens its
+environments, after hmz on the module path. To write one, see [Env drivers](/builder/env-drivers).
 
 ```toml
 format = "0"

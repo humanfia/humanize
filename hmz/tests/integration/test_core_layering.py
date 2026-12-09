@@ -57,8 +57,8 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.envdriving",
         "hmz.runtime.flowing.manifest",
     },
-    # An env driver's host, called over its pipe in JSON-RPC: the driver API's models, and
-    # the flow API's errors a driver raises, raised again here.
+    # An env driver, imported and called here: the driver API's models, and the flow API's
+    # errors a driver raises, raised again here.
     "hmz.runtime": {"hmz.envdrivers", "hmz.flows", "hmz.rpc"},
     "hmz.runtime.kept": {"hmz.coganchor.backends"},
     "hmz.runtime.settings": {
@@ -95,11 +95,11 @@ ALLOWED: dict[str, set[str]] = {
     },
     "hmz.runtime.flowing": {
         "hmz.coganchor",
-        # The env driver API's models, which a driver's host is called with.
+        # The env driver API's models, which a driver is called with.
         "hmz.envdrivers",
         "hmz.flows",
         # Which env drivers there are, and what each serves: their packages' `hmz.toml`;
-        # and the host each runs in, which opens an `-e`'s environment.
+        # and each imported into this process, which opens an `-e`'s environment.
         "hmz.runtime.envdriving",
         "hmz.runtime.epic",
         "hmz.runtime.telemetry",
@@ -120,8 +120,7 @@ ALLOWED: dict[str, set[str]] = {
     # -- and the reflective tools it hands an agent, which are coganchor's own (see FAKING).
     "hmz.flows": {"hmz.coganchor.faking"},
     # What an env driver imports: the interface, and the flow API's errors it raises as its own.
-    # Its host serves it over a pipe in JSON-RPC, which `rpc` is and names nothing.
-    "hmz.envdrivers": {"hmz.flows", "hmz.rpc"},
+    "hmz.envdrivers": {"hmz.flows"},
     # Humanize's own env drivers, each a package found and run as any other is: the
     # interface, and coganchor's machines, targets and roads each reaches its machines through.
     "hmz.envdrivers.builtin": {

@@ -1,11 +1,12 @@
-"""A driver's package, loaded into the process that runs it: the host's and the bridge's.
+"""A driver's package, loaded into the process the bridge (:mod:`.bridge`) runs as.
 
-Both run as `python -m` on Humanize's interpreter, handed the package's directory and, for one
-that depends on something, the site that is installed into (`--site`). That site goes first
-on the module path, with whatever its `.pth` files add, and the package's directory before
-it: so the driver's own modules are found ahead of anything of the same name installed with
-Humanize, and what it depends on ahead of what Humanize does. The object its `hmz.toml` names
-under `[driver] object` is then imported, and made where it is a class.
+It runs as `python -m` on Humanize's interpreter, handed the package's directory and, for one
+that depends on something, the site that is installed into (`--site`). As in every process a
+driver is imported into, that site goes last on the module path, with whatever its `.pth`
+files add, and the package's directory after it: what the driver depends on comes after what
+Humanize does. The driver's top-level module is found in its own directory whatever else the
+path holds. The object its `hmz.toml` names under `[driver] object` is then imported, and made
+where it is a class.
 
 Nothing here reads anything of Humanize's but the flow API's errors: it runs in the driver's
 process, and its layer is the driver API's.
@@ -14,6 +15,8 @@ process, and its layer is the driver API's.
 from __future__ import annotations
 
 import importlib
+import importlib.machinery
+import importlib.util
 import site
 import sys
 import tomllib
@@ -24,15 +27,13 @@ from . import EnvDriver
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["loaded", "put_first"]
+__all__ = ["loaded", "put_last"]
 
 
-def put_first(at: str) -> None:
-    """Puts a directory first on the module path, with what its `.pth` files add after it."""
-    before = list(sys.path)
-    site.addsitedir(at)
-    added = [one for one in sys.path if one not in before]
-    sys.path[:] = [*added, *before]
+def put_last(at: str) -> None:
+    """Puts a directory last on the module path, with what its `.pth` files add after it."""
+    if at not in sys.path:
+        site.addsitedir(at)
 
 
 def loaded(package: Path) -> EnvDriver[Any]:
@@ -59,7 +60,18 @@ def loaded(package: Path) -> EnvDriver[Any]:
     module, _, attr = named.partition(":")
     root = str(package.absolute())
     if root not in sys.path:
-        sys.path.insert(0, root)
+        sys.path.append(root)
+    top = module.partition(".")[0]
+    if top not in sys.modules:
+        spec = importlib.machinery.PathFinder.find_spec(top, [root])
+        if spec is not None and spec.loader is not None:
+            held = importlib.util.module_from_spec(spec)
+            sys.modules[top] = held
+            try:
+                spec.loader.exec_module(held)
+            except BaseException:
+                sys.modules.pop(top, None)
+                raise
     found: object = importlib.import_module(module)
     for part in attr.split("."):
         found = getattr(found, part)

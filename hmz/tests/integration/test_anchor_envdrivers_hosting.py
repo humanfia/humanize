@@ -1,0 +1,288 @@
+"""An env driver, imported into this process and called on a loop of its own there."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+import sys
+import threading
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from hmz.envdrivers import OpenRequest
+from hmz.flows import EnvError, EnvUnavailable, ResourceUnmet
+from hmz.runtime.envdriving import hosting, loaded
+from hmz.runtime.envdriving.finding import Driver
+from hmz.runtime.flowing.manifest import EnvDriver, read
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+#: A driver whose every call is written down, with the thread it was called on.
+_MODULE = """
+import asyncio
+import os
+import threading
+
+from hmz.envdrivers import Check, Config, ResourceUnmet, Sandbox
+
+MADE = []
+CALLED = []
+
+
+class ToyConfig(Config):
+    cpus: int = 4
+    way: str = "local"
+    hang: float = 0.0
+
+
+class Toy:
+    config = ToyConfig
+
+    def __init__(self):
+        MADE.append(self)
+        self.lock = asyncio.Lock()
+
+    def _said(self, what):
+        CALLED.append((what, threading.current_thread().name))
+
+    async def open(self, config, req):
+        self._said("open")
+        # A lock of the driver's, held across loops would fail: it is always one loop's.
+        async with self.lock:
+            if config.hang:
+                try:
+                    await asyncio.sleep(config.hang)
+                except asyncio.CancelledError:
+                    self._said("given up")
+                    if config.way == "stubborn":
+                        return Sandbox(handle=req.name, target="local", workdir="/w")
+                    raise
+            if req.cpu_count > config.cpus:
+                raise ResourceUnmet(f"{config.name} hands out {config.cpus} CPUs")
+            req.progress and req.progress("up")
+            target = "exec" if config.way == "bridge" else "local"
+            return Sandbox(handle=req.name, target=target, workdir=req.workdir)
+
+    async def close(self, sandbox):
+        self._said(f"close {sandbox.handle}")
+
+    async def check(self, config):
+        if config.name == "broken":
+            raise KeyError("nothing here")
+        return Check(ok=True, message=str(os.getpid()))
+
+    async def sweep(self, config):
+        self._said("sweep")
+
+    async def discover(self):
+        return [ToyConfig(name="found")]
+
+    async def exec(self, handle, argv, stdin, stdout, stderr):
+        return 0
+"""
+
+
+@pytest.fixture
+def toy(tmp_path: Path) -> Iterator[Driver]:
+    """A project's driver of a module of its own name, let go of with the test."""
+    module = f"toy_{hashlib.sha256(str(tmp_path).encode()).hexdigest()[:12]}_driver"
+    root = tmp_path / "toy"
+    root.mkdir()
+    (root / "hmz.toml").write_text(
+        'format = "0"\ntype = "env-driver"\nid = "toy"\nname = "Toy"\n'
+        f'[driver]\nobject = "{module}:Toy"\n'
+    )
+    (root / f"{module}.py").write_text(_MODULE)
+    said = read(root)
+    assert isinstance(said, EnvDriver)
+    found = Driver("toy", "local", root, root, said)
+    yield found
+    loaded.forget()
+    sys.modules.pop(module, None)
+    if str(root) in sys.path:
+        sys.path.remove(str(root))
+
+
+@pytest.fixture
+def host(toy: Driver) -> Iterator[hosting.Host]:
+    """This process's host of the toy driver, let go of with the test.
+
+    Made here rather than asked of `hosted`, which every unit test has stood in for.
+    """
+    made = hosting.Host(toy)
+    yield made
+    made.stop()
+
+
+def _module(found: Driver) -> Any:
+    return sys.modules[found.manifest.driver.module]
+
+
+def _request(name: str = "box", cpus: int = 0) -> OpenRequest:
+    return OpenRequest(name=name, runtime="r", workdir="/w", cpu_count=cpus)
+
+
+async def test_a_driver_is_imported_after_hmz_and_says_what_it_can(
+    toy: Driver, host: hosting.Host
+) -> None:
+    assert await host.can() == frozenset({"sweep", "discover", "exec"})
+    assert sys.path[-1] == str(toy.root)
+    assert (await host.schema())["title"] == "ToyConfig"
+    assert await host.discover() == [
+        {"name": "found", "cpus": 4, "way": "local", "hang": 0.0}
+    ]
+
+
+async def test_a_runtime_is_read_as_the_drivers_config(
+    toy: Driver, host: hosting.Host
+) -> None:
+    read_ = await host.validate({"name": "box", "cpus": 2})
+
+    assert (read_["name"], read_["cpus"], read_["way"]) == ("box", 2, "local")
+    with pytest.raises(EnvUnavailable, match="the runtime box cannot be read"):
+        await host.validate({"name": "box", "cpus": "many"})
+
+
+def test_every_call_is_carried_out_on_the_one_loop_however_it_is_asked(
+    toy: Driver,
+    host: hosting.Host,
+) -> None:
+    told: list[str] = []
+    req = OpenRequest(name="box", runtime="r", workdir="/w", progress=told.append)
+
+    def opened() -> Any:
+        return asyncio.run(host.open({"name": "r"}, req))
+
+    done: list[Any] = []
+    thread = threading.Thread(target=lambda: done.append(opened()))
+    thread.start()
+    thread.join()
+    asyncio.run(host.close(done[0]))
+    asyncio.run(host.open({"name": "r"}, _request("again")))
+
+    called = _module(toy).CALLED
+    assert [what for what, _ in called] == ["open", "close box", "open"]
+    assert {where for _, where in called} == {"hmz-envdriver-toy"}
+    assert told == ["up"]
+    assert len(_module(toy).MADE) == 1
+
+
+async def test_a_sandbox_to_reach_through_the_driver_is_reached_through_its_bridge(
+    toy: Driver,
+    host: hosting.Host,
+) -> None:
+    box = await host.open({"name": "r", "way": "bridge"}, _request())
+
+    assert box.target.startswith("exec://exec-")
+    assert "hmz.envdrivers.bridge" in box.target
+    # What the driver did not say of the machine is left unsaid.
+    assert "resources" not in box.model_fields_set
+
+
+async def test_what_the_driver_raises_reaches_the_caller_as_the_flow_apis_error(
+    toy: Driver,
+    host: hosting.Host,
+) -> None:
+
+    with pytest.raises(ResourceUnmet, match="r hands out 1 CPUs"):
+        await host.open({"name": "r", "cpus": 1}, _request(cpus=2))
+    with pytest.raises(EnvError, match="KeyError: 'nothing here'"):
+        await host.check({"name": "broken"})
+    said = await host.check({"name": "fine"})
+    # Called in this very process.
+    assert said.message == str(os.getpid())
+
+
+async def test_an_open_given_up_cancels_the_drivers_own_coroutine(
+    toy: Driver,
+    host: hosting.Host,
+) -> None:
+
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(host.open({"name": "r", "hang": 60}, _request()), 0.2)
+
+    for _ in range(200):
+        if ("given up", "hmz-envdriver-toy") in _module(toy).CALLED:
+            break
+        await asyncio.sleep(0.01)
+    assert [what for what, _ in _module(toy).CALLED] == ["open", "given up"]
+
+
+async def test_a_machine_that_came_up_after_its_open_was_given_up_is_closed(
+    toy: Driver,
+    host: hosting.Host,
+) -> None:
+
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(
+            host.open({"name": "r", "hang": 60, "way": "stubborn"}, _request()), 0.2
+        )
+
+    for _ in range(200):
+        if ("close box", "hmz-envdriver-toy") in _module(toy).CALLED:
+            break
+        await asyncio.sleep(0.01)
+    assert [what for what, _ in _module(toy).CALLED] == [
+        "open",
+        "given up",
+        "close box",
+    ]
+
+
+async def test_a_driver_let_go_of_is_made_afresh_when_next_asked(
+    toy: Driver, host: hosting.Host
+) -> None:
+    await host.check({"name": "r"})
+    host.stop()
+    await host.check({"name": "r"})
+
+    assert len(_module(toy).MADE) == 2
+
+
+async def test_a_driver_whose_module_is_imported_from_elsewhere_is_unavailable(
+    toy: Driver,
+) -> None:
+    (toy.root / "hmz.toml").write_text(
+        'format = "0"\ntype = "env-driver"\nid = "toy"\nname = "Toy"\n'
+        '[driver]\nobject = "json:JSONDecoder"\n'
+    )
+    said = read(toy.root)
+    assert isinstance(said, EnvDriver)
+    other = Driver("toy", "local", toy.root, toy.root, said)
+
+    with pytest.raises(
+        EnvUnavailable, match="a module json is imported from elsewhere"
+    ):
+        await hosting.Host(other).can()
+
+
+def test_a_driver_edited_after_it_loaded_is_called_as_it_was(
+    toy: Driver, caplog: pytest.LogCaptureFixture
+) -> None:
+    first = loaded.loaded(toy)
+    manifest = toy.root / "hmz.toml"
+    manifest.write_text(manifest.read_text() + "# edited\n")
+    os.utime(manifest, ns=(1, 1))
+
+    with caplog.at_level(logging.WARNING):
+        assert loaded.loaded(toy) is first
+        assert loaded.loaded(toy) is first
+
+    said = (
+        f"the env driver toy ({toy.root.absolute()}) changed after it was loaded: it is "
+        "called as it was until Humanize is restarted"
+    )
+    assert [one.getMessage() for one in caplog.records] == [said]
+
+
+def test_what_is_no_env_driver_is_refused(toy: Driver) -> None:
+    module = toy.manifest.driver.module
+    (toy.root / f"{module}.py").write_text("class Toy:\n    pass\n")
+
+    with pytest.raises(ValueError, match="is no env driver"):
+        loaded.made(toy)

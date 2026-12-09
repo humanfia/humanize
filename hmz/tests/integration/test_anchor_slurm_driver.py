@@ -1,7 +1,7 @@
-"""The `slurm` env driver hmz ships, opened by an `-e`, called through its host, for real.
+"""The `slurm` env driver hmz ships, opened by an `-e`, called in this process, for real.
 
 Against the fake `sbatch`, `squeue`, `scancel`, `srun` and `sinfo` in `doubles_anchor`, put
-first on `PATH` before the driver's host is started, so that the host runs them: a job is
+first on `PATH` before the driver is made, so that it runs them: a job is
 submitted, waits in the queue for as long as the fake holds it there, and is cancelled when
 the run gives it up; a runtime of one job refuses a second while the first waits; and a check
 asks `sinfo`. Where this machine is linux, the job's node -- this machine -- is reached over a
@@ -53,7 +53,7 @@ def _role() -> EnvRole:
 
 @pytest.fixture
 def cluster(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Fakes]:
-    """The fake cluster, and the driver's host started afresh to run its commands."""
+    """The fake cluster, and the driver made afresh to run its commands."""
     found = named("slurm")
     assert found is not None
     assert found.origin == "builtin"
