@@ -266,7 +266,7 @@ When the daemon starts, it moves every chat that an earlier release recorded und
 | `coganchor.json`, `coganchor.json.lock` | The record of the `coganchor controller` and its lock, held while it runs. Whichever `hmz` process first needs the controller starts it; it outlives the daemon. Mode `0600`. | The record, when the controller exits; the lock, never |
 | `anchor.sock` | The socket of this machine's shared `coganchor anchor`, which every controller that reaches this machine as a target opens its control channels on, one connection each. Mode `0600`. On a target, this is the machine directory of the user the target logs in as. | When the anchor stops listening: after no channel has been open for ten minutes, or when an anchor of another build takes its place |
 | `anchor.json`, `anchor.json.lock` | The record of the shared anchor (`pid`, `started`, `socket`, `version`, `protocol`, `digest`, the build it runs) and its lock, held while it listens. `coganchor attach anchor` starts the anchor where none of its own build listens. Mode `0600`. | Never |
-| `anchor.log` | Standard output and standard error of the shared anchor, made anew each time one starts. Mode `0600`. | Never |
+| `anchor.log` | Standard output and standard error of the shared anchor. Mode `0600`. Appended, never rotated. | Never |
 | `prices.json` | The price list, fetched from the source the setting [`prices`](/reference/settings) names when older than 24 hours. | Never |
 | `releases.json` | `{"latest": "<version>"}`, the newest release of `hmz`. | Never |
 | `models/<cli>/<account>.json`, `models/<cli>/_local.json` | The model catalogue of one account, and of the CLI's own sign-in. | An account's, with the account |

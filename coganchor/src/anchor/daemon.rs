@@ -18,7 +18,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -186,20 +186,11 @@ impl Anchor {
         self.record.with_extension("log")
     }
 
-    /// The anchor's part, from the grandchild: log, record, bind, serve until idle, drained or
+    /// The anchor's part, from the grandchild: record, bind, log, serve until idle, drained or
     /// stopped.
     fn serve(self, lock: Flock<File>, telling: OwnedFd) -> Result<i32, String> {
-        if let Some(directory) = self.socket.parent() {
-            // Made where it is missing, for this user alone; one that is there is checked.
-            let _ = std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(directory);
-        }
         let digest = crate::transport::ship::own()
             .map_err(|e| format!("cannot tell which build this is: {e}"))?;
-        write_record(&self.record, &self.socket, &digest)?;
-        let listener = held::bound(&self.socket)?;
         // Asked now, while this is the only thread (see `server::fences`).
         let able = server::fences();
         let start = Start {
@@ -211,7 +202,7 @@ impl Anchor {
         let many = Many::new(start, anchor_wiring(able), Arc::new(fresh_ops));
         let runtime = crate::node::control::runtime(true)
             .map_err(|e| format!("cannot start the runtime: {e}"))?;
-        let status = runtime.block_on(self.listen(many, listener, lock, telling))?;
+        let status = runtime.block_on(self.listen(many, &digest, lock, telling))?;
         // Whatever blocking calls are still out are given up rather than waited on.
         runtime.shutdown_background();
         Ok(status)
@@ -220,12 +211,12 @@ impl Anchor {
     async fn listen(
         &self,
         many: Many,
-        listener: std::os::unix::net::UnixListener,
+        digest: &str,
         lock: Flock<File>,
         telling: OwnedFd,
     ) -> Result<i32, String> {
-        let listener = tokio::net::UnixListener::from_std(listener)
-            .map_err(|e| format!("cannot listen on {}: {e}", self.socket.display()))?;
+        // Caught before the record names this process: an `attach` of another build that reads
+        // it may tell it to drain at once.
         let caught =
             |kind: SignalKind| signal(kind).map_err(|e| format!("cannot catch signals: {e}"));
         let mut drain = caught(SignalKind::user_defined1())?;
@@ -233,6 +224,11 @@ impl Anchor {
         let mut interrupt = caught(SignalKind::interrupt())?;
         // Caught and never read: ignored, without children inheriting it ignored.
         let _hangup = caught(SignalKind::hangup())?;
+        write_record(&self.record, &self.socket, digest)?;
+        let listener = held::bound(&self.socket)?;
+        let ours = Bound::of(&self.socket);
+        let listener = tokio::net::UnixListener::from_std(listener)
+            .map_err(|e| format!("cannot listen on {}: {e}", self.socket.display()))?;
         // Now, and not before, so that why it failed until now reaches the starter's caller;
         // but before anything is said, for that caller reads standard output to its end, and a
         // carrier program (ssh) waits for every holder of its streams to let go.
@@ -244,14 +240,16 @@ impl Anchor {
         let mut open = many.open();
         let mut since = Some(Instant::now());
         let mut touched = Instant::now();
-        let far = Duration::from_secs(86400 * 365);
         let why = loop {
-            let deadline = since.map_or_else(|| Instant::now() + far, |since| since + self.idle);
+            // An idle time too long to add is never reached.
+            let deadline = since.and_then(|since| since.checked_add(self.idle));
+            let waiting = deadline.unwrap_or_else(|| Instant::now() + TOUCHING);
             tokio::select! {
                 accepted = listener.accept() => match accepted {
                     Ok((stream, _)) => {
-                        since = None;
-                        admit(&many, stream);
+                        if admit(&many, stream) {
+                            since = None;
+                        }
                     }
                     Err(error) => {
                         tracing::warn!("cannot accept: {error}");
@@ -263,7 +261,7 @@ impl Anchor {
                         since = (*open.borrow_and_update() == 0).then(Instant::now);
                     }
                 }
-                () = tokio::time::sleep_until(deadline), if since.is_some() => break Why::Idle,
+                () = tokio::time::sleep_until(waiting), if deadline.is_some() => break Why::Idle,
                 _ = drain.recv() => break Why::Drain,
                 _ = term.recv() => break Why::Stop,
                 _ = interrupt.recv() => break Why::Stop,
@@ -276,15 +274,16 @@ impl Anchor {
             }
         };
         if matches!(why, Why::Stop) {
-            return Ok(stopped(&self.socket));
+            ours.remove();
+            return Ok(stopped(&many).await);
         }
         // No connection is made any more; one already waiting is still served.
-        let _ = std::fs::remove_file(&self.socket);
+        ours.remove();
         while let Some(Ok((stream, _))) = listener.accept().now_or_never() {
             admit(&many, stream);
         }
         drop(listener);
-        // Another anchor may start now; the record is its to write.
+        // Another anchor may start now; the record and the socket's path are its own.
         drop(lock);
         loop {
             if *open.borrow_and_update() == 0 {
@@ -296,41 +295,75 @@ impl Anchor {
                         return Ok(0);
                     }
                 }
-                _ = term.recv() => return Ok(stopped(&self.socket)),
-                _ = interrupt.recv() => return Ok(stopped(&self.socket)),
+                _ = term.recv() => return Ok(stopped(&many).await),
+                _ = interrupt.recv() => return Ok(stopped(&many).await),
             }
         }
     }
 }
 
-/// Serves a connection as a control channel of its own, unless its peer is another user.
-fn admit(many: &Many, stream: tokio::net::UnixStream) {
+/// The socket this anchor bound, by device and inode: what it removes is its own, never the
+/// one another anchor bound at the same path since.
+struct Bound {
+    path: PathBuf,
+    id: Option<(u64, u64)>,
+}
+
+impl Bound {
+    fn of(path: &Path) -> Bound {
+        let id = std::fs::symlink_metadata(path)
+            .ok()
+            .map(|found| (found.dev(), found.ino()));
+        Bound {
+            path: path.to_owned(),
+            id,
+        }
+    }
+
+    fn remove(&self) {
+        let now = std::fs::symlink_metadata(&self.path)
+            .ok()
+            .map(|found| (found.dev(), found.ino()));
+        if now.is_some() && now == self.id {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Serves a connection as a control channel of its own, unless its peer is another user;
+/// whether it does.
+fn admit(many: &Many, stream: tokio::net::UnixStream) -> bool {
     if held::peer_uid(&stream) != Some(nix::unistd::getuid().as_raw()) {
         tracing::warn!("closed a connection from another user");
-        return;
+        return false;
     }
     let (reader, writer) = stream.into_split();
     tokio::spawn(many.serve(reader, writer));
+    true
 }
 
-/// Ends every channel's work at once and says the status to exit with.
-fn stopped(socket: &Path) -> i32 {
+/// How long the commands and tunnels of every channel are given to go once ended.
+const ENDING: Duration = Duration::from_millis(500);
+
+/// Ends every channel's work, its commands and tunnels among it, and says the status to exit
+/// with.
+async fn stopped(many: &Many) -> i32 {
+    many.end_all();
     server::close_all();
     edges::release_all_sockets();
-    let _ = std::fs::remove_file(socket);
+    tokio::time::sleep(ENDING).await;
     0
 }
 
-/// Points descriptor 0 at `/dev/null` and descriptors 1 and 2 at `log`, mode 0600, made
-/// anew (or at `/dev/null` where it cannot be).
+/// Points descriptor 0 at `/dev/null` and descriptors 1 and 2 at `log`, mode 0600, appended
+/// to (or at `/dev/null` where it cannot be): a drained anchor may still be writing to it.
 fn detach_streams(log: &Path) {
     let Ok(null) = File::options().read(true).write(true).open("/dev/null") else {
         return;
     };
     let out = OpenOptions::new()
-        .write(true)
         .create(true)
-        .truncate(true)
+        .append(true)
         .mode(0o600)
         .open(log)
         .unwrap_or_else(|_| null.try_clone().expect("/dev/null again"));

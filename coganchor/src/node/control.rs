@@ -184,6 +184,8 @@ pub struct Many {
     wiring: Wiring,
     fresh: Fresh,
     open: Arc<tokio::sync::watch::Sender<usize>>,
+    /// The operations of every channel made, while they last.
+    made: Arc<Mutex<Vec<std::sync::Weak<dyn Ops>>>>,
 }
 
 /// Counts one channel as open for as long as it is held.
@@ -202,6 +204,16 @@ impl Many {
             wiring,
             fresh,
             open: Arc::new(tokio::sync::watch::channel(0).0),
+            made: Arc::default(),
+        }
+    }
+
+    /// Ends the work of every channel still open: its programs and tunnels.
+    pub fn end_all(&self) {
+        let made: Vec<_> =
+            std::mem::take(&mut *self.made.lock().unwrap_or_else(|e| e.into_inner()));
+        for ops in made.iter().filter_map(std::sync::Weak::upgrade) {
+            ops.end();
         }
     }
 
@@ -224,7 +236,13 @@ impl Many {
         self.open.send_modify(|open| *open += 1);
         let open = Open(Arc::clone(&self.open));
         let mut start = self.start.clone();
-        start.ops = Some((self.fresh)());
+        let ops = (self.fresh)();
+        {
+            let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
+            made.retain(|ops| ops.strong_count() > 0);
+            made.push(Arc::downgrade(&ops));
+        }
+        start.ops = Some(ops);
         let wiring = self.wiring.clone();
         async move {
             let _open = open;

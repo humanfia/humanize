@@ -9,7 +9,9 @@
 //! has to their end, while this starts one of its own build in its place. Where none listens,
 //! one is started (`coganchor anchor --listen unix:… --record … --idle …`, held apart from
 //! this); a race with another `attach` starting one at the same time is lost quietly, and the
-//! winner's is used.
+//! winner's is used. Only a socket that is not there, or that nobody listens on, is taken for
+//! none listening: any other failure to connect is tried again until it gives way or time is
+//! up, and an anchor that holds the lock without listening is waited for, never signalled.
 //!
 //! The splice carries bytes unread both ways; an end of standard input ends the channel's
 //! writing half, and the anchor ending the channel ends this, with status 0.
@@ -34,8 +36,6 @@ pub const RECORD: &str = "anchor.json";
 
 /// How long an anchor is given to come to listen.
 const STARTING: Duration = Duration::from_secs(30);
-/// How long an anchor that holds the lock may go unreachable before it is told to drain.
-const UNREACHABLE: Duration = Duration::from_secs(3);
 /// How long between two tries.
 const AGAIN: Duration = Duration::from_millis(100);
 
@@ -61,11 +61,12 @@ pub fn main(args: AttachArgs) -> i32 {
     let record = machine.join(RECORD);
     let deadline = Instant::now() + STARTING;
     let mut drained: Option<i32> = None;
-    let mut unreachable: Option<Instant> = None;
+    let mut last = String::from("it is held by another anchor");
     loop {
         match connect(&socket) {
             Ok(stream) => {
-                unreachable = None;
+                // Connected, so the record is that of the anchor holding the lock: it is written
+                // before the socket is bound.
                 match running(&record) {
                     (Some(digest), _) if digest == mine => return splice(stream),
                     (_, Some(pid)) => {
@@ -76,26 +77,30 @@ pub fn main(args: AttachArgs) -> i32 {
                     (_, None) => drop(stream),
                 }
             }
-            Err(_) => match start(&socket, &record, &args) {
+            Err(error) if none_listens(&error) => match start(&socket, &record, &args) {
                 Started::Listening => continue,
-                Started::Held => {
-                    // Held by an anchor starting this moment, or one gone deaf: told to drain
-                    // once it has stayed unreachable a while.
-                    let since = *unreachable.get_or_insert_with(Instant::now);
-                    if since.elapsed() >= UNREACHABLE
-                        && let (_, Some(pid)) = running(&record)
-                    {
-                        drain(pid, &mut drained);
-                    }
-                }
+                // Held by an anchor starting this moment, or one draining.
+                Started::Held => last = "it is held by another anchor".into(),
                 Started::Failed(why) => return exit::failed(why),
             },
+            Err(error) => last = error.to_string(),
         }
         if Instant::now() >= deadline {
-            return exit::failed(format!("no anchor came to listen on {}", socket.display()));
+            return exit::failed(format!(
+                "no anchor came to listen on {}: {last}",
+                socket.display()
+            ));
         }
         std::thread::sleep(AGAIN);
     }
+}
+
+/// Whether a failure to connect says that no anchor listens: no socket, or nobody on it.
+fn none_listens(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+    )
 }
 
 /// What the record says of the anchor: the digest of its build and its pid.

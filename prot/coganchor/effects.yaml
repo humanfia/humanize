@@ -62,6 +62,7 @@ filesystem:
     - "{fence:tmp}/"  # mode 0700
     - ${HOME}/**/  # missing directories of ~ a fence permits writing, mode 0700
     - "{arg:socket}"
+    - "{arg:listen}"  # `anchor --listen unix:PATH`, mode 0600
     - "{file}.hmz-fetch"
     - "{file}.hmz-*.tmp"
   delete:
@@ -79,6 +80,7 @@ filesystem:
     - "${TMPDIR}/hmz.*/{client:name}"  # a program `tunnel.programs` no longer names
     - "/tmp/hmz.*/{client:name}"
     - "{arg:socket}"
+    - "{arg:listen}"
     - ${XDG_RUNTIME_DIR}/hmz/edge-*.sock
     - ${TMPDIR}/hmz-{uid}/edge-*.sock
     - ${XDG_RUNTIME_DIR}/hmz/anchor.sock  # as the shared anchor stops listening, or replaced by the next

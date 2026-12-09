@@ -81,10 +81,10 @@ starting itself and is not an interface.
 	anchor SIGUSR1 and starts one of its own build in its place; where none
 	listens, it starts one, as *coganchor anchor --listen*
 	*unix:*_machine_*/anchor.sock* *--record* _machine_*/anchor.json* *--idle*
-	_seconds_, losing quietly to
-	another *attach* starting one at the same moment and using that one; an
-	anchor holding the lock but unreachable for 3 seconds is sent SIGUSR1.
-	It then carries bytes unread between its standard input and output and
+	_seconds_, losing quietly to another *attach* starting one at the same
+	moment and using that one. Only ENOENT or ECONNREFUSED on connecting is
+	taken for none listening; any other error, and a lock held by an anchor
+	not listening, is waited out. It then carries bytes unread between its standard input and output and
 	the connection, ends the connection's writing half at the end of its
 	standard input, and exits 0 once the anchor ends the channel. A build's
 	*digest* is _digest_ where the program runs as *coganchor-*_digest_ (16
@@ -179,9 +179,10 @@ channel.
 	to 127.0.0.1; _port_ 0 picks a free port.
 
 *--listen* unix:_path_
-	_path_ absolute; it MUST be in a directory owned by the user and
-	writable by no other user, and is created with mode 0600 in place of
-	whatever is there. Requires *--record*.
+	_path_ absolute; it MUST be in an existing directory owned by the user
+	and writable by no other user, and is created with mode 0600 in place of
+	whatever is there. The anchor removes it as it stops listening only
+	while it is still the socket it bound. Requires *--record*.
 
 *--record* _path_
 	(*--listen*) The record file; see FILES. While another process holds
@@ -363,7 +364,7 @@ _record_ of *anchor --listen*
 	_schemas/anchor-record.schema.json_.
 
 _record_ with its extension replaced by *.log*
-	The log of *anchor --listen*, mode 0600, made anew as it starts.
+	The log of *anchor --listen*, mode 0600, appended to.
 
 _machine_*/anchor.sock*, _machine_*/anchor.json*, _machine_*/anchor.json.lock*, _machine_*/anchor.log*
 	The socket, record, lock and log of the user's shared anchor of the
