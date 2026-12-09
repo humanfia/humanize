@@ -87,9 +87,9 @@ Error reports never include your run. To have someone inspect a failure, check [
    ![hmz --version prints the version](/shots/user-reporting-version.svg)
 
 2. The steps you took, whether a command or actions in the app or `hmz`. The form also asks for your operating system, the coding agents involved, and the flow.
-3. The run. Open the ended epic and click **Export** in its header, or type `/epics` in `hmz`, open the epic, and choose `Export`. This creates a `.hmzepic` file containing the task, records, and session logs, with credentials replaced by `[redacted]`. See [Export and import a run](/user/export).
+3. The run. Open the ended epic, open the menu beside its title and choose **Export**, or type `/epics` in `hmz`, open the epic, and choose `Export`. This creates a `.hmzepic` file containing the task, records, and session logs, with credentials replaced by `[redacted]`. See [Export and import a run](/user/export).
 
-   ![The header of a finished epic, with the pointer on its Export button](/shots/user-reporting-export.svg)
+   ![The menu of a finished epic, with the pointer on Export](/shots/user-reporting-export.svg)
 
 4. The logs, if the run did not start or the daemon failed. The `.hmzepic` archive does not include them. Attach `host.log` from the epic's directory for the run process output, and `daemon.log` for the daemon's output. See [Files on disk](/reference/files) for their locations.
 

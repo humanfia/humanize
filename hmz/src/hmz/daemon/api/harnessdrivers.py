@@ -40,9 +40,7 @@ PRODUCTS: Mapping[str, str] = {
     "grok": "Grok Build",
     "kimi": "Kimi Code",
     "mcode": "MiniMax Code",
-    "mimo": "MiMo Code",
     "omp": "Oh My Pi",
-    "opencode": "OpenCode",
     "pi": "Pi",
 }
 

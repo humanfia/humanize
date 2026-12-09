@@ -69,15 +69,12 @@ from .hooks import (
 )
 from .human import HumanAgent, HumanSession
 from .kimi import KimiCodeCLIAgent, KimiCodeCLIAgentConfig, KimiCodeCLISession
-from .mimo import MimoCodeAgent, MimoCodeAgentConfig, MimoCodeSession
 from .minimax import MiniMaxCodeAgent, MiniMaxCodeAgentConfig, MiniMaxCodeSession
 from .omp import OhMyPiAgent, OhMyPiAgentConfig, OhMyPiSession
-from .opencode import OpencodeAgent, OpencodeAgentConfig, OpencodeSession
 from .pi import PiAgent, PiAgentConfig, PiSession
 from .tools import Toolbox
 
-#: What each coding agent CLI is driven by here, under the name a command line calls it --
-#: and litellm, which is a model called from this process rather than a CLI.
+#: What each coding agent CLI is driven by here, under the name a command line calls it.
 #: One table rather than one apiece: whoever reads an `-a` builds an agent from it, and
 #: whoever offers the backends at a prompt asks what each of them can do, and neither should
 #: have to know that `kimi` is a `KimiCodeCLIAgent` for itself.
@@ -90,9 +87,7 @@ DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "grok": (GrokBuildAgent, GrokBuildAgentConfig),
     "kimi": (KimiCodeCLIAgent, KimiCodeCLIAgentConfig),
     "mcode": (MiniMaxCodeAgent, MiniMaxCodeAgentConfig),
-    "mimo": (MimoCodeAgent, MimoCodeAgentConfig),
     "omp": (OhMyPiAgent, OhMyPiAgentConfig),
-    "opencode": (OpencodeAgent, OpencodeAgentConfig),
     "pi": (PiAgent, PiAgentConfig),
 }
 
@@ -188,9 +183,6 @@ __all__ = [
     "Ledger",
     "McpServer",
     "Meter",
-    "MimoCodeAgent",
-    "MimoCodeAgentConfig",
-    "MimoCodeSession",
     "MiniMaxCodeAgent",
     "MiniMaxCodeAgentConfig",
     "MiniMaxCodeSession",
@@ -199,9 +191,6 @@ __all__ = [
     "OhMyPiAgent",
     "OhMyPiAgentConfig",
     "OhMyPiSession",
-    "OpencodeAgent",
-    "OpencodeAgentConfig",
-    "OpencodeSession",
     "PiAgent",
     "PiAgentConfig",
     "PiSession",
