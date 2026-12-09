@@ -18,8 +18,6 @@ from pydantic import BaseModel, Field
 
 from hmz.coganchor.agents import (
     AgentBase,
-    CursorAgent,
-    CursorAgentConfig,
     ReflectiveCommand,
     ReflectiveTool,
     SessionBase,
@@ -28,6 +26,7 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
+from hmz.harnessdrivers.builtin.cursor_agent.agent import CursorAgent, CursorAgentConfig
 from tests.integration.doubles_agents import standins
 
 if TYPE_CHECKING:

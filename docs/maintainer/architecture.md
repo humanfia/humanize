@@ -100,7 +100,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller; the harness driver interface and the seam its registry registers with (`coganchor.harnessed`) | `harnessdrivers.profile`, `rpc`, `runtime.telemetry` |
 | `harnessdrivers.profile` | what is true of one coding agent CLI, `Profile` and the shapes of its fields: facts, under every layer that reads one | nothing |
 | `harnessdrivers` | the harness driver API: the interface a driver implements, declared in `coganchor.harnessed` and handed out here, and `harnessdrivers.engine`, the engine objects a driver is written with and the session readers a trace is made of | `coganchor`, `runtime.tracing` |
-| `harnessdrivers.builtin` | hmz's own harness drivers, each a package under `harnessdrivers/builtin/<module>/` found and loaded as any other is: `qwen` | `harnessdrivers` |
+| `harnessdrivers.builtin` | hmz's own harness drivers, each a package under `harnessdrivers/builtin/<module>/` found and loaded as any other is: `acp`, `agy`, `claude`, `codex`, `cursor_agent`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | `harnessdrivers` |
 | `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `coganchor`, `rpc.pipe` |
 | `reach.daemons` | the daemons a frontend may switch between, and the client each is reached as over its routes | `coganchor`, `p2p`, `reach`, `rpc`, `trust` |
 | `reach.link` | a frontend's end of a workspace's runs, `Link`: through this machine's daemon over its socket, or another machine's over the session it is reached by | `coganchor`, `rpc` |
@@ -178,7 +178,7 @@ the words `hmz` and the docs use.
 | how an environment's machine is reached: directly here, or over an anchor | `runtime/flowing/here.py`, `runtime/flowing/environing_ssh.py` (the anchor transport, whichever driver opened the machine); an ssh host as a runtime names it, `envdrivers/builtin/ssh/`; an env driver's lifecycle, `runtime/flowing/environing_driver.py`; this machine as a driver, `envdrivers/builtin/local/` |
 | how an env driver is run and called | `envdrivers/host.py`, `envdrivers/bridge.py`, and the caller's end, `runtime/envdriving/hosting.py` |
 | the `hmz exec` line: a flag, a refusal | `runtime/runner.py` |
-| a chat: what a typed line means, how its turns go | `runtime/chatting/`; what a CLI takes natively is its driver's `natives()` in `coganchor/agents/` |
+| a chat: what a typed line means, how its turns go | `runtime/chatting/`; what a CLI takes natively is its driver's `natives()`, in `coganchor/agents/` or its package under `harnessdrivers/builtin/` |
 | what a run writes down | `runtime/epic.py`; what an epic reads back as, `model/epics.py` |
 | who is outside a run: claims, away, questions, lines said to agents, asides | `runtime/doing/hosting.py` |
 | what a frontend does in a run's environments: files, terminals, git | `runtime/doing/desk.py`, `runtime/doing/gitdesk.py` |

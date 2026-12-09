@@ -13,17 +13,6 @@ import dateparser
 from hmz.coganchor import backends
 
 from . import chrome
-from .readers import (
-    agy,
-    codex,
-    dsh,
-    grok,
-    kimi,
-    litellm,
-    mcode,
-    omp,
-    pi,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -33,17 +22,7 @@ if TYPE_CHECKING:
 
 #: Which reader reads which backend's logs. Where those logs are, and in what order the
 #: backends are gone through, is :mod:`hmz.coganchor.backends`.
-_READERS = {
-    "agy": agy.collect,
-    "codex": codex.collect,
-    "dsh": dsh.collect,
-    "grok": grok.collect,
-    "kimi": kimi.collect,
-    "litellm": litellm.collect,
-    "mcode": mcode.collect,
-    "omp": omp.collect,
-    "pi": pi.collect,
-}
+_READERS: dict[str, Callable[..., list[Session]]] = {}
 
 
 def _reader(

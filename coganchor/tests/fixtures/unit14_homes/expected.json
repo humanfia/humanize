@@ -62,7 +62,7 @@
     "text": "c\n"
    }
   },
-  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[[\"hmz.coganchor.agents.agy:_agents\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[[\"hmz.harnessdrivers.builtin.agy.agy_agent:_agents\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [
    "conversations"
   ],
@@ -91,7 +91,7 @@
    }
   },
   "dropped": {},
-  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[[\"hmz.coganchor.agents.agy:_agents\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[[\"hmz.harnessdrivers.builtin.agy.agy_agent:_agents\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": []
  },
@@ -553,7 +553,7 @@
     }
    }
   },
-  "dumps": "{\"variable\":\"CODEX_HOME\",\"default\":\".codex\",\"rewrites\":[\"config.toml\"],\"outside\":[[\"config.toml\",\".codex.toml\"]],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"sessions\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.codex:_ruled\",\"[\\\"hmz-git\\\", \\\"caf\\\\u00e9 \\\\\\\"q\\\\\\\"\\\"]\"]],\"records\":[[\"state_*.sqlite\",\"threads\",\"rollout_path\"]],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"CODEX_HOME\",\"default\":\".codex\",\"rewrites\":[\"config.toml\"],\"outside\":[[\"config.toml\",\".codex.toml\"]],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"sessions\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.codex.agent:_ruled\",\"[\\\"hmz-git\\\", \\\"caf\\\\u00e9 \\\\\\\"q\\\\\\\"\\\"]\"]],\"records\":[[\"state_*.sqlite\",\"threads\",\"rollout_path\"]],\"keeps\":\"\"}",
   "linked": [
    "sessions",
    "state_5.sqlite"
@@ -590,7 +590,7 @@
     "text": "# theirs\ntheme = \"dark\" # a comment\n\n[model.\"mine\"]\nmodel = \"m\"\nlist = [\n  1, # one\n  2,\n]\n\n[ui]\nwrap = true\n"
    }
   },
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.grok:_entered\",\"{\\\"named\\\": \\\"hmz-0123456789ab/grok-4\\\", \\\"entry\\\": {\\\"model\\\": \\\"grok-4\\\", \\\"base_url\\\": \\\"http://gw.example/v1\\\", \\\"api_backend\\\": \\\"responses\\\", \\\"env_key\\\": \\\"XAI_API_KEY\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.grok.agent:_entered\",\"{\\\"named\\\": \\\"hmz-0123456789ab/grok-4\\\", \\\"entry\\\": {\\\"model\\\": \\\"grok-4\\\", \\\"base_url\\\": \\\"http://gw.example/v1\\\", \\\"api_backend\\\": \\\"responses\\\", \\\"env_key\\\": \\\"XAI_API_KEY\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": [
    [
@@ -609,7 +609,7 @@
    }
   },
   "dropped": {},
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.grok:_entered\",\"{\\\"named\\\": \\\"hmz-x/m\\\\u00e9\\\", \\\"entry\\\": {\\\"model\\\": \\\"m\\\\u00e9\\\\n\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.grok.agent:_entered\",\"{\\\"named\\\": \\\"hmz-x/m\\\\u00e9\\\", \\\"entry\\\": {\\\"model\\\": \\\"m\\\\u00e9\\\\n\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": [
    [
@@ -640,7 +640,7 @@
     "text": "a = 1\r\nmodel.foo.x = 1 # theirs\r\n# c\r\n[ui]\rz = 1\r\n"
    }
   },
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.grok:_entered\",\"{\\\"named\\\": \\\"k\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.grok.agent:_entered\",\"{\\\"named\\\": \\\"k\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": [
    [
@@ -671,7 +671,7 @@
     "text": "theme = 'dark'\ntext = \"\"\"\n[model.not]\n\"\"\"\n"
    }
   },
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.grok:_entered\",\"{\\\"named\\\": \\\"plain\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\"}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.grok.agent:_entered\",\"{\\\"named\\\": \\\"plain\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\"}}\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": [
    [
@@ -681,7 +681,7 @@
   ]
  },
  "grok-not-toml": {
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.grok:_entered\",\"{\\\"named\\\": \\\"plain\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\"}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.grok.agent:_entered\",\"{\\\"named\\\": \\\"plain\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\"}}\"]],\"records\":[],\"keeps\":\"\"}",
   "error": "Unrecoverable",
   "left": []
  },
@@ -707,7 +707,7 @@
     "text": "[model.a]\nx = 1\n\n[model.k]\nmodel = \"old\"\n\n[model.k.sub]\ny = 2\n\n[ui]\nz = 1\n"
    }
   },
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.grok:_entered\",\"{\\\"named\\\": \\\"k\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.grok.agent:_entered\",\"{\\\"named\\\": \\\"k\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": [
    [
@@ -717,7 +717,7 @@
   ]
  },
  "grok-twice": {
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.grok:_entered\",\"{\\\"named\\\": \\\"k\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\"}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.grok.agent:_entered\",\"{\\\"named\\\": \\\"k\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\"}}\"]],\"records\":[],\"keeps\":\"\"}",
   "error": "Unrecoverable",
   "left": []
  },
@@ -763,7 +763,7 @@
     "text": "{}\n"
    }
   },
-  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\",\"settings.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.pi:_declare\",\"{\\\"named\\\": \\\"humanize-0123456789ab\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://127.0.0.1:4321/v1\\\", \\\"api\\\": \\\"openai-completions\\\", \\\"apiKey\\\": \\\"$PI_GATEWAY_KEY\\\", \\\"models\\\": [{\\\"id\\\": \\\"openai/gpt-5\\\"}]}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\",\"settings.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.pi.agent:_declare\",\"{\\\"named\\\": \\\"humanize-0123456789ab\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://127.0.0.1:4321/v1\\\", \\\"api\\\": \\\"openai-completions\\\", \\\"apiKey\\\": \\\"$PI_GATEWAY_KEY\\\", \\\"models\\\": [{\\\"id\\\": \\\"openai/gpt-5\\\"}]}}\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": [
    [
@@ -782,7 +782,7 @@
    }
   },
   "dropped": {},
-  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.pi:_declare\",\"{\\\"named\\\": \\\"humanize-x\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://x\\\", \\\"models\\\": []}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.pi.agent:_declare\",\"{\\\"named\\\": \\\"humanize-x\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://x\\\", \\\"models\\\": []}}\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": [
    [
@@ -792,7 +792,7 @@
   ]
  },
  "pi-not-json": {
-  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.pi:_declare\",\"{\\\"named\\\": \\\"humanize-x\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://x\\\", \\\"models\\\": []}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.pi.agent:_declare\",\"{\\\"named\\\": \\\"humanize-x\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://x\\\", \\\"models\\\": []}}\"]],\"records\":[],\"keeps\":\"\"}",
   "error": "ValueError",
   "left": []
  },

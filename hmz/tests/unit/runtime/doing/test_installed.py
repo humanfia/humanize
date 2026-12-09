@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import sys
-import types
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
@@ -186,9 +184,9 @@ def test_dsh_is_ready_to_open_only_once_configured(
         asked.append(where)
         return configured
 
-    driver = types.ModuleType("hmz.coganchor.agents.dsh")
-    driver.__dict__["native_ready"] = native_ready
-    monkeypatch.setitem(sys.modules, "hmz.coganchor.agents.dsh", driver)
+    from hmz.harnessdrivers.builtin.dsh import agent
+
+    monkeypatch.setattr(agent, "native_ready", native_ready)
 
     assert discover.ready_to_open("dsh", tmp_path) is configured
     assert asked == [tmp_path]

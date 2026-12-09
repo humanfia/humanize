@@ -31,25 +31,7 @@ __all__ = ["METHODS", "PRODUCTS", "described", "listed"]
 
 #: The product each of Humanize's own harness drivers that is not a package yet drives, whose
 #: `hmz.toml` would say it as `name`: what the interfaces call a harness, by its id.
-PRODUCTS: Mapping[str, str] = {
-    "agy": "Antigravity",
-    "codex": "Codex",
-    "cursor-agent": "Cursor CLI",
-    "dsh": "DeepSeek Harness",
-    "grok": "Grok Build",
-    "kimi": "Kimi Code",
-    "litellm": "LiteLLM",
-    "mcode": "MiniMax Code",
-    "omp": "Oh My Pi",
-    "pi": "Pi",
-}
-
-#: The driver that starts no program: a model called from the daemon's own process, which
-#: takes the flow's tools as functions alone and whose turns work in no environment.
-_NOWHERE = "litellm"
-
-#: The cache directory a package's dependencies are installed under.
-_UNDER = "harnessdrivers"
+PRODUCTS: Mapping[str, str] = {}
 
 
 def _loads(one: Package) -> str:
@@ -66,11 +48,11 @@ def _loads(one: Package) -> str:
 def described(one: Package) -> dict[str, Any]:
     """One harness driver package, as every method answers it."""
     from hmz.model.verses import plain
-    from hmz.runtime.envdriving import site
+    from hmz.runtime.harnessdriving import site_of
 
     said = one.manifest
     kept = one.installed
-    held = site(said, _UNDER)
+    held = site_of(one)
     error = _loads(one)
     return {
         "id": one.id,
@@ -117,7 +99,6 @@ def _legacy(profile: Profile) -> dict[str, Any]:
         served = HARNESS_CAPABILITIES[HarnessKind(profile.name)]
     except (KeyError, ValueError):
         served = frozenset[type]()
-    nowhere = profile.name == _NOWHERE
     return {
         "id": profile.name,
         "name": PRODUCTS.get(profile.name, profile.name),
@@ -128,8 +109,8 @@ def _legacy(profile: Profile) -> dict[str, Any]:
         "object": "",
         "aliases": [one for one in profile.aliases if one != profile.name],
         "agent_mixins": sorted(_mixin(one) for one in served),
-        "reflective": ["mcp"] if nowhere else ["cli", "mcp"],
-        "environment": not nowhere,
+        "reflective": ["cli", "mcp"],
+        "environment": True,
         "dependencies": [],
         "requires_python": "",
         "url": "",

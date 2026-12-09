@@ -56,7 +56,7 @@ from hmz.flows.collecting import RoleCollection
 from hmz.model import BUDGET
 
 from .manifest import NAME
-from .spi import AGENT_CAPABILITIES, ENV_CAPABILITIES, capabilities_of
+from .spi import AGENT_CAPABILITIES, ENV_CAPABILITIES, capabilities_of, nowhere
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -1323,12 +1323,13 @@ def _agent_type(
         takes = REFLECTIVE_MODES[harness]
         for mode, held in (("mcp", offered), ("cli", shelved)):
             if held and mode not in takes:
-                if mode == "cli" and harness is HarnessKind.LITELLM:
-                    # A command line is a program the agent runs, and litellm, a model
-                    # called directly, has nowhere to run one.
+                if mode == "cli" and nowhere(harness):
+                    # A command line is a program the agent runs, and a harness whose turns
+                    # work in no environment -- litellm, a model called directly -- has
+                    # nowhere to run one.
                     raise FlowDefinitionError(
                         f"{where}.tools holds cli-mode tools, which need an agent with a "
-                        "shell, and litellm is a model called directly; declare them "
+                        f"shell, and {harness} is a model called directly; declare them "
                         "mode='mcp' instead"
                     )
                 raise FlowDefinitionError(

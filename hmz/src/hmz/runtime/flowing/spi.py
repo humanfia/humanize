@@ -218,7 +218,8 @@ def driven_harness(kind: str) -> tuple[frozenset[type], frozenset[str]] | None:
 #: The harnesses whose turns work nowhere: a model called from this process, with no CLI to
 #: put on a machine and no workdir for it to work in. Their sessions are opened here whatever
 #: the placement says, which is the run's own workspace -- a turn of one is given no env.
-_NOWHERE: frozenset[HarnessKind] = frozenset({HarnessKind.LITELLM})
+#: litellm, the one of Humanize's own, is a harness driver now, whose `hmz.toml` says so.
+_NOWHERE: frozenset[HarnessKind] = frozenset()
 
 
 def nowhere(harness: str) -> bool:

@@ -237,7 +237,7 @@ class Mirroring:
         `AgentProfile.state_paths`.
       programs: The programs of its own runtime beside the one started, as
         `programs(program, shebang)` -- the program's resolved path and the command its `#!`
-        line names -- which `_codex_runtime_programs` is for Codex; None for none.
+        line names -- as Codex's driver lists its Node and native CLI; None for none.
       launched: Prefixes of the names of other programs that are this CLI: an SDK starting a
         bundled executable rather than the CLI, as `dsh-jsonrpc-agent-` is DeepSeek's.
     """
@@ -264,8 +264,8 @@ class Flowing:
       configure: What a session's config is changed by for the hooks hung on it, as
         `configure(config, hung)` -- `hung` the :class:`hmz.flows.HookKind` values among
         `PRE_TOOL_USE`, `PERMISSION_REQUEST` and `ASK_USER` hung on its agent -- answering
-        the fields to replace: what `settled` did for a config of the CLI's own class, with
-        `harnessing.approvals` and `harnessing.prompting`. None for nothing.
+        the fields to replace: Codex's approval policy and asking feature, say, or whether
+        Claude Code or Kimi Code is started so that it asks. None for nothing.
       reasonless: Whether a refusal of a permission request reaches the CLI with no reason,
         which is then put into the turn instead: a member of `_REASONLESS`.
       unoffered: Why a turn under a fence may not be offered the flow's own tools, as
@@ -410,6 +410,10 @@ class Registry(Protocol):
 DEFAULT = "hmz.runtime.harnessdriving"
 
 _registry: Registry | None = None
+
+#: The drivers :func:`driven` loaded, by the name asked, and of what: the drivers found and
+#: the registry that found them, each by identity.
+_drove: tuple[object, object, dict[str, HarnessDriver]] | None = None
 _lock = threading.Lock()
 
 #: The packages that would not load, each said once a process.
@@ -472,13 +476,29 @@ def driven(name: str, *, prepare: bool = False) -> HarnessDriver | None:
       ValueError: For a driver there is that will not load, or whose dependencies are not
         installed (and `prepare` is False), saying why.
     """
+    held = registry()
+    table = held.described()
+    kept = _drove
+    if kept is not None and kept[0] is table and kept[1] is held and name in kept[2]:
+        return kept[2][name]
     one = find(name)
     if one is None:
         return None
     try:
-        return registry().driven(one.id, prepare=prepare)
+        made = held.driven(one.id, prepare=prepare)
     except Exception as why:
         raise ValueError(f"the harness driver {one.id} ({one.at}): {why}") from why
+    # Kept for as long as the same drivers are found: every table of every harness asks
+    # this, often once a harness in a loop over them, and a driver loaded is the same
+    # driver until something under the places it was found in changes.
+    drove = kept[2] if kept is not None and kept[0] is table and kept[1] is held else {}
+    _set_drove((table, held, {**drove, name: made}))
+    return made
+
+
+def _set_drove(kept: tuple[object, object, dict[str, HarnessDriver]]) -> None:
+    global _drove  # noqa: PLW0603 -- one table of the drivers a process
+    _drove = kept
 
 
 def capable[T](name: str, capability: type[T]) -> T | None:

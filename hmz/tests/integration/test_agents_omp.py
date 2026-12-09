@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import subprocess
+import sys
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -23,7 +25,8 @@ import psutil
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import Failed, OhMyPiAgent, OhMyPiAgentConfig, ReflectiveTool
+from hmz.coganchor.agents import Failed, ReflectiveTool
+from hmz.harnessdrivers.builtin.omp.agent import OhMyPiAgent, OhMyPiAgentConfig
 from tests.integration.doubles_agents import Standins, kinds, standins
 
 if TYPE_CHECKING:
@@ -537,3 +540,34 @@ def test_a_callback_offered_is_a_host_tool_run_here_when_reached_for(
         "set_host_tools humanize_shout",
         "set_host_tools humanize_refuse",
     ]
+
+
+@pytest.mark.parametrize(
+    "module", ["omp.omp_driver", "pi.pi_driver", "omp.agent", "pi.agent"]
+)
+def test_its_driver_loads_in_a_process_that_imported_it_first(
+    module: str, tmp_path: Path
+) -> None:
+    # Importing a driver imports the engine, and the engine asks after harnesses as it is
+    # imported: a driver loaded then would meet an engine not yet there. And loaded, its
+    # directory is not on the path, where its modules would be importable a second time.
+    said = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                f"import hmz.harnessdrivers.builtin.{module}\n"
+                "import sys\n"
+                "from hmz.coganchor import harnessed\n"
+                "for one in ('pi', 'omp', 'oh-my-pi'):\n"
+                "    assert harnessed.driven(one) is not None, one\n"
+                "assert not [one for one in sys.path if 'builtin' in one], sys.path\n"
+            ),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert said.returncode == 0, said.stderr
+    assert "will not load" not in said.stderr

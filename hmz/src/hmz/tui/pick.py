@@ -4457,13 +4457,20 @@ def _serving(cli: str, way: str, names: Iterable[str]) -> tuple[str, ...]:
     return providers.serves(Provider(cli=cli, name="", way=way, env=env))
 
 
-#: The ways an account of DeepSeek Harness can be made by, read off its profile rather than
-#: named here: every one of them asks for `DEEPSEEK_API_KEY` -- the key on its own, or a
-#: gateway's URL and the key that endpoint takes -- and its driver refuses an account made
-#: any other way, so these are the accounts of it worth offering at all.
-_DSH_WAYS = frozenset(
-    way.name for one in backends.PROFILES if one.name == "dsh" for way in one.ways
-)
+def _dsh_ways() -> frozenset[str]:
+    """The ways an account of DeepSeek Harness can be made by, read off its driver's profile.
+
+    Read off the profile rather than named here: every one of them asks for
+    `DEEPSEEK_API_KEY` -- the key on its own, or a gateway's URL and the key that endpoint
+    takes -- and its driver refuses an account made any other way, so these are the accounts
+    of it worth offering at all.
+    """
+    profile = backends.named("dsh")
+    return (
+        frozenset(way.name for way in profile.ways)
+        if profile is not None
+        else frozenset()
+    )
 
 
 class Made(NamedTuple):
@@ -6101,10 +6108,11 @@ class Accounts(Picks):
             # refuses is a row whose only effect is the failure it leads to. Which ways those
             # are is read off the profile rather than listed, so that one added there is one
             # this list offers without being touched.
+            ways = _dsh_ways()
             found = [
                 one
                 for one in found
-                if one.way in _DSH_WAYS and one.env.get("DEEPSEEK_API_KEY", "").strip()
+                if one.way in ways and one.env.get("DEEPSEEK_API_KEY", "").strip()
             ]
         return [
             (

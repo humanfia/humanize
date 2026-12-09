@@ -1,0 +1,21 @@
+# Humanize's own driver of DeepSeek Harness: `-a <role>=dsh/<model>`, driven in-process
+# through its Python SDK rather than as a command line.
+format = "0"
+type = "harness-driver"
+id = "dsh"
+name = "DeepSeek Harness"
+description = "DeepSeek's coding agent, driven through its Python SDK."
+# The `dsh` extra of hmz, installed with hmz (`hmz[dsh]`) as a built-in driver's dependencies
+# are, rather than into a site of the driver's own: kept in step with `hmz/pyproject.toml` and
+# with `SDK` in `profile.py`.
+dependencies = ["deepseek-harness-sdk>=0.1.5rc1,<0.1.6", "python-dotenv>=1.2.3"]
+
+[driver]
+object = "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver"
+aliases = ["deepseek-harness"]
+# `/goal`, which its runtime pursues on its own. Its SDK names a session and never makes a
+# second one out of the first, so it does not fork.
+agent-mixins = ["goal-command"]
+reflective = ["cli", "mcp"]
+# Its SDK starts a runtime of its own, a program, which works where its turns are placed.
+environment = true

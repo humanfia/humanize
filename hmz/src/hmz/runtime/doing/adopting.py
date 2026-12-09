@@ -26,7 +26,6 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz import data
 from hmz.coganchor import backends
 from hmz.model.agents import Found
-from hmz.runtime.tracing.readers import agy, mcode
 from hmz.runtime.tracing.session import mapping
 
 if TYPE_CHECKING:
@@ -61,7 +60,6 @@ _AT = re.compile(r'"timestamp"\s*:\s*"([^"]+)"')
 _MODEL = re.compile(r'"model(?:Id|Alias)?"\s*:\s*"([^"<][^"]*)"')
 #: A thread another one started or was cut from, as Codex and dsh say it on its first line.
 _CHILD = re.compile(r'"(?:parent_thread_id|forked_from_id|parentSession)"\s*:\s*"')
-_ROLLOUT = re.compile(r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(.+)")
 
 
 def _plain(at: str) -> str:
@@ -69,59 +67,22 @@ def _plain(at: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]", "-", at)
 
 
-def _dated(path: Path) -> str:
-    """The id of a log named `<started>_<id>`, as pi and omp name one."""
-    return path.stem.partition("_")[2] or path.stem
-
-
-def _rolled(path: Path) -> str:
-    """The id of a Codex rollout, named for the moment it opened and then the id."""
-    named = _ROLLOUT.fullmatch(path.stem)
-    return named[1] if named else ""
-
-
-def _within(path: Path) -> str:
-    return path.parent.name
-
-
-def _wired(path: Path) -> str:
-    """The id of a Kimi Code session, which the directory its agents are in is named by."""
-    return path.parents[2].name
-
-
-def _encoded(path: Path) -> str:
-    """The id of a MiniMax Code session, which its directory names in URL-safe base64."""
-    return mcode.decoded(path.parent.name)
-
-
 #: Each harness that keeps a session as a log of its own: the globs its logs are found by
 #: under its home, taking `{plain}` and `{quoted}` -- the workspace as that harness names a
 #: directory after it -- and what reads a session's id off its log's path.
-_LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
-    "codex": (
-        ("sessions/**/rollout-*.jsonl", "archived_sessions/**/rollout-*.jsonl"),
-        _rolled,
-    ),
-    "grok": (("sessions/{quoted}/*/updates.jsonl",), _within),
-    "pi": (("sessions/*/*.jsonl",), _dated),
-    "omp": (("sessions/*/*.jsonl",), _dated),
-    # A wire per agent of a session, of which the session's own is its `main` agent's.
-    "kimi": (("sessions/*/session_*/agents/main/wire.jsonl",), _wired),
-    "mcode": (("v2/sessions/*/*/*/*-session_*/messages.jsonl",), _encoded),
-    # A log per format generation, and only uncompressed, which is all its reader reads.
-    "dsh": (("sessions/*/*/session.v*.jsonl",), _within),
-}
+_LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {}
 
 #: The harnesses a session of whose own is carried on in a chat: exactly those that keep a
 #: session as files of its own, name them by its id, and carry one on from a copy of them.
-CARRIED = ("codex", "grok", "pi", "omp")
+#: Every such harness's driver now says so itself.
+CARRIED: tuple[str, ...] = ()
 
 #: The harnesses whose own sessions are listed, and so can be read: those that keep a
 #: session as a log, and those that keep every session as rows of one database.
-HARNESSES = (*_LAID, "agy")
+HARNESSES = (*_LAID,)
 
 #: What is installed of a harness that is a package of this Python and no program.
-_PACKAGES = {"dsh": "deepseek_harness"}
+_PACKAGES: dict[str, str] = {}
 
 #: Each file as it was last read, by its path: when it and its write-ahead log were written
 #: and their sizes, and what was read of it. A file that has not changed is not opened again.
@@ -218,83 +179,18 @@ def _cached[T](path: Path, read: Callable[[], T]) -> T | None:
     return cast("T", kept[1])
 
 
-def _stated(state: Path) -> str:
-    """Where a Kimi Code session worked, as the state beside its agents says, or ""."""
-    try:
-        said = mapping(json.loads(state.read_bytes())).get("workDir")
-    except (OSError, ValueError):
-        return ""
-    return said if isinstance(said, str) else ""
-
-
-def _kimi(under: Path, ident: str, log: Path) -> str:
-    del under, ident
-    state = log.parents[2] / "state.json"
-    return _cached(state, functools.partial(_stated, state)) or ""
-
-
-def _mcode(under: Path, ident: str, log: Path) -> str:
-    del log
-    # In the database a session is resumed out of, which is read once for all of them.
-    places = _cached(under / mcode.DATABASE, functools.partial(mcode.workspaces, under))
-    return (places or {}).get(ident, "")
-
-
 #: Where a session worked, for a harness whose log does not say: asked of its home by the
-#: session's id and its log.
-_PLACED: dict[str, Callable[[Path, str, Path], str]] = {"kimi": _kimi, "mcode": _mcode}
+#: session's id and its log. Every such harness's driver now says so itself.
+_PLACED: dict[str, Callable[[Path, str, Path], str]] = {}
 
 
 def _moment(seconds: float) -> str:
     return datetime.datetime.fromtimestamp(seconds, datetime.UTC).isoformat()
 
 
-def _queried(store: Path, query: str) -> list[sqlite3.Row]:
-    """What one query answers of a database that is its harness's own: only ever read."""
-    connection = sqlite3.connect(f"{store.as_uri()}?mode=ro", uri=True)
-    connection.row_factory = sqlite3.Row
-    try:
-        return list(connection.execute(query))
-    finally:
-        connection.close()
-
-
-def _summarised(harness: str, store: Path) -> list[Found]:
-    """Every conversation Antigravity summarises that no other one started, per workspace."""
-    found: list[Found] = []
-    for row in _queried(
-        store,
-        "select * from conversation_summaries where parent_conversation_id = ''",
-    ):
-        log = store.parent / agy.CONVERSATIONS / f"{row['conversation_id']}.db"
-        # Titled by what it was first told, where the CLI gave it no title of its own.
-        told = str(row["title"] or ("preview" in row.keys() and row["preview"]) or "")  # noqa: SIM118 -- a Row is no mapping
-        try:
-            written = _moment(log.stat().st_mtime)
-            uris: object = json.loads(row["workspace_uris"])
-        except (OSError, TypeError, ValueError):
-            continue
-        found += [
-            Found(
-                harness=harness,
-                ident=str(row["conversation_id"]),
-                title=told.strip().partition("\n")[0][:_TITLE],
-                began=written,
-                updated=written,
-                cwd=urllib.parse.unquote(urllib.parse.urlsplit(str(uri)).path),
-                model="",
-                log=log,
-            )
-            for uri in cast("list[Any]", uris if isinstance(uris, list) else [])
-        ]
-    return found
-
-
 #: Each harness that keeps its sessions as rows: the database they are in, under its home,
 #: and what reads every one of them out of it.
-_STORED: dict[str, tuple[str, Callable[[str, Path], list[Found]]]] = {
-    "agy": (agy.SUMMARIES, _summarised),
-}
+_STORED: dict[str, tuple[str, Callable[[str, Path], list[Found]]]] = {}
 
 
 def _adoption(harness: str) -> Adoption | None:
@@ -361,12 +257,7 @@ def _read(harness: str, ident: str, path: Path, worked: str = "") -> Found | Non
     except OSError:
         return None
     cwd = _CWD.search(head)
-    # Grok Build says where a session worked by the directory its log is in, and nowhere else.
-    worked = (
-        worked
-        or (urllib.parse.unquote(path.parent.parent.name) if harness == "grok" else "")
-        or (str(json.loads(cwd[1])) if cwd else "")
-    )
+    worked = worked or (str(json.loads(cwd[1])) if cwd else "")
     if not ident or not worked or _CHILD.search(head.partition("\n")[0]):
         return None
     written = _moment(stat.st_mtime)

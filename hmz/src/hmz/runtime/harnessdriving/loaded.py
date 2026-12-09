@@ -18,7 +18,10 @@ Humanize's own are modules of `hmz.harnessdrivers.builtin`.
 What a driver depends on is installed only where it is asked to be (`prepare`): by an install,
 and by the first turn of it. Asking what a driver is -- its profile, its capabilities -- loads
 one whose dependencies are installed already, and refuses one whose are not, never installing
-anything on the way.
+anything on the way. Humanize's own drivers have no site of their own: their `dependencies`
+are the extra of hmz named after the driver (`hmz[dsh]`), installed with hmz into its own
+environment, and what is missing of them is said by the driver's own
+:class:`~hmz.harnessdrivers.CanInstall` (:func:`site_of`).
 
 Each driver is loaded once per content of its `hmz.toml`, failures included: a driver edited
 is loaded again, its modules imported afresh, and one that would not load is not tried again
@@ -44,7 +47,7 @@ from hmz.runtime.flowing.manifest import FILE
 if TYPE_CHECKING:
     from .finding import Package
 
-__all__ = ["forget", "loaded", "put_last"]
+__all__ = ["forget", "loaded", "put_last", "site_of"]
 
 _lock = threading.RLock()
 
@@ -57,6 +60,17 @@ def put_last(at: str) -> None:
     """Puts a directory last on the module path, with what its `.pth` files add after it."""
     if at not in sys.path:
         site.addsitedir(at)
+
+
+def site_of(package: Package) -> Path | None:
+    """Where what a driver depends on is installed, or None for one with no site of its own.
+
+    None for a driver that depends on nothing, and for each of Humanize's own: what one of
+    those depends on is hmz's extra of its id, installed with hmz into hmz's own environment.
+    """
+    if package.origin == "builtin":
+        return None
+    return where_installed(package.manifest, "harnessdrivers")
 
 
 def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
@@ -90,7 +104,7 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
                 raise held[1]
             return held[1]
         said = package.manifest
-        site_at = where_installed(said, "harnessdrivers")
+        site_at = site_of(package)
         if site_at is not None and not site_at.is_dir():
             if not prepare:
                 # Not kept: the next ask with `prepare` installs it.
@@ -122,7 +136,10 @@ def _made(package: Package, root: Path, site_at: Path | None) -> HarnessDriver:
     said = package.manifest
     if site_at is not None:
         put_last(str(site_at))
-    if str(root) not in sys.path:
+    # Humanize's own are modules of `hmz.harnessdrivers.builtin` already, each named whole:
+    # their directory on the path would make each of their modules a top-level one besides,
+    # under names as plain as `agent`.
+    if package.origin != "builtin" and str(root) not in sys.path:
         sys.path.append(str(root))
     named = said.driver.module
     already = sys.modules.get(named.partition(".")[0])

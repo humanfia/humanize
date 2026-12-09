@@ -48,13 +48,16 @@ While a hook is hung on a moment only asking reaches, three CLIs are started so 
 ask, and Humanize answers every request yes unless the hook says no -- never a model:
 
 - Claude Code, a PERMISSION_REQUEST hook: `manual` in place of `bypassPermissions`, so every
-  tool that would change something is asked about (:func:`prompting`).
+  tool that would change something is asked about (its harness driver's `flowing`, in
+  `hmz/harnessdrivers/builtin/claude/`).
 - Codex, a PERMISSION_REQUEST hook: the fence's sandbox, and approval policy `untrusted`, so
-  every command but a known-safe read is asked about (:func:`approvals`). An ASK_USER hook
-  switches on Codex's `default_mode_request_user_input` feature instead, without which its
-  agent cannot ask its user anything outside plan mode.
+  every command but a known-safe read is asked about. An ASK_USER hook switches on Codex's
+  `default_mode_request_user_input` feature (:data:`ASKING_FEATURE`) instead, without which
+  its agent cannot ask its user anything outside plan mode. Both are its harness driver's
+  to say (:class:`~hmz.harnessdrivers.Flowing`), in `hmz.harnessdrivers.builtin.codex`.
 - Kimi Code, either hook: `yolo` in place of `auto`, which asks about what the CLI deems
-  risky, and is the mode where the agent may ask its user at all (:func:`prompting`).
+  risky, and is the mode where the agent may ask its user at all (its harness driver's
+  `flowing`, in `hmz/harnessdrivers/builtin/kimi/`).
 
 `network` is also the CLI's own web tools: on for True, off for False where the CLI can be
 told, and left as the CLI has it where it cannot (cursor-agent, mcode, omp, pi, acp). At
@@ -79,7 +82,6 @@ from hmz.flows import (
     HarnessDropped,
     HarnessError,
     HarnessKilled,
-    HarnessKind,
     HarnessMissing,
     HarnessNotInstalled,
     HarnessRefused,
@@ -107,65 +109,19 @@ __all__ = [
     "ASKING_FEATURE",
     "FAULTS",
     "MOMENTS",
-    "UNTRUSTED",
     "answer",
-    "approvals",
     "fenced",
     "fields",
     "harness_error",
-    "prompting",
     "read_shape",
     "searching",
     "verdict",
 ]
 
-#: Codex's approval policy while a PERMISSION_REQUEST hook is hung: everything but a
-#: known-safe read is asked about, over whatever sandbox the fence puts it in.
-UNTRUSTED: Final = "untrusted"
-
-#: The feature Codex's agent needs to ask its user anything outside plan mode.
+#: The feature Codex's agent needs to ask its user anything outside plan mode: what its
+#: harness driver switches on while an ASK_USER hook is hung, and a side question's copy of
+#: the agent is started without.
 ASKING_FEATURE: Final = "default_mode_request_user_input"
-
-#: The hooks Kimi Code runs at `yolo` for: its approvals, and its agent's questions.
-_KIMI_ASKS: Final = frozenset({HookKind.PERMISSION_REQUEST, HookKind.ASK_USER})
-
-
-def approvals(harness: HarnessKind, hung: frozenset[HookKind]) -> str:
-    """The approval policy a Codex session is started with over its fence's, or "".
-
-    Args:
-      harness: The CLI.
-      hung: The hooks hung on the agent now.
-
-    Returns:
-      :data:`UNTRUSTED` for Codex while a PERMISSION_REQUEST hook is hung, and "" otherwise.
-    """
-    if harness is HarnessKind.CODEX and HookKind.PERMISSION_REQUEST in hung:
-        return UNTRUSTED
-    return ""
-
-
-def prompting(harness: HarnessKind, hung: frozenset[HookKind]) -> bool:
-    """Whether a session's CLI is started so that it asks, for the hooks hung.
-
-    Kimi's `auto` asks nothing and denies the agent's questions outright, so while a
-    PERMISSION_REQUEST or an ASK_USER hook is hung it runs at `yolo`. Humanize answers every
-    request yes unless the hook says no. Read off the hooks the flow hung and nothing else:
-    the flow's own hooks on every agent it drives are what reach those hooks, not a reason to
-    ask.
-
-    Args:
-      harness: The CLI.
-      hung: The hooks hung on the agent now.
-
-    Returns:
-      True for Kimi Code while a PERMISSION_REQUEST or an ASK_USER hook is hung. Claude
-      Code's driver says the same of itself while a PERMISSION_REQUEST hook is, as what its
-      config is changed by (:class:`hmz.harnessdrivers.Flowing`).
-    """
-    if harness is HarnessKind.KIMI:
-        return not _KIMI_ASKS.isdisjoint(hung)
-    return False
 
 
 def searching(permission: Permission, *, tellable: bool) -> bool | None:

@@ -176,10 +176,13 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   module is imported from its own directory, and that directory and the site its
   `dependencies` are installed into (with `uv pip install --target`, under
   `~/.cache/hmz/harnessdrivers/<id>/`) go last on the module path, after hmz's own: nothing a
-  driver ships hides a module hmz imports. `uv` must be on the daemon's `PATH`.
+  driver ships hides a module hmz imports. hmz's own drivers, modules of hmz named whole, put
+  nothing on it. `uv` must be on the daemon's `PATH`.
   `hmz harness-drivers install` installs them, and so does the first turn of a driver found in
   a workspace; until then, asking what the driver is refuses it rather than installing
-  anything.
+  anything. A driver of hmz's own has no site: its `dependencies` are the extra of hmz named
+  after it -- DeepSeek Harness's are `hmz[dsh]` -- installed with hmz, and what is missing of
+  them is said where the harness is offered, with the line that adds them.
 - A driver is loaded once per content of its `hmz.toml`: edit it and the next ask loads it
   again, its modules imported afresh.
 - A driver that will not load -- a module that will not import, an object that is no driver,
@@ -367,11 +370,16 @@ an epic is going. A driver of the workspace's or hmz's own is not installed, and
 
 hmz's own drivers live in
 [`hmz/src/hmz/harnessdrivers/builtin/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin),
-one directory per harness. A harness hmz still drives itself has its driver in
-`hmz/src/hmz/coganchor/agents/` and its facts in hmz's tables; `hmz harness-drivers list`
-shows it as `legacy`.
+one directory per harness. `acp` is the protocol itself, the harness every CLI added by hand
+is driven as: its agent is the engine's `AcpAgent`, whose pieces (`ACP_*`, `acp_bridged`) are
+what a driver of a CLI speaking the protocol under its own name builds on, as Grok Build's
+(`grok/`) does. One needing packages of this Python, as `dsh` and `litellm` do, takes them from
+hmz's extra of its id (`hmz[dsh]`, `hmz[litellm]`), installed with hmz, rather than from a
+cache of its own. Every harness hmz ships is a driver here. A harness hmz drove itself had its
+driver in `hmz/src/hmz/coganchor/agents/` and its facts in hmz's tables, and
+`hmz harness-drivers list` shows one as `legacy`; none is left.
 
-Moving one of those into a driver is adding its directory under `builtin/` -- the profile out
+Moving one of those into a driver was adding its directory under `builtin/` -- the profile out
 of `coganchor/backends.py`, the agent and config out of `coganchor/agents/`, and each table's
 entry as the record of the capability that replaces it -- and deleting every entry it had in
 the tables. The test `test_no_harness_is_both_a_builtin_driver_and_a_legacy_entry`

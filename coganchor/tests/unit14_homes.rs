@@ -648,7 +648,10 @@ fn what_a_merge_made_its_own_is_never_written_back() {
         variable: s(""),
         default: s(".gemini/antigravity-cli"),
         flag: s("--app_data_dir"),
-        merges: vec![(s("hmz.coganchor.agents.agy:_agents"), s("null"))],
+        merges: vec![(
+            s("hmz.harnessdrivers.builtin.agy.agy_agent:_agents"),
+            s("null"),
+        )],
         ..Virtual::default()
     };
 
@@ -998,8 +1001,12 @@ fn a_pi_models_file_that_is_not_plain_json_is_refused() {
     write(&tmp.path.join("models.json"), "{ // theirs\n}\n");
     let said = json!({"named": "humanize-x", "declared": {"baseUrl": "http://gw"}});
 
-    let error =
-        mergers::merge("hmz.coganchor.agents.pi:_declare", &tmp.path, &said).expect_err("refused");
+    let error = mergers::merge(
+        "hmz.harnessdrivers.builtin.pi.agent:_declare",
+        &tmp.path,
+        &said,
+    )
+    .expect_err("refused");
 
     assert!(
         error
@@ -1012,8 +1019,12 @@ fn a_pi_models_file_that_is_not_plain_json_is_refused() {
             .contains(r#"{"humanize-x": {"baseUrl": "http://gw"}}"#)
     );
     write(&tmp.path.join("models.json"), "{\"providers\": []}");
-    let error =
-        mergers::merge("hmz.coganchor.agents.pi:_declare", &tmp.path, &said).expect_err("refused");
+    let error = mergers::merge(
+        "hmz.harnessdrivers.builtin.pi.agent:_declare",
+        &tmp.path,
+        &said,
+    )
+    .expect_err("refused");
     assert!(error.to_string().contains("holds no providers by name"));
 }
 
@@ -1046,7 +1057,7 @@ fn codex_rules_link_the_users_own_and_write_humanizes_beside() {
     symlink(&theirs, tmp.path.join("home/rules")).expect("linked");
 
     mergers::merge(
-        "hmz.coganchor.agents.codex:_ruled",
+        "hmz.harnessdrivers.builtin.codex.agent:_ruled",
         &tmp.path.join("home"),
         &json!(["hmz-git"]),
     )

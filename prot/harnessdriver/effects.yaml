@@ -1,7 +1,10 @@
 # {source:name} is a value known only at run time: {driver:root} the directory holding a harness
 # driver's hmz.toml, wherever it was found (.hmz/harnessdrivers, ${XDG_DATA_HOME}/hmz/harnessdrivers,
 # a flowverse's harnessdrivers, or hmz's own harnessdrivers/builtin), and {driver:site} the site
-# its dependencies are installed into, under ${XDG_CACHE_HOME}/hmz/harnessdrivers/.
+# its dependencies are installed into, under ${XDG_CACHE_HOME}/hmz/harnessdrivers/; {harness:home}
+# a harness's real home, where its variable moves it or else its default under ${HOME}, or a copy
+# of it laid out as it; {workspace} the directory a session works in, {workspace:above} each
+# directory above it, and {agy:entry} a path an entry of agy's skills.json or plugins.json names.
 # These are the effects of hmz.harnessdrivers itself: the interface a harness driver implements
 # and the engine re-exports it is written with, loaded into the process that drives the CLI --
 # the daemon's (prot/daemon/effects.yaml), which finds, installs and loads drivers. What a
@@ -19,21 +22,39 @@ filesystem:
     - "{driver:root}/hmz.toml"  # [driver] object, and the stamp a driver is reloaded by
     - "{driver:root}/**"  # the driver's modules, imported
     - "{driver:site}/**"  # what it depends on, imported, and the .pth files there
-  write: []
-  create: []
+    - /Library/Application Support/Antigravity/admin_settings.json  # used by hmz's built-in agy driver: the managed admin settings agy runs under, read and never written
+    - ${PROGRAMDATA}/Antigravity/admin_settings.json  # used by hmz's built-in agy driver: the same, on Windows
+    - /etc/antigravity/admin_settings.json  # used by hmz's built-in agy driver: the same, elsewhere
+    - "{harness:home}/**"  # used by hmz's built-in agy driver: ~/.gemini/antigravity-cli, its conversations, their summaries and the workspaces they were opened in, read-only for a trace and a chat's list
+    - ${HOME}/.gemini/**  # used by hmz's built-in agy driver: its config, AGENTS.md and GEMINI.md, fingerprinted so that a change restarts the process held open
+    - "{workspace}/**"  # used by hmz's built-in agy driver: the same of the workspace's: .agents/, .agent/, AGENTS.md, GEMINI.md
+    - "{workspace:above}/.agents/**"  # used by hmz's built-in agy driver: the same, of each directory above it
+    - "{workspace:above}/.agent/**"
+    - "{workspace:above}/AGENTS.md"
+    - "{workspace:above}/GEMINI.md"
+    - "{workspace:above}/.git"  # used by hmz's built-in agy driver: whether it is the repository, which entries are relative to
+    - "{agy:entry}"  # used by hmz's built-in agy driver: fingerprinted, as the files above
+  write:
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in agy driver: Humanize's agents, written into the agents/ of the virtual home a process of agy starts in
+  create:
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in agy driver: the same
   delete: []
-  tmpdir: false
+  tmpdir: true  # used by hmz's built-in agy driver: ~hmz.* per agent and per session, the plugin carrying the flow's callbacks, removed with it
 
 network:
   outbound: []
   listen: []
 
 env:
-  read: []
+  read:
+    - PROGRAMDATA  # used by hmz's built-in agy driver: where Windows keeps its admin settings
+    - HOME  # used by hmz's built-in agy driver: where ~/.gemini is
+    - TMPDIR  # used by hmz's built-in agy driver: where its ~hmz.* directories are made
   write: []
 
 subprocess:
-  exec: []
+  exec:
+    - agy  # used by hmz's built-in agy driver: the CLI, held open on --input-format stream-json or run once with --print, and `agy models`
   ipc: []
 
 system:

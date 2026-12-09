@@ -23,9 +23,10 @@ hook has kept one waiting for :data:`HOOK_TIMEOUT` -- a question excepted, which
 person. A hook hung while a turn is running reaches the moments of that turn that come later,
 except the few that decide how a CLI is started, which take hold from the next turn:
 PRE_TOOL_USE on a CLI that gates its tools with a hook table of its own, and the hooks
-:mod:`~hmz.runtime.flowing.harnessing` starts a CLI asking for -- Codex's `untrusted`
-approvals and its asking feature, whose app server is started again between two turns for
-it, and Kimi Code's `yolo`.
+a CLI is started asking for -- Codex's `untrusted` approvals and its asking feature, which
+its harness driver sets (:class:`~hmz.harnessdrivers.Flowing`) and whose app server is
+started again between two turns for it, and Kimi Code's `yolo`
+(:mod:`~hmz.runtime.flowing.harnessing`).
 
 What a hook answers is done where the CLI waits for it. A PRE_TOOL_USE hook refuses a tool on
 a CLI that gates its tools (Claude Code, Qwen Code) and watches one already reached for on
@@ -184,11 +185,11 @@ _DRAIN: Final = 30.0
 
 #: The harnesses driven as a package of this Python rather than as a program, by the module
 #: that says the package is installed.
-_PACKAGES: Final = {"dsh": "deepseek_harness", "litellm": "litellm"}
+_PACKAGES: Final[dict[str, str]] = {}
 
 #: The CLIs whose answer to a permission request carries no reason, which a refusal's reason
-#: is steered into the turn for instead: Codex's approvals are a decision and nothing else.
-_REASONLESS: Final = frozenset({HarnessKind.CODEX})
+#: is steered into the turn for instead.
+_REASONLESS: Final = frozenset[HarnessKind]()
 
 
 def _flowing(harness: str) -> Flowing | None:
@@ -1192,7 +1193,6 @@ def settled(
     Raises:
       HarnessUnrecoverable: If the CLI cannot be configured so.
     """
-    from hmz.coganchor.agents import CodexAgentConfig, KimiCodeCLIAgentConfig
     from hmz.coganchor.machines import AnchoredConfig
 
     here = os.path.expanduser(workdir or os.getcwd())  # noqa: PTH109, PTH111
@@ -1220,17 +1220,8 @@ def settled(
         "fence": fence,
     }
     said = _flowing(harness)
-    if said is not None:
-        if said.configure is not None:
-            changes.update(said.configure(config, frozenset(hung)))
-    elif isinstance(config, CodexAgentConfig):
-        feature = harnessing.ASKING_FEATURE
-        rest = tuple(one for one in config.features if one[0] != feature)
-        asks = ((feature, True),) if HookKind.ASK_USER in hung else ()
-        changes["features"] = rest + asks
-        changes["approvals"] = harnessing.approvals(harness, hung)
-    if said is None and isinstance(config, KimiCodeCLIAgentConfig):
-        changes["asks"] = harnessing.prompting(harness, hung)
+    if said is not None and said.configure is not None:
+        changes.update(said.configure(config, frozenset(hung)))
     try:
         return dataclasses.replace(config, **changes)
     except ValueError as refused:
@@ -1685,7 +1676,8 @@ class HarnessSession:
 
         Raises:
           BudgetExceeded: For a turn whose limits are already spent.
-          HarnessUnrecoverable: For a grok turn the flow's own callbacks cannot be offered in.
+          HarnessUnrecoverable: For a turn the flow's own callbacks cannot be offered in, as
+            the harness's driver says.
         """
         _refuse_spent(request.limits)
         fence = self._agent.config.fence
@@ -1694,21 +1686,6 @@ class HarnessSession:
             why = said.unoffered(fence) if said.unoffered and self._tools else None
             if why is not None:
                 raise HarnessUnrecoverable(f"{self._driver.harness}: {why}")
-        elif (
-            self._driver.harness is HarnessKind.GROK
-            and self._tools
-            and fence is not None
-            and not fence.writes
-        ):
-            # Grok Build takes the flow's tools only over the conversation it holds open, and
-            # holds open only a fence that writes somewhere: one that writes nothing is an
-            # allowlist of tools, which only `grok -p` carries, and `grok -p` takes no MCP
-            # server. Refused here, before the turn, so that whether the flow's tools reach
-            # grok turns on the fence alone.
-            raise HarnessUnrecoverable(
-                f"{self._driver.harness}: a turn whose fence writes nothing cannot be "
-                "offered the flow's own callbacks"
-            )
         goal = (
             request.prompt.startswith(_GOAL)
             and GoalCommandAgentMixin in self._driver.capabilities

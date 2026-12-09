@@ -52,40 +52,8 @@ _EVERY = 1.0
 
 #: What each backend's log calls each kind of token. A kind is named the same thing wherever
 #: it is counted, so that one flow reading two backends reads one word for one thing -- and
-#: so that the prices, which are per kind, can be put against any of them. Codex's rollout is
-#: the odd one out: its `input_tokens` has the cached reads inside it, so the read is taken
-#: back out rather than paid for twice.
-_KINDS: dict[str, tuple[tuple[str, str], ...]] = {
-    "dsh": (
-        ("input", "inputTokens"),
-        ("output", "outputTokens"),
-        ("cache_read", "cacheReadTokens"),
-        ("cache_write", "cacheWriteTokens"),
-    ),
-    "codex": (
-        ("input", "input_tokens"),
-        ("output", "output_tokens"),
-        ("cache_read", "cached_input_tokens"),
-    ),
-    "mcode": (
-        ("input", "input"),
-        ("output", "output"),
-        ("cache_read", "cacheRead"),
-        ("cache_write", "cacheWrite"),
-    ),
-    "litellm": (
-        ("input", "input"),
-        ("output", "output"),
-        ("cache_read", "cache_read"),
-        ("cache_write", "cache_write"),
-    ),
-    "kimi": (
-        ("input", "inputOther"),
-        ("output", "output"),
-        ("cache_read", "inputCacheRead"),
-        ("cache_write", "inputCacheCreation"),
-    ),
-}
+#: so that the prices, which are per kind, can be put against any of them.
+_KINDS: dict[str, tuple[tuple[str, str], ...]] = {}
 
 
 #: Where the cache writes a row says went to a cache kept for an hour are counted beside the
@@ -165,35 +133,6 @@ def reported(backend: str) -> frozenset[str]:
     return frozenset(kind for kind, _ in _KINDS.get(backend, ()))
 
 
-def _kinds(backend: str, usage: dict[str, Any]) -> dict[str, float]:
-    """One row's usage, under the names every kind is counted by here.
-
-    Args:
-      backend: Whose log the row came out of.
-      usage: The usage as that backend wrote it.
-
-    Returns:
-      Tokens by kind, holding only the kinds this backend actually reported -- a kind that is
-      not here is one it does not report, which is not the same as one it reports as nothing.
-    """
-    broken = {
-        kind: float(usage.get(named) or 0)
-        for kind, named in _KINDS.get(backend, ())
-        if usage.get(named)
-    }
-    if backend == "codex" and "cache_read" in broken:
-        # Codex counts its cached reads inside the input rather than beside it, and a token
-        # priced as an input and again as a cached read is a token billed twice. A prompt
-        # that was wholly cached leaves no plain input at all, and is written down as having
-        # none rather than as having nought of it.
-        rest = broken.get("input", 0.0) - broken["cache_read"]
-        if rest > 0:
-            broken["input"] = rest
-        else:
-            broken.pop("input", None)
-    return broken
-
-
 def _spent(
     backend: str, row: dict[str, Any]
 ) -> tuple[str | None, int, dict[str, float], str | None]:
@@ -204,8 +143,7 @@ def _spent(
     that produced it, and names the model on it -- which is how a sub-agent's cheaper model is
     counted as itself. Codex writes a `token_count` event whose `last_token_usage` is the
     request that just came back, the `total_token_usage` beside it being the thread so far.
-    Kimi writes a `turn.step.completed` whose usage is that step's. MiniMax Code writes each
-    answer with the usage of the request it came back on.
+    Kimi writes a `turn.step.completed` whose usage is that step's.
 
     Two of them say one request more than once. Claude writes a row per block of a message --
     its thinking, its words, each tool it calls -- and puts the whole of the request's usage
@@ -228,51 +166,7 @@ def _spent(
     """
     if (packaged := _tallying(backend)) is not None:
         return packaged.spent(row)
-    if backend == "dsh":
-        if row.get("type") != "assistant/message":
-            return None, 0, {}, None
-        data: dict[str, Any] = row.get("data") or {}
-        message: dict[str, Any] = data.get("message") or {}
-        source: dict[str, Any] = message.get("source") or {}
-        usage: dict[str, Any] = data.get("usage") or {}
-        broken = _kinds(backend, usage)
-        return (
-            str(source.get("model") or "") or None,
-            int(sum(broken.values())),
-            broken,
-            None,
-        )
-    if backend in ("mcode", "litellm"):
-        # One record per message of the conversation, and an answer carries what the request
-        # it came back on cost, under pi's names -- the cache beside the input, not inside it
-        # -- and the provider and model that answered, which is what it is counted against.
-        # litellm's conversations are written by Humanize in the same shape, its model
-        # already carrying the provider in front.
-        said: dict[str, Any] = row.get("message") or {}
-        if said.get("role") != "assistant":
-            return None, 0, {}, None
-        broken = _kinds(backend, said.get("usage") or {})
-        answering = f"{said.get('provider') or ''}/{said.get('model') or ''}".strip("/")
-        return answering or None, int(sum(broken.values())), broken, None
-    envelope: dict[str, Any] = row.get("envelope") or {}
-    payload: dict[str, Any] = row.get("payload") or envelope.get("payload") or {}
-    if backend == "codex":
-        info: dict[str, Any] = payload.get("info") or {}
-        counted: dict[str, Any] = info.get("last_token_usage") or {}
-        # The thread so far, which is what names the request: it rises with every one that
-        # comes back, and a row that says it again unmoved is the last request said again.
-        thread: object = info.get("total_token_usage")
-        # The total is Codex's own rather than what the kinds add up to: a rollout row naming
-        # only the total still says what that request cost, and that is what is counted.
-        return (
-            None,
-            int(counted.get("total_tokens") or 0),
-            _kinds(backend, counted),
-            json.dumps(thread, sort_keys=True) if thread else None,
-        )
-    spent: dict[str, Any] = payload.get("usage") or {}
-    broken = _kinds("kimi", spent)
-    return None, int(sum(broken.values())), broken, None
+    return None, 0, {}, None
 
 
 def _moment(said: object) -> float | None:
@@ -321,11 +215,6 @@ def _written(backend: str, row: dict[str, Any]) -> float | None:
     """
     if (packaged := _tallying(backend)) is not None:
         return packaged.written(row)
-    if backend == "dsh":
-        return _moment(row.get("time"))
-    if backend in ("mcode", "litellm"):
-        said: dict[str, Any] = row.get("message") or {}
-        return _moment(said.get("timestamp") or row.get("timestamp"))
     envelope: dict[str, Any] = row.get("envelope") or {}
     return _moment(row.get("timestamp") or envelope.get("timestamp"))
 

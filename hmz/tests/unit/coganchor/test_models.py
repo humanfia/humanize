@@ -329,45 +329,6 @@ def test_ask_claude_refused_says_why(
     assert models.offered("claude") == ()
 
 
-def test_ask_codex_reads_the_listed_models(backend: Callable[..., Ran]) -> None:
-    ran = backend(
-        json.dumps(
-            {
-                "models": [
-                    {
-                        "slug": "gpt-5.6-sol",
-                        "visibility": "list",
-                        "supported_reasoning_levels": [
-                            {"effort": "high"},
-                            {"effort": "low"},
-                        ],
-                    },
-                    {"slug": "review-only", "visibility": "hide"},
-                    {"slug": "gpt-5", "visibility": "list"},
-                ]
-            }
-        )
-    )
-    profile = backends.named("codex")
-    assert profile is not None
-    assert models.ask("codex") == (
-        Model("gpt-5.6-sol", ("high", "low")),
-        Model("gpt-5", profile.efforts),
-    )
-    assert ran.argv[1:] == ["debug", "models"]
-
-
-@pytest.mark.parametrize(
-    ("said", "error"), [("not json", ValueError), ("[1]", TypeError)]
-)
-def test_ask_codex_that_says_something_else(
-    backend: Callable[..., Ran], said: str, error: type[Exception]
-) -> None:
-    backend(said)
-    with pytest.raises(error):
-        models.ask("codex")
-
-
 def test_ask_kimi_reads_its_providers(backend: Callable[..., Ran]) -> None:
     backend(
         json.dumps(
@@ -387,47 +348,6 @@ def test_ask_kimi_reads_its_providers(backend: Callable[..., Ran]) -> None:
     )
 
 
-def test_ask_pi_reads_its_table(backend: Callable[..., Ran]) -> None:
-    profile = backends.named("pi")
-    assert profile is not None
-    backend(
-        "provider  model           context\n"
-        "anthropic claude-opus-5   1M\n"
-        "\n"
-        "lonely\n"
-        "openai    gpt-5.6-sol     400K\n"
-    )
-    assert [one.name for one in models.ask("pi")] == [
-        "anthropic/claude-opus-5",
-        "openai/gpt-5.6-sol",
-    ]
-
-
-def test_ask_omp_reads_the_efforts_each_model_says_it_takes(
-    backend: Callable[..., Ran],
-) -> None:
-    ran = backend(
-        json.dumps(
-            {
-                "models": [
-                    {
-                        "selector": "deepseek/deepseek-v4-flash",
-                        "reasoning": True,
-                        "thinking": ["low", "high", "max"],
-                    },
-                    {"selector": "groq/llama-x", "reasoning": False, "thinking": None},
-                    {"id": "unnamed", "reasoning": True, "thinking": ["low"]},
-                ]
-            }
-        )
-    )
-    assert [(one.name, one.efforts) for one in models.ask("omp")] == [
-        ("deepseek/deepseek-v4-flash", ("max", "high", "low", "off")),
-        ("groq/llama-x", ()),
-    ]
-    assert ran.argv[1:] == ["models", "--json"]
-
-
 def test_ask_agy_reads_the_effort_off_the_name(backend: Callable[..., Ran]) -> None:
     profile = backends.named("agy")
     assert profile is not None
@@ -445,43 +365,6 @@ def test_ask_agy_reads_the_effort_off_the_name(backend: Callable[..., Ran]) -> N
     )
 
 
-def test_ask_grok_reads_the_marked_lines(backend: Callable[..., Ran]) -> None:
-    backend(
-        "Signed in with an API key.\n"
-        "Default model: grok-5\n"
-        "* grok-5 (default)\n"
-        "- grok-5-mini\n"
-        "- \n"
-    )
-    assert [one.name for one in models.ask("grok")] == ["grok-5", "grok-5-mini"]
-
-
-def test_ask_cursor_offers_the_rungs_its_list_spells(
-    backend: Callable[..., Ran],
-) -> None:
-    backend(
-        "Available models\n"
-        "\n"
-        "\x1b[1mauto\x1b[0m - Auto (current)\n"
-        "gpt-5.2 - GPT-5.2\n"
-        "gpt-5.2-low - GPT-5.2 Low\n"
-        "gpt-5.2-xhigh - GPT-5.2 Extra High\n"
-        "gpt-5-low-fast - GPT-5 Low Fast\n"
-        "gpt-5-extra-high (default)\n"
-        "composer-2.5\n"
-        "Tip: use --model to choose one\n"
-    )
-    assert models.ask("cursor-agent") == (
-        Model("auto", ()),
-        Model("gpt-5.2", ("xhigh", "low")),
-        Model("gpt-5.2-low", ("low",)),
-        Model("gpt-5.2-xhigh", ("xhigh",)),
-        Model("gpt-5-low-fast", ("low",)),
-        Model("gpt-5-extra-high", ("extra-high",)),
-        Model("composer-2.5", ()),
-    )
-
-
 @pytest.mark.parametrize("cli", ["opencode", "mimo"])
 def test_ask_opencode_and_mimo_read_provider_ids(
     backend: Callable[..., Ran], cli: str
@@ -491,35 +374,6 @@ def test_ask_opencode_and_mimo_read_provider_ids(
         "anthropic/claude-opus-5",
         "openai/gpt-5",
     ]
-
-
-def test_ask_mcode_puts_the_selected_model_first(backend: Callable[..., Ran]) -> None:
-    backend(
-        json.dumps(
-            {
-                "providers": [
-                    {
-                        "providerId": "gw",
-                        "models": [
-                            {"modelId": "a"},
-                            {"modelId": "b", "selected": True},
-                        ],
-                    },
-                    {
-                        "providerId": "off",
-                        "enabled": False,
-                        "models": [{"modelId": "c"}],
-                    },
-                    {"providerId": "x", "models": [{"modelId": ""}]},
-                ]
-            }
-        )
-    )
-    found = models.ask("minimax")
-    assert [one.name for one in found[:2]] == ["gw/b", "gw/a"]
-    assert all(one.efforts == () for one in found[:2])
-    assert "off/c" not in [one.name for one in found]
-    assert len(found) > 2  # MiniMax's own after what was added
 
 
 @pytest.mark.parametrize("cli", ["dsh", "qwen"])

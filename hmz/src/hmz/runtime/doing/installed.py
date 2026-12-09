@@ -22,8 +22,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hmz.coganchor.backends import (
-    DSH_SDK,
-    LITELLM_SDK,
     named,
     profiles,
     program,
@@ -42,23 +40,12 @@ __all__ = ["adding", "installable", "installed", "ready_to_open"]
 #: half an extra is a backend that starts and then stops somewhere further in. A backend
 #: named here without its extra is offered with the line that adds it rather than hidden,
 #: because somebody who has the CLI and not the package is owed the difference.
-_EXTRAS = {
-    "dsh": ("deepseek_harness", "dotenv"),
-    "kimi": ("websockets",),
-    "litellm": ("litellm",),
-}
+_EXTRAS: dict[str, tuple[str, ...]] = {}
 
 #: What each backend behind an extra is missing when it is missing, and the packages of that
 #: extra: the line for a Humanize installed from a repository or a checkout, which an index
 #: has no `hmz[...]` of.
-_LINES = {
-    "dsh": ("DeepSeek Harness is not installed", f"'{DSH_SDK}' 'python-dotenv>=1.2.3'"),
-    "kimi": (
-        "Kimi Code is installed, but the websockets package is not",
-        "'websockets>=15,<18'",
-    ),
-    "litellm": ("litellm is not installed", f"'{LITELLM_SDK}'"),
-}
+_LINES: dict[str, tuple[str, str]] = {}
 
 
 def installed(accounts: Accounts) -> dict[str, tuple[Model, ...]]:
@@ -177,10 +164,10 @@ def _has_extra(backend: str) -> bool:
 
 def _is_here(backend: str) -> bool:
     """Whether the program a backend's turns are taken by is on this machine."""
-    # dsh is driven through its SDK rather than its CLI, and litellm is a model called from
-    # this process, so for neither is there a program to look for.
+    # A harness driver may say it starts no program -- litellm's, a model called from this
+    # process, does -- and then there is no program to look for.
     said = _installing(backend)
-    if said.programless if said is not None else backend in ("dsh", "litellm"):
+    if said is not None and said.programless:
         return True
     # A CLI somebody added is started by the command they gave rather than by its own name.
     if (added := speaking().get(backend)) is not None:
@@ -195,10 +182,11 @@ def ready_to_open(backend: str, where: Path) -> bool:
     """Whether an installed backend may be chosen without somebody choosing it.
 
     A CLI on ``PATH`` is there because somebody installed it, and installing it is a choice
-    about what to run agents on. DeepSeek Harness is different: what says it is here is a
-    package, which somebody may have added for one agent rather than for all of them, and
-    which says nothing about whether its local account has been configured. It remains
-    installed and selectable without a key, but must not make a new prompt look ready to run.
+    about what to run agents on. A harness driver may say otherwise (`Installing.ready`):
+    DeepSeek Harness's, whose package somebody may have added for one agent rather than for
+    all of them, and which says nothing about whether its local account has been configured.
+    It remains installed and selectable without a key, but must not make a new prompt look
+    ready to run.
 
     Args:
       backend: The backend being considered as the implicit fallback.
@@ -210,15 +198,4 @@ def ready_to_open(backend: str, where: Path) -> bool:
       falls back to doing work with.
     """
     said = _installing(backend)
-    if said is not None:
-        return said.ready(where) if said.ready is not None else True
-    if backend == "litellm":
-        return False
-    if backend != "dsh":
-        return True
-
-    # Local so discovering ordinary CLIs does not import any agent implementation. The SDK
-    # runtime itself remains lazy inside the dsh driver and is not started by this check.
-    from hmz.coganchor.agents.dsh import native_ready
-
-    return native_ready(where)
+    return said is None or said.ready is None or said.ready(where)

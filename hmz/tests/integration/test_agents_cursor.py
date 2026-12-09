@@ -14,16 +14,17 @@ from typing import TYPE_CHECKING
 import pytest
 from pydantic import BaseModel
 
+from hmz.coganchor import models
 from hmz.coganchor.agents import (
     SUBAGENTS,
-    CursorAgent,
-    CursorAgentConfig,
     Failed,
     Moment,
     Occasion,
     ReflectiveTool,
 )
 from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers.builtin.cursor_agent.agent import CursorAgent, CursorAgentConfig
+from hmz.model.accounts import Model
 from tests.homes import setting
 from tests.integration.doubles_agents import MCP, Standins, kinds, standins
 
@@ -206,3 +207,28 @@ def test_the_flows_tools_are_a_server_of_the_user_level_beside_theirs(
     assert session("servers") == "mine"
     assert json.loads(theirs.read_text()) == said
     assert all("--approve-mcps" not in one.argv for one in cursor.calls())
+
+
+#: A stand-in `cursor-agent --list-models`: the heading, a coloured line, and the tip.
+LISTS = r"""
+print("Available models\n")
+print("\x1b[1mauto\x1b[0m - Auto (current)")
+print("gpt-5.2 - GPT-5.2")
+print("gpt-5.2-low - GPT-5.2 Low")
+print("composer-2.5")
+print("Tip: use --model to choose one")
+"""
+
+
+@pytest.mark.usefixtures("asking")
+def test_its_models_are_asked_through_its_builtin_driver(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = standins(tmp_path, monkeypatch)
+    held.install("cursor-agent", LISTS)
+    assert models.ask("cursor-agent") == (
+        Model("auto", ()),
+        Model("gpt-5.2", ("low",)),
+        Model("gpt-5.2-low", ("low",)),
+        Model("composer-2.5", ()),
+    )

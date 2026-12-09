@@ -24,8 +24,6 @@ from hmz.coganchor.agents import (
     SUBAGENTS,
     Budget,
     Failed,
-    MiniMaxCodeAgent,
-    MiniMaxCodeAgentConfig,
     Moment,
     Occasion,
     ReflectiveTool,
@@ -33,6 +31,10 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.watchdog import WATCHDOG
 from hmz.coganchor.gateway import gatewayable
+from hmz.harnessdrivers.builtin.mcode.mcode_agent import (
+    MiniMaxCodeAgent,
+    MiniMaxCodeAgentConfig,
+)
 from tests.homes import rehome, setting
 from tests.integration.doubles_agents import (
     Endpoint,

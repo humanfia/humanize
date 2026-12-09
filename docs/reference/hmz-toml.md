@@ -287,7 +287,9 @@ answers its harness before Humanize's own tables do.
 
 `hmz harness-drivers install` installs `dependencies` as an env driver's are, into
 `~/.cache/hmz/harnessdrivers/<id>/<digest>/site/`, which goes last on the module path of the
-process the driver is imported into.
+process the driver is imported into. A driver built into Humanize is the exception: its
+`dependencies` are Humanize's extra of its id (`hmz[dsh]`), installed with Humanize and never
+into a site of their own.
 
 ## Where each type is taken
 

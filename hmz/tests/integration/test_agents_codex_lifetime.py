@@ -17,13 +17,13 @@ import pytest
 
 from hmz.coganchor.agents import (
     AgentBase,
-    CodexAgent,
     Event,
     Failed,
     SessionBase,
     Stopped,
 )
 from hmz.coganchor.homes import Home
+from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
 from tests.integration.doubles_agents import Standins, standins
 from tests.integration.test_agents_codex import CODEX, CONFIG
 

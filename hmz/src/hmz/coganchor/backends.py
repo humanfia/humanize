@@ -50,9 +50,8 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     "ALIKE",
-    "DSH_SDK",
     "FAULTS",
-    "LITELLM_SDK",
+    "LITELLM_WAYS",
     "ORDER",
     "PROFILES",
     "ROUTED",
@@ -72,6 +71,7 @@ __all__ = [
     "installing",
     "journalled",
     "named",
+    "owned",
     "profiles",
     "program",
     "reachable",
@@ -308,43 +308,6 @@ SIGNS: tuple[Sign, ...] = (
 )
 
 
-#: What codex calls its reasoning levels. Which of them a model takes differs across its
-#: models, and codex says which where it says what it runs.
-_CODEX = ("ultra", "max", "xhigh", "high", "medium", "low")
-
-#: What Kimi Code calls its thinking levels. It says which its models take too, and they
-#: differ: this is the ladder, not a promise that every model has every rung.
-_KIMI = ("max", "high", "medium", "low")
-
-#: What pi calls its thinking levels, hardest first. `off` is the model asked not to think at
-#: all, which is an effort like any other here: it is the least of them, not the absence of a
-#: setting.
-_PI = ("max", "xhigh", "high", "medium", "low", "minimal", "off")
-
-#: What the official DeepSeek adapter in DeepSeek Harness calls its reasoning levels, hardest
-#: first, as `@deepseek-ai/dsh-llm-deepseek` enumerates them in its own config schema:
-#: `reasoningEffort` is a union of `off`, `low`, `high` and `max`. `off` is the model asked
-#: not to reason, which is a rung like any other here rather than the absence of a setting --
-#: the absence is the adapter sending no reasoning level at all, which is what an agent whose
-#: effort never reaches the composition would get.
-_DSH = ("max", "high", "low", "off")
-
-#: The SDK dsh is driven through, written the way somebody installing it by hand has to write
-#: it. Both bounds are the point of the line: the floor is the profile-and-patch surface the
-#: driver is written against, which 0.1.2a3 introduced in place of the one before it, and the
-#: ceiling is the release it was read against, since the SDK is pre-release and has moved
-#: that surface before. Said in one place because it is said in three -- the line offered
-#: when the backend is missing, the one the interface prints, and the one the driver raises
-#: -- and three hand-copies of a version range are three chances to leave one of them at the
-#: old bound. It MUST be kept in step with `hmz/pyproject.toml`, the copy that binds.
-DSH_SDK = "deepseek-harness-sdk>=0.1.5rc1,<0.1.6"
-
-#: What Grok Build calls its reasoning levels, hardest first, which is what it says when it
-#: is given one it has not got: `unknown effort level; use one of: xhigh, high, medium, low`.
-#: Written as it enumerates them rather than as the fuller ladders beside it: a rung it
-#: refuses is a turn that never starts, and it refuses one before it does anything else.
-_GROK = ("xhigh", "high", "medium", "low")
-
 #: What a gateway is asked for, whichever backend is being pointed at one: where it is and
 #: what it takes. Written once because it is one question -- an endpoint speaking a vendor's
 #: protocol is the same arrangement whoever is dialling it.
@@ -352,2206 +315,123 @@ _GATEWAY = (
     "an endpoint speaking this CLI's own protocol -- a proxy, a router, another vendor"
 )
 
-#: What Antigravity CLI calls its reasoning levels, hardest first.
-_AGY = ("high", "medium", "low")
 
-#: What MiniMax Code calls a reasoning effort, hardest first, as 0.5.9's own model table writes
-#: them for the one model of its own that takes any: `max`, `xhigh`, `high`, `medium` and
-#: `low`, beside a `default` that is the absence of one and so is not a rung here. Its other
-#: models take none at all, and are refused a turn given `--effort` rather than run at some
-#: other strength -- which is why what a model takes is the catalogue's to say, per model.
-_MCODE = ("max", "xhigh", "high", "medium", "low")
-
-#: What Cursor calls a reasoning effort, hardest first. Not a flag of its own, and -- on a
-#: signed-in account -- not the bracket its `--help` still documents either: `cursor-agent
-#: models` lists the rung as a suffix of the id, `gpt-5.2-low` beside `gpt-5.2`, and an
-#: account asked for `gpt-5.2[effort=low]` answers `Cannot use this model` with that same
-#: list. So these are the words its own ids are spelled with, read off the catalogue of a
-#: live account on 2026-09-17: seven of them rather than three, `gpt-5.6-sol-none` through
-#: `claude-opus-4-8-max`, with `muse-spark-1.3-minimal` under `low`.
-#:
-#: `extra-high` is the eighth and it is one model's spelling of `xhigh`: `gpt-5.5-extra-high`
-#: is the only id on that account written that way. It is here because what this list is for
-#: is telling a rung in an id from the rest of the id, and a rung nothing here knows the
-#: spelling of is one that reads as `high` -- a model named one rung under what it runs.
-#: Which rungs a given model actually has is the catalogue's to say and not this list's: the
-#: ladder is the vocabulary, and `hmz.coganchor.models` narrows it per model to the ids the
-#: account was offered.
-_CURSOR = ("max", "xhigh", "extra-high", "high", "medium", "low", "minimal", "none")
-
-#: What litellm passes on as a reasoning effort, hardest first: its `reasoning_effort`, which it
-#: translates into each provider's own wording and leaves off for a model that takes none.
-_LITELLM = ("high", "medium", "low", "minimal", "none")
-
-#: The litellm the `[litellm]` extra installs, written the way somebody installing it by hand
-#: has to write it. It MUST be kept in step with `hmz/pyproject.toml`, the copy that binds.
-LITELLM_SDK = "litellm>=1.105"
-
-#: The MCP servers a project's `.mcp.json` has a CLI spawn over stdio, and the command one
-#: over HTTP asks for its headers. Read by more than one CLI, Claude's spelling being theirs.
-_MCP_JSON = Launcher(
-    ".mcp.json", ("mcpServers.*.command", "mcpServers.*.headersHelper")
-)
-
-#: Every backend Humanize drives, as each of them reported itself. Codex says which efforts
-#: each of its models takes and they differ, so they are written down as it gave them.
-PROFILES = (
-    Profile(
-        name="agy",
-        # Its MCP servers, its hooks -- a table per hook name, of events -- and the plugins
-        # it loads out of the workspace's `.agents`, each of which may bring both.
-        launchers=(
-            Launcher(".agents/mcp_config.json", ("mcpServers.*.command",)),
-            Launcher(".agents/hooks.json", ("*.*.*.hooks.*.command",)),
-            Launcher(".agents/plugins/"),
-        ),
-        # Its log is every request going to `daily-cloudcode-pa`, the binary names the plain
-        # one beside it, the sign-in is refreshed at `oauth2` and read back at `www`'s
-        # userinfo, and the key way talks to the Gemini API. Its eligibility check fetches the
-        # account's profile picture from `lh3` and refuses to start a turn when it cannot
-        # (agy 1.2.12). The feature-flag host it also names is left out: nothing it does fails
-        # without it.
-        hosts=(
-            "cloudcode-pa.googleapis.com",
-            "daily-cloudcode-pa.googleapis.com",
-            "oauth2.googleapis.com",
-            "www.googleapis.com",
-            "generativelanguage.googleapis.com",
-            "lh3.googleusercontent.com",
-        ),
-        # Told by the agent a turn is started as, which is one of Humanize's without the web's
-        # two tools where it may not search: agy has no flag or setting that takes one away.
-        searches=True,
-        aliases=("agy", "antigravity"),
-        # `--conversation` picks one back up and that is the whole of what it offers: there
-        # is no flag that says carry this one into another. Still true of agy 1.2.2, checked
-        # on 2026-09-15 against its own `--help` and its subcommands. It does know how to
-        # fork -- `/fork` is one of the commands it answers at a prompt -- but print mode
-        # answers only the read-only ones of those, so there is nothing a turn taken here
-        # could say to reach it and nothing that would hand back the second id a clone is.
-        forks=False,
-        # Nothing moves it: no variable of its own, and neither `XDG_CONFIG_HOME` nor the
-        # names its siblings use are read. Only the home directory it is under, and a hidden
-        # flag. So there is no variable to name here, and `directory()` reads the one place.
-        home_var="",
-        home_dir=".gemini/antigravity-cli",
-        # That flag, which is what names a virtual home to it. Relative to `~/.gemini` and
-        # never absolute -- `must not be absolute`, agy 1.3.4 says -- so a home elsewhere is
-        # named by climbing out of there.
-        home_flag="--app_data_dir",
-        # One database per conversation, whose `steps` hold their payload as protobuf --
-        # so a file per session after all, which is what makes it a directory that can be
-        # staged and a conversation that can be read back. Not lines appended to, though:
-        # a row is rewritten in place, so what has been spent is asked of the reader afresh
-        # rather than counted off the bytes that arrived since the last look.
-        logs=("conversations/{ident}.db",),
-        # agy 1.2.3, traced through a turn and one more in the same conversation: its
-        # database, the `brain/` it writes the transcript and a session's scratch into, the
-        # annotations, implicit summaries and presence lock it keeps per conversation id, and
-        # the three indexes of them -- the summaries database, the summaries protobuf, and the
-        # recent list it caches. Its own log is not among them: `journal` below is read where
-        # the CLI keeps it, being the process's rather than any conversation's.
-        sessions=(
-            "conversations",
-            "brain",
-            "annotations",
-            "implicit",
-            "presence",
-            "conversation_summaries.db*",
-            "jetbox_summaries_proto.pb",
-            "cache/last_conversations.json",
-        ),
-        # The one backend here that fails without saying why. It exits with `Agent execution
-        # terminated due to error` on both streams and puts the HTTP status in its own log --
-        # which is how six rate-limited turns of the 2026-09-09 evaluation read as six turns
-        # that simply failed. `cli.log` is the symlink to the newest; the dated ones are what
-        # a run that has since restarted left behind, and the newest of those is this turn's.
-        #
-        # All of it re-checked against agy 1.2.2 on 2026-09-15: the generic line is still what
-        # it exits with, and its home still holds `cli.log` pointing at `log/cli-<stamp>.log`.
-        # It does take `--log-file`, which would name this turn's log rather than leaving it
-        # to be found -- and is not used, because `journalled` is what reads it and looks under
-        # this backend's home for the newest rather than being handed a path per turn. Naming
-        # one would move the log away from the only thing that looks at it.
-        journal=("cli.log", "log/cli-*.log"),
-        # What it says in the result when its request did not reach the model -- a gateway
-        # timeout among them -- which none of the shared signs read.
-        signs=(Sign("dropped", r"network issue connecting to the server"),),
-        efforts=_AGY,
-        # Two places: the `skills/` of its own home, which is the global customization root it
-        # loads whatever else it is doing, and `.agents/skills` under the workspace, which it
-        # opens by name once it has been given that workspace -- traced, on a turn of its own
-        # stream transport, opening `<workspace>/.agents/skills/<name>/SKILL.md`. Not under
-        # the user's own home: it never looks there. A flow's own go into the first, in the
-        # virtual home each process is started in, beside links to the user's -- with the
-        # agents Humanize starts a turn as (:mod:`hmz.coganchor.agents.agy`), in `agents/`.
-        skills=("skills/*/SKILL.md",),
-        works=(".agents/skills/*/SKILL.md",),
-        lodges="skills",
-        # What a sign-in leaves behind where there is no keyring to put it in -- a session on
-        # a machine with no desktop, which is where a flow runs. The keyring is the first
-        # choice and is not a path.
-        creds=("antigravity-oauth-token",),
-        ambient=(
-            "AGY_ADC_AUTH",
-            "CLOUD_CODE_URL",
-            "GEMINI_API_KEY",
-            "GOOGLE_API_KEY",
-            "GOOGLE_APPLICATION_CREDENTIALS",
-            # Where the key way's requests actually go. Exported once in a shell profile it
-            # sends every turn under an account of ours somewhere that account never named,
-            # with its key -- and the answers come back looking exactly as they should.
-            "GOOGLE_GEMINI_BASE_URL",
-            # The enterprise gateway the two gateway ways below are, every variable of it the
-            # binary names (agy 1.2.16). Any one of them left exported is a turn under some
-            # other account reaching that gateway instead -- the URL alone switches agy into
-            # the mode, ahead of whatever sign-in it was otherwise going to use.
-            "AGY_LLM_GATEWAY_API_KEY",
-            "AGY_LLM_GATEWAY_CA_CERT",
-            "AGY_LLM_GATEWAY_HEADERS",
-            "AGY_LLM_GATEWAY_MODELS",
-            "AGY_LLM_GATEWAY_PROXY_URL",
-            "AGY_LLM_GATEWAY_URL",
-            "AGY_LLM_GATEWAY_WIRE_PROTOCOL",
-            # Not the GenAI SDK's `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT` and
-            # `GOOGLE_CLOUD_LOCATION`, which the binary also carries. A turn run with all
-            # three under the key way still went to the Gemini API, so there is no Vertex way
-            # agy could be shown to take -- and the project is the one a Google sign-in or a
-            # service account may be billed to, which no way here could set back for an
-            # account that a shell exporting it had been supplying.
-        ),
-        # The Gemini endpoint a turn's requests go to. Google's own lists its models
-        # somewhere else and in another shape, so this ordinarily falls back to asking agy;
-        # a gateway put behind it that answers `/v1/models` is answered from there.
-        endpoint="GOOGLE_GEMINI_BASE_URL",
-        # And the OpenAI gateway below is how the local LiteLLM gateway is spoken to, which
-        # answers Chat Completions at `/v1/chat/completions` -- where agy sends them, under the
-        # bare URL. What it serves is the one model a turn names, which the driver says: a
-        # gateway holding a wildcard has no list of its own for agy to be told.
-        routes="openai-gateway",
-        ways=(
-            Way(
-                name="login",
-                about="sign in to a Google account, in a session opened for it",
-                # It signs in from inside itself, so the way in is agy with the terminal
-                # handed over: a headless turn then runs on what that left behind.
-                argv=("agy",),
+#: The ways litellm has in: its own key for each vendor it speaks, a gateway apiece for the
+#: two protocols it speaks to somebody else's endpoint, and the clouds. They are the ways an
+#: account of the `litellm` harness is made by, and -- each as a way through the local
+#: LiteLLM gateway, which is litellm's own proxy -- the ways into every backend that names
+#: :attr:`Profile.routes` (:func:`routed`). Written here rather than in the harness's driver
+#: because the gateway is this layer's, and every backend's ways are made of them.
+LITELLM_WAYS: tuple[Way, ...] = (
+    *(
+        Way(
+            name=f"{vendor}-key",
+            about=about,
+            asks=(Asked(env=env, about="the API key", secret=True),),
+        )
+        for vendor, env, about in (
+            (
+                "openai",
+                "OPENAI_API_KEY",
+                "an OpenAI API key, from the platform",
             ),
-            Way(
-                name="key",
-                about="a Gemini API key, from AI Studio",
-                asks=(Asked(env="GEMINI_API_KEY", about="the API key", secret=True),),
+            (
+                "anthropic",
+                "ANTHROPIC_API_KEY",
+                "an Anthropic API key, from the console",
             ),
-            # The two gateways are agy's enterprise LLM gateway, which is variables and only
-            # variables: `AGY_LLM_GATEWAY_URL` puts it in that mode whatever it is signed into,
-            # `AGY_LLM_GATEWAY_API_KEY` goes as `Authorization: Bearer`, and the wire protocol
-            # is one of exactly two -- `gateway wireProtocol "bogus" is unsupported; must be
-            # "genai" or "openai"`, agy 1.2.16 says of any other. Traced against a mock on
-            # 2026-10-05: `genai` streams `{url}/v1beta/models/<model>:streamGenerateContent`,
-            # `openai` streams `{url}/v1/chat/completions` (a URL already ending in `/v1` is not
-            # given a second one), and the log of neither names a Google host it went to.
-            #
-            # The Gemini one is this rather than `GOOGLE_GEMINI_BASE_URL` beside the key, which
-            # also reaches an endpoint -- but only once `"modelProvider": "gemini"` is in agy's
-            # own `settings.json`, the one file every other account of it reads too, and which
-            # refuses to start without `GEMINI_API_KEY` while it is there. A setting no account
-            # can carry for itself is not a way in.
-            #
-            # Its catalogue is agy's own Gemini models, which is what an endpoint speaking
-            # Gemini serves. `AGY_LLM_GATEWAY_MODELS` replaces that catalogue outright -- `agy
-            # models` lists exactly it, and `--model` refuses anything else -- so the OpenAI one
-            # asks for it: none of Gemini's names is one such an endpoint is likely to answer to.
-            # Chat Completions is the only OpenAI protocol it speaks, so there is nothing to
-            # choose between.
-            Way(
-                name="gemini-gateway",
-                about="an endpoint speaking Gemini's API -- a proxy, a router, another vendor",
-                sets=(("AGY_LLM_GATEWAY_WIRE_PROTOCOL", "genai"),),
-                asks=(
-                    Asked(env="AGY_LLM_GATEWAY_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="AGY_LLM_GATEWAY_API_KEY",
-                        about="the key it takes",
-                        secret=True,
-                    ),
-                ),
+            (
+                "gemini",
+                "GEMINI_API_KEY",
+                "a Gemini API key, from Google AI Studio",
             ),
-            Way(
-                name="openai-gateway",
-                about="an endpoint speaking OpenAI's API -- a proxy, a router, another vendor",
-                sets=(("AGY_LLM_GATEWAY_WIRE_PROTOCOL", "openai"),),
-                asks=(
-                    Asked(env="AGY_LLM_GATEWAY_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="AGY_LLM_GATEWAY_API_KEY",
-                        about="the key it takes",
-                        secret=True,
-                    ),
-                    Asked(
-                        env="AGY_LLM_GATEWAY_MODELS",
-                        about="the models it serves, comma-separated",
-                    ),
-                ),
+            ("xai", "XAI_API_KEY", "an xAI API key, from the console"),
+            ("openrouter", "OPENROUTER_API_KEY", "an OpenRouter API key"),
+            (
+                "deepseek",
+                "DEEPSEEK_API_KEY",
+                "a DeepSeek API key, from the platform",
             ),
-            Way(
-                name="adc",
-                about="Google Application Default Credentials, for a service account",
-                sets=(("AGY_ADC_AUTH", "1"),),
-                asks=(
-                    Asked(
-                        env="GOOGLE_APPLICATION_CREDENTIALS",
-                        about="the service account file, as a path",
-                    ),
-                ),
+            ("groq", "GROQ_API_KEY", "a Groq API key, from the console"),
+            (
+                "mistral",
+                "MISTRAL_API_KEY",
+                "a Mistral API key, from La Plateforme",
+            ),
+        )
+    ),
+    # A gateway apiece for the two protocols litellm speaks to somebody else's
+    # endpoint: the URL and the key, and the protocol said by the way. A turn names
+    # the id the gateway serves, and the driver puts the protocol in front of it.
+    Way(
+        name="openai-gateway",
+        about=(
+            "an endpoint speaking OpenAI's API -- a proxy, a router, another vendor"
+        ),
+        asks=(
+            Asked(env="LITELLM_GATEWAY_URL", about="where it is, as a URL"),
+            Asked(env="LITELLM_GATEWAY_KEY", about="the key it takes", secret=True),
+        ),
+        sets=(("LITELLM_GATEWAY_API", "openai"),),
+    ),
+    Way(
+        name="anthropic-gateway",
+        about=(
+            "an endpoint speaking Anthropic's Messages API -- a proxy, a router, "
+            "another vendor"
+        ),
+        asks=(
+            Asked(env="LITELLM_GATEWAY_URL", about="where it is, as a URL"),
+            Asked(env="LITELLM_GATEWAY_KEY", about="the key it takes", secret=True),
+        ),
+        sets=(("LITELLM_GATEWAY_API", "anthropic"),),
+    ),
+    # The clouds, each as the parameters litellm's provider for it takes: a turn
+    # names `bedrock/...`, `vertex_ai/...` or `azure/...`. The cloud's own sign-in --
+    # the AWS profile, gcloud's application default credentials -- is wherever that
+    # cloud's tools keep it.
+    Way(
+        name="bedrock",
+        about="models on Amazon Bedrock, under an AWS account of yours",
+        asks=(
+            Asked(env="AWS_PROFILE", about="the AWS profile to run as"),
+            Asked(env="AWS_REGION_NAME", about="the region", fixed="us-east-1"),
+        ),
+    ),
+    Way(
+        name="vertex",
+        about="models on Vertex AI, under a Google Cloud project of yours",
+        asks=(
+            Asked(env="VERTEXAI_PROJECT", about="the project id"),
+            Asked(
+                env="VERTEXAI_LOCATION",
+                about="the location",
+                fixed="us-central1",
             ),
         ),
     ),
-    Profile(
-        name="codex",
-        # What a trusted project's `.codex` has it start: its MCP servers, the command one
-        # over HTTP asks for its headers, and its hooks, in its config or a file of their own.
-        # The rest that would -- `notify`, a provider's auth command -- it ignores there.
-        launchers=(
-            Launcher(
-                ".codex/config.toml",
-                ("mcp_servers.*.command", "mcp_servers.*.http_headers_helper", "hooks"),
-            ),
-            Launcher(".codex/hooks.json", ("hooks.*.*.hooks.*.command",)),
-        ),
-        # A ChatGPT sign-in's turns go to `chatgpt.com/backend-api/codex` and are refreshed
-        # at `auth.openai.com/oauth/token`; a key's go to the API.
-        hosts=("chatgpt.com", "auth.openai.com", "api.openai.com"),
-        installs="npm i -g @openai/codex",
-        # `web_search` is a setting of the app server, `disabled` or `live`, and is sent in
-        # both directions: a bare codex-cli 0.153.4 searches its cached index, and the older
-        # `tools.web_search=false` it still takes does not stop it.
-        searches=True,
-        # And that app server is one per agent, not one per conversation: every thread of it
-        # goes down together, which is what a watchdog has to say before it puts one down.
-        shares=True,
-        # `thread/fork` on that same app server: a thread id in, a thread of its own back,
-        # holding what the first one had got to.
-        forks=True,
-        aliases=("codex",),
-        home_var="CODEX_HOME",
-        home_dir=".codex",
-        logs=("sessions/**/rollout-*{ident}.jsonl",),
-        # codex 0.153.4, traced through a turn, another on the same app server and a
-        # `thread/fork` on a second one: the rollouts, archived or not, and the index of them,
-        # and the databases a thread is a row of -- its state, its history, its goals, what is
-        # queued for it, and the memories drawn out of it -- each named for its schema version,
-        # which moves, and each with the write-ahead files beside it. And the locks and shell
-        # snapshots it keeps per thread id. Its logs database is the process's, not a thread's.
-        sessions=(
-            "sessions",
-            "archived_sessions",
-            "session_index.jsonl",
-            "state_*.sqlite*",
-            "thread_history_*.sqlite*",
-            "goals_*.sqlite*",
-            "queue_*.sqlite*",
-            "memories_*.sqlite*",
-            "thread-writer-locks",
-            "shell_snapshots",
-        ),
-        efforts=_CODEX,
-        # Four places, which is what `skills/list` answers with: its own home, the shared
-        # one under yours, and both of the directories a project may keep them in. A turn is
-        # given the ones left on, as `skills.config` says which are off.
-        skills=("skills/*/SKILL.md",),
-        shared=(".agents/skills/*/SKILL.md",),
-        works=(".agents/skills/*/SKILL.md", ".codex/skills/*/SKILL.md"),
-        # What its app server rewrites: `config.toml`, where it writes the trust of every
-        # workspace it opened a thread that may write in. A copy in a virtual home for each
-        # server, which goes with it (:mod:`hmz.coganchor.homes`).
-        rewrites=("config.toml",),
-        # And a flow's own skills go beside the user's, in that same home.
-        lodges="skills",
-        # codex 0.160.0 finds a thread's rollout by the path its state database has for it,
-        # written under the home it was started in: `thread/resume` and `thread/fork` read
-        # nothing else, and a thread of a virtual home is one neither finds once it is gone.
-        records=(("state_*.sqlite", "threads", "rollout_path"),),
-        # Every app server of a run that keeps its sessions shares one state database, and
-        # codex creates it as a server starts: of servers started together on a new run, those
-        # that lose the race to create it exit before answering anything, and codex-cli 0.166
-        # says only this. A store busy for the moment another process holds it, which a
-        # server started a second later finds made.
-        signs=(Sign("contended", r"failed to initialize (sqlite )?state runtime"),),
-        # One file, whichever way it was signed into: the subscription's tokens and an API
-        # key land in the same place, under the mode that says which of them is in force.
-        creds=("auth.json",),
-        # `CODEX_AUTHAPI_BASE_URL` is an account for the reason a key is: codex sends the
-        # credential it was signed in with to whatever it names, so a turn run under a
-        # provider with somebody's copy of it still exported would hand that provider's token
-        # to somebody's endpoint. The Azure and the local ways' URLs are here although their
-        # ways ask for them, because this is where a fence reads where a turn goes from: an
-        # account of either sends every request there and nowhere else.
-        ambient=(
-            "AZURE_OPENAI_BASE_URL",
-            "CODEX_API_KEY",
-            "CODEX_AUTHAPI_BASE_URL",
-            "CODEX_OSS_BASE_URL",
-            "OPENAI_BASE_URL",
-        ),
-        # The OpenAI gateway way's own, rather than any of the ambient ones: codex takes a
-        # provider as settings, and `model_providers.humanize.base_url` -- which is where
-        # every request of such a turn goes -- is filled from this and from nothing else.
-        # Azure's is a variable of its own rather than this one: what a resource lists at
-        # `/models` is the models Azure has, and what a turn names is a deployment of one.
-        endpoint="CODEX_PROVIDER_URL",
-        # And the same way is how the local LiteLLM gateway is spoken to, for an account made
-        # by any of litellm's ways: codex speaks the Responses API to it, and it speaks the
-        # account's onward.
-        routes="openai-gateway",
-        ways=(
-            Way(
-                name="login",
-                about="sign in to a ChatGPT account, in a browser",
-                argv=("codex", "login"),
-            ),
-            Way(
-                name="device",
-                about="the same, from a machine with no browser on it",
-                argv=("codex", "login", "--device-auth"),
-            ),
-            Way(
-                name="key",
-                about="an OpenAI API key, which codex keeps in its own store",
-                argv=("codex", "login", "--with-api-key"),
-                # Read off stdin by the command, which writes it where it keeps its own: an
-                # environment holding a second copy would be a second place to leak it.
-                asks=(
-                    Asked(
-                        env="OPENAI_API_KEY",
-                        about="the API key",
-                        secret=True,
-                        keep=False,
-                    ),
-                ),
-                stdin="OPENAI_API_KEY",
-            ),
-            Way(
-                name="token",
-                about="an access token, which is how an organisation hands one out",
-                argv=("codex", "login", "--with-access-token"),
-                asks=(
-                    Asked(
-                        env="CODEX_ACCESS_TOKEN",
-                        about="the access token",
-                        secret=True,
-                        keep=False,
-                    ),
-                ),
-                stdin="CODEX_ACCESS_TOKEN",
-            ),
-            # A ChatGPT workspace's account with no person signing in: codex trades the
-            # identity token a platform mounts -- a cloud's, a CI runner's -- for the
-            # workspace's own tokens at `auth.openai.com`, under the federation rule the
-            # workspace's admin made for it. Read out of the environment each time it starts
-            # rather than written to its store, so there is no command to run; and the file
-            # is a path rather than a secret, what is in it being the platform's to rotate.
-            Way(
-                name="workload",
-                about="a ChatGPT workspace's workload identity, where nobody signs in",
-                asks=(
-                    Asked(
-                        env="OPENAI_FEDERATION_RULE_ID",
-                        about="the federation rule's id",
-                    ),
-                    Asked(
-                        env="OPENAI_IDENTITY_TOKEN_FILE",
-                        about="the identity token's file, as a path",
-                    ),
-                ),
-            ),
-            Way(
-                name="openai-gateway",
-                about=(
-                    "an endpoint speaking OpenAI's API -- a proxy, a router, another vendor"
-                ),
-                asks=(
-                    Asked(env="CODEX_PROVIDER_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="CODEX_PROVIDER_KEY", about="the key it takes", secret=True
-                    ),
-                ),
-                # Codex takes a provider as settings rather than as variables, and `-c` is
-                # how a setting is given for one run without writing anybody's config file.
-                # The wire is written out rather than asked: codex takes one protocol now --
-                # 0.160.0 refuses `wire_api = "chat"` as no longer supported, and will not
-                # start at all on it -- so a question about it would be a question with one
-                # answer and a way to get a provider that cannot run.
-                args=(
-                    "-c",
-                    "model_provider=humanize",
-                    "-c",
-                    "model_providers.humanize.name=humanize",
-                    "-c",
-                    "model_providers.humanize.base_url={CODEX_PROVIDER_URL}",
-                    "-c",
-                    "model_providers.humanize.env_key=CODEX_PROVIDER_KEY",
-                    "-c",
-                    "model_providers.humanize.wire_api=responses",
-                ),
-            ),
-            # Azure OpenAI is a provider codex has no built-in for and knows all the same: one
-            # named `azure` is spoken to the way Azure's Responses API takes it, which is the
-            # name this gives it. The version is a query parameter on every request, quoted
-            # so that it is read as the string it is; the default is the one codex's own
-            # example of an Azure provider names, and a resource on a newer one says so. The
-            # key goes as a variable codex is told the name of, never on the command line.
-            Way(
-                name="azure",
-                about="OpenAI's models on an Azure OpenAI resource of yours",
-                asks=(
-                    Asked(
-                        env="AZURE_OPENAI_BASE_URL",
-                        about="where it is, as https://<resource>.openai.azure.com/openai",
-                    ),
-                    Asked(env="AZURE_OPENAI_API_KEY", about="its key", secret=True),
-                    Asked(
-                        env="AZURE_OPENAI_API_VERSION",
-                        about="the API version",
-                        fixed="2025-04-01-preview",
-                    ),
-                ),
-                args=(
-                    "-c",
-                    "model_provider=humanize",
-                    "-c",
-                    "model_providers.humanize.name=azure",
-                    "-c",
-                    "model_providers.humanize.base_url={AZURE_OPENAI_BASE_URL}",
-                    "-c",
-                    "model_providers.humanize.env_key=AZURE_OPENAI_API_KEY",
-                    "-c",
-                    (
-                        "model_providers.humanize.query_params.api-version"
-                        '="{AZURE_OPENAI_API_VERSION}"'
-                    ),
-                    "-c",
-                    "model_providers.humanize.wire_api=responses",
-                ),
-            ),
-            # Bedrock is one of codex's own providers, `amazon-bedrock`, and the one built-in
-            # it lets a setting move: its endpoint, its auth, its headers and its `aws` table
-            # and nothing else, the table being where the region and the profile go. Its
-            # endpoint is made of the region -- `bedrock-mantle.<region>.api.aws` -- so the
-            # region is asked for here rather than left to whatever this machine's AWS
-            # configuration would say. A profile in that table outranks every other
-            # credential codex would find, so a turn of this account is that profile's
-            # whatever else is lying about.
-            Way(
-                name="bedrock",
-                about="OpenAI's models on an AWS account of yours",
-                asks=(
-                    Asked(env="AWS_PROFILE", about="the AWS profile to run as"),
-                    Asked(env="AWS_REGION", about="the region", fixed="us-east-1"),
-                ),
-                args=(
-                    "-c",
-                    "model_provider=amazon-bedrock",
-                    "-c",
-                    "model_providers.amazon-bedrock.aws.profile={AWS_PROFILE}",
-                    "-c",
-                    "model_providers.amazon-bedrock.aws.region={AWS_REGION}",
-                ),
-            ),
-            # The same as a Bedrock API key rather than a profile: codex takes one from
-            # `AWS_BEARER_TOKEN_BEDROCK` before any AWS credential it would otherwise find,
-            # and refuses one it is given no region for.
-            Way(
-                name="bedrock-key",
-                about="the same, with a Bedrock API key",
-                asks=(
-                    Asked(
-                        env="AWS_BEARER_TOKEN_BEDROCK",
-                        about="the Bedrock API key",
-                        secret=True,
-                    ),
-                    Asked(env="AWS_REGION", about="the region", fixed="us-east-1"),
-                ),
-                args=(
-                    "-c",
-                    "model_provider=amazon-bedrock",
-                    "-c",
-                    "model_providers.amazon-bedrock.aws.region={AWS_REGION}",
-                ),
-            ),
-            # Open models served by Ollama or by LM Studio, each a provider codex has built in
-            # under its own name. `--oss` is how `codex exec` says the same and `codex
-            # app-server` does not take it, so the provider is named as a setting instead.
-            # Where the server is, is the one variable codex reads it from, which a server
-            # on its usual port on this machine need not be asked about. Nothing to sign in
-            # to and no key to keep.
-            Way(
-                name="ollama",
-                about="open models served by Ollama",
-                asks=(
-                    Asked(
-                        env="CODEX_OSS_BASE_URL",
-                        about="where it is, as a URL",
-                        fixed="http://localhost:11434/v1",
-                    ),
-                ),
-                args=("-c", "model_provider=ollama"),
-            ),
-            Way(
-                name="lmstudio",
-                about="open models served by LM Studio",
-                asks=(
-                    Asked(
-                        env="CODEX_OSS_BASE_URL",
-                        about="where it is, as a URL",
-                        fixed="http://localhost:1234/v1",
-                    ),
-                ),
-                args=("-c", "model_provider=lmstudio"),
-            ),
-        ),
-    ),
-    Profile(
-        name="dsh",
-        # The model adapter's `PUBLIC_BASE_URL`, which its web search's endpoint is under too.
-        # Its telemetry is sent only when feedback is, so nothing needs it.
-        hosts=("api.deepseek.com",),
-        # By composition, which is this backend's only way of saying anything: there is no
-        # command line to put a flag on, and what an agent may reach for is what its profile
-        # mounts. `dsh-web` and the two providers under it are what the `web_search` and
-        # `web_fetch` tools of `dsh-tool-web` run on; the SDK's profile mounts all four, and
-        # an agent told not to search is one whose patch unmounts them -- a tool that is not
-        # in the process rather than one asked not to be reached for.
-        searches=True,
-        # Shorter than the rest, and for a reason of its own: this is the one backend driven
-        # through an SDK rather than a command line, and the three minutes the driver gives
-        # each of that SDK's requests is Humanize's own -- `request_timeout_seconds` is None
-        # by default there, which is every request waiting for as long as it takes. What that
-        # bounds is the acknowledgement rather than the turn, so this is what bounds the turn:
-        # quiet for twice the acknowledgement is the runtime having stopped answering rather
-        # than the model still thinking, and there is nothing to wait for.
-        silence=360.0,
-        # The whole of the `[dsh]` extra, named as its packages rather than as
-        # `hmz[dsh]`: the Humanize saying this did not come from an index, so a line
-        # that asks one for Humanize is a line that fails.
-        installs=f"pip install '{DSH_SDK}' 'python-dotenv>=1.2.3'",
-        # Its own sentence for the one credential it takes, which names neither a status nor
-        # a login: an SDK rather than a CLI, so nothing about it reads like HTTP.
-        signs=(Sign("refused", r"needs a DeepSeek API key"),),
-        aliases=("dsh", "deepseek-harness"),
-        # Its harness names a session and runs turns in it; nothing in the protocol makes a
-        # second one out of the first.
-        forks=False,
-        home_var="DSH_HOME",
-        home_dir=".dsh",
-        # The Python SDK's bundled JSONL persistence groups sessions under one project
-        # directory, a file per format generation, `session.v<N>.jsonl`, of which a session
-        # this runtime opened has the one. `DshAgentConfig.session_compression` keeps these
-        # logs uncompressed so the running tally can read complete rows as they land -- the
-        # plugin's own default is `zstd`, which answers only in whole frames, so an agent set
-        # to that is one this path reads nothing from until its session is over.
-        logs=("sessions/*/{ident}/session.v*.jsonl",),
-        # The sessions under the home the SDK is handed -- the only backend here Humanize
-        # tells where to keep them.
-        sessions=("sessions",),
-        told=True,
-        efforts=_DSH,
-        # No skill globs: the runtime finds skills its own way -- from the project's root, the
-        # project's before the user's -- which `agents/skills.py` reads it by instead, and the
-        # driver hands the runtime the user's own home's when it is given the epic's.
-        # `DEEPSEEK_SEARCH_BASE_URL` beside the other two because the search provider mounted
-        # for an agent that may search reads it, and reads it *instead of* `DEEPSEEK_BASE_URL`:
-        # search speaks the Anthropic-compatible Messages API and chat completions do not, so
-        # the harness gives the two endpoints two variables. It is the same key at the other
-        # end of it, so one left in a shell profile is an account's key sent somewhere the
-        # account never named -- which is what listing it here stops.
-        # `DSH_GATEWAY_API` beside them because it is a gateway account's answer too, and one
-        # left in a shell profile would be somebody else's answer to a question an account
-        # asks.
-        ambient=(
-            "DEEPSEEK_API_KEY",
-            "DEEPSEEK_BASE_URL",
-            "DEEPSEEK_SEARCH_BASE_URL",
-            "DSH_GATEWAY_API",
-        ),
-        # Its SDK has no model-list request at all, so an endpoint that answers one is the
-        # only way this backend ever says something other than the two names it ships with.
-        endpoint="DEEPSEEK_BASE_URL",
-        # And the first of the gateways below is how the local LiteLLM gateway is spoken to,
-        # for an account made by any of litellm's ways: pi-ai's Chat Completions route to it,
-        # which posts `/chat/completions` under the URL as it is handed.
-        routes="openai-gateway",
-        # Every gateway is somebody else's protocol, spoken by the runtime's own generic
-        # adapter rather than by DeepSeek's. The stock `@deepseek-ai/dsh-llm-deepseek` does
-        # post OpenAI chat completions, but in DeepSeek's dialect: put to a recording server
-        # with the 0.1.1rc1 runtime, an agent nobody gave an effort still sent `thinking`,
-        # `reasoning_effort` and `max_tokens: 256000`, which is a request an OpenAI-shaped
-        # endpoint that is not DeepSeek's refuses. `@deepseek-ai/dsh-llm-pi-ai`, bundled in
-        # the same runtime, is the harness's way of declaring a route by hand: a base URL, a
-        # key variable, one of `openai-completions`, `openai-responses` or
-        # `anthropic-messages`, and the models it serves -- and Gemini's own protocol through
-        # pi-ai's `google` catalogue route with its base URL moved. The driver composes it
-        # per way (`agents/dsh.py`), so every way below asks for the same URL and the same
-        # key under the names the key way and the stock adapter already use: one URL for
-        # `endpoint` to list models from and the fence to follow, one secret for the driver
-        # to require. Each was put to a recording server through that runtime and seen to
-        # arrive on its own path with the account's key -- `/chat/completions` and
-        # `/responses` under a URL that ends in `/v1`, `/v1/messages` under one that does
-        # not, `/models/{model}:streamGenerateContent` under one that ends in `/v1beta`,
-        # each spelled as that vendor's own SDK takes its base URL.
-        ways=(
-            Way(
-                name="key",
-                about="a DeepSeek API key, from the platform",
-                asks=(Asked(env="DEEPSEEK_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="openai-gateway",
-                about=(
-                    "an endpoint speaking OpenAI's API -- a proxy, a router, another vendor"
-                ),
-                # Chat Completions or Responses, which is one question rather than two ways:
-                # the URL, the key and the models are the same either way, and the answer is
-                # pi-ai's own name for the protocol, handed to the route unchanged -- so the
-                # runtime refuses a third spelling when it boots rather than this guessing at
-                # what one meant.
-                asks=(
-                    Asked(env="DEEPSEEK_BASE_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="DEEPSEEK_API_KEY", about="the key it takes", secret=True
-                    ),
-                    Asked(
-                        env="DSH_GATEWAY_API",
-                        about="which API: openai-completions or openai-responses",
-                        fixed="openai-completions",
-                    ),
-                ),
-            ),
-            Way(
-                name="anthropic-gateway",
-                about=(
-                    "an endpoint speaking Anthropic's Messages API "
-                    "-- a proxy, a router, another vendor"
-                ),
-                asks=(
-                    Asked(env="DEEPSEEK_BASE_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="DEEPSEEK_API_KEY", about="the key it takes", secret=True
-                    ),
-                ),
-            ),
-            Way(
-                name="gemini-gateway",
-                about=(
-                    "an endpoint speaking Gemini's API -- a proxy, a router, another vendor"
-                ),
-                asks=(
-                    Asked(env="DEEPSEEK_BASE_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="DEEPSEEK_API_KEY", about="the key it takes", secret=True
-                    ),
-                ),
-            ),
-        ),
-    ),
-    Profile(
-        name="grok",
-        # Its project config's MCP servers and plugins, its hook files, and the hooks of a
-        # project's Claude settings, which it honours too.
-        launchers=(
-            Launcher(".grok/config.toml", ("mcp_servers.*.command", "plugins")),
-            Launcher(".grok/hooks/"),
-            Launcher(".claude/settings.json", ("hooks.*.*.hooks.*.command",)),
-            Launcher(".claude/settings.local.json", ("hooks.*.*.hooks.*.command",)),
-        ),
-        # Its log is two hosts: the OIDC issuer a sign-in is refreshed at, and the chat proxy
-        # every turn goes to. The API is the key way's.
-        hosts=("cli-chat-proxy.grok.com", "auth.x.ai", "api.x.ai"),
-        installs="npm i -g @xai-official/grok",
-        # `--disable-web-search`, which Grok Build documents as `Disable web search and web
-        # fetch tools` -- the one flag for the two tools that reach outside the workspace.
-        # On the top-level command only,
-        # so an agent told this is one whose every turn is a run of it.
-        searches=True,
-        # `--fork-session`, spelled and meant as Claude's is: resume, but under a new id.
-        forks=True,
-        # `grokbuild` among them because that is what the class driving it is called, and an
-        # agent names its backend by its own class name.
-        aliases=("grok", "grok-build", "grokbuild"),
-        home_var="GROK_HOME",
-        home_dir=".grok",
-        # A directory per session, under one per directory the work was done in: the id names
-        # the directory rather than a file, and `updates.jsonl` is the conversation itself --
-        # the others beside it are the plan, the rewind points and what it was told.
-        logs=("sessions/*/{ident}/updates.jsonl",),
-        # grok 1.0.24, traced through a turn and another in the same session: a directory per
-        # workspace per session, with the search index of them beside, and the registry of
-        # the ones running -- its JSON, its lock and the temporary it is written through.
-        sessions=("sessions", "active_sessions.*"),
-        # What it says when the model it was handed is not in the catalogue it is
-        # holding -- which is not the same as the model not being the account's.
-        # `grok models` with no account answers out of a list built into the
-        # binary (`grok-4.6`, `grok-4.5`, the plain xAI names); the ids a gateway
-        # account runs are fetched, and where that fetch does not land it falls
-        # back to the built-in list and refuses everything else by this sentence.
-        # So a run of one process per turn asks for that catalogue once a turn,
-        # and the turn after the endpoint gets busy is refused a model the turn
-        # before it ran on perfectly well -- seen across a matrix of twenty-three
-        # cells on one account, where the first turn of each worked and the rest
-        # did not.
-        #
-        # `throttled` rather than `unlisted` for that reason: what is wrong is the
-        # fetch rather than the list, so waiting is what answers it, and walking
-        # to another account after that is right either way. A model that really
-        # is not the account's ends up here too, waits, and is refused again --
-        # a minute spent finding out, with grok's own sentence still saying what
-        # it said.
-        signs=(Sign("throttled", r"couldn't set model.*unknown model id"),),
-        efforts=_GROK,
-        # Eight places, which is what `grok inspect` answers with: its own home and the
-        # shared one under yours, both of the directories a project may keep them in, and
-        # the two other harnesses' directories it reads for compatibility -- at both tiers,
-        # and on by default, as its own `Harness Compatibility` says.
-        skills=("skills/*/SKILL.md",),
-        shared=(
-            ".agents/skills/*/SKILL.md",
-            ".claude/skills/*/SKILL.md",
-            ".cursor/skills/*/SKILL.md",
-        ),
-        works=(
-            ".grok/skills/*/SKILL.md",
-            ".agents/skills/*/SKILL.md",
-            ".claude/skills/*/SKILL.md",
-            ".cursor/skills/*/SKILL.md",
-        ),
-        # What it is started with a copy of in a virtual home for each process
-        # (:mod:`hmz.coganchor.homes`): `config.toml`, into which the `[model.*]` entry an
-        # account behind a gateway is asked for by is written, and which goes with it.
-        rewrites=("config.toml",),
-        # And a flow's own skills go beside the user's, in that same home.
-        lodges="skills",
-        #
-        # Two files: the accounts it has signed into, keyed by the way each was signed in, and
-        # the tokens its MCP servers handed back, which are somebody else's and kept apart.
-        creds=("auth.json", "mcp_credentials.json"),
-        ambient=(
-            "GROK_AUTH",
-            "GROK_AUTH_PATH",
-            "GROK_AUTH_PROVIDER_COMMAND",
-            "GROK_CLI_CHAT_PROXY_BASE_URL",
-            "GROK_CODE_XAI_API_KEY",
-            "GROK_DEFAULT_MODEL",
-            "GROK_MODELS_BASE_URL",
-            "GROK_MODELS_LIST_URL",
-            "GROK_OAUTH2_CLIENT_ID",
-            "GROK_OAUTH2_ISSUER",
-            "GROK_OIDC_CLIENT_ID",
-            "GROK_OIDC_ISSUER",
-            # And the rest of what 1.0.46 takes an account from. The overlay pair is a config
-            # layer rather than a credential, but it carries `[models] extra_headers`, which is
-            # every request's headers -- a token in one is an account like any other. The OIDC
-            # pair narrow the sign-in the issuer and client id above start, and the label and
-            # the lifetime belong to the provider command. The protocol the gateways ask about
-            # is Humanize's own rather than Grok Build's, and is here so that one exported in a
-            # shell is not read as the answer an account gave.
-            "GROK_AUTH_PROVIDER_LABEL",
-            "GROK_AUTH_TOKEN_TTL",
-            "GROK_CONFIG",
-            "GROK_CONFIG_PATH",
-            "GROK_GATEWAY_API_BACKEND",
-            "GROK_OIDC_AUDIENCE",
-            "GROK_OIDC_SCOPES",
-            "GROK_XAI_API_BASE_URL",
-            "XAI_API_KEY",
-        ),
-        # The one a turn's requests go to, rather than `GROK_MODELS_BASE_URL`, which moves
-        # only where the CLI looks up its own catalogue: a list from somewhere a turn does
-        # not go is the same fresh-and-wrong answer as the CLI's own.
-        endpoint="GROK_XAI_API_BASE_URL",
-        # And the local LiteLLM gateway is an endpoint speaking OpenAI's API like any other,
-        # spoken to in chat completions -- the one protocol it speaks for every provider
-        # behind it, which the driver says in place of the way's own `responses`.
-        routes="openai-gateway",
-        ways=(
-            Way(
-                name="login",
-                about="sign in to an xAI account, in a browser",
-                argv=("grok", "login"),
-            ),
-            Way(
-                name="device",
-                about="the same, from a machine with no browser on it",
-                argv=("grok", "login", "--device-auth"),
-            ),
-            Way(
-                name="oidc",
-                about="your own identity provider, for an organisation that signs in through one",
-                # A login like the two above, through the issuer these name rather than xAI's:
-                # 1.0.46 reads the pair as the way to sign in and nothing else, so an account
-                # holding them and no token is a turn that says `Not signed in` and stops --
-                # traced headless, where no sign-in is ever started on a turn's behalf.
-                argv=("grok", "login"),
-                asks=(
-                    Asked(env="GROK_OIDC_ISSUER", about="the issuer, as a URL"),
-                    Asked(env="GROK_OIDC_CLIENT_ID", about="the client id"),
-                ),
-            ),
-            Way(
-                name="provider-command",
-                about="a command of your organisation's that prints a token",
-                # Grok Build's external auth provider: a command run through `sh -c` whose
-                # stdout is a bearer token, bare or as `{"access_token": ..., "expires_in":
-                # ...}`, sent to xAI as a sign-in's would be. Kept, because the CLI runs it
-                # again whenever the token nears its end or is refused -- with
-                # `GROK_AUTH_EXPIRED=1` and stdin closed. And signed in with once here, because a
-                # headless turn on 1.0.46 never runs it for a token it has not got yet -- it
-                # says `Not signed in` -- while `grok login` under it runs it, says `Signed in`
-                # and writes the token into `auth.json` as `"auth_mode": "external"`, which is
-                # the file an account keeps.
-                argv=("grok", "login"),
-                asks=(
-                    Asked(
-                        env="GROK_AUTH_PROVIDER_COMMAND",
-                        about="the command, as a shell would run it",
-                    ),
-                ),
-            ),
-            Way(
-                name="key",
-                about="an xAI API key, from the console",
-                asks=(Asked(env="XAI_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="openai-gateway",
-                about="an endpoint speaking OpenAI's API -- a proxy, a router, another vendor",
-                # Which of OpenAI's two APIs is asked rather than left to the CLI, because left
-                # to it the answer is the model's name and not the endpoint's: under
-                # `GROK_XAI_API_BASE_URL` alone, 1.0.46 posts a model it ships -- `grok-4.5` --
-                # to `/responses` and any other id to `/chat/completions`, so one gateway was
-                # spoken to in two protocols by which id a flow happened to name. The answer
-                # is read by the driver, which says it to Grok Build the only way it can be
-                # said -- an `api_backend` on a `[model.*]` entry of the CLI's own
-                # `config.toml` (:mod:`hmz.coganchor.agents.grok`) -- while the URL and the key
-                # are what the CLI reads itself: the catalogue it fetches at `{url}/models`,
-                # and the bearer every request carries.
-                asks=(
-                    Asked(
-                        env="GROK_XAI_API_BASE_URL",
-                        about="where it is, as a URL: its models are listed at /models",
-                    ),
-                    Asked(env="XAI_API_KEY", about="the key it takes", secret=True),
-                    Asked(
-                        env="GROK_GATEWAY_API_BACKEND",
-                        about="the API it speaks: responses or chat_completions",
-                        fixed="responses",
-                    ),
-                ),
-            ),
-            Way(
-                name="anthropic-gateway",
-                about=(
-                    "an endpoint speaking Anthropic's Messages API -- a proxy, a router, "
-                    "another vendor"
-                ),
-                # The same two answers as the way above and the third one settled: `messages`
-                # is the `api_backend` 1.0.46 speaks Anthropic's API in, at `{url}/messages`.
-                # The key goes out as `x-api-key`, Anthropic's own header, beside the bearer --
-                # said by the driver in the environment a turn runs under, and never in a file.
-                asks=(
-                    Asked(
-                        env="GROK_XAI_API_BASE_URL",
-                        about="where it is, as a URL: its models are listed at /models",
-                    ),
-                    Asked(env="XAI_API_KEY", about="the key it takes", secret=True),
-                ),
-                sets=(("GROK_GATEWAY_API_BACKEND", "messages"),),
-            ),
-        ),
-    ),
-    Profile(
-        name="kimi",
-        # Its project's MCP servers; its hooks and its status line are its user's alone.
-        launchers=(Launcher(".kimi-code/mcp.json", ("mcpServers.*.command",)),),
-        # Two regions, each an OAuth host and a coding API -- `.com` mainland, `.ai` global --
-        # and the Moonshot platform's own two for a key.
-        hosts=(
-            "api.kimi.com",
-            "auth.kimi.com",
-            "api.kimi.ai",
-            "auth.kimi.ai",
-            "api.moonshot.ai",
-            "api.moonshot.cn",
-        ),
-        # One daemon per agent serves every conversation with it, as Codex's app server does.
-        # That daemon is `kimi web`, and not `kimi -p --output-format stream-json`, which
-        # 0.42.0 does have: the prompt mode has no route into a turn already running, no
-        # per-turn body to put a rung, a thinking level or a swarm width in, and no question
-        # an unattended flow can answer. `kimi web` is where a session is a thing.
-        shares=True,
-        # `disabled_tools`, which the daemon's prompt body takes and which names `WebSearch`
-        # and `FetchURL` -- the two tools 0.42.0 reaches the web with. A deny-list rather than
-        # a word to the model: the session's tool policy is what filters the tool list a
-        # request carries, so a withheld tool is not in the request at all, and the executor
-        # refuses one reached for anyway. Said in both directions, because the list is session
-        # state written to disk and a forked session would otherwise inherit a deny.
-        searches=True,
-        installs="npm i -g @moonshot-ai/kimi-code",
-        # Installed as a Node script with a `node` shebang, so the runtime it starts on is one
-        # `NODE_OPTIONS` is read by -- the daemon included, which is what a turn of it runs in.
-        preloads="NODE_OPTIONS",
-        aliases=("kimi", "kimi-code"),
-        # `kimi fork`, which cuts a second session from one already on disk. The command
-        # rather than its daemon's route for the same thing: that one is dispatched to a
-        # manager knowing none of the workspaces its sessions are in, and refuses them all.
-        forks=True,
-        home_var="KIMI_CODE_HOME",
-        home_dir=".kimi-code",
-        logs=("server/events/{ident}.jsonl",),
-        # `kimi web`, traced through a turn, another and a `kimi fork`: the sessions, a
-        # directory per workspace, the index of them and the table of those workspaces, the
-        # events the server logs per session, the search index, and what it checkpoints per
-        # session. The registry of running servers is the process's and stays where it is.
-        sessions=(
-            "sessions",
-            "session_index.jsonl",
-            "workspaces.json",
-            "server/events",
-            "search-index",
-            "file-history",
-        ),
-        efforts=_KIMI,
-        # Every model Kimi runs takes a turn as a fleet as well as as one agent: `swarmmax`
-        # and `max` are the same thinking at two widths.
-        swarms=True,
-        # Kimi Code discovers both its own and the shared skill directories without a command
-        # line flag, including for sessions served by `kimi web`. A flow's own go into its
-        # own, in the virtual home its daemon is started in, beside links to the user's.
-        skills=("skills/*/SKILL.md",),
-        shared=(".agents/skills/*/SKILL.md",),
-        works=(".kimi-code/skills/*/SKILL.md", ".agents/skills/*/SKILL.md"),
-        lodges="skills",
-        #
-        # A directory apiece: kimi keeps one file per endpoint it has signed into, named
-        # after that endpoint, and a lock beside it that two of its processes rotate a
-        # refresh token under. Both move together or a provider would refresh into the
-        # other one's token.
-        creds=("credentials", "oauth"),
-        # Every variable 2.1.1 builds an account out of beside the ones the ways below ask for:
-        # its own service's key and endpoints, and the rest of the `KIMI_MODEL_*` family, which
-        # shape the provider and model the gateway ways make -- a context size, a reasoning key
-        # or a temperature left in a shell profile would be laid over somebody's gateway as if
-        # its account had said so. Not the vendors' own names -- `OPENAI_API_KEY`,
-        # `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY` and their base URLs -- although it does read
-        # them: only for a `[providers.*]` table of that vendor's type that names no key of its
-        # own, never as an account by themselves. Listed here they would also say an Anthropic
-        # key made for Claude is an account kimi could run as, which it is not.
-        ambient=(
-            "KIMI_API_KEY",
-            "KIMI_BASE_URL",
-            "KIMI_CODE_BASE_URL",
-            "KIMI_CODE_CUSTOM_HEADERS",
-            "KIMI_CODE_OAUTH_HOST",
-            "KIMI_MODEL_ADAPTIVE_THINKING",
-            "KIMI_MODEL_CAPABILITIES",
-            "KIMI_MODEL_DISPLAY_NAME",
-            "KIMI_MODEL_MAX_COMPLETION_TOKENS",
-            "KIMI_MODEL_MAX_CONTEXT_SIZE",
-            "KIMI_MODEL_MAX_OUTPUT_SIZE",
-            "KIMI_MODEL_MAX_TOKENS",
-            "KIMI_MODEL_REASONING_KEY",
-            "KIMI_MODEL_TEMPERATURE",
-            "KIMI_MODEL_THINKING_EFFORT",
-            "KIMI_MODEL_THINKING_KEEP",
-            "KIMI_MODEL_TOP_P",
-            "KIMI_OAUTH_HOST",
-            "KIMI_REGISTRY_API_KEY",
-        ),
-        # The endpoint every way but the login asks for, rather than either of the two that
-        # move Kimi's own service: each of those ways builds a provider out of it in memory
-        # and makes it the default, so it is where the turns of such an account go.
-        endpoint="KIMI_MODEL_BASE_URL",
-        # And the OpenAI way below is how the local LiteLLM gateway is spoken to, at its
-        # default of Chat Completions -- with the model the agent runs as the one it names,
-        # which the driver says (`agents/kimi.py`), there being no answer to that for the
-        # gateway to give.
-        routes="openai-gateway",
-        # Every way but the login is the one provider 2.1.1 builds out of `KIMI_MODEL_*` in
-        # memory and makes the default, so nothing is written to the `config.toml` of the home
-        # every account shares. What tells them apart is `KIMI_MODEL_PROVIDER_TYPE`: its env
-        # loader validates the variable as any string and hands it to the same factory a
-        # `[providers.*]` table goes through, so every type that table takes is one this
-        # variable takes too -- and each was run here against a recording endpoint, landing
-        # at `/chat/completions`, `/responses`, `/v1/messages` and Gemini's
-        # `:streamGenerateContent` with the key the account was made with. All but Vertex:
-        # `vertexai` refuses a model that does not name its wire protocol, and that is said
-        # only in a `[models.*]` table, which no variable reaches.
-        ways=(
-            Way(
-                name="login",
-                about="sign in to a Kimi account, by the code it prints",
-                # `--region` said rather than left to the CLI, whose bare login picks one off
-                # whatever the home already holds and otherwise lands on mainland China.
-                argv=("kimi", "login", "--region", "{KIMI_REGION}"),
-                asks=(
-                    Asked(
-                        env="KIMI_REGION",
-                        about="which Kimi: global (kimi.ai) or mainland-cn (kimi.com)",
-                        keep=False,
-                        fixed="global",
-                    ),
-                ),
-            ),
-            Way(
-                name="kimi-key",
-                about=(
-                    "a Moonshot platform key, or a Kimi for Coding one at "
-                    "https://api.kimi.com/coding/v1"
-                ),
-                asks=(
-                    Asked(env="KIMI_MODEL_API_KEY", about="the API key", secret=True),
-                    Asked(
-                        env="KIMI_MODEL_BASE_URL",
-                        about="where it is, as a URL",
-                        fixed="https://api.moonshot.ai/v1",
-                    ),
-                    Asked(
-                        env="KIMI_MODEL_NAME", about="the model to run, as it names it"
-                    ),
-                ),
-                sets=(("KIMI_MODEL_PROVIDER_TYPE", "kimi"),),
-            ),
-            Way(
-                name="openai-gateway",
-                about="an endpoint speaking OpenAI's API -- a proxy, a router, another vendor",
-                asks=(
-                    Asked(env="KIMI_MODEL_BASE_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="KIMI_MODEL_API_KEY", about="the key it takes", secret=True
-                    ),
-                    Asked(
-                        env="KIMI_MODEL_NAME",
-                        about="the model to run, as the endpoint names it",
-                    ),
-                    # A question rather than two ways: the one endpoint usually serves both,
-                    # and which of them a turn goes to is the provider type itself.
-                    Asked(
-                        env="KIMI_MODEL_PROVIDER_TYPE",
-                        about=(
-                            "which of its APIs: openai (Chat Completions) or "
-                            "openai_responses (Responses)"
-                        ),
-                        fixed="openai",
-                    ),
-                ),
-            ),
-            Way(
-                name="anthropic-gateway",
-                about=(
-                    "an endpoint speaking Anthropic's Messages API -- "
-                    "a proxy, a router, another vendor"
-                ),
-                asks=(
-                    Asked(env="KIMI_MODEL_BASE_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="KIMI_MODEL_API_KEY", about="the key it takes", secret=True
-                    ),
-                    Asked(
-                        env="KIMI_MODEL_NAME",
-                        about="the model to run, as the endpoint names it",
-                    ),
-                ),
-                sets=(("KIMI_MODEL_PROVIDER_TYPE", "anthropic"),),
-            ),
-            Way(
-                name="gemini-gateway",
-                about="an endpoint speaking Gemini's API -- a proxy, a router, another vendor",
-                # Its root, which the Gemini SDK puts `/v1beta/models/...` under itself.
-                asks=(
-                    Asked(env="KIMI_MODEL_BASE_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="KIMI_MODEL_API_KEY", about="the key it takes", secret=True
-                    ),
-                    Asked(
-                        env="KIMI_MODEL_NAME",
-                        about="the model to run, as the endpoint names it",
-                    ),
-                ),
-                sets=(("KIMI_MODEL_PROVIDER_TYPE", "google-genai"),),
-            ),
-        ),
-    ),
-    Profile(
-        name="pi",
-        # The extensions and packages a project's settings load into it, the npm it installs
-        # them with, its MCP servers, and the extensions it loads out of `.pi` itself.
-        launchers=(
-            Launcher(".pi/settings.json", ("extensions", "packages", "npmCommand")),
-            Launcher(".pi/mcp.json", ("mcpServers.*.command",)),
-            Launcher(".pi/extensions/"),
-        ),
-        # The providers its sign-in reaches are these: Anthropic, ChatGPT, GitHub Copilot
-        # (whose token is traded for at `api.github.com`), xAI, Kimi and OpenRouter -- each
-        # one's API and where it is refreshed. Signing in itself, at `github.com` and the
-        # like, is done before a turn rather than during one. Then the APIs of the vendors a
-        # way below takes a key of, which are not all of them the same hosts a sign-in
-        # reaches: an OpenAI key goes to `api.openai.com` where a ChatGPT sign-in goes to
-        # `chatgpt.com`. A gateway's host is whatever the account says, and `endpoint` below
-        # is what lets it through; an Azure resource's is its `AZURE_OPENAI_BASE_URL`, which
-        # is let through for the same reason. Bedrock's and Vertex's are spelled out of a
-        # region, which no list written here could hold.
-        hosts=(
-            "api.anthropic.com",
-            "platform.claude.com",
-            "chatgpt.com",
-            "auth.openai.com",
-            "api.openai.com",
-            "api.github.com",
-            "api.individual.githubcopilot.com",
-            "api.x.ai",
-            "auth.x.ai",
-            "api.kimi.com",
-            "auth.kimi.com",
-            "openrouter.ai",
-            "generativelanguage.googleapis.com",
-            "api.deepseek.com",
-            "api.groq.com",
-            "api.mistral.ai",
-        ),
-        installs="npm i -g @earendil-works/pi-coding-agent",
-        # A Node script under a `node` shebang, bundle and all, so `NODE_OPTIONS` is read
-        # before it starts.
-        preloads="NODE_OPTIONS",
-        aliases=("pi",),
-        # `--fork`, which takes the session to carry in and opens the new one on top of it.
-        forks=True,
-        home_var="PI_CODING_AGENT_DIR",
-        home_dir=".pi/agent",
-        # One file per session, named for the moment it opened and the id it was given, under
-        # a directory per workspace. The id is the tail of the name, so a glob on it finds the
-        # session whichever workspace it was opened in.
-        logs=("sessions/*/*{ident}.jsonl",),
-        # A turn, another and a `--fork` write nothing else under this home.
-        sessions=("sessions",),
-        efforts=_PI,
-        # Two places, and both are yours: the `skills/` of its own home, and the shared one
-        # under yours. Nothing under the workspace, though pi reads `.pi/skills` and
-        # `.agents/skills` there too -- those are gated on the project having been trusted,
-        # which a headless run has nobody to press: `--approve` overrides it for one run, and
-        # pi shows no trust prompt at all under `-p`, `--mode json` or `--mode rpc`. So a
-        # flow's skills are not mounted for pi: they would be copied into a directory the
-        # session is not permitted to read, which is a mount that quietly does nothing. They
-        # go where its own home's are instead, which is not gated (`lodges` below); a skill a
-        # flow names by path is `--skill`, as `PiAgentConfig(skill_paths=...)`.
-        skills=("skills/*/SKILL.md",),
-        shared=(".agents/skills/*/SKILL.md",),
-        # What it is started with a copy of in a virtual home for each process
-        # (:mod:`hmz.coganchor.homes`): `models.json`, into which the provider an account on a
-        # gateway is declared as is written, and `settings.json`, where pi saves the thinking
-        # level and the model a turn moves to as the defaults for the next. Both go with it.
-        rewrites=("models.json", "settings.json"),
-        # And a flow's own skills go beside the user's, in that same home.
-        lodges="skills",
-        #
-        # One file holding every provider it has been signed into, and the lock its own
-        # processes serialize a refresh under. Worth knowing what these cost: pi checks
-        # whether `auth.json` has changed before nearly every credential it resolves --
-        # measured at 614 to 823 `statx` of that one path per process, better than half of
-        # every path syscall a pi start makes -- so a turn run under a provider takes the
-        # supervisor's most expensive path, a rewritten one, some eight hundred times.
-        # Every provider pi knows reads its own key out of the environment, and an agent under
-        # a provider must not be handed one of somebody else's. The vendors' own names, which
-        # is what pi looks for; a provider that wants one sets it itself. All of them rather
-        # than the dozen best known: `pi --help` enumerates what it reads, and a name left off
-        # this list is a turn that was meant to run as one account and quietly ran as another
-        # -- which is not a thing anybody notices until the bill arrives. The cloud ones are
-        # in for the same reason: on Bedrock and on Azure the region, the profile, the
-        # resource and the deployment map are half the credential, and on Vertex the project
-        # and the location are -- pi takes the gcloud sign-in on this machine as a Vertex
-        # account only once both are set. So are the four the gateway ways below are made of,
-        # which pi itself never reads: they are what the driver writes a provider of pi's
-        # `models.json` out of, and one left over from somebody's shell is a turn sent to
-        # whatever gateway that shell was last pointed at.
-        creds=("auth.json", "auth.json.lock"),
-        ambient=(
-            "AI_GATEWAY_API_KEY",
-            "ANTHROPIC_API_KEY",
-            "ANTHROPIC_AUTH_TOKEN",
-            "ANTHROPIC_OAUTH_TOKEN",
-            "ANT_LING_API_KEY",
-            "AWS_ACCESS_KEY_ID",
-            "AWS_BEARER_TOKEN_BEDROCK",
-            "AWS_PROFILE",
-            "AWS_REGION",
-            "AWS_SECRET_ACCESS_KEY",
-            "AZURE_OPENAI_API_KEY",
-            "AZURE_OPENAI_API_VERSION",
-            "AZURE_OPENAI_BASE_URL",
-            "AZURE_OPENAI_DEPLOYMENT_NAME_MAP",
-            "AZURE_OPENAI_RESOURCE_NAME",
-            "BASETEN_API_KEY",
-            "CEREBRAS_API_KEY",
-            "CLOUDFLARE_ACCOUNT_ID",
-            "CLOUDFLARE_API_KEY",
-            "CLOUDFLARE_GATEWAY_ID",
-            "COPILOT_GITHUB_TOKEN",
-            "DEEPSEEK_API_KEY",
-            "FIREWORKS_API_KEY",
-            "GCLOUD_PROJECT",
-            "GEMINI_API_KEY",
-            "GOOGLE_CLOUD_API_KEY",
-            "GOOGLE_CLOUD_LOCATION",
-            "GOOGLE_CLOUD_PROJECT",
-            "GROQ_API_KEY",
-            "HF_TOKEN",
-            "KIMI_API_KEY",
-            "META_API_KEY",
-            "MINIMAX_API_KEY",
-            "MINIMAX_CN_API_KEY",
-            "MISTRAL_API_KEY",
-            "MOONSHOT_API_KEY",
-            "NVIDIA_API_KEY",
-            "OPENAI_API_KEY",
-            "OPENCODE_API_KEY",
-            "OPENROUTER_API_KEY",
-            "PI_GATEWAY_API",
-            "PI_GATEWAY_KEY",
-            "PI_GATEWAY_MODEL",
-            "PI_GATEWAY_URL",
-            "QWEN_TOKEN_PLAN_API_KEY",
-            "QWEN_TOKEN_PLAN_CN_API_KEY",
-            "RADIUS_API_KEY",
-            "TOGETHER_API_KEY",
-            "TYPESAFE_API_KEY",
-            "XAI_API_KEY",
-            "XIAOMI_API_KEY",
-            "XIAOMI_TOKEN_PLAN_AMS_API_KEY",
-            "XIAOMI_TOKEN_PLAN_CN_API_KEY",
-            "XIAOMI_TOKEN_PLAN_SGP_API_KEY",
-            "ZAI_API_KEY",
-            "ZAI_CODING_CN_API_KEY",
-        ),
-        # The one URL all three gateway ways ask for. An account on a vendor's own key spells
-        # its models `provider/id` out of pi's own catalogue and names no endpoint, which is
-        # what `endpoint` is to be for such a backend; an account on a gateway runs every turn
-        # against the one provider the driver declares for it, under whatever id the turn
-        # names -- so what that gateway serves is what a turn of it may name, bare.
-        endpoint="PI_GATEWAY_URL",
-        # And the OpenAI one is how the local LiteLLM gateway is spoken to: pi speaks Chat
-        # Completions to it, as a provider of its own the driver declares for the turn.
-        routes="openai-gateway",
-        ways=(
-            Way(
-                name="login",
-                about="pi's own /login, in a session opened for it",
-                # pi signs in from inside itself, so the way in is pi, handed the terminal:
-                # `/login`, whichever provider, and `/exit` when it has landed. The one thing
-                # that looks like a second way in is not one: `pi auth` prints a key or a
-                # bearer token and checks whether a provider is ready, and every one of its
-                # three subcommands reads what is already there rather than putting anything
-                # there -- so `/login` stays the only road into its own store, and every way
-                # after this one is variables instead.
-                argv=("pi",),
-            ),
-            # A vendor's key apiece, under the vendor's own name for it, which is the whole of
-            # what pi needs: it reads each of them out of the environment, and a turn names the
-            # model as `provider/id` -- `anthropic/claude-sonnet-4-5`, `openai/gpt-5` -- so the
-            # account is told nothing on its command line. The vendors here are the ones
-            # somebody choosing between ways would look for; the other thirty-odd pi reads a
-            # key of are each one variable, and the `env` way every backend has sets any of
-            # them, under the name `ambient` above already hushes.
-            Way(
-                name="anthropic-key",
-                about="an Anthropic API key, from the console",
-                asks=(
-                    Asked(env="ANTHROPIC_API_KEY", about="the API key", secret=True),
-                ),
-            ),
-            Way(
-                name="anthropic-token",
-                about="a long-lived Anthropic token, as `claude setup-token` prints one",
-                # What pi calls a subscription's token when it is handed one rather than
-                # signing in for it, and the same token Claude Code calls its own
-                # `CLAUDE_CODE_OAUTH_TOKEN` -- which is why an account made either way is one
-                # the other backend can be run as.
-                asks=(
-                    Asked(
-                        env="ANTHROPIC_OAUTH_TOKEN",
-                        about="the token `claude setup-token` printed",
-                        secret=True,
-                    ),
-                ),
-            ),
-            Way(
-                name="openai-key",
-                about="an OpenAI API key, from the platform",
-                asks=(Asked(env="OPENAI_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="gemini-key",
-                about="a Gemini API key, from Google AI Studio",
-                asks=(Asked(env="GEMINI_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="xai-key",
-                about="an xAI API key, from the console",
-                asks=(Asked(env="XAI_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="openrouter-key",
-                about="an OpenRouter API key",
-                asks=(
-                    Asked(env="OPENROUTER_API_KEY", about="the API key", secret=True),
-                ),
-            ),
-            Way(
-                name="deepseek-key",
-                about="a DeepSeek API key, from the platform",
-                asks=(Asked(env="DEEPSEEK_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="groq-key",
-                about="a Groq API key, from the console",
-                asks=(Asked(env="GROQ_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="mistral-key",
-                about="a Mistral API key, from La Plateforme",
-                asks=(Asked(env="MISTRAL_API_KEY", about="the API key", secret=True),),
-            ),
-            # pi has no variable for where a vendor is: an endpoint of somebody else's is a
-            # provider of its own, declared in `models.json` under its home with the
-            # protocol it speaks and at least one model, and chosen with `--provider`. So
-            # these are answers kept as variables pi never reads, and the driver writes the
-            # provider out of them as a turn starts -- the key as `$PI_GATEWAY_KEY` rather
-            # than as itself, which pi reads back out of the environment, so that no secret
-            # is written into a file that is the user's own. One way per vendor protocol,
-            # each answering for every protocol of that vendor's pi speaks: OpenAI's two are
-            # a question, the others' one is set.
-            Way(
-                name="openai-gateway",
-                about=(
-                    "an endpoint speaking OpenAI's API -- a proxy, a router, another vendor"
-                ),
-                asks=(
-                    Asked(env="PI_GATEWAY_URL", about="where it is, as a URL"),
-                    Asked(env="PI_GATEWAY_KEY", about="the key it takes", secret=True),
-                    Asked(
-                        env="PI_GATEWAY_MODEL",
-                        about="the model to run, as the endpoint names it",
-                    ),
-                    Asked(
-                        env="PI_GATEWAY_API",
-                        about=(
-                            "the protocol it speaks: openai-completions or "
-                            "openai-responses"
-                        ),
-                        fixed="openai-completions",
-                    ),
-                ),
-            ),
-            Way(
-                name="anthropic-gateway",
-                about=(
-                    "an endpoint speaking Anthropic's Messages API -- a proxy, a router, "
-                    "another vendor"
-                ),
-                asks=(
-                    Asked(env="PI_GATEWAY_URL", about="where it is, as a URL"),
-                    Asked(env="PI_GATEWAY_KEY", about="the key it takes", secret=True),
-                    Asked(
-                        env="PI_GATEWAY_MODEL",
-                        about="the model to run, as the endpoint names it",
-                    ),
-                ),
-                sets=(("PI_GATEWAY_API", "anthropic-messages"),),
-            ),
-            Way(
-                name="gemini-gateway",
-                about=(
-                    "an endpoint speaking Gemini's API -- a proxy, a router, another vendor"
-                ),
-                asks=(
-                    Asked(env="PI_GATEWAY_URL", about="where it is, as a URL"),
-                    Asked(env="PI_GATEWAY_KEY", about="the key it takes", secret=True),
-                    Asked(
-                        env="PI_GATEWAY_MODEL",
-                        about="the model to run, as the endpoint names it",
-                    ),
-                ),
-                sets=(("PI_GATEWAY_API", "google-generative-ai"),),
-            ),
-            # The clouds, each the variables pi's own provider for it reads: a turn names
-            # `amazon-bedrock/...`, `google-vertex/...` or `azure-openai-responses/...`. The
-            # cloud's own sign-in -- the AWS profile, gcloud's application default
-            # credentials -- is wherever that cloud's tools keep it, outside pi's home.
-            Way(
-                name="bedrock",
-                about="models on Amazon Bedrock, under an AWS account of yours",
-                asks=(
-                    Asked(env="AWS_PROFILE", about="the AWS profile to run as"),
-                    Asked(env="AWS_REGION", about="the region", fixed="us-east-1"),
-                ),
-            ),
-            Way(
-                name="vertex",
-                about="models on Vertex AI, under a Google Cloud project of yours",
-                asks=(
-                    Asked(env="GOOGLE_CLOUD_PROJECT", about="the project id"),
-                    Asked(
-                        env="GOOGLE_CLOUD_LOCATION",
-                        about="the location",
-                        fixed="us-central1",
-                    ),
-                ),
-            ),
-            Way(
-                name="azure",
-                about="OpenAI's models on an Azure OpenAI resource of yours",
-                asks=(
-                    Asked(
-                        env="AZURE_OPENAI_BASE_URL",
-                        about="the resource, as a URL: https://<resource>.openai.azure.com",
-                    ),
-                    Asked(env="AZURE_OPENAI_API_KEY", about="the API key", secret=True),
-                ),
-            ),
-        ),
-    ),
-    Profile(
-        name="omp",
-        # The extensions its settings name, the ones it loads -- with hooks and tools -- out of
-        # `.omp` and the other CLIs' directories it reads, and the MCP servers it spawns.
-        launchers=(
-            Launcher(".omp/settings.json", ("extensions",)),
-            Launcher(".omp/config.yml", ("extensions",)),
-            Launcher(".omp/mcp.json", ("mcpServers.*.command",)),
-            Launcher(".omp/.mcp.json", ("mcpServers.*.command",)),
-            Launcher("mcp.json", ("mcpServers.*.command",)),
-            _MCP_JSON,
-            *(
-                Launcher(f".{under}/{kind}/")
-                for under in ("omp", "claude", "codex", "gemini")
-                for kind in ("hooks", "tools")
-            ),
-            Launcher(".omp/extensions/"),
-        ),
-        # pi's hosts, being pi's providers: omp signs in to the same ones and takes the same
-        # vendors' keys, and a provider of its own declared in `models.yml` is let through by
-        # its driver, as pi's `models.json` is by pi's.
-        hosts=(
-            "api.anthropic.com",
-            "platform.claude.com",
-            "chatgpt.com",
-            "auth.openai.com",
-            "api.openai.com",
-            "api.github.com",
-            "api.individual.githubcopilot.com",
-            "api.x.ai",
-            "auth.x.ai",
-            "api.kimi.com",
-            "auth.kimi.com",
-            "openrouter.ai",
-            "generativelanguage.googleapis.com",
-            "api.deepseek.com",
-            "api.groq.com",
-            "api.mistral.ai",
-        ),
-        installs="curl -fsSL https://omp.sh/install | sh",
-        # No preload: what that line installs is one executable Bun compiled with its runtime
-        # inside, which reads no `NODE_OPTIONS`, and one installed through Bun runs on Bun.
-        aliases=("omp", "oh-my-pi"),
-        # `--fork`, which takes a saved session by id and opens a new one carrying it.
-        forks=True,
-        home_var="PI_CODING_AGENT_DIR",
-        home_dir=".omp/agent",
-        # pi's layout: `sessions/<workspace>/<started>_<id>.jsonl`, and beside each the
-        # directory of what its tools left, named the same. `--resume` finds a session by
-        # reading these, wherever it was opened, so they are the whole of what one needs.
-        logs=("sessions/*/*{ident}.jsonl",),
-        sessions=("sessions",),
-        # pi's ladder, and `off` again among the rungs it takes and does not list: `omp models`
-        # names a model's efforts, and every one that thinks can be asked not to.
-        efforts=_PI,
-        beyond=("off",),
-        # Its own under its home and the shared one under yours, and both of a project's own,
-        # which -- unlike pi's -- are read in RPC mode with no trust to be granted first. A
-        # flow's skills go beside the ones of its own home, in a virtual home for each process
-        # (:mod:`hmz.coganchor.homes`) that links to everything else of the user's.
-        skills=("skills/*/SKILL.md",),
-        shared=(".agents/skills/*/SKILL.md",),
-        works=(".omp/skills/*/SKILL.md", ".agents/skills/*/SKILL.md"),
-        lodges="skills",
-        # No `creds`, and so no `login` way below: omp keeps its sign-ins in `agent.db`, the
-        # SQLite database it keeps its settings and its usage in too, which no copy answering
-        # reads could stand in for. An agent given no provider runs as whatever this machine's
-        # omp is signed in to; one given a provider runs on that provider's key. Every
-        # variable omp reads a key or a cloud's account out of is hushed for the second, so
-        # that a key left in a shell is not the account a turn quietly runs as -- these are
-        # the ones its provider table and `--help` name.
-        ambient=(
-            "ABLITERATION_API_KEY",
-            "AIAND_API_KEY",
-            "AIMLAPI_API_KEY",
-            "AI_GATEWAY_API_KEY",
-            "ALIBABA_CODING_PLAN_API_KEY",
-            "ALIBABA_TOKEN_PLAN_API_KEY",
-            "ANTHROPIC_API_KEY",
-            "ANTHROPIC_FOUNDRY_API_KEY",
-            "ANTHROPIC_OAUTH_TOKEN",
-            "AWS_ACCESS_KEY_ID",
-            "AWS_BEARER_TOKEN_BEDROCK",
-            "AWS_PROFILE",
-            "AWS_REGION",
-            "AWS_SECRET_ACCESS_KEY",
-            "AZURE_OPENAI_API_KEY",
-            "BAILIAN_TOKEN_PLAN_API_KEY",
-            "BASETEN_API_KEY",
-            "BIGMODEL_API_KEY",
-            "CEREBRAS_API_KEY",
-            "CHARM_HYPER_API_KEY",
-            "CLAUDE_CODE_USE_FOUNDRY",
-            "CLINE_API_KEY",
-            "CLOUDFLARE_AI_GATEWAY_API_KEY",
-            "COMMAND_CODE_API_KEY",
-            "COPILOT_GITHUB_TOKEN",
-            "COREWEAVE_API_KEY",
-            "COREWEAVE_PROJECT",
-            "CURSOR_ACCESS_TOKEN",
-            "DEEPINFRA_API_KEY",
-            "DEEPSEEK_API_KEY",
-            "DEVIN_API_KEY",
-            "FIREPASS_API_KEY",
-            "FIREWORKS_API_KEY",
-            "FOUNDRY_BASE_URL",
-            "FUGU_API_KEY",
-            "GEMINI_API_KEY",
-            "GITLAB_TOKEN",
-            "GMI_API_KEY",
-            "GOOGLE_APPLICATION_CREDENTIALS",
-            "GOOGLE_CLOUD_API_KEY",
-            "GOOGLE_CLOUD_LOCATION",
-            "GOOGLE_CLOUD_PROJECT",
-            "GROQ_API_KEY",
-            "HF_TOKEN",
-            "HUGGINGFACE_HUB_TOKEN",
-            "HYPER_API_KEY",
-            "KILO_API_KEY",
-            "KIMI_API_KEY",
-            "LITELLM_API_KEY",
-            "LLAMA_CPP_API_KEY",
-            "LM_STUDIO_API_KEY",
-            "META_API_KEY",
-            "MINIMAX_API_KEY",
-            "MINIMAX_CODE_API_KEY",
-            "MINIMAX_CODE_CN_API_KEY",
-            "MISTRAL_API_KEY",
-            "MODEL_API_KEY",
-            "MOONSHOT_API_KEY",
-            "NANO_GPT_API_KEY",
-            "NOVITA_API_KEY",
-            "NVIDIA_API_KEY",
-            "OLLAMA_API_KEY",
-            "OLLAMA_CLOUD_API_KEY",
-            "OMP_AUTH_BROKER_TOKEN",
-            "OMP_AUTH_BROKER_URL",
-            "OPENAI_API_KEY",
-            "OPENAI_CODEX_OAUTH_TOKEN",
-            "OPENCODE_API_KEY",
-            "OPENROUTER_API_KEY",
-            "QIANFAN_API_KEY",
-            "QWEN_OAUTH_TOKEN",
-            "QWEN_PORTAL_API_KEY",
-            "SAKANA_API_KEY",
-            "SILICONFLOW_API_KEY",
-            "SILICONFLOW_CN_API_KEY",
-            "SYNTHETIC_API_KEY",
-            "TOGETHER_API_KEY",
-            "UMANS_AI_CODING_PLAN_API_KEY",
-            "VENICE_API_KEY",
-            "VERCEL_AI_GATEWAY_API_KEY",
-            "VLLM_API_KEY",
-            "WAFER_SERVERLESS_API_KEY",
-            "WANDB_API_KEY",
-            "XAI_API_KEY",
-            "XAI_OAUTH_TOKEN",
-            "XIAOMI_API_KEY",
-            "XIAOMI_TOKEN_PLAN_AMS_API_KEY",
-            "XIAOMI_TOKEN_PLAN_CN_API_KEY",
-            "XIAOMI_TOKEN_PLAN_SGP_API_KEY",
-            "YOLO_AUTO_API_KEY",
-            "ZAI_API_KEY",
-            "ZENMUX_API_KEY",
-            "ZHIPU_API_KEY",
-        ),
-        # A vendor's key apiece under the vendor's own name, which omp reads out of the
-        # environment as pi does, and a turn names the model `provider/id`. The rest of what it
-        # reads a key of is the `env` way every backend has.
-        ways=(
-            Way(
-                name="anthropic-key",
-                about="an Anthropic API key, from the console",
-                asks=(
-                    Asked(env="ANTHROPIC_API_KEY", about="the API key", secret=True),
-                ),
-            ),
-            Way(
-                name="anthropic-token",
-                about="a long-lived Anthropic token, as `claude setup-token` prints one",
-                asks=(
-                    Asked(
-                        env="ANTHROPIC_OAUTH_TOKEN",
-                        about="the token `claude setup-token` printed",
-                        secret=True,
-                    ),
-                ),
-            ),
-            Way(
-                name="openai-key",
-                about="an OpenAI API key, from the platform",
-                asks=(Asked(env="OPENAI_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="gemini-key",
-                about="a Gemini API key, from Google AI Studio",
-                asks=(Asked(env="GEMINI_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="xai-key",
-                about="an xAI API key, from the console",
-                asks=(Asked(env="XAI_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="openrouter-key",
-                about="an OpenRouter API key",
-                asks=(
-                    Asked(env="OPENROUTER_API_KEY", about="the API key", secret=True),
-                ),
-            ),
-            Way(
-                name="deepseek-key",
-                about="a DeepSeek API key, from the platform",
-                asks=(Asked(env="DEEPSEEK_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="groq-key",
-                about="a Groq API key, from the console",
-                asks=(Asked(env="GROQ_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="mistral-key",
-                about="a Mistral API key, from La Plateforme",
-                asks=(Asked(env="MISTRAL_API_KEY", about="the API key", secret=True),),
-            ),
-            Way(
-                name="bedrock",
-                about="models on Amazon Bedrock, under an AWS account of yours",
-                asks=(
-                    Asked(env="AWS_PROFILE", about="the AWS profile to run as"),
-                    Asked(env="AWS_REGION", about="the region", fixed="us-east-1"),
-                ),
-            ),
-            Way(
-                name="vertex",
-                about="models on Vertex AI, under a Google Cloud project of yours",
-                asks=(
-                    Asked(env="GOOGLE_CLOUD_PROJECT", about="the project id"),
-                    Asked(
-                        env="GOOGLE_CLOUD_LOCATION",
-                        about="the location",
-                        fixed="us-central1",
-                    ),
-                ),
-            ),
-        ),
-    ),
-    Profile(
-        # Installed under two names, `agent` being the one its installer calls primary and
-        # `cursor-agent` the one it has always also written. The second, because `agent` is a
-        # name anything on a machine could have taken and this one has to be that CLI -- and
-        # this name, because a backend here is called what it is installed as, so that `-a`
-        # takes the word somebody would type at a shell to run the thing itself.
-        name="cursor-agent",
-        # Its hooks and its MCP servers, which it shares with the editor.
-        launchers=(
-            Launcher(".cursor/hooks.json", ("hooks.*.*.command",)),
-            Launcher(".cursor/mcp.json", ("mcpServers.*.command",)),
-        ),
-        # `api2.cursor.sh` signs in and configures; the host a turn then goes to is one the
-        # server names at run time, under `cursor.sh` rather than written in the bundle.
-        hosts=("*.cursor.sh",),
-        installs="curl https://cursor.com/install -fsS | bash",
-        # Its own command line has no way of taking a tool away: what an agent may reach for
-        # is `~/.cursor/cli-config.json`, which is the person at this machine's file and not
-        # one a driver writes. So web search is refused off here rather than said and ignored.
-        searches=False,
-        # `--resume` picks a chat back up under its own id and it has no second spelling:
-        # a conversation of Cursor's is one conversation.
-        forks=False,
-        aliases=("cursor-agent", "cursor-cli"),
-        # Its own variable, else the directory every program keeps its configuration in, else
-        # `~/.cursor` -- which is what `config` below covers the middle of.
-        home_var="CURSOR_CONFIG_DIR",
-        home_dir=".cursor",
-        # Its user-level MCP servers, copied rather than linked -- and only where the agent may
-        # read them -- so that a turn offered the flow's own tools has them merged into a file
-        # of the virtual home's (:mod:`hmz.coganchor.agents.cursor`), never into the user's.
-        rewrites=("mcp.json",),
-        # None to read: a chat is kept in the agent store rather than as a file per session,
-        # so there is no trajectory here for a trace to gather.
-        logs=(),
-        # That store, a directory per chat, and the transcripts it writes beside each project
-        # it trusts. The rest of a project's directory is not a session's: it is the trust
-        # itself, and the socket its worker listens on.
-        sessions=("chats", "projects/*/agent-transcripts"),
-        efforts=_CURSOR,
-        # Both tiers, under the layout every one of these CLIs reads a skill in. It reads
-        # several other CLIs' directories too, and those are theirs rather than this one's.
-        skills=("skills/*/SKILL.md",),
-        config=("cursor/skills/*/SKILL.md",),
-        works=(".cursor/skills/*/SKILL.md",),
-        # A flow's own go into the first, in the virtual home each turn is started in, beside
-        # links to the user's.
-        lodges="skills",
-        # What a login leaves behind: the account it shows, in the settings file, and the
-        # tokens, which are not under its home at all. `cursor-agent` puts `auth.json` under
-        # the directory every program keeps its configuration in on Linux, and under
-        # `~/.cursor` on macOS whatever `CURSOR_CONFIG_DIR` says -- both spelled here, since
-        # a path nobody reads on this machine costs nothing to point somewhere else.
-        creds=("cli-config.json", "config/cursor/auth.json", "~/.cursor/auth.json"),
-        # `CURSOR_LOCAL_AGENT_API_KEY` because the key its own local runtime is served under
-        # is still a key, read whoever exported it: one left in a shell profile is the account
-        # a turn under a provider would be answered as. Its endpoint and its authless switch
-        # are deliberately not here. They say which runtime a turn is, not whose it is, and a
-        # turn taken away from the endpoint it was pointed at is a turn somewhere else.
-        ambient=(
-            "CURSOR_API_BASE_URL",
-            "CURSOR_API_ENDPOINT",
-            "CURSOR_API_KEY",
-            "CURSOR_API_URL",
-            "CURSOR_AUTH_TOKEN",
-            "CURSOR_LOCAL_AGENT_API_KEY",
-        ),
-        ways=(
-            Way(
-                name="login",
-                about="sign in to a Cursor account, in a browser",
-                argv=("cursor-agent", "login"),
-            ),
-            Way(
-                name="key",
-                about="a Cursor API key, from the dashboard",
-                asks=(Asked(env="CURSOR_API_KEY", about="the API key", secret=True),),
-            ),
-            # Named for the protocol it speaks, which is Cursor's own: `CURSOR_API_ENDPOINT`
-            # stands in for `api2.cursor.sh`, the backend that signs a turn in and runs it,
-            # and not for a model's API. So what answers there is a proxy in front of Cursor
-            # rather than another vendor. Taking a turn to an endpoint speaking OpenAI's or
-            # Anthropic's API is something its bundle has the flags for -- `--base-url`,
-            # `--authless` -- and refuses outside an `agent-cli-local` build the installer
-            # does not ship, with `--authless can only be used with agent-cli-local`: so no
-            # third-party gateway is offered here, there being none it would answer through.
-            Way(
-                name="cursor-gateway",
-                about=_GATEWAY,
-                asks=(
-                    Asked(env="CURSOR_API_ENDPOINT", about="where it is, as a URL"),
-                    Asked(env="CURSOR_API_KEY", about="the key it takes", secret=True),
-                ),
-            ),
-        ),
-    ),
-    Profile(
-        # Installed from `@minimax-ai/code` as `mcode`, which is the name `-a` takes for the
-        # reason `cursor-agent` is what that one takes: the word somebody would type at a
-        # shell to run the thing itself.
-        name="mcode",
-        # The MCP servers of a workspace's `.mcp.json`, connected to with nobody asked.
-        launchers=(_MCP_JSON,),
-        # Its agent service in each of the three places it is served from, which is where a
-        # sign-in is refreshed, where the managed models answer and where its own permission
-        # check and web search go; its API in both regions, where a key's turns go; and the
-        # account pages a sign-in is made on. Read off 0.5.9's own bundle.
-        hosts=(
-            "agent.minimax.io",
-            "agent.minimaxi.com",
-            "agent.minimax.cn",
-            "api.minimax.io",
-            "api.minimaxi.com",
-            "account.minimax.io",
-            "account.minimax.cn",
-        ),
-        installs="npm i -g @minimax-ai/code",
-        # `mcode exec` has no flag that takes a tool away, and the one file that could is
-        # its `config.yaml` -- the person at this machine's, which a driver does not write.
-        searches=False,
-        # A conversation is resumed with `--session` under the id it was opened with, and
-        # its command line has no way of cutting a second one from it: the forking it does
-        # is a thing its interface offers a person, from `/history`.
-        forks=False,
-        aliases=("mcode", "minimax", "minimax-code"),
-        home_var="MINIMAX_DATA_DIR",
-        home_dir=".minimax",
-        # A directory per session, under the day it was opened, named for the moment it
-        # opened and the session's id in URL-safe base64. `messages.jsonl` inside it is the
-        # conversation as the model saw it, a record per message, and every answer carries
-        # what the request it came back on cost.
-        logs=("v2/sessions/*/*/*/*-session_{ident}/messages.jsonl",),
-        encodes=True,
-        # The database a session is resumed out of, the directory per session the logs are
-        # in, and where what a tool call ran is written out in full -- traced through a turn
-        # and a second one resuming it. The rest of `v2/` is the runtime's own: its leases,
-        # its migrations and its observability logs.
-        sessions=("v2/sqlite", "v2/sessions", "background-tasks"),
-        efforts=_MCODE,
-        # Its own under its data home, and what it calls external skills: Claude Code's,
-        # Codex's and the shared ones under yours, and a project's own, Claude Code's and the
-        # shared ones under the workspace -- every one of them on unless its `config.yaml`
-        # says otherwise. The ones it ships are in `.builtin-skills`, and are the CLI's
-        # rather than a person's to add to or switch off.
-        skills=("skills/*/SKILL.md",),
-        shared=(
-            ".agents/skills/*/SKILL.md",
-            ".claude/skills/*/SKILL.md",
-            ".codex/skills/*/SKILL.md",
-        ),
-        works=(
-            ".minimax/skills/*/SKILL.md",
-            ".claude/skills/*/SKILL.md",
-            ".agents/skills/*/SKILL.md",
-        ),
-        # A flow's own go into its own, in the virtual home each turn is started in, beside
-        # links to the user's.
-        lodges="skills",
-        # What it rewrites: `config.yaml`, where `mcode provider add` puts the provider a
-        # LiteLLM gateway is added as (:mod:`hmz.coganchor.agents.minimax`); and `mcp.json`,
-        # where the flow's own callbacks are added as one more MCP server. Copies in that
-        # virtual home, which go with the turn.
-        rewrites=("config.yaml", "mcp.json"),
-        # Everything an account is: `config.yaml` holds a key and every provider added to it,
-        # and `auth/` what a sign-in leaves -- a directory per build, and the lock two of its
-        # processes refresh a token under.
-        creds=("config.yaml", "auth"),
-        # The endpoints and the regions that say whose account a turn is taken as, and the
-        # vendor's own names for a key. None of them is a way in of its own. `MAVIS_REGION`
-        # is the one its runtime reads first, ahead of the region a sign-in left, so one left
-        # in a shell would send a signed-in account's turns to the other region's API. And
-        # `MCODE_GATEWAY_URL` is not read by the CLI at all -- the URL a gateway way is given
-        # is written into `config.yaml` -- but it is kept with the account, and listed here
-        # so that a turn fenced off the network is still let through to the endpoint it was
-        # pointed at, which a variable ending `_URL` is how `reachable` is told of.
-        ambient=(
-            "MAVIS_REGION",
-            "MCODE_API_BASE_URL",
-            "MCODE_AUTH_BASE_URL",
-            "MCODE_AUTH_PROVIDER",
-            "MCODE_CLIENT_ID",
-            "MCODE_GATEWAY_URL",
-            "MCODE_REGION",
-            "MINIMAX_API_KEY",
-            "MINIMAX_CN_API_KEY",
-        ),
-        # What it says when a turn stops on its sign-in, which none of the shared signs read:
-        # `Sign in to MiniMax to use Agent features`, before a turn has started, and a managed
-        # model's `OAuth bearer is not synced`, when one has.
-        signs=(
-            Sign("refused", r"sign in to minimax"),
-            Sign("refused", r"oauth bearer is not synced"),
-        ),
-        # The local LiteLLM gateway is an endpoint speaking OpenAI's chat completions, the one
-        # protocol it speaks for every provider behind it. The way's command is not run for
-        # it: the driver adds the gateway as a provider of its own, under the gateway's port,
-        # once a turn names the model (:mod:`hmz.coganchor.agents.minimax`).
-        routes="openai-gateway",
-        ways=(
-            Way(
-                name="login",
-                about="sign in to a MiniMax account, in a browser",
-                # In the region asked, which is a different account on a different site:
-                # with no `--region` it signs in to the Chinese one. The answer is only its
-                # command line's -- the region a turn is then taken in is read back off the
-                # sign-in it left.
-                argv=("mcode", "login", "--region", "{MCODE_REGION}"),
-                asks=(
-                    Asked(
-                        env="MCODE_REGION",
-                        about="the account's region: global or cn",
-                        fixed="global",
-                        keep=False,
-                    ),
-                ),
-            ),
-            Way(
-                name="key",
-                about="a MiniMax API key, from the platform",
-                # Saved into its `config.yaml` and chosen as where its models run from. It
-                # reads the key out of this variable rather than off its command line or
-                # its standard input, so the variable is what the answer has to be.
-                argv=("mcode", "provider", "set-minimax-key"),
-                asks=(
-                    Asked(
-                        env="MCODE_PROVIDER_API_KEY", about="the API key", secret=True
-                    ),
-                    # Which of its two APIs the key is for, which nothing on its command
-                    # line says: with no sign-in to read a region off, a turn goes to
-                    # `api.minimaxi.com` unless this says `en`, when it goes to
-                    # `api.minimax.io`. Kept, since it is read at every turn and not when
-                    # the key is saved; and in its runtime's own spelling, any other word
-                    # being one it ignores.
-                    Asked(
-                        env="MAVIS_REGION",
-                        about=(
-                            "where the key is from: en, for platform.minimax.io, "
-                            "or cn, for platform.minimaxi.com"
-                        ),
-                        fixed="en",
-                    ),
-                ),
-            ),
-            # A provider of its own, added to its `config.yaml` with the one model named here
-            # and made the default -- after a request to it, so an endpoint that does not
-            # answer is a way in that fails where it is made rather than a provider nothing
-            # can use. One way per vendor protocol, `--api-format` being the CLI's word for
-            # which: chat completions or responses for OpenAI's, which is one protocol asked
-            # for in two spellings, and messages for Anthropic's. It has none for Gemini's.
-            # Each is added under the one name `gateway` whichever, so that a model on any of
-            # them is `custom_provider:gateway/<id>` -- one account is one provider, and the
-            # name is the account's, under the CLI's own data home, rather than the way's.
-            Way(
-                name="openai-gateway",
-                about=(
-                    "an endpoint speaking OpenAI's API -- a proxy, a router, another vendor"
-                ),
-                argv=(
-                    "mcode",
-                    "provider",
-                    "add",
-                    "--name",
-                    "gateway",
-                    "--base-url",
-                    "{MCODE_GATEWAY_URL}",
-                    "--api-format",
-                    "{MCODE_GATEWAY_FORMAT}",
-                    "--model",
-                    "{MCODE_GATEWAY_MODEL}",
-                    "--api-key-env",
-                    "MCODE_PROVIDER_API_KEY",
-                    "--use",
-                ),
-                asks=(
-                    Asked(env="MCODE_GATEWAY_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="MCODE_PROVIDER_API_KEY",
-                        about="the key it takes",
-                        secret=True,
-                    ),
-                    Asked(
-                        env="MCODE_GATEWAY_MODEL",
-                        about="the model to run, as the endpoint names it",
-                        keep=False,
-                    ),
-                    Asked(
-                        env="MCODE_GATEWAY_FORMAT",
-                        about=(
-                            "which of its APIs it speaks: openai-completions, for chat "
-                            "completions, or openai-responses, for responses"
-                        ),
-                        fixed="openai-completions",
-                        keep=False,
-                    ),
-                ),
-            ),
-            Way(
-                name="anthropic-gateway",
-                about=(
-                    "an endpoint speaking Anthropic's Messages API -- a proxy, a router, "
-                    "another vendor"
-                ),
-                argv=(
-                    "mcode",
-                    "provider",
-                    "add",
-                    "--name",
-                    "gateway",
-                    "--base-url",
-                    "{MCODE_GATEWAY_URL}",
-                    "--api-format",
-                    "anthropic-messages",
-                    "--model",
-                    "{MCODE_GATEWAY_MODEL}",
-                    "--api-key-env",
-                    "MCODE_PROVIDER_API_KEY",
-                    "--use",
-                ),
-                asks=(
-                    Asked(env="MCODE_GATEWAY_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="MCODE_PROVIDER_API_KEY",
-                        about="the key it takes",
-                        secret=True,
-                    ),
-                    Asked(
-                        env="MCODE_GATEWAY_MODEL",
-                        about="the model to run, as the endpoint names it",
-                        keep=False,
-                    ),
-                ),
-            ),
-        ),
-    ),
-    Profile(
-        name="litellm",
-        # Not a CLI: a model called from this process through litellm, chat completions over
-        # the conversation so far, with no tool but the flow's, no filesystem and no hook of
-        # the model's own. So nothing here is about a program -- there is none to find, start,
-        # put down or fence -- and everything is about the account and the conversation.
-        aliases=("litellm",),
-        installs=f"pip install '{LITELLM_SDK}'",
-        # The vendors' own APIs its key ways reach. A gateway's or a cloud's is wherever the
-        # account says, and a turn is never fenced anyway: it runs nothing to put one around.
-        hosts=(
-            "api.openai.com",
-            "api.anthropic.com",
-            "generativelanguage.googleapis.com",
-            "api.x.ai",
-            "openrouter.ai",
-            "api.deepseek.com",
-            "api.groq.com",
-            "api.mistral.ai",
-        ),
-        # A home of Humanize's own rather than a CLI's, for the conversations of an agent no
-        # run drives: under the state Humanize keeps beside every agent's own, since a run
-        # keeps its own under the run. State rather than cache: a conversation deleted is one
-        # that can no longer be resumed.
-        home_var="XDG_STATE_HOME",
-        home_in="hmz/litellm",
-        home_dir=".local/state/hmz/litellm",
-        # Where releases up to 0.3.0 kept these conversations: under the cache.
-        formerly=((".cache/humanize/litellm", "litellm"),),
-        # One file a conversation, a JSON line a message, with what each answer spent on its
-        # line -- which is where the tally and the trace read it.
-        logs=("sessions/{ident}.jsonl",),
-        sessions=("sessions",),
-        told=True,
-        efforts=_LITELLM,
-        # A fork is the conversation's file copied under a new id, which any conversation
-        # can be.
-        forks=True,
-        # The one variable a gateway account is pointed by, which is what its catalogue is
-        # asked of.
-        endpoint="LITELLM_GATEWAY_URL",
-        # Each of these is passed on the call rather than set in the environment: a turn is
-        # a call in this process, whose environment is every turn's. With no account at all,
-        # litellm reads the variables it always reads -- `OPENAI_API_KEY` and the rest.
-        ways=(
-            *(
-                Way(
-                    name=f"{vendor}-key",
-                    about=about,
-                    asks=(Asked(env=env, about="the API key", secret=True),),
-                )
-                for vendor, env, about in (
-                    (
-                        "openai",
-                        "OPENAI_API_KEY",
-                        "an OpenAI API key, from the platform",
-                    ),
-                    (
-                        "anthropic",
-                        "ANTHROPIC_API_KEY",
-                        "an Anthropic API key, from the console",
-                    ),
-                    (
-                        "gemini",
-                        "GEMINI_API_KEY",
-                        "a Gemini API key, from Google AI Studio",
-                    ),
-                    ("xai", "XAI_API_KEY", "an xAI API key, from the console"),
-                    ("openrouter", "OPENROUTER_API_KEY", "an OpenRouter API key"),
-                    (
-                        "deepseek",
-                        "DEEPSEEK_API_KEY",
-                        "a DeepSeek API key, from the platform",
-                    ),
-                    ("groq", "GROQ_API_KEY", "a Groq API key, from the console"),
-                    (
-                        "mistral",
-                        "MISTRAL_API_KEY",
-                        "a Mistral API key, from La Plateforme",
-                    ),
-                )
-            ),
-            # A gateway apiece for the two protocols litellm speaks to somebody else's
-            # endpoint: the URL and the key, and the protocol said by the way. A turn names
-            # the id the gateway serves, and the driver puts the protocol in front of it.
-            Way(
-                name="openai-gateway",
-                about=(
-                    "an endpoint speaking OpenAI's API -- a proxy, a router, another vendor"
-                ),
-                asks=(
-                    Asked(env="LITELLM_GATEWAY_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="LITELLM_GATEWAY_KEY", about="the key it takes", secret=True
-                    ),
-                ),
-                sets=(("LITELLM_GATEWAY_API", "openai"),),
-            ),
-            Way(
-                name="anthropic-gateway",
-                about=(
-                    "an endpoint speaking Anthropic's Messages API -- a proxy, a router, "
-                    "another vendor"
-                ),
-                asks=(
-                    Asked(env="LITELLM_GATEWAY_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="LITELLM_GATEWAY_KEY", about="the key it takes", secret=True
-                    ),
-                ),
-                sets=(("LITELLM_GATEWAY_API", "anthropic"),),
-            ),
-            # The clouds, each as the parameters litellm's provider for it takes: a turn
-            # names `bedrock/...`, `vertex_ai/...` or `azure/...`. The cloud's own sign-in --
-            # the AWS profile, gcloud's application default credentials -- is wherever that
-            # cloud's tools keep it.
-            Way(
-                name="bedrock",
-                about="models on Amazon Bedrock, under an AWS account of yours",
-                asks=(
-                    Asked(env="AWS_PROFILE", about="the AWS profile to run as"),
-                    Asked(env="AWS_REGION_NAME", about="the region", fixed="us-east-1"),
-                ),
-            ),
-            Way(
-                name="vertex",
-                about="models on Vertex AI, under a Google Cloud project of yours",
-                asks=(
-                    Asked(env="VERTEXAI_PROJECT", about="the project id"),
-                    Asked(
-                        env="VERTEXAI_LOCATION",
-                        about="the location",
-                        fixed="us-central1",
-                    ),
-                ),
-            ),
-            Way(
-                name="azure",
-                about="OpenAI's models on an Azure OpenAI resource of yours",
-                asks=(
-                    Asked(
-                        env="AZURE_API_BASE",
-                        about="the resource, as a URL: https://<resource>.openai.azure.com",
-                    ),
-                    Asked(env="AZURE_API_KEY", about="the API key", secret=True),
-                    Asked(
-                        env="AZURE_API_VERSION",
-                        about="the API version",
-                        fixed="2024-10-21",
-                    ),
-                ),
+    Way(
+        name="azure",
+        about="OpenAI's models on an Azure OpenAI resource of yours",
+        asks=(
+            Asked(
+                env="AZURE_API_BASE",
+                about="the resource, as a URL: https://<resource>.openai.azure.com",
+            ),
+            Asked(env="AZURE_API_KEY", about="the API key", secret=True),
+            Asked(
+                env="AZURE_API_VERSION",
+                about="the API version",
+                fixed="2024-10-21",
             ),
         ),
     ),
 )
+
+#: The backends Humanize drives from this table rather than through a harness driver: none,
+#: every one of its own being a built-in harness driver (:mod:`hmz.harnessdrivers.builtin`),
+#: whose profile is asked first.
+PROFILES: tuple[Profile, ...] = ()
 
 
 #: Where in Humanize's settings the CLIs somebody added themselves are written down. A setting
@@ -2941,7 +821,14 @@ ORDER = (
     "cursor-agent",
     "mcode",
     "litellm",
+    # The protocol itself, which every CLI added by hand is driven over: last, being no CLI.
+    "acp",
 )
+
+
+#: What :func:`harnesses` last made, and of what: the drivers found, the registry that found
+#: them and :data:`PROFILES`, each by identity.
+_harnessed: tuple[object, object, object, tuple[Profile, ...]] | None = None
 
 
 def harnesses() -> tuple[Profile, ...]:
@@ -2953,29 +840,49 @@ def harnesses() -> tuple[Profile, ...]:
     Returns:
       The profiles, Humanize's own in :data:`ORDER` and then the other packages' by id.
     """
+    global _harnessed  # noqa: PLW0603 -- one table of the drivers a process
     from hmz.coganchor import harnessed
 
     packaged: list[Profile] = []
+    described: Mapping[str, object]
     try:
-        ids = list(harnessed.described())
+        described = harnessed.described()
     except Exception:
         log.exception("the harness drivers could not be listed")
-        ids = []
-    for id_ in ids:
+        described = {}
+    # Asked of nearly everything, and by name once per harness in a loop over them: what was
+    # made of the same drivers found, each of which loaded, is what is made of them again.
+    # The table found is one object for as long as nothing under the places it was found in
+    # changes, so a driver added, removed or edited is a table, and these profiles, anew.
+    kept = _harnessed
+    if (
+        kept is not None
+        and kept[0] is described
+        and kept[1] is harnessed.registry()
+        and kept[2] is PROFILES
+    ):
+        return kept[3]
+    whole = True
+    for id_ in described:
         held = harnessed.capable(id_, harnessed.HarnessDriver)
         if held is not None:
             packaged.append(held.profile)
+        else:
+            whole = False  # asked again: one that will not load yet may by the next ask
     # A driver answering a name of one of Humanize's own hides it whole: its profile and its
     # driver are one harness's, never half of each.
     answered = {name for one in packaged for name in one.aliases}
-    kept = [one for one in PROFILES if answered.isdisjoint(one.aliases)]
+    legacy = [one for one in PROFILES if answered.isdisjoint(one.aliases)]
     placed = {name: at for at, name in enumerate(ORDER)}
-    return tuple(
+    made = tuple(
         sorted(
-            (*kept, *packaged),
+            (*legacy, *packaged),
             key=lambda one: (placed.get(one.name, len(placed)), one.name),
         )
     )
+    if whole and described:
+        _harnessed = (described, harnessed.registry(), PROFILES, made)
+    return made
 
 
 def _speaks(name: str) -> Profile:
@@ -3040,7 +947,6 @@ def routed(profile: Profile) -> tuple[Way, ...]:
     """
     if not profile.routes:
         return ()
-    held = next(one for one in harnesses() if one.name == "litellm")
     return tuple(
         Way(
             name=f"{ROUTED}{way.name}",
@@ -3048,8 +954,28 @@ def routed(profile: Profile) -> tuple[Way, ...]:
             asks=way.asks,
             sets=way.sets,
         )
-        for way in held.ways
+        for way in LITELLM_WAYS
     )
+
+
+def owned(cli: str) -> bool:
+    """Whether an account of a backend is made by its own ways alone, as litellm's is.
+
+    A backend whose driver says so (:class:`~hmz.coganchor.harnessed.Accounting`, `own`) is
+    handed its account on the call rather than an environment, and its ways are litellm's
+    own: an account of it never goes through a local gateway, and its way names the litellm
+    way it is as it stands.
+
+    Args:
+      cli: The backend, by any name it answers to.
+
+    Returns:
+      Whether it is such a backend.
+    """
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(cli, harnessed.CanAccount)
+    return packaged is not None and packaged.accounting().ways == "own"
 
 
 def upstream(way: str) -> str:

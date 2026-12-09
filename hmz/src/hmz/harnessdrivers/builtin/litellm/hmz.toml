@@ -1,0 +1,19 @@
+# Humanize's own harness driver for litellm: `-a <role>=litellm/<provider>/<model>` calls a
+# model directly through the litellm SDK, in the process driving the run -- no CLI, no shell,
+# no filesystem. What it depends on is Humanize's own `[litellm]` extra (`LITELLM_SDK` in
+# `litellm_agent.py`), installed with Humanize rather than beside the driver: so it lists no
+# `dependencies`, which would be installed into a cache of their own.
+format = "0"
+type = "harness-driver"
+id = "litellm"
+name = "LiteLLM"
+description = "A model called directly through litellm: a chat completion a turn, no CLI."
+
+[driver]
+object = "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver"
+# A fork is the conversation's file copied under a new id, anywhere.
+agent-mixins = ["fork"]
+# The flow's tools as functions its completions call; there is no shell for a program.
+reflective = ["mcp"]
+# A model called from this process: its turns work in no environment.
+environment = false

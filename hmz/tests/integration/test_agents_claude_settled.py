@@ -13,21 +13,19 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor.agents import (
-    KimiCodeCLIAgentConfig,
-    Question,
-)
 from hmz.flows import HarnessKind, HookKind, Permission
 from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
+from hmz.harnessdrivers.builtin.kimi.kimi_agent import KimiCodeCLIAgentConfig
 from hmz.runtime.flowing.harnesses import settled
 from tests.integration.doubles_agents import Standins, standins
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from hmz.coganchor.agents import Question
     from hmz.coganchor.fence import Fence
 
 CLAUDE = r"""

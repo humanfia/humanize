@@ -23,13 +23,20 @@ names, and what each is for, are:
 - Hooks: `Moment`, `Occasion`, `Verdict`, `Gate`, `Hook`, `Hooks`, `Hung`, `Unhooked`,
   `EVERYWHERE`, `SUBAGENTS`, `WAITING`, `about`, `answers`, `arriving`.
 - Starting a CLI: `popen`, `run`, `signalled`, `spawnable`, `program`, `elsewhere`,
-  `runs_elsewhere`, `named`, `NativeCommand`, `Watchdog`, `preloaded`, `snapshot`.
+  `runs_elsewhere`, `named`, `NativeCommand`, `Watchdog`, `preloaded`, `snapshot`, and
+  `supervises` (whether a turn can be supervised on this machine at all).
+- Asking a CLI what it runs, what `CanListModels` answers: `loaded` (the one JSON object a
+  CLI printed), `rungs` (the efforts one model takes: its CLI's ladder narrowed to what the
+  CLI said of it, the whole ladder where it said nothing); and `strict` (a JSON Schema held
+  closed with every property required, as a strict structured output takes it).
 - Its home and the machine it works on: `Home`, `Virtual`, `merged`, `merger`, `Fence`,
   `inside`, `natives`, `AnchorConfig`, `AnchoredConfig`, `Gateway`.
 - The flow's own tools and skills: `Toolbox`, `serve`, `ReflectiveTool`, `ReflectiveCommand`,
-  `Loaded`, `Skill`.
+  `Loaded`, `Skill`, and `skill_configuration` (DeepSeek Harness's stock skill provider as
+  its user configured it, which the listing of its skills reads too).
 - A trace's sessions, what `CanReadTraces.collect` answers: `Session`, `Action`, `label`,
-  `mapping`, `records`, `summarize`, `text_of`, `title_of`, `truncate`, `wanted`.
+  `mapping`, `records`, `summarize`, `text_of`, `title_of`, `truncate`, `wanted`; and `wire`,
+  a module reading protobuf by field number, for a log kept with no schema to read it against.
 - Whole modules: `backends`, `gateway`, `models`, `prices`, `providers`, `settings`.
 """
 
@@ -108,6 +115,7 @@ __all__ = [
     "identifying",
     "inside",
     "label",
+    "loaded",
     "mapping",
     "merged",
     "merger",
@@ -122,18 +130,23 @@ __all__ = [
     "providers",
     "records",
     "run",
+    "rungs",
     "runs_elsewhere",
     "say",
     "serve",
     "settings",
     "signalled",
+    "skill_configuration",
     "snapshot",
     "spawnable",
+    "strict",
     "summarize",
+    "supervises",
     "text_of",
     "title_of",
     "truncate",
     "wanted",
+    "wire",
 ]
 
 def __getattr__(name: str) -> Any:

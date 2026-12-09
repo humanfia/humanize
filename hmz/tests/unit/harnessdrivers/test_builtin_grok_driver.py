@@ -1,0 +1,78 @@
+"""`hmz.harnessdrivers.builtin.grok.grok_driver`: Grok Build's profile and capabilities."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers import (
+    CanAdopt,
+    CanHarnessFlows,
+    CanListModels,
+    CanMirror,
+    CanReadTraces,
+    HarnessDriver,
+)
+from hmz.harnessdrivers.builtin.grok.agent import GrokBuildAgent, GrokBuildAgentConfig
+from hmz.harnessdrivers.builtin.grok.grok_driver import PROFILE, GrokDriver
+
+
+def test_it_is_a_harness_driver_with_every_capability_grok_had() -> None:
+    driver = GrokDriver()
+    assert isinstance(driver, HarnessDriver)
+    assert (driver.profile, driver.agent, driver.config) == (
+        PROFILE,
+        GrokBuildAgent,
+        GrokBuildAgentConfig,
+    )
+    assert PROFILE.name == "grok"
+    assert PROFILE.aliases == ("grok", "grok-build", "grokbuild")
+    for capability in (
+        CanListModels,
+        CanReadTraces,
+        CanAdopt,
+        CanMirror,
+        CanHarnessFlows,
+    ):
+        assert isinstance(driver, capability), capability.__name__
+
+
+def test_ask_grok_reads_the_marked_lines() -> None:
+    asked: list[object] = []
+
+    def run(*argv: object) -> str:
+        asked.append(argv)
+        return (
+            "Signed in with an API key.\n"
+            "Default model: grok-5\n"
+            "* grok-5 (default)\n"
+            "- grok-5-mini\n"
+            "- \n"
+        )
+
+    found = GrokDriver().listing().read(PROFILE, run)
+    assert [one.name for one in found] == ["grok-5", "grok-5-mini"]
+    assert asked == [(["models"],)]
+
+
+def test_a_session_is_placed_by_the_directory_its_log_is_in() -> None:
+    kept = GrokDriver().adoption()
+    log = Path("/home/me/.grok/sessions/%2Fwork%2Frepo/g-1/updates.jsonl")
+    assert kept.logs == ("sessions/{quoted}/*/updates.jsonl",)
+    assert kept.carried
+    assert kept.ident is not None
+    assert kept.ident(log) == "g-1"
+    assert kept.placed is not None
+    assert kept.placed(Path("/home/me/.grok"), "g-1", log) == "/work/repo"
+
+
+def test_its_home_stays_on_this_machine() -> None:
+    assert GrokDriver().mirroring().state_paths == ("~/.grok",)
+
+
+def test_a_fence_writing_nothing_is_offered_no_flow_tools() -> None:
+    unoffered = GrokDriver().flowing().unoffered
+    assert unoffered is not None
+    assert "writes nothing" in (unoffered(Fence(online=True)) or "")
+    assert unoffered(Fence(write=("/somewhere",), online=True)) is None
+    assert unoffered(None) is None

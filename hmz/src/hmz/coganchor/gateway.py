@@ -119,7 +119,7 @@ _ANY = "0"
 #: base URL with the API's version in it and add only the operation, as OpenAI's SDKs do --
 #: where Anthropic's add `/v1/messages` themselves, and a CLI that adds the whole OpenAI path
 #: itself is given the bare URL by not being here.
-_VERSIONED_FOR = frozenset({"pi"})
+_VERSIONED_FOR: frozenset[str] = frozenset()
 _VERSIONED = "/v1"
 
 #: What asks it, past any proxy the environment names.
@@ -137,7 +137,7 @@ def gatewayable() -> bool:
 
 def _way(provider: Provider) -> str:
     """Which of litellm's own ways an account was made by, whichever backend it is for."""
-    if provider.cli == "litellm":
+    if backends.owned(provider.cli):
         return provider.way
     return backends.upstream(provider.way)
 
@@ -207,16 +207,7 @@ def credentials(provider: Provider | None) -> dict[str, str]:
         }
     if env.get(_URL):
         return {"api_base": env[_URL], "api_key": env.get(_KEY, "")}
-    held = next(
-        (
-            one
-            for profile in backends.harnesses()
-            if profile.name == "litellm"
-            for one in profile.ways
-            if one.name == way
-        ),
-        None,
-    )
+    held = next((one for one in backends.LITELLM_WAYS if one.name == way), None)
     secret = (
         next((asked.env for asked in held.asks if asked.secret), None)
         if held is not None

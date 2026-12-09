@@ -1,0 +1,12 @@
+# pi, the coding agent of `@earendil-works/pi-coding-agent`: one `pi --mode rpc` held open.
+format = "0"
+type = "harness-driver"
+id = "pi"
+name = "Pi"
+description = "pi, held open in its RPC mode and spoken to a JSON line at a time."
+
+[driver]
+object = "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver"
+agent-mixins = ["fork-in-place", "steering", "ask-user-hook"]
+reflective = ["cli", "mcp"]
+environment = true

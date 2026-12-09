@@ -96,9 +96,9 @@ dependencies = [
 dsh = [
     # Held to the release the driver was read against, because the SDK is pre-release and
     # its surface moves: 0.1.2a3 replaced a whole composition handed over as `cordis` with a
-    # profile and patches over it, and `coganchor/agents/dsh.py` drives the latter. Move this
-    # only together with that driver, and with `DSH_SDK` in `coganchor/backends.py`, which is
-    # what Humanize tells somebody to install by hand.
+    # profile and patches over it, and `harnessdrivers/builtin/dsh/agent.py` drives the latter.
+    # Move this only together with that driver, with `SDK` in its `profile.py`, which is what
+    # Humanize tells somebody to install by hand, and with the `dependencies` of its `hmz.toml`.
     "deepseek-harness-sdk>=0.1.5rc1,<0.1.6",
     "python-dotenv>=1.2.3",
 ]
@@ -118,7 +118,8 @@ kimi = [
 # of it. So: every requirement of `litellm[proxy]` 1.105 but `rich` and `inquirerpy`, which are
 # that client's alone, and `websockets`, which only its realtime endpoints import and which the
 # `kimi` extra already brings at a release `litellm[proxy]` holds below. Move these together
-# with the `litellm` they were read off, and with `LITELLM_SDK` in `coganchor/backends.py`.
+# with the `litellm` they were read off, and with `LITELLM_SDK` in
+# `harnessdrivers/builtin/litellm/litellm_agent.py`, litellm's harness driver.
 litellm = [
     "litellm>=1.105",
     "apscheduler>=3.11.2,<4",

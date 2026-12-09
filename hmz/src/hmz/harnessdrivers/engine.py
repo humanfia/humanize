@@ -14,7 +14,15 @@ agent (:class:`Moment`, :class:`Occasion`, :class:`Verdict` ...), the helpers th
 program as a turn of this run starts one (:func:`popen`, :func:`run`), a CLI's home built for
 one run (:func:`merged`, :func:`merger`), the preload that watches a Node CLI from inside
 (:func:`preloaded`), the flow's own tools served to a CLI (:class:`Toolbox`, :func:`serve`),
-and the session readers a trace is built of (:class:`Session`, :class:`Action`, ...).
+DeepSeek Harness's own skill provider as its user configured it, which the listing of its
+skills reads too (:func:`skill_configuration`), and the session readers a trace is built
+of (:class:`Session`, :class:`Action`, ..., and :mod:`wire`, protobuf read by field number
+with no schema to read it against).
+
+What a driver asks its CLI's catalogue with is here too: :func:`loaded`, the one JSON object
+a CLI printed; :func:`rungs`, the efforts one model takes; and :func:`strict`, a JSON Schema
+held closed as a strict structured output takes it -- beside :func:`supervises`, whether a
+turn can be supervised on this machine at all.
 
 Everything here is the very object Humanize's own drivers use, re-exported: a package
 importing it from here rather than from `hmz.coganchor` keeps working when the engine's
@@ -24,6 +32,9 @@ modules move. The modules a driver reaches for whole -- the facts of every CLI
 """
 
 from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor import backends, gateway, models, prices, providers, settings
 from hmz.coganchor.agents._inputs import snapshot
@@ -84,6 +95,9 @@ from hmz.coganchor.agents.config import (
     Unserved,
     anchored,
 )
+from hmz.coganchor.agents.dsh_skills import (
+    configuration as skill_configuration,  # dsh's stock skill provider, as it is configured
+)
 from hmz.coganchor.agents.event import (
     KINDS,
     Event,
@@ -113,6 +127,7 @@ from hmz.coganchor.agents.hooks import (
 )
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.coganchor.agents.preload import preloaded
+from hmz.coganchor.agents.schemas import strict
 from hmz.coganchor.agents.skills import Loaded, Skill
 from hmz.coganchor.agents.tools import Toolbox, serve
 from hmz.coganchor.agents.watchdog import Watchdog
@@ -125,6 +140,8 @@ from hmz.coganchor.gateway import Gateway
 from hmz.coganchor.homes import Home, Virtual, merged, merger
 from hmz.coganchor.launch import popen, run, signalled, spawnable
 from hmz.coganchor.machines import AnchoredConfig
+from hmz.coganchor.providers.redirect import supervises
+from hmz.runtime.tracing.readers import _wire as wire
 from hmz.runtime.tracing.session import (
     Action,
     Session,
@@ -137,6 +154,9 @@ from hmz.runtime.tracing.session import (
     truncate,
     wanted,
 )
+
+if TYPE_CHECKING:
+    from hmz.harnessdrivers.profile import Profile
 
 __all__ = [
     "ACP_ALWAYS",
@@ -211,6 +231,7 @@ __all__ = [
     "identifying",
     "inside",
     "label",
+    "loaded",
     "mapping",
     "merged",
     "merger",
@@ -225,16 +246,56 @@ __all__ = [
     "providers",
     "records",
     "run",
+    "rungs",
     "runs_elsewhere",
     "say",
     "serve",
     "settings",
     "signalled",
+    "skill_configuration",
     "snapshot",
     "spawnable",
+    "strict",
     "summarize",
+    "supervises",
     "text_of",
     "title_of",
     "truncate",
     "wanted",
+    "wire",
 ]
+
+
+def loaded(said: str) -> dict[str, Any]:
+    """One JSON object out of what a CLI printed when asked which models it runs.
+
+    Raises:
+      TypeError: If it printed something that is not an object.
+      ValueError: If it printed something that is not JSON at all.
+    """
+    held = json.loads(said)
+    if not isinstance(held, dict):
+        raise TypeError("expected an object saying what it runs")
+    return cast("dict[str, Any]", held)
+
+
+def rungs(profile: Profile, said: object) -> tuple[str, ...]:
+    """The efforts one model takes, out of what its CLI said of it: its ladder narrowed.
+
+    Args:
+      profile: The CLI's.
+      said: What it said the model takes, however it said it, or nothing.
+
+    Returns:
+      The efforts, hardest first: the whole ladder where it said nothing of the model, or
+      named none it has a word for. The order is how hard each is, which is the ladder's to
+      say, and a rung the CLI takes without documenting it (`beyond`) is kept on a ladder that
+      was narrowed, never added to one nobody spoke about.
+    """
+    if not isinstance(said, list) or not said:
+        return profile.efforts
+    spoken = {str(one) for one in cast("list[Any]", said)}
+    kept = tuple(
+        rung for rung in profile.efforts if rung in spoken or rung in profile.beyond
+    )
+    return kept or profile.efforts
