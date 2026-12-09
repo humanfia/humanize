@@ -139,7 +139,7 @@ A line longer than 33 554 432 bytes closes the session. A line that is not JSON 
 
 ## Versions
 
-A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.0.0`. Other clients are refused:
+A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.1.0`. Other clients are refused:
 
 | Client version | Message |
 | --- | --- |
