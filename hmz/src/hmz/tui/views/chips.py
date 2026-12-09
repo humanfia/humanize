@@ -69,6 +69,7 @@ __all__ = [
     "mode_of",
     "mode_picked",
     "modes_offered",
+    "named",
     "nous_offered",
     "nous_picked",
     "parted",
@@ -304,17 +305,27 @@ def _account(accounts: Sequence[_Held], named: str | None) -> _Held | None:
     return next((one for one in accounts if one.get("models")), own)
 
 
+async def named(asks: Asks) -> bool:
+    """Learns the product names of the daemon's harnesses, once (:func:`learn`).
+
+    Returns:
+      Whether any was learned now: a view that drew a harness by its id draws it again. A
+      daemon that will not say leaves each harness called by its id.
+    """
+    if _LEARNED:
+        return False
+    try:
+        listed = await asyncio.to_thread(asks, "harnessdrivers.list")
+    except Exception:  # noqa: BLE001 -- a name unsaid is the id it is called by
+        return False
+    learn(cast("list[_Held]", listed.get("harness_drivers") or []))
+    return bool(_LEARNED)
+
+
 async def _clis(asks: Asks) -> _Held:
     """The CLIs installed on the daemon's machine, their accounts and models."""
     said = await asyncio.to_thread(asks, "flows.backends")
-    if not _LEARNED:
-        # The product names of the harnesses, once: a daemon that will not say leaves each
-        # harness called by its id.
-        try:
-            listed = await asyncio.to_thread(asks, "harnessdrivers.list")
-        except Exception:  # noqa: BLE001 -- a name unsaid is the id it is called by
-            listed = {}
-        learn(cast("list[_Held]", listed.get("harness_drivers") or []))
+    await named(asks)
     return cast("_Held", said.get("clis") or {})
 
 
