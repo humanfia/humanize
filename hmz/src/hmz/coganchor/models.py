@@ -88,9 +88,6 @@ _WINDOW = re.compile(r"\[[^\]]*\]$")
 #: what can be chosen is the ones it lists.
 _LISTED = "list"
 
-#: What opencode and mimocode write after a model to say how much it holds.
-_ABOUT = " — "
-
 #: The advisory catalogue shipped by the official DeepSeek adapter. Its preview SDK has no
 #: model-list request, so where the account names no endpoint this is both what asking it
 #: answers and what a first prompt offers before there is a cache to read.
@@ -1053,27 +1050,6 @@ def _plain(said: str) -> str:
     return _COLOURED.sub("", said)
 
 
-def _listed(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """What opencode and mimocode list, which is a model a line and its size after it.
-
-    Args:
-      profile: The backend's own.
-      run: What puts the question.
-
-    Returns:
-      One per model, as `provider/id`, at the variants that backend takes -- which are the
-      provider's rather than the model's, so it says them of itself.
-    """
-    found: list[Model] = []
-    for line in run(["models"]).splitlines():
-        name = line.split(_ABOUT)[0].strip()
-        # Every model of these is a provider's, so a line with no provider in it is a line
-        # about something else -- a banner, a warning, a blank.
-        if "/" in name:
-            found.append(Model(name, profile.efforts, profile.swarms))
-    return found
-
-
 def _loaded(said: str) -> dict[str, Any]:
     """One JSON object out of what a backend printed.
 
@@ -1190,8 +1166,6 @@ _READING: dict[str, Callable[[Profile, Callable[..., str]], list[Model]]] = {
     "litellm": _litellm,
     "pi": _pi,
     "omp": _omp,
-    "opencode": _listed,
-    "mimo": _listed,
 }
 
 

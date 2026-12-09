@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.opencode`: one `opencode run` per turn, read back from its JSON."""
+"""opencode's driver: one `opencode run` per turn, read back from its JSON."""
 
 from __future__ import annotations
 
@@ -9,24 +9,27 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import fence
-from hmz.coganchor.agents import (
-    Failed,
+from hmz.coganchor.agents import driver
+from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
     OpencodeSession,
-    driver,
 )
-from hmz.coganchor.agents.config import Unserved
-from hmz.coganchor.agents.skills import Loaded
-from hmz.coganchor.fence import Fence
-
-from .doubles_u4 import fenceable
-from .doubles_u5 import configured, heard, line, option, routing, spawning
+from hmz.harnessdrivers.engine import Failed, Fence, Loaded, Unserved
+from tests.unit.coganchor.agents.doubles_u4 import fenceable
+from tests.unit.coganchor.agents.doubles_u5 import (
+    configured,
+    heard,
+    line,
+    option,
+    routing,
+    spawning,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from hmz.coganchor.agents.event import Event
+    from hmz.harnessdrivers.engine import Event
 
 
 @pytest.fixture(autouse=True)
