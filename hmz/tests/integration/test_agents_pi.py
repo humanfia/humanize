@@ -17,8 +17,9 @@ from typing import TYPE_CHECKING
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import Failed, PiAgent, PiAgentConfig, ReflectiveTool
+from hmz.coganchor.agents import Failed, ReflectiveTool
 from hmz.coganchor.gateway import gatewayable
+from hmz.harnessdrivers.builtin.pi.agent import PiAgent, PiAgentConfig
 from tests.integration.doubles_agents import (
     CHATTING,
     Endpoint,

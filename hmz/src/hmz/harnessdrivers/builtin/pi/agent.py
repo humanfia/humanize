@@ -7,9 +7,9 @@ same events its print mode writes. Steering a running turn, changing the effort 
 and asking what the session has spent are all commands there, and none of them is a flag.
 
 The same commands are what a person's own input at pi's prompt is served by in a chat
-(:mod:`hmz.coganchor.agents.native`), and only those: what the RPC mode takes is what a chat
-here can do, and pi's own interactive interface -- its settings, its login, its hotkeys -- is
-not on the pipe at all. Read off pi's RPC reference (`docs/rpc-commands.md` in
+(:class:`~hmz.harnessdrivers.engine.NativeCommand`), and only those: what the RPC mode takes
+is what a chat here can do, and pi's own interactive interface -- its settings, its login,
+its hotkeys -- is not on the pipe at all. Read off pi's RPC reference (`docs/rpc-commands.md` in
 `@earendil-works/pi-coding-agent`):
 
 - `/<name>` for every command `get_commands` lists -- an extension's command, a prompt
@@ -37,21 +37,26 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz import machine
-from hmz.coganchor.homes import merged, merger
-
-from .base import AgentBase, StreamSessionBase
-from .config import AgentConfig
-from .event import Event, Question, Usage
-from .hooks import arriving
-from .native import NativeCommand
-from .preload import preloaded
+from hmz.harnessdrivers.engine import (
+    AgentBase,
+    AgentConfig,
+    Event,
+    NativeCommand,
+    Question,
+    StreamSessionBase,
+    Usage,
+    arriving,
+    merged,
+    merger,
+    preloaded,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.fence import Fence
+    from hmz.harnessdrivers.engine import Fence
 
 #: What each kind of thing pi says a turn did reads as. A message is a list of parts and pi
 #: says each of them three times -- as it starts, once per fragment, and once with the whole
@@ -524,7 +529,7 @@ class PiSession(StreamSessionBase):
             "--session-id",
             pinned,
         ]
-        from hmz.coganchor import providers
+        from hmz.harnessdrivers.engine import providers
 
         if self._agent.anchor is not None and providers.routed(self._agent.provider):
             # Refused before its gateway is started for nothing, for the reason below.
@@ -1186,7 +1191,7 @@ class PiAgent(AgentBase):
         fence = super().fenced()
         if fence is None:
             return None
-        from hmz.coganchor import backends
+        from hmz.harnessdrivers.engine import backends
 
         profile = backends.named(self.backend)
         if profile is None:

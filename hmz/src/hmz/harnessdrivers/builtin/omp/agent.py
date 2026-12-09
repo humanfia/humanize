@@ -16,9 +16,9 @@ the two part company -- most of a command line, and four things about the protoc
   `available_commands_update` as it comes up and whenever they change. A native `!`, `!!` and
   `/compact` are served by the same `bash` and `compact` commands as pi's.
 
-Here rather than as a second dialect in :mod:`hmz.coganchor.agents.pi` because it is a second
-backend: it has its own home, its own models and its own place at a prompt, and a reader
-looking for what drives `omp` should find a file called that.
+A driver of its own rather than a second dialect in :mod:`hmz.harnessdrivers.builtin.pi.agent`
+because it is a second backend: it has its own home, its own models and its own place at a
+prompt, and a reader looking for what drives `omp` should find a package called that.
 """
 
 from __future__ import annotations
@@ -28,10 +28,8 @@ import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from .config import AgentConfig
-from .event import Event
-from .pi import PiAgent, PiSession, listed
-from .tools import serve
+from hmz.harnessdrivers.builtin.pi.agent import PiAgent, PiSession, listed
+from hmz.harnessdrivers.engine import AgentConfig, Event, serve
 
 if TYPE_CHECKING:
     import os

@@ -176,7 +176,8 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   module is imported from its own directory, and that directory and the site its
   `dependencies` are installed into (with `uv pip install --target`, under
   `~/.cache/hmz/harnessdrivers/<id>/`) go last on the module path, after hmz's own: nothing a
-  driver ships hides a module hmz imports. `uv` must be on the daemon's `PATH`.
+  driver ships hides a module hmz imports. hmz's own drivers, modules of hmz named whole, put
+  nothing on it. `uv` must be on the daemon's `PATH`.
   `hmz harness-drivers install` installs them, and so does the first turn of a driver found in
   a workspace; until then, asking what the driver is refuses it rather than installing
   anything.

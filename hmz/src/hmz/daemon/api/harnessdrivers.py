@@ -42,9 +42,7 @@ PRODUCTS: Mapping[str, str] = {
     "litellm": "LiteLLM",
     "mcode": "MiniMax Code",
     "mimo": "MiMo Code",
-    "omp": "Oh My Pi",
     "opencode": "OpenCode",
-    "pi": "Pi",
     "qwen": "Qwen Code",
 }
 

@@ -1,4 +1,4 @@
-// A flow's own callbacks, as tools of pi's: the extension `hmz.coganchor.agents.pi` hands pi
+// A flow's own callbacks, as tools of pi's: the extension `hmz.harnessdrivers.builtin.pi.agent` hands pi
 // with `--extension` wherever a flow offers its agent anything.
 //
 // pi takes no MCP server on its command line -- its own MCP support reads `mcp.json` out of

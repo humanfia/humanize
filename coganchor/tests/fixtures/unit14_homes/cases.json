@@ -258,7 +258,7 @@
       "default": ".pi/agent",
       "rewrites": ["models.json", "settings.json"],
       "lodges": "skills",
-      "merges": [["hmz.coganchor.agents.pi:_declare", {"named": "humanize-0123456789ab", "declared": {"baseUrl": "http://127.0.0.1:4321/v1", "api": "openai-completions", "apiKey": "$PI_GATEWAY_KEY", "models": [{"id": "openai/gpt-5"}]}}]]
+      "merges": [["hmz.harnessdrivers.builtin.pi.agent:_declare", {"named": "humanize-0123456789ab", "declared": {"baseUrl": "http://127.0.0.1:4321/v1", "api": "openai-completions", "apiKey": "$PI_GATEWAY_KEY", "models": [{"id": "openai/gpt-5"}]}}]]
     },
     "user": [
       {"path": "user/.pi/agent/models.json", "text": "{\"providers\": {\"mine\": {\"baseUrl\": \"https://gw.example\", \"cost\": 1.5e-7, \"n\": 10, \"big\": 1e16, \"name\": \"café 😀\"}}, \"extra\": [], \"empty\": {}}"},
@@ -273,7 +273,7 @@
       "variable": "PI_CODING_AGENT_DIR",
       "default": ".pi/agent",
       "rewrites": ["models.json"],
-      "merges": [["hmz.coganchor.agents.pi:_declare", {"named": "humanize-x", "declared": {"baseUrl": "http://x", "models": []}}]]
+      "merges": [["hmz.harnessdrivers.builtin.pi.agent:_declare", {"named": "humanize-x", "declared": {"baseUrl": "http://x", "models": []}}]]
     },
     "user": [],
     "session": []
@@ -285,7 +285,7 @@
       "variable": "PI_CODING_AGENT_DIR",
       "default": ".pi/agent",
       "rewrites": ["models.json"],
-      "merges": [["hmz.coganchor.agents.pi:_declare", {"named": "humanize-x", "declared": {"baseUrl": "http://x", "models": []}}]]
+      "merges": [["hmz.harnessdrivers.builtin.pi.agent:_declare", {"named": "humanize-x", "declared": {"baseUrl": "http://x", "models": []}}]]
     },
     "user": [
       {"path": "user/.pi/agent/models.json", "text": "{\n  // a comment\n}\n"}

@@ -96,11 +96,6 @@ def _stemmed(path: Path) -> str:
     return path.stem
 
 
-def _dated(path: Path) -> str:
-    """The id of a log named `<started>_<id>`, as pi and omp name one."""
-    return path.stem.partition("_")[2] or path.stem
-
-
 def _rolled(path: Path) -> str:
     """The id of a Codex rollout, named for the moment it opened and then the id."""
     named = _ROLLOUT.fullmatch(path.stem)
@@ -131,8 +126,6 @@ _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
         _rolled,
     ),
     "grok": (("sessions/{quoted}/*/updates.jsonl",), _within),
-    "pi": (("sessions/*/*.jsonl",), _dated),
-    "omp": (("sessions/*/*.jsonl",), _dated),
     "qwen": (("projects/{plain}/chats/*.jsonl",), _stemmed),
     # A wire per agent of a session, of which the session's own is its `main` agent's.
     "kimi": (("sessions/*/session_*/agents/main/wire.jsonl",), _wired),
@@ -143,7 +136,7 @@ _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
 
 #: The harnesses a session of whose own is carried on in a chat: exactly those that keep a
 #: session as files of its own, name them by its id, and carry one on from a copy of them.
-CARRIED = ("claude", "codex", "grok", "pi", "omp", "qwen")
+CARRIED = ("claude", "codex", "grok", "qwen")
 
 #: The harnesses whose own sessions are listed, and so can be read: those that keep a
 #: session as a log, and those that keep every session as rows of one database.

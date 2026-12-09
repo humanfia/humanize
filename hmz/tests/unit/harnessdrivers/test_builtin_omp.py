@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.omp`: pi's driver speaking to omp, and the places the two part company.
+"""`hmz.harnessdrivers.builtin.omp`: pi's driver speaking to omp, and where the two part.
 
 What is checked is what differs from pi -- the command line, the session asked for rather
 than given, the turn ending on a terminal `agent_end`, the tool named off the message so far,
@@ -15,16 +15,21 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import fence
-from hmz.coganchor.agents import (
+from hmz.coganchor.agents import driver
+from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers.builtin.omp.agent import (
     OhMyPiAgent,
     OhMyPiAgentConfig,
     OhMyPiSession,
-    driver,
 )
-from hmz.coganchor.fence import Fence
-
-from .doubles_u4 import fenceable
-from .doubles_u5 import configured, heard, line, option, spawning
+from tests.unit.coganchor.agents.doubles_u4 import fenceable
+from tests.unit.coganchor.agents.doubles_u5 import (
+    configured,
+    heard,
+    line,
+    option,
+    spawning,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -424,9 +429,10 @@ def test_a_fence_that_cuts_the_network_is_not_said_to_omp(
 
 
 def test_pis_extension_prefixes_a_flows_tools_as_omp_does() -> None:
-    from hmz.coganchor.agents import omp
+    from hmz.harnessdrivers.builtin.omp import agent as omp
+    from hmz.harnessdrivers.builtin.pi import agent as pi
 
-    extension = Path(omp.__file__).with_name("pi_tools.cjs").read_text()
+    extension = Path(pi.__file__).with_name("pi_tools.cjs").read_text()
 
     assert f"name: `{omp.PREFIX}${{tool.name}}`" in extension
 
@@ -501,3 +507,34 @@ def test_a_native_bang_is_omps_own_bash(
         "id": "hmz-native",
     }
     assert [(one.kind, one.text) for one in events] == [("result", "hi")]
+
+
+def test_ask_omp_reads_the_efforts_each_model_says_it_takes() -> None:
+    from hmz.harnessdrivers.builtin.omp.omp_driver import PROFILE, OmpDriver
+
+    said = json.dumps(
+        {
+            "models": [
+                {
+                    "selector": "deepseek/deepseek-v4-flash",
+                    "reasoning": True,
+                    "thinking": ["low", "high", "max"],
+                },
+                {"selector": "groq/llama-x", "reasoning": False, "thinking": None},
+                {"id": "unnamed", "reasoning": True, "thinking": ["low"]},
+            ]
+        }
+    )
+    asked: list[str] = []
+
+    def run(argv: list[str]) -> str:
+        asked[:] = ["omp", *argv]
+        return said
+
+    assert [
+        (one.name, one.efforts) for one in OmpDriver().listing().read(PROFILE, run)
+    ] == [
+        ("deepseek/deepseek-v4-flash", ("max", "high", "low", "off")),
+        ("groq/llama-x", ()),
+    ]
+    assert asked[1:] == ["models", "--json"]

@@ -23,9 +23,7 @@ from .readers import (
     litellm,
     mcode,
     mimo,
-    omp,
     opencode,
-    pi,
     qwen,
 )
 
@@ -47,9 +45,7 @@ _READERS = {
     "litellm": litellm.collect,
     "mcode": mcode.collect,
     "mimo": mimo.collect,
-    "omp": omp.collect,
     "opencode": opencode.collect,
-    "pi": pi.collect,
     "qwen": qwen.collect,
 }
 

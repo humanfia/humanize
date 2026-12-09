@@ -4,8 +4,12 @@ import datetime
 from pathlib import Path
 from typing import Any
 
-from hmz.runtime.tracing.readers import omp, pi
+from hmz.harnessdrivers.builtin.omp.omp_driver import OmpDriver
+from hmz.harnessdrivers.builtin.pi import traces as pi
 from tests.unit.runtime.tracing.logs import ALL, jsonl
+
+#: omp's driver, whose sessions pi's reader reads under omp's name.
+omp = OmpDriver()
 
 T0 = 1_767_225_600
 WORKSPACE = "/work/repo"
