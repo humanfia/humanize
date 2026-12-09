@@ -26,14 +26,16 @@ from hmz.coganchor.agents import (
     Failed,
     Moment,
     Occasion,
-    OpencodeAgent,
-    OpencodeAgentConfig,
     Question,
     SessionBase,
     Unrecoverable,
     Verdict,
 )
 from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
+    OpencodeAgent,
+    OpencodeAgentConfig,
+)
 from hmz.model.nous import Graph, Node, Nous
 from tests.homes import setting
 from tests.integration.doubles_agents import (

@@ -260,16 +260,16 @@ def _ways() -> frozenset[str]:
 
     All of dsh's own, read off its profile rather than written down again here. Every way
     `backends.py` declares for this backend asks for `DEEPSEEK_API_KEY` -- the key on its own,
-    or a gateway's URL and the key that endpoint takes -- so every one of them can
-    authenticate a turn, and a way it does not declare is an account made for something else:
-    variables of somebody's own, or a login belonging to a CLI this is not. Derived rather
-    than listed so that a way added to the profile is one a turn accepts without this file
-    being touched. And every way through a local LiteLLM gateway besides, whose key is the
-    gateway's rather than the account's.
+    or a gateway's URL and the key that endpoint takes -- so every one of them can authenticate
+    a turn, and a way it does not declare is an account made for something else: variables of
+    somebody's own, or a login belonging to a CLI this is not. Derived rather than listed so
+    that a way added to the profile is one a turn accepts without this file being touched. And
+    every way through a local LiteLLM gateway besides, whose key is the gateway's rather than
+    the account's.
 
-    Read once asked rather than as this module is imported: reading the gateway's ways reads
-    every harness, which loads every harness driver -- and a driver of Humanize's own imports
-    the engine, which imports this module.
+    Read when first asked rather than at import: which ways go through the gateway is
+    litellm's to say, and asking that loads the harness drivers, which import the engine this
+    module is a part of.
     """
     return frozenset(
         way.name
