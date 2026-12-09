@@ -5918,12 +5918,12 @@ Run `hmz internal COMMAND --help` for full options.
 
 ### coganchor
 
-An agent turn, a fence and a turn run as an account are the bundled `coganchor` binary's, never a line of `hmz`. The daemon side reaches `coganchor controller` over a Unix socket, and the controller starts everything else: `coganchor cog` beside the agent, `coganchor anchor` on the machine its work lands on, `coganchor internal fence` and `coganchor internal cred` around a program. No option takes its default from an environment variable. Every mode also takes `--no-ssh-reuse`, before or after the mode, which runs every `ssh` on a connection of its own; Humanize passes it when the setting `ssh_reuse` is `false`.
+An agent turn, a fence and a turn run as an account are the bundled `coganchor` binary's, never a line of `hmz`. The daemon side reaches `coganchor controller` over a Unix socket, and the controller starts everything else: `coganchor cog` beside the agent, `coganchor anchor` on the machine its work lands on. Every turn is a cog's: a turn with no target runs under `coganchor cog --plain`, which holds the program inside its fence and answers its credentials itself, and is the program itself where nothing holds it. `coganchor internal fence` stays for the anchor, which fences each command a fenced agent runs on its machine. No option takes its default from an environment variable. Every mode also takes `--no-ssh-reuse`, before or after the mode, which runs every `ssh` on a connection of its own; Humanize passes it when the setting `ssh_reuse` is `false`.
 
 | `coganchor ...` | What it does | Exit |
 | --- | --- | --- |
 | `cog` | Runs an agent turn whose work lands on another machine. | The program's own. `1` on a connection error. `130` if interrupted. |
-| `internal cred` | Runs a program with credentials from an account. | The program's own. `1` off Linux, where nothing can supervise it. |
+| `cog --plain` | Runs a program on this machine inside its fence, with credentials from an account. | The program's own. `1` where credentials are asked for off Linux, where nothing can supervise it. `126` if the fence fails. `127` if the program cannot be started. |
 | `internal fence` | Runs a program restricted by its flow's policy. | The program's own. `126` if the fence fails. `127` if the program cannot be started. |
 
 Beside these, the daemon, its hosts and a flow's runtime start `coganchor controller --socket PATH --record PATH` on this machine, the first of them to need it: one per user, held apart from whatever started it, ending once nothing has used it for ten minutes. It listens on that Unix-domain socket only, and is never reached from another machine; it starts every cog and anchor, on this machine or another, and carries what they do between them.
@@ -5936,7 +5936,8 @@ The options of `coganchor cog`, which the controller's `turns.start` also takes 
 
 | Option | Value | What it does |
 | --- | --- | --- |
-| `--control` | `stdio` | The control channel the controller drives the cog over. Required; the controller gives it, never the `cog` object. |
+| `--control` | `stdio` | The control channel the controller drives the cog over. Required but under `--plain`; the controller gives it, never the `cog` object. |
+| `--plain` | | Runs the program on this machine as it is, with no target, mirror or control channel. Takes only `--fence`, `--sandbox`, `--map`, `--redirect` and `--log-level`. The controller gives it, never the `cog` object. |
 | `--target` | `URL` | Where the work lands. Default `local`. |
 | `--harness` | `WHERE` | Where the harness runs: `local`, `same` (the target), or a target URL. The controller puts it there. |
 | `--workspace` | `PATH` | The project directory on the target. Default: this directory. |
@@ -5944,7 +5945,8 @@ The options of `coganchor cog`, which the controller's `turns.start` also takes 
 | `--shadow` | `PATH` | The mirror directory on the harness's machine. |
 | `--local-path` | `PATH` | A path that stays on this machine. Repeatable. |
 | `--local-exec` | `PATH` | A program that runs on this machine. Repeatable. |
-| `--redirect` | `FROM=TO` | Redirects an absolute path to another. Repeatable. |
+| `--redirect` | `FROM=TO` | Redirects an absolute path to another, never through a copy. `FROM` accepts `*` within a name. Repeatable. |
+| `--map` | `FROM=TO` | Like `--redirect`, but a read is answered from a private copy refreshed every second: a credential. Repeatable. |
 | `--chdir` | `PATH` | Where the agent starts. |
 | `--private` | `NAME` | An environment variable withheld from commands on the target. Repeatable. |
 | `--net` | `local` or `remote` | Where the agent's own TCP connections go. Default `local`. |
@@ -5958,18 +5960,17 @@ The options of `coganchor cog`, which the controller's `turns.start` also takes 
 | `--home` | `JSON` | The CLI's virtual home. |
 | `--installs` | `LINE` | The shell command to install CLI dependencies on the target. |
 | `--fence` | `JSON` | The fence policy applied to the agent. |
+| `--sandbox` | `auto`, `landlock` or `bwrap` | Under `--plain`, the Linux sandbox backend. |
 | `--path` | `DIR` | A directory put first on the agent's `PATH`, on the machine the agent runs on. Repeatable. |
 | `--check` | | Queries the target identity and exits. |
 | `--log-level` | `debug`, `info`, `warning`, `error` | Default `warning`. |
 
 `--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `exec://NAME?argv=WORD&...`, `tcp://HOST:PORT` or `local[:DIR]`. See [Target spellings](/reference/environments#target-spellings).
 
-### internal cred, internal fence, hook, tools and cli options
+### internal fence, hook, tools and cli options
 
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
-| `--map` | `cred` | `FROM=TO` | Maps an absolute path to another. Repeatable. |
-| `--keep` | `cred` | `FROM=TO` | Like `--map`, but never copies. `FROM` accepts globs. Repeatable. |
 | `--policy` | `fence` | `JSON` or `@PATH` | The fence policy, or a file holding it. |
 | `--relay` | `fence` | `DIR` | Carries loopback through this directory inside a network namespace. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |

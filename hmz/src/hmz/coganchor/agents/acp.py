@@ -25,8 +25,8 @@ here when it is asked for, since a client that declared a capability and refused
 was asked would be worse than one that never offered.
 
 A flow's permission is held around such a CLI from outside and nowhere else: nothing is known
-of a sandbox it may have, so :meth:`AcpAgent.natively` claims none of the fence and ``hmz
-internal fence`` holds the whole of it. Nor is anything known of where it keeps its state or
+of a sandbox it may have, so :meth:`AcpAgent.natively` claims none of the fence and the plain
+cog it runs under holds the whole of it. Nor is anything known of where it keeps its state or
 which hosts its model is at, which is what a fence has to leave it -- so both are declared
 where the CLI was added (:func:`hmz.coganchor.backends.declared`), and a permission that cuts
 the network from a CLI nobody declared a host for is refused rather than run into a turn that

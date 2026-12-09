@@ -1,13 +1,15 @@
 //! Turns, programs and fences on this machine: `turns.*`, `procs.run`, `fence.able`.
 //!
-//! A turn without a cog is the program itself, run here, on pipes or a terminal of its own.
-//! A turn with one is a node: `coganchor cog --control stdio`, its options written out from
-//! the JSON object `cog` -- the keys of the `coganchor cog` command line without their leading
-//! `--` -- started on its harness machine (the binary shipped there first), joined by an edge
-//! to an anchor on its target, and asked for its turn over its control channel. Here, both are
-//! held, outermost first, inside `coganchor internal fence` where `fence` is given and run
-//! under `coganchor internal cred` where `cred` is. The turn's output comes back as
-//! `turns.output` notifications, in base64, and its end as `turns.exited`.
+//! Every turn is a cog's. A turn without the JSON object `cog` is a plain one: `coganchor cog
+//! --plain`, run here on pipes or a terminal of its own, which holds the program to the call's
+//! `fence` and answers the paths its `cred` names ([`crate::cog::plain`]) -- and, holding it to
+//! nothing, is the program itself. A turn with one is a node: `coganchor cog --control stdio`,
+//! its options written out from `cog` -- the keys of the `coganchor cog` command line without
+//! their leading `--` -- and from the call's `fence` and `cred`, started on its harness machine
+//! (the binary shipped there first), joined by an edge to an anchor on its target, and asked
+//! for its turn over its control channel. `procs.run` runs its program under a plain cog too.
+//! The turn's output comes back as `turns.output` notifications, in base64, and its end as
+//! `turns.exited`.
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -147,7 +149,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     ])?;
     let tty = p.opt_bool("tty")?.unwrap_or(false);
     let winsize = winsize(p)?;
-    // A cog of no options is no cog: the program runs here, under `cred` and `fence` alone.
+    // A cog of no options is a plain one: the program runs here, under `cred` and `fence`.
     if let Some(cog) = p.opt_object("cog")?.filter(|cog| !cog.is_empty()) {
         return start_cog(session, p, cog, tty, winsize).await;
     }
@@ -461,44 +463,44 @@ fn me() -> Result<OsString, Fault> {
         .map_err(|e| Fault::internal(format!("cannot find this program: {e}")))
 }
 
-/// What a call's `fence` and `cred` hold a program in, outermost first: `coganchor internal
-/// fence ... --` where `fence` is given, then `coganchor internal cred ... --` where `cred` is.
-fn wrappers(p: &Params) -> Result<Vec<OsString>, Fault> {
-    let cred = p.opt_object("cred")?;
-    let fence = p.opt_object("fence")?;
-    let mut wrappers: Vec<OsString> = Vec::new();
-    if let Some(fence) = &fence {
-        let wrong = || Fault::params(format!("{} takes fence as {{policy, sandbox}}.", p.method));
-        let policy = match fence.get("policy") {
-            Some(policy @ Value::Object(_)) => policy.to_string(),
-            _ => return Err(wrong()),
-        };
-        wrappers.push(me()?);
-        wrappers.extend(["internal", "fence"].map(OsString::from));
-        wrappers.push(format!("--policy={policy}").into());
-        match fence.get("sandbox") {
-            None | Some(Value::Null) => {}
-            Some(Value::String(sandbox)) => wrappers.push(format!("--sandbox={sandbox}").into()),
-            Some(_) => return Err(wrong()),
-        }
-        if fence.keys().any(|key| key != "policy" && key != "sandbox") {
-            return Err(wrong());
-        }
-        wrappers.push("--".into());
+/// This program, and how it runs `ssh`: the start of a cog's command line here.
+fn cog_here() -> Result<Vec<OsString>, Fault> {
+    let mut line = vec![me()?];
+    if !crate::transport::road::shared() {
+        line.push("--no-ssh-reuse".into());
     }
-    if let Some(cred) = &cred {
-        let swaps = swaps(&p.method, cred)?;
-        if !swaps.is_empty() {
-            wrappers.push(me()?);
-            wrappers.extend(["internal", "cred"].map(OsString::from));
-            wrappers.extend(swaps.into_iter().map(OsString::from));
-            wrappers.push("--".into());
-        }
-    }
-    Ok(wrappers)
+    Ok(line)
 }
 
-/// The command line a call's `argv`, `cred` and `fence` say to run here.
+/// A call's `fence`, `{policy, sandbox?}`, as options of `coganchor cog`: `--fence` and, for a
+/// plain cog, `--sandbox`. A cog that mirrors walls its agent with Landlock, and is refused
+/// bubblewrap rather than held some other way.
+fn fenced(p: &Params, plain: bool) -> Result<Vec<String>, Fault> {
+    let Some(fence) = p.opt_object("fence")? else {
+        return Ok(Vec::new());
+    };
+    let wrong = || Fault::params(format!("{} takes fence as {{policy, sandbox}}.", p.method));
+    if fence.keys().any(|key| key != "policy" && key != "sandbox") {
+        return Err(wrong());
+    }
+    let mut written = match fence.get("policy") {
+        Some(policy @ Value::Object(_)) => vec![format!("--fence={policy}")],
+        _ => return Err(wrong()),
+    };
+    match fence.get("sandbox") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(sandbox)) if plain => written.push(format!("--sandbox={sandbox}")),
+        Some(Value::String(sandbox)) if sandbox == "bwrap" => {
+            return Err(Fault::refused("A cog walls its agent with Landlock, never with bwrap."));
+        }
+        Some(Value::String(_)) => {}
+        Some(_) => return Err(wrong()),
+    }
+    Ok(written)
+}
+
+/// The command line a call's `argv`, `cred` and `fence` say to run here: the program under a
+/// plain cog, or the program itself where nothing holds it.
 async fn planned(p: &Params) -> Result<Line, Fault> {
     let argv = p.texts("argv")?;
     if argv.is_empty() {
@@ -507,7 +509,19 @@ async fn planned(p: &Params) -> Result<Line, Fault> {
             p.method
         )));
     }
-    let mut line = wrappers(p)?;
+    let mut options = fenced(p, true)?;
+    if let Some(cred) = p.opt_object("cred")? {
+        options.extend(swaps(&p.method, &cred)?);
+    }
+    // A plain cog that holds its program to nothing is the program itself, which spawning it
+    // directly says without a process in between: one that is not there is refused now.
+    let mut line = Vec::new();
+    if !options.is_empty() {
+        line = cog_here()?;
+        line.extend(["cog", "--plain"].map(OsString::from));
+        line.extend(options.into_iter().map(OsString::from));
+        line.push("--".into());
+    }
     line.extend(argv.into_iter().map(OsString::from));
     Ok(Line { argv: line })
 }
@@ -532,6 +546,30 @@ async fn start_cog(
         .unwrap_or("local")
         .to_owned();
     let target = Target::parse(&spelled).map_err(Fault::refused)?;
+    let harness = match options.harness.as_deref() {
+        None | Some("local") => "local".to_owned(),
+        Some("same") => spelled.clone(),
+        Some(other) => other.to_owned(),
+    };
+    let harnessed = Target::parse(&harness).map_err(Fault::refused)?;
+    let local = harnessed.scheme == "local";
+    // The call's fence and cred are the cog's own: what it holds its agent to, and the paths
+    // it answers. A cog's fence is said once.
+    let fence = fenced(p, false)?;
+    if !fence.is_empty() && cog.contains_key("fence") {
+        return Err(Fault::params("turns.start takes a cog's fence once: in cog or beside it."));
+    }
+    options.written.extend(fence);
+    if let Some(cred) = p.opt_object("cred")? {
+        let swapped = swaps(&p.method, &cred)?;
+        if !swapped.is_empty() && !local {
+            return Err(Fault::refused(
+                "A turn whose harness is another machine takes no cred: its credentials are \
+                 answered on this machine.",
+            ));
+        }
+        options.written.extend(swapped);
+    }
     if !cog.contains_key("workspace") {
         // As the cog would take it: where it starts.
         let here = match p.opt_text("cwd")? {
@@ -561,12 +599,6 @@ async fn start_cog(
         .split_once(':')
         .map_or((export.as_str(), export.as_str()), |(v, r)| (v, r));
     let exports = vec![serde_json::json!({"virtual": virtual_path, "real": real})];
-    let harness = match options.harness.as_deref() {
-        None | Some("local") => "local".to_owned(),
-        Some("same") => spelled.clone(),
-        Some(other) => other.to_owned(),
-    };
-    let harnessed = Target::parse(&harness).map_err(Fault::refused)?;
     let ice = session.controller.ice_servers().to_vec();
     let anchor = super::nodes::start_anchor(&target, exports, options.token.take(), &ice).await?;
     let mut inner: Vec<OsString> = ["cog", "--control", "stdio"].map(OsString::from).to_vec();
@@ -579,14 +611,8 @@ async fn start_cog(
         ended: Arc::new(AtomicBool::new(false)),
     };
     let ended = Arc::clone(&again.ended);
-    let local = harnessed.scheme == "local";
     let reach = if local {
-        let wrappers = wrappers(p)?;
-        let mut whole = wrappers;
-        whole.push(me()?);
-        if !crate::transport::road::shared() {
-            whole.push("--no-ssh-reuse".into());
-        }
+        let mut whole = cog_here()?;
         whole.extend(inner);
         Reach::Started {
             argv: whole,
@@ -594,12 +620,6 @@ async fn start_cog(
             env: p.opt_env("env")?,
         }
     } else {
-        if p.get("cred").is_some() || p.get("fence").is_some() {
-            anchor.end();
-            return Err(Fault::refused(
-                "A turn whose harness is another machine takes its fence in cog and no cred.",
-            ));
-        }
         Reach::Started {
             argv: super::nodes::line(&harnessed, inner).await?,
             cwd: None,
@@ -824,8 +844,8 @@ pub async fn migrate(session: &Arc<Session>, p: &Params) -> Result<Value, Fault>
     Ok(serde_json::json!({"files": files}))
 }
 
-/// `cred`'s `map` and `keep`, as `--map=FROM=TO` and `--keep=FROM=TO`; each pair either
-/// `[FROM, TO]` or `"FROM=TO"`.
+/// `cred`'s `map` and `keep`, as a cog's `--map=FROM=TO` and `--redirect=FROM=TO`; each pair
+/// either `[FROM, TO]` or `"FROM=TO"`.
 fn swaps(method: &str, cred: &Map<String, Value>) -> Result<Vec<String>, Fault> {
     let wrong = || {
         Fault::params(format!(
@@ -846,7 +866,8 @@ fn swaps(method: &str, cred: &Map<String, Value>) -> Result<Vec<String>, Fault> 
                 },
                 _ => return Err(wrong()),
             };
-            written.push(format!("--{key}={spelled}"));
+            let option = if key == "map" { "map" } else { "redirect" };
+            written.push(format!("--{option}={spelled}"));
         }
     }
     Ok(written)
@@ -897,7 +918,9 @@ impl Options {
                     continue;
                 }
                 // The controller's to say, not a turn's.
-                "check" | "control" | "log-level" => return Err(wrong(&key)),
+                "check" | "control" | "log-level" | "plain" | "sandbox" => {
+                    return Err(wrong(&key));
+                }
                 _ => {}
             }
             let items: Vec<&Value> = match value {
@@ -1053,7 +1076,17 @@ mod tests {
 
     #[test]
     fn a_key_that_is_no_option_is_refused() {
-        for key in ["", "-x", "Target", "a b", "check", "control", "log_level"] {
+        for key in [
+            "",
+            "-x",
+            "Target",
+            "a b",
+            "check",
+            "control",
+            "log_level",
+            "plain",
+            "sandbox",
+        ] {
             let mut cog = Map::new();
             cog.insert(key.into(), Value::Bool(true));
             assert!(Options::of("turns.start", &cog).is_err(), "{key}");
@@ -1067,7 +1100,7 @@ mod tests {
             &object(serde_json::json!({"map": [["/a", "/b"]], "keep": ["/c=/d"]})),
         )
         .unwrap();
-        assert_eq!(said, ["--map=/a=/b", "--keep=/c=/d"]);
+        assert_eq!(said, ["--map=/a=/b", "--redirect=/c=/d"]);
         assert!(swaps("turns.start", &object(serde_json::json!({"other": []}))).is_err());
     }
 }

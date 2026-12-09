@@ -1,4 +1,4 @@
-//! Read-only copies of credential files in the temporary directory, for lookups the tracer answers
+//! Read-only copies of credential files in the temporary directory, for lookups the cog answers
 //! without touching the account's own files. Port of `hmz.coganchor.providers._staging`.
 //! [Unit 15]
 //!
@@ -12,7 +12,7 @@
 //! this run cannot see: another agent of the same account refreshing the same token.
 //!
 //! It is a cache of a secret: the directory is `0700`, the copies `0600`, under a name nobody
-//! can guess, and removed when the run ends ([`Staging::close`]). A tracer killed outright runs
+//! can guess, and removed when the run ends ([`Staging::close`]). A cog killed outright runs
 //! no teardown, so the next run sweeps what such a run left ([`swept`]) before it makes a
 //! directory of its own.
 

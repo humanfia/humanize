@@ -670,7 +670,7 @@ class OpencodeSession(CommandSessionBase):
 
         Not what holds the agent to the fence. opencode puts nothing around the commands its
         shell runs or around its own process, so those are held from outside by
-        ``coganchor internal fence`` whatever is written here -- which is why this driver leaves
+        the plain cog it runs under whatever is written here -- which is why this driver leaves
         :meth:`~hmz.coganchor.agents.AgentBase.natively` as it is. What this is for is the
         agent being refused by its tool, in words it can read, rather than by the kernel in an
         error it may take for something else: its file tools told not to change what the fence

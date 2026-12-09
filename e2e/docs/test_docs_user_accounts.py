@@ -8,7 +8,7 @@ refused.
 
 No picture is of a turn taken as an account, nor of the terminal's page just after one is
 made: this is taken on a Mac, where a CLI that keeps credential files cannot be run as a
-named account (`hmz internal cred` needs Linux), and what the terminal says then is that.
+named account (answering its credentials needs Linux), and what the terminal says then is that.
 
 Run it by naming it: `uv run pytest e2e/docs/test_docs_user_accounts.py`.
 """

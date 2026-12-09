@@ -1,4 +1,4 @@
-//! The Linux facilities the cog and the cred tracer stand on. Port of
+//! The Linux facilities the cog's supervisor stands on. Port of
 //! `hmz.coganchor.linux.{syscalls,ptrace,procfs}` and the trap filter of
 //! `hmz.coganchor.linux.seccomp`. [Unit 6]
 //!

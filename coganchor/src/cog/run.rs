@@ -1,5 +1,6 @@
 //! Running a cog: a node of role `cog` the controller drives over its standard input and
-//! output, whose one turn [`turn`] runs end to end.
+//! output, whose one turn [`turn`] runs end to end; or, `--plain`, a program run here as it
+//! is ([`crate::cog::plain`]).
 //!
 //! `--native` hands over to [`drive`]; otherwise: build the virtual home, resolve the agent and
 //! its state paths, prepare the mirror, and run the agent under the supervisor inside the lent
@@ -28,6 +29,9 @@ pub const UNSUPERVISABLE: &str = "a mirrored session needs Linux on x86-64 or aa
 /// Runs `coganchor cog`.
 pub fn main(args: CogArgs) -> i32 {
     crate::log::init(args.log_level.as_deref(), "warning");
+    if args.plain {
+        return crate::cog::plain::main(&args);
+    }
     if args.command.is_empty() {
         return usage("no agent given; try `coganchor cog --control stdio claude`");
     }
@@ -72,7 +76,7 @@ fn control(args: CogArgs) -> i32 {
 
 /// Writes `error: <said>` and usage to standard error, as argparse's `parser.error` does, and
 /// returns 2.
-fn usage(said: &str) -> i32 {
+pub(crate) fn usage(said: &str) -> i32 {
     use clap::CommandFactory;
     let mut line = crate::cli::Cli::command();
     line.build();
@@ -215,11 +219,14 @@ mod supervised {
         let named = abspath(config.shadow.as_deref().unwrap_or(workspace))?;
         let shadow_root = realpath(&named);
         let started_in = started_in(config, &shadow_root)?;
-        let redirects: Vec<(String, String)> = config
-            .redirects
-            .iter()
-            .map(|(named, instead)| Ok((abspath(named)?, abspath(instead)?)))
-            .collect::<io::Result<_>>()?;
+        let absolute = |pairs: &[(String, String)]| {
+            pairs
+                .iter()
+                .map(|(named, instead)| Ok((abspath(named)?, abspath(instead)?)))
+                .collect::<io::Result<Vec<(String, String)>>>()
+        };
+        let redirects = absolute(&config.redirects)?;
+        let maps = absolute(&config.maps)?;
         let router = Arc::new(Router::new(RouterConfig {
             layouts: vec![Layout {
                 shadow: PathBuf::from(&shadow_root),
@@ -240,7 +247,7 @@ mod supervised {
                 )
                 // What a path is answered with is this machine's business; a pattern's is the
                 // directory it is in, which every path it answers is under.
-                .chain(redirects.iter().map(|(_, instead)| {
+                .chain(redirects.iter().chain(&maps).map(|(_, instead)| {
                     let at = head(instead);
                     if at == *instead { at } else { dirname(&at) }
                 }))
@@ -259,6 +266,7 @@ mod supervised {
                 )
                 .collect(),
             redirects: redirects.clone(),
+            maps: maps.clone(),
         }));
         // The machine it mirrors, by its destination: what ssh is told on the way there is
         // not another machine, and a mirror is not refused for being told it.
@@ -287,7 +295,7 @@ mod supervised {
             router,
             &shadow_root,
             &started_in,
-            &redirects,
+            &[redirects, maps].concat(),
             stdio,
         )
     }

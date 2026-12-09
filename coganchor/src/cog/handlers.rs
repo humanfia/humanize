@@ -11,6 +11,12 @@
 //! changing its workspace ([`Session::writes`]), when they fail `EACCES` and the target is
 //! never asked.
 //!
+//! Before any of that, a path a redirect answers is pointed at its answer ([`Dispatcher`]): a
+//! kept one at the file itself, a mapped one at a staged copy where the call only reads it
+//! ([`crate::cog::swaps`]). One that cannot be rewritten fails the call `EIO` rather than let it
+//! through: a turn that read the credentials of whoever is at this machine would be a turn run
+//! as the wrong account.
+//!
 //! The dispatcher reads the tracee through [`Memory`] and the session through [`Session`], so
 //! its decisions are tested against fakes; the supervisor gives it the real ones.
 
@@ -19,10 +25,13 @@ use std::ffi::OsString;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
 
 use serde_json::Value;
 
 use crate::cog::pathcalls::PathCall;
+use crate::cog::staging::Staging;
+use crate::cog::swaps::{self, Moving};
 use crate::meta;
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{Meta, Op, RemoteError};
@@ -178,7 +187,9 @@ pub trait Session {
     /// Whether any path can need settling or answering (`router.redirects or router.settles`).
     fn settles(&self) -> bool;
     fn canonical(&self, path: &str) -> String;
-    fn swap(&self, path: &str) -> Option<String>;
+    /// What a redirect answers `path` with, and whether it is kept (never a copy); `None`
+    /// for a path that is its own.
+    fn swap(&self, path: &str) -> Option<(String, bool)>;
     /// The path the target knows `path` by, where it is the mirror's; `None` for a local one.
     fn remote(&self, path: &str) -> Option<String>;
     /// Makes the directories an answered path about to be created lives in; false where that
@@ -458,11 +469,26 @@ pub fn encode_sockaddr(family: i32, addr: SocketAddr) -> Option<Vec<u8>> {
 pub struct Dispatcher {
     /// The directories answered paths have been given, so making sure of one is a lookup.
     made: HashSet<String>,
+    /// The copies reads of a mapped path are answered with.
+    staging: Staging,
 }
 
 impl Dispatcher {
     pub fn new() -> Dispatcher {
         Dispatcher::default()
+    }
+
+    /// A dispatcher staging its copies under `root` rather than the temporary directory.
+    pub fn staging_under(root: PathBuf) -> Dispatcher {
+        Dispatcher {
+            staging: Staging::under(root),
+            ..Dispatcher::default()
+        }
+    }
+
+    /// Takes away the copies reads were answered with; copies nothing after.
+    pub fn close(&mut self) {
+        self.staging.close();
     }
 
     /// Whether `name`, whose path table is `table`, has a handler at all; a call without one
@@ -521,24 +547,54 @@ impl Dispatcher {
             return Ok(None);
         }
         let mut taken = 0;
+        // Read at the first path a redirect answers, which is none at nearly every stop.
+        let mut flags: Option<Option<u64>> = None;
+        // Where each path ends up, for a call that moves one to the other.
+        let mut reached: Vec<Option<String>> = Vec::new();
+        // The directories the agent named an answered path in, and the paths it named that
+        // nothing answers: what a move across filesystems is limited to.
+        let mut answered_in: Vec<String> = Vec::new();
+        let mut unanswered: Vec<String> = Vec::new();
+        let mut mirrored = false;
         for arg in table.args {
+            reached.push(None);
             let dirfd = arg.dirfd.map_or(AT_FDCWD, |i| call.fd(i));
             let Some(named) = raw(memory, dirfd, call.args[arg.path])? else {
                 continue;
             };
             let settled = session.canonical(&named);
             let answered = session.swap(&settled);
-            let instead = answered.clone().unwrap_or(settled);
+            let mut instead = answered
+                .as_ref()
+                .map_or_else(|| settled.clone(), |(to, _)| to.clone());
+            mirrored |= session.remote(&settled).is_some();
+            match &answered {
+                Some(_) => answered_in.push(dirname(&settled).to_owned()),
+                None => unanswered.push(settled.clone()),
+            }
+            if let Some((to, kept)) = &answered {
+                let flags = *flags.get_or_insert_with(|| open_flags(memory, call));
+                if creates(memory, table, call) {
+                    let parent = dirname(to).to_owned();
+                    if !self.made.contains(&parent) && session.make_parents(to) {
+                        self.made.insert(parent);
+                    }
+                }
+                if !kept {
+                    // A credential: what only reads it is given the copy, and what could
+                    // change it the account's own file, which drops the copy.
+                    if swaps::changes(table, flags) {
+                        self.staging.wrote(to);
+                    } else if swaps::copyable(table)
+                        && let Some(copy) = self.staging.reading(to)
+                    {
+                        instead = copy.to_string_lossy().into_owned();
+                    }
+                }
+            }
+            *reached.last_mut().expect("pushed above") = Some(instead.clone());
             if instead == named {
                 continue;
-            }
-            if let Some(answered) = &answered
-                && creates(memory, table, call)
-            {
-                let parent = dirname(answered).to_owned();
-                if !self.made.contains(&parent) && session.make_parents(answered) {
-                    self.made.insert(parent);
-                }
             }
             if confined(memory, call) {
                 if answered.is_none() {
@@ -558,7 +614,46 @@ impl Dispatcher {
                 }
             }
         }
+        // A rename or link that an answered path has put across two filesystems is done here,
+        // as the kernel would have done it on one, and the call skipped with its outcome. Only
+        // between an answered path and one beside where the agent named it -- the temporary
+        // file a CLI renames onto its credential, the backup it links it to: this process is
+        // outside the agent's walls, and moves nothing it was not asked to answer. Never in
+        // the mirror, whose every change is the target's first.
+        if !answered_in.is_empty()
+            && !mirrored
+            && unanswered
+                .iter()
+                .all(|path| answered_in.iter().any(|dir| dir == dirname(path)))
+            && let Some(moving) = Moving::of(call.name, call.args[4])
+            && let [Some(from), Some(to)] = &reached[..]
+        {
+            let unique = format!("coganchor-{:08x}", rand::random::<u32>());
+            match moving.across(from, to, &unique) {
+                Ok(false) => {}
+                // Skipped, and answered as having succeeded.
+                Ok(true) => return Ok(Some(Verdict::Fail(0))),
+                Err(why) => {
+                    return Ok(Some(Verdict::Fail(why.raw_os_error().unwrap_or(libc::EIO))));
+                }
+            }
+        }
         Ok(None)
+    }
+}
+
+/// The flags an `open` asked for: from its register, or from the front of an `openat2`'s
+/// `struct open_how` (`None` where that cannot be read, and for every other call).
+fn open_flags(memory: &dyn Memory, call: &Call) -> Option<u64> {
+    match call.name {
+        "open" => Some(call.args[1]),
+        "openat" => Some(call.args[2]),
+        "creat" => Some(CREAT_FLAGS),
+        "openat2" => memory
+            .read_mem(call.args[2], OPEN_HOW_FLAGS)
+            .ok()
+            .and_then(|raw| raw.try_into().ok().map(u64::from_le_bytes)),
+        _ => None,
     }
 }
 
@@ -1187,6 +1282,7 @@ mod tests {
         readonly: bool,
         settles: bool,
         redirects: Vec<(String, String)>,
+        maps: Vec<(String, String)>,
         net: Option<SocketAddr>,
     }
 
@@ -1216,7 +1312,7 @@ mod tests {
             TABLE.iter().find(|c| c.name == name)
         }
         fn settles(&self) -> bool {
-            self.settles || !self.redirects.is_empty()
+            self.settles || !self.redirects.is_empty() || !self.maps.is_empty()
         }
         fn canonical(&self, path: &str) -> String {
             match path.strip_prefix("/M/") {
@@ -1224,11 +1320,15 @@ mod tests {
                 None => path.to_owned(),
             }
         }
-        fn swap(&self, path: &str) -> Option<String> {
-            self.redirects
-                .iter()
-                .find(|(from, _)| from == path)
-                .map(|(_, to)| to.clone())
+        fn swap(&self, path: &str) -> Option<(String, bool)> {
+            let found = |held: &[(String, String)]| {
+                held.iter()
+                    .find(|(from, _)| from == path)
+                    .map(|(_, to)| to.clone())
+            };
+            found(&self.redirects)
+                .map(|to| (to, true))
+                .or_else(|| found(&self.maps).map(|to| (to, false)))
         }
         fn remote(&self, path: &str) -> Option<String> {
             if path == "/m" || path.starts_with("/m/") {
@@ -1775,6 +1875,64 @@ mod tests {
             .cloned()
             .collect();
         assert_eq!(parents.len(), 1);
+    }
+
+    /// The path planted for argument 1 of `call`, as the tracee would read it.
+    fn planted(memory: &Fake, call: &Call) -> String {
+        let blob = memory.bytes.borrow()[&call.args[1]].clone();
+        String::from_utf8(blob[..blob.len() - 1].to_vec()).unwrap()
+    }
+
+    #[test]
+    fn a_mapped_path_is_read_from_a_copy_and_written_where_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join("creds.json");
+        std::fs::write(&own, b"{\"token\": 1}").unwrap();
+        let own = own.to_str().unwrap().to_owned();
+        let world = World {
+            maps: vec![("/h/creds.json".into(), own.clone())],
+            ..World::default()
+        };
+        let memory = fake(&[(1, "/h/creds.json")]);
+        let mut dispatcher = Dispatcher::new();
+
+        let mut read = stopped("openat", &[FDCWD, 1, libc::O_RDONLY as u64]);
+        assert_eq!(
+            dispatcher.dispatch(&memory, &world, &mut read),
+            Outcome::Verdict(ALLOW)
+        );
+        let copy = planted(&memory, &read);
+        assert_ne!(copy, own);
+        assert_eq!(std::fs::read(&copy).unwrap(), b"{\"token\": 1}");
+
+        let mut write = stopped("openat", &[FDCWD, 1, libc::O_WRONLY as u64]);
+        assert_eq!(
+            dispatcher.dispatch(&memory, &world, &mut write),
+            Outcome::Verdict(ALLOW)
+        );
+        assert_eq!(planted(&memory, &write), own);
+        // The write dropped the copy it would otherwise have gone on reading.
+        assert!(!std::path::Path::new(&copy).exists());
+        dispatcher.close();
+    }
+
+    #[test]
+    fn a_kept_path_is_never_read_from_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join("session.jsonl");
+        std::fs::write(&own, b"{}").unwrap();
+        let own = own.to_str().unwrap().to_owned();
+        let world = World {
+            redirects: vec![("/h/session.jsonl".into(), own.clone())],
+            ..World::default()
+        };
+        let memory = fake(&[(1, "/h/session.jsonl")]);
+        let mut read = stopped("openat", &[FDCWD, 1, libc::O_RDONLY as u64]);
+        assert_eq!(
+            dispatch(&memory, &world, &mut read),
+            Outcome::Verdict(ALLOW)
+        );
+        assert_eq!(planted(&memory, &read), own);
     }
 
     #[test]

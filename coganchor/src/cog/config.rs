@@ -26,7 +26,10 @@ pub struct AnchorConfig {
     pub local_paths: Vec<String>,
     pub local_execs: Vec<String>,
     pub private: Vec<String>,
+    /// `--redirect`: answered with the file itself, always.
     pub redirects: Vec<(String, String)>,
+    /// `--map`: credentials, a read of which may be answered with a copy.
+    pub maps: Vec<(String, String)>,
     pub net_remote: bool,
     pub net_allow: Vec<String>,
     pub force: bool,
@@ -92,6 +95,7 @@ impl AnchorConfig {
             local_execs: args.local_execs.clone(),
             private: args.private.clone(),
             redirects: args.redirects.iter().map(|said| pair(said)).collect(),
+            maps: args.maps.iter().map(|said| pair(said)).collect(),
             net_remote: args.net == "remote",
             net_allow: args.net_allow.clone(),
             force: args.force,
@@ -173,14 +177,16 @@ pub fn refused(config: &AnchorConfig, harness: &Target, net: &str) -> Result<(),
             py_repr(net)
         ));
     }
-    for (named, instead) in &config.redirects {
-        // Absolute both ways: what the agent names is resolved before it is looked up, and a
-        // relative answer would be read against wherever the turn happens to be.
-        if !named.starts_with('/') || !instead.starts_with('/') {
-            return Err(format!(
-                "unsupported redirect {}; expected two absolute paths",
-                py_repr(&format!("{named}={instead}"))
-            ));
+    for (kind, held) in [("redirect", &config.redirects), ("map", &config.maps)] {
+        for (named, instead) in held {
+            // Absolute both ways: what the agent names is resolved before it is looked up, and
+            // a relative answer would be read against wherever the turn happens to be.
+            if !named.starts_with('/') || !instead.starts_with('/') {
+                return Err(format!(
+                    "unsupported {kind} {}; expected two absolute paths",
+                    py_repr(&format!("{named}={instead}"))
+                ));
+            }
         }
     }
     for name in &config.hushes {
@@ -395,6 +401,7 @@ mod tests {
             local_execs: Vec::new(),
             private: Vec::new(),
             redirects: Vec::new(),
+            maps: Vec::new(),
             net_remote: false,
             net_allow: Vec::new(),
             force: false,
@@ -709,6 +716,7 @@ mod tests {
         assert_eq!(config.command, ["claude", "--model", "opus"]);
         for bad in [
             "--redirect=relative=/b",
+            "--map=/a=relative",
             "--hush=A=B",
             "--project=NAME=relative",
             "--tell=relative",

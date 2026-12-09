@@ -42,6 +42,11 @@ filesystem:
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
     - ${TMPDIR}/hmz.*/  # staged credentials, Linux; an anchor's own directory (`tunnel.listen`), mode 0700
+    - ${TMPDIR}/hmz.*/*  # a staged copy of a `--map` credential, mode 0600
+    - "{fence:tmp}/hmz.*/"  # the same, inside a fence: under its scratch
+    - "{fence:tmp}/hmz.*/*"
+    - "{arg:map}.coganchor-*"  # a rename or link across filesystems between a path of a `--map` pair (either side, or beneath it) and one beside it: copied, then renamed into place
+    - "{arg:redirect}.coganchor-*"
     - /tmp/hmz.*/  # an anchor's own directory, where ${TMPDIR} leaves no room for a socket
     - "${TMPDIR}/hmz.*/{client:name}"  # a socket `tunnel.listen` names, a program `tunnel.programs` names
     - "/tmp/hmz.*/{client:name}"
@@ -63,6 +68,9 @@ filesystem:
     - /tmp/hmz-mirrors-*/**
     - "{target:mirrors}/**"
     - ${TMPDIR}/hmz.*/
+    - "{fence:tmp}/hmz.*/"  # the staged credentials of a fenced turn, as it ends
+    - "{arg:map}"  # the source of such a rename, once copied into place
+    - "{arg:redirect}"
     - /tmp/hmz.*/  # an anchor's own directory, with everything in it, as the anchor ends
     - "${TMPDIR}/hmz.*/{client:name}"  # a program `tunnel.programs` no longer names
     - "/tmp/hmz.*/{client:name}"
@@ -158,7 +166,7 @@ env:
 subprocess:
   exec:
     - "{client:argv}"  # a cog's, an anchor's, `procs.run`'s or `turns.start`'s program
-    - "{arg:program}"  # a host's worker and its settle run; `internal fence` and `internal cred`
+    - "{arg:program}"  # a host's worker and its settle run; `internal fence` and `cog --plain`
     - coganchor
     - /usr/bin/sandbox-exec
     - bwrap

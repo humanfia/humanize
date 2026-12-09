@@ -223,6 +223,7 @@ fn config(workspace: &str) -> AnchorConfig {
         local_execs: Vec::new(),
         private: Vec::new(),
         redirects: Vec::new(),
+        maps: Vec::new(),
         net_remote: false,
         net_allow: Vec::new(),
         force: false,
