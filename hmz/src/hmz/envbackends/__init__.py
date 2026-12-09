@@ -4,15 +4,15 @@ An env backend is what `-e <backend>@<runtime>/<path>` names before its `@`: the
 machine an environment of a run is brought up on -- this machine, an ssh host, a container on
 a docker daemon, a job on a Slurm cluster, or a sandbox of any platform somebody writes one
 for. It is shipped the way a flow is, as a directory or an archive whose root holds an
-`hmz.toml` of `type = "env-backend"`, and its `[backend] object` names the object written
+`hmz.toml` of `type = "env-driver"`, and its `[driver] object` names the object written
 here::
 
     format = "0"
-    type = "env-backend"
+    type = "env-driver"
     id = "docker"
     name = "Docker"
     dependencies = ["e2b>=1.5"]          # optional
-    [backend]
+    [driver]
     object = "docker_backend:DockerBackend"
     env-mixins = ["image", "gpu"]        # what of an env role it can meet
     pool = "accelerated"                 # accelerated | compute | none
@@ -297,7 +297,7 @@ class Check(BaseModel):
 
 @runtime_checkable
 class EnvBackend[C: Config](Protocol):
-    """A kind of machine environments are brought up on: what `[backend] object` names.
+    """A kind of machine environments are brought up on: what `[driver] object` names.
 
     Every method may be called concurrently with any other, for different names, and must
     be cancellable: a cancelled `open` leaves nothing running that a later `close` or
@@ -391,7 +391,7 @@ class CanDiscover[C: Config](Protocol):
 class CanAddress[C: Config](Protocol):
     """A backend that can reach a machine no runtime was saved for, written in brackets.
 
-    `-e <id>@[<address>]/<path>` names such a machine, where the package's `[backend]
+    `-e <id>@[<address>]/<path>` names such a machine, where the package's `[driver]
     address` says what an address may be -- `[user@]host[:port]` for ssh -- as a regular
     expression the whole of it must match. Humanize hands the address to :meth:`address`,
     and opens what it answers as it opens a saved runtime.
@@ -401,7 +401,7 @@ class CanAddress[C: Config](Protocol):
         """The runtime an address is, as though somebody had saved it.
 
         Args:
-          address: What was written between the brackets, which `[backend] address` matched.
+          address: What was written between the brackets, which `[driver] address` matched.
 
         Returns:
           The runtime, its :attr:`Config.name` "".

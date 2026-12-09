@@ -7,7 +7,7 @@
 // left out of it. Flowverses: a tab for every flowverse flows are installed out of -- not a
 // project's flows or yours, which are places rather than flowverses -- the first open with no
 // press, showing where it is fetched from and what names it, why it lists nothing where it is
-// no flowverse, every flow it lists -- held in it or pointed at by a flow-ref -- with every
+// no flowverse, every flow it lists -- held in it or pointed at by a ref to a flow -- with every
 // version of each, its `v<semver>` tags apart from its other ones, and what it skipped, and
 // why; installing, switching, updating and uninstalling one; with adding, fetching and removing
 // one. What a card or a tab opens stands under them, so that none moves. Where there is nothing
@@ -315,7 +315,7 @@ export function mount(root, { query }) {
       add.setAttribute('aria-pressed', 'true')
       put(addVerse())
     } })
-    // A flowverse-ref passed over, its name taken, is said under the tabs: it names no tab.
+    // A ref to a flowverse passed over, its name taken, is said under the tabs: it names no tab.
     fill(list, h('div', { class: 'verse-bar' }, row, add), skippedOf(verses.skipped || [], (one) => one.at, 'verses-skipped'))
     labelled()
     // No press is asked for: the first is open, save where the form adding one is -- and in
@@ -482,7 +482,7 @@ export function mount(root, { query }) {
   }
 
   /**
-   * What a flowverse is fetched from, and what names it -- Humanize itself, a flowverse-ref in
+   * What a flowverse is fetched from, and what names it -- Humanize itself, a ref to a flowverse in
    * the workspace, or one in your own flows -- as the daemon says them.
    */
   function whence(index) {
@@ -494,7 +494,7 @@ export function mount(root, { query }) {
   }
 
   /**
-   * One flow a flowverse lists: what it is called and is, where a flow-ref points, its entry
+   * One flow a flowverse lists: what it is called and is, where a ref to a flow points, its entry
    * points once installed, and its versions -- the `v<semver>` tags apart from the other ones --
    * picked, installed, switched to or updated to, and uninstalled.
    */
@@ -570,12 +570,12 @@ export function mount(root, { query }) {
         {},
         h('b', {}, one.name || one.id),
         one.name && one.name !== one.id ? h('span', { class: 'mono dim', 'data-hmz': 'flow-id' }, one.id, ' ') : null,
-        h('span', { class: 'node-tag' }, one.kind === 'flow-ref' ? t('flow-ref') : t('held here')),
+        h('span', { class: 'node-tag' }, one.kind === 'ref' ? t('ref') : t('held here')),
         ' ',
         one.installed ? h('span', { class: 'node-tag version' }, t('{version} installed', { version: one.installed })) : null,
         update ? [' ', h('span', { class: 'node-tag fresh version', 'data-hmz': 'release-update' }, t('{version} out', { version: update.to }))] : null,
         one.description ? h('div', { class: 'dim' }, one.description) : null,
-        one.kind === 'flow-ref' && one.url ? h('div', { class: 'dim mono', 'data-hmz': 'flow-url' }, one.url) : null,
+        one.kind === 'ref' && one.url ? h('div', { class: 'dim mono', 'data-hmz': 'flow-url' }, one.url) : null,
         entries,
         one.versions.length ? null : h('div', { class: 'dim' }, t('No version found; see what was skipped.')),
       ),

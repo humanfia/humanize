@@ -21,7 +21,7 @@ ROLE=BACKEND[@PROVIDER][/WORKDIR]
 | --- | --- |
 | `ROLE` | A Python identifier. The name of a role in the flow's `EnvCollection`. Once per run. |
 | `BACKEND` | One of `local`, `ssh`, `docker`, `swarm`, `apple-container`, `slurm`. |
-| `@PROVIDER` | The name of a saved runtime of that backend. Or, for a backend whose package says what it takes (`[backend] address` in its `hmz.toml`), a machine that is not saved, in brackets: for `ssh`, `[USER@]HOST[:PORT]` or an ssh config alias. Left off, it is this machine. `local` takes none. `ssh` always needs one. |
+| `@PROVIDER` | The name of a saved runtime of that backend. Or, for a backend whose package says what it takes (`[driver] address` in its `hmz.toml`), a machine that is not saved, in brackets: for `ssh`, `[USER@]HOST[:PORT]` or an ssh config alias. Left off, it is this machine. `local` takes none. `ssh` always needs one. |
 | `/WORKDIR` | Starts at the first `/` after the provider. Absolute, or `/~/...` for a directory under the home. May be left off only for a runtime saved with a `workdir`. |
 
 Pass the same spec without `ROLE=` to `hmz chat start -e` and `hmz chat move`, to `env` in `chat.start` and `chat.move`, and to each value of the `envs` map when an epic starts.

@@ -7,7 +7,7 @@ once it is done. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_tutorials_first_task_desktop.py`.
 
 The official flowverse is staged here, since the world comes with its flows already installed
-and nothing is fetched: a flowverse of flow-refs and a tagged repository per flow, made up on
+and nothing is fetched: a flowverse of refs to flows and a tagged repository per flow, made up on
 this machine where the suite tells git GitHub is (`official` in `conftest.py`), so that the
 page lists, fetches and installs them as it would the real ones, under the real names.
 """

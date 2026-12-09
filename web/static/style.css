@@ -5374,7 +5374,7 @@ td:has(> .exo-key) {
 }
 
 /* What a flow is -- held here or pointed at -- and its entry points, said as quietly as its
-   description: a flow-ref's address broken anywhere rather than widening the page. */
+   description: a ref's address broken anywhere rather than widening the page. */
 .release [data-hmz='flow-id'] {
   margin-right: var(--space-6);
 }

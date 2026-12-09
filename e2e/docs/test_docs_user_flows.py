@@ -102,11 +102,9 @@ description = "{_ABOUT}"
 function = "__init__:review"
 """
 
-#: The team's flowverse's `hmz.toml`, and its flow-ref to the flow, `flows/review/hmz.toml`.
+#: The team's flowverse's `hmz.toml`, and its ref to a flow to the flow, `flows/review/hmz.toml`.
 _FLOWVERSE = 'format = "0"\ntype = "flowverse"\nname = "Team flows"\nflows = "flows"\n'
-_REF = (
-    f'format = "0"\ntype = "flow-ref"\nurl = "git+https://github.com/{_REPO}#review"\n'
-)
+_REF = f'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nurl = "git+https://github.com/{_REPO}#review"\n'
 
 
 def _released(tmp_path: Path, version: str) -> None:

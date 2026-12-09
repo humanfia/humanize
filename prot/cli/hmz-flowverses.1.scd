@@ -27,14 +27,14 @@ Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 A group of declared commands (see *hmz*(1)) on flowverses: directories or
 archives (.zip, .tar, .tar.gz, .tgz, .tar.xz) whose root *hmz.toml* says
 *type = "flowverse"* and names the subdirectory, *flows*, searched for the
-flows they list -- each a flow the flowverse holds or a *flow-ref* to one
+flows they list -- each a flow the flowverse holds or a ref to one
 elsewhere. A _URL_ is *git+*_URL_[*@*_REF_][*#*_DIR_], an *https://* URL of an
 archive, or a directory or archive on the daemon's machine; one beginning
 *./* or *../* is sent as an absolute path read against the current directory,
 any other as written. Every form sends the current directory, whole, as the
-workspace: the flowverse-refs in its _.hmz/flows_ name flowverses too.
+workspace: the refs to flowverses in its _.hmz/flows_ name flowverses too.
 
-A flow the flowverse holds has one version, *current*. A flow-ref is listed by
+A flow the flowverse holds has one version, *current*. A ref to a flow is listed by
 the last part of its _DIR_, else its repository's or archive's name; its
 versions are the one _REF_ its URL names, else every tag of its repository --
 but for one with a _DIR_, no tag _OTHER_*-v*_SEMVER_ whose _OTHER_ is not the
@@ -46,17 +46,17 @@ an install found to hold no flow of its id is passed over, with why, until
 the flowverse is fetched again.
 
 Each flowverse is listed with its source, *git*, *archive* or *local*, and
-its origin: *builtin* for *official*, *workspace* for one a flowverse-ref in
+its origin: *builtin* for *official*, *workspace* for one a ref to a flowverse in
 the workspace's _.hmz/flows_ names, *user* for any other -- the user's own,
-whether *add* wrote it or not. A flowverse-ref whose directory's name is
+whether *add* wrote it or not. A ref to a flowverse whose directory's name is
 taken is passed over, with why. Each flow is shown with the entry points its
-*hmz.toml* declares: always for one the flowverse holds, and for a flow-ref
+*hmz.toml* declares: always for one the flowverse holds, and for a ref to a flow
 where its default version is on the daemon's machine already, nothing being
 fetched to list them.
 
 *list*, *show*
 	The flowverses and the flows installed out of them, and the
-	flowverse-refs passed over; one flowverse, its flows with their entry
+	refs to flowverses passed over; one flowverse, its flows with their entry
 	points and every version of each, or why it lists none. With *--json*,
 	*list* answers *verses[]* each with *source* and *origin*, *installed[]*,
 	*updates[]* and *skipped[]* (*at*, *why*); *show* answers *source*,
@@ -64,16 +64,16 @@ fetched to list them.
 	*description*).
 
 *add*
-	Write a flowverse-ref to _URL_ named _NAME_ into the user's flows and
+	Write a ref to the flowverse at _URL_ named _NAME_ into the user's flows and
 	fetch it. Refused, leaving nothing written, where the fetch fails or
 	what is there has no *hmz.toml* of type *flowverse* at its root.
 
 *fetch*
-	Fetch the flowverse again and forget the tags its flow-refs'
+	Fetch the flowverse again and forget the tags its refs'
 	repositories were asked for.
 
 *remove*
-	Remove the flowverse-ref, what was fetched and every flow installed out
+	Remove the ref, what was fetched and every flow installed out
 	of it, asking first.
 
 *install*
@@ -116,7 +116,7 @@ None.
 On the daemon's machine:
 
 _${XDG_DATA_HOME}/hmz/flows/NAME/hmz.toml_
-	The flowverse-ref *add* writes and *remove* deletes. A flowverse-ref in
+	The ref to a flowverse *add* writes and *remove* deletes. A ref to a flowverse in
 	_.hmz/flows_ of the workspace or anywhere under this directory names a
 	flowverse after its directory too.
 

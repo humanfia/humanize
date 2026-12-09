@@ -2,12 +2,14 @@
 
 A flowverse's `hmz.toml` names the directory its flows are searched in, `flows`, and
 everything under it holding an `hmz.toml` is an entry (:func:`manifest.scan`): a `flow` the
-flowverse holds, or a `flow-ref` to one somewhere else -- and in the same way an `env-backend`
-or an `env-backend-ref`, which are listed apart, as its backends, and installed by
-:mod:`hmz.runtime.backending`. Nothing in any is imported: listing a flowverse is reading TOML.
+flowverse holds, or a `ref` of `of = "flow"` to one somewhere else -- and in the same way an
+`env-driver` or a `ref` of `of = "env-driver"`, which are listed apart, as its backends, and
+installed by :mod:`hmz.runtime.backending`. Nothing in any is imported: listing a flowverse is
+reading TOML. What a ref stands for is told by its `of`, without fetching what it points at;
+once that is fetched, it has to be what the ref says, and not another ref.
 
-A flow the flowverse holds has one version, `current`: what the flowverse holds now. A
-flow-ref is listed by the id its URL ends in -- the last part of the directory after its `#`,
+A flow the flowverse holds has one version, `current`: what the flowverse holds now. A ref
+to a flow is listed by the id its URL ends in -- the last part of the directory after its `#`,
 else the repository's or the archive's own name -- and its versions are where it points: the
 one ref after its `@` where it names one, else every tag of its repository -- but for one at
 a `#<dir>` of a repository holding several, the tags of the others, `<other>-v<semver>`. A tag
@@ -16,12 +18,12 @@ version in order: the newest that is not a prerelease is the one installed when 
 says which, and the only kind ever offered as an update. Any other tag can be installed by
 name and is neither. What a repository tags is asked once, the first time a flowverse is
 listed after it was fetched, and kept beside it until the next fetch. A version that turns
-out to hold no flow of that id is passed over, with why, from then on -- a ref a flow-ref's
+out to hold no flow of that id is passed over, with why, from then on -- the git ref a ref's
 `@` names as much as a tag.
 
 Each flow is listed with its entry points, as its `hmz.toml` declares them: for one the
-flowverse holds, always; for a flow-ref, where its default version is on this machine already
--- nothing is fetched to list one.
+flowverse holds, always; for a ref to a flow, where its default version is on this machine
+already -- nothing is fetched to list one.
 
 What runs is a copy of the version somebody chose, kept beside the flowverse at
 `flowverses/<flowverse>/installed/<id>/` and read from there by everything that looks a flow
@@ -51,13 +53,14 @@ from hmz.model.verses import INSTALLED, MINE, plain
 from hmz.model.verses import called as _called
 
 from .manifest import (
+    FILE,
     EnvBackend,
-    EnvBackendRef,
     Flow,
-    FlowRef,
     ManifestError,
+    Ref,
     Skipped,
     Source,
+    followed,
     opened,
     read,
     scan,
@@ -101,17 +104,14 @@ __all__ = [
 #: that nothing that reads a flow's directory for what the flow brings takes it for any of it.
 RECORD = ".installed.json"
 
-#: The one version of a flow a flowverse holds, or of one a flow-ref names an archive or a
+#: The one version of a flow a flowverse holds, or of one a ref to a flow names an archive or a
 #: path of: whatever is there now.
 CURRENT = "current"
 
-#: A flow's id, as a flow-ref's URL names it.
+#: A flow's id, as a ref's URL names it.
 _ID = re.compile(r"[a-z][a-z0-9_-]*\Z")
 
-#: The kinds of what a flowverse lists that are env backends rather than flows.
-_BACKENDS = ("env-backend", "env-backend-ref")
-
-#: An env backend's id, as an env-backend-ref's URL names it.
+#: An env backend's id, as a ref to an env driver's URL names it.
 _BACKEND_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
 
 #: How old a half-finished install has to be before the next one of that name sweeps it away.
@@ -125,7 +125,7 @@ class Version(NamedTuple):
     """One version of a flow a flowverse lists.
 
     Attributes:
-      version: What it is called: a tag, the ref a flow-ref names, or `current`.
+      version: What it is called: a tag, the ref a ref to a flow names, or `current`.
       semver: Whether it is a version in order -- `v<semver>` or `<id>-v<semver>` -- which is
         what is installed by default and offered as an update.
       prerelease: Whether it is a semver version that says it is not ready.
@@ -159,20 +159,20 @@ class Listed(NamedTuple):
 
     Attributes:
       id: What it is listed, installed and run as.
-      kind: `flow` for one the flowverse holds, `flow-ref` for one it points at; for a
-        backend, `env-backend` and `env-backend-ref`.
+      kind: The `type` of its `hmz.toml`: `flow` -- or, for a driver, `env-driver` -- for one
+        the flowverse holds, `ref` for one it points at.
       name: What it is shown as.
       description: One line about it.
-      url: Where it is: the flow-ref's URL, or the flowverse's for one it holds.
-      path: The directory of the flowverse it is in, for one it holds; "" for a flow-ref.
+      url: Where it is: the ref's URL, or the flowverse's for one it holds.
+      path: The directory of the flowverse it is in, for one it holds; "" for a ref to a flow.
       at: Its `hmz.toml`'s directory, or the archive holding it, in the flowverse.
       versions: Every version, the ones in order newest first and the rest after, by name.
-      entries: Its entry points, by key; none for a flow-ref whose default version is not on
+      entries: Its entry points, by key; none for a ref to a flow whose default version is not on
         this machine yet.
     """
 
     id: str
-    kind: Literal["flow", "flow-ref", "env-backend", "env-backend-ref"]
+    kind: Literal["flow", "env-driver", "ref"]
     name: str
     description: str
     url: str
@@ -236,7 +236,7 @@ class Installed(BaseModel):
       id: The flow.
       version: The version installed: a tag, a ref, or `current`.
       commit: The commit it was copied out of, or "" for what is no repository.
-      url: Where it came from: the flow-ref's URL, or the flowverse's.
+      url: Where it came from: the ref's URL, or the flowverse's.
       path: The directory it was copied out of, inside the repository or the flowverse.
       skills: The skills its roles name by a URL, each to the ones installing it fetched into
         its own `skills/` -- which a run of it reads from there, as it does the flow's own.
@@ -319,7 +319,7 @@ def _prefix(said: Source) -> str:
 
 
 def _id(said: Source) -> str:
-    """The id a flow-ref's URL names its flow by."""
+    """The id a ref's URL names its flow by."""
     if said.kind == "git":
         tail = said.path or said.url.rstrip("/")
         return PurePosixPath(tail).name.removesuffix(".git")
@@ -330,12 +330,12 @@ def index(one: Flowverse | str, *, resolve: bool = True) -> Index:
     """Reads every flow one flowverse lists, and every version of each.
 
     Read off what was fetched, as it stands; the one thing that may reach a network is asking
-    a flow-ref's repository for its tags, once per fetch of the flowverse.
+    a ref's repository for its tags, once per fetch of the flowverse.
 
     Args:
       one: The flowverse, or its name.
       resolve: Whether to ask git: for tags not yet asked for, and for the commit a clone
-        stands at. Without, a flow-ref whose tags are not known yet is listed with no
+        stands at. Without, a ref to a flow whose tags are not known yet is listed with no
         versions, and a flow the flowverse holds with no commit.
 
     Returns:
@@ -359,7 +359,7 @@ def index(one: Flowverse | str, *, resolve: bool = True) -> Index:
     except ManifestError as why:
         return Index(verse.name, error=str(why))
     found, skipped_ = scan(
-        said.under(root), ("flow", "flow-ref", "env-backend", "env-backend-ref")
+        said.under(root), ("flow", "env-driver"), ("flow", "env-driver")
     )
     cache = _Tags(verse.name)
     flows: list[Listed] = []
@@ -381,13 +381,15 @@ def index(one: Flowverse | str, *, resolve: bool = True) -> Index:
                 (_current(commit),),
                 _entries(manifest) if isinstance(manifest, Flow) else (),
             )
-        elif isinstance(manifest, FlowRef | EnvBackendRef):
+        elif isinstance(manifest, Ref):
             listed = _referred(entry.at, manifest, cache, skipped_, resolve=resolve)
             if listed is None:
                 continue
-        else:  # pragma: no cover -- scan takes only the four
+        else:  # pragma: no cover -- scan takes no flowverse
             continue
-        backend = listed.kind in _BACKENDS
+        backend = isinstance(manifest, EnvBackend) or (
+            isinstance(manifest, Ref) and manifest.of == "env-driver"
+        )
         what = "an env backend" if backend else "a flow"
         if (backend, listed.id) in seen:
             skipped_.append(
@@ -410,19 +412,19 @@ def index(one: Flowverse | str, *, resolve: bool = True) -> Index:
 
 def _referred(
     at: Path,
-    ref: FlowRef | EnvBackendRef,
+    ref: Ref,
     cache: _Tags,
     skipped: list[Skipped],
     *,
     resolve: bool,
 ) -> Listed | None:
-    """A flow-ref or an env-backend-ref, listed with its versions.
+    """A ref to a flow or a ref to an env driver, listed with its versions.
 
     None where it cannot be, with why in `skipped`.
     """
     said = ref.source
     flow = _id(said)
-    if isinstance(ref, EnvBackendRef):
+    if ref.of == "env-driver":
         if not _BACKEND_ID.match(flow):
             skipped.append(
                 Skipped(
@@ -489,12 +491,12 @@ def _referred(
         if not versions and resolve:
             skipped.append(Skipped(at, f"{plain(said.url)} has no tags to install"))
             return None
-    listed = Listed(flow, ref.type, flow, "", ref.url, "", at, tuple(versions))
+    listed = Listed(flow, "ref", flow, "", ref.url, "", at, tuple(versions))
     return listed._replace(entries=_ahead(listed, said, cache))
 
 
 def _ahead(listed: Listed, said: Source, cache: _Tags) -> tuple[Entry, ...]:
-    """A flow-ref's entry points, read off its default version where that is here already.
+    """A ref's entry points, read off its default version where that is here already.
 
     A repository's where a checkout of the commit is kept, a path's where it is: nothing is
     fetched, and an archive on the web is not looked for. None where none of that is so, or
@@ -532,7 +534,7 @@ def _ahead(listed: Listed, said: Source, cache: _Tags) -> tuple[Entry, ...]:
 class _Asked(BaseModel):
     """What one repository was found to be: its tags, and its commits that hold no flow.
 
-    And the commit each ref a flow-ref's `@` names was at when it was installed. A commit is
+    And the commit each ref a ref's `@` names was at when it was installed. A commit is
     kept with the directory it holds no flow at, `<commit>#<dir>` (`<commit>#`
     for the root): a commit may hold one flow of a repository and not another.
     """
@@ -557,9 +559,9 @@ _SAVING = threading.Lock()
 
 
 class _Tags:
-    """What the repositories a flowverse's flow-refs name tag, kept until it is fetched again.
+    """What the repositories a flowverse's refs to flows name tag, kept until it is fetched again.
 
-    And the commits found to hold no flow where a flow-ref says, which stay passed over. What
+    And the commits found to hold no flow where a ref to a flow says, which stay passed over. What
     one of these found is merged into what is kept when it is saved, never written over it:
     a listing that started before an install found a commit holding no flow does not lose
     that when it saves the tags it asked for.
@@ -686,7 +688,7 @@ def updates() -> list[Update]:
         if listed is None:
             listed = indexes[one.verse] = index(one.verse)
         flow = listed.find(one.id)
-        if flow is None or flow.kind != "flow-ref":
+        if flow is None or flow.kind != "ref":
             continue
         prefix = _prefix(source(flow.url, local=True))
         now = _ordered(one.version, prefix)
@@ -734,7 +736,7 @@ def install(verse: str, flow: str, version: str = "") -> list[Installed]:
         and (have.version, have.commit) == (chosen.version, chosen.commit)
     ):
         return [have]
-    source, commit, path = _fetched(one, entry, chosen)
+    source, commit, path = _fetched(one, entry, chosen, backend=False)
     return [_put(verse, flow, chosen.version, commit, entry.url, path, source)]
 
 
@@ -774,7 +776,7 @@ def fetched(
       OSError: If it cannot be fetched.
     """
     one, entry, chosen = _chosen(verse, id_, version, backend=backend)
-    at, commit, path = _fetched(one, entry, chosen)
+    at, commit, path = _fetched(one, entry, chosen, backend=backend)
     return Fetched(at, entry, chosen.version, commit, path)
 
 
@@ -812,7 +814,9 @@ def _chosen(
     return one, entry, chosen
 
 
-def _fetched(one: Flowverse, entry: Listed, chosen: Version) -> tuple[Path, str, str]:
+def _fetched(
+    one: Flowverse, entry: Listed, chosen: Version, *, backend: bool
+) -> tuple[Path, str, str]:
     """The directory a version of a flow is, the commit it is at, and the path it is at.
 
     Raises:
@@ -823,8 +827,7 @@ def _fetched(one: Flowverse, entry: Listed, chosen: Version) -> tuple[Path, str,
 
     from .loading import pinned
 
-    backend = entry.kind in _BACKENDS
-    if entry.kind in ("flow", "env-backend"):
+    if entry.kind != "ref":
         try:
             at = opened(entry.at)
         except ManifestError as why:
@@ -885,19 +888,20 @@ def _held(at: Path, flow: str, what: str, *, backend: bool = False) -> None:
     """Refuses a directory that holds no flow -- or no env backend -- of this id.
 
     Raises:
-      ValueError: Saying what it holds instead.
+      ValueError: Saying what it holds instead: another type, or a ref, which is not
+        followed on from here.
     """
-    kind, wanted = ("env backend", EnvBackend) if backend else ("flow", Flow)
+    kind = "env backend" if backend else "flow"
     try:
-        said = read(at)
+        said = followed("env-driver" if backend else "flow", read(at), f"its {FILE}")
     except ManifestError as why:
         raise ValueError(f"{what} holds no {kind}: {why}") from None
-    if not isinstance(said, wanted):
-        raise ValueError(f"{what} holds no {kind}: its hmz.toml is a {said.type}")  # noqa: TRY004
+    if not isinstance(said, Flow | EnvBackend):  # pragma: no cover -- followed says so
+        raise ValueError(f"{what} holds no {kind}: its {FILE} is a {said.type}")  # noqa: TRY004
     if said.id != flow:
         # One is found by its id, so one installed under another name is never found.
         raise ValueError(
-            f"{what} holds no {kind} {flow}: its hmz.toml calls it {said.id}"
+            f"{what} holds no {kind} {flow}: its {FILE} calls it {said.id}"
         )
 
 

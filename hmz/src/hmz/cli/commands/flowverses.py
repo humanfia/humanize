@@ -177,7 +177,7 @@ _KEPT = (
         "verses[].origin",
         "string",
         "who named it: `builtin` for official, `workspace` for the workspace's "
-        "flowverse-refs, `user` for any other",
+        "refs to flowverses, `user` for any other",
     ),
     Field("verses[].fetched", "boolean", "whether it has been fetched"),
     Field("verses[].fixed", "boolean", "whether it is built in and cannot be removed"),
@@ -231,7 +231,7 @@ _KEPT = (
     Field(
         "skipped",
         "list",
-        "the flowverse-refs passed over because their name is taken, each `at` and `why`",
+        "the refs to flowverses passed over because their name is taken, each `at` and `why`",
     ),
 )
 
@@ -280,7 +280,7 @@ COMMANDS = (
                 "named it, its URL, how many flows are installed from it; under "
                 "Installed, one line per installed flow: its name, its version, "
                 "its flowverse, and the newer version where there is one; then "
-                "the flowverse-refs passed over and why.",
+                "the refs to flowverses passed over and why.",
                 output=_KEPT,
                 methods=("flowverses.list",),
                 see=("flowverses show", "flowverses install", "flows list"),
@@ -325,7 +325,7 @@ COMMANDS = (
                         "origin",
                         "string",
                         "who named it: `builtin` for official, `workspace` for the "
-                        "workspace's flowverse-refs, `user` for any other",
+                        "workspace's refs to flowverses, `user` for any other",
                     ),
                     Field("fetched", "boolean", "whether it has been fetched"),
                     Field(
@@ -355,7 +355,7 @@ COMMANDS = (
                     Field(
                         "flows[].kind",
                         "string",
-                        "`flow` for one the flowverse holds, `flow-ref` for one it "
+                        "`flow` for one the flowverse holds, `ref` for one it "
                         "points at",
                     ),
                     Field("flows[].name", "string", "the name it is shown as"),
@@ -363,13 +363,13 @@ COMMANDS = (
                     Field(
                         "flows[].url",
                         "string",
-                        "where it is, without credentials: the flow-ref's URL, or the "
+                        "where it is, without credentials: the ref's URL, or the "
                         "flowverse's",
                     ),
                     Field(
                         "flows[].path",
                         "string",
-                        "the folder of the flowverse it is in; empty for a flow-ref",
+                        "the folder of the flowverse it is in; empty for a ref to a flow",
                     ),
                     Field(
                         "flows[].installed", "string", "the version installed, or empty"
@@ -391,7 +391,7 @@ COMMANDS = (
                         "flows[].entries",
                         "list",
                         "its entry points, each `key`, `name` and `description`; "
-                        "empty for a flow-ref whose default version is not fetched yet",
+                        "empty for a ref to a flow whose default version is not fetched yet",
                     ),
                     Field(
                         "skipped",
@@ -440,7 +440,7 @@ COMMANDS = (
                 "fetch",
                 "fetch a flowverse again to see its new flows and versions",
                 says="Fetches the flowverse again -- a repository pulled, an "
-                "archive downloaded -- and asks its flow-refs' repositories "
+                "archive downloaded -- and asks its refs' repositories "
                 "for their tags again, so that `hmz flowverses list` shows "
                 "the newer versions. Fetching resets anything written into "
                 "a clone.",
@@ -465,7 +465,7 @@ COMMANDS = (
             Command(
                 "remove",
                 "remove a flowverse and every flow installed from it",
-                says="Removes the flowverse-ref naming the flowverse and what "
+                says="Removes the ref naming the flowverse and what "
                 "was fetched of it, and uninstalls every flow installed "
                 "from it. Asks first unless `-y` is given; any answer other than "
                 "yes changes nothing and exits with status 1. Refused while an "

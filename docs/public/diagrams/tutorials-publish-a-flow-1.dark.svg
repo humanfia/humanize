@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 288" role="img">
-  <title>A flowverse holds a flow-ref to a flow repository; adding the flowverse and installing the flow copies its newest v-semver tag onto your machine</title>
+  <title>A flowverse holds a ref to a flow repository; adding the flowverse and installing the flow copies its newest v-semver tag onto your machine</title>
   <rect width="760" height="288" rx="12" fill="#172026"/>
   <style>
     .a1 { animation: a1 8s infinite }
@@ -26,7 +26,7 @@
     <text x="512" y="58" font-weight="600">Flowverse</text>
     <text x="512" y="80" font-size="12" fill="#b3c3c8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">alex/flowverse</text>
     <text x="512" y="98" font-size="12" fill="#b3c3c8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">flows/review/hmz.toml</text>
-    <text x="512" y="116" font-size="12" fill="#b3c3c8">a flow-ref, no code</text>
+    <text x="512" y="116" font-size="12" fill="#b3c3c8">a ref, no code</text>
 
     <rect x="200" y="192" width="360" height="72" rx="8" fill="#27351a" stroke="#a5d84a" stroke-width="1.5"/>
     <text x="216" y="218" font-weight="600">Your machine</text>

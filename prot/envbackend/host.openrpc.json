@@ -386,7 +386,7 @@
           "schema": {
             "type": "string"
           },
-          "description": "What `-e` wrote between the brackets, which the package's `[backend] address` matched whole."
+          "description": "What `-e` wrote between the brackets, which the package's `[driver] address` matched whole."
         },
         {
           "name": "token",

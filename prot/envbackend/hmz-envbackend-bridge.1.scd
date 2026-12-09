@@ -17,7 +17,7 @@ own interpreter, when the backend's *open* answers a sandbox whose target is
 *exec*.
 
 _DIR_, then whatever its *.pth* files add, and then _PACKAGE_ are put first on
-the module path, and the backend *[backend] object* of _PACKAGE/hmz.toml_
+the module path, and the backend *[driver] object* of _PACKAGE/hmz.toml_
 names is loaded into this process. Its *exec* is called with _HANDLE_, the
 machine as the sandbox said it, and _ARGV_, run by no shell: what this process
 reads on standard input is the command's input, its end the end of the
@@ -49,7 +49,7 @@ None of its own: the backend has the environment of whatever runs the bridge.
 # FILES
 
 _PACKAGE/hmz.toml_
-	Read for *[backend] object*.
+	Read for *[driver] object*.
 
 _PACKAGE/\*\*_, _DIR/\*\*_
 	The backend's modules and what it depends on, imported.

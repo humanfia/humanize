@@ -1,7 +1,7 @@
-"""The pictures of `docs/builder/publishing.md`: a flowverse, its flow-refs, and their tags.
+"""The pictures of `docs/builder/publishing.md`: a flowverse, its refs to flows, and their tags.
 
 One flowverse, `alex/flowverse`, added as `team`. Its `hmz.toml` names `flows`, which holds
-two flow-refs and one entry that does not read: `review`, whose repository is tagged `v0.1.0`,
+two refs to flows and one entry that does not read: `review`, whose repository is tagged `v0.1.0`,
 `v0.2.0`, `v0.3.0-rc.1` and `nightly`, and `tools/lint`, tagged `v1.0.0` and `v1.1.0`. The
 page's own script adds the flowverse, installs `review` and says what it skipped, and copies
 `review` into the project; `hmz flowverses show` lists every version; and the app shows the
@@ -132,11 +132,13 @@ def _repository(github: Path, name: str) -> None:
 
 def _ref(at: Path, url: str) -> None:
     at.mkdir(parents=True)
-    (at / "hmz.toml").write_text(f'format = "0"\ntype = "flow-ref"\nurl = "{url}"\n')
+    (at / "hmz.toml").write_text(
+        f'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nurl = "{url}"\n'
+    )
 
 
 def _published(tmp_path: Path) -> None:
-    """The flowverse as the page has it: two flow-refs, and an entry written wrong."""
+    """The flowverse as the page has it: two refs to flows, and an entry written wrong."""
     github = tmp_path / "no-github" / "alex"
     for name in _TAGS:
         _repository(github, name)
@@ -155,7 +157,7 @@ def _published(tmp_path: Path) -> None:
     # And one written with its format a number, which is not listed.
     (listing / "flows" / "triage").mkdir()
     (listing / "flows" / "triage" / "hmz.toml").write_text(
-        'format = 0\ntype = "flow-ref"\nurl = "git+https://github.com/alex/triage-flow"\n'
+        'format = 0\ntype = "ref"\n[ref]\nof = "flow"\nurl = "git+https://github.com/alex/triage-flow"\n'
     )
     _git(listing, "init", "-q", "-b", "main")
     _git(listing, "add", "-A")

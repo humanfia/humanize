@@ -101,11 +101,11 @@ def test_held_skips_what_it_cannot_take_and_says_why(tmp_path: Path) -> None:
     twin = flow_file(tmp_path / "z", "a")
     (tmp_path / "far").mkdir()
     (tmp_path / "far" / "hmz.toml").write_text(
-        'format = "0"\ntype = "flow-ref"\nurl = "git+https://h/r"\n'
+        'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nurl = "git+https://h/r"\n'
     )
     (tmp_path / "verse").mkdir()
     (tmp_path / "verse" / "hmz.toml").write_text(
-        'format = "0"\ntype = "flowverse-ref"\nurl = "git+https://h/v"\n'
+        'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "git+https://h/v"\n'
     )
     mine = held(tmp_path, mine=True)
     assert [said.id for _, said in mine.flows] == ["a"]
@@ -149,7 +149,7 @@ def test_pointed_lists_the_flowverse_refs_of_your_own(places: Places) -> None:
     at_ = places.yours / "team"
     at_.mkdir(parents=True)
     (at_ / "hmz.toml").write_text(
-        'format = "0"\ntype = "flowverse-ref"\nurl = "git+https://h/v"\n'
+        'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "git+https://h/v"\n'
     )
     assert pointed() == [("team", "git+https://h/v")]
 

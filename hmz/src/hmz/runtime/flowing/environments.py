@@ -137,7 +137,7 @@ def _backend_env(spec: EnvSpec, role: EnvRole | None, found: Backend) -> EnvDriv
                 f"the {found.id} runtime {spec.provider!r} cannot be read; fix or "
                 f"remove it: {_kept(found.id, spec.provider)}"
             )
-        said = found.manifest.backend
+        said = found.manifest.driver
         otherwise = (
             f", or name none for the backend's defaults, as {found.id}/<workdir>"
             if said.here_default

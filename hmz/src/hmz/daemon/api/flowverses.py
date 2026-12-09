@@ -7,7 +7,7 @@ all, the flows it lists with what of each is installed, every version of one, in
 updating, switching or uninstalling one, and adding, fetching and removing a flowverse. A URL is
 never answered with anything signed into it. Nothing is installed, uninstalled or removed while
 an epic runs anywhere on the machine. A call naming a workspace sees the flowverses the
-flowverse-refs in its `.hmz/flows` name as well as the machine's.
+refs to flowverses in its `.hmz/flows` name as well as the machine's.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def _source(one: Any) -> str:
 
 
 def listed(hmz: Any) -> dict[str, Any]:
-    """Every flowverse, what is installed and newer, and the flowverse-refs passed over."""
+    """Every flowverse, what is installed and newer, and the refs to flowverses passed over."""
     verses = hmz.flows.verses
     installed = verses.installed()
     return {
@@ -236,7 +236,7 @@ def changed(
 
 
 def _machine(workspace: str | None = None) -> Any:
-    """Humanize, for the flowverses of the machine, and a workspace's own flowverse-refs.
+    """Humanize, for the flowverses of the machine, and a workspace's own refs to flowverses.
 
     Args:
       workspace: The workspace whose `.hmz/flows` may name flowverses too, as a call says

@@ -1,7 +1,7 @@
 """The pictures of `docs/tutorials/publish-a-flow.md`: a flow published to a flowverse.
 
 One flow, `review`, as the page publishes it: a repository of its own with two tagged
-versions, and a flowverse of the person's own pointing at it with a flow-ref. The version is
+versions, and a flowverse of the person's own pointing at it with a ref to a flow. The version is
 run by its URL from a command line; the flowverse is added in the app, the flow installed out
 of it, updated once a newer tag is fetched, and switched back; and the same is walked in the
 terminal interface. Run it by naming it:
@@ -124,13 +124,11 @@ description = "{_ABOUT}"
 function = "review:review"
 """
 
-#: The flowverse's `hmz.toml` and its flow-ref, `flows/review/hmz.toml`, as the page writes them.
+#: The flowverse's `hmz.toml` and its ref, `flows/review/hmz.toml`, as the page writes them.
 _FLOWVERSE = (
     'format = "0"\ntype = "flowverse"\nname = "Alex\'s flows"\nflows = "flows"\n'
 )
-_REF = (
-    f'format = "0"\ntype = "flow-ref"\nurl = "git+https://github.com/{_REPO}#review"\n'
-)
+_REF = f'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nurl = "git+https://github.com/{_REPO}#review"\n'
 
 
 def _released(tmp_path: Path, version: str) -> None:

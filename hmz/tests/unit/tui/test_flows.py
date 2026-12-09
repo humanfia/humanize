@@ -242,7 +242,7 @@ def test_an_install_says_the_version_the_daemon_installed() -> None:
         ("git+https://h/r", "git", "git git+https://h/r"),
         ("https://h/v.tar.gz", "archive", "archive https://h/v.tar.gz"),
         ("/srv/verse", "local", "local /srv/verse"),
-        ("", "", "no flowverse-ref names it any more"),
+        ("", "", "no ref names it any more"),
     ],
 )
 def test_where_a_flowverse_is_is_said_by_the_kind_of_its_url(
@@ -289,18 +289,16 @@ def test_a_versions_marks_say_installed_update_default_and_kind() -> None:
     v2 = Version("x", "v1.1.0", semver=True)
     other = Version("x", "nightly")
     rc = Version("x", "v2.0.0-rc.1", semver=True, prerelease=True)
-    ref = Listed("x", "@t/x", "flow-ref", versions=(rc, v2, v1, other))
+    ref = Listed("x", "@t/x", "ref", versions=(rc, v2, v1, other))
     held = Installed("@t/x", "t", "x", "v1.0.0")
 
     assert version_marks(v1, held, default=v2, listed=ref) == ["✔ Installed"]
     assert version_marks(v2, held, default=v2, listed=ref) == ["↑ update", "default"]
     assert version_marks(rc, held, default=v2, listed=ref) == ["prerelease"]
     assert version_marks(other, held, default=v2, listed=ref) == ["other tag"]
-    pinned = Listed("x", "@t/x", "flow-ref", url="git+https://h/r@nightly#x")
+    pinned = Listed("x", "@t/x", "ref", url="git+https://h/r@nightly#x")
     assert version_marks(other, None, listed=pinned) == ["pinned"]
-    unpinned = Listed(
-        "x", "@t/x", "flow-ref", url="git+https://u@h/r", versions=(other,)
-    )
+    unpinned = Listed("x", "@t/x", "ref", url="git+https://u@h/r", versions=(other,))
     assert version_marks(other, None, listed=unpinned) == ["other tag"]
     held_here = Listed("x", "@t/x", "flow", versions=(Version("x", "current"),))
     assert version_marks(held_here.versions[0], None, listed=held_here) == []
@@ -344,7 +342,7 @@ def test_a_flow_is_said_with_where_it_is_its_default_and_its_entry_points() -> N
         "current",
         (Version("pair", "current"),),
     )
-    ref = Listed("r", "@t/r", "flow-ref", "r", "", "git+https://h/r")
+    ref = Listed("r", "@t/r", "ref", "r", "", "git+https://h/r")
 
     said = about_flow(pair, shelf)
     assert said[0] == "[b]Pair[/]  Two of them."
@@ -356,14 +354,14 @@ def test_a_flow_is_said_with_where_it_is_its_default_and_its_entry_points() -> N
         "  build",
     ]
     assert about_flow(ref) == [
-        "A flow-ref to git git+https://h/r",
+        "A ref to git git+https://h/r",
         "No default version; pick one to install.",
     ]
     # Not installed: the entry points its hmz.toml declares, as the flowverse lists them.
     declared = Listed(
         "d",
         "@t/d",
-        "flow-ref",
+        "ref",
         url="git+https://h/d",
         entries=(("x", "Ex", "Does x."), ("y", "", "")),
     )

@@ -157,7 +157,7 @@ Each value is read by the type the backend's schema gives its field. Repeat a fi
 ### Env backends
 
 Each backend, such as `docker` or `ssh`, is an env backend package: a folder whose `hmz.toml`
-says `type = "env-backend"`. Humanize ships its own (`hmz backends list` shows `ssh` as
+says `type = "env-driver"`. Humanize ships its own (`hmz backends list` shows `ssh` as
 `builtin`; it also reads the hosts `hmz runtimes discover ssh` lists from your SSH config, and checks
 an SSH host), and you can add others, such as one for a cloud sandbox service:
 
@@ -172,7 +172,7 @@ hmz backends remove e2b
 your project's `.hmz/backends/` hides one of the same id that you installed, which hides one
 from a flowverse, which hides Humanize's own. `hmz backends install` also installs the
 Python packages the backend depends on, with `uv`. See
-[env-backend](/reference/hmz-toml#env-backend) and the
+[env-driver](/reference/hmz-toml#env-driver) and the
 [CLI reference](/reference/cli#hmz-backends).
 
 ## Fall back to another runtime

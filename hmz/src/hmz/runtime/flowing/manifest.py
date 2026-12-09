@@ -1,23 +1,34 @@
 """What an `hmz.toml` says, and opening the directory or archive that holds one.
 
-A flow, a flowverse and an env backend are each a directory, or an archive of one, whose root
-holds an `hmz.toml`. It says which of six things the directory is::
+A flow, a flowverse and an env driver are each a directory, or an archive of one, whose root
+holds an `hmz.toml`. It says which of four things the directory is::
 
     format = "0"
-    type = "flow"   # or "flowverse", "flow-ref", "flowverse-ref", "env-backend", "env-backend-ref"
+    type = "flow"   # or "flowverse", "env-driver", "ref"
 
 A `flow` names itself by an `id` and declares every entry point it has under `[entries.<key>]`,
 each a `function` written `<module>:<attr>` with the module a dotted path from the flow's root
 -- `__init__` for the root's own `__init__.py`. Nothing is guessed: a function not declared is
 not an entry point. A `flowverse` names the subdirectory, `flows`, under which its flows are
-searched for. A `flow-ref` and a `flowverse-ref` hold only a `url`, saying where the flow or
-flowverse they stand for is.
+searched for.
 
-An `env-backend` is what environments of one backend -- the `docker` of `-e docker@name/...` --
-are opened by: it names itself by an `id`, the object implementing the backend under
-`[backend]`, written `<module>:<attr>` as an entry point's function is, what it can give an env
-(`env-mixins`, `pool`, `here-default`), and the PEP 508 `dependencies` installed beside it. An
-`env-backend-ref` holds only the `url` of one, as a `flow-ref` does.
+An `env-driver` is what environments of one driver -- the `docker` of `-e docker@name/...` --
+are opened by: it names itself by an `id`, the object implementing the driver under
+`[driver]`, written `<module>:<attr>` as an entry point's function is, what it can give an env
+(`env-mixins`, `pool`, `here-default`), and the PEP 508 `dependencies` installed beside it.
+
+A `ref` stands for one of the other three that is somewhere else. Its `[ref]` table says
+which type that is, `of`, and where it is, `url`::
+
+    format = "0"
+    type = "ref"
+
+    [ref]
+    of = "flow"   # or "flowverse", "env-driver"
+    url = "git+https://github.com/humanfia/flows#ralph_loop"
+
+What a ref stands for is told by `of` alone, without fetching it; once it is fetched, its
+`hmz.toml` has to say that type, and a ref reaching another ref is not followed.
 
 A `url` is `git+<scheme>://<repository>[@<ref>][#<directory>]`, an `https://` URL of an
 archive, or -- for a ref only -- a path on this machine.
@@ -69,22 +80,23 @@ __all__ = [
     "ARCHIVES",
     "FILE",
     "FORMAT",
+    "OF",
     "TYPES",
     "Backend",
     "Entry",
     "EnvBackend",
-    "EnvBackendRef",
     "Flow",
-    "FlowRef",
     "Flowverse",
-    "FlowverseRef",
     "Found",
     "Manifest",
     "ManifestError",
+    "Of",
+    "Ref",
     "Said",
     "Skipped",
     "Source",
     "archived",
+    "followed",
     "loads",
     "opened",
     "read",
@@ -103,14 +115,13 @@ FILE = "hmz.toml"
 FORMAT = "0"
 
 #: What an `hmz.toml` may say it is.
-TYPES = (
-    "flow",
-    "flowverse",
-    "flow-ref",
-    "flowverse-ref",
-    "env-backend",
-    "env-backend-ref",
-)
+TYPES = ("flow", "flowverse", "env-driver", "ref")
+
+#: What a ref may stand for, as its `of` says: every type but `ref` itself.
+type Of = Literal["flow", "flowverse", "env-driver"]
+
+#: The same, as a tuple of the names.
+OF: tuple[Of, ...] = ("flow", "flowverse", "env-driver")
 
 #: The archives a flow or a flowverse may come as, by the end of the file's name.
 ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz")
@@ -423,48 +434,11 @@ class Flowverse(_Located):
         return root / self.flows
 
 
-class _Ref(_Manifest):
-    """A flow or a flowverse that is somewhere else."""
-
-    url: str
-
-    @field_validator("url")
-    @classmethod
-    def _url(cls, value: str) -> str:
-        source(value, local=True)
-        return value.strip()
-
-    @property
-    def source(self) -> Source:
-        """Where what it stands for is, read."""
-        return source(self.url, local=True)
-
-
-class FlowRef(_Ref):
-    """A flow that is somewhere else.
-
-    Attributes:
-      url: Where.
-    """
-
-    type: Literal["flow-ref"]
-
-
-class FlowverseRef(_Ref):
-    """A flowverse that is somewhere else.
-
-    Attributes:
-      url: Where.
-    """
-
-    type: Literal["flowverse-ref"]
-
-
 class Backend(BaseModel):
-    """What an env backend's `[backend]` says it is and can do.
+    """What an env driver's `[driver]` says it is and can do.
 
     Attributes:
-      object: `<module>:<attr>`, the module a dotted path from the backend's root and the
+      object: `<module>:<attr>`, the module a dotted path from the driver's root and the
         attribute the object implementing :class:`hmz.envbackends.EnvBackend`.
       env_mixins: The env mixins -- `image`, `gpu` -- an env of it can be granted, as
         `env-mixins` lists them.
@@ -474,7 +448,7 @@ class Backend(BaseModel):
         `here-default` says.
       address: What `-e <id>@[<address>]/...` may hold between its brackets for a machine
         nobody saved a runtime for, as a regular expression the whole of it must match;
-        None for a backend that reaches none but those saved.
+        None for a driver that reaches none but those saved.
     """
 
     model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
@@ -513,7 +487,7 @@ class Backend(BaseModel):
 
     @property
     def module(self) -> str:
-        """The module, as a dotted path from the backend's root."""
+        """The module, as a dotted path from the driver's root."""
         return self.object.partition(":")[0]
 
     @property
@@ -523,14 +497,14 @@ class Backend(BaseModel):
 
 
 class EnvBackend(_Located):
-    """An env backend.
+    """An env driver.
 
     Attributes:
-      id: What it is called by: `[a-z][a-z0-9-]*`, the backend of `-e <id>@<runtime>/...`.
+      id: What it is called by: `[a-z][a-z0-9-]*`, the driver of `-e <id>@<runtime>/...`.
       name: What it is shown as.
       description: One line about it.
       url: Where it is published, or None.
-      backend: Its `[backend]`.
+      driver: Its `[driver]`.
       dependencies: The PEP 508 requirements installed beside it, each as written.
       requires_python: The PEP 440 versions of Python it runs on, as `requires-python`
         says them, or None for any.
@@ -538,9 +512,9 @@ class EnvBackend(_Located):
 
     model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
 
-    type: Literal["env-backend"]
+    type: Literal["env-driver"]
     id: str
-    backend: Backend
+    driver: Backend
     dependencies: tuple[str, ...] = ()
     requires_python: str | None = Field(default=None, alias="requires-python")
 
@@ -589,28 +563,81 @@ class EnvBackend(_Located):
         return SpecifierSet(self.requires_python).contains(version, prereleases=True)
 
 
-class EnvBackendRef(_Ref):
-    """An env backend that is somewhere else.
+class Target(BaseModel):
+    """What a ref's `[ref]` says: what it stands for, and where that is.
 
     Attributes:
-      url: Where.
+      of: The type of what it stands for: one of :data:`OF`.
+      url: Where it is.
     """
 
-    type: Literal["env-backend-ref"]
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    of: Of
+    url: str
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, value: str) -> str:
+        source(value, local=True)
+        return value.strip()
+
+
+class Ref(_Manifest):
+    """A flow, a flowverse or an env driver that is somewhere else.
+
+    Attributes:
+      ref: Its `[ref]`.
+    """
+
+    type: Literal["ref"]
+    ref: Target
+
+    @property
+    def of(self) -> Of:
+        """The type of what it stands for."""
+        return self.ref.of
+
+    @property
+    def url(self) -> str:
+        """Where what it stands for is, as written."""
+        return self.ref.url
+
+    @property
+    def source(self) -> Source:
+        """Where what it stands for is, read."""
+        return source(self.ref.url, local=True)
 
 
 #: Everything an `hmz.toml` may say it is.
-type Said = Flow | Flowverse | FlowRef | FlowverseRef | EnvBackend | EnvBackendRef
+type Said = Flow | Flowverse | EnvBackend | Ref
 
 #: What an `hmz.toml` says, told apart by its `type`.
-Manifest = Annotated[
-    Flow | Flowverse | FlowRef | FlowverseRef | EnvBackend | EnvBackendRef,
-    Field(discriminator="type"),
-]
+Manifest = Annotated[Flow | Flowverse | EnvBackend | Ref, Field(discriminator="type")]
 
-_MANIFEST: TypeAdapter[
-    Flow | Flowverse | FlowRef | FlowverseRef | EnvBackend | EnvBackendRef
-] = TypeAdapter(Manifest)
+_MANIFEST: TypeAdapter[Flow | Flowverse | EnvBackend | Ref] = TypeAdapter(Manifest)
+
+
+def followed(of: Of, said: Said, where: str) -> Said:
+    """What a ref reaches, once it is known to be of the type the ref says.
+
+    Args:
+      of: What the ref says it stands for, its `of`.
+      said: What the `hmz.toml` it reached says.
+      where: What it reached, as an error names it.
+
+    Raises:
+      ManifestError: For another ref -- a ref is followed once, never on to another -- and
+        for anything not of the type `of` says.
+    """
+    if isinstance(said, Ref):
+        raise ManifestError(
+            f"{where} is a ref to a {said.of} itself; a ref is followed once, "
+            "never on to another"
+        )
+    if said.type != of:
+        raise ManifestError(f"{where} is a {said.type}, not the {of} its ref says")
+    return said
 
 
 # ------------------------------------------------------------------------ reading
@@ -923,7 +950,9 @@ class Skipped(NamedTuple):
     why: str
 
 
-def scan(root: Path, allowed: Collection[str]) -> tuple[list[Found], list[Skipped]]:
+def scan(
+    root: Path, allowed: Collection[str], refs: Collection[str] = ()
+) -> tuple[list[Found], list[Skipped]]:
     """Every entry under a directory, and every one that could not be taken.
 
     Searched depth first in the order of names: a directory holding an `hmz.toml`, or an
@@ -934,7 +963,8 @@ def scan(root: Path, allowed: Collection[str]) -> tuple[list[Found], list[Skippe
 
     Args:
       root: The directory; one that is not there holds nothing.
-      allowed: The types an entry may be, from :data:`TYPES`.
+      allowed: The types an entry may be, from :data:`TYPES` but `ref`.
+      refs: The types a `ref` entry may stand for, from :data:`OF`: none, and no ref is.
 
     Returns:
       The entries, and those whose `hmz.toml` could not be read or is of a type not allowed.
@@ -950,16 +980,20 @@ def scan(root: Path, allowed: Collection[str]) -> tuple[list[Found], list[Skippe
         except ManifestError as why:
             skipped.append(Skipped(at, str(why)))
             continue
-        if said.type not in allowed:
+        if not (said.of in refs if isinstance(said, Ref) else said.type in allowed):
+            what = f"ref to {_a(said.of)}" if isinstance(said, Ref) else said.type
+            taken = [*sorted(allowed), *(f"a ref to {_a(one)}" for one in sorted(refs))]
             skipped.append(
-                Skipped(
-                    at,
-                    f"a {said.type} is not taken here, only {', '.join(sorted(allowed))}",
-                )
+                Skipped(at, f"{_a(what)} is not taken here, only {', '.join(taken)}")
             )
             continue
         found.append(Found(at, said))
     return found, skipped
+
+
+def _a(said: str) -> str:
+    """A type, or what is said of one, with its article: `a flow`, `an env-driver`."""
+    return f"an {said}" if said[:1] in "aeiou" else f"a {said}"
 
 
 def _walk(

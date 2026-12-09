@@ -14,7 +14,7 @@ Humanize ships with no flows. Install flows from a flowverse (a directory or arc
 | Source | What it is | Name of a flow in it |
 | --- | --- | --- |
 | `official` | The official flowverse, `humanfia/flowverse`. Always listed and cannot be removed. Browse its catalogue at [humanfia.ai/flows](https://humanfia.ai/flows/). | `goal` |
-| A flowverse you add | Any other flowverse, under a name you choose. Adding one writes a flowverse-ref, `<name>/hmz.toml`, into your home's flows folder; a flowverse-ref you put in `.hmz/flows` or in your home's flows folder yourself adds the flowverse under its folder's name. | `@team/review` |
+| A flowverse you add | Any other flowverse, under a name you choose. Adding one writes a ref to a flowverse, `<name>/hmz.toml`, into your home's flows folder; a ref to a flowverse you put in `.hmz/flows` or in your home's flows folder yourself adds the flowverse under its folder's name. | `@team/review` |
 | `local` | Flows in `.hmz/flows/` of the project. | `@local/review` |
 | `user` | Flows in `~/.local/share/hmz/flows/`. | `@user/review` |
 
@@ -29,10 +29,10 @@ Click **Flows** in the sidebar to see the **Installed** and **Flowverses** tabs.
 ### Install a flow
 
 1. Open the **Flowverses** tab. It opens on the **Official** flowverse.
-2. Pick a version next to the flow. The list puts the `v<semver>` tags under **Releases**, newest first, and any other tags under **Other tags**. It marks pre-releases with `(pre)` and preselects the one marked `(default)`, the newest stable release. A flow the flowverse holds itself (tagged **held here**) has one version, `current`; a flow it points at with a flow-ref (tagged **flow-ref**) shows the repository it points at. Where no version is the default, pick one first.
+2. Pick a version next to the flow. The list puts the `v<semver>` tags under **Releases**, newest first, and any other tags under **Other tags**. It marks pre-releases with `(pre)` and preselects the one marked `(default)`, the newest stable release. A flow the flowverse holds itself (tagged **held here**) has one version, `current`; a flow it points at with a ref to a flow (tagged **ref to a flow**) shows the repository it points at. Where no version is the default, pick one first.
 3. Click **Install**. Humanize installs that version, then shows it on the row with the flow's entry points.
 
-Before a flow is installed, its row already names the entry points its `hmz.toml` declares, as `<flow>:<key>`: always for a flow the flowverse holds, and for a flow-ref once its default version has been fetched. A flow-ref into a repository that holds several flows, such as `git+https://github.com/owner/flows#review`, lists only its own tags (`review-v1.2.0`), plain `v<semver>` tags and other tags, never another flow's (`goal-v2.0.0`).
+Before a flow is installed, its row already names the entry points its `hmz.toml` declares, as `<flow>:<key>`: always for a flow the flowverse holds, and for a ref to a flow once its default version has been fetched. A ref to a flow into a repository that holds several flows, such as `git+https://github.com/owner/flows#review`, lists only its own tags (`review-v1.2.0`), plain `v<semver>` tags and other tags, never another flow's (`goal-v2.0.0`).
 
 ![The Flowverses tab: Install is clicked on rlar, which then shows on the Installed tab](/shots/user-flows-install.svg)
 
@@ -66,7 +66,7 @@ When a flowverse lists a newer `v<semver>` version for an installed flow, the si
 
 Click **Fetch** (the round arrow next to the flowverse name) to fetch the flowverse again and check for new versions. Click **Remove** and confirm to delete the flowverse and uninstall all flows from it. Right-click a flowverse tab for **Open**, **Fetch**, and **Copy URL**.
 
-Under its address, a flowverse says whether it is a git repository, an archive, or on the daemon's machine, and who named it: Humanize's own, a flowverse-ref in this workspace's `.hmz/flows` (`named in this workspace`), or one in your own flows, written by **Add flowverse** or by hand (`named in your flows`). A flowverse-ref passed over because another already has its name shows under the tabs, in a `skipped` line with why. An unfetched flowverse displays `Not fetched yet.` with a **Fetch** button. One with no `hmz.toml` of type `flowverse` at its root says why instead of listing flows, and its tab is underlined; point at the tab to read why. If it contains invalid entries or flow-refs whose repository cannot be reached, expand the `skipped` line to see each entry and why it failed.
+Under its address, a flowverse says whether it is a git repository, an archive, or on the daemon's machine, and who named it: Humanize's own, a ref to a flowverse in this workspace's `.hmz/flows` (`named in this workspace`), or one in your own flows, written by **Add flowverse** or by hand (`named in your flows`). A ref to a flowverse passed over because another already has its name shows under the tabs, in a `skipped` line with why. An unfetched flowverse displays `Not fetched yet.` with a **Fetch** button. One with no `hmz.toml` of type `flowverse` at its root says why instead of listing flows, and its tab is underlined; point at the tab to read why. If it contains invalid entries or refs to flows whose repository cannot be reached, expand the `skipped` line to see each entry and why it failed.
 
 ## In the terminal
 

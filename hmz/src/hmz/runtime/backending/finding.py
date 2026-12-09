@@ -2,7 +2,7 @@
 
 Four places hold them, each searched as :func:`manifest.scan` searches -- every directory
 holding an `hmz.toml`, and every archive holding one, is an entry -- for entries of
-`type = "env-backend"`:
+`type = "env-driver"`:
 
 1. `local`: this project's, `.hmz/backends/` in the workspace;
 2. `user`: the user's, `backends/` in Humanize's data directory, where `hmz backends install`
@@ -188,7 +188,7 @@ def backends() -> Found:
     skipped: list[Skipped] = []
     for origin, place, verse in _places():
         seen: dict[str, Path] = {}
-        found, passed = scan(place, ("env-backend",))
+        found, passed = scan(place, ("env-driver",))
         skipped.extend(passed)
         for entry in found:
             said = entry.manifest

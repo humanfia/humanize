@@ -1,12 +1,13 @@
 ---
 title: hmz.toml
-description: Every type and key of the hmz.toml that describes a flow, a flowverse, an env backend and the refs to each, how it is checked, the archives and URLs it may name, and how tags become versions.
+description: Every type and key of the hmz.toml that describes a flow, a flowverse, an env driver and a ref to any of them, how it is checked, the archives and URLs it may name, and how tags become versions.
 ---
 
 # hmz.toml
 
-A flow, a flowverse and an env backend are each a directory, or an archive of one, whose root
-holds an `hmz.toml`. The file says which of six things the directory is. To write one step by step,
+A flow, a flowverse and an env driver are each a directory, or an archive of one, whose root
+holds an `hmz.toml`. The file says which of four things the directory is: one of those three,
+or a `ref` to one of them that is somewhere else. To write one step by step,
 see [Anatomy of a flow](/builder/flow#write-a-flow) and
 [Publish and version a flow](/builder/publishing).
 
@@ -15,7 +16,7 @@ see [Anatomy of a flow](/builder/flow#write-a-flow) and
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `format` | string | yes | Always `"0"`. A number, as in `format = 0`, is refused. |
-| `type` | string | yes | `flow`, `flowverse`, `flow-ref`, `flowverse-ref`, `env-backend` or `env-backend-ref`. |
+| `type` | string | yes | `flow`, `flowverse`, `env-driver` or `ref`. Any other is refused. |
 
 Any other key the type does not define is ignored, so a file written for a later Humanize of
 the same format still reads.
@@ -77,69 +78,92 @@ flows = "flows"
 | `url` | string | no | Where it is published: a [git or archive URL](#urls), not a path. |
 | `flows` | string | yes | The directory its entries are searched in, relative to its root, written with `/`; `.` for the root itself. It may not be absolute or hold `..`. |
 
-Under `flows`, an entry is a `flow` the flowverse holds or a `flow-ref`, or an `env-backend`
-it holds or an `env-backend-ref`, which are listed apart as its backends. See
+Under `flows`, an entry is a `flow` the flowverse holds or a `ref` of `of = "flow"`, or an
+`env-driver` it holds or a `ref` of `of = "env-driver"`, which are listed apart as its backends. See
 [Publish and version a flow](/builder/publishing#list-a-flow) for how each is listed.
 
-## `flow-ref`
+## `ref`
+
+A ref stands for a flow, a flowverse or an env driver that is somewhere else.
 
 ```toml
 format = "0"
-type = "flow-ref"
+type = "ref"
+
+[ref]
+of = "flow"
 url = "git+https://github.com/alex/review-flow#review"
 ```
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `url` | string | yes | Where the flow is: a [git or archive URL](#urls), or a path relative to the directory holding this `hmz.toml` (for an archive, the directory holding the archive). |
+| `ref` | table | yes | What it stands for and where that is, below. |
 
-A flow-ref is taken only inside a flowverse. It is listed under the id its URL ends in: the
-last part of the directory after `#`, else the repository's name without `.git`, else the
-archive's or the path's name without its archive extension. That id must match
-`[a-z][a-z0-9_-]*`, and every version must hold an `hmz.toml` of type `flow` with the same
-`id`; a version that does not is refused when installed and passed over until the flowverse is
-fetched again. That holds for the one ref an `@<ref>` names as for a tag: a flow-ref whose
-`@<ref>` was found to hold no such flow is skipped with the reason, and not fetched again.
-
-A flowverse lists each flow with the entry points its `hmz.toml` declares, read without
-importing anything. For a flow-ref they are read off its default version only once that
-version is on the daemon's machine, as an install leaves it, or where its `url` is a path:
-nothing is fetched just to list them.
-
-## `flowverse-ref`
-
-```toml
-format = "0"
-type = "flowverse-ref"
-url = "git+https://github.com/alex/flowverse"
-```
+`[ref]`:
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `url` | string | yes | Where the flowverse is: a [git or archive URL](#urls), or a path relative to the directory holding this `hmz.toml`. |
+| `of` | string | yes | The type of what it stands for: `flow`, `flowverse` or `env-driver`. |
+| `url` | string | yes | Where it is: a [git or archive URL](#urls), or a path relative to the directory holding this `hmz.toml` (for an archive, the directory holding the archive). |
 
-A flowverse-ref is taken only in a folder of your own flows, `.hmz/flows/` in a project or
-`~/.local/share/hmz/flows/`. The flowverse is named after the directory holding the
+What a ref stands for is told by `of` alone: nothing is fetched to know it. Once what it points
+at is fetched, its `hmz.toml` must say `type` = `of`; anything else is refused with the reason.
+A ref that reaches another ref is refused too: a ref is followed once, never on to another.
+
+### A ref to a flow
+
+A ref of `of = "flow"` is taken only inside a flowverse. It is listed under the id its URL ends
+in: the last part of the directory after `#`, else the repository's name without `.git`, else
+the archive's or the path's name without its archive extension. That id must match
+`[a-z][a-z0-9_-]*`, and every version must hold an `hmz.toml` of type `flow` with the same
+`id`; a version that does not is refused when installed and passed over until the flowverse is
+fetched again. That holds for the one ref an `@<ref>` names as for a tag: a ref whose
+`@<ref>` was found to hold no such flow is skipped with the reason, and not fetched again.
+
+A flowverse lists each flow with the entry points its `hmz.toml` declares, read without
+importing anything. For a ref they are read off its default version only once that
+version is on the daemon's machine, as an install leaves it, or where its `url` is a path:
+nothing is fetched just to list them.
+
+### A ref to a flowverse
+
+```toml
+format = "0"
+type = "ref"
+
+[ref]
+of = "flowverse"
+url = "git+https://github.com/alex/flowverse"
+```
+
+A ref of `of = "flowverse"` is taken only in a folder of your own flows, `.hmz/flows/` in a
+project or `~/.local/share/hmz/flows/`. The flowverse is named after the directory holding the
 `hmz.toml`, or the archive's name without its extension. The name matches
 `[A-Za-z0-9][A-Za-z0-9._-]*` and is not `official`, `local` or `user`. When two refs give one
 name, the project's wins over yours and a shallower one over a deeper one; the other is
 skipped with the reason, and `hmz flowverses list` prints it under `skipped`.
-`hmz flowverses add` writes `<name>/hmz.toml` of this type into `~/.local/share/hmz/flows/`.
+`hmz flowverses add` writes `<name>/hmz.toml` of this kind into `~/.local/share/hmz/flows/`.
 
 Each flowverse is listed with its `origin`: `builtin` for `official`, `workspace` for one a
-flowverse-ref in the project's `.hmz/flows/` names, and `user` for any other. A ref `add`
+ref in the project's `.hmz/flows/` names, and `user` for any other. A ref `add`
 wrote and one you wrote by hand into `~/.local/share/hmz/flows/` are alike, so both are
 `user`.
 
-## `env-backend`
+### A ref to an env driver
 
-An env backend opens the environments of one backend: the `docker` of
+Inside a flowverse, a ref of `of = "env-driver"` is listed among its backends under the id its
+URL ends in, which must match `[a-z][a-z0-9-]*`, with versions as a ref to a flow has them.
+Given to `hmz backends install`, it is followed once.
+
+## `env-driver`
+
+An env driver opens the environments of one backend: the `docker` of
 `-e docker@<runtime>/<path>`. Its code runs in a process of its own, never in the daemon.
 To write one, see [Env backends](/builder/env-backends).
 
 ```toml
 format = "0"
-type = "env-backend"
+type = "env-driver"
 id = "e2b"
 name = "E2B"
 description = "Sandboxes in E2B's cloud."
@@ -147,7 +171,7 @@ url = "git+https://github.com/alex/e2b-backend"
 dependencies = ["e2b>=1.5"]
 requires-python = ">=3.12"
 
-[backend]
+[driver]
 object = "e2b_backend:E2BBackend"
 env-mixins = ["cpu", "memory", "image"]
 pool = "compute"
@@ -162,9 +186,9 @@ here-default = false
 | `url` | string | no | Where it is published: a [git or archive URL](#urls), not a path. |
 | `dependencies` | array of strings | no | [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs on. Default `[]`. |
 | `requires-python` | string | no | A [PEP 440](https://peps.python.org/pep-0440/) version specifier. A backend whose specifier excludes the Python Humanize runs on is skipped, and refused when installed. |
-| `backend` | table | yes | What the backend is and can do, below. |
+| `driver` | table | yes | What the backend is and can do, below. |
 
-`[backend]`:
+`[driver]`:
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -195,22 +219,6 @@ Humanize runs on, into `~/.cache/hmz/backends/<id>/<digest>/site/`, where `<dige
 requirements and that Python. They are installed before the backend is copied into place; if
 that fails, nothing is installed. `uv` must be on the daemon's `PATH`.
 
-## `env-backend-ref`
-
-```toml
-format = "0"
-type = "env-backend-ref"
-url = "git+https://github.com/alex/e2b-backend"
-```
-
-| Key | Type | Required | Meaning |
-| --- | --- | --- | --- |
-| `url` | string | yes | Where the backend is, as a `flow-ref`'s `url`. |
-
-Inside a flowverse, an env-backend-ref is listed under the id its URL ends in, which must match
-`[a-z][a-z0-9-]*`, with versions as a `flow-ref`'s. Given to `hmz backends install`, it is
-followed once.
-
 ## Where each type is taken
 
 Every place is searched the same way, all the way down:
@@ -224,10 +232,10 @@ Every place is searched the same way, all the way down:
 
 | Place | Types taken | Others |
 | --- | --- | --- |
-| `.hmz/flows/`, `~/.local/share/hmz/flows/` | `flow`, `flowverse-ref` | Skipped with the reason: a `flow-ref` is followed only inside a flowverse. |
-| A flowverse's `flows` directory | `flow`, `flow-ref`, `env-backend`, `env-backend-ref` | Skipped with the reason. |
+| `.hmz/flows/`, `~/.local/share/hmz/flows/` | `flow`, a `ref` to a `flowverse` | Skipped with the reason: a ref to a flow is followed only inside a flowverse. |
+| A flowverse's `flows` directory | `flow`, `env-driver`, a `ref` to a `flow` or an `env-driver` | Skipped with the reason. |
 | `<data>/flowverses/<verse>/installed/` | `flow` | Skipped with the reason. |
-| [The places backends are found in](#where-backends-are-found) | `env-backend` | Skipped with the reason. |
+| [The places backends are found in](#where-backends-are-found) | `env-driver` | Skipped with the reason. |
 
 An entry whose `hmz.toml` cannot be read, does not validate, or has an `id` an earlier entry of
 the same place already has, is skipped. `hmz flows list` and `hmz flowverses show` print what
@@ -248,18 +256,18 @@ was skipped and why.
 | --- | --- | --- |
 | `git+<scheme>://<repository>[@<ref>][#<dir>]` | every `url` | `git+https://github.com/alex/flows@v1.0.0#review` |
 | `https://…` ending in an archive extension, with no `#` | every `url` | `https://example.com/review.tar.gz` |
-| A path, absolute or relative, or starting with `~` | `flow-ref`, `flowverse-ref` and `env-backend-ref` only | `../review`, `~/flows/review.zip` |
+| A path, absolute or relative, or starting with `~` | a `ref`'s only | `../review`, `~/flows/review.zip` |
 
 - `<scheme>` is `https`, `http`, `ssh`, `git` or `file`. A repository URL names a host, except
   with `file`.
 - `@<ref>` is a branch, a tag or a commit, told by an `@` in the last part of the repository's
-  path. Without it, the repository's default branch is used, or for a `flow-ref`, its tags.
+  path. Without it, the repository's default branch is used, or for a ref to a flow, its tags.
 - `#<dir>` is a directory inside the repository, written with `/`, with no `..` and not
   absolute.
 
 ## Versions from tags
 
-A `flow-ref` whose `url` is a git URL with no `@<ref>` has the repository's tags as its
+A ref to a flow whose `url` is a git URL with no `@<ref>` has the repository's tags as its
 versions:
 
 | Tag | Kind |
@@ -270,16 +278,16 @@ versions:
 | Any other tag | Listed and installable by name; never ordered, never the default and never offered as an update. |
 
 A repository that holds several flows, one per directory, tags each one's versions
-`<dir>-v<semver>`. A flow-ref to one of them with `#<dir>` lists its own tags, the plain
-`v<semver>` ones, and the tags of no such form, but never another flow's. A flow-ref with no
+`<dir>-v<semver>`. A ref to one of them with `#<dir>` lists its own tags, the plain
+`v<semver>` ones, and the tags of no such form, but never another flow's. A ref with no
 `#<dir>` takes the whole repository as one flow and lists every tag.
 
 | Flow | Versions |
 | --- | --- |
 | Held in the flowverse | One, `current`: what the flowverse holds now. |
-| `flow-ref` with `@<ref>` | One, the ref. In order if the ref is a SemVer tag as above. |
-| `flow-ref` to an archive or a path | One, `current`. |
-| `flow-ref` with neither | Every tag, the ones in order newest first, then the rest by name. A repository with no tags is skipped. |
+| A ref with `@<ref>` | One, the ref. In order if the ref is a SemVer tag as above. |
+| A ref to an archive or a path | One, `current`. |
+| A ref with neither | Every tag, the ones in order newest first, then the rest by name. A repository with no tags is skipped. |
 
 Installing with no version takes the newest version in order that is not a prerelease, else the
 newest prerelease, else the one version there is. An update is offered only from a version in

@@ -363,7 +363,7 @@ def test_one_flowverse_is_every_flow_it_lists_and_every_version(
             {
                 "id": "review",
                 "flow": "@team/review",
-                "kind": "flow-ref",
+                "kind": "ref",
                 "name": "Review",
                 "description": "Reviews",
                 "url": "git+https://x/review",
@@ -398,7 +398,7 @@ def test_one_flowverse_is_every_flow_it_lists_and_every_version(
         Listed(
             "review",
             "@team/review",
-            "flow-ref",
+            "ref",
             "Review",
             "Reviews",
             "git+https://x/review",

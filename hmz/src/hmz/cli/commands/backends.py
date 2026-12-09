@@ -177,7 +177,7 @@ COMMANDS = (
         "list, install and remove env backends",
         says="An env backend opens the environments of one kind, the `docker` "
         "of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml "
-        'says `type = "env-backend"`, found in this project\'s .hmz/backends, '
+        'says `type = "env-driver"`, found in this project\'s .hmz/backends, '
         "your own, those installed from a flowverse and Humanize's own, the "
         "nearest first. These commands list them, show one, install one with "
         "the Python packages it depends on, and remove one. Backends cannot be "

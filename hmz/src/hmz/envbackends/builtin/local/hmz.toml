@@ -1,10 +1,10 @@
 format = "0"
-type = "env-backend"
+type = "env-driver"
 id = "local"
 name = "This machine"
 description = "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace."
 
-[backend]
+[driver]
 object = "local_backend:LocalBackend"
 env-mixins = ["cpu", "memory", "gpu", "image"]
 pool = "none"

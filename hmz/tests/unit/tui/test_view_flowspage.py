@@ -102,7 +102,7 @@ class _Daemon:
                     {
                         "id": "kernel",
                         "flow": "@theirs/kernel",
-                        "kind": "flow-ref",
+                        "kind": "ref",
                         "name": "Kernel",
                         "description": "A kernel.",
                         "url": "git+https://h/kernel",
@@ -380,7 +380,7 @@ async def test_a_flowverse_lists_its_flows_and_a_flow_its_versions(
         assert "✔ Installed" in prompts[1]
         assert "other tag" in prompts[2]
         about = _said(app, "#about")
-        assert "A flow-ref to git git+https://h/kernel" in about
+        assert "A ref to git git+https://h/kernel" in about
         assert "Default version: 1.1.0" in about
 
         await pilot.press("escape")

@@ -5,7 +5,7 @@ that depends on something, the site that is installed into (`--site`). That site
 on the module path, with whatever its `.pth` files add, and the package's directory before
 it: so the backend's own modules are found ahead of anything of the same name installed with
 Humanize, and what it depends on ahead of what Humanize does. The object its `hmz.toml` names
-under `[backend] object` is then imported, and made where it is a class.
+under `[driver] object` is then imported, and made where it is a class.
 
 Nothing here reads anything of Humanize's but the flow API's errors: it runs in the backend's
 process, and its layer is the backend API's.
@@ -48,14 +48,14 @@ def loaded(package: Path) -> EnvBackend[Any]:
     """
     with (package / "hmz.toml").open("rb") as held:
         said = tomllib.load(held)
-    table: object = said.get("backend")
+    table: object = said.get("driver")
     named = (
         cast("dict[str, object]", table).get("object")
         if isinstance(table, dict)
         else None
     )
     if not isinstance(named, str) or ":" not in named:
-        raise ValueError(f"{package}/hmz.toml names no [backend] object as MODULE:ATTR")
+        raise ValueError(f"{package}/hmz.toml names no [driver] object as MODULE:ATTR")
     module, _, attr = named.partition(":")
     root = str(package.absolute())
     if root not in sys.path:

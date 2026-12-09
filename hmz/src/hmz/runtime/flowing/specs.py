@@ -193,7 +193,7 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
     swarm this machine manages, and `apple-container/Users/me/repo` one an Apple container
     holds with nothing saved. ssh always names one, and takes a host nobody saved in
     brackets: `ssh@[me@gpu-box:2222]/srv/repo` -- as does any backend whose package says what
-    it takes there (`[backend] address`). `ssh@gpu-box`, `docker@gpubox`,
+    it takes there (`[driver] address`). `ssh@gpu-box`, `docker@gpubox`,
     `swarm@cluster` or `apple-container@mac` alone is the workdir that runtime was saved with.
 
     What `-e` took before an `@` was a provider's alone -- `local@/...`, `docker@local/...`,
@@ -276,7 +276,7 @@ def _provider(
       at: Its workdir from the `/`, or None for none written.
       here: Whether the backend has a default on this machine, which naming no provider is.
       address: What the backend takes in brackets for a machine nobody saved -- as its
-        package's `[backend] address` says --, or None for nothing.
+        package's `[driver] address` says --, or None for nothing.
 
     Returns:
       A runtime's name, an address in brackets, or "".

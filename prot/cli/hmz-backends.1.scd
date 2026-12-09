@@ -20,7 +20,7 @@ Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 
 A group of declared commands (see *hmz*(1)) on env backends: directories or
 archives (.zip, .tar, .tar.gz, .tgz, .tar.xz) whose root *hmz.toml* says
-*type = "env-backend"*, each opening the environments of one backend, the
+*type = "env-driver"*, each opening the environments of one backend, the
 _ID_ of *-e* _ID_*@*_RUNTIME_*/*_PATH_. They are found in four places, the
 nearest first: *local*, _.hmz/backends/_ of the current directory; *user*, the
 daemon's user backends; *flowverse*, those installed out of a flowverse; and
@@ -45,7 +45,7 @@ the workspace.
 	archive on the daemon's machine, *git+*_URL_[*@*_REF_][*#*_DIR_] or an
 	*https://* URL of an archive, installed into the user backends. One
 	beginning *./* or *../*, or *.* or *..*, is sent as an absolute path read
-	against the current directory, any other as written. An *env-backend-ref*
+	against the current directory, any other as written. A ref to an env driver
 	there is followed once. Refused while an epic is going, for a source that
 	holds no env backend, for *--version* with a source that is no
 	flowverse's, where *uv* is not on the daemon's *PATH*, or where the fetch

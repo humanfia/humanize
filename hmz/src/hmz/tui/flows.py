@@ -253,7 +253,7 @@ class Installed:
     version: str
 
 
-#: What a flowverse's or a flow-ref's URL says it is: a git repository, an archive
+#: What a flowverse's or a ref's URL says it is: a git repository, an archive
 #: downloaded, or a directory or an archive on the daemon's machine.
 GIT, ARCHIVE, LOCAL_SOURCE = "git", "archive", "local"
 
@@ -261,7 +261,7 @@ GIT, ARCHIVE, LOCAL_SOURCE = "git", "archive", "local"
 def source_of(url: str) -> str:
     """Where a URL says something is: `git`, `archive` or `local`, or "" for no URL.
 
-    As a flowverse-ref or a flow-ref writes one: `git+<url>`, an archive's `https://` URL,
+    As a ref to a flowverse or a ref to a flow writes one: `git+<url>`, an archive's `https://` URL,
     or a path.
     """
     if not url:
@@ -279,7 +279,7 @@ class Flowverse:
 
     Attributes:
       name: What it is called.
-      url: Where it is, as its flowverse-ref says, anything signed into it taken out, or ""
+      url: Where it is, as its ref says, anything signed into it taken out, or ""
         for a directory nothing names any more.
       fetched: Whether there is anything of it here yet.
       fixed: Whether it is always listed and cannot be removed.
@@ -352,15 +352,15 @@ class Listed:
     Attributes:
       id: What it is listed, installed and run as.
       called: What it is offered under once installed, as `install` takes it.
-      kind: `flow` for one the flowverse holds, `flow-ref` for one it points at.
+      kind: `flow` for one the flowverse holds, `ref` for one it points at.
       name: What it is shown as.
       description: One line about it.
-      url: Where it is: the flow-ref's URL, or the flowverse's.
-      path: The directory of the flowverse it is in; "" for a flow-ref.
+      url: Where it is: the ref's URL, or the flowverse's.
+      path: The directory of the flowverse it is in; "" for a ref to a flow.
       default: The version installed when none is named, "" where one has to be.
       versions: Every version: the ones in order newest first, then the rest.
       entries: Its entry points as its `hmz.toml` declares them, each its key, name and
-        description; none for a flow-ref whose default version the daemon has not fetched.
+        description; none for a ref to a flow whose default version the daemon has not fetched.
     """
 
     id: str
@@ -607,7 +607,7 @@ class Shelf:
         return said
 
     def _here(self) -> dict[str, str]:
-        """The workspace, as a `flowverses.*` call names it: its flowverse-refs count too."""
+        """The workspace, as a `flowverses.*` call names it: its refs count too."""
         return {"workspace": self.workspace} if self.workspace else {}
 
     def all(self) -> list[Offer]:
@@ -674,7 +674,7 @@ class Shelf:
         return held
 
     def passed(self) -> list[Skipped]:
-        """Every flowverse-ref passed over, its name taken, and why."""
+        """Every ref to a flowverse passed over, its name taken, and why."""
         return [
             Skipped(PurePath(_text(one, "at")), _text(one, "why"))
             for one in _rows(self._listed(), "skipped")
@@ -866,7 +866,7 @@ def offered(version: Version, held: Installed | None) -> str:
 
 
 def where_from(url: str, kind: str = "") -> str:
-    """Where a flowverse or a flow-ref is, as a row says it: what kind of place, and its URL.
+    """Where a flowverse or a ref to a flow is, as a row says it: what kind of place, and its URL.
 
     Args:
       url: Its URL, with nothing signed into it, or "".
@@ -878,7 +878,7 @@ def where_from(url: str, kind: str = "") -> str:
     """
     kind = (kind or source_of(url)) if url else ""
     if not kind:
-        return t("no flowverse-ref names it any more")
+        return t("no ref names it any more")
     return f"{kind} {url}"
 
 
@@ -899,7 +899,7 @@ def standing(one: Flowverse) -> str:
 
 
 def fetchable(one: Flowverse) -> bool:
-    """Whether a flowverse is fetched from anywhere: one with no flowverse-ref is not."""
+    """Whether a flowverse is fetched from anywhere: one with no ref is not."""
     return bool(one.url)
 
 
@@ -921,12 +921,12 @@ def version_marks(
       one: The version.
       held: What is installed of its flow, or None.
       default: The version installed when none is named, or None.
-      listed: The flow, for whether it is a flow-ref pinned to one ref.
+      listed: The flow, for whether it is a ref to a flow pinned to one ref.
 
     Returns:
       Each mark: ticked where it is the one installed, an arrow where it is an update of it,
       `default`, `prerelease`, and for one that is no `v<semver>` tag, `other tag` -- or
-      `pinned` for the one ref a flow-ref names. Nothing of the kind for `current`, the one
+      `pinned` for the one ref a ref to a flow names. Nothing of the kind for `current`, the one
       version of a flow a flowverse holds.
     """
     marks: list[str] = []
@@ -966,12 +966,12 @@ def passed_over(skipped: Sequence[Skipped]) -> list[str]:
 def flow_line(found: Listed) -> list[str]:
     """What a flow a flowverse lists says of itself on its row, plain, a part each.
 
-    Its name where that is not its id, its description, and for a flow-ref where it points.
+    Its name where that is not its id, its description, and for a ref to a flow where it points.
     """
     said = [found.name] if found.name and found.name != found.id else []
     if found.description:
         said.append(found.description)
-    if found.kind == "flow-ref":
+    if found.kind == "ref":
         said.append(t("points at {where}", where=where_from(found.url)))
     return said
 
@@ -985,7 +985,7 @@ def about_flow(found: Listed, shelf: Shelf | None = None) -> list[str]:
         installed -- which only an installed flow is offered as -- or None.
 
     Returns:
-      Its name and description; where it is -- held in the flowverse, or a flow-ref and where
+      Its name and description; where it is -- held in the flowverse, or a ref to a flow and where
       it points; its default version; and the entry points it is run by.
     """
     lines: list[str] = []
@@ -994,8 +994,8 @@ def about_flow(found: Listed, shelf: Shelf | None = None) -> list[str]:
         lines.append(f"[b]{escape(named)}[/]  {escape(found.description)}")
     elif named != found.id:
         lines.append(f"[b]{escape(named)}[/]")
-    if found.kind == "flow-ref":
-        lines.append(escape(t("A flow-ref to {where}", where=where_from(found.url))))
+    if found.kind == "ref":
+        lines.append(escape(t("A ref to {where}", where=where_from(found.url))))
     elif found.path:
         lines.append(escape(t("Held in the flowverse at {path}", path=found.path)))
     if found.default:
@@ -1154,7 +1154,7 @@ class Fetches(Form[tuple[str, str]]):
                 t(
                     "A directory or an archive whose hmz.toml lists flows: "
                     "git+<url>[@<ref>][#<dir>], an archive's https:// URL, or a path on the "
-                    "daemon's machine. A flowverse-ref naming it is written among your "
+                    "daemon's machine. A ref to a flowverse naming it is written among your "
                     "flows. Flows installed from it are offered as @<name>/<id>."
                 )
             )
@@ -1615,7 +1615,7 @@ class Flows(Drafts[Chosen]):
         if self._page == VERSES:
             return t(
                 "Flowverses flows are installed from: git repositories, archives and "
-                "directories, each named by a flowverse-ref. Fetching, adding and removing "
+                "directories, each named by a ref to a flowverse. Fetching, adding and removing "
                 "one happen at once."
             )
         if self._page == VERSE:

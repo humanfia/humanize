@@ -391,10 +391,10 @@ class Flows:
         """Every flow call in progress in the daemon, oldest first."""
 
 class Flowverses:
-    """The flowverses: `official`, the ones flowverse-refs name, and `local` and `user`.
+    """The flowverses: `official`, the ones refs to flowverses name, and `local` and `user`.
 
     A flowverse is a directory or archive whose root `hmz.toml` says `type = "flowverse"`;
-    it lists the flows it holds and the flow-refs it points at. Asked of this machine's
+    it lists the flows it holds and the refs to flows it points at. Asked of this machine's
     daemon (`flowverses.*`, and `flows.list` for `holds`); every member but `plain` and
     `whence` raises `OSError` where it cannot be reached or started. A `flow` argument is
     the name it is offered under: `<id>` for `official`, `@<verse>/<id>` otherwise.
@@ -402,14 +402,14 @@ class Flowverses:
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
     def all(self) -> list[Flowverse]:
-        """`official`, each one a flowverse-ref names by name, `local`, `user`."""
+        """`official`, each one a ref to a flowverse names by name, `local`, `user`."""
 
     def nearest(self) -> list[Flowverse]:
         """In lookup order: `local`, `user`, `official`, the rest."""
 
     def find(self, name: str) -> Flowverse | None: ...
     def add(self, url: str, name: str = "") -> Flowverse:
-        """Write a flowverse-ref to `url` into the daemon's user flows, and fetch it.
+        """Write a ref to the flowverse at `url` into the daemon's user flows, and fetch it.
 
         `url` is `git+<url>[@<ref>][#<dir>]`, an `https://` URL of an archive, or an absolute
         path to a directory or archive. It is named `name`, or the name `url` ends in where
@@ -424,14 +424,14 @@ class Flowverses:
     def fetch(self, name: str) -> Flowverse:
         """Fetch it again, discarding changes to a clone; installed flows are unchanged.
 
-        The tags of its flow-refs' repositories are asked again when it is next listed.
+        The tags of its refs' repositories are asked again when it is next listed.
 
         Raises:
             Refused: An unknown name, `local`, `user`, or the fetch fails.
         """
 
     def remove(self, name: str) -> bool:
-        """Delete its flowverse-ref, what was fetched and every flow installed from it.
+        """Delete its ref, what was fetched and every flow installed from it.
 
         Returns whether it existed.
 
@@ -446,7 +446,7 @@ class Flowverses:
         """What it lists as last fetched; empty for `local`, `user`, unfetched or unknown."""
 
     def skipped(self) -> list[Skipped]:
-        """Every flowverse-ref of the user's or the workspace's passed over: its name taken."""
+        """Every ref to a flowverse of the user's or the workspace's passed over: its name taken."""
 
     def install(self, flow: str, version: str = "") -> list[Installed]:
         """Install a version of a flow; return the one flow installed.
@@ -472,7 +472,7 @@ class Flowverses:
         """Every installed flow, by flowverse then id."""
 
     def updates(self) -> list[Update]:
-        """Every installed flow at a `v<semver>` tag whose flow-ref has a newer one."""
+        """Every installed flow at a `v<semver>` tag whose ref to a flow has a newer one."""
 
     def edited(self, one: Flowverse) -> bool:
         """Whether its clone holds changes a fetch would discard; `False` for a non-clone."""
@@ -492,7 +492,7 @@ class EnvBackends:
     """The env backends of a workspace and its daemon's machine (`backends.*`).
 
     An env backend is a directory or archive whose root `hmz.toml` says
-    `type = "env-backend"`, found in `.hmz/backends` of the workspace (`local`), the user
+    `type = "env-driver"`, found in `.hmz/backends` of the workspace (`local`), the user
     backends (`user`), those installed out of a flowverse (`flowverse`) and those shipped in
     hmz (`builtin`); an id is answered by the nearest. Every member raises `OSError` where the
     daemon cannot be reached or started.
@@ -1350,8 +1350,8 @@ class Flowverse:
     `error` is why it lists no flow -- no `hmz.toml` at its root, or one of another type --
     and `""` for none. `source` is `git`, `archive` (an `https://` archive) or `local` (a
     directory or archive on the daemon's machine). `origin` is `builtin` for `official`,
-    `workspace` for one a flowverse-ref in the workspace's `.hmz/flows` names, and `user` for
-    any other: a flowverse-ref in the user's flows, `add`'s or hand-written alike, or one
+    `workspace` for one a ref to a flowverse in the workspace's `.hmz/flows` names, and `user` for
+    any other: a ref to a flowverse in the user's flows, `add`'s or hand-written alike, or one
     nothing names any more. Both are `""` for `local` and `user`, and `source` for one nothing
     names any more.
     """
@@ -1376,13 +1376,13 @@ class Index(NamedTuple):
 
 @type_check_only
 class Listed:
-    """A flow a flowverse lists: `kind` is `flow` for one it holds, `flow-ref` for one it points at.
+    """A flow a flowverse lists: `kind` is `flow` for one it holds, `ref` for one it points at.
 
     `url` is credential-free; `path` the directory of the flowverse it is in, `""` for a
-    flow-ref. `versions` are the `v<semver>` versions newest first, then the rest; a
-    flow-ref at `#<dir>` without `@<ref>` has no tag `<other>-v<semver>` of another directory.
+    ref to a flow. `versions` are the `v<semver>` versions newest first, then the rest; a
+    ref to a flow at `#<dir>` without `@<ref>` has no tag `<other>-v<semver>` of another directory.
     `entries` are the entry points its `hmz.toml` declares, by key: always for a flow it
-    holds, and for a flow-ref only where its default version is on the daemon's machine
+    holds, and for a ref to a flow only where its default version is on the daemon's machine
     already, `()` otherwise.
     """
 
@@ -1408,7 +1408,7 @@ class Entry:
 
 @type_check_only
 class Version:
-    """`version` is a tag, the ref a flow-ref names, or `current`.
+    """`version` is a tag, the ref a ref to a flow names, or `current`.
 
     `semver` is whether it is `v<semver>` or `<id>-v<semver>`; `commit` is `""` where unknown.
     """

@@ -2,7 +2,7 @@
 # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
 # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
 # {route:...} a route of a daemon of `daemons`, {user:...} what the user names in the interface;
-# {flowverse:url} and {flow-ref:url} the url of a flowverse-ref or a flow-ref.
+# {flowverse:url} the url of a ref to a flowverse, {ref:url} the url of a ref to a flow.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: tui
@@ -51,7 +51,7 @@ network:
     - git+https://github.com:443/humanfia/flowverse  # the official flowverse: git ls-remote, clone, fetch
     - https://github.com:443/{owner}/{repo}  # a flow's repository, by git
     - "{flowverse:url}"  # git+<repository> (ls-remote, shallow clone, fetch) or an https:// archive, downloaded through no proxy
-    - "{flow-ref:url}"  # git+<repository> (ls-remote --tags, clone of the version installed) or an https:// archive
+    - "{ref:url}"  # git+<repository> (ls-remote --tags, clone of the version installed) or an https:// archive
     - git+{flow:repository}
     - ssh://{route:host}:*  # a route; a probe; an install
     - https://astral.sh:443/uv/0.12.24/install.sh  # fetched by the ssh host, installing hmz there

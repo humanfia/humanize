@@ -2062,7 +2062,7 @@ class Humanize(App[None]):
         Every one fetched from somewhere, whether or not it has ever been fetched: `official`
         on a machine Humanize was installed on this morning is a list of flows to install that
         nobody can see until this lands -- and one read where it stands on this machine too,
-        whose flow-refs' repositories may have been tagged since. Not one somebody has written
+        whose refs' repositories may have been tagged since. Not one somebody has written
         into: a fetch resets the clone to what the repository says now, which is a fair thing
         to do on a key somebody pressed and not behind them.
 
@@ -2070,7 +2070,7 @@ class Humanize(App[None]):
         once, in the transcript -- which version, and where it is updated from.
 
         All of it of this machine's daemon, for the flowverses of the machine and the ones the
-        flowverse-refs of the workspace it runs in name: `flowverses.list` for which there are,
+        refs to flowverses of the workspace it runs in name: `flowverses.list` for which there are,
         `flowverses.fetch` for each, and `flowverses.get` either side of a fetch for whether it
         brought anything down.
         """

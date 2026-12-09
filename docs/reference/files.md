@@ -87,13 +87,13 @@ See [Desktop app](/reference/desktop) for files specific to Humanize Desktop.
 | `<state>/web-port` | The port the last `hmz web` listened on, as digits. | umask | `hmz web` has no remembered port. |
 | `<data>/providers/<cli>/<name>/` | One account. See [The account directory](#account-directory). | `0700` | The account no longer exists. |
 | `<data>/flowverses/<verse>/index/` | What was fetched of the flowverse: a depth-1 `git` clone of a git one, or the archive downloaded from an `https://` URL. A flowverse on this machine is read where it is, and has none. | umask | The flowverse is fetched again on its next fetch; until then it lists nothing. |
-| `<data>/flowverses/<verse>/tags.json` | What the repositories its flow-refs name were tagged when it was last listed after a fetch, and the commits found to hold no flow. A fetch deletes it. | umask | The tags are asked again. |
-| `<data>/flowverses/<verse>/downloads/` | Archives a flow-ref names by an `https://` URL, downloaded to install. | umask | Downloaded again on the next install. |
+| `<data>/flowverses/<verse>/tags.json` | What the repositories its refs to flows name were tagged when it was last listed after a fetch, and the commits found to hold no flow. A fetch deletes it. | umask | The tags are asked again. |
+| `<data>/flowverses/<verse>/downloads/` | Archives a ref to a flow names by an `https://` URL, downloaded to install. | umask | Downloaded again on the next install. |
 | `<data>/flowverses/<verse>/installed/<id>/` | One installed flow: the version's files, the skills it names by URL under `skills/<skill>/`, and `.installed.json`. | umask | The flow is no longer installed. |
 | `<data>/flowverses/<verse>/backends/<id>/` | One env backend installed out of the flowverse with `hmz backends install @<verse>/<id>`: its files and `.installed.json`. | umask | The backend is no longer installed. |
-| `<data>/backends/` | Your own env backends, found in any folder under it. `hmz backends install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [env-backend](/reference/hmz-toml#env-backend). | umask | Your env backends are gone. |
+| `<data>/backends/` | Your own env backends, found in any folder under it. `hmz backends install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [env-driver](/reference/hmz-toml#env-driver). | umask | Your env backends are gone. |
 | `<data>/flows/` | Your own flows, of the flowverse `user`, found in any folder under it. Humanize writes here when you copy a flow in by name, and when you add a flowverse. | umask | Your flows and the flowverses you added are gone. |
-| `<data>/flows/<verse>/hmz.toml` | A flowverse-ref: `format = "0"`, `type = "flowverse-ref"` and the flowverse's `url`. `hmz flowverses add` writes it and `remove` deletes it. A flowverse-ref anywhere under `<data>/flows/` or `<workspace>/.hmz/flows/` adds the flowverse under its folder's name, unless the name is taken. | umask | The flowverse is no longer listed. |
+| `<data>/flows/<verse>/hmz.toml` | A ref to a flowverse: `format = "0"`, `type = "ref"` and a `[ref]` of `of = "flowverse"` and the flowverse's `url`. `hmz flowverses add` writes it and `remove` deletes it. A ref to a flowverse anywhere under `<data>/flows/` or `<workspace>/.hmz/flows/` adds the flowverse under its folder's name, unless the name is taken. | umask | The flowverse is no longer listed. |
 | `<state>/envs/` | Directories derived from a working directory. See [Environment state](#environment-state). | umask | Copies, scratch and worktrees are gone. |
 | `<state>/nofolder/<random>/` | The working directory of an epic or a chat started in no folder. See [Folderless workspaces](#folderless-workspaces). | `0700` | The epic or chat has no files left in its folder. |
 | `<data>/secrets.json` | The named secrets this machine's daemon accepts. See [Secrets](#secrets). | `0600` | Every secret is revoked: no client reaches the daemon over `tcp` or `p2p` until you make new ones. |
@@ -103,7 +103,7 @@ See [Desktop app](/reference/desktop) for files specific to Humanize Desktop.
 
 Stop every `hmz` process and the daemon before deleting entries in the home. You can delete `history.jsonl` and `web-port` at any time.
 
-`.installed.json` is a JSON object with keys `verse`, `id`, `version` (a tag, the ref a flow-ref names, or `current`), `commit` (empty for what is no repository), `url` (the flow-ref's, or the flowverse's), `path` (the folder it was copied out of) and `skills`. A directory is not an installed flow if `.installed.json` is missing or its `verse` or `id` does not match the path.
+`.installed.json` is a JSON object with keys `verse`, `id`, `version` (a tag, the ref a ref to a flow names, or `current`), `commit` (empty for what is no repository), `url` (the ref's, or the flowverse's), `path` (the folder it was copied out of) and `skills`. A directory is not an installed flow if `.installed.json` is missing or its `verse` or `id` does not match the path.
 
 You can delete `~/.hmz/local/` and `~/.hmz/server.json` if present; Humanize ignores them.
 
@@ -308,7 +308,7 @@ Aside from files created by agents and flows, Humanize writes only these entries
 
 | Path | Holds |
 | --- | --- |
-| `<workspace>/.hmz/flows/**/hmz.toml` | Flows of the flowverse `local`, and flowverse-refs. Humanize writes here only when you copy a flow into the workspace. It never removes anything here. |
+| `<workspace>/.hmz/flows/**/hmz.toml` | Flows of the flowverse `local`, and refs to flowverses. Humanize writes here only when you copy a flow into the workspace. It never removes anything here. |
 | `refs/hmz/snapshots/<name>` in the repository | One snapshot of an environment: a commit by `humanize <humanize@localhost>`. The default `<name>` is `YYYYMMDDTHHMMSS.ffffffZ-<hex4>`. Never removed. |
 | `<index>.hmz-snapshot.<pid>` beside the repository's index | A temporary index while a snapshot is taken. |
 | `.<hex12>.hmz-tmp` beside a file | A file a flow is writing through its environment, before it is renamed into place. |

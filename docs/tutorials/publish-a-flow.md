@@ -7,9 +7,9 @@ description: Put a flow in its own repository, tag a version, point a flowverse 
 
 Put a flow in a repository, tag a version, and point your own flowverse at it. Anyone who adds your flowverse can install and run the flow by name.
 
-![A flowverse holds a flow-ref to a flow repository; adding the flowverse and installing the flow copies its newest v-semver tag onto your machine](/diagrams/tutorials-publish-a-flow-1.svg)
+![A flowverse holds a ref to a flow repository; adding the flowverse and installing the flow copies its newest v-semver tag onto your machine](/diagrams/tutorials-publish-a-flow-1.svg)
 
-A flowverse is a directory with an `hmz.toml` at its root, here a git repository. It lists flows: ones it holds, and flow-refs pointing at flows kept elsewhere. A flow-ref's versions are the tags of the repository it points at.
+A flowverse is a directory with an `hmz.toml` at its root, here a git repository. It lists flows: ones it holds, and refs to flows pointing at flows kept elsewhere. A ref's versions are the tags of the repository it points at.
 
 ## What you need
 
@@ -119,11 +119,14 @@ name = "Alex's flows"
 flows = "flows"
 ```
 
-Save this as `flows/review/hmz.toml`, a flow-ref to the flow's directory in its repository:
+Save this as `flows/review/hmz.toml`, a ref to the flow's directory in its repository:
 
 ```toml
 format = "0"
-type = "flow-ref"
+type = "ref"
+
+[ref]
+of = "flow"
 url = "git+https://github.com/alex/review-flow#review"
 ```
 
@@ -151,7 +154,7 @@ Open Humanize Desktop or the `hmz web` page:
 
 ![The Flows page: the Flowverses tab, Add flowverse, the URL and name typed, Add, then Install on review](/shots/tutorials-publish-a-flow-add.svg)
 
-Adding a flowverse writes a flowverse-ref to it into your own flows and clones it, without running code. Installing copies the flow at its newest tag onto your machine.
+Adding a flowverse writes a ref to it into your own flows and clones it, without running code. Installing copies the flow at its newest tag onto your machine.
 
 ::: warning
 Flows are Python code that Humanize imports when it shows, checks or runs one. Install flows only from repositories you trust.
@@ -208,7 +211,7 @@ hmz flowverses install @team/review --version v0.1.0
 
 - Packaged a flow in a git repository and tagged a version.
 - Ran the version directly from its git URL.
-- Wrote a flowverse's `hmz.toml` and a flow-ref, and pushed the flowverse.
+- Wrote a flowverse's `hmz.toml` and a ref to a flow, and pushed the flowverse.
 - Added the flowverse and installed `@team/review`.
 - Tagged `v0.2.0`, updated the flow, and rolled back to `v0.1.0`.
 

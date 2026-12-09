@@ -147,8 +147,8 @@ def test_the_workspace_is_humanizes_own_local_whatever_the_project_puts_there(
     package = tmp_path / ".hmz" / "backends" / "local"
     package.mkdir(parents=True)
     (package / "hmz.toml").write_text(
-        'format = "0"\ntype = "env-backend"\nid = "local"\nname = "Mine"\n'
-        '[backend]\nobject = "mine:Mine"\n'
+        'format = "0"\ntype = "env-driver"\nid = "local"\nname = "Mine"\n'
+        '[driver]\nobject = "mine:Mine"\n'
     )
     monkeypatch.chdir(tmp_path)
     hosts: list[str] = []
@@ -196,7 +196,7 @@ def ssh(
         id="ssh",
         root=Path("/builtin/ssh"),
         manifest=types.SimpleNamespace(
-            backend=types.SimpleNamespace(here_default=False, address=".*")
+            driver=types.SimpleNamespace(here_default=False, address=".*")
         ),
     )
     kept: dict[str, dict[str, Any]] = {}

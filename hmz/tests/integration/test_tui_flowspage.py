@@ -112,7 +112,7 @@ def index(tmp_path: Path) -> Path:
         'format = "0"\ntype = "flowverse"\nname = "Theirs"\nflows = "flows"\n'
     )
     (listing / "flows" / "solo" / "hmz.toml").write_text(
-        f'format = "0"\ntype = "flow-ref"\nurl = "git+{flow.as_uri()}"\n'
+        f'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nurl = "git+{flow.as_uri()}"\n'
     )
     _git(listing, "init", "-q")
     _git(listing, "add", ".")
@@ -160,9 +160,9 @@ async def build(
 
 @pytest.fixture
 def mixed(tmp_path: Path) -> Path:
-    """A directory flowverse: a flow of two entry points it holds, a flow-ref, and a broken one.
+    """A directory flowverse: a flow of two entry points it holds, a ref, and a broken one.
 
-    The flow-ref points at `solo`, a repository tagged v1.0.0, v1.1.0 and `other`.
+    The ref to a flow points at `solo`, a repository tagged v1.0.0, v1.1.0 and `other`.
     """
     flow = tmp_path / "solo"
     flow.mkdir()
@@ -185,7 +185,7 @@ def mixed(tmp_path: Path) -> Path:
     declare(verse / "flows" / "pair", _PAIR)
     (verse / "flows" / "solo").mkdir()
     (verse / "flows" / "solo" / "hmz.toml").write_text(
-        f'format = "0"\ntype = "flow-ref"\nurl = "git+{flow.as_uri()}"\n'
+        f'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nurl = "git+{flow.as_uri()}"\n'
     )
     (verse / "flows" / "broken").mkdir()
     (verse / "flows" / "broken" / "hmz.toml").write_text(
@@ -240,7 +240,7 @@ async def test_a_flow_is_installed_updated_and_uninstalled_from_the_flows_page(
         await pilot.press("enter")
         await shows(pilot, "solo", "v1.1.0", "I Install")
         await pilot.press("enter")
-        await shows(pilot, "Versions of solo", "A flow-ref to git")
+        await shows(pilot, "Versions of solo", "A ref to git")
         await _onto(pilot, app, "v1.0.0")
         await pilot.press("enter")
         await shows(pilot, "@theirs/solo v1.0.0 is installed.")
@@ -412,11 +412,11 @@ async def test_a_flowverse_shows_where_it_is_its_flows_versions_and_what_it_skip
     workspace: Path, mixed: Path, tmp_path: Path
 ) -> None:
     Hmz().verses.add(str(mixed), "t")
-    # A flowverse-ref of the workspace's whose name is taken: passed over, with why.
+    # A ref to a flowverse of the workspace's whose name is taken: passed over, with why.
     taken = workspace / ".hmz" / "flows" / "official"
     taken.mkdir(parents=True)
     (taken / "hmz.toml").write_text(
-        f'format = "0"\ntype = "flowverse-ref"\nurl = "{mixed}"\n'
+        f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{mixed}"\n'
     )
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
@@ -442,7 +442,7 @@ async def test_a_flowverse_shows_where_it_is_its_flows_versions_and_what_it_skip
         )
         app.save_screenshot("flowverses-tab.svg", str(tmp_path))
 
-        # Its flows: each by its id, name and description, a flow-ref by where it points,
+        # Its flows: each by its id, name and description, a ref to a flow by where it points,
         # and the entry that did not read, with why.
         await _onto(pilot, app, "t")
         await pilot.press("enter")
@@ -451,7 +451,7 @@ async def test_a_flowverse_shows_where_it_is_its_flows_versions_and_what_it_skip
         assert _rows(app) == ["pair", "solo"]
         app.save_screenshot("flowverse-flows.svg", str(tmp_path))
 
-        # A flow-ref's versions: the v<semver> tags newest first, then any other tag.
+        # A ref's versions: the v<semver> tags newest first, then any other tag.
         await _onto(pilot, app, "solo")
         await pilot.press("enter")
         await shows(pilot, "Versions of solo", "Default version: v1.1.0", "other tag")

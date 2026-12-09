@@ -90,7 +90,7 @@ class Version:
     """One version of a flow a flowverse lists.
 
     Attributes:
-      version: A tag, the ref a flow-ref names, or `current` for what a flowverse holds.
+      version: A tag, the ref a ref to a flow names, or `current` for what a flowverse holds.
       semver: Whether it is `v<semver>` or `<id>-v<semver>`: in order, installed by default
         and offered as an update.
       prerelease: Whether it is such a version that says it is not ready.
@@ -126,14 +126,14 @@ class Listed:
 
     Attributes:
       id: What it is listed, installed and run as.
-      kind: `flow` for one the flowverse holds, `flow-ref` for one it points at.
+      kind: `flow` for one the flowverse holds, `ref` for one it points at.
       name: What it is shown as.
       description: One line about it.
-      url: Where it is: the flow-ref's URL, or the flowverse's, with nothing signed in.
-      path: The directory of the flowverse it is in; "" for a flow-ref.
+      url: Where it is: the ref's URL, or the flowverse's, with nothing signed in.
+      path: The directory of the flowverse it is in; "" for a ref to a flow.
       versions: Every version: the ones in order newest first, then the rest.
       chosen: The version installed when none is named, "" where one has to be.
-      entries: Its entry points, by key; none for a flow-ref whose default version is not
+      entries: Its entry points, by key; none for a ref to a flow whose default version is not
         on the daemon's machine yet.
     """
 
@@ -237,7 +237,7 @@ class Flowverses:
         self._workspace = workspace
 
     def _where(self) -> str:
-        """The workspace, as the daemon takes one: its flowverse-refs name flowverses too."""
+        """The workspace, as the daemon takes one: its refs name flowverses too."""
         return _whole(self._workspace)
 
     def all(self) -> list[Verse]:
@@ -261,7 +261,7 @@ class Flowverses:
         return next((one for one in self.all() if one.name == name), None)
 
     def add(self, url: str, name: str = "") -> Verse:
-        """Names a flowverse with a flowverse-ref in the daemon's user flows, and fetches it.
+        """Names a flowverse with a ref to a flowverse in the daemon's user flows, and fetches it.
 
         Args:
           url: `git+<url>[@<ref>][#<dir>]`, an archive's `https://` URL, or an absolute path
@@ -368,7 +368,7 @@ class Flowverses:
         )
 
     def skipped(self) -> list[Skipped]:
-        """Every flowverse-ref of yours or the workspace's passed over, its name taken, and why."""
+        """Every ref to a flowverse of yours or the workspace's passed over: a name taken."""
         from pathlib import Path
 
         with _session() as client:

@@ -21,12 +21,12 @@ OPENRPC = Path(__file__).resolve().parents[4] / "prot" / "daemon" / "openrpc.jso
 TOY = EnvBackend.model_validate(
     {
         "format": "0",
-        "type": "env-backend",
+        "type": "env-driver",
         "id": "toy",
         "name": "Toy",
         "url": "git+https://me:secret@example.com/toy",
         "dependencies": ["six"],
-        "backend": {"object": "toy:Toy", "env-mixins": ["gpu"], "pool": "compute"},
+        "driver": {"object": "toy:Toy", "env-mixins": ["gpu"], "pool": "compute"},
     }
 )
 

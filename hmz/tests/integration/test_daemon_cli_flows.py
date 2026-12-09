@@ -128,7 +128,7 @@ def team(tmp_path: Path) -> Path:
         'format = "0"\ntype = "flowverse"\nname = "Team"\nflows = "flows"\n'
     )
     (index / "flows" / "review" / "hmz.toml").write_text(
-        f'format = "0"\ntype = "flow-ref"\nurl = "git+file://{flows}#review"\n'
+        f'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nurl = "git+file://{flows}#review"\n'
     )
     held = index / "flows" / "mine" / "held"
     held.mkdir(parents=True)
@@ -351,7 +351,8 @@ def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
     url = f"git+file://{team}"
     assert _text(capsys, "flowverses", "add", url, "--name", "team") == ("added team\n")
     ref = (data() / "flows" / "team" / "hmz.toml").read_text()
-    assert 'type = "flowverse-ref"' in ref
+    assert 'type = "ref"' in ref
+    assert 'of = "flowverse"' in ref
     assert url in ref
     shown = _text(capsys, "flowverses", "show", "team").splitlines()
     assert shown[0] == f"team  {url}  user"
@@ -372,7 +373,7 @@ def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
     assert (index["source"], index["origin"]) == ("git", "user")
     held, review = index["flows"]
     assert [one["key"] for one in held["entries"]] == ["held"]
-    # Not fetched to be listed: a flow-ref's are known once its default version is here.
+    # Not fetched to be listed: a ref's are known once its default version is here.
     assert review["entries"] == []
     assert (held["kind"], held["path"], held["default"]) == (
         "flow",
@@ -381,7 +382,7 @@ def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
     )
     assert (review["flow"], review["kind"], review["default"]) == (
         "@team/review",
-        "flow-ref",
+        "ref",
         "v1.1.0",
     )
     assert [one["version"] for one in review["versions"]] == VERSIONS
@@ -465,17 +466,17 @@ def test_a_flowverse_is_read_from_an_archive_and_named_by_a_ref_of_yours(
     ref = data() / "flows" / "deep" / "u"
     ref.mkdir(parents=True)
     (ref / "hmz.toml").write_text(
-        f'format = "0"\ntype = "flowverse-ref"\nurl = "{team}"\n'
+        f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{team}"\n'
     )
     near = workspace / ".hmz" / "flows" / "near"
     near.mkdir()
     (near / "hmz.toml").write_text(
-        f'format = "0"\ntype = "flowverse-ref"\nurl = "{team}"\n'
+        f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{team}"\n'
     )
     clash = data() / "flows" / "deep" / "team"
     clash.mkdir(parents=True)
     (clash / "hmz.toml").write_text(
-        f'format = "0"\ntype = "flowverse-ref"\nurl = "{team}"\n'
+        f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{team}"\n'
     )
     listed = _json(capsys, "flowverses", "list")
     names = [one["name"] for one in listed["verses"]]

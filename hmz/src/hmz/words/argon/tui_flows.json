@@ -459,9 +459,9 @@
    "one": "{n} flow has a newer version"
   },
   {
-   "wants": "what the Flowverses list is: flowverses flows are installed from -- git repositories, archives and directories, each named by a flowverse-ref; fetching, adding and removing one happen at once",
+   "wants": "what the Flowverses list is: flowverses flows are installed from -- git repositories, archives and directories, each named by a ref to a flowverse; fetching, adding and removing one happen at once",
    "where": "a line under a list in the terminal interface's /flow menu and Flows page",
-   "text": "Flowverses flows are installed from: git repositories, archives and directories, each named by a flowverse-ref. Fetching, adding and removing one happen at once."
+   "text": "Flowverses flows are installed from: git repositories, archives and directories, each named by a ref to a flowverse. Fetching, adding and removing one happen at once."
   },
   {
    "wants": "the intro of one flowverse's list of flows: the flows {name} lists, each at its default version; open one for its other versions; installing happens at once",
@@ -469,9 +469,9 @@
    "text": "The flows {name} lists, each at its default version. Open one for its other versions; installing happens at once."
   },
   {
-   "wants": "where a flowverse is, said of one no flowverse-ref names any more",
+   "wants": "where a flowverse is, said of one no ref names any more",
    "where": "a fragment on a row, lower case, no full stop",
-   "text": "no flowverse-ref names it any more"
+   "text": "no ref names it any more"
   },
   {
    "wants": "a mark on the row of a flow's version: the version installed when none is named",
@@ -484,7 +484,7 @@
    "text": "update"
   },
   {
-   "wants": "a mark on the row of a flow's version: the one ref a flow-ref is pinned to",
+   "wants": "a mark on the row of a flow's version: the one ref a ref to a flow is pinned to",
    "where": "one lower-case word on a row",
    "text": "pinned"
   },
@@ -499,14 +499,14 @@
    "text": "broken"
   },
   {
-   "wants": "said of a flow-ref on its row: it points at {where}, a kind of source and its URL",
+   "wants": "said of a ref to a flow on its row: it points at {where}, a kind of source and its URL",
    "where": "a fragment on a row, lower case, no full stop",
    "text": "points at {where}"
   },
   {
-   "wants": "said of a flow-ref: a flow-ref to {where}, a kind of source and its URL",
+   "wants": "said of a ref to a flow: a ref to {where}, a kind of source and its URL",
    "where": "a line about a flow",
-   "text": "A flow-ref to {where}"
+   "text": "A ref to {where}"
   },
   {
    "wants": "said of a flow a flowverse holds itself: it is held in the flowverse at {path}",
@@ -529,9 +529,9 @@
    "text": "Entry points:"
   },
   {
-   "wants": "what a flowverse is, said on the Add flowverse form: a directory or an archive whose hmz.toml lists flows, given as git+<url>[@<ref>][#<dir>], an archive's https:// URL, or a path on the daemon's machine; a flowverse-ref naming it is written among your flows; flows installed from it are offered as @<name>/<id>. Keep the patterns exactly",
+   "wants": "what a flowverse is, said on the Add flowverse form: a directory or an archive whose hmz.toml lists flows, given as git+<url>[@<ref>][#<dir>], an archive's https:// URL, or a path on the daemon's machine; a ref to a flowverse naming it is written among your flows; flows installed from it are offered as @<name>/<id>. Keep the patterns exactly",
    "where": "a paragraph of up to 50 words on a form",
-   "text": "A directory or an archive whose hmz.toml lists flows: git+<url>[@<ref>][#<dir>], an archive's https:// URL, or a path on the daemon's machine. A flowverse-ref naming it is written among your flows. Flows installed from it are offered as @<name>/<id>."
+   "text": "A directory or an archive whose hmz.toml lists flows: git+<url>[@<ref>][#<dir>], an archive's https:// URL, or a path on the daemon's machine. A ref to a flowverse naming it is written among your flows. Flows installed from it are offered as @<name>/<id>."
   },
   {
    "wants": "what the Update button does: installs the newest v<semver> version its flowverse lists",

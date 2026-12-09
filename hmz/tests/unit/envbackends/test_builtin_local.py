@@ -27,8 +27,8 @@ PACKAGE = Path(hmz.__file__).parent / "envbackends" / "builtin" / "local"
 def test_its_manifest_says_what_local_always_could_do() -> None:
     said = tomllib.loads((PACKAGE / "hmz.toml").read_text())
 
-    assert (said["type"], said["id"]) == ("env-backend", "local")
-    assert said["backend"] == {
+    assert (said["type"], said["id"]) == ("env-driver", "local")
+    assert said["driver"] == {
         "object": "local_backend:LocalBackend",
         "env-mixins": ["cpu", "memory", "gpu", "image"],
         "pool": "none",

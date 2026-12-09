@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 304" role="img">
-  <title>A flowverse's hmz.toml names its flows directory, which holds flows of its own and flow-refs; a flow-ref points at a repository whose v-semver tags are the flow's versions</title>
+  <title>A flowverse's hmz.toml names its flows directory, which holds flows of its own and refs to flows; a ref points at a repository whose v-semver tags are the flow's versions</title>
   <rect width="760" height="304" rx="12" fill="#f4f8f9"/>
   <defs>
     <marker id="h" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
@@ -16,7 +16,7 @@
       <text x="56" y="148">review/hmz.toml</text>
       <text x="56" y="208">tools/lint/hmz.toml</text>
     </g>
-    <text x="56" y="168" font-size="12" fill="#5d6a72">a flow-ref: url, no code</text>
+    <text x="56" y="168" font-size="12" fill="#5d6a72">a ref: of and url, no code</text>
     <text x="56" y="228" font-size="12" fill="#5d6a72">a flow it holds: one version, current</text>
     <text x="40" y="264" font-size="12" fill="#435058">Searched all the way down from flows/</text>
 
