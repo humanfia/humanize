@@ -20,16 +20,17 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import providers
-from hmz.coganchor.agents import DshAgent, DshAgentConfig, Failed, Unrecoverable
+from hmz.coganchor.agents import Failed, Unrecoverable
 from hmz.coganchor.agents.skills import Loaded, skills
 from hmz.coganchor.gateway import gatewayable
+from hmz.harnessdrivers.builtin.dsh.agent import DshAgent, DshAgentConfig
 from tests.homes import rehome, setting
 from tests.integration.doubles_agents import Endpoint, harnessed, kinds, serving
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from hmz.coganchor.agents import DshSession
+    from hmz.harnessdrivers.builtin.dsh.agent import DshSession
 
 CONFIG = DshAgentConfig(model="deepseek-stand-in", effort="high")
 

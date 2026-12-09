@@ -1,4 +1,4 @@
-"""Collector for DeepSeek Harness session logs."""
+"""Reading DeepSeek Harness session logs into a trace: what `CanReadTraces.collect` answers."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 import pathlib
 from typing import Any, cast
 
-from hmz.runtime.tracing.session import (
+from hmz.harnessdrivers.engine import (
     Action,
     Session,
     label,

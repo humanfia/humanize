@@ -185,7 +185,7 @@ _DRAIN: Final = 30.0
 
 #: The harnesses driven as a package of this Python rather than as a program, by the module
 #: that says the package is installed.
-_PACKAGES: Final = {"dsh": "deepseek_harness", "litellm": "litellm"}
+_PACKAGES: Final = {"litellm": "litellm"}
 
 #: The CLIs whose answer to a permission request carries no reason, which a refusal's reason
 #: is steered into the turn for instead.

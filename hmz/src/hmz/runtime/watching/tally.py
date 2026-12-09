@@ -54,12 +54,6 @@ _EVERY = 1.0
 #: it is counted, so that one flow reading two backends reads one word for one thing -- and
 #: so that the prices, which are per kind, can be put against any of them.
 _KINDS: dict[str, tuple[tuple[str, str], ...]] = {
-    "dsh": (
-        ("input", "inputTokens"),
-        ("output", "outputTokens"),
-        ("cache_read", "cacheReadTokens"),
-        ("cache_write", "cacheWriteTokens"),
-    ),
     "litellm": (
         ("input", "input"),
         ("output", "output"),
@@ -197,20 +191,6 @@ def _spent(
     """
     if (packaged := _tallying(backend)) is not None:
         return packaged.spent(row)
-    if backend == "dsh":
-        if row.get("type") != "assistant/message":
-            return None, 0, {}, None
-        data: dict[str, Any] = row.get("data") or {}
-        message: dict[str, Any] = data.get("message") or {}
-        source: dict[str, Any] = message.get("source") or {}
-        usage: dict[str, Any] = data.get("usage") or {}
-        broken = _kinds(backend, usage)
-        return (
-            str(source.get("model") or "") or None,
-            int(sum(broken.values())),
-            broken,
-            None,
-        )
     if backend == "litellm":
         # One record per message of the conversation, written by Humanize in pi's shape: an
         # answer carries what the request it came back on cost, under pi's names -- the cache
@@ -271,8 +251,6 @@ def _written(backend: str, row: dict[str, Any]) -> float | None:
     """
     if (packaged := _tallying(backend)) is not None:
         return packaged.written(row)
-    if backend == "dsh":
-        return _moment(row.get("time"))
     if backend == "litellm":
         said: dict[str, Any] = row.get("message") or {}
         return _moment(said.get("timestamp") or row.get("timestamp"))

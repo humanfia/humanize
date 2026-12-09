@@ -74,10 +74,7 @@ def _within(path: Path) -> str:
 #: Each harness that keeps a session as a log of its own: the globs its logs are found by
 #: under its home, taking `{plain}` and `{quoted}` -- the workspace as that harness names a
 #: directory after it -- and what reads a session's id off its log's path.
-_LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
-    # A log per format generation, and only uncompressed, which is all its reader reads.
-    "dsh": (("sessions/*/*/session.v*.jsonl",), _within),
-}
+_LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {}
 
 #: The harnesses a session of whose own is carried on in a chat: exactly those that keep a
 #: session as files of its own, name them by its id, and carry one on from a copy of them.
@@ -89,7 +86,7 @@ CARRIED: tuple[str, ...] = ()
 HARNESSES = (*_LAID,)
 
 #: What is installed of a harness that is a package of this Python and no program.
-_PACKAGES = {"dsh": "deepseek_harness"}
+_PACKAGES: dict[str, str] = {}
 
 #: Each file as it was last read, by its path: when it and its write-ahead log were written
 #: and their sizes, and what was read of it. A file that has not changed is not opened again.

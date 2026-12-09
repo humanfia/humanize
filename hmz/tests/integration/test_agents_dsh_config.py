@@ -7,15 +7,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor.agents import DshAgent, DshAgentConfig, Failed
+from hmz.coganchor.agents import Failed
 from hmz.coganchor.agents.skills import Loaded, skills
+from hmz.harnessdrivers.builtin.dsh.agent import DshAgent, DshAgentConfig
 from tests.integration.doubles_agents import Endpoint, serving
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from hmz.coganchor.agents import DshSession
+    from hmz.harnessdrivers.builtin.dsh.agent import DshSession
 
 
 @pytest.fixture

@@ -96,8 +96,6 @@ def ways(cli: str) -> tuple[Way, ...]:
         if packaged is not None
         else "own"
         if profile.name == "litellm"
-        else "routed"
-        if profile.name == "dsh"
         else "any"
     )
     if ways == "own":

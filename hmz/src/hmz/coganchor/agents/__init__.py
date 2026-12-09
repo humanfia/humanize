@@ -35,7 +35,6 @@ from .config import (
     Unserved,
     anchored,
 )
-from .dsh import DshAgent, DshAgentConfig, DshSession
 from .event import (
     KINDS,
     Event,
@@ -68,7 +67,6 @@ from .tools import Toolbox
 #: whoever offers the backends at a prompt asks what each of them can do, and neither should
 #: have to know that `codex` is a `CodexAgent` for itself.
 DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
-    "dsh": (DshAgent, DshAgentConfig),
     "litellm": (LiteLLMAgent, LiteLLMAgentConfig),
 }
 
@@ -131,9 +129,6 @@ __all__ = [
     "Board",
     "Budget",
     "CommandSessionBase",
-    "DshAgent",
-    "DshAgentConfig",
-    "DshSession",
     "Event",
     "Failed",
     "Gate",

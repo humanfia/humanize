@@ -73,14 +73,9 @@ _UNDER = "models"
 _LOCAL = "_local"
 
 
-#: The advisory catalogue shipped by the official DeepSeek adapter. Its preview SDK has no
-#: model-list request, so where the account names no endpoint this is both what asking it
-#: answers and what a first prompt offers before there is a cache to read.
-_DSH_MODELS = ("deepseek-v4-flash", "deepseek-v4-pro")
-
 #: The backends whose catalogue is written down here rather than asked for, which is what a
-#: prompt offers before it has been asked.
-_ADVISORY = {"dsh": _DSH_MODELS}
+#: prompt offers before it has been asked. A harness driver's is its `Listing.advisory`.
+_ADVISORY: dict[str, tuple[str, ...]] = {}
 
 #: How long an endpoint is given to say what it serves. Short beside `WAITING`, which is a
 #: coding agent starting up: this is one request, and one that does not answer promptly is
@@ -570,24 +565,6 @@ def _rungs(profile: Profile, said: object) -> tuple[str, ...]:
     return kept or profile.efforts
 
 
-def _dsh(profile: Profile, _run: Callable[..., str]) -> list[Model]:
-    """The advisory catalogue shipped by the official DeepSeek Harness adapter.
-
-    The rc6 Python SDK has no model-list request. These are the two defaults its bundled
-    `@deepseek-ai/dsh-llm-deepseek` composition publishes; that adapter also accepts an
-    uncatalogued DeepSeek model id when one is named explicitly. An account that sets
-    `DEEPSEEK_BASE_URL` is answered by that endpoint instead and never reaches this.
-
-    Args:
-      profile: DeepSeek Harness's own.
-      _run: Unused because its SDK protocol exposes no catalogue method.
-
-    Returns:
-      The official adapter's advisory models, in its own order.
-    """
-    return [Model(name, profile.efforts, profile.swarms) for name in _ADVISORY["dsh"]]
-
-
 #: The providers litellm's own catalogue is read for: the ones its ways in give an account of.
 _LITELLM_PROVIDERS = frozenset(
     {
@@ -773,7 +750,6 @@ def _write(at: Path, models: list[Model]) -> None:
 #: asked, which is every one of them: a backend nobody can ask is a backend nobody can choose
 #: a model of, and there would be nothing to offer at the prompt.
 _READING: dict[str, Callable[[Profile, Callable[..., str]], list[Model]]] = {
-    "dsh": _dsh,
     "litellm": _litellm,
 }
 

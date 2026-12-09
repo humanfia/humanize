@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.dsh`: DeepSeek Harness, driven through its Python SDK."""
+"""`hmz.harnessdrivers.builtin.dsh.agent`: DeepSeek Harness, driven through its Python SDK."""
 
 from __future__ import annotations
 
@@ -16,23 +16,24 @@ import yaml
 from hmz.coganchor import fence
 from hmz.coganchor.agents import (
     AgentBase,
-    DshAgent,
-    DshAgentConfig,
-    DshSession,
     Failed,
     SessionBase,
     driver,
 )
-from hmz.coganchor.agents.dsh import native_ready
 from hmz.coganchor.agents.dsh_skills import configuration
 from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers.builtin.dsh.agent import (
+    DshAgent,
+    DshAgentConfig,
+    DshSession,
+    native_ready,
+)
 from hmz.model.accounts import Provider
-
-from .doubles_core import Run
-from .doubles_u4 import fenceable
-from .doubles_u5 import configured, gatewayed, heard
+from tests.unit.coganchor.agents.doubles_core import Run
+from tests.unit.coganchor.agents.doubles_u4 import fenceable
+from tests.unit.coganchor.agents.doubles_u5 import configured, gatewayed, heard
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

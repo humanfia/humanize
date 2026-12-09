@@ -27,7 +27,8 @@ names, and what each is for, are:
 - Its home and the machine it works on: `Home`, `Virtual`, `merged`, `merger`, `Fence`,
   `inside`, `natives`, `AnchorConfig`, `AnchoredConfig`, `Gateway`.
 - The flow's own tools and skills: `Toolbox`, `serve`, `ReflectiveTool`, `ReflectiveCommand`,
-  `Loaded`, `Skill`.
+  `Loaded`, `Skill`, and `skill_configuration` (DeepSeek Harness's stock skill provider as
+  its user configured it, which the listing of its skills reads too).
 - A trace's sessions, what `CanReadTraces.collect` answers: `Session`, `Action`, `label`,
   `mapping`, `records`, `summarize`, `text_of`, `title_of`, `truncate`, `wanted`; and `wire`,
   a module reading protobuf by field number, for a log kept with no schema to read it against.
@@ -128,6 +129,7 @@ __all__ = [
     "serve",
     "settings",
     "signalled",
+    "skill_configuration",
     "snapshot",
     "spawnable",
     "summarize",
