@@ -1,7 +1,7 @@
 //! The mergers a virtual home names: each folds what a driver manages into the copy of a CLI's
 //! configuration in the home just built. Ports of the `@merger` functions in
-//! `hmz.coganchor.agents.{agy,grok,pi,qwen}` and
-//! `hmz.harnessdrivers.builtin.codex.agent`. [Unit 14]
+//! `hmz.coganchor.agents.{agy,grok,pi}`, `hmz.harnessdrivers.builtin.codex.agent` and
+//! `hmz.harnessdrivers.builtin.qwen.qwen_agent`. [Unit 14]
 //!
 //! Python finds a merger by its module and its name, importing the module where nothing has
 //! yet (`homes._merging`); here the same names are matched, so a `Virtual` said by `hmz`
@@ -25,7 +25,7 @@ pub const NAMES: [&str; 5] = [
     "hmz.harnessdrivers.builtin.codex.agent:_ruled",
     "hmz.coganchor.agents.grok:_entered",
     "hmz.coganchor.agents.pi:_declare",
-    "hmz.coganchor.agents.qwen:_merged",
+    "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged",
 ];
 
 /// Runs the merger `name` on the virtual home `home`, built moments ago and not yet started
@@ -42,7 +42,7 @@ pub fn merge(name: &str, home: &Path, said: &Value) -> io::Result<()> {
         "hmz.harnessdrivers.builtin.codex.agent:_ruled" => codex::ruled(home, said),
         "hmz.coganchor.agents.grok:_entered" => grok::entered(home, said),
         "hmz.coganchor.agents.pi:_declare" => pi::declare(home, said),
-        "hmz.coganchor.agents.qwen:_merged" => qwen::merged(home, said),
+        "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged" => qwen::merged(home, said),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("no merger {name:?}"),

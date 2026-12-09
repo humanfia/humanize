@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.qwen`: one Qwen Code process held open, spoken to in stream-json."""
+"""`hmz.harnessdrivers.builtin.qwen.qwen_agent`: one Qwen Code process, spoken to in stream-json."""
 
 from __future__ import annotations
 
@@ -13,19 +13,20 @@ from hmz.coganchor.agents import (
     Failed,
     Moment,
     Question,
-    QwenCodeAgent,
-    QwenCodeAgentConfig,
-    QwenCodeSession,
     Unrecoverable,
     driver,
 )
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import build
+from hmz.harnessdrivers.builtin.qwen.qwen_agent import (
+    QwenCodeAgent,
+    QwenCodeAgentConfig,
+    QwenCodeSession,
+)
 from hmz.model.accounts import Provider
-
-from .doubles_u4 import fenceable
-from .doubles_u5 import (
+from tests.unit.coganchor.agents.doubles_u4 import fenceable
+from tests.unit.coganchor.agents.doubles_u5 import (
     afar,
     carried,
     configured,
