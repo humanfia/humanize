@@ -1,7 +1,8 @@
-"""An env driver package, opened by an `-e`, called through its host, worked in for real.
+"""An env driver package, opened by an `-e`, imported into this process, worked in for real.
 
 The driver is a package the test writes into the workspace's `.hmz/envdrivers/`: an `hmz.toml`
-and a module, found as any project's driver is and run in a host process of its own. Its
+and a module, found as any project's driver is, imported into this process and called on a
+loop of its own there. Its
 runtimes say which way its machines are reached -- this machine itself (`local`); an
 `exec://` target whose prefix is a script of the test's that runs what it is handed under a
 home of its own; or the bridge, through the driver's own `exec`, under that home too -- and
@@ -13,16 +14,18 @@ controller, which ships `coganchor` into that home.
 from __future__ import annotations
 
 import asyncio
-import json
+import contextlib
 import os
 import platform
 import shlex
+import sys
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 import psutil
 import pytest
 
+import hmz
 from hmz import state
 from hmz.coganchor import settings
 from hmz.coganchor.machines import AnchoredConfig
@@ -32,17 +35,20 @@ from hmz.flows import (
     Env,
     EnvCollection,
     EnvDriverKind,
+    EnvError,
     EnvPool,
     EnvPoolCollection,
+    EnvUnavailable,
     FilesEnvMixin,
     ResourceUnmet,
     ShellEnvMixin,
 )
+from hmz.runtime.envdriving import loaded
 from hmz.runtime.envdriving.finding import named
 from hmz.runtime.envdriving.hosting import hosted
 from hmz.runtime.flowing.declaring import env_roles, pool_roles
 from hmz.runtime.flowing.environing import MachineEnvDriver
-from hmz.runtime.flowing.environments import local_env, open_env, probe, settle
+from hmz.runtime.flowing.environments import open_env, probe, settle
 from hmz.runtime.flowing.pooling import Ask, Pool
 from hmz.runtime.flowing.specs import EnvSpec, parse_envs
 
@@ -86,6 +92,11 @@ class FakeConfig(Config):
     log: str = ""
     limits: str = "all"
     homed: str = ""
+    hang: bool = False
+
+
+#: The process and the thread each `open` was called in.
+OPENED = []
 
 
 def _logged(config, line):
@@ -101,7 +112,16 @@ class FakeDriver:
         self.configs = {}
 
     async def open(self, config, req):
+        import threading
+
+        OPENED.append((os.getpid(), threading.current_thread().name))
         _logged(config, f"open {config.name} {req.cpu_count}")
+        if config.hang:
+            try:
+                await asyncio.sleep(3600)
+            except asyncio.CancelledError:
+                _logged(config, f"given up {config.name}")
+                raise
         if req.cpu_count > config.cpus:
             raise ResourceUnmet(f"{config.name} hands out {config.cpus} CPUs")
         req.progress and req.progress("up")
@@ -135,6 +155,8 @@ class FakeDriver:
             _logged(config, f"close {config.name}")
 
     async def check(self, config):
+        if config.name == "broken":
+            raise KeyError("nothing here")
         return Check(ok=True, message="here")
 
     async def sweep(self, config):
@@ -217,6 +239,12 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
     found = named("fake")
     if found is not None:
         hosted(found).stop()
+    # Each test's driver is a package of its own, at a path of its own: the module the last
+    # one imported would refuse the next as a module of its name imported from elsewhere.
+    loaded.forget()
+    sys.modules.pop("fake_driver", None)
+    with contextlib.suppress(ValueError):
+        sys.path.remove(str(package.absolute()))
 
 
 def _prefix(tmp_path: Path) -> Path:
@@ -263,36 +291,96 @@ def _spec(runtime: str, workdir: Path) -> EnvSpec:
     return spec
 
 
-async def test_a_terminal_here_starts_once_a_host_was_stopped(
+async def test_a_driver_is_called_in_this_process_on_a_loop_of_its_own(
     workspace: Path, tmp_path: Path
 ) -> None:
-    """A host let go of leaves nothing a program forked here would close.
+    """Imported here, after hmz on the path, and called on the host's thread however asked.
 
-    Its pipe's numbers are free once it is stopped, and the next pipe opened takes one: the
-    one `ptyprocess` reports a failed exec on, which a forked child closing for the host's
-    sake would leave the child running this process instead of the program.
+    The machine is opened on a thread of its own with a loop of its own (`open_now`) and
+    closed from this test's loop: both calls reach the driver on the one loop it was made for.
     """
-    _saved(t={"way": "local", "log": str(tmp_path / "driver.log")})
+    log = tmp_path / "driver.log"
+    _saved(t={"way": "local", "log": str(log)})
     driver = open_env(_spec("t", workspace), _role())
     await asyncio.wait_for(probe(driver), PATIENCE)
     await driver.close()
-    # The workspace opened first: its own host's pipes are not the numbers freed below.
-    here = local_env(workspace)
+
+    module = sys.modules["fake_driver"]
+    assert [(os.getpid(), "hmz-envdriver-fake")] == module.OPENED
+    assert log.read_text().splitlines() == ["sweep t", "open t 2", "close t"]
+    # Nothing of the driver's runs in a process of its own.
+    assert not [
+        one
+        for one in psutil.Process().children(recursive=True)
+        if "hmz.envdrivers" in " ".join(one.cmdline())
+    ]
+    # After hmz and what it depends on, never ahead of them.
+    at = sys.path.index(str((workspace / ".hmz" / "envdrivers" / "fake").absolute()))
+    assert at > sys.path.index(str(Path(hmz.__file__).parents[1]))
+
+
+async def test_a_driver_whose_module_is_imported_from_elsewhere_is_refused(
+    workspace: Path,
+) -> None:
+    package = workspace / ".hmz" / "envdrivers" / "fake"
+    (package / "hmz.toml").write_text(
+        MANIFEST.replace("fake_driver:FakeDriver", "json:JSONDecoder")
+    )
     found = named("fake")
     assert found is not None
-    hosted(found).stop()
 
-    try:
-        pty = await here.pty(["/bin/sh", "-c", "echo up"], cols=80, rows=24)
-        seen = b""
-        async with asyncio.timeout(PATIENCE):
-            while b"up" not in seen:
-                piece = await pty.read()
-                assert piece, seen
-                seen += piece
-            assert await pty.wait() == 0
-    finally:
-        await here.close()
+    with pytest.raises(
+        EnvUnavailable, match="a module json is imported from elsewhere"
+    ):
+        await hosted(found).can()
+
+
+async def test_what_a_driver_raises_besides_the_flow_apis_errors_is_an_env_error(
+    workspace: Path,
+) -> None:
+    found = named("fake")
+    assert found is not None
+
+    with pytest.raises(EnvError, match="KeyError: 'nothing here'"):
+        await hosted(found).check({"name": "broken"})
+
+
+def _lines(log: Path) -> list[str]:
+    """What the driver logged so far."""
+    return log.read_text().splitlines() if log.exists() else []
+
+
+async def _said(log: Path, line: str) -> None:
+    """Waits for the driver to log a line."""
+    for _ in range(int(PATIENCE / 0.05)):
+        if line in _lines(log):
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"the driver never said {line!r}")
+
+
+async def test_an_open_given_up_cancels_the_drivers_own_coroutine(
+    workspace: Path, tmp_path: Path
+) -> None:
+    from hmz.envdrivers import OpenRequest
+
+    log = tmp_path / "driver.log"
+    found = named("fake")
+    assert found is not None
+    host = hosted(found)
+    opening = asyncio.ensure_future(
+        host.open(
+            {"name": "t", "hang": True, "log": str(log)},
+            OpenRequest(name="t", runtime="t", workdir=str(workspace)),
+        )
+    )
+    await _said(log, "open t 0")
+    opening.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await opening
+
+    await _said(log, "given up t")
+    assert log.read_text().splitlines() == ["open t 0", "given up t"]
 
 
 async def test_a_driver_whose_sandbox_is_this_machine_works_here(
@@ -556,19 +644,3 @@ def test_a_role_short_of_every_runtime_is_refused_naming_each(
 
     with pytest.raises(ResourceUnmet, match="hands out 1 CPUs"):
         asyncio.run(settled())
-
-
-#: The host's methods, as prot publishes them.
-PUBLISHED = (
-    Path(__file__).resolve().parents[3] / "prot" / "envdriver" / "host.openrpc.json"
-)
-
-
-def test_the_host_serves_the_methods_prot_publishes() -> None:
-    from hmz.envdrivers.host import METHODS
-
-    said = json.loads(PUBLISHED.read_text("utf-8"))
-    called = {one["name"] for one in said["methods"] if not one.get("x-notification")}
-
-    assert said["openrpc"].startswith("1.3")
-    assert called == set(METHODS)

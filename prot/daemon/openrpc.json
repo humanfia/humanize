@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize daemon",
-    "version": "4.0.0",
+    "version": "4.1.0",
     "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method; list answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
@@ -12,7 +12,7 @@
     {
       "name": "session.hello",
       "summary": "Open the session: say the client's protocol and name.",
-      "description": "MUST be the first call of a session (else -32600 `A client says session.hello first.`); a second one is refused -32600. `protocol` is a SemVer; the daemon admits the same major and a minor no greater than its own, else 426 with data {protocol}; a refused client calls nothing more and starts no daemon beside it. kind `ai-chan` only on a scoped link, which admits no other kind (403). Result: version, protocol, machine (host name to its first `.`), wsl (distro or null), newer (a newer hmz release or ``, answered at once from what the daemon learned; with newest true, where it never learned the newest release, it asks once for its life and that hello waits on the asking at most 5 s), device (`local` on a trusted carrier, else the secret's name).",
+      "description": "MUST be the first call of a session (else -32600 `A client says session.hello first.`); a second one is refused -32600. `protocol` is a SemVer; the daemon admits the same major and a minor no greater than its own, else 426 with data {protocol}; a refused client calls nothing more and starts no daemon beside it. kind `ai-chan` only on a scoped link, which admits no other kind (403); kind `runner` only on the daemon's own socket (403 `Only a runner on this daemon's own socket says hello as a runner.`). Result: version, protocol, machine (host name to its first `.`), wsl (distro or null), newer (a newer hmz release or ``, answered at once from what the daemon learned; with newest true, where it never learned the newest release, it asks once for its life and that hello waits on the asking at most 5 s), device (`local` on a trusted carrier, else the secret's name).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -43,7 +43,8 @@
                   "cli",
                   "sdk",
                   "bridge",
-                  "ai-chan"
+                  "ai-chan",
+                  "runner"
                 ]
               }
             },
@@ -803,6 +804,83 @@
         "scope": "epic",
         "workspace": "workspace",
         "slot": "slot"
+      },
+      "x-hmz-writes": true
+    },
+    {
+      "name": "runners.hello",
+      "summary": "Turn this session into the link of one of the daemon's own flow runners.",
+      "description": "Internal: said only by a flow runner the daemon started (`python -Pm hmz.daemon.detached runner`), right after `session.hello` with kind `runner`, on the daemon's own socket; any other session is refused 403 `Only a runner on this daemon's own socket says hello as a runner.`. A runner whose protocol major differs from the daemon's is refused 409; so is one whose workspace and slot another runner holds there already. Answered {}, after which the session is no client session: it is that host's link, over which the daemon calls the runner (`attach` {tag, name, kind, replay, since} answering {client}; `ask` {client, said}; `chat` {said}; `env` {said}; `detach` {client}; `status`; `detach_all` answering {let_go}; the notification `close`) and the runner notifies `told` {tag, message} and, last, `went` (its status as it goes), none of which any other session may send or is sent. The host is then held, listed by hosts.list, until the link closes; a runner left running by an earlier daemon dials the next one and says this again.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "workspace",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "slot",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Slot"
+          }
+        },
+        {
+          "name": "pid",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        {
+          "name": "started",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "protocol",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "runner",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "never"
       },
       "x-hmz-writes": true
     },

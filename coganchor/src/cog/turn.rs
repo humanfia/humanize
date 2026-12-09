@@ -207,7 +207,7 @@ impl CogOps {
                 let reading = vec![(1, pty.master.try_clone().map_err(made)?)];
                 (theirs, writing, reading, Some(pty.master))
             } else {
-                let piped = || crate::host::pipe(false).map_err(made);
+                let piped = || crate::detach::pipe(false).map_err(made);
                 let (stdin_r, stdin_w) = piped()?;
                 let (stdout_r, stdout_w) = piped()?;
                 let (stderr_r, stderr_w) = piped()?;

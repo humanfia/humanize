@@ -21,10 +21,12 @@ if TYPE_CHECKING:
 __all__ = ["PROTOCOL", "admit", "hello"]
 
 #: The protocol version this implementation speaks.
-PROTOCOL = "4.0.0"
+PROTOCOL = "4.1.0"
 
 #: What a client is.
-type Kind = Literal["tui", "web", "desktop", "cli", "sdk", "bridge", "ai-chan"]
+type Kind = Literal[
+    "tui", "web", "desktop", "cli", "sdk", "bridge", "ai-chan", "runner"
+]
 
 
 def hello(

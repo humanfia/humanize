@@ -62,7 +62,7 @@ from e2e.docs import shots
 from e2e.web.doubles_browser import Wire, opened
 from hmz.runtime import telemetry
 from tests.homes import QUIET, hide_agents, own
-from tests.integration.conftest import FLOWS
+from tests.integration.conftest import FLOWS, let_go_of_drivers
 from tests.integration.doubles_core import AGENT, CLAUDE, MODEL
 from tests.integration.doubles_web import PATIENCE, Browser, served
 
@@ -470,19 +470,17 @@ def _humanize_home(
 
 
 @pytest.fixture(autouse=True)
-def _driver_hosts_end_with_their_test() -> Iterator[None]:
-    """Ends every env driver host this process started during a scene.
+def _drivers_end_with_their_test(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[None]:
+    """Lets go of every env driver this process made during a scene.
 
-    A host lives as long as the process that started it, and the daemon is held in this
-    one: a host started under one scene's home, `PATH` and stand-in `ssh` would answer the
-    next scene with them -- an ssh config read from a home that is gone.
+    A driver made is kept as long as the process, and the daemon is held in this one: one
+    made under one scene's home, `PATH` and stand-in `ssh` would answer the next scene with
+    what it held of them -- an ssh config read from a home that is gone.
     """
     yield
-    from hmz.runtime.envdriving import finding, hosting
-
-    with contextlib.suppress(OSError):
-        for one in finding.drivers().drivers:
-            hosting.hosted(one).stop()
+    let_go_of_drivers(tmp_path_factory.getbasetemp())
 
 
 @pytest.fixture(autouse=True)

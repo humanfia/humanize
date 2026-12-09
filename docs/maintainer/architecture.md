@@ -61,10 +61,10 @@ build reads it.
 
 ### coganchor
 
-The daemon side (the daemon, its host workers, a flow's runtime) reaches cogs and anchors
+The daemon side (the daemon, its flow runners, a flow's runtime) reaches cogs and anchors
 through one program only: `coganchor controller`, which `hmz.coganchor.controller` starts on
 demand and finds again by the record beside its socket. It is held apart from whatever started
-it, as `coganchor host` is, so that it outlives a daemon its host workers outlive, and it ends
+it, as each flow runner is, so that it outlives a daemon its flow runners outlive, and it ends
 once no client and no node has needed it for ten minutes.
 
 | Link | Between | Carried over | Speaks |
@@ -109,7 +109,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `reach.link` | a frontend's end of a workspace's runs, `Link`: through this machine's daemon over its socket, or another machine's over the session it is reached by | `coganchor`, `rpc` |
 | `reach.local` | this machine's daemon as a client reaches it: started where none runs, and the hosts it holds asked about and attached to | `reach.link`, `rpc` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports, `model.budget`'s and `model.kinds`' among them | `coganchor.faking` |
-| `envdrivers` | the env driver API: the interface a driver implements, and sharing a runtime's machines between runs; and the host process a driver runs in and the bridge an `exec://` target runs commands through | `flows`, `rpc` |
+| `envdrivers` | the env driver API: the interface a driver implements, and sharing a runtime's machines between runs; and the bridge an `exec://` target runs commands through | `flows` |
 | `envdrivers.builtin` | hmz's own env drivers, each a package under `envdrivers/builtin/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `envdrivers`, `flows`, `rpc` |
 | `runtime` | the rest of `runtime/` not named below, `runtime.envdriving` among it: env driver packages found, installed, and called through the host each runs in | `envdrivers`, `flows`, `rpc` |
 | `runtime.harnessdriving` | harness drivers found, installed, and loaded into this process: registered with `coganchor.harnessed` when imported, their dependencies installed as an env driver's are | `coganchor`, `runtime.envdriving`, `runtime.flowing.manifest` |
@@ -124,7 +124,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers; and where flows come from: the `hmz.toml` of flows and flowverses, finding, loading and installing them | `coganchor`, `envdrivers`, `flows`, `runtime.envdriving` (which env drivers there are, and the host each runs in), `runtime.epic`, `runtime.telemetry` |
 | `runtime.runner` | the `hmz exec` line | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings`, `.telemetry` |
 | `runtime.chatting` | a chat: one agent, one conversation | what `runtime.runner` may, and `runtime.runner` |
-| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `envdrivers`, `reach.daemons`, `rpc`, `flows`, and `runtime.backing`, `.envdriving` (a runtime of a driver that is a package, checked and discovered through its host), `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
+| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `envdrivers`, `reach.daemons`, `rpc`, `flows`, and `runtime.backing`, `.envdriving` (a runtime of a driver that is a package, checked and discovered by the driver imported into this process), `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
 | `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `p2p`, `reach`, `rpc`, `runtime`, `trust` |
 | `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.local`, `reach.routes`, `rpc`, `runtime`, `words` (the languages the terminal interface may be set to) |
 | `sdk` | the Python API another program calls: a client of a daemon | `daemon`, `flows`, `reach`, `rpc`, `runtime` |
@@ -179,7 +179,7 @@ the words `hmz` and the docs use.
 | a type, mixin, hook or error a flow imports | `flows/`, then check the flows flowverse lists still work |
 | how a flow runs | `runtime/flowing/`, then check those flows too |
 | how an environment's machine is reached: directly here, or over an anchor | `runtime/flowing/here.py`, `runtime/flowing/environing_ssh.py` (the anchor transport, whichever driver opened the machine); an ssh host as a runtime names it, `envdrivers/builtin/ssh/`; an env driver's lifecycle, `runtime/flowing/environing_driver.py`; this machine as a driver, `envdrivers/builtin/local/` |
-| how an env driver is run and called | `envdrivers/host.py`, `envdrivers/bridge.py`, and the caller's end, `runtime/envdriving/hosting.py` |
+| how an env driver is loaded and called | `runtime/envdriving/loaded.py` and `importing.py` (shared with harness drivers) import it into the process that opens its environments, `runtime/envdriving/hosting.py` calls it on a loop of its own there, and `envdrivers/bridge.py` runs an `exec://` target's commands through it |
 | the `hmz exec` line: a flag, a refusal | `runtime/runner.py` |
 | a chat: what a typed line means, how its turns go | `runtime/chatting/`; what a CLI takes natively is its driver's `natives()`, in its package under `harnessdrivers/builtin/` |
 | one coding agent CLI of Humanize's own: its profile, agent, sessions, logs, models, accounts | its harness driver, `harnessdrivers/builtin/<harness>/` |
@@ -241,8 +241,9 @@ at all: it is a package written against `hmz.envdrivers` and installed with
 `hmz env-drivers install` ([Env drivers](/builder/env-drivers)). One shipped with hmz is such a
 package under `envdrivers/builtin/<module>/`, found as `builtin`:
 
-1. **The package.** Its `hmz.toml` and module in `envdrivers/builtin/<module>/`, its module
-   imported as top-level by its host, never as one of `hmz`'s.
+1. **The package.** Its `hmz.toml` and module in `envdrivers/builtin/<module>/`, its
+   `[driver] object` naming the module whole, as one of `hmz.envdrivers.builtin`'s, as a
+   harness driver shipped with hmz does.
 2. **A typed role**, where flows should be able to ask for it alone: a `DriverEnv` subclass
    setting `driver` to its id and a `DriverEnvPool[E]` for its pool in `flows/envs.py`,
    exported from `flows/__init__.py` and stated in `prot/flow/`.

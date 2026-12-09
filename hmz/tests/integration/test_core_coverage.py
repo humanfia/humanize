@@ -35,6 +35,9 @@ ROOT = Path(__file__).resolve().parents[3]
 #: What opens, cancels and describes a session itself: the client's own, under every call.
 SESSION = {"session.hello", "session.cancel", "rpc.discover"}
 
+#: What the daemon's own flow runners say as they dial it, which no client may.
+INTERNAL = {"runners.hello"}
+
 #: The methods no declared command calls, and why none does.
 UNTYPED = {
     "flows.params": (
@@ -81,7 +84,7 @@ def _served() -> set[str]:
     document = json.loads(
         (ROOT / "prot" / "daemon" / "openrpc.json").read_text("utf-8")
     )
-    return {method["name"] for method in document["methods"]} - SESSION
+    return {method["name"] for method in document["methods"]} - SESSION - INTERNAL
 
 
 def _families() -> Iterator[type[Family]]:

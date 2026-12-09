@@ -1,12 +1,12 @@
 """The hosts this machine's daemon holds, and the epic subscriptions attached to them.
 
-Each host is a process of its own, standing in its workspace, under a `coganchor host` of its own
-which outlives the daemon: started here, or found running as the daemon starts, and reached through
-that one's socket alone (:mod:`hmz.daemon.carrying` says what goes over it). A client never reaches
-a host: its session ends at the daemon, and each epic subscription it opens is one frontend the
-daemon attaches to the host for it, whose messages come back up the link tagged with the
-subscription and go out to the session as `epic.event`. Two calls needing a host of one slot of one
-workspace at once take on one.
+Each host is a flow runner, a process of its own standing in its workspace, which outlives the
+daemon: started here apart from it, or left running by a daemon before this one, and reached down
+the link it dialled to this daemon's socket (:mod:`hmz.daemon.carrying` says what goes over it).
+A client never reaches a host: its session ends at the daemon, and each epic subscription it
+opens is one frontend the daemon attaches to the host for it, whose messages come back up the
+link tagged with the subscription and go out to the session as `epic.event`. Two calls needing a
+host of one slot of one workspace at once take on one.
 """
 
 from __future__ import annotations
@@ -35,13 +35,19 @@ __all__ = ["CLOSED", "Hosted", "Hosts", "Subscription"]
 #: How long a host is given to come up.
 _PATIENCE = 10.0
 
+#: How long a daemon coming up waits for the runners left running to dial it again.
+_REDIALLING = 3.0
+
+#: How long a runner whose link closed is given to end, after which it is let be.
+_ENDING = 60.0
+
 #: How long a host is given to say how it stands before it is answered for.
 _ANSWERING = 5.0
 
 #: How long a host that went may still be backing its epics up before its slot is free again.
 _BACKING = 15.0
 
-#: How long a host told to close is given before its `coganchor host` is told to end it.
+#: How long a host told to close is given before its runner is terminated, and then killed.
 _FORCING = 20.0
 
 #: How many hosts that went are kept as they last stood, where nobody asks: as many as notices.
@@ -209,11 +215,13 @@ class Hosted:
         self.slot = slot
         self.said: dict[str, Any] = {}
         self.peer: Peer | None = None
-        #: The record of its `coganchor host`, whose `pid` is what ends it by force.
+        #: The record of its runner, whose `pid` is what ends it by force.
         self.record: Path | None = None
         #: How it stood as it went, as it said last of all; None while it is up, or where it
         #: went without saying.
         self.last: dict[str, Any] | None = None
+        #: Whether the daemon has let go of it, which it does once.
+        self.let_go = False
         self._lock = threading.Lock()
         self._subs: dict[str, Subscription] = {}
 
@@ -362,17 +370,24 @@ class Hosted:
             threading.Thread(target=self._forces, daemon=True, name="hmz-force").start()
 
     def _forces(self) -> None:
-        """Ends the host through its `coganchor host` where it has not gone by itself."""
+        """Ends the runner's process group where it has not gone by itself.
+
+        Terminated first, and killed where that did not end it either.
+        """
         import signal
 
         if self.peer is None or self.record is None:
             return
         if self.peer.wait(_FORCING):
             return
-        pid = where.recorded(self.record).get("pid")
-        if isinstance(pid, int) and where.running(self.record):
-            with contextlib.suppress(OSError):
-                os.kill(pid, signal.SIGTERM)
+        for how in (signal.SIGTERM, signal.SIGKILL):
+            pid = where.recorded(self.record).get("pid")
+            if not isinstance(pid, int) or not where.running(self.record):
+                return
+            _signals(pid, how)
+            ended = time.monotonic() + _FORCING
+            while time.monotonic() < ended and where.running(self.record):
+                time.sleep(0.2)
 
     def forget(self, sub: Subscription) -> None:
         """Stops handing a subscription what the host tells it."""
@@ -404,6 +419,23 @@ class Hosted:
     def _quietly(self, method: str, params: dict[str, Any]) -> None:
         with contextlib.suppress(Exception):
             self._call(method, params, timeout=_ANSWERING)
+
+
+def _signals(pid: int, how: int) -> None:
+    """Signals a runner's process group, which it leads: it and every CLI it started.
+
+    A runner whose group is this process's own -- which a runner never is -- is signalled
+    alone, never this process with it.
+    """
+    try:
+        group = os.getpgid(pid)
+    except OSError:
+        return
+    with contextlib.suppress(OSError):
+        if group == os.getpgid(0):
+            os.kill(pid, how)
+        else:
+            os.killpg(group, how)
 
 
 def _why(message: str) -> str:
@@ -446,6 +478,12 @@ class Hosts:
         #: What starts the host of an `ai:` slot, and listens on its scoped link while it is
         #: up; None where nothing does, and every `ai:` slot is of no conversation.
         self.ai: Links | None = None
+        #: The runner each record's host is waited for from, as it is started.
+        self._waiting: dict[Path, Future[Hosted]] = {}
+        #: The records of the runners left running that have not dialled this daemon yet.
+        self._expected: set[Path] = set()
+        #: Whether the daemon is letting go of every host, as it goes.
+        self._releasing = False
 
     def __len__(self) -> int:
         with self._lock:
@@ -571,101 +609,131 @@ class Hosts:
     def _starts(
         self, workspace: str, slot: str, env: dict[str, str] | None = None
     ) -> Hosted:
-        """Starts a host under a `coganchor host`, and links it.
+        """Starts the runner of a host apart from this daemon, and waits for it to dial in.
 
-        `env` is put beside the daemon's environment. A host already running there -- one a
-        daemon before this one started -- is linked as it is.
+        `env` is put beside the daemon's environment. A runner already running there -- one a
+        daemon before this one started -- is waited for as it is: it dials this daemon by
+        itself. One that went a moment ago is still on its way out, holding its record while
+        it backs its epics up and dialling nobody: it is waited out, and one started after it.
         """
         record = where.hosted(where.at(), workspace, slot)
         ends = time.monotonic() + _PATIENCE + _BACKING
-        while True:
-            if not where.running(record):
-                _detaches(workspace, slot, record, env or {})
-            try:
-                return self._links(record)
-            except OSError:
-                # One that went a moment ago is still on its way out: its `coganchor host`
-                # takes what is made to it until its worker has ended.
+        with self._lock:
+            waiting = self._waiting.setdefault(record, Future())
+        started = False
+        try:
+            while True:
+                with contextlib.suppress(TimeoutError):
+                    return waiting.result(timeout=0.1)
+                _foreign(record)
+                if not where.running(record):
+                    if started:
+                        raise OSError(
+                            f"the runner ended before it came up; {where.LOG} says why"
+                        )
+                    _detaches(workspace, slot, env or {})
+                    started = True
                 if time.monotonic() > ends:
-                    raise
-                time.sleep(0.1)
+                    raise OSError("the runner did not come up in time")
+        finally:
+            with self._lock:
+                if self._waiting.get(record) is waiting:
+                    del self._waiting[record]
 
-    def _links(self, record: Path) -> Hosted:
-        """Reaches the host a running `coganchor host` holds, and takes it on.
+    def hello(
+        self,
+        peer: Peer,
+        said: dict[str, Any],
+        taken: Callable[[Hosted], None] | None = None,
+    ) -> Hosted:
+        """Takes on the runner that dialled this daemon and said `runners.hello`.
+
+        It is handed to whoever started it, or, where nobody waits for it -- a runner a
+        daemon before this one started -- held from now on, as if started here.
+
+        Args:
+          peer: The daemon's end of the runner's link, which its session came in on.
+          said: What it said of itself: `workspace`, `slot`, `pid`, `started`, `protocol`.
+          taken: Told the host as it is taken on, before anybody else can reach it.
 
         Raises:
-          RpcError: 409 where it is held by a Humanize of another protocol.
-          OSError: Where it cannot be reached, or will not say what it holds.
+          RpcError: 409 where another runner holds that workspace and slot here already.
         """
-        import socket
+        from hmz.rpc import Code, RpcError
 
-        from hmz.coganchor import unix
-        from hmz.rpc import PROTOCOL, Code, Peer, RpcError
-        from hmz.rpc.pipe import SocketPipe
-
-        one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        try:
-            one.settimeout(_PATIENCE)
-            with unix.reached(str(record.with_suffix(".sock"))) as reaching:
-                one.connect(reaching)
-        except OSError:
-            one.close()
-            raise
-        one.settimeout(None)
-        hosted = Hosted("", "")
-        hosted.record = record
-        hosted.peer = Peer(
-            SocketPipe(one, trusted=True),
-            hosted.told,
-            on_close=lambda: self.went(hosted),
-            name="hmz-link",
-        )
-        try:
-            said: Any = hosted.peer.call("status", {}, timeout=_PATIENCE)
-        except Exception as why:
-            hosted.peer.close()
-            raise OSError(f"the host did not say what it holds: {why}") from why
-        hosted.said = dict(said)
-        hosted.workspace = str(said.get("workspace") or "")
-        hosted.slot = str(said.get("slot") or "")
-        if str(said.get("protocol") or "").split(".")[0] != PROTOCOL.split(".")[0]:
-            hosted.peer.close()
-            raise RpcError(
-                Code.CONFLICT,
-                f"the runs in {hosted.workspace} are held by another Humanize "
-                f"(pid {where.recorded(record).get('pid')})",
-            )
+        workspace, slot = str(said["workspace"]), str(said["slot"])
+        hosted = Hosted(workspace, slot)
+        hosted.said = {
+            "pid": said.get("pid"),
+            "workspace": workspace,
+            "started": said.get("started"),
+            "slot": slot,
+            "kind": "host",
+            "protocol": said.get("protocol"),
+        }
+        hosted.peer = peer
+        hosted.record = where.hosted(where.at(), workspace, slot)
+        key = (workspace, slot)
+        with self._lock:
+            held = self._held.get(key)
+            if held is not None and held.peer is not None and not held.peer.closed:
+                raise RpcError(
+                    Code.CONFLICT,
+                    f"The runner of {workspace} {slot} is held here already.",
+                )
+            self._expected.discard(hosted.record)
+            if taken is not None:
+                taken(hosted)
+            waiting = self._waiting.pop(hosted.record, None)
+            if waiting is None:
+                self._held[key] = hosted
+                self._gone.discard(key)
+                self.ever = True
+        if waiting is not None:
+            waiting.set_result(hosted)
+            return hosted
+        if slot.startswith("ai:") and self.ai is not None:
+            with contextlib.suppress(Exception):
+                self.ai.again(hosted)
+        self._changed()
         return hosted
 
     def adopted(self) -> None:
-        """Takes on every host still running that a daemon before this one started.
+        """Takes in hand every runner a daemon before this one left.
 
-        Each whose `coganchor host` runs and speaks this protocol is held from now on, as if
-        started here; one of another protocol is left to run; the record of one that ended is
-        read and removed.
+        Each runner still running dials this daemon by itself, and is held once it has said
+        `runners.hello`: this waits a few seconds for them, so that what is asked first finds
+        them held. The record of one that ended is read and removed, its runs settled where it
+        did not end well or died without saying.
         """
         try:
             at = where.hosts(where.at())
         except OSError:
             return
+        ended: list[Path] = []
         for record in sorted(at.glob("*.json")):
-            if not where.running(record):
-                if where.recorded(record).get("state") == "ended":
-                    record.unlink(missing_ok=True)
-                continue
-            try:
-                hosted = self._links(record)
-            except Exception:  # noqa: BLE001, S112 -- one that cannot be reached is let run
-                continue
-            key = (hosted.workspace, hosted.slot)
-            with self._lock:
-                if key in self._held or hosted.peer is None or hosted.peer.closed:
+            if where.running(record):
+                if "workspace" not in where.recorded(record):
                     continue
-                self._held[key] = hosted
-                self.ever = True
-            if hosted.slot.startswith("ai:") and self.ai is not None:
-                with contextlib.suppress(Exception):
-                    self.ai.again(hosted)
+                with self._lock:
+                    if not any(one.record == record for one in self._held.values()):
+                        self._expected.add(record)
+            else:
+                ended.append(record)
+        if ended:
+            threading.Thread(
+                target=_ends, args=(ended,), daemon=True, name="hmz-settle"
+            ).start()
+        until = time.monotonic() + _REDIALLING
+        while time.monotonic() < until:
+            with self._lock:
+                expected = {one for one in self._expected if where.running(one)}
+                self._expected = expected
+            if not expected:
+                break
+            time.sleep(0.05)
+        with self._lock:
+            self._expected.clear()
         self._changed()
 
     def went(self, hosted: Hosted) -> None:
@@ -677,6 +745,9 @@ class Hosts:
         """
         key = (hosted.workspace, hosted.slot)
         with self._lock:
+            if hosted.let_go:
+                return
+            hosted.let_go = True
             mine = self._held.get(key) is hosted
             if mine:
                 del self._held[key]
@@ -691,13 +762,15 @@ class Hosts:
         if mine and hosted.slot.startswith("ai:") and self.ai is not None:
             self.ai.went(hosted.slot)
         hosted.went()
-        # The record of a host that has ended is nobody's to read once it has gone from here.
-        if (
-            hosted.record is not None
-            and not where.running(hosted.record)
-            and where.recorded(hosted.record).get("state") == "ended"
-        ):
-            hosted.record.unlink(missing_ok=True)
+        # The record of a runner that has ended is nobody's to read once it has gone from
+        # here, once its runs are settled where it did not end well.
+        if hosted.record is not None and not self._releasing:
+            threading.Thread(
+                target=self._outlasts,
+                args=(hosted,),
+                daemon=True,
+                name="hmz-runner-end",
+            ).start()
         if mine:
             # A folderless workspace nothing was started in leaves no directory behind.
             with contextlib.suppress(Exception):
@@ -716,8 +789,26 @@ class Hosts:
             time.sleep(0.05)
         return True
 
+    def _outlasts(self, hosted: Hosted) -> None:
+        """Waits for a runner whose link closed to end, and settles what it left.
+
+        One that comes back -- its link closed while it still runs, and dialled again -- is
+        let be.
+        """
+        record = hosted.record
+        if record is None:
+            return
+        until = time.monotonic() + _ENDING
+        while where.running(record):
+            again = self.get(hosted.workspace, hosted.slot)
+            if time.monotonic() > until or (again is not None and again is not hosted):
+                return
+            time.sleep(0.2)
+        _ends([record])
+
     def release_all(self) -> None:
         """Lets go of every host, as the daemon goes, leaving each running for the next one."""
+        self._releasing = True
         for hosted in self.listed():
             if hosted.peer is not None:
                 hosted.peer.close()
@@ -836,69 +927,144 @@ def _money(dollars: float | None) -> str:
     return money(dollars)
 
 
-def _detaches(workspace: str, slot: str, record: Path, env: Mapping[str, str]) -> None:
-    """Starts the `coganchor host` of a host, and comes back once it is listening.
+def _foreign(record: Path) -> None:
+    """Refuses a slot whose record an earlier build's process holds, which never dials here.
 
-    One that finds another holding the record already -- a host started a moment ago -- is
-    no failure: that one is the host.
+    Raises:
+      RpcError: 409, naming the process, while it runs.
+    """
+    from hmz.rpc import Code, RpcError
+
+    said = where.recorded(record)
+    if said and "workspace" not in said and where.running(record):
+        raise RpcError(
+            Code.CONFLICT,
+            f"these runs are held by an earlier Humanize (pid {said.get('pid', '?')}); "
+            "stop it with that version",
+        )
+
+
+def _ends(records: Collection[Path]) -> None:
+    """Removes the record of each runner that ended, settling its runs first where it died.
+
+    One that said it ended with status 0 has nothing to settle; one that ended with another,
+    or that never said it ended -- killed, or gone with the machine -- leaves its runs as they
+    stood, each written down here as ended `failed`, and what it started is killed with its
+    process group. A record that says nothing of a runner, left by an earlier build, is removed
+    alone. Each is held locked while it is settled, so that no runner starts on it meanwhile.
+    """
+    import fcntl
+    import signal
+
+    from hmz.daemon.carrying import logged, settles
+
+    for record in records:
+        try:
+            lock = os.open(f"{record}.lock", os.O_RDWR | os.O_CLOEXEC)
+        except OSError:
+            record.unlink(missing_ok=True)
+            continue
+        try:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                # Running: one started on it again, or the one that wrote it.
+                continue
+            said = where.recorded(record)
+            workspace, slot = said.get("workspace"), said.get("slot")
+            status, pid = said.get("status"), said.get("pid")
+            if said.get("state") == "ended" and status == 0:
+                record.unlink(missing_ok=True)
+                continue
+            if isinstance(pid, int) and pid > 1 and pid != os.getpgid(0):
+                # What it started outlives it in its group, which keeps its number taken.
+                with contextlib.suppress(OSError):
+                    os.killpg(pid, signal.SIGKILL)
+            if isinstance(workspace, str) and isinstance(slot, str):
+                try:
+                    settles(
+                        workspace, slot, status if isinstance(status, int) else None
+                    )
+                except Exception:  # noqa: BLE001 -- one that cannot be settled keeps no other
+                    logged(
+                        f"the runs of the runner of {workspace} could not be settled"
+                    )
+            record.unlink(missing_ok=True)
+        finally:
+            os.close(lock)
+
+
+def _detaches(workspace: str, slot: str, env: Mapping[str, str]) -> None:
+    """Starts the runner of a host apart from this daemon, and comes back once it runs.
+
+    A fresh interpreter in a session of its own, which forks once more so that it is nobody's
+    child, and says down a pipe that it holds its record -- or why it could not. One that
+    finds another holding the record already -- a runner started a moment ago -- is no
+    failure: that one is the runner.
 
     Raises:
       OSError: If it could not be started, with why.
     """
+    import selectors
     import subprocess
     import tempfile
 
-    from hmz.coganchor import binary
-
     where.hosts(where.at())
-    log_at = where.at() / where.LOG
-    try:
-        offset = log_at.stat().st_size
-    except OSError:
-        offset = 0
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(Exception):
             stream.flush()
-    log = os.open(log_at, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    reading, telling = os.pipe()
     try:
-        process = subprocess.Popen(
-            [
-                str(binary.here()),
-                "host",
-                "--socket",
-                str(record.with_suffix(".sock")),
-                "--record",
-                str(record),
-                "--",
-                sys.executable,
-                "-Pm",
-                "hmz.daemon.detached",
-                "worker",
-                workspace,
-                slot,
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=log,
-            start_new_session=True,
-            # The daemon's directory is in the temporary directory, which the host has to find
-            # where this one did.
-            env={**os.environ, "TMPDIR": tempfile.gettempdir(), **env},
+        log = os.open(
+            where.at() / where.LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600
         )
+        try:
+            process = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-Pm",
+                    "hmz.daemon.detached",
+                    "runner",
+                    workspace,
+                    slot,
+                    str(telling),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+                pass_fds=(telling,),
+                start_new_session=True,
+                # The daemon's directory is in the temporary directory, which the runner has
+                # to find where this one did.
+                env={**os.environ, "TMPDIR": tempfile.gettempdir(), **env},
+            )
+        finally:
+            os.close(log)
+    except OSError:
+        os.close(reading)
+        raise
     finally:
-        os.close(log)
+        os.close(telling)
+    said = b""
+    selector = selectors.DefaultSelector()
+    selector.register(reading, selectors.EVENT_READ)
     try:
-        said, _ = process.communicate(timeout=_PATIENCE)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        raise OSError("the host did not come up in time") from None
-    if said.startswith(b"listening"):
-        return
-    lines: list[str] = []
-    with contextlib.suppress(OSError), log_at.open("rb") as reading:
-        reading.seek(offset)
-        lines = reading.read().decode(errors="replace").strip().splitlines()
-    why = lines[-1].removeprefix("hmz: ") if lines else ""
-    if " is held by pid " in why:
+        until = time.monotonic() + _PATIENCE
+        while time.monotonic() < until and b"\n" not in said:
+            if not selector.select(0.1):
+                continue
+            more = os.read(reading, 1 << 12)
+            if not more:
+                break
+            said += more
+    finally:
+        selector.close()
+        os.close(reading)
+        # Gone already: it forked the runner and exited, so that the runner's parent is
+        # whatever adopts it rather than this.
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(_PATIENCE)
+    why = said.decode(errors="replace").strip()
+    if why.startswith("running") or " is held by pid " in why:
         return
     raise OSError(why or f"it ended before it came up; {where.LOG} says why")

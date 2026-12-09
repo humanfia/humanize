@@ -8,8 +8,9 @@ that prefix::
     python -m hmz.envdrivers.bridge [--site DIR] PACKAGE RUNTIME HANDLE -- ARGV...
 
 on Humanize's interpreter, named by its absolute path, since whatever runs it -- the coganchor
-controller -- does so in an environment and a directory of its own. `PACKAGE` and `--site` are
-the driver's, as the host is handed them; `HANDLE` is the machine, as the sandbox said it;
+controller -- does so in an environment and a directory of its own (:func:`target` spells
+it). `PACKAGE` is the directory holding the driver's `hmz.toml`, and `--site` the directory
+what it depends on is installed into; `HANDLE` is the machine, as the sandbox said it;
 `RUNTIME` is the runtime it was opened from, which is there to be seen in a list of processes.
 The driver is loaded into this process, and its `exec` called with `ARGV`: what this
 process reads is the command's input, the end of it the end of the command's, and what the
@@ -26,32 +27,60 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import os
 import signal
 import sys
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 from hmz.flows import EnvError
 
 from . import CanExec
-from ._loaded import loaded, put_first
+from ._loaded import loaded, put_last
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
 
     from . import Sink
 
-__all__ = ["FAILED", "main"]
+__all__ = ["BRIDGED", "FAILED", "main", "target"]
 
 #: What a bridge that could not run the command exits with.
 FAILED = 125
+
+#: The target a driver that runs commands itself answers a sandbox with, for the process
+#: that opened it to spell as the `exec://` target :func:`target` makes.
+BRIDGED = "exec"
 
 #: The most one read of the input takes.
 _READ = 1 << 16
 
 _USAGE = "usage: python -m hmz.envdrivers.bridge [--site DIR] PACKAGE RUNTIME HANDLE -- ARGV..."
+
+
+def target(package: Path, site: str, runtime: str, handle: str) -> str:
+    """The `exec://` target a machine of a driver that runs commands itself is reached at.
+
+    Every command coganchor runs there is put behind this module, on this interpreter by its
+    absolute path, with the package, its site, the runtime and the handle.
+
+    Args:
+      package: The driver's directory.
+      site: What its dependencies are installed in, or "" for nothing.
+      runtime: The runtime the machine was opened from.
+      handle: The machine, as its sandbox says it.
+    """
+    words = [sys.executable, "-m", "hmz.envdrivers.bridge"]
+    if site:
+        words += ["--site", site]
+    words += [str(package.absolute()), runtime or "-", handle, "--"]
+    name = hashlib.blake2b(f"{package}/{handle}".encode(), digest_size=8).hexdigest()
+    return f"exec://{BRIDGED}-{name}?" + "&".join(
+        f"argv={quote(word, safe='')}" for word in words
+    )
 
 
 def _input(loop: asyncio.AbstractEventLoop) -> AsyncIterator[bytes]:
@@ -144,7 +173,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stderr.write(f"{_USAGE}\n")
         return FAILED
     if site:
-        put_first(site)
+        put_last(site)
     try:
         return asyncio.run(_bridged(Path(package), handle, command))
     except (EnvError, ImportError, ValueError, OSError) as error:

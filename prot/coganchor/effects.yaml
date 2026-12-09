@@ -17,7 +17,7 @@ filesystem:
     - ${XDG_STATE_HOME}/hmz/shadows/*.json
     - ${XDG_STATE_HOME}/hmz/shadows/*.journal
     - ${XDG_STATE_HOME}/hmz/shadows/*.live
-    - "{arg:record}"  # the controller's or a host's record, and <record>.lock
+    - "{arg:record}"  # the controller's record, and <record>.lock
     - "{arg:record}.lock"
     - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/ssh
     - ${TMPDIR}/hmz-{uid}/docker-ssh/*/ssh
@@ -93,7 +93,7 @@ network:
     - docker+{target:endpoint}  # through `docker`
     - http://127.0.0.1:*  # the fence's proxy, as a fenced program reaches it
   listen:
-    - unix://{arg:socket}  # the controller's or a host's
+    - unix://{arg:socket}  # the controller's
     - tcp://127.0.0.1:*  # `anchor --control tcp:…`, TLS-PSK; the fence's HTTP proxy; a cog under `--net remote`
     - tcp://*:*  # `link.listen`, one port per edge, TLS-PSK
     - unix://${XDG_RUNTIME_DIR}/hmz/edge-*.sock
@@ -166,7 +166,7 @@ env:
 subprocess:
   exec:
     - "{client:argv}"  # a cog's, an anchor's, `procs.run`'s or `turns.start`'s program
-    - "{arg:program}"  # a host's worker and its settle run; `internal fence` and `cog --plain`
+    - "{arg:program}"  # `internal fence` and `cog --plain`
     - coganchor
     - /usr/bin/sandbox-exec
     - bwrap
@@ -182,7 +182,6 @@ subprocess:
     - unix://{client:local}  # the controller, splicing a connection `tunnel.listen` accepted
     - unix://{arg:at}  # `internal tools` and `internal cli`, reaching a flow
     - stdio:{ssh,docker,container,srun,exec}  # `coganchor cog|anchor --control stdio` on a target
-    - fd:3  # a host hands its worker its end of a socket pair
     - fd:{info-fd}  # bubblewrap's --info-fd
 
 system:
@@ -191,6 +190,6 @@ system:
   hardware: []
 
 observability:
-  stdout: false  # stdout is a control channel or a host's `listening <pid>`
+  stdout: false  # stdout is a control channel or the controller's `listening <pid>`
   stderr: true
   endpoints: []

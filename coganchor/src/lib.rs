@@ -9,8 +9,8 @@
 //! [`anchor`] runs on the machine the work lands on and carries those requests out. A node's
 //! control channel ([`node`]) is JSON-RPC lines from the controller; an edge between two nodes
 //! is one HTTP/2 connection carrying gRPC ([`pb`]) and S3, inside TLS-PSK, over TCP, a Unix
-//! socket, a WebRTC data channel or a relay ([`net`]). [`host`] holds a worker apart from its
-//! starter.
+//! socket, a WebRTC data channel or a relay ([`net`]). [`detach`] is what holds the controller
+//! apart from its starter.
 //!
 //! Linux-only parts (ptrace, seccomp, Landlock) are compiled only for Linux; the anchor builds
 //! for macOS as well.
@@ -21,9 +21,9 @@ pub mod cli;
 pub mod client;
 pub mod cog;
 pub mod controller;
+pub mod detach;
 pub mod exit;
 pub mod fence;
-pub mod host;
 pub mod log;
 pub mod net;
 pub mod node;

@@ -7,7 +7,8 @@ TLS of one of the daemon's secrets, as the device that secret is named. Rotating
 secret closes every session that came in under it.
 
 The daemon holds the hosts (:mod:`hmz.daemon.hosts`) and ends each client's session itself:
-what a client asks of an epic it asks the daemon, which asks the host down its link. It makes
+what a client asks of an epic it asks the daemon, which asks the host down its link -- a session
+its runner opened on the socket, and turned into that link by `runners.hello`. It makes
 no call of its own to any client. It goes once it has held no host and no session for 2
 seconds, or a minute after it started where nothing ever came -- unless it listens beyond its
 socket or was started by `hmz daemon serve`, after which it goes on `SIGTERM` alone.
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
+    from hmz.daemon.hosts import Hosted
     from hmz.daemon.listening import Listener
     from hmz.daemon.reach import Reach
     from hmz.daemon.sessions import Session
@@ -144,10 +146,11 @@ class Router:
                 watched()
             except Exception:  # noqa: BLE001 -- the daemon serves without them
                 _log.exception("notices could not be watched")
-        # Before the first call: a host a daemon before this one left running is this one's.
-        self.hosts.adopted()
         self._relistens()
         threading.Thread(target=self._takes, name="hmz-daemon", daemon=True).start()
+        # Before whoever started it is told it listens: a runner a daemon before this one
+        # left running is this one's, once it has dialled it again.
+        self.hosts.adopted()
 
     def _relistens(self) -> None:
         """Opens and closes listeners as the setting `listen` names them, once it changes.
@@ -295,6 +298,11 @@ class Router:
             self._ever = True
 
         def serve(call: Call) -> None:
+            runner = session.runner
+            if runner is not None:
+                # A runner's link: what it tells is its own, which no method serves.
+                runner.told(call)
+                return
             with self._lock:
                 if session.peer is None:
                     session.peer = call.peer
@@ -319,10 +327,38 @@ class Router:
                 self._sessions.pop(session.peer, None)
             self._since = time.monotonic()
         session.out.close()
+        if session.runner is not None:
+            self.hosts.went(session.runner)
         with session.lock:
             subs = list(session.subs.values())
         for sub in subs:
             sub.dropped()
+
+    def runs(self, call: Call) -> None:
+        """Takes the session a `runners.hello` came in on as the link of the runner that said it.
+
+        It is a session no longer: it keeps the daemon no more than the host it carries does.
+
+        Raises:
+          RpcError: 409 where another runner holds that workspace and slot here already.
+        """
+        session = self.session(call)
+
+        def taken(hosted: Hosted) -> None:
+            # Before anybody else can reach it: what the runner tells from then on is its own.
+            session.runner = hosted
+
+        try:
+            self.hosts.hello(call.peer, dict(call.params), taken)
+        except BaseException:
+            session.runner = None
+            raise
+        with self._lock:
+            self._sessions.pop(call.peer, None)
+            self._since = time.monotonic()
+        if call.peer.closed:
+            # Closed as it was taken on: its closing found no host to let go of.
+            self.hosts.went(session.runner)
 
     def _dropped(self, ident: int) -> None:
         """Closes every session over the scoped link of a conversation, as its host goes."""
@@ -485,13 +521,13 @@ def serves(
             kept=kept,
             opened=opened,
         )
+        global serving  # noqa: PLW0603 -- one daemon per process, while it serves
+        serving = router
+        router.start()
         if telling is not None:
             # Said and left open: the descriptor is whoever forked this one's to close.
             with contextlib.suppress(OSError):
                 os.write(telling, b"listening\n")
-        global serving  # noqa: PLW0603 -- one daemon per process, while it serves
-        serving = router
-        router.start()
         _fetches()
         fetched = time.monotonic()
         try:

@@ -1,11 +1,11 @@
 """This machine's `coganchor controller`, and the daemon side's one way to reach coganchor.
 
-The daemon, its host workers and the flows they run reach every cog and anchor through the
+The daemon, its flow runners and the flows they run reach every cog and anchor through the
 controller alone: one detached process per machine and user, serving JSON-RPC 2.0 over NDJSON
 lines (:mod:`hmz.rpc`) on the Unix socket `<mdir>/coganchor.sock` and nowhere else, holding its
 record `<mdir>/coganchor.json` locked for as long as it runs. Whichever process first needs it
 starts it (:func:`ensure`), and nothing ends it but its own going idle: it outlives the daemon
-that started it, as the host workers using it do.
+that started it, as the flow runners using it do.
 
 :func:`connect` opens a session to it as a :class:`Controller`, whose methods are the
 controller's API one for one; :func:`shared` is this process's one session, made as it is
