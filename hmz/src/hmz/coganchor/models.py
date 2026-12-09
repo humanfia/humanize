@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from hmz import machine
 from hmz.coganchor import launch, providers
 from hmz.coganchor.backends import elsewhere, named, speaking
-from hmz.model.accounts import Model, Provider
+from hmz.model.accounts import Model
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -233,14 +233,9 @@ def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, 
     reading = _asked_how(profile.name).read
     if reading is None:
         raise ValueError(f"{profile.name} has no way of being asked what it runs")
-    held = providers.find(profile.name, provider) if provider else None
     # Where it is written, settled before anybody is asked: an answer that takes its time
     # is kept where it was asked for, wherever this machine's directory is by then.
     at = where(profile.name, provider)
-    if held is not None and providers.routed(held):
-        found = _routed(profile, held)
-        _write(at, found)
-        return tuple(found)
     environ, run = _asking(profile, provider, seconds)
     served = _served(profile, environ)
     if (
@@ -267,55 +262,6 @@ def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, 
             found.append(model)
     _write(at, found)
     return tuple(found)
-
-
-def _routed(profile: Profile, held: Provider) -> list[Model]:
-    """What an account a local LiteLLM gateway holds runs, which is litellm's to say.
-
-    Not the CLI's: pointed at the gateway, it would answer with the models it ships. And not
-    the gateway's either, which would answer with the one wildcard it was told: what a turn
-    may name is what is behind it -- the endpoint a gateway account names, asked as litellm's
-    own gateway accounts are, or litellm's catalogue of the provider a key or a cloud is for.
-
-    Args:
-      profile: The backend the account is for, whose ladder a model that reasons takes.
-      held: The account.
-
-    Returns:
-      The models, each at that backend's whole ladder where it reasons and at none where it
-      does not -- and at none at all for a backend whose driver's `Listing` says it is
-      unladdered.
-
-    Raises:
-      ValueError: If the endpoint the account names would not say, or litellm is not
-        installed here.
-    """
-    from hmz.coganchor.gateway import prefix
-
-    ladder = () if _asked_how(profile.name).unladdered else profile.efforts
-    litellm = named("litellm")
-    catalogue = _asked_how("litellm").read
-    if litellm is None or catalogue is None:
-        raise ValueError("litellm, whose catalogue this is, is no harness here")
-    environ = dict(held.env)
-    if _pointed(litellm, environ):
-        served = _served(litellm, environ)
-        if served is None:
-            raise ValueError(
-                f"{_pointed(litellm, environ)} would not say what it serves"
-            )
-        return [Model(one.name, ladder, profile.swarms) for one in served]
-    said = f"{prefix(held)}/"
-    return [
-        Model(one.name, ladder if one.efforts else (), profile.swarms)
-        for one in catalogue(litellm, _unasked)
-        if one.name.startswith(said)
-    ]
-
-
-def _unasked(*_said: object) -> str:
-    """What litellm's catalogue is read with, which runs nothing."""
-    return ""
 
 
 def _asking(
@@ -619,7 +565,6 @@ class _Asking(NamedTuple):
 
     read: Callable[[Profile, Callable[..., str]], list[Model]] | None
     advisory: tuple[str, ...]
-    unladdered: bool
 
 
 def _asked_how(cli: str) -> _Asking:
@@ -633,5 +578,5 @@ def _asked_how(cli: str) -> _Asking:
     packaged = harnessed.capable(cli, harnessed.CanListModels)
     if packaged is not None:
         said = packaged.listing()
-        return _Asking(said.read, said.advisory, said.unladdered)
-    return _Asking(None, (), unladdered=False)
+        return _Asking(said.read, said.advisory)
+    return _Asking(None, ())

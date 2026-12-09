@@ -2692,6 +2692,13 @@
    "text": "the fields a driver keeps for rare needs; shown once any is set",
    "zh-Hans": "驱动为少见需求保留的字段；只要有一项已设置就会显示",
    "zh-Hant": "驅動為少見需求保留的欄位；只要有一項已設定就會顯示"
+  },
+  {
+   "wants": "the status of a CLI or harness that this machine does not have installed",
+   "where": "a short status beside a name in a list or form, capital start, no full stop",
+   "text": "Not installed",
+   "zh-Hans": "未安装",
+   "zh-Hant": "未安裝"
   }
  ],
  "model": "gcp/google/gemini-4-argon"

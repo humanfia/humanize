@@ -169,9 +169,6 @@ PROFILE = Profile(
     # endpoint, Gemini's, Vertex -- falls back to those two names, and a turn there is
     # given whichever model it names regardless.
     endpoint="OPENAI_BASE_URL",
-    # And the OpenAI way below is how the local LiteLLM gateway is spoken to, at its
-    # default of Chat Completions, which is `--auth-type openai` on every turn's line.
-    routes="openai-gateway",
     ways=(
         # No sign-in of its own any more. Qwen OAuth's free tier was discontinued on
         # 2026-04-15, and 0.24.7 refuses `--auth-type qwen-oauth` with that sentence even

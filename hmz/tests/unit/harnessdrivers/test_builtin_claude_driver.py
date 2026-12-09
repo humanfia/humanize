@@ -70,7 +70,6 @@ def test_its_profile_is_well_formed() -> None:
     for host in profile.hosts:
         assert host == host.lower()
         assert "/" not in host
-    assert profile.routes in {one.name for one in profile.ways}
 
 
 @pytest.mark.parametrize(
@@ -175,5 +174,5 @@ def test_it_lists_models_and_reads_traces_with_its_own_modules() -> None:
     listing = ClaudeDriver().listing()
 
     assert listing.advisory == ()
-    assert not listing.unladdered
+
     assert ClaudeDriver().collect(Path("/nowhere"), None, None, (0.0, 1.0)) == []

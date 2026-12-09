@@ -133,9 +133,6 @@ PROFILE = Profile(
     # whose ids a turn names bare and the driver spells `gateway/<id>` -- so what that
     # endpoint lists is what a turn of the account may name.
     endpoint="OPENCODE_GATEWAY_URL",
-    # And the OpenAI one is how the local LiteLLM gateway is spoken to: opencode speaks
-    # Chat Completions to it, as that same provider of its config.
-    routes="openai-gateway",
     ways=(
         Way(
             name="login",

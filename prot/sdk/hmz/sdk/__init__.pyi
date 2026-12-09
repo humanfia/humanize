@@ -578,17 +578,11 @@ class Accounts:
     calls the daemon, started where none runs, and raises `OSError` where it cannot be reached.
     """
 
-    GATEWAY: str
-    """`"LiteLLM"`: the group of the ways in through the local LiteLLM gateway."""
-
     def all(self, cli: str = "") -> list[Provider]:
         """Every account somebody made, or every one of `cli`, by backend then name."""
 
     def ways(self, cli: str) -> tuple[Way, ...]:
         """Every way the backend can be signed into, in offer order; `()` for an unknown one."""
-
-    def wants(self, cli: str) -> str:
-        """The command adding the `litellm` extra where gateway ways wait on it, else `""`."""
 
     def way(self, cli: str, name: str) -> Way | None: ...
     def find(self, cli: str, name: str) -> Provider | None:
@@ -1276,7 +1270,7 @@ class Provider:
 
 @type_check_only
 class Way:
-    """`group` is `Accounts.GATEWAY` for a way through the gateway, else `""`.
+    """One way into a backend.
 
     `terminal` is whether the way runs the backend's own sign-in, which only a terminal can
     make and `Accounts.make` refuses.
@@ -1284,7 +1278,6 @@ class Way:
 
     name: str
     about: str
-    group: str
     terminal: bool
     asks: tuple[Asked, ...]
 

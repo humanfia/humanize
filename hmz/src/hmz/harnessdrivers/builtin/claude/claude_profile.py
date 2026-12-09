@@ -194,10 +194,6 @@ PROFILE = Profile(
     # so what it serves is what a turn may name. The cloud gateways have base URLs of
     # their own, and none of them answers `/v1/models` in a shape this reads.
     endpoint="ANTHROPIC_BASE_URL",
-    # And the same way is how the local LiteLLM gateway is spoken to, for an account made
-    # by any of litellm's ways: Claude Code speaks Anthropic's protocol to it, and it
-    # speaks the account's onward.
-    routes="anthropic-gateway",
     # Sign-ins first, then a credential of Anthropic's own, then an endpoint of somebody
     # else's, then a cloud's -- each set up the way Claude Code's own docs set it up, and
     # each checked against what 2.1.288 reads: `strings` of the binary names every

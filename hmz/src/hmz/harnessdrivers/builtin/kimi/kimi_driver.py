@@ -150,11 +150,6 @@ PROFILE = Profile(
     # move Kimi's own service: each of those ways builds a provider out of it in memory
     # and makes it the default, so it is where the turns of such an account go.
     endpoint="KIMI_MODEL_BASE_URL",
-    # And the OpenAI way below is how the local LiteLLM gateway is spoken to, at its
-    # default of Chat Completions -- with the model the agent runs as the one it names,
-    # which the driver says (`kimi_agent.py`), there being no answer to that for the
-    # gateway to give.
-    routes="openai-gateway",
     # Every way but the login is the one provider 2.1.1 builds out of `KIMI_MODEL_*` in
     # memory and makes the default, so nothing is written to the `config.toml` of the home
     # every account shares. What tells them apart is `KIMI_MODEL_PROVIDER_TYPE`: its env

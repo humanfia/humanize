@@ -299,6 +299,5 @@ def test_every_builtin_profile_is_well_formed_and_takes_its_own_ladder(
     for way in profile.ways:
         assert way.name
         assert way.about
-    assert not profile.routes or profile.routes in {one.name for one in profile.ways}
     for rung in profile.efforts:
         assert profile.takes(rung)

@@ -23,7 +23,6 @@ KEY = {"env": "ANTHROPIC_API_KEY", "about": "key", "secret": True, "fixed": ""}
 
 #: What `accounts.list` answers: one account made, and the machine's own sign-in.
 ACCOUNTS: dict[str, Any] = {
-    "gateway": "LiteLLM",
     "accounts": [
         {
             "cli": "claude",
@@ -53,14 +52,12 @@ ACCOUNTS: dict[str, Any] = {
                 {
                     "name": "key",
                     "about": "an API key",
-                    "group": "",
                     "terminal": False,
                     "asks": [KEY, {**KEY, "env": "BASE", "fixed": "https://x"}],
                 }
             ],
-            "wants": "",
         },
-        {"cli": "codex", "ways": [], "wants": "uv pip install litellm"},
+        {"cli": "codex", "ways": []},
     ],
 }
 
@@ -219,7 +216,6 @@ def test_accounts_are_listed_by_their_names_alone(calls: mock.Mock) -> None:
     assert accounts.find("claude", "work") == work
     assert accounts.find("claude", "home") is None
     assert accounts.serves(work) == ("pi",)
-    assert accounts.wants("codex") == "uv pip install litellm"
     assert accounts.ways("gone") == ()
     assert accounts.way("gone", "key") is None
 

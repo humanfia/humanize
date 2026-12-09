@@ -90,7 +90,6 @@ def test_its_pin_is_the_one_its_extra_installs() -> None:
 
 def test_its_accounts_are_made_by_its_own_ways_alone() -> None:
     assert LiteLLMDriver().accounting().ways == "own"
-    assert not LiteLLMDriver().accounting().versioned
 
 
 def test_its_state_is_the_conversations_humanize_keeps_for_it() -> None:

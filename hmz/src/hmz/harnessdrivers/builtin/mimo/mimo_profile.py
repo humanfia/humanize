@@ -84,9 +84,6 @@ PROFILE = Profile(
     # configuration a gateway way sets -- which is the driver's to spell, so what this
     # endpoint lists is what a turn may name.
     endpoint="MIMO_GATEWAY_URL",
-    # And the OpenAI one is how the local LiteLLM gateway is spoken to, as it is for
-    # opencode.
-    routes="openai-gateway",
     ways=(
         Way(
             name="login",

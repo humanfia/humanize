@@ -692,7 +692,7 @@ def test_ask_cursor_offers_the_rungs_its_list_spells() -> None:
         return said
 
     listing = CursorAgentDriver().listing()
-    assert (listing.advisory, listing.unladdered) == ((), False)
+    assert listing.advisory == ()
     assert tuple(listing.read(PROFILE, run)) == (
         Model("auto", ()),
         Model("gpt-5.2", ("xhigh", "low")),

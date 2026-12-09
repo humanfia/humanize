@@ -38,7 +38,6 @@ SETTINGS: dict[str, Any] = {
 }
 
 ACCOUNTS: dict[str, Any] = {
-    "gateway": "LiteLLM",
     "accounts": [
         {
             "cli": "claude",
@@ -54,12 +53,10 @@ ACCOUNTS: dict[str, Any] = {
     "backends": [
         {
             "cli": "claude",
-            "wants": "",
             "ways": [
                 {
                     "name": "key",
                     "about": "an Anthropic API key, from the console",
-                    "group": "",
                     "terminal": False,
                     "asks": [
                         {
@@ -235,13 +232,11 @@ def test_accounts_are_listed_with_the_ways_in(client: mock.Mock) -> None:
     key = Way(
         "key",
         "an Anthropic API key, from the console",
-        "",
         terminal=False,
         asks=(Ask("ANTHROPIC_API_KEY", "the API key", secret=True, fixed=""),),
     )
-    assert listing.gateway == "LiteLLM"
     assert listing.accounts == (work,)
-    assert listing.backends == (Backend("claude", (key,), ""),)
+    assert listing.backends == (Backend("claude", (key,)),)
     assert listing.account("claude", "work") == work
     assert listing.account("claude", "home") is None
     assert listing.backend("codex") is None

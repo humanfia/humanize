@@ -59,7 +59,6 @@ def test_its_models_are_the_two_it_ships_pointed_at_asked_of_nothing() -> None:
     assert listing.advisory == ("qwen3-coder-plus", "qwen3-coder-flash")
     assert [one.name for one in read] == list(listing.advisory)
     assert all(one.efforts == PROFILE.efforts for one in read)
-    assert not listing.unladdered
 
 
 def test_a_session_of_its_own_is_found_by_its_log_and_carried_on() -> None:
@@ -79,6 +78,5 @@ def test_its_profile_is_well_formed() -> None:
     assert PROFILE.efforts == ("max", "xhigh", "high", "medium", "low", "none")
     assert all("{ident}" in one for one in PROFILE.logs)
     assert PROFILE.endpoint in PROFILE.accounts()
-    assert PROFILE.routes in {one.name for one in PROFILE.ways}
     for rung in PROFILE.efforts:
         assert PROFILE.takes(rung)

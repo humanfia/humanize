@@ -48,9 +48,6 @@ def _local() -> Client:
 class Accounts:
     """Every account this machine's daemon holds, the ways into each harness, and its models."""
 
-    #: The heading the ways in through the local LiteLLM gateway are listed under.
-    GATEWAY = "LiteLLM"
-
     def _listing(self) -> Listing:
         with _local() as client:
             return client.accounts.list()
@@ -74,11 +71,6 @@ class Accounts:
         """How a harness can be signed into, in the order it offers them; `()` for none."""
         backend = self._listing().backend(cli)
         return backend.ways if backend is not None else ()
-
-    def wants(self, cli: str) -> str:
-        """The line adding the `litellm` extra where the gateway's ways wait on it, else ""."""
-        backend = self._listing().backend(cli)
-        return backend.wants if backend is not None else ""
 
     def way(self, cli: str, name: str) -> Way | None:
         """The way into a harness called that, or None."""

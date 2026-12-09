@@ -6,9 +6,6 @@
 
 import { t } from '../../i18n.js'
 
-/** What stands before the way of a harness that is reached through the gateway. */
-const GATEWAY = 'through a local LiteLLM gateway: '
-
 const SAID = new Map([
   ['sign in to a Claude subscription, as `claude auth login` does', t('sign in to a Claude subscription, as `claude auth login` does')],
   ['sign in to an Anthropic Console account, billed per token, as `claude auth login --console` does', t('sign in to an Anthropic Console account, billed per token, as `claude auth login --console` does')],
@@ -137,6 +134,5 @@ const SAID = new Map([
  */
 export function signSaid(about) {
   const said = String(about || '')
-  if (said.startsWith(GATEWAY)) return t('through a local LiteLLM gateway: {way}', { way: signSaid(said.slice(GATEWAY.length)) })
   return SAID.get(said) || said
 }

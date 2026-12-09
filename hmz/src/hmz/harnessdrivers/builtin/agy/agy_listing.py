@@ -14,12 +14,7 @@ if TYPE_CHECKING:
 
     from hmz.harnessdrivers import Profile
 
-__all__ = ["UNLADDERED", "listed"]
-
-#: Whether its way of being pointed at a gateway takes no effort for any model: agy refuses
-#: `--effort` for every model of `AGY_LLM_GATEWAY_MODELS`, which is the whole of what it may
-#: name there (1.3.3) -- so a model offered at a rung would be every turn refused.
-UNLADDERED = True
+__all__ = ["listed"]
 
 
 def listed(profile: Profile, run: Callable[..., str]) -> list[Model]:

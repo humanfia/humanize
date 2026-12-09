@@ -1797,16 +1797,10 @@ class GrokBuildAgent(AgentBase):
         one. Never for an agent on another machine, whose commands there would inherit it:
         :meth:`GrokBuildSession._model` refuses that turn instead.
 
-        And for an account a local LiteLLM gateway holds, the gateway as an endpoint speaking
-        chat completions: the one protocol it speaks to every provider behind it, where
-        `responses`, the gateway way's own answer, is one it speaks to some.
-
         Returns:
           The variables to add.
         """
         added = {**super().environment(), "GROK_FOLDER_TRUST": "0"}
-        if self.gateway is not None:
-            added[_SPEAKS] = "chat_completions"
         hushed = self.hushed()
         said = {k: v for k, v in os.environ.items() if k not in hushed} | added
         key = said.get(_KEY, "")

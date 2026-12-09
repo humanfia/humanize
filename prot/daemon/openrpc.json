@@ -7898,7 +7898,7 @@
     {
       "name": "accounts.list",
       "summary": "Every account, by its names.",
-      "description": "gateway (`LiteLLM`), accounts (cli, name, way, sets, made, models, asked, serves) and backends. No answer carries the value of an account's variable.",
+      "description": "accounts (cli, name, way, sets, made, models, asked, serves) and backends. No answer carries the value of an account's variable.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -11620,12 +11620,10 @@
       "Accounts": {
         "type": "object",
         "required": [
-          "gateway",
           "accounts",
           "backends"
         ],
         "properties": {
-          "gateway": {},
           "accounts": {},
           "backends": {}
         }

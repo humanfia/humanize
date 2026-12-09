@@ -4,15 +4,14 @@ mimocode is opencode under another name (:mod:`.mimo_agent`), with a profile of 
 (:mod:`.mimo_profile`), and can do what opencode's driver can, each under its own name: be
 asked which models it runs as opencode is, have its sessions read into a trace and listed for a
 chat out of a database of its own name -- the same three tables, read by opencode's readers --
-keep its state in five directories of its own, and be pointed at a local gateway with `/v1`
-after it.
+and keep its state in five directories of its own.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from hmz.harnessdrivers import Accounting, Adoption, Listing, Mirroring
+from hmz.harnessdrivers import Adoption, Listing, Mirroring
 from hmz.harnessdrivers.builtin.mimo.mimo_agent import (
     MimoCodeAgent,
     MimoCodeAgentConfig,
@@ -48,9 +47,6 @@ _MIRRORING = Mirroring(
         "~/.local/state/mimocode",
     )
 )
-
-#: Its SDKs take a base URL with the API's version in it, and add only the operation.
-_ACCOUNTING = Accounting(versioned=True)
 
 
 class MimoDriver:
@@ -88,7 +84,3 @@ class MimoDriver:
     def mirroring(self) -> Mirroring:
         """What of it stays on this machine: its five directories."""
         return _MIRRORING
-
-    def accounting(self) -> Accounting:
-        """How it is pointed at a local gateway: with `/v1` after it."""
-        return _ACCOUNTING

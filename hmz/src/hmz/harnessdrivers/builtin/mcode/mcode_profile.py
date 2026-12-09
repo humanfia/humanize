@@ -83,10 +83,9 @@ PROFILE = Profile(
     # A flow's own go into its own, in the virtual home each turn is started in, beside
     # links to the user's.
     lodges="skills",
-    # What it rewrites: `config.yaml`, where `mcode provider add` puts the provider a
-    # LiteLLM gateway is added as (:mod:`.mcode_agent`); and `mcp.json`,
-    # where the flow's own callbacks are added as one more MCP server. Copies in that
-    # virtual home, which go with the turn.
+    # What it rewrites: `config.yaml`, where `mcode provider add` puts a provider; and
+    # `mcp.json`, where the flow's own callbacks are added as one more MCP server. Copies
+    # in that virtual home, which go with the turn.
     rewrites=("config.yaml", "mcp.json"),
     # Everything an account is: `config.yaml` holds a key and every provider added to it,
     # and `auth/` what a sign-in leaves -- a directory per build, and the lock two of its
@@ -118,11 +117,6 @@ PROFILE = Profile(
         Sign("refused", r"sign in to minimax"),
         Sign("refused", r"oauth bearer is not synced"),
     ),
-    # The local LiteLLM gateway is an endpoint speaking OpenAI's chat completions, the one
-    # protocol it speaks for every provider behind it. The way's command is not run for
-    # it: the driver adds the gateway as a provider of its own, under the gateway's port,
-    # once a turn names the model (:mod:`.mcode_agent`).
-    routes="openai-gateway",
     ways=(
         Way(
             name="login",

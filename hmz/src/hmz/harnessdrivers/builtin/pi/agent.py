@@ -529,24 +529,7 @@ class PiSession(StreamSessionBase):
             "--session-id",
             pinned,
         ]
-        from hmz.harnessdrivers.engine import providers
-
-        if self._agent.anchor is not None and providers.routed(self._agent.provider):
-            # Refused before its gateway is started for nothing, for the reason below.
-            msg = (
-                f"pi: the {config.provider} account goes through a local LiteLLM gateway, "
-                "which pi reads only from models.json on the machine it runs on, and this "
-                "turn runs on another one: run this agent here"
-            )
-            raise ValueError(msg)
         said = dict(self._agent.environment())
-        through = self._agent.gateway
-        if through is not None:
-            # A gateway of litellm's was made with no model in mind, and serves whichever one
-            # a turn names: that one is the provider's, declared as the turn names it -- a
-            # catalogue's `openai/gpt-5` as well as a bare id -- so it is one pi finds by its
-            # whole id under `--provider`.
-            said["PI_GATEWAY_MODEL"] = config.model
         if (gateway := _gateway(said)) is not None:
             # An account on a gateway is one provider of pi's own, declared in the copy of
             # its `models.json` in the virtual home the process starts in (:meth:`_merges`),

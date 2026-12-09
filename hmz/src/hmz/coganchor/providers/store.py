@@ -42,7 +42,6 @@ __all__ = [
     "find",
     "hushed",
     "providers",
-    "routed",
     "serves",
     "swaps",
     "ways",
@@ -78,15 +77,10 @@ def ways(cli: str) -> tuple[Way, ...]:
     Returns:
       What that backend offers, in the order it offers them, and variables of your own last
       where that backend accepts arbitrary credentials -- as its driver's
-      :class:`~hmz.coganchor.harnessed.Accounting` says: one whose ways are `routed` takes
-      only the ways it names and the gateway below, one whose are `own` only those it names,
-      its turns being handed the account rather than an environment to read it from. Every
-      way litellm has in besides, through a local gateway, for a backend that can be spoken
-      to through one -- while the gateway can be started here at all. Nothing at all for a
-      name no backend answers to.
+      :class:`~hmz.coganchor.harnessed.Accounting` says: one whose ways are `own` takes only
+      those it names. Nothing at all for a name no backend answers to.
     """
     from hmz.coganchor import harnessed
-    from hmz.coganchor.gateway import gatewayable
 
     profile = backends.named(cli)
     if profile is None:
@@ -95,10 +89,7 @@ def ways(cli: str) -> tuple[Way, ...]:
     ways = packaged.accounting().ways if packaged is not None else "any"
     if ways == "own":
         return profile.ways
-    through = backends.routed(profile) if gatewayable() else ()
-    if ways == "routed":
-        return (*profile.ways, *through)
-    return (*profile.ways, *through, ENV)
+    return (*profile.ways, ENV)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -591,32 +582,10 @@ def hushed(
 
     Returns:
       The variables to take away: nothing at all where there is no provider or no backend.
-      For an account held by a local gateway, what the account sets as well: those are the
-      gateway's, and the CLI is handed the gateway instead.
     """
     if provider is None or profile is None:
         return frozenset()
-    if routed(provider):
-        return profile.hushes() | set(provider.env)
     return profile.hushes() - set(provider.env)
-
-
-def routed(provider: Provider | None) -> bool:
-    """Whether a turn under this account goes through a local LiteLLM gateway.
-
-    Args:
-      provider: The account, or None for none.
-
-    Returns:
-      Whether it was made by one of the ways :func:`hmz.coganchor.backends.routed` makes, for
-      a backend other than one made by its own ways alone, as litellm is
-      (:func:`hmz.coganchor.backends.owned`).
-    """
-    return (
-        provider is not None
-        and bool(backends.upstream(provider.way))
-        and not backends.owned(provider.cli)
-    )
 
 
 def composed(
@@ -634,10 +603,9 @@ def composed(
       profile: The backend, or None for a CLI nothing is written down about.
 
     Returns:
-      The variables. For an account held by a local gateway, none of the account's: the CLI
-      reaches the gateway on loopback, which is the agent's to add where it starts one.
+      The variables.
     """
     gone = hushed(provider, profile)
-    return {name: value for name, value in os.environ.items() if name not in gone} | (
-        {} if routed(provider) else environ(provider)
-    )
+    return {
+        name: value for name, value in os.environ.items() if name not in gone
+    } | environ(provider)
