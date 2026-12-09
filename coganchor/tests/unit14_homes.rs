@@ -998,8 +998,12 @@ fn a_pi_models_file_that_is_not_plain_json_is_refused() {
     write(&tmp.path.join("models.json"), "{ // theirs\n}\n");
     let said = json!({"named": "humanize-x", "declared": {"baseUrl": "http://gw"}});
 
-    let error =
-        mergers::merge("hmz.harnessdrivers.builtin.pi.agent:_declare", &tmp.path, &said).expect_err("refused");
+    let error = mergers::merge(
+        "hmz.harnessdrivers.builtin.pi.agent:_declare",
+        &tmp.path,
+        &said,
+    )
+    .expect_err("refused");
 
     assert!(
         error
@@ -1012,8 +1016,12 @@ fn a_pi_models_file_that_is_not_plain_json_is_refused() {
             .contains(r#"{"humanize-x": {"baseUrl": "http://gw"}}"#)
     );
     write(&tmp.path.join("models.json"), "{\"providers\": []}");
-    let error =
-        mergers::merge("hmz.harnessdrivers.builtin.pi.agent:_declare", &tmp.path, &said).expect_err("refused");
+    let error = mergers::merge(
+        "hmz.harnessdrivers.builtin.pi.agent:_declare",
+        &tmp.path,
+        &said,
+    )
+    .expect_err("refused");
     assert!(error.to_string().contains("holds no providers by name"));
 }
 
