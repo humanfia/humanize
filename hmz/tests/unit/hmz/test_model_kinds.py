@@ -25,6 +25,7 @@ from hmz.model.kinds import EnvDriverKind, HarnessKind
         (HarnessKind.OMP, "omp"),
         (HarnessKind.AGY, "agy"),
         (HarnessKind.DSH, "dsh"),
+        (HarnessKind.DEVIN, "devin"),
         (HarnessKind.LITELLM, "litellm"),
         (HarnessKind.ACP, "acp"),
     ],
@@ -44,7 +45,7 @@ def test_any_harness_drivers_id_is_a_harness() -> None:
     assert kind == "my-cli"
     assert kind.value == "my-cli"
     assert kind not in tuple(HarnessKind)
-    assert len(HarnessKind) == 15
+    assert len(HarnessKind) == 16
     assert HarnessKind.CURSOR_AGENT.name == "CURSOR_AGENT"
     assert repr(HarnessKind.CLAUDE) == "<HarnessKind.CLAUDE: 'claude'>"
 

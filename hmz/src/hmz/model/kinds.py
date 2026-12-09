@@ -57,6 +57,7 @@ class HarnessKind(str, metaclass=_Harnesses):
     OMP: ClassVar[HarnessKind]
     AGY: ClassVar[HarnessKind]
     DSH: ClassVar[HarnessKind]
+    DEVIN: ClassVar[HarnessKind]
     #: A model called directly, one chat completion a turn over the session's history: no
     #: CLI, no tools, no filesystem, and so no environment -- `env` on its turns is None.
     LITELLM: ClassVar[HarnessKind]
@@ -107,6 +108,7 @@ for _name, _id in (
     ("OMP", "omp"),
     ("AGY", "agy"),
     ("DSH", "dsh"),
+    ("DEVIN", "devin"),
     ("LITELLM", "litellm"),
     ("ACP", "acp"),
 ):

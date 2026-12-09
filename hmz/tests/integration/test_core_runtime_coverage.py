@@ -94,6 +94,7 @@ NOT_CONNECTED = {
     # The command an error tells the user to run to install a harness, which hmz never runs.
     "omp.sh": "the install command of `omp`, shown to the user",
     "cursor.com": "the install command of `cursor-agent`, shown to the user",
+    "cli.devin.ai": "the install command of `devin`, shown to the user",
 }
 
 

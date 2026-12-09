@@ -103,6 +103,7 @@ __all__ = [
     "CodexAgent",
     "CursorAgent",
     "DeepSeekHarnessAgent",
+    "DevinAgent",
     "ForkAgentMixin",
     "ForkInPlaceAgentMixin",
     "GoalCommandAgentMixin",
@@ -1042,6 +1043,12 @@ class DeepSeekHarnessAgent(HarnessAgent, GoalCommandAgentMixin, Protocol):
     driver: ClassVar[str] = "dsh"
 
 
+class DevinAgent(HarnessAgent, Protocol):
+    """Devin CLI, with everything it can do."""
+
+    driver: ClassVar[str] = "devin"
+
+
 class LiteLLMAgent(HarnessAgent, ForkAgentMixin, Protocol):
     """A model called through litellm, with everything it can do: its turns take no `env`.
 
@@ -1170,6 +1177,7 @@ HARNESS_AGENTS: Mapping[HarnessKind, type] = _Harnessed(
         HarnessKind.OMP: OhMyPiAgent,
         HarnessKind.AGY: AntigravityAgent,
         HarnessKind.DSH: DeepSeekHarnessAgent,
+        HarnessKind.DEVIN: DevinAgent,
         HarnessKind.LITELLM: LiteLLMAgent,
         HarnessKind.ACP: AcpAgent,
     },

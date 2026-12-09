@@ -25,7 +25,13 @@ filesystem:
     - "{driver:root}/hmz.toml"  # [driver] object, and the stamp a driver is reloaded by
     - "{driver:root}/**"  # the driver's modules, imported
     - "{driver:site}/**"  # what it depends on, imported, and the .pth files there
-    - "{harness:home}/**"  # used by hmz's built-in drivers, each its own home, read for a trace, a chat's list, its models and its sessions: claude ~/.claude and ~/.claude.json, codex ~/.codex, dsh ~/.dsh, grok ~/.grok, kimi ~/.kimi-code, pi ~/.pi/agent, omp ~/.omp/agent, qwen ~/.qwen, opencode ~/.local/share/opencode, mimo ~/.local/share/mimocode, cursor-agent ~/.cursor, mcode ~/.minimax, agy ~/.gemini/antigravity-cli (its conversations, their summaries and the workspaces they were opened in, read-only)
+    - "{harness:home}/**"  # used by hmz's built-in drivers, each its own home, read for a trace, a chat's list, its models and its sessions: claude ~/.claude and ~/.claude.json, codex ~/.codex, dsh ~/.dsh, grok ~/.grok, kimi ~/.kimi-code, pi ~/.pi/agent, omp ~/.omp/agent, qwen ~/.qwen, opencode ~/.local/share/opencode, mimo ~/.local/share/mimocode, devin ~/.local/share/devin, cursor-agent ~/.cursor, mcode ~/.minimax, agy ~/.gemini/antigravity-cli (its conversations, their summaries and the workspaces they were opened in, read-only)
+    - /Library/Application Support/Devin/system.json  # used by hmz's built-in devin driver: the managed system policy Devin CLI runs under, read for enterprise_host and never written
+    - ${PROGRAMDATA}/Devin/system.json  # used by hmz's built-in devin driver: the same, on Windows
+    - /etc/devin/system.json  # used by hmz's built-in devin driver: the same, elsewhere
+    - ${XDG_CONFIG_HOME}/devin/**  # used by hmz's built-in devin driver: its config and user skills
+    - ${HOME}/.config/devin/**  # used by hmz's built-in devin driver: the same, where XDG_CONFIG_HOME is unset
+    - ${DEVIN_SESSIONS_DIR}/**  # used by hmz's built-in devin driver: its session store where moved, sessions.db and sessions/, read for a trace and a chat's list
     - /Library/Managed Preferences/com.anthropic.claudecode.plist  # used by hmz's built-in claude driver: the managed settings Claude Code runs under, read and never written
     - /Library/Managed Preferences/${USER}/com.anthropic.claudecode.plist  # used by hmz's built-in claude driver: the same, the user's
     - /Library/Application Support/ClaudeCode/**  # used by hmz's built-in claude driver: managed-settings.json, its drop-ins and managed-mcp.json
@@ -52,11 +58,11 @@ filesystem:
     - ${DSH_AGENTS_HOME}/skills/**  # used by hmz's built-in dsh driver: the same, the user's, ~/.agents by default
     - ${DSH_BUNDLED_SKILL_DIR}/**  # used by hmz's built-in dsh driver: the same, bundled
   write:
-    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in agy driver: Humanize's agents, written into the agents/ of the virtual home a process of agy starts in
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in agy and devin drivers: agy's agents in its virtual home, and devin's isolated --config file per fenced session
   create:
-    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in agy driver: the same
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in agy and devin drivers: the same
   delete: []
-  tmpdir: true  # used by hmz's built-in agy driver: ~hmz.* per agent and per session, the plugin carrying the flow's callbacks, removed with it
+  tmpdir: true  # used by hmz's built-in agy and devin drivers: agy's ~hmz.* callback plugins and devin's isolated --config directory, removed with the session
 
 network:
   outbound:
@@ -81,7 +87,10 @@ env:
     - MINIMAX_DATA_DIR  # used by hmz's built-in mcode driver: the same
     - PI_CODING_AGENT_DIR  # used by hmz's built-in pi and omp drivers: the same
     - QWEN_HOME  # used by hmz's built-in qwen driver: the same
-    - XDG_DATA_HOME  # used by hmz's built-in opencode and mimo drivers: the same
+    - XDG_DATA_HOME  # used by hmz's built-in opencode, mimo and devin drivers: the same
+    - XDG_CONFIG_HOME  # used by hmz's built-in devin driver: where its user configuration and skills live
+    - DEVIN_SESSIONS_DIR  # used by hmz's built-in devin driver: where its session store is moved
+    - DEVIN_SESSION_STORE  # used by hmz's built-in devin driver: whether sessions are stored as SQLite or files
     - OPENCODE_CONFIG  # used by hmz's built-in opencode driver: the configuration it is started with
     - OPENCODE_CONFIG_CONTENT  # used by hmz's built-in opencode driver: the same, inline, merged over
     - "{opencode:env}"  # used by hmz's built-in opencode driver: each variable its configuration names
@@ -101,7 +110,9 @@ env:
     - KIMI_CODE_HOME  # used by hmz's built-in kimi driver: the same
     - PI_CODING_AGENT_DIR  # used by hmz's built-in pi and omp drivers: the same
     - QWEN_HOME  # used by hmz's built-in qwen driver: the same
-    - XDG_DATA_HOME  # used by hmz's built-in opencode and mimo drivers: the same
+    - XDG_DATA_HOME  # used by hmz's built-in opencode, mimo and devin drivers: the same
+    - WINDSURF_API_KEY  # used by hmz's built-in devin driver: Devin/Windsurf API key or session token read by devin acp
+    - DEVIN_SESSION_STORE  # used by hmz's built-in devin driver: session storage backend (sqlite or files)
     - CLAUDE_CODE_DISABLE_AUTO_MEMORY  # used by hmz's built-in claude driver
     - CLAUDE_CODE_DISABLE_BACKGROUND_TASKS  # used by hmz's built-in claude driver
     - CLAUDE_CODE_NO_MODEL_FALLBACK  # used by hmz's built-in claude driver
@@ -156,6 +167,7 @@ subprocess:
     - grok  # used by hmz's built-in grok driver: the CLI
     - qwen  # used by hmz's built-in qwen driver: the CLI
     - agy  # used by hmz's built-in agy driver: the CLI, held open on --input-format stream-json or run once with --print, and `agy models`
+    - devin  # used by hmz's built-in devin driver: the CLI, held open on `acp --process-model in-process`, and `devin models list --format json`
     - "{dsh:runtime}"  # used by hmz's built-in dsh driver: the runtime the DeepSeek Harness SDK bundles
     - "{settings:acp}"  # used by hmz's built-in acp driver: a CLI added by hand, its command verbatim
   ipc: []
