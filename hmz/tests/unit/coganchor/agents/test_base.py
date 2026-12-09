@@ -856,7 +856,7 @@ def test_a_harness_on_another_machine_has_its_virtual_home_built_there(
         (tmp_path / name).mkdir()
         (tmp_path / name / "SKILL.md").write_text(f"{name}\n")
     agent.loads([Loaded("a", tmp_path / "a"), Loaded("b", tmp_path / "b")])
-    merges = (("hmz.coganchor.agents.qwen:_merged", '{"x": 1}'),)
+    merges = (("hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged", '{"x": 1}'),)
 
     assert agent.homed() is None
     told = carried(
