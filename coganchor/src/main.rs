@@ -12,7 +12,12 @@ fn main() {
         Mode::Cog(args) => coganchor::cog::main(args),
         Mode::Anchor(args) => coganchor::anchor::main(args),
         Mode::Controller(args) => coganchor::controller::main(args),
-        Mode::Attach(Attach::Anchor(args)) => coganchor::anchor::attach::main(args),
+        Mode::Attach(Attach::Anchor(args)) => {
+            coganchor::node::attach::main(coganchor::node::attach::Kind::Anchor, args)
+        }
+        Mode::Attach(Attach::Cog(args)) => {
+            coganchor::node::attach::main(coganchor::node::attach::Kind::Cog, args)
+        }
         Mode::Internal(Internal::Fence(args)) => coganchor::fence::main(args),
         Mode::Internal(Internal::Able(args)) => {
             let asked = coganchor::fence::Sandbox::of(args.sandbox.as_deref());

@@ -1,17 +1,23 @@
-//! A cog's turn as its control channel runs it: `turn.start` runs the
-//! program once, against the target edge the node brought up, its streams pipes (or a
-//! terminal) of its own whose bytes go back as `turn.output`, and its end as `turn.exited`.
+//! A control channel of the shared cog and the turns it runs: `turn.start` runs a program once,
+//! in a seat of its own -- its streams pipes (or a terminal) whose bytes go back as
+//! `turn.output`, its end as `turn.exited`, both naming the turn -- on a thread of its own, so
+//! that the turns of one channel, and of every channel, run side by side.
 //!
-//! The target edge's HTTP/2 connection is opened as the edge arrives ([`deliver`]), so the
-//! edge is up only once it is; the turn's client then rides it ([`RemoteClient::over`]) on the
-//! node's runtime.
+//! A plain turn runs its program here as it is ([`crate::cog::plain`]). Any other runs it
+//! against the target edge the controller brought up for it ([`crate::cog::run::turn`]): the
+//! edge's HTTP/2 connection is opened as the edge arrives ([`CogOps::deliver`]), so the edge is
+//! up only once it is, and the turn's client then rides it ([`RemoteClient::over`]) on the
+//! node's runtime. Each channel has edges of its own, by name, and so do its turns' targets.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Read as _, Write as _};
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
+use std::time::Duration;
 
 use base64::Engine as _;
 use serde_json::{Map, Value, json};
@@ -21,6 +27,8 @@ use crate::anchor::ExportTable;
 use crate::cli::CogArgs;
 use crate::client::{Edge, RemoteClient};
 use crate::cog::config::{AnchorConfig, Refusal as Unsettled};
+use crate::cog::drive::Signals;
+use crate::fence::seat::{Ended, Seat, Started};
 use crate::node::control::{Context, Notify, Ops, Refusal, refuse};
 use crate::node::edges::{BoxFuture, Delivered, Side};
 
@@ -29,22 +37,22 @@ type Answer = Result<Value, Refusal>;
 /// How much of the program's output one notification carries at most.
 const CHUNK: usize = 64 * 1024;
 
+/// How often `turn.start` looks whether its program has been forked yet.
+const FORKING: Duration = Duration::from_millis(5);
+
+/// How long a turn's output is waited for once its program has ended: what a program it left
+/// behind writes on its streams after that is not the turn's.
+const DRAINING: Duration = Duration::from_secs(5);
+
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The edges this cog is the client side of and has opened HTTP/2 on, by name.
-fn edges() -> MutexGuard<'static, HashMap<String, Edge>> {
-    static EDGES: OnceLock<Mutex<HashMap<String, Edge>>> = OnceLock::new();
-    locked(EDGES.get_or_init(Mutex::default))
-}
-
-/// The directories a cog's program keeps its state in under `--native`, as the exports S3
-/// serves them from on an edge whose server side the cog is: each
-/// `--project` directory in the order given, then `--tell`, each its own bucket `e<index>`.
-/// `None` where there are none.
+/// The directories a turn's program keeps its state in under `--native`, as the exports S3
+/// serves them from on an edge whose server side the cog is: each `--project` directory in
+/// the order given, then `--tell`, each its own bucket `e<index>`. `None` where there are none.
 pub fn state_dirs(args: &CogArgs) -> Result<Option<Arc<ExportTable>>, String> {
     let dirs = dirs_of(args);
     if dirs.is_empty() {
@@ -54,57 +62,7 @@ pub fn state_dirs(args: &CogArgs) -> Result<Option<Arc<ExportTable>>, String> {
     ExportTable::parse(&specs).map(|table| Some(Arc::new(table)))
 }
 
-/// Serves an edge this cog established: as its client side, HTTP/2 is opened on it at once
-/// and the edge kept for the turn, `ready` sent once it is up; as its server side, the cog's
-/// `Node` is served, and S3 on `state`, its state directories.
-pub fn deliver(edge: Delivered, state: Option<Arc<ExportTable>>) -> BoxFuture<()> {
-    Box::pin(async move {
-        if edge.side == Side::Server {
-            let able = crate::fence::Able {
-                fs: false,
-                net: false,
-            };
-            let grpc = crate::anchor::grpc::cog_services(state.clone(), able).prepare();
-            let _ = edge.ready.send(());
-            let served = match state {
-                Some(state) => {
-                    let s3 = crate::anchor::s3::service(ExportTable::clone(&state));
-                    crate::node::http::serve_h2(edge.carrier, grpc, s3).await
-                }
-                None => crate::node::http::serve_h2(edge.carrier, grpc.clone(), grpc).await,
-            };
-            if let Err(error) = served {
-                tracing::info!("edge {} ended: {error}", edge.edge);
-            }
-            return;
-        }
-        match Edge::watched(edge.carrier).await {
-            Ok((opened, driving)) => {
-                edges().insert(edge.edge.clone(), opened);
-                let _ = edge.ready.send(());
-                let _ = driving.await;
-                // An edge brought up again meanwhile has replaced this one: it stays.
-                let mut held = edges();
-                if held.get(&edge.edge).is_some_and(Edge::is_closed) {
-                    held.remove(&edge.edge);
-                }
-            }
-            Err(error) => tracing::warn!("edge {}: HTTP/2 did not start: {error}", edge.edge),
-        }
-    })
-}
-
-/// What a turn is handed while it runs.
-struct Running {
-    /// Where `turn.stdin` goes, in order, on a thread of its own: `None` closes it.
-    stdin: mpsc::Sender<Option<Vec<u8>>>,
-    /// The terminal it runs on, if any: what its window is set on.
-    master: Option<OwnedFd>,
-    /// Its pid, once forked.
-    agent: Arc<AtomicI32>,
-}
-
-/// The directories a cog's program keeps its state in under `--native`, in order: each
+/// The directories a turn's program keeps its state in under `--native`, in order: each
 /// `--project` directory as given, then `--tell`.
 fn dirs_of(args: &CogArgs) -> Vec<&str> {
     if !args.native {
@@ -121,41 +79,143 @@ fn dirs_of(args: &CogArgs) -> Vec<&str> {
     dirs
 }
 
-/// A cog's turn, run once.
+/// Serves an edge as its server side: the cog's `Node`, and S3 on `state`, the state
+/// directories of a turn's.
+pub fn serve_state(edge: Delivered, state: Option<Arc<ExportTable>>) -> BoxFuture<()> {
+    Box::pin(async move {
+        let able = crate::fence::Able {
+            fs: false,
+            net: false,
+        };
+        let grpc = crate::anchor::grpc::cog_services(state.clone(), able).prepare();
+        let _ = edge.ready.send(());
+        let served = match state {
+            Some(state) => {
+                let s3 = crate::anchor::s3::service(ExportTable::clone(&state));
+                crate::node::http::serve_h2(edge.carrier, grpc, s3).await
+            }
+            None => crate::node::http::serve_h2(edge.carrier, grpc.clone(), grpc).await,
+        };
+        if let Err(error) = served {
+            tracing::info!("edge {} ended: {error}", edge.edge);
+        }
+    })
+}
+
+/// A turn while it runs.
+struct Running {
+    /// Where `turn.stdin` goes, in order, on a thread of its own: `None` closes it.
+    stdin: mpsc::Sender<Option<Vec<u8>>>,
+    /// The terminal it runs on, if any: what its window is set on.
+    master: Option<OwnedFd>,
+    /// Its program, once forked here, and what was asked of it before.
+    started: Arc<Started>,
+    /// What it is sent where its program is not one of this machine's: a native turn's.
+    signals: Signals,
+    /// Whether its program runs on this machine, and so is forked here.
+    here: bool,
+    /// Set once it has ended.
+    over: Arc<AtomicBool>,
+}
+
+impl Running {
+    /// Sends `sig` to the program: its process group where it leads one, else the program
+    /// itself, once it is forked; or, where it is not this machine's, to the turn.
+    fn signal(&self, sig: i32) {
+        if self.over.load(Ordering::SeqCst) {
+            return;
+        }
+        if self.here {
+            self.started.signal(sig);
+        } else {
+            self.signals.heard(sig);
+        }
+    }
+
+    /// Ends the turn: its program killed, now or as soon as it is forked; or, where it is not
+    /// this machine's, given up -- twice over, once for its CLI and once for the turn.
+    fn end(&self) {
+        if self.here {
+            self.started.end();
+        } else {
+            self.signals.heard(libc::SIGINT);
+            self.signals.heard(libc::SIGINT);
+        }
+    }
+}
+
+/// One control channel of the cog: its turns, by the names the controller gives them, and its
+/// edges.
+#[derive(Default)]
 pub struct CogOps {
-    args: CogArgs,
-    started: AtomicBool,
-    running: Mutex<Option<Running>>,
+    /// The edges this channel is the client side of and has opened HTTP/2 on, by name.
+    edges: Mutex<HashMap<String, Edge>>,
+    /// What its edges serve as their server side: the state directories `state.offer` named.
+    state: Mutex<Option<Arc<ExportTable>>>,
+    turns: Mutex<HashMap<String, Arc<Running>>>,
+    /// Set once the channel has ended: no turn starts any more.
+    ended: AtomicBool,
 }
 
 impl CogOps {
-    pub fn new(args: CogArgs) -> Arc<CogOps> {
-        Arc::new(CogOps {
-            args,
-            started: AtomicBool::new(false),
-            running: Mutex::new(None),
+    pub fn new() -> Arc<CogOps> {
+        Arc::new(CogOps::default())
+    }
+
+    /// Serves an edge this channel established: as its client side, HTTP/2 is opened on it at
+    /// once and the edge kept for the channel's turns, `ready` sent once it is up; as its
+    /// server side, the cog's `Node`, and S3 on the state directories `state.offer` named.
+    pub fn deliver(self: &Arc<Self>, edge: Delivered) -> BoxFuture<()> {
+        if edge.side == Side::Server {
+            let state = locked(&self.state).clone();
+            return serve_state(edge, state);
+        }
+        let channel = Arc::clone(self);
+        Box::pin(async move {
+            match Edge::watched(edge.carrier).await {
+                Ok((opened, driving)) => {
+                    locked(&channel.edges).insert(edge.edge.clone(), opened);
+                    let _ = edge.ready.send(());
+                    let _ = driving.await;
+                    // An edge brought up again meanwhile has replaced this one: it stays.
+                    let mut held = locked(&channel.edges);
+                    if held.get(&edge.edge).is_some_and(Edge::is_closed) {
+                        held.remove(&edge.edge);
+                    }
+                }
+                Err(error) => tracing::warn!("edge {}: HTTP/2 did not start: {error}", edge.edge),
+            }
         })
     }
 
-    /// `state.pull {edge}` -> `{files}`: every file the cog at the server
-    /// side of `edge` keeps its state in, copied into this cog's own directory of the same
-    /// index.
+    /// `state.offer {options}` -> `{}`: what this channel's edges serve as their server side,
+    /// the state directories of a turn of `options`.
+    fn offer(&self, params: &Map<String, Value>) -> Answer {
+        let args = options_only("state.offer", params)?;
+        let state = state_dirs(&args).map_err(|said| refuse(400, said))?;
+        *locked(&self.state) = state;
+        Ok(json!({}))
+    }
+
+    /// `state.pull {edge, options}` -> `{files}`: every file the cog at the server side of
+    /// `edge` keeps its state in, copied into the state directory of the same index of a turn
+    /// of `options` here.
     fn pull(&self, params: &Map<String, Value>) -> BoxFuture<Answer> {
         let named = match params.get("edge") {
-            Some(Value::String(edge)) if params.len() == 1 => edge.clone(),
-            Some(_) if params.len() == 1 => {
-                return Box::pin(async { Err(refuse(-32602, "state.pull takes edge as a text.")) });
-            }
+            Some(Value::String(edge)) => edge.clone(),
             Some(_) => {
-                return Box::pin(async { Err(refuse(-32602, "state.pull takes only edge.")) });
+                return Box::pin(async { Err(refuse(-32602, "state.pull takes edge as a text.")) });
             }
             None => return Box::pin(async { Err(refuse(-32602, "state.pull needs edge.")) }),
         };
-        let edge = edges().get(&named).cloned();
-        let dirs: Vec<std::path::PathBuf> = dirs_of(&self.args)
-            .into_iter()
-            .map(std::path::PathBuf::from)
-            .collect();
+        let mut rest = params.clone();
+        rest.remove("edge");
+        let args = match options_only("state.pull", &rest) {
+            Ok(args) => args,
+            Err(refusal) => return Box::pin(async { Err(refusal) }),
+        };
+        let edge = locked(&self.edges).get(&named).cloned();
+        let dirs: Vec<PathBuf> = dirs_of(&args).into_iter().map(PathBuf::from).collect();
         Box::pin(async move {
             let edge = edge.ok_or_else(|| refuse(503, format!("The edge {named} is not up.")))?;
             crate::client::pull_state(&edge, &dirs)
@@ -165,33 +225,156 @@ impl CogOps {
         })
     }
 
-    fn start(&self, params: &Map<String, Value>, notify: Notify, context: Context) -> Answer {
-        if self.started.swap(true, Ordering::SeqCst) {
-            return Err(refuse(409, "This cog has already started its turn."));
-        }
+    /// `turn.start {turn, options, argv, target_edge?, cwd?, env?, tty?, winsize?}` ->
+    /// `{pid?}`, answered once the program has been forked here (`pid`), or has ended first,
+    /// or -- run on the target -- at once.
+    fn start(
+        self: &Arc<Self>,
+        params: &Map<String, Value>,
+        notify: Notify,
+        context: &Context,
+    ) -> BoxFuture<Answer> {
         let begun = self.begin(params, notify, context);
-        if begun.is_err() {
-            self.started.store(false, Ordering::SeqCst);
-        }
-        begun
+        Box::pin(async move {
+            let (running, refused) = begun?;
+            loop {
+                if !running.here {
+                    return Ok(json!({}));
+                }
+                let pid = running.started.told();
+                if pid > 0 {
+                    return Ok(json!({"pid": pid}));
+                }
+                if running.over.load(Ordering::SeqCst) {
+                    return match locked(&refused).take() {
+                        Some(error) => Err(crate::node::ops::failed(&error)),
+                        None => Ok(json!({})),
+                    };
+                }
+                tokio::time::sleep(FORKING).await;
+            }
+        })
     }
 
-    fn begin(&self, params: &Map<String, Value>, notify: Notify, context: Context) -> Answer {
-        let edge = context
-            .target_edge
-            .as_ref()
-            .and_then(|name| edges().get(name).cloned())
-            .ok_or_else(|| refuse(503, "The target edge is not up."))?;
-        let config = AnchorConfig::settle(&self.args).map_err(|why| match why {
-            Unsettled::Usage(said) | Unsettled::Failed(said) => refuse(400, said),
-        })?;
-        let tty = params.get("tty").and_then(Value::as_bool).unwrap_or(false);
+    #[allow(clippy::type_complexity)]
+    fn begin(
+        self: &Arc<Self>,
+        params: &Map<String, Value>,
+        notify: Notify,
+        context: &Context,
+    ) -> Result<(Arc<Running>, Arc<Mutex<Option<crate::proto::RemoteError>>>), Refusal> {
+        const METHOD: &str = "turn.start";
+        let known = [
+            "turn",
+            "options",
+            "argv",
+            "target_edge",
+            "cwd",
+            "env",
+            "tty",
+            "winsize",
+        ];
+        if let Some(other) = params.keys().find(|key| !known.contains(&key.as_str())) {
+            return Err(refuse(-32602, format!("{METHOD} takes no {other}.")));
+        }
+        let name = match params.get("turn") {
+            Some(Value::String(name)) if !name.is_empty() => name.clone(),
+            _ => return Err(refuse(-32602, "turn.start takes turn as a name.")),
+        };
+        let argv: Vec<OsString> = match params.get("argv") {
+            Some(Value::Array(words)) if !words.is_empty() => words
+                .iter()
+                .map(|word| word.as_str().map(OsString::from))
+                .collect::<Option<_>>()
+                .ok_or_else(|| refuse(-32602, "turn.start takes argv as texts."))?,
+            _ => return Err(refuse(-32602, "turn.start needs a program in argv.")),
+        };
+        let options = match params.get("options") {
+            Some(Value::Object(options)) => options.clone(),
+            None | Some(Value::Null) => Map::new(),
+            Some(_) => return Err(refuse(-32602, "turn.start takes options as an object.")),
+        };
+        let cwd = match params.get("cwd") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(cwd)) if cwd.starts_with('/') => Some(cwd.clone()),
+            Some(_) => return Err(refuse(-32602, "turn.start takes cwd as an absolute path.")),
+        };
+        let env = match params.get("env") {
+            None | Some(Value::Null) => None,
+            Some(Value::Object(env)) => Some(
+                env.iter()
+                    .map(|(name, value)| {
+                        value.as_str().map(|value| {
+                            (
+                                crate::proto::json::to_os(name),
+                                crate::proto::json::to_os(value),
+                            )
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| refuse(-32602, "turn.start takes env as an object of texts."))?,
+            ),
+            Some(_) => {
+                return Err(refuse(
+                    -32602,
+                    "turn.start takes env as an object of texts.",
+                ));
+            }
+        };
+        let tty = match params.get("tty") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(tty)) => *tty,
+            Some(_) => return Err(refuse(-32602, "turn.start takes tty as a boolean.")),
+        };
         let window = winsize(params)?;
+        // What the options are read against: the turn's environment and directory.
+        let _held = crate::fence::seat::hold(env.clone(), cwd.as_ref().map(PathBuf::from));
+        let mut args = crate::cog::options::of(METHOD, &options, &argv)
+            .map_err(|said| refuse(-32602, said))?;
+        if let Some(cwd) = &cwd
+            && !args.plain
+        {
+            crate::cog::options::rooted(&mut args, cwd);
+        }
+        // What the turn runs, settled before anything is started for it.
+        let how = if args.plain {
+            let plain =
+                crate::cog::plain::Plain::of(&args).map_err(|(_, said)| refuse(400, said))?;
+            How::Plain(Box::new(plain))
+        } else {
+            let config = AnchorConfig::settle(&args).map_err(|why| match why {
+                Unsettled::Usage(said) | Unsettled::Failed(said) => refuse(400, said),
+            })?;
+            let named = match params.get("target_edge") {
+                None | Some(Value::Null) => context.target_edge.clone(),
+                Some(Value::String(edge)) => Some(edge.clone()),
+                Some(_) => return Err(refuse(-32602, "turn.start takes target_edge as an edge.")),
+            };
+            let edge = named
+                .as_ref()
+                .and_then(|name| locked(&self.edges).get(name).cloned())
+                .ok_or_else(|| refuse(503, "The target edge is not up."))?;
+            // The target edge brought up again once it closes is the one called over from
+            // then on.
+            let follow: crate::client::Follow = {
+                let name = named.unwrap_or_default();
+                let channel = Arc::downgrade(self);
+                Box::new(move || {
+                    channel
+                        .upgrade()
+                        .and_then(|channel| locked(&channel.edges).get(&name).cloned())
+                })
+            };
+            let client = Arc::new(RemoteClient::following(Handle::current(), edge, follow));
+            How::Targeted(Box::new(config), client)
+        };
+        let here = !matches!(&how, How::Targeted(config, _) if config.native);
         let made =
             |why: std::io::Error| refuse(-32603, format!("Something went wrong here: {why}"));
-        let agent = Arc::new(AtomicI32::new(0));
         // The program's ends, and this side's: written to, read from, and the terminal's
-        // master where there is one.
+        // master where there is one. Made apart from any fork, so that no program another turn
+        // starts meanwhile holds one.
+        let making = crate::fence::seat::making();
         let (theirs, writing, reading, master): ([OwnedFd; 3], OwnedFd, Vec<(u8, OwnedFd)>, _) =
             if tty {
                 let pty = nix::pty::openpty(Some(&window), None).map_err(|e| made(e.into()))?;
@@ -218,79 +401,130 @@ impl CogOps {
                     None,
                 )
             };
-        let pumps: Vec<_> = reading
-            .into_iter()
-            .map(|(stream, from)| pump(notify.clone(), stream, from))
-            .collect();
-        let (stdin, inputs) = mpsc::channel::<Option<Vec<u8>>>();
-        std::thread::spawn(move || {
-            let mut to = File::from(writing);
-            for input in inputs {
-                match input {
-                    Some(data) => {
-                        if to.write_all(&data).is_err() {
-                            break;
+        drop(making);
+        let running = Arc::new(Running {
+            stdin: {
+                let (stdin, inputs) = mpsc::channel::<Option<Vec<u8>>>();
+                std::thread::spawn(move || {
+                    let mut to = File::from(writing);
+                    for input in inputs {
+                        match input {
+                            Some(data) => {
+                                if to.write_all(&data).is_err() {
+                                    break;
+                                }
+                            }
+                            None => break,
                         }
                     }
-                    None => break,
-                }
-            }
+                });
+                stdin
+            },
+            master,
+            started: Started::new(),
+            signals: Signals::handed(),
+            here,
+            over: Arc::new(AtomicBool::new(false)),
         });
-        // The target edge brought up again once it closes is the one called over from then on.
-        let follow: crate::client::Follow = {
-            let name = context.target_edge.clone().unwrap_or_default();
-            Box::new(move || edges().get(&name).cloned())
-        };
-        let client = Arc::new(RemoteClient::following(Handle::current(), edge, follow));
-        let told = Arc::clone(&agent);
-        std::thread::Builder::new()
+        {
+            let mut turns = locked(&self.turns);
+            if self.ended.load(Ordering::SeqCst) {
+                return Err(refuse(503, "The control channel has ended."));
+            }
+            if turns.contains_key(&name) {
+                return Err(refuse(409, format!("There is a turn {name} already.")));
+            }
+            turns.insert(name.clone(), Arc::clone(&running));
+        }
+        let refused = Arc::new(Mutex::new(None));
+        // Set once the turn has said its end, after which nothing more of its output is said.
+        let gate = Arc::new(Mutex::new(false));
+        let (pumped, pumping) = mpsc::channel::<()>();
+        let pumps = reading.len();
+        for (stream, from) in reading {
+            let said = Said {
+                notify: notify.clone(),
+                turn: name.clone(),
+                gate: Arc::clone(&gate),
+            };
+            pump(said, stream, from, pumped.clone());
+        }
+        drop(pumped);
+        let seat = Seat::turn(
+            [
+                theirs[0].as_raw_fd(),
+                theirs[1].as_raw_fd(),
+                theirs[2].as_raw_fd(),
+            ],
+            tty,
+            env,
+            cwd.map(PathBuf::from),
+            Arc::clone(&running.started),
+        );
+        let held = Arc::clone(&running);
+        let (channel, told) = (Arc::clone(self), Arc::clone(&refused));
+        let spawned = std::thread::Builder::new()
             .name("turn".into())
             .spawn(move || {
-                let stdio = crate::cog::run::Stdio {
-                    fds: [
-                        theirs[0].as_raw_fd(),
-                        theirs[1].as_raw_fd(),
-                        theirs[2].as_raw_fd(),
-                    ],
-                    terminal: tty,
-                    started: told,
+                let _held = crate::fence::seat::hold(seat.env.clone(), seat.cwd.clone());
+                let ended = if held.started.is_ended() {
+                    // Ended before it could start: never started.
+                    Ended::Signal(libc::SIGKILL)
+                } else {
+                    how.run(&seat, &held.signals, &told)
                 };
-                let ran = crate::cog::run::turn(&config, Arc::clone(&client), &stdio);
-                client.close();
-                let status = match ran {
-                    Ok(status) => status,
-                    Err(why) => {
-                        let said = format!("hmz: {why:#}\n");
-                        if let Ok(mut err) = theirs[2].try_clone().map(File::from) {
-                            let _ = err.write_all(said.as_bytes());
-                        }
-                        crate::exit::FAILED
-                    }
-                };
+                seat.reaped();
                 // Its ends closed here, its output reaches its end once the program's own
-                // copies are gone too.
+                // copies are gone too -- however long one it left behind holds on to it.
+                drop(seat);
                 drop(theirs);
-                for one in pumps {
-                    let _ = one.join();
+                let until = std::time::Instant::now() + DRAINING;
+                for _ in 0..pumps {
+                    let left = until.saturating_duration_since(std::time::Instant::now());
+                    if pumping.recv_timeout(left).is_err() {
+                        break;
+                    }
                 }
-                notify("turn.exited", json!({"exit_code": status}));
-            })
-            .map_err(made)?;
-        *locked(&self.running) = Some(Running {
-            stdin,
-            master,
-            agent,
-        });
-        Ok(json!({}))
+                *locked(&gate) = true;
+                locked(&channel.turns).remove(&name);
+                held.over.store(true, Ordering::SeqCst);
+                if locked(&told).is_some() {
+                    // Never started: `turn.start` says why, and there is no turn to end.
+                    return;
+                }
+                let mut said = json!({"turn": name});
+                match ended {
+                    Ended::Code(code) => said["exit_code"] = Value::from(code),
+                    Ended::Signal(signal) => said["signal"] = Value::from(signal),
+                }
+                notify("turn.exited", said);
+            });
+        if let Err(why) = spawned {
+            running.over.store(true, Ordering::SeqCst);
+            return Err(made(why));
+        }
+        Ok((running, refused))
+    }
+
+    /// The running turn `params` names, `None` where it has ended; refused where none is named.
+    fn named(
+        &self,
+        method: &str,
+        params: &Map<String, Value>,
+    ) -> Result<Option<Arc<Running>>, Refusal> {
+        match params.get("turn") {
+            Some(Value::String(name)) => Ok(locked(&self.turns).get(name).cloned()),
+            _ => Err(refuse(-32602, format!("{method} takes turn as a name."))),
+        }
     }
 
     /// `turn.stdin`, `turn.signal` and `turn.resize`, carried out as they are read, answered
-    /// `{}` whether or not the program still runs.
+    /// `{}` whether or not the turn still runs.
     fn handed_on(&self, method: &str, params: &Map<String, Value>) -> Option<Answer> {
         let answer = (|| {
-            let running = locked(&self.running);
             match method {
                 "turn.stdin" => {
+                    let running = self.named(method, params)?;
                     let data = match params.get("data") {
                         None | Some(Value::Null) => Vec::new(),
                         Some(Value::String(text)) => base64::engine::general_purpose::STANDARD
@@ -298,7 +532,7 @@ impl CogOps {
                             .map_err(|_| refuse(-32602, "turn.stdin takes data as base64."))?,
                         Some(_) => return Err(refuse(-32602, "turn.stdin takes data as base64.")),
                     };
-                    if let Some(running) = running.as_ref() {
+                    if let Some(running) = running {
                         if !data.is_empty() {
                             let _ = running.stdin.send(Some(data));
                         }
@@ -308,25 +542,19 @@ impl CogOps {
                     }
                 }
                 "turn.signal" => {
+                    let running = self.named(method, params)?;
                     let sig = params
                         .get("sig")
                         .and_then(Value::as_i64)
                         .and_then(|sig| i32::try_from(sig).ok())
+                        .filter(|sig| *sig > 0)
                         .ok_or_else(|| refuse(-32602, "turn.signal takes sig as a signal."))?;
-                    let pid = running
-                        .as_ref()
-                        .map_or(0, |running| running.agent.load(Ordering::SeqCst));
-                    // SAFETY: kill with integer arguments.
-                    unsafe {
-                        if pid > 0 {
-                            libc::kill(pid, sig);
-                        } else if sig == libc::SIGINT && running.is_some() {
-                            // A turn run on the target is given up from here, as from a keyboard.
-                            libc::kill(libc::getpid(), sig);
-                        }
+                    if let Some(running) = running {
+                        running.signal(sig);
                     }
                 }
                 "turn.resize" => {
+                    let running = self.named(method, params)?;
                     let size = |key: &str| {
                         params
                             .get(key)
@@ -355,6 +583,92 @@ impl CogOps {
     }
 }
 
+/// What a turn runs, settled as it is started.
+enum How {
+    /// Its program here as it is.
+    Plain(Box<crate::cog::plain::Plain>),
+    /// Its agent against its target.
+    Targeted(Box<AnchorConfig>, Arc<RemoteClient>),
+}
+
+impl How {
+    /// Runs the turn to its end in `seat`. A plain program held to nothing that cannot be
+    /// started is said in `refused`, which `turn.start` answers with.
+    fn run(
+        self,
+        seat: &Seat,
+        signals: &Signals,
+        refused: &Mutex<Option<crate::proto::RemoteError>>,
+    ) -> Ended {
+        match self {
+            How::Plain(plain) => {
+                if plain.fence.is_none() && !plain.answers() {
+                    let ended = match crate::cog::plain::spawned(&plain.command, seat) {
+                        Ok(ended) => ended,
+                        Err(error) => {
+                            let named = plain.command[0].to_string_lossy();
+                            let mut said = crate::proto::RemoteError::from_io(&error, Some(&named));
+                            if said.strerror.is_empty() {
+                                said.strerror = error.to_string();
+                            }
+                            *locked(refused) = Some(said);
+                            return Ended::Code(crate::exit::NOT_INSTALLED);
+                        }
+                    };
+                    left_behind(seat);
+                    return ended;
+                }
+                let ended = crate::cog::plain::run_seated(&plain, seat);
+                left_behind(seat);
+                ended
+            }
+            How::Targeted(config, client) => {
+                let ran = crate::cog::run::turn(&config, Arc::clone(&client), seat, signals);
+                client.close();
+                match ran {
+                    Ok(status) => Ended::Code(status),
+                    Err(why) => {
+                        let said = format!("hmz: {why:#}\n");
+                        if let Some(fds) = seat.stdio {
+                            // SAFETY: writing a buffer to a descriptor the seat holds open.
+                            unsafe { libc::write(fds[2], said.as_ptr().cast(), said.len()) };
+                        }
+                        Ended::Code(crate::exit::FAILED)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Kills what a plain turn's program left running in its process group once it has ended.
+fn left_behind(seat: &Seat) {
+    let pid = seat.started.as_ref().map_or(0, |started| started.told());
+    if pid > 0 {
+        // SAFETY: kill with integer arguments; the group is the program's own.
+        unsafe { libc::kill(-pid, libc::SIGKILL) };
+    }
+}
+
+/// The options of `params`, the only key there besides those already taken, as a turn would
+/// read them.
+fn options_only(method: &str, params: &Map<String, Value>) -> Result<CogArgs, Refusal> {
+    if let Some(other) = params.keys().find(|key| key.as_str() != "options") {
+        return Err(refuse(-32602, format!("{method} takes no {other}.")));
+    }
+    let options = match params.get("options") {
+        Some(Value::Object(options)) => options.clone(),
+        None | Some(Value::Null) => Map::new(),
+        Some(_) => {
+            return Err(refuse(
+                -32602,
+                format!("{method} takes options as an object."),
+            ));
+        }
+    };
+    crate::cog::options::of(method, &options, &["true".into()]).map_err(|said| refuse(-32602, said))
+}
+
 /// `winsize`, `[rows, cols]`, 24 by 80 where absent.
 fn winsize(params: &Map<String, Value>) -> Result<nix::pty::Winsize, Refusal> {
     let mut window = nix::pty::Winsize {
@@ -378,8 +692,17 @@ fn winsize(params: &Map<String, Value>) -> Result<nix::pty::Winsize, Refusal> {
     Ok(window)
 }
 
-/// Reads one of the program's streams to its end, a `turn.output` per piece.
-fn pump(notify: Notify, stream: u8, from: OwnedFd) -> std::thread::JoinHandle<()> {
+/// Where a turn's output is said, until its end has been.
+struct Said {
+    notify: Notify,
+    turn: String,
+    /// True once the turn's end has been said.
+    gate: Arc<Mutex<bool>>,
+}
+
+/// Reads one of the program's streams to its end, a `turn.output` per piece while the turn's
+/// end is not yet said; says so on `done` once read to its end.
+fn pump(said: Said, stream: u8, from: OwnedFd, done: mpsc::Sender<()>) {
     std::thread::spawn(move || {
         let mut from = File::from(from);
         let mut buffer = vec![0u8; CHUNK];
@@ -387,16 +710,25 @@ fn pump(notify: Notify, stream: u8, from: OwnedFd) -> std::thread::JoinHandle<()
             // A terminal whose last writer is gone reads as an error on Linux: its end.
             match from.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
-                Ok(n) => notify(
-                    "turn.output",
-                    json!({
-                        "stream": stream,
-                        "data": base64::engine::general_purpose::STANDARD.encode(&buffer[..n]),
-                    }),
-                ),
+                Ok(n) => {
+                    let over = locked(&said.gate);
+                    if *over {
+                        continue;
+                    }
+                    (said.notify)(
+                        "turn.output",
+                        json!({
+                            "turn": said.turn,
+                            "stream": stream,
+                            "data": base64::engine::general_purpose::STANDARD.encode(&buffer[..n]),
+                        }),
+                    );
+                    drop(over);
+                }
             }
         }
-    })
+        let _ = done.send(());
+    });
 }
 
 impl Ops for Arc<CogOps> {
@@ -408,8 +740,9 @@ impl Ops for Arc<CogOps> {
         context: Context,
     ) -> BoxFuture<Answer> {
         let answer = match method {
-            "turn.start" => self.start(&params, notify, context),
+            "turn.start" => return self.start(&params, notify, &context),
             "state.pull" => return self.pull(&params),
+            "state.offer" => self.offer(&params),
             _ => self
                 .handed_on(method, &params)
                 .unwrap_or_else(|| Err(refuse(-32601, format!("There is no method {method}.")))),
@@ -422,12 +755,13 @@ impl Ops for Arc<CogOps> {
     }
 
     fn end(&self) {
-        if let Some(running) = locked(&self.running).take() {
-            let pid = running.agent.load(Ordering::SeqCst);
-            if pid > 0 {
-                // SAFETY: kill with integer arguments.
-                unsafe { libc::kill(pid, libc::SIGKILL) };
-            }
+        let running: Vec<Arc<Running>> = {
+            let turns = locked(&self.turns);
+            self.ended.store(true, Ordering::SeqCst);
+            turns.values().cloned().collect()
+        };
+        for turn in running {
+            turn.end();
         }
     }
 }

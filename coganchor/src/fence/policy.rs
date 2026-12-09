@@ -970,7 +970,7 @@ pub fn absolute(path: &str) -> String {
     if path.starts_with('/') {
         return normpath(path);
     }
-    let here = std::env::current_dir()
+    let here = crate::fence::seat::current_dir()
         .map(|dir| dir.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "/".into());
     normpath(&joined_to(&here, path))

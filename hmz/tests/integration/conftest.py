@@ -45,6 +45,9 @@ CONTROLLER_RECORD = "coganchor.json"
 #: The record a machine's shared anchor keeps beside its socket, its pid in it.
 ANCHOR_RECORD = "anchor.json"
 
+#: The record a machine's shared cog keeps beside its socket, its pid in it.
+COG_RECORD = "cog.json"
+
 
 def _held(record: Path) -> bool:
     """Whether the controller of `record` still holds its lock, so its pid is still its own."""
@@ -64,15 +67,19 @@ def _held(record: Path) -> bool:
 
 @pytest.fixture(autouse=True)
 def _controllers_end_with_their_test(_machine_temp: None) -> Iterator[None]:
-    """Ends every `coganchor controller` and shared anchor a test left under its own `TMPDIR`.
+    """Ends every `coganchor controller`, shared anchor and cog a test left under its `TMPDIR`.
 
-    The daemon side starts a controller on demand, and a controller an anchor, and each
-    outlives whatever started it, as it must outlive a daemon; one a test started would
+    The daemon side starts a controller on demand, and a controller an anchor and a cog, and
+    each outlives whatever started it, as it must outlive a daemon; one a test started would
     otherwise wait out its idle time long after the test is over, holding what it spawned.
     """
     under = Path(os.environ["TMPDIR"])
     yield
-    records = [*under.rglob(CONTROLLER_RECORD), *under.rglob(ANCHOR_RECORD)]
+    records = [
+        *under.rglob(CONTROLLER_RECORD),
+        *under.rglob(ANCHOR_RECORD),
+        *under.rglob(COG_RECORD),
+    ]
     for record in records:
         try:
             said: Any = json.loads(record.read_text())

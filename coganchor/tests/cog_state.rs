@@ -1,11 +1,9 @@
 //! A cog on an edge whose server side it is: `Node`, and S3 on
-//! the directories its program keeps its state in under `--native`, each a bucket of its own in
-//! the order its options give them.
+//! the directories a turn's program keeps its state in under `--native`, each a bucket of its
+//! own in the order the turn's options give them.
 
 use std::time::Duration;
 
-use clap::Parser as _;
-use coganchor::cli::{Cli, Mode};
 use coganchor::client::RemoteClient;
 use coganchor::node::edges::{Delivered, Role, Side, Way};
 use tokio::sync::oneshot;
@@ -22,28 +20,24 @@ fn a_cog_serves_its_state_directories_by_s3() {
     );
     std::fs::write(project.join("kept"), b"from the project").unwrap();
     std::fs::write(tell.join("told"), b"from tell").unwrap();
-    let cli = Cli::try_parse_from([
-        "coganchor".to_owned(),
-        "cog".into(),
-        "--control".into(),
-        "stdio".into(),
-        "--native".into(),
-        format!("--project=p={}", project.display()),
-        format!("--tell={}", tell.display()),
-        "--".into(),
-        "true".into(),
-    ])
+    let options = serde_json::json!({
+        "native": true,
+        "project": [format!("p={}", project.display())],
+        "tell": tell.display().to_string(),
+    });
+    let args = coganchor::cog::options::of(
+        "state.offer",
+        options.as_object().unwrap(),
+        &["true".into()],
+    )
     .unwrap();
-    let Mode::Cog(args) = cli.mode else {
-        panic!("not a cog")
-    };
     let state = coganchor::cog::turn::state_dirs(&args).unwrap();
     assert!(state.is_some());
 
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let (ours, theirs) = tokio::io::duplex(1 << 20);
     let (ready, _readied) = oneshot::channel();
-    runtime.spawn(coganchor::cog::turn::deliver(
+    runtime.spawn(coganchor::cog::turn::serve_state(
         Delivered {
             edge: "e1".into(),
             role: Role::Cog,

@@ -1,10 +1,10 @@
 """Running an agent with its credentials pointed elsewhere, as far as that goes without ptrace.
 
-A turn `redirect.command` renders runs under a plain cog (`coganchor cog --plain --map ...`),
-which the controller starts for its cred. Answering the paths is a ptrace supervisor's, which
-is a system test's to check; what is checked here is the line, the refusal of a machine that
-cannot supervise, the arguments the cog takes, and -- where this machine can supervise -- that
-nothing of a turn's processes outlives it.
+A turn `redirect.command` renders runs as a plain turn of this machine's cog, which answers its
+cred (`coganchor cog --plain --map ...` holds one the same way). Answering the paths is a ptrace
+supervisor's, which is a system test's to check; what is checked here is the line, the refusal
+of a machine that cannot supervise, the arguments the cog takes, and -- where this machine can
+supervise -- that nothing of a turn's processes outlives it.
 """
 
 from __future__ import annotations

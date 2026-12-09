@@ -1,10 +1,13 @@
-//! A plain cog: `coganchor cog --plain`, a program run on this machine as it is -- no target,
-//! no mirror, no control channel -- held by this process to its fence and answered its
-//! credentials. What a turn the controller runs here is started under.
+//! A plain turn: a program run on this machine as it is -- no target, no mirror -- held by
+//! the cog to its fence and answered its credentials. What every turn the controller runs here
+//! with no target is: a turn of the shared cog ([`run_seated`]), in a seat of its own; or, as
+//! `coganchor cog --plain`, a process of its own that stands for the program ([`main`]), which
+//! is what `procs.run` and the supervision inside a bubblewrap wall run.
 //!
 //! What holds it depends on what it is given:
 //!
-//! * Nothing: this process becomes the program (`exec`), and is no process of its own.
+//! * Nothing: `cog --plain` becomes the program (`exec`), and is no process of its own; a turn's
+//!   program is forked and waited for.
 //! * A fence (`--fence`, `--sandbox`): the program is forked and walled in as
 //!   [`crate::fence::wrap::run`] walls it -- Landlock with the socket filter and the
 //!   `bind`/`listen` filter answered here, bubblewrap where Landlock cannot hold it or
@@ -22,8 +25,9 @@
 
 use std::ffi::OsString;
 
-use crate::cli::CogArgs;
+use crate::cli::{CogArgs, CogMode};
 use crate::exit;
+use crate::fence::seat::{Ended, Seat};
 use crate::fence::{Fence, Sandbox};
 
 /// What runs one plain cog: its program and what holds it.
@@ -64,8 +68,7 @@ impl Plain {
             || !args.tell.is_empty()
             || args.home.is_some()
             || !args.installs.is_empty()
-            || !args.paths.is_empty()
-            || args.control.is_some();
+            || !args.paths.is_empty();
         if held_elsewhere {
             return Err(usage(
                 "a plain cog runs its program here as it is: it takes --fence, --sandbox, --map \
@@ -133,9 +136,30 @@ fn pairs(key: &str, said: &[String]) -> Result<Vec<(String, String)>, String> {
         .collect()
 }
 
+/// The turn options `coganchor cog --plain` says.
+pub fn args_of(mode: &CogMode) -> Result<CogArgs, String> {
+    let mut words = vec!["--plain".to_owned()];
+    if let Some(fence) = &mode.fence {
+        words.push(format!("--fence={fence}"));
+    }
+    if let Some(sandbox) = &mode.sandbox {
+        words.push(format!("--sandbox={sandbox}"));
+    }
+    words.extend(mode.maps.iter().map(|map| format!("--map={map}")));
+    words.extend(mode.redirects.iter().map(|one| format!("--redirect={one}")));
+    crate::cog::options::parsed(&words, &mode.command)
+}
+
 /// Runs `coganchor cog --plain`, returning the program's status.
-pub fn main(args: &CogArgs) -> i32 {
-    let plain = match Plain::of(args) {
+pub fn main(mode: &CogMode) -> i32 {
+    let args = match args_of(mode) {
+        Ok(args) => args,
+        Err(why) => {
+            eprintln!("{why}");
+            return exit::USAGE;
+        }
+    };
+    let plain = match Plain::of(&args) {
         Ok(plain) => plain,
         Err((exit::UNFENCED, why)) => {
             eprintln!("coganchor cog: {why}");
@@ -146,12 +170,68 @@ pub fn main(args: &CogArgs) -> i32 {
     run(&plain)
 }
 
-/// Runs the program as `plain` holds it.
+/// Runs the program as `plain` holds it, this process standing for it.
 pub fn run(plain: &Plain) -> i32 {
     match (&plain.fence, plain.answers()) {
         (None, false) => become_it(&plain.command),
-        (Some(fence), false) => fenced(fence, plain.sandbox, &plain.command),
-        (_, true) => answered(plain),
+        _ => run_seated(plain, &Seat::own()).status(),
+    }
+}
+
+/// Runs the program as `plain` holds it, in `seat`: how it ended. A program that cannot be
+/// run at all, unheld, is 127 with why on its standard error.
+pub fn run_seated(plain: &Plain, seat: &Seat) -> Ended {
+    match (&plain.fence, plain.answers()) {
+        (None, false) => match spawned(&plain.command, seat) {
+            Ok(ended) => ended,
+            Err(why) => {
+                said(
+                    seat,
+                    &format!(
+                        "hmz: cannot run {}: {}",
+                        plain.command[0].to_string_lossy(),
+                        crate::cog::config::os_said(&why, None)
+                    ),
+                );
+                Ended::Code(exit::NOT_INSTALLED)
+            }
+        },
+        (Some(fence), false) => fenced(fence, plain.sandbox, &plain.command, seat),
+        (_, true) => answered(plain, seat),
+    }
+}
+
+/// The program unheld, in `seat`, waited for; why it could not be started.
+pub fn spawned(command: &[OsString], seat: &Seat) -> std::io::Result<Ended> {
+    let mut line = std::process::Command::new(&command[0]);
+    line.args(&command[1..]).env_clear().envs(seat.environ());
+    seat.seat(&mut line)?;
+    let forking = crate::fence::seat::forking();
+    let spawned = line.spawn();
+    drop(forking);
+    let mut child = spawned?;
+    seat.tell(child.id() as libc::pid_t);
+    // By its pid alone, as `std` waits.
+    let waited = child.wait();
+    seat.reaped();
+    Ok(match waited {
+        Ok(status) => {
+            use std::os::unix::process::ExitStatusExt;
+            Ended::of_raw(status.into_raw())
+        }
+        Err(_) => Ended::Code(exit::FAILED),
+    })
+}
+
+/// Writes `line` where the program's standard error is: the seat's, or this process's.
+fn said(seat: &Seat, line: &str) {
+    match seat.stdio {
+        Some(fds) => {
+            let line = format!("{line}\n");
+            // SAFETY: writing a buffer to a descriptor the seat holds open.
+            unsafe { libc::write(fds[2], line.as_ptr().cast(), line.len()) };
+        }
+        None => eprintln!("{line}"),
     }
 }
 
@@ -170,14 +250,14 @@ fn become_it(command: &[OsString]) -> i32 {
 }
 
 /// The program inside `fence`, waited for.
-fn fenced(fence: &Fence, sandbox: Sandbox, command: &[OsString]) -> i32 {
+fn fenced(fence: &Fence, sandbox: Sandbox, command: &[OsString], seat: &Seat) -> Ended {
     // Refused rather than run without it: a program the fence was meant to hold, run
     // unfenced, would be one reaching whatever it liked while the flow believed it held.
-    match crate::fence::wrap::run(fence, command, sandbox) {
-        Ok(status) => status,
+    match crate::fence::wrap::run_seated(fence, command, sandbox, seat) {
+        Ok(ended) => ended,
         Err(why) => {
-            eprintln!("coganchor cog: {why}");
-            exit::UNFENCED
+            said(seat, &format!("coganchor cog: {why}"));
+            Ended::Code(exit::UNFENCED)
         }
     }
 }
@@ -186,13 +266,14 @@ fn fenced(fence: &Fence, sandbox: Sandbox, command: &[OsString]) -> i32 {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 )))]
-fn answered(_: &Plain) -> i32 {
+fn answered(_: &Plain, seat: &Seat) -> Ended {
     // Refused rather than run with the credentials of whoever is at this machine.
-    eprintln!(
+    said(
+        seat,
         "coganchor cog: nothing could supervise it: answering a program's paths needs Linux on \
-         x86-64 or aarch64"
+         x86-64 or aarch64",
     );
-    exit::FAILED
+    Ended::Code(exit::FAILED)
 }
 
 /// The program supervised for its redirects, inside its fence where it has one.
@@ -200,7 +281,7 @@ fn answered(_: &Plain) -> i32 {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-fn answered(plain: &Plain) -> i32 {
+fn answered(plain: &Plain, seat: &Seat) -> Ended {
     use std::path::PathBuf;
     use std::sync::Arc;
 
@@ -219,37 +300,49 @@ fn answered(plain: &Plain) -> i32 {
             Some(_) => {
                 let me = match std::env::current_exe() {
                     Ok(me) => me.into_os_string(),
-                    Err(why) => return exit::failed(format!("cannot find this program: {why}")),
+                    Err(why) => {
+                        said(seat, &format!("hmz: cannot find this program: {why}"));
+                        return Ended::Code(exit::FAILED);
+                    }
                 };
-                return fenced(fence, plain.sandbox, &plain.answering(me));
+                return fenced(fence, plain.sandbox, &plain.answering(me), seat);
             }
             None => {
                 let why = wrap::unable_with(net, "program", plain.sandbox)
                     .unwrap_or_else(|| "this machine cannot fence a program".into());
-                eprintln!("coganchor cog: {why}");
-                return exit::UNFENCED;
+                said(seat, &format!("coganchor cog: {why}"));
+                return Ended::Code(exit::UNFENCED);
             }
         }
     }
-    let Some(program) = found(&plain.command[0]) else {
-        eprintln!(
-            "hmz: cannot run {}: [Errno 2] No such file or directory",
-            plain.command[0].to_string_lossy()
+    let mut env: Vec<(OsString, OsString)> = seat.environ();
+    let Some(program) = found(&plain.command[0], &env) else {
+        said(
+            seat,
+            &format!(
+                "hmz: cannot run {}: [Errno 2] No such file or directory",
+                plain.command[0].to_string_lossy()
+            ),
         );
-        return exit::NOT_INSTALLED;
+        return Ended::Code(exit::NOT_INSTALLED);
     };
     let walls = match plain.fence.as_ref().map(Walls::ready).transpose() {
         Ok(walls) => walls,
         Err(why) => {
-            eprintln!("coganchor cog: {}", crate::fence::policy::spelled(&why));
-            return exit::UNFENCED;
+            said(
+                seat,
+                &format!("coganchor cog: {}", crate::fence::policy::spelled(&why)),
+            );
+            return Ended::Code(exit::UNFENCED);
         }
     };
-    let cwd = match std::env::current_dir() {
+    let cwd = match seat.cwd.clone().map_or_else(std::env::current_dir, Ok) {
         Ok(cwd) => cwd,
-        Err(why) => return exit::failed(format!("cannot tell where this is: {why}")),
+        Err(why) => {
+            said(seat, &format!("hmz: cannot tell where this is: {why}"));
+            return Ended::Code(exit::FAILED);
+        }
     };
-    let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
     if let Some(walls) = &walls {
         env = walls.environ_over(env);
     }
@@ -269,45 +362,55 @@ fn answered(plain: &Plain) -> i32 {
         .collect();
     let _lent = match lending::lent(&refreshing, false) {
         Ok(lent) => lent,
-        Err(why) => return exit::failed(why),
+        Err(why) => {
+            said(seat, &format!("hmz: {why}"));
+            return Ended::Code(exit::FAILED);
+        }
     };
     let launch = Launch {
         program,
         argv: plain.command.clone(),
         env,
         cwd,
-        stdio: None,
-        terminal: false,
+        stdio: seat.stdio,
+        terminal: seat.terminal,
     };
     let options = Options {
-        started: None,
+        started: seat.started.clone(),
+        alone: seat.alone(),
         private: Vec::new(),
         writes: true,
         fence: None,
         walls,
     };
     match Supervisor::here(launch, Arc::new(router), options).run() {
-        Ok(status) => status,
+        Ok(status) => Ended::Code(status),
         Err(why) => {
-            eprintln!("coganchor cog: nothing could supervise it: {why}");
-            exit::FAILED
+            said(
+                seat,
+                &format!("coganchor cog: nothing could supervise it: {why}"),
+            );
+            Ended::Code(exit::FAILED)
         }
     }
 }
 
-/// Where `program` is, as `execvp` would find it on this process's `PATH`: itself where it
+/// Where `program` is, as `execvp` would find it on the `PATH` of `env`: itself where it
 /// names a directory.
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-fn found(program: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
+fn found(program: &std::ffi::OsStr, env: &[(OsString, OsString)]) -> Option<std::path::PathBuf> {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
     if program.as_bytes().contains(&b'/') {
         return Some(program.into());
     }
-    let path = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
+    let path = env
+        .iter()
+        .find(|(name, _)| name == "PATH")
+        .map_or_else(|| "/usr/bin:/bin".into(), |(_, path)| path.clone());
     std::env::split_paths(&path)
         .map(|dir| dir.join(program))
         .find(|at| {
@@ -320,12 +423,27 @@ fn found(program: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
 mod tests {
     use super::*;
 
-    fn args(argv: &[&str]) -> Result<CogArgs, clap::Error> {
+    fn args(argv: &[&str]) -> Result<CogArgs, String> {
+        let split = argv
+            .iter()
+            .position(|one| *one == "--")
+            .unwrap_or(argv.len());
+        let words: Vec<String> = argv[..split].iter().map(|one| (*one).to_owned()).collect();
+        let program: Vec<OsString> = argv
+            .get(split + 1..)
+            .unwrap_or_default()
+            .iter()
+            .map(OsString::from)
+            .collect();
+        crate::cog::options::parsed(&words, &program)
+    }
+
+    fn mode(argv: &[&str]) -> Result<CogMode, clap::Error> {
         use clap::Parser;
         #[derive(Parser)]
         struct Line {
             #[command(flatten)]
-            cog: CogArgs,
+            cog: CogMode,
         }
         let mut line = vec!["cog"];
         line.extend_from_slice(argv);
@@ -334,9 +452,49 @@ mod tests {
 
     #[test]
     fn a_plain_cog_needs_no_control_channel_and_takes_none() {
-        assert!(args(&["--plain", "--", "true"]).is_ok());
-        assert!(args(&["--", "true"]).is_err());
-        assert!(args(&["--plain", "--control", "stdio", "--", "true"]).is_err());
+        assert!(mode(&["--plain", "--", "true"]).is_ok());
+        assert!(mode(&["--", "true"]).is_err());
+        assert!(mode(&["--plain", "--listen", "unix:/x", "--", "true"]).is_err());
+        assert!(mode(&["--listen=unix:/x", "--record=/r"]).is_ok());
+        assert!(mode(&["--listen=unix:/x", "--record=/r", "--", "true"]).is_err());
+        let said = args_of(&mode(&["--plain", "--map=/a=/b", "--", "x", "--y"]).unwrap()).unwrap();
+        assert!(said.plain);
+        assert_eq!(said.maps, ["/a=/b"]);
+        assert_eq!(said.command, ["x", "--y"]);
+    }
+
+    #[test]
+    fn a_turns_program_held_to_nothing_is_forked_and_waited_for() {
+        use std::os::fd::AsRawFd;
+        use std::sync::Arc;
+        let dir = tempfile::tempdir().unwrap();
+        let out = std::fs::File::create(dir.path().join("out")).unwrap();
+        let fd = out.as_raw_fd();
+        let plain =
+            Plain::of(&args(&["--plain", "--", "sh", "-c", "echo $X; exit 5"]).unwrap()).unwrap();
+        let started = crate::fence::seat::Started::new();
+        let seat = Seat::turn(
+            [fd, fd, fd],
+            false,
+            Some(vec![
+                ("X".into(), "y".into()),
+                ("PATH".into(), "/usr/bin:/bin".into()),
+            ]),
+            None,
+            Arc::clone(&started),
+        );
+        assert_eq!(run_seated(&plain, &seat), Ended::Code(5));
+        assert!(started.told() > 0);
+        let missing = Plain::of(&args(&["--plain", "--", "/no/such/program"]).unwrap()).unwrap();
+        assert_eq!(
+            run_seated(&missing, &seat),
+            Ended::Code(exit::NOT_INSTALLED)
+        );
+        let said = std::fs::read_to_string(dir.path().join("out")).unwrap();
+        assert!(
+            said.starts_with("y\nhmz: cannot run /no/such/program: [Errno 2]"),
+            "{said}"
+        );
     }
 
     #[test]
@@ -382,7 +540,7 @@ mod tests {
             &["--plain", "--redirect=/a=b", "--", "true"],
             &["--plain", "--target=ssh://box", "--", "true"],
             &["--plain", "--native", "--", "true"],
-            &["--plain", "--map=/a=/b"],
+            &["--plain", "--map=/a=/b", "--"],
         ] {
             let refused = Plain::of(&args(bad).unwrap()).unwrap_err();
             assert_eq!(refused.0, exit::USAGE, "{bad:?}");

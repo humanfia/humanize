@@ -460,13 +460,13 @@ pub fn normpath(path: &str) -> String {
 /// A variable as Python's `os.environ` has it: set is set, whatever its bytes (a value
 /// that is not UTF-8 is carried lossily, every path here being a string).
 fn env_string(name: &str) -> Option<String> {
-    std::env::var_os(name).map(|one| one.to_string_lossy().into_owned())
+    crate::fence::seat::var_os(name).map(|one| one.to_string_lossy().into_owned())
 }
 
 /// This process's working directory, as a string (`/` where it has none, which Python
 /// would raise for instead).
 fn getcwd() -> String {
-    std::env::current_dir()
+    crate::fence::seat::current_dir()
         .map(|one| one.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "/".to_owned())
 }

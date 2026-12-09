@@ -6,7 +6,7 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 # SYNOPSIS
 
-*coganchor* [*--no-ssh-reuse*] *cog* *--control* stdio [_option_...] [*--*] _program_ [_arg_...]
+*coganchor* [*--no-ssh-reuse*] *cog* *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--log-level* _level_]
 
 *coganchor* [*--no-ssh-reuse*] *cog* *--plain* [*--fence* _json_] [*--sandbox* _backend_] [*--map* _from_*=*_to_]... [*--redirect* _from_*=*_to_]... [*--log-level* _level_] [*--*] _program_ [_arg_...]
 
@@ -14,7 +14,7 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 *coganchor* [*--no-ssh-reuse*] *anchor* *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
 
-*coganchor* [*--no-ssh-reuse*] *attach* *anchor* [*--idle* _seconds_] [*--log-level* _level_]
+*coganchor* [*--no-ssh-reuse*] *attach* *anchor*|*cog* [*--idle* _seconds_] [*--log-level* _level_]
 
 *coganchor* [*--no-ssh-reuse*] *controller* *--socket* _path_ *--record* _path_ [*--idle* _seconds_] [*--log-level* _level_]
 
@@ -94,9 +94,35 @@ starting itself and is not an interface.
 	It exits 1 where no anchor comes to listen within 30 seconds or one
 	cannot be started.
 
+*attach cog*
+	As *attach anchor*, for the user's shared cog of the machine: the one
+	listening on _cog.sock_ in the machine directory, started where none of
+	this build listens as *coganchor cog --listen unix:*_machine_*/cog.sock*
+	*--record* _machine_*/cog.json* *--idle* _seconds_. It exits 1 where no
+	cog comes to listen within 30 seconds or one cannot be started.
+
 *cog*
-	A node beside an agent on the harness machine: it runs _program_ once,
-	when its control channel calls *turn.start*, with its work landing on the
+	Under *--listen unix:*_path_ the user's shared cog of the machine, held
+	apart from the calling process, recording itself, listening, logging,
+	idling, draining on SIGUSR1 and stopping on SIGTERM or SIGINT exactly as
+	*anchor --listen* does; it also collects every process its turns leave
+	behind whose parent has gone. Each connection to _path_ from a process of
+	the same user begins with a line saying what it is: a control channel's
+	is its *node.hello* call, and a connection whose first line is anything
+	else, or that sends none within 30 seconds, is closed. Each control channel has its own edges, state and turns,
+	which end with it and with no other channel. A turn is started by
+	*turn.start* with the options of its own (OPTIONS, *turn options*) and its
+	program; the cog runs every turn of every channel at once, each with its
+	program in its own standard streams (or terminal), environment and
+	working directory -- a plain turn's in a process group (on a terminal, a
+	session) of its own -- held to its own fence and answered its own paths.
+	A turn's status, sent as *turn.exited*,
+	is its program's own, or 127 where the native CLI is missing, or 130
+	where the turn was given up. A cog writes nothing to standard output once
+	listening, and leaves no program of a channel's turns running once the
+	channel has ended.
+
+	A turn with a target runs its program with its work landing on the
 	target *--target* names. Paths the agent names inside the workspace are
 	answered from the target through a mirror directory; paths outside it,
 	*--local-path* paths and the harness's own state are answered locally.
@@ -114,15 +140,18 @@ starting itself and is not an interface.
 	devices, extended attributes and directory times MAY be left uncarried.
 	A mirrored session needs a harness machine running Linux on x86-64 or
 	aarch64, and fails before the agent runs with *a mirrored session needs
-	Linux on x86-64 or aarch64* otherwise. A cog writes only JSON-RPC lines
-	to standard output and exits 0 when its control channel ends, leaving no
-	program it started running.
+	Linux on x86-64 or aarch64* otherwise.
 
-	Under *--plain* a cog is no node: it runs _program_ on this machine at
-	once, with this process's descriptors, working directory and environment,
-	no target, no mirror and no control channel, and exits with the program's
-	status. Given no *--fence*, *--map* or *--redirect* it replaces itself
-	with _program_. Given *--fence*, the program runs inside that fence, put
+	A plain turn (the turn option *plain*) runs its program on this machine
+	as it is, no target and no mirror, held as *--plain* holds it below, in
+	the turn's own seat; one held to nothing whose program cannot be started
+	is refused by *turn.start* with its errno. Under *--plain* a cog is no
+	node: it runs _program_ on this machine at once, with this process's
+	descriptors, working directory and environment, no target, no mirror and
+	no control channel, and exits with the program's status; it is what the
+	controller's *procs.run* runs a held program under. Given no *--fence*,
+	*--map* or *--redirect* it replaces itself with _program_. Given
+	*--fence*, the program runs inside that fence, put
 	up by this process on any machine whose *fence.able* (_openrpc.json_) allows it
 	(Landlock, or bubblewrap, on Linux; Seatbelt on macOS), its scratch as
 	*TMPDIR*, *TMP* and *TEMP* and, where the fence cuts the network, a
@@ -195,18 +224,37 @@ channel.
 	anchor given exports serves those alone and refuses exports from its
 	control channel; one given none serves what the channel configures.
 
-## attach anchor
+## attach anchor, attach cog
 
 *--idle* _seconds_
-	Positive number; default 600. The *--idle* of an anchor it starts.
+	Positive number; default 600. The *--idle* of a node it starts.
 
 ## cog
 
-The options of *cog* are also the keys of the *cog* parameter of the
-controller's *turns.start*.
+*--listen* unix:_path_
+	As under *anchor*. Exactly one of *--listen* and *--plain* is required;
+	*--listen* takes no _program_. Requires *--record*.
 
-*--control* stdio
-	Required.
+*--record* _path_
+	(*--listen*) The record file; see FILES. While another process holds
+	_path_*.lock*, the mode writes *hmz:* _path_ *is held by pid* _pid_ and
+	exits 1 without touching the socket.
+
+*--idle* _seconds_
+	(*--listen*) Positive number; default 600.
+
+*--plain*
+	Run _program_ here as it is (see *cog* above); takes only *--fence*,
+	*--sandbox*, *--map*, *--redirect* and *--log-level*, each as the turn
+	option of its name.
+
+## turn options
+
+The options of a turn of the shared cog: the keys of the *options* of the
+control channel's *turn.start*, and of the *cog* parameter of the
+controller's *turns.start*, each without its leading *--*, as
+_control.openrpc.json_ writes them out. A relative path among them is taken
+against the turn's *cwd* where it has one.
 
 *--target* _target_
 	Where the work lands; a target spelling. Default *local*. One of
@@ -225,7 +273,8 @@ controller's *turns.start*.
 	Where the harness runs; *same* is the target. Default *local*.
 
 *--workspace* _path_
-	The workspace as the target names it. Default the working directory.
+	The workspace as the target names it. Default the turn's working
+	directory.
 
 *--remote-path* _path_
 	The directory standing in for the target's copy of the workspace.
@@ -257,9 +306,8 @@ controller's *turns.start*.
 	never copied.
 
 *--plain*
-	Run _program_ here as it is (see *cog* above); takes only *--fence*,
-	*--sandbox*, *--map*, *--redirect* and *--log-level*, and no
-	*--control*. Any other cog option is a usage error.
+	A plain turn (see *cog* above); takes only *--fence*, *--sandbox*,
+	*--map* and *--redirect*. Any other turn option is refused.
 
 *--sandbox* auto|landlock|bwrap
 	Under *--plain*, on Linux: what puts the fence up, as *fence.able*
@@ -332,10 +380,10 @@ controller's *turns.start*.
 # EXIT STATUS
 
 *0*
-	*--version* or a help was written; *cog* or *anchor* served until its
-	control channel ended or it was interrupted; *controller* or
-	*anchor --listen* is listening apart from its starter, or stopped;
-	*attach anchor* carried its channel to its end.
+	*--version* or a help was written; *anchor* served until its control
+	channel ended or it was interrupted; *controller*, *anchor --listen* or
+	*cog --listen* is listening apart from its starter, or stopped; *attach
+	anchor* or *attach cog* carried its channel to its end.
 
 *1*
 	A connection, protocol, operating-system or value error; the record is
@@ -346,14 +394,14 @@ controller's *turns.start*.
 	A usage error, its reason written to standard error.
 
 *126*
-	*cog --plain*: the fence could not be put up; *coganchor cog:* _why_ is
-	written to standard error and the program never ran.
+	*cog --plain*, or the *exit_code* of a plain turn: the fence could not be
+	put up; *coganchor cog:* _why_ is written to its standard error and the
+	program never ran.
 
 *127*
-	*cog --plain*: the program could not be run.
+	*cog --plain*, or the *exit_code* of a plain turn: the program could not
+	be run.
 
-*130*
-	*cog* was interrupted from the keyboard.
 
 _status_
 	# ENVIRONMENT
@@ -380,8 +428,12 @@ _record_ of *anchor --listen*
 	as under *attach anchor*). It does not remove it. JSON Schema:
 	_schemas/anchor-record.schema.json_.
 
+_record_ of *cog --listen*
+	As that of *anchor --listen*. JSON Schema:
+	_schemas/cog-record.schema.json_.
+
 _record_ with its extension replaced by *.log*
-	The log of *anchor --listen*, mode 0600, appended to.
+	The log of *anchor --listen* or *cog --listen*, mode 0600, appended to.
 
 _machine_*/anchor.sock*, _machine_*/anchor.json*, _machine_*/anchor.json.lock*, _machine_*/anchor.log*
 	The socket, record, lock and log of the user's shared anchor of the
@@ -391,9 +443,13 @@ _machine_*/anchor.sock*, _machine_*/anchor.json*, _machine_*/anchor.json.lock*, 
 	directory (the first of *TMPDIR*, *TEMP*, *TMP*, _/tmp_, _/var/tmp_,
 	_/usr/tmp_ the user can write in), made with mode 0700.
 
+_machine_*/cog.sock*, _machine_*/cog.json*, _machine_*/cog.json.lock*, _machine_*/cog.log*
+	The socket, record, lock and log of the user's shared cog of the
+	machine, as *attach cog* starts it.
+
 The socket, the record and the lock have their modification time renewed at
 least every 3600 seconds while the mode runs. The socket is removed on exit,
-and by *anchor --listen* as it stops listening.
+and by *anchor --listen* and *cog --listen* as they stop listening.
 
 # EXAMPLES
 
@@ -409,6 +465,13 @@ Reach this user's shared anchor of a machine over ssh, as the controller does:
 
 ```
 ssh box '"$HOME/.cache/hmz/coganchor-0123456789abcdef" attach anchor'
+```
+
+Reach this user's shared cog of this machine, as the controller does for a
+turn whose harness is local:
+
+```
+coganchor attach cog
 ```
 
 Serve a project directory over TCP for a *tcp://* target:

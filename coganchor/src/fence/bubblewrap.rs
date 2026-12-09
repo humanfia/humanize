@@ -288,13 +288,20 @@ pub fn child(info: std::os::fd::OwnedFd) -> Option<i32> {
 
 /// Linux: `run` from the scratch on, under bubblewrap; `walled` is the fence with its scratch.
 #[cfg(target_os = "linux")]
-pub(crate) fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString]) -> Result<i32, String> {
+pub(crate) fn put_up(
+    fence: &Fence,
+    walled: &Fence,
+    argv: &[OsString],
+    seat: &crate::fence::seat::Seat,
+) -> Result<crate::fence::seat::Ended, String> {
     use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
 
     use crate::exit;
     use crate::fence::policy::spelled;
     use crate::fence::relay;
-    use crate::fence::wrap::{Scratch, Serving, environ, waited_aimed};
+    use crate::fence::seat::Ended;
+    use crate::fence::wrap::{Scratch, Serving, environ, waited_in};
 
     let bwrap = program().ok_or("this machine cannot fence a program: it has no bwrap")?;
     carves(fence).map_err(|why| spelled(&why))?;
@@ -337,21 +344,31 @@ pub(crate) fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString]) -> Result
                 .filter_map(|(_, fd)| fd.as_ref().map(AsRawFd::as_raw_fd)),
         )
         .collect();
-    for fd in &handed {
-        // SAFETY: clearing close-on-exec on a descriptor this process holds open.
-        unsafe { libc::fcntl(*fd, libc::F_SETFD, 0) };
-    }
     let raw: Vec<(String, Option<RawFd>)> = reached
         .iter()
         .map(|(at, fd)| (at.clone(), fd.as_ref().map(AsRawFd::as_raw_fd)))
         .collect();
     let line = command(&walled, &raw, said.as_raw_fd(), &inner, &bwrap);
-    let env = environ(fence, std::env::vars_os(), &walled.tmp, port);
-    let spawned = std::process::Command::new(&line[0])
-        .args(&line[1..])
-        .env_clear()
-        .envs(env)
-        .spawn();
+    let env = environ(fence, seat.environ(), &walled.tmp, port);
+    let mut command = std::process::Command::new(&line[0]);
+    command.args(&line[1..]).env_clear().envs(env);
+    seat.seat(&mut command).map_err(|why| spelled(&why))?;
+    // Handed down open in the child alone: cleared there, so that no program another turn
+    // forks meanwhile holds one of them.
+    // SAFETY: fcntl is async-signal-safe, on descriptors this process holds open.
+    unsafe {
+        command.pre_exec(move || {
+            for fd in &handed {
+                if libc::fcntl(*fd, libc::F_SETFD, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    let forking = crate::fence::seat::forking();
+    let spawned = command.spawn();
+    drop(forking);
     drop(said);
     drop(reached);
     let child = match spawned {
@@ -359,8 +376,9 @@ pub(crate) fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString]) -> Result
         Err(why) => return Err(spelled(&why)),
     };
     let pid = child.id() as libc::pid_t;
+    seat.tell(pid);
     let aimed = self::child(info);
-    let status = waited_aimed(pid, aimed.unwrap_or(pid));
+    let status = waited_in(seat, pid, aimed.unwrap_or(pid));
     for bridge in bridges {
         bridge.stop();
     }
@@ -370,7 +388,7 @@ pub(crate) fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString]) -> Result
     Ok(if aimed.is_some() {
         status
     } else {
-        exit::UNFENCED
+        Ended::Code(exit::UNFENCED)
     })
 }
 

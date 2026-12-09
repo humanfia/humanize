@@ -1,20 +1,20 @@
-//! `coganchor attach anchor`: run on a machine down its road, this user's shared anchor there
-//! as a control channel on standard input and output.
+//! `coganchor attach anchor|cog`: run on a machine down its road, this user's shared anchor or
+//! cog there as a control channel on standard input and output.
 //!
-//! The anchor listens on `anchor.sock` in the machine directory
-//! ([`crate::transport::road::machine`]), its record `anchor.json` beside it
-//! ([`crate::anchor::daemon`]). One of this very build (the record's `digest` is this
+//! The node listens on `<kind>.sock` in the machine directory
+//! ([`crate::transport::road::machine`]), its record `<kind>.json` beside it
+//! ([`crate::node::daemon`]). One of this very build (the record's `digest` is this
 //! program's, [`crate::transport::ship::own`]) is spliced to at once. One of another build is
 //! told `SIGUSR1`, to drain: it stops listening and gives up its lock, serving the channels it
 //! has to their end, while this starts one of its own build in its place. Where none listens,
-//! one is started (`coganchor anchor --listen unix:… --record … --idle …`, held apart from
+//! one is started (`coganchor <kind> --listen unix:… --record … --idle …`, held apart from
 //! this); a race with another `attach` starting one at the same time is lost quietly, and the
 //! winner's is used. Only a socket that is not there, or that nobody listens on, is taken for
 //! none listening: any other failure to connect is tried again until it gives way or time is
-//! up, and an anchor that holds the lock without listening is waited for, never signalled.
+//! up, and a node that holds the lock without listening is waited for, never signalled.
 //!
 //! The splice carries bytes unread both ways; an end of standard input ends the channel's
-//! writing half, and the anchor ending the channel ends this, with status 0.
+//! writing half, and the node ending the channel ends this, with status 0.
 
 use std::fs::File;
 use std::io::{self, Read};
@@ -29,12 +29,42 @@ use std::time::{Duration, Instant};
 use crate::cli::AttachArgs;
 use crate::exit;
 
-/// The anchor's socket in the machine directory.
-pub const SOCKET: &str = "anchor.sock";
-/// The anchor's record in the machine directory; `anchor.json.lock` is its lock.
-pub const RECORD: &str = "anchor.json";
+/// A shared node `attach` reaches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Anchor,
+    Cog,
+}
 
-/// How long an anchor is given to come to listen.
+impl Kind {
+    /// Its mode of `coganchor`, which also names its files in the machine directory.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Anchor => "anchor",
+            Kind::Cog => "cog",
+        }
+    }
+
+    /// Its socket in the machine directory: `anchor.sock` or `cog.sock`.
+    pub fn socket(self) -> String {
+        format!("{}.sock", self.name())
+    }
+
+    /// Its record in the machine directory, `<kind>.json`; `<kind>.json.lock` is its lock.
+    pub fn record(self) -> String {
+        format!("{}.json", self.name())
+    }
+
+    /// Its name with its article, as a sentence says it.
+    fn spoken(self) -> &'static str {
+        match self {
+            Kind::Anchor => "an anchor",
+            Kind::Cog => "a cog",
+        }
+    }
+}
+
+/// How long a node is given to come to listen.
 const STARTING: Duration = Duration::from_secs(30);
 /// How long between two tries.
 const AGAIN: Duration = Duration::from_millis(100);
@@ -42,8 +72,8 @@ const AGAIN: Duration = Duration::from_millis(100);
 /// The longest path a Unix socket is reached by, in bytes: macOS's, the shorter of the two.
 const LONGEST: usize = 103;
 
-/// Runs `coganchor attach anchor`.
-pub fn main(args: AttachArgs) -> i32 {
+/// Runs `coganchor attach anchor` or `coganchor attach cog`.
+pub fn main(kind: Kind, args: AttachArgs) -> i32 {
     crate::log::init(args.log_level.as_deref(), "warning");
     if !(args.idle > 0.0 && args.idle.is_finite()) {
         eprintln!("hmz: --idle must be a positive number of seconds");
@@ -57,15 +87,16 @@ pub fn main(args: AttachArgs) -> i32 {
         Ok(digest) => digest,
         Err(error) => return exit::failed(format!("cannot tell which build this is: {error}")),
     };
-    let socket = machine.join(SOCKET);
-    let record = machine.join(RECORD);
+    let socket = machine.join(kind.socket());
+    let record = machine.join(kind.record());
+    let held = format!("it is held by another {}", kind.name());
     let deadline = Instant::now() + STARTING;
     let mut drained: Option<i32> = None;
-    let mut last = String::from("it is held by another anchor");
+    let mut last = held.clone();
     loop {
         match connect(&socket) {
             Ok(stream) => {
-                // Connected, so the record is that of the anchor holding the lock: it is written
+                // Connected, so the record is that of the node holding the lock: it is written
                 // before the socket is bound.
                 match running(&record) {
                     (Some(digest), _) if digest == mine => return splice(stream),
@@ -77,17 +108,18 @@ pub fn main(args: AttachArgs) -> i32 {
                     (_, None) => drop(stream),
                 }
             }
-            Err(error) if none_listens(&error) => match start(&socket, &record, &args) {
+            Err(error) if none_listens(&error) => match start(kind, &socket, &record, &args) {
                 Started::Listening => continue,
-                // Held by an anchor starting this moment, or one draining.
-                Started::Held => last = "it is held by another anchor".into(),
+                // Held by a node starting this moment, or one draining.
+                Started::Held => last = held.clone(),
                 Started::Failed(why) => return exit::failed(why),
             },
             Err(error) => last = error.to_string(),
         }
         if Instant::now() >= deadline {
             return exit::failed(format!(
-                "no anchor came to listen on {}: {last}",
+                "no {} came to listen on {}: {last}",
+                kind.name(),
                 socket.display()
             ));
         }
@@ -95,7 +127,7 @@ pub fn main(args: AttachArgs) -> i32 {
     }
 }
 
-/// Whether a failure to connect says that no anchor listens: no socket, or nobody on it.
+/// Whether a failure to connect says that no node listens: no socket, or nobody on it.
 fn none_listens(error: &io::Error) -> bool {
     matches!(
         error.kind(),
@@ -103,7 +135,7 @@ fn none_listens(error: &io::Error) -> bool {
     )
 }
 
-/// What the record says of the anchor: the digest of its build and its pid.
+/// What the record says of the node: the digest of its build and its pid.
 fn running(record: &Path) -> (Option<String>, Option<i32>) {
     let said = std::fs::read(record)
         .ok()
@@ -121,7 +153,7 @@ fn running(record: &Path) -> (Option<String>, Option<i32>) {
     (digest, pid)
 }
 
-/// Tells the anchor `pid` to drain, once.
+/// Tells the node `pid` to drain, once.
 fn drain(pid: i32, drained: &mut Option<i32>) {
     if *drained == Some(pid) {
         return;
@@ -133,23 +165,23 @@ fn drain(pid: i32, drained: &mut Option<i32>) {
     );
 }
 
-/// How starting an anchor went.
+/// How starting a node went.
 enum Started {
     Listening,
-    /// Another anchor holds the lock.
+    /// Another node holds the lock.
     Held,
     Failed(String),
 }
 
-/// Starts an anchor of this build on `socket`, held apart from this.
-fn start(socket: &Path, record: &Path, args: &AttachArgs) -> Started {
+/// Starts a node of this build on `socket`, held apart from this.
+fn start(kind: Kind, socket: &Path, record: &Path, args: &AttachArgs) -> Started {
     let program = match crate::transport::ship::myself() {
         Ok(program) => program,
         Err(error) => return Started::Failed(format!("cannot find this program: {error}")),
     };
     let mut command = Command::new(program);
     command
-        .arg("anchor")
+        .arg(kind.name())
         .arg(format!("--listen=unix:{}", socket.display()))
         .arg("--record")
         .arg(record)
@@ -164,7 +196,9 @@ fn start(socket: &Path, record: &Path, args: &AttachArgs) -> Started {
         .output();
     let done = match done {
         Ok(done) => done,
-        Err(error) => return Started::Failed(format!("cannot start an anchor: {error}")),
+        Err(error) => {
+            return Started::Failed(format!("cannot start {}: {error}", kind.spoken()));
+        }
     };
     let said = String::from_utf8_lossy(&done.stdout);
     if done.status.success() && said.starts_with("listening ") {
@@ -177,7 +211,7 @@ fn start(socket: &Path, record: &Path, args: &AttachArgs) -> Started {
     }
     let why = why.strip_prefix("hmz: ").unwrap_or(why);
     Started::Failed(if why.is_empty() {
-        "the anchor could not be started".to_owned()
+        format!("the {} could not be started", kind.name())
     } else {
         why.to_owned()
     })
@@ -200,7 +234,7 @@ fn connect(socket: &Path) -> io::Result<UnixStream> {
 }
 
 /// Carries standard input to `stream` and `stream` to standard output, unread, until the
-/// anchor ends the channel.
+/// node ends the channel.
 fn splice(stream: UnixStream) -> i32 {
     let mut sending = match stream.try_clone() {
         Ok(sending) => sending,

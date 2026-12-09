@@ -3,8 +3,10 @@
 //! after the one it was up in, through a relay last, and fails once the relay's closes too; and
 //! a turn run over an edge brought up by p2p, and through a relay.
 //!
-//! The controller starts a relay as this program (`coganchor anchor --control stdio`), so this
-//! test is a program of its own, without libtest: run with `--control`, it is `coganchor`.
+//! The controller starts a relay as this program (`coganchor anchor --control stdio`), and the
+//! cog is this program's shared one (`coganchor attach cog`, starting `coganchor cog --listen`),
+//! so this test is a program of its own, without libtest: run as one of those, it is
+//! `coganchor`. Its machine directory is a directory of its own.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -15,10 +17,12 @@ use serde_json::{Map, json};
 use tokio::sync::oneshot;
 
 use clap::Parser as _;
-use coganchor::cli::{Cli, Mode};
+use coganchor::cli::{Attach, Cli, Mode};
 
 fn main() {
-    if std::env::args().any(|arg| arg == "--control") {
+    if std::env::args()
+        .any(|arg| arg == "--control" || arg == "attach" || arg.starts_with("--listen"))
+    {
         // A node the controller started as this program: be `coganchor`.
         let cli = Cli::parse();
         if cli.no_ssh_reuse {
@@ -27,9 +31,16 @@ fn main() {
         std::process::exit(match cli.mode {
             Mode::Cog(args) => coganchor::cog::main(args),
             Mode::Anchor(args) => coganchor::anchor::main(args),
+            Mode::Attach(Attach::Cog(args)) => {
+                coganchor::node::attach::main(coganchor::node::attach::Kind::Cog, args)
+            }
             _ => 2,
         });
     }
+    let machine = std::env::temp_dir().join(format!("hmz.edges.run.{}", std::process::id()));
+    std::fs::create_dir_all(&machine).unwrap();
+    // SAFETY: no thread has started yet.
+    unsafe { std::env::set_var("XDG_RUNTIME_DIR", &machine) };
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
         .enable_all()
@@ -41,6 +52,19 @@ fn main() {
                 a_turn_runs_over_an_edge_up_in(state).await;
             }
         });
+    // The shared cog this test started ends with it.
+    let record = machine.join("hmz").join("cog.json");
+    if let Some(pid) = std::fs::read(&record)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
+        .and_then(|said| said["pid"].as_i64())
+    {
+        let _ = nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(pid as i32),
+            nix::sys::signal::Signal::SIGTERM,
+        );
+    }
+    let _ = std::fs::remove_dir_all(&machine);
     println!("controller_edges: ok");
 }
 
@@ -86,12 +110,7 @@ async fn up_in(kept: &edges::Kept, state: usize) {
 async fn a_closed_edge_comes_up_in_each_later_state_and_then_fails() {
     let mut targeted = Map::new();
     targeted.insert("target_edge".into(), json!("e1"));
-    let client = node(
-        &["cog", "--control", "stdio", "--", "true"],
-        "cog",
-        targeted,
-    )
-    .await;
+    let client = node(&["attach", "cog"], "cog", targeted).await;
     let server = node(&["anchor", "--control", "stdio"], "anchor", Map::new()).await;
     let joined = edges::join(&client, &server, "e1", "local", &[], 0)
         .await
@@ -139,25 +158,7 @@ async fn a_turn_runs_over_an_edge_up_in(state: &str) {
     std::fs::create_dir_all(&dir).unwrap();
     let dir = dir.canonicalize().unwrap();
     let at = dir.to_str().unwrap();
-    let mut targeted = Map::new();
-    targeted.insert("target_edge".into(), json!("e1"));
-    let program = format!("--workspace={at}");
-    let client = node(
-        &[
-            "cog",
-            "--control",
-            "stdio",
-            "--native",
-            &program,
-            "--",
-            "sh",
-            "-c",
-            "echo over-the-edge; pwd",
-        ],
-        "cog",
-        targeted,
-    )
-    .await;
+    let client = node(&["attach", "cog"], "cog", Map::new()).await;
     let mut exports = Map::new();
     exports.insert("exports".into(), json!([{"virtual": at, "real": at}]));
     let server = node(&["anchor", "--control", "stdio"], "anchor", exports).await;
@@ -165,9 +166,17 @@ async fn a_turn_runs_over_an_edge_up_in(state: &str) {
         .await
         .unwrap_or_else(|fault| panic!("{}", fault.message));
     assert_eq!(STATES[joined.state], state);
-    let mut heard = client.listen("turn");
+    let mut heard = client.listen("turn:t1");
     client
-        .call("turn.start", json!({}))
+        .call(
+            "turn.start",
+            json!({
+                "turn": "t1",
+                "options": {"native": true, "workspace": at},
+                "argv": ["sh", "-c", "echo over-the-edge; pwd"],
+                "target_edge": "e1",
+            }),
+        )
         .await
         .unwrap_or_else(|fault| panic!("{}", fault.message));
     let mut said = Vec::new();

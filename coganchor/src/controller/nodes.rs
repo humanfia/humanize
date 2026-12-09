@@ -8,7 +8,9 @@
 //! control channel of its own to it on its standard input and output. Each `anchors.open`, each
 //! `targets.check` and each turn is one such channel, with exports, commands, tunnels and edges
 //! of its own; ending it (its session closing, the handle closed) ends those and not the anchor.
-//! The channels are kept in a pool owned by the controller, by machine and user ([`Pool`]).
+//! The channels are kept in a pool owned by the controller, by machine and user ([`Pool`]),
+//! which keeps the channels to each machine's shared cog the same way ([`Kind::Cog`]): the cog
+//! every turn of that harness machine runs on.
 //!
 //! A `tcp://` target is an anchor already listening there, serving its own exports, reached
 //! inside TLS-PSK under its secret. A `slurm://` target still gets an anchor of its own per
@@ -24,6 +26,7 @@ use serde_json::{Map, Value, json};
 use super::link::{Node, Reach};
 use super::proxy::Anchor;
 use super::server::{Fault, Params, Session, blocking, locked};
+pub use crate::node::attach::Kind;
 use crate::transport::{Road, Target, ship};
 
 /// The command line running `coganchor <args>` on `target`, shipped there first.
@@ -45,16 +48,16 @@ pub async fn line(target: &Target, args: Vec<OsString>) -> Result<Vec<OsString>,
     .await
 }
 
-/// The control channels this controller holds to anchors, by the machine and user they reach
-/// (a target's spelling names both): the first channel to a machine is opened alone, so that
-/// one anchor is started there rather than several racing for its socket, and the rest after
-/// it, side by side.
+/// The control channels this controller holds to shared anchors and cogs, by the kind of node
+/// and the machine and user they reach (a target's spelling names both): the first channel to
+/// a node is opened alone, so that one node is started there rather than several racing for its
+/// socket, and the rest after it, side by side.
 #[derive(Default)]
 pub struct Pool {
     machines: Mutex<HashMap<String, Arc<Pooled>>>,
 }
 
-/// One machine and user's channels.
+/// One node's channels.
 #[derive(Default)]
 struct Pooled {
     /// Held while a channel is opened to a machine none is open to.
@@ -77,16 +80,21 @@ pub fn pool() -> &'static Pool {
 }
 
 impl Pool {
-    /// Opens one more control channel to the shared anchor of `target`, starting it if need be.
-    pub async fn attach(&self, target: &Target) -> Result<Arc<Node>, Fault> {
+    /// Opens one more control channel to the shared node of `kind` on `target`, starting it if
+    /// need be.
+    pub async fn attach(&self, kind: Kind, target: &Target) -> Result<Arc<Node>, Fault> {
         let spelled = target.describe();
-        let pooled = Arc::clone(locked(&self.machines).entry(spelled.clone()).or_default());
+        let pooled = Arc::clone(
+            locked(&self.machines)
+                .entry(format!("{} {spelled}", kind.name()))
+                .or_default(),
+        );
         let first = if pooled.open() == 0 {
             Some(pooled.first.lock().await)
         } else {
             None
         };
-        let args = ["attach", "anchor"].map(OsString::from).to_vec();
+        let args = ["attach", kind.name()].map(OsString::from).to_vec();
         let reach = Reach::Started {
             argv: line(target, args).await?,
             cwd: None,
@@ -98,10 +106,10 @@ impl Pool {
         Ok(node)
     }
 
-    /// How many channels are open to the shared anchor of `target`.
-    pub fn open(&self, target: &Target) -> usize {
+    /// How many channels are open to the shared node of `kind` on `target`.
+    pub fn open(&self, kind: Kind, target: &Target) -> usize {
         locked(&self.machines)
-            .get(&target.describe())
+            .get(&format!("{} {}", kind.name(), target.describe()))
             .map_or(0, |pooled| pooled.open())
     }
 }
@@ -137,7 +145,7 @@ pub async fn start_anchor(
             };
             Node::open(spelled, local, reach).await?
         }
-        _ => pool().attach(target).await?,
+        _ => pool().attach(Kind::Anchor, target).await?,
     };
     let mut configure = Map::new();
     configure.insert("ice_servers".into(), json!(ice_servers));

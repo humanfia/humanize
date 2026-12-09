@@ -39,7 +39,7 @@ fn key_of(method: &str, params: &Value) -> Option<String> {
         "exec.output" | "exec.exited" => named("exec").map(|exec| format!("exec:{exec}")),
         "tunnel.data" => named("tunnel").map(|tunnel| format!("tunnel:{tunnel}")),
         "tunnel.accepted" => named("listen").map(|listen| format!("listen:{listen}")),
-        "turn.output" | "turn.exited" => Some("turn".into()),
+        "turn.output" | "turn.exited" => named("turn").map(|turn| format!("turn:{turn}")),
         "node.status" => named("edge").map(|edge| format!("status:{edge}")),
         "link.signal" => named("edge").map(|edge| format!("signal:{edge}")),
         _ => None,

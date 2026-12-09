@@ -18,6 +18,9 @@
 //! Landlock cannot hold the fence, or `--sandbox` names it, the wall on Linux is bubblewrap
 //! instead ([`crate::fence::bubblewrap`]). On a Mac the child is `sandbox-exec` with the
 //! fence's Seatbelt profile.
+//!
+//! The program has a seat ([`Seat`]): this process's own, which it stands for, or a turn's of
+//! the shared cog, its streams, environment and directory its own and its pid alone waited for.
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
@@ -28,6 +31,7 @@ use crate::cli::FenceArgs;
 use crate::exit;
 use crate::fence::policy::spelled;
 use crate::fence::proxy::Proxy;
+use crate::fence::seat::{Ended, Seat};
 use crate::fence::{Fence, Sandbox};
 
 /// The variables every common HTTP client reads its proxy from, in both spellings.
@@ -94,7 +98,7 @@ pub fn command(fence: &Fence, argv: &[OsString]) -> Vec<OsString> {
 
 /// `~` as `os.path.expanduser` reads it: `$HOME`, else the password database.
 pub fn home() -> String {
-    if let Some(home) = std::env::var_os("HOME") {
+    if let Some(home) = crate::fence::seat::var_os("HOME") {
         let home = home.to_string_lossy().trim_end_matches('/').to_owned();
         return if home.is_empty() { "/".into() } else { home };
     }
@@ -393,6 +397,16 @@ impl Drop for Serving {
 /// Runs a program inside a fence and waits for it: its status, or why the fence could not be
 /// put up.
 pub fn run(fence: &Fence, argv: &[OsString], asked: Sandbox) -> Result<i32, String> {
+    run_seated(fence, argv, asked, &Seat::own()).map(Ended::status)
+}
+
+/// [`run`], the program in `seat`: how it ended.
+pub fn run_seated(
+    fence: &Fence,
+    argv: &[OsString],
+    asked: Sandbox,
+    seat: &Seat,
+) -> Result<Ended, String> {
     if let Some(why) = unable_with(!fence.online, "program", asked) {
         return Err(why);
     }
@@ -404,14 +418,26 @@ pub fn run(fence: &Fence, argv: &[OsString], asked: Sandbox) -> Result<i32, Stri
     #[cfg(target_os = "linux")]
     let status =
         if crate::fence::backend(!fence.online, asked) == Some(crate::fence::Backend::Bwrap) {
-            crate::fence::bubblewrap::put_up(fence, &walled, argv)
+            crate::fence::bubblewrap::put_up(fence, &walled, argv, seat)
         } else {
-            put_up(fence, &walled, argv)
+            put_up(fence, &walled, argv, seat)
         };
     #[cfg(not(target_os = "linux"))]
-    let status = put_up(fence, &walled, argv);
+    let status = put_up(fence, &walled, argv, seat);
     drop(tmp);
     status
+}
+
+/// Waits for the program `pid` of `seat`: one this process stands for as [`waited_aimed`]
+/// waits, its signals passed on to `aimed`; a turn's by its pid alone.
+pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t, aimed: libc::pid_t) -> Ended {
+    if seat.alone() {
+        return Ended::Code(waited_aimed(pid, aimed));
+    }
+    match seat.waited_raw(pid) {
+        Ok(status) => Ended::of_raw(status),
+        Err(_) => Ended::Code(exit::FAILED),
+    }
 }
 
 /// The process the signals meant for the program are passed on to.
@@ -482,7 +508,7 @@ pub(crate) fn waited_aimed(pid: libc::pid_t, aimed: libc::pid_t) -> i32 {
 
 /// Linux: `run` from the scratch on, the proxy, the fork and the wall.
 #[cfg(target_os = "linux")]
-fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString]) -> Result<i32, String> {
+fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Result<Ended, String> {
     use std::ffi::CString;
     use std::io::IoSliceMut;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -512,7 +538,8 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString]) -> Result<i32, Strin
             crate::fence::policy::last_os_error("prctl(PR_SET_CHILD_SUBREAPER)").to_string(),
         );
     }
-    let env = environ(fence, std::env::vars_os(), &walled.tmp, port);
+    let env = environ(fence, seat.environ(), &walled.tmp, port);
+    let taken = seat.prepared().map_err(|why| spelled(&why))?;
     let ruleset = Ruleset {
         read: read.iter().map(PathBuf::from).collect(),
         write: held,
@@ -569,8 +596,10 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString]) -> Result<i32, Strin
     };
     // SAFETY: getpid has no preconditions.
     let parent = unsafe { libc::getpid() };
+    let forking = crate::fence::seat::forking();
     // SAFETY: the child only walls itself in and execs, never returning into this code.
     let pid = unsafe { libc::fork() };
+    drop(forking);
     if pid < 0 {
         return Err(spelled(&std::io::Error::last_os_error()));
     }
@@ -586,6 +615,7 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString]) -> Result<i32, Strin
                 // SAFETY: leaving the forked child at once.
                 unsafe { libc::_exit(exit::UNFENCED) };
             }
+            taken.take().map_err(String::from)?;
             if let Some(theirs) = theirs {
                 netfilter::install_socket_filter().map_err(|why| spelled(&why))?;
                 let listener = match netfilter::install_listener() {
@@ -655,7 +685,8 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString]) -> Result<i32, Strin
             supervisor = Some(loopback::supervise(unsafe { OwnedFd::from_raw_fd(fd) }));
         }
     }
-    let status = waited(pid);
+    seat.tell(pid);
+    let status = waited_in(seat, pid, pid);
     // The supervisor ends with the process: every call left is answered `ENOSYS` once its
     // listener closes on exit.
     drop(supervisor);
@@ -669,7 +700,7 @@ const DARWIN_USER_CACHE_DIR: libc::c_int = 65538;
 
 /// The Mac: the program run under `sandbox-exec`, and waited for (`_seatbelted`).
 #[cfg(target_os = "macos")]
-fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString]) -> Result<i32, String> {
+fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Result<Ended, String> {
     use crate::fence::seatbelt;
 
     // Granted as the paths they were reached at, every link on the way followed where it may
@@ -698,14 +729,19 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString]) -> Result<i32, Strin
         ..walled.clone()
     };
     let line = seatbelt::command(&profiled, port, argv);
-    let env = environ(fence, std::env::vars_os(), &walled.tmp, port);
-    let spawned = std::process::Command::new(&line[0])
-        .args(&line[1..])
-        .env_clear()
-        .envs(env)
-        .spawn();
+    let env = environ(fence, seat.environ(), &walled.tmp, port);
+    let mut command = std::process::Command::new(&line[0]);
+    command.args(&line[1..]).env_clear().envs(env);
+    seat.seat(&mut command).map_err(|why| spelled(&why))?;
+    let forking = crate::fence::seat::forking();
+    let spawned = command.spawn();
+    drop(forking);
     let status = match spawned {
-        Ok(child) => Ok(waited(child.id() as libc::pid_t)),
+        Ok(child) => {
+            let pid = child.id() as libc::pid_t;
+            seat.tell(pid);
+            Ok(waited_in(seat, pid, pid))
+        }
         Err(why) => Err(spelled(&why)),
     };
     drop(proxy);
@@ -731,7 +767,7 @@ fn user_cache() -> Option<String> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn put_up(_: &Fence, _: &Fence, _: &[OsString]) -> Result<i32, String> {
+fn put_up(_: &Fence, _: &Fence, _: &[OsString], _: &Seat) -> Result<Ended, String> {
     Err("this machine cannot fence a program".into())
 }
 

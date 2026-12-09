@@ -21,23 +21,34 @@ fn unb64(said: &Value) -> Vec<u8> {
         .unwrap()
 }
 
-/// A controller started for one test, stopped when the test ends, with the shared anchor of
-/// the test's own machine directory it started.
+/// A controller started for one test, stopped when the test ends, with the shared anchor and
+/// cog of the test's own machine directory it started.
 struct Started {
     pid: i32,
     socket: PathBuf,
     record: PathBuf,
-    /// The record of the shared anchor, in the machine directory the test gives it.
-    anchor: PathBuf,
+    /// The machine directory the test gives it, where the shared anchor and cog listen.
+    machine: PathBuf,
+}
+
+impl Started {
+    /// The pid the record `name` of the machine directory says.
+    fn node(&self, name: &str) -> Option<i64> {
+        std::fs::read(self.machine.join(name))
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+            .and_then(|said| said["pid"].as_i64())
+    }
 }
 
 impl Drop for Started {
     fn drop(&mut self) {
-        let anchor = std::fs::read(&self.anchor)
-            .ok()
-            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
-            .and_then(|said| said["pid"].as_i64());
-        for pid in [Some(i64::from(self.pid)), anchor].into_iter().flatten() {
+        let nodes = [self.node("anchor.json"), self.node("cog.json")];
+        for pid in [Some(i64::from(self.pid))]
+            .into_iter()
+            .chain(nodes)
+            .flatten()
+        {
             let _ = nix::sys::signal::kill(
                 nix::unistd::Pid::from_raw(pid as i32),
                 nix::sys::signal::Signal::SIGTERM,
@@ -77,7 +88,7 @@ fn start(dir: &Path, idle: &str, stdin: &str) -> Result<Started, String> {
             pid: pid.parse().unwrap(),
             socket,
             record,
-            anchor: dir.join("hmz").join("anchor.json"),
+            machine: dir.join("hmz"),
         }),
         _ => Err(std::fs::read_to_string(&errors).unwrap_or_default()),
     }

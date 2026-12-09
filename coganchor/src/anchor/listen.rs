@@ -5,7 +5,7 @@
 //! `/dev/null`): a pipe whoever started this already trusts. `tcp:` serves one per connection,
 //! inside TLS-PSK under the secret of the first line of standard input. `--listen unix:PATH` is
 //! the user's shared anchor of this machine, held apart from its starter
-//! ([`crate::anchor::daemon`]). The operations of each channel are an [`AnchorOps`] of its own;
+//! ([`crate::node::daemon`]). The operations of each channel are an [`AnchorOps`] of its own;
 //! every edge whose server side this anchor is carries HTTP/2, gRPC ([`crate::anchor::grpc`])
 //! beside S3 ([`crate::anchor::s3`]), over its exports.
 //!
@@ -34,10 +34,54 @@ pub fn main(args: AnchorArgs) -> i32 {
     log::init(args.log_level.as_deref(), "warning");
     match (&args.control, &args.listen) {
         (Some(spec), None) => control(&args, spec),
-        (None, Some(listen)) => crate::anchor::daemon::main(&args, listen),
+        (None, Some(listen)) => shared(&args, listen),
         // clap holds to exactly one of the two.
         _ => exit::USAGE,
     }
+}
+
+/// `coganchor anchor --listen unix:PATH`: the user's shared anchor of this machine.
+fn shared(args: &AnchorArgs, listen: &str) -> i32 {
+    let socket = match crate::node::daemon::socket_of(listen) {
+        Ok(socket) => socket,
+        Err(status) => return status,
+    };
+    let idle = match crate::node::daemon::idle_of(args.idle) {
+        Ok(idle) => idle,
+        Err(status) => return status,
+    };
+    let Some(record) = args.record.clone() else {
+        // clap holds --listen to a --record.
+        return exit::USAGE;
+    };
+    let exports = match given_exports(args) {
+        Ok(exports) => exports,
+        Err(status) => return status,
+    };
+    let daemon = crate::node::daemon::Daemon {
+        socket,
+        record,
+        idle,
+    };
+    daemon.run(move || {
+        // Asked now, while this is the only thread (see `server::fences`).
+        let able = server::fences();
+        let start = Start {
+            kind: edges::Role::Anchor,
+            exports,
+            about: anchor_about(),
+            ops: None,
+        };
+        Ok(crate::node::daemon::Hosted {
+            many: Many::new(start, anchor_wiring(able), Arc::new(fresh_ops)),
+            stop: Box::new(|many: &Many| {
+                many.end_all();
+                server::close_all();
+            }),
+            reaps: false,
+            greeted: false,
+        })
+    })
 }
 
 /// The exports given as `--export`, which then are all every channel serves; `None` where
@@ -65,8 +109,9 @@ pub(crate) fn anchor_wiring(able: Able) -> Wiring {
     }
 }
 
-/// What an anchor says of itself in `node.hello`: [`crate::node::control::about`] and the
-/// digest of the build it runs ([`crate::transport::ship::own`]).
+/// What an anchor or the shared cog says of itself in `node.hello`:
+/// [`crate::node::control::about`] and the digest of the build it runs
+/// ([`crate::transport::ship::own`]).
 pub(crate) fn anchor_about() -> serde_json::Value {
     let mut about = crate::node::control::about();
     if let Ok(digest) = crate::transport::ship::own() {

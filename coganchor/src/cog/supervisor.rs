@@ -8,8 +8,15 @@
 //! stand-in until its completion arrives on the wake pipe.
 //!
 //! The loop waits on two things at once -- child state changes and finished remote work --
-//! with `SIGCHLD` made pollable through a self-pipe its handler writes to, beside the wake
-//! pipe every [`crate::cog::execproxy::Completion`] is announced on.
+//! with `SIGCHLD` made pollable through a pipe of the loop's own, beside the wake pipe every
+//! [`crate::cog::execproxy::Completion`] is announced on.
+//!
+//! Many loops may run in one process, each on a thread of its own: the shared cog's turns. A
+//! loop forks its agent from its own thread, which is so the agent's tracer, and waits with
+//! `__WNOTHREAD`: for its own tracees and children alone, never another loop's. `SIGCHLD` is
+//! one process-wide handler writing to one pipe, read by one thread that wakes every loop
+//! running ([`Wakes`]); each then asks after its own. An orphan of a turn's is handed to the
+//! process's main thread, which collects it ([`crate::node::daemon`]).
 //!
 //! A plain cog runs it with no target at all ([`Supervisor::here`]): no mirror, no handshake,
 //! every command the agent starts run here, and nothing answered but its redirects.
@@ -60,7 +67,11 @@ pub struct Launch {
 #[derive(Default)]
 pub struct Options {
     /// Where the agent's pid is told once it is forked, for whoever signals it.
-    pub started: Option<Arc<std::sync::atomic::AtomicI32>>,
+    pub started: Option<Arc<crate::fence::seat::Started>>,
+    /// Whether this process stands for the agent alone (`cog --plain`): `^C` is left to the
+    /// agent and, supervised here, what would end this process is passed on to it. A turn
+    /// of the shared cog takes no signal of the process's.
+    pub alone: bool,
     /// Variables not passed to commands run on the target.
     pub private: Vec<String>,
     /// False where the fence lets nothing be written: mutations fail `EACCES` unasked.
@@ -319,12 +330,15 @@ fn parent_of(pid: i32) -> i32 {
         .unwrap_or(0)
 }
 
-/// The descriptor the signal handler writes to, -1 while none is installed.
+/// The one pipe `SIGCHLD` is written to, -1 until it is made; never closed once it is.
 static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
 
-/// Wakes the loop and does nothing else: `SIGCHLD` and `SIGINT` (which the supervisor so
-/// ignores, leaving `^C` to the agent).
-extern "C" fn on_signal(_: libc::c_int) {
+/// What `SIGCHLD` did before this process took it, where that was a handler: called on.
+static CHAINED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Wakes the loops and does nothing else: `SIGCHLD`, and `SIGINT` where the supervisor stands
+/// for its agent alone (which it so ignores, leaving `^C` to the agent).
+extern "C" fn on_signal(signal: libc::c_int) {
     let fd = SIGNAL_FD.load(Ordering::Relaxed);
     if fd >= 0 {
         // SAFETY: write(2) is async-signal-safe; errno is put back for the code interrupted.
@@ -334,6 +348,107 @@ extern "C" fn on_signal(_: libc::c_int) {
             libc::write(fd, (&byte as *const u8).cast(), 1);
             *libc::__errno_location() = saved;
         }
+    }
+    let chained = CHAINED.load(Ordering::Relaxed);
+    if signal == libc::SIGCHLD && chained != 0 {
+        // SAFETY: a handler `sigaction` gave, called as the kernel would have.
+        let before: extern "C" fn(libc::c_int) = unsafe { std::mem::transmute(chained) };
+        before(signal);
+    }
+}
+
+/// The wake pipes of the loops running in this process, each woken on every `SIGCHLD`.
+struct Wakes {
+    loops: std::sync::Mutex<HashMap<u64, Arc<OwnedFd>>>,
+    next: std::sync::atomic::AtomicU64,
+}
+
+impl Wakes {
+    /// The process's: made with the `SIGCHLD` handler and the thread that wakes the loops,
+    /// the first time a loop runs.
+    fn get() -> io::Result<&'static Wakes> {
+        static WAKES: std::sync::OnceLock<Wakes> = std::sync::OnceLock::new();
+        static INSTALLING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        if let Some(wakes) = WAKES.get() {
+            return Ok(wakes);
+        }
+        // Made once, and tried again by the next loop where it could not be.
+        let _installing = INSTALLING.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(wakes) = WAKES.get() {
+            return Ok(wakes);
+        }
+        let wakes = Wakes::install()?;
+        Ok(WAKES.get_or_init(|| wakes))
+    }
+
+    /// The handler, its pipe and the thread reading it. A handler `SA_SIGINFO` installed
+    /// before is replaced, not called on: nothing in this program installs one.
+    fn install() -> io::Result<Wakes> {
+        let (read, write) = nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC)?;
+        nix::fcntl::fcntl(
+            &write,
+            nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::O_NONBLOCK),
+        )?;
+        let wakes = Wakes {
+            loops: std::sync::Mutex::default(),
+            next: std::sync::atomic::AtomicU64::new(0),
+        };
+        std::thread::Builder::new()
+            .name("hmz-sigchld".into())
+            .spawn(move || {
+                let mut buffer = [0u8; 256];
+                loop {
+                    match nix::unistd::read(&read, &mut buffer) {
+                        Ok(0) => return,
+                        Ok(_) => {}
+                        Err(nix::errno::Errno::EINTR) => continue,
+                        Err(_) => return,
+                    }
+                    let Ok(wakes) = Wakes::get() else { return };
+                    for fd in wakes
+                        .loops
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .values()
+                    {
+                        let byte = 1u8;
+                        // SAFETY: writing one byte to a pipe held open by the registry.
+                        unsafe { libc::write(fd.as_raw_fd(), (&byte as *const u8).cast(), 1) };
+                    }
+                }
+            })?;
+        // The write end is the handler's for good: never closed, so never another's.
+        SIGNAL_FD.store(std::os::fd::IntoRawFd::into_raw_fd(write), Ordering::SeqCst);
+        let action = SigAction::new(
+            SigHandler::Handler(on_signal),
+            SaFlags::SA_RESTART,
+            SigSet::empty(),
+        );
+        // SAFETY: the handler only calls write(2), and the handler it replaced.
+        let was = unsafe { sigaction(Signal::SIGCHLD, &action) }.map_err(io::Error::from)?;
+        if let SigHandler::Handler(before) = was.handler()
+            && before as usize != on_signal as *const () as usize
+        {
+            CHAINED.store(before as usize, Ordering::SeqCst);
+        }
+        Ok(wakes)
+    }
+
+    /// Wakes `fd` on every `SIGCHLD` until the key returned is let go of.
+    fn join(&self, fd: Arc<OwnedFd>) -> u64 {
+        let key = self.next.fetch_add(1, Ordering::SeqCst);
+        self.loops
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, fd);
+        key
+    }
+
+    fn leave(&self, key: u64) {
+        self.loops
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&key);
     }
 }
 
@@ -384,7 +499,10 @@ struct Running {
     done: Sender<Completion>,
     completions: Receiver<Completion>,
     wake: (OwnedFd, OwnedFd),
-    signals: (OwnedFd, OwnedFd),
+    /// Woken on every `SIGCHLD`: read here, written by the process's [`Wakes`].
+    signals: (OwnedFd, Arc<OwnedFd>),
+    /// This loop's key among the [`Wakes`], while it is among them.
+    woken: Option<u64>,
     /// What this process did with each signal before, put back at teardown.
     handlers: Vec<(Signal, SigAction)>,
     root: i32,
@@ -397,11 +515,21 @@ struct Running {
     launching: bool,
 }
 
+impl Drop for Running {
+    /// A loop that never ran to its teardown is woken no more all the same.
+    fn drop(&mut self) {
+        if let (Some(key), Ok(wakes)) = (self.woken.take(), Wakes::get()) {
+            wakes.leave(key);
+        }
+    }
+}
+
 impl Running {
     fn new(sup: Supervisor) -> io::Result<Running> {
         let (done, completions) = mpsc::channel();
         let wake = pipe()?;
-        let signals = pipe()?;
+        let (heard, said) = pipe()?;
+        let signals = (heard, Arc::new(said));
         let mut running = Running {
             launch: sup.launch,
             client: sup.client,
@@ -419,6 +547,7 @@ impl Running {
             completions,
             wake,
             signals,
+            woken: None,
             handlers: Vec::new(),
             root: 0,
             status: 1,
@@ -426,17 +555,19 @@ impl Running {
             listens: None,
             launching: false,
         };
-        SIGNAL_FD.store(running.signals.1.as_raw_fd(), Ordering::Relaxed);
+        let wakes = Wakes::get()?;
+        running.woken = Some(wakes.join(Arc::clone(&running.signals.1)));
+        if !running.options.alone {
+            return Ok(running);
+        }
         let action = SigAction::new(
             SigHandler::Handler(on_signal),
             SaFlags::SA_RESTART,
             SigSet::empty(),
         );
-        for signal in [Signal::SIGCHLD, Signal::SIGINT] {
-            // SAFETY: the handler only calls write(2).
-            let was = unsafe { sigaction(signal, &action) }.map_err(io::Error::from)?;
-            running.handlers.push((signal, was));
-        }
+        // SAFETY: the handler only calls write(2).
+        let was = unsafe { sigaction(Signal::SIGINT, &action) }.map_err(io::Error::from)?;
+        running.handlers.push((Signal::SIGINT, was));
         if running.client.is_none() {
             // Supervised here alone, this process stands for the agent: what would end it is
             // passed on, and the agent served until it has ended.
@@ -456,9 +587,11 @@ impl Running {
 
     fn run(&mut self) -> io::Result<()> {
         self.root = self.fork_tracee()?;
-        AGENT.store(self.root, Ordering::SeqCst);
+        if self.options.alone {
+            AGENT.store(self.root, Ordering::SeqCst);
+        }
         if let Some(started) = &self.options.started {
-            started.store(self.root, Ordering::SeqCst);
+            started.tell(self.root);
         }
         let (_, status) = wait_raw(self.root, 0)?;
         if !libc::WIFSTOPPED(status) {
@@ -533,8 +666,12 @@ impl Running {
     }
 
     fn teardown(&mut self) {
-        SIGNAL_FD.store(-1, Ordering::Relaxed);
-        AGENT.store(0, Ordering::SeqCst);
+        if let (Some(key), Ok(wakes)) = (self.woken.take(), Wakes::get()) {
+            wakes.leave(key);
+        }
+        if self.options.alone {
+            AGENT.store(0, Ordering::SeqCst);
+        }
         for (signal, was) in self.handlers.drain(..) {
             // SAFETY: putting back what was there.
             let _ = unsafe { sigaction(signal, &was) };
@@ -542,6 +679,13 @@ impl Running {
         // Answers until the fenced tree is gone, on its own.
         self.listens = None;
         self.listener = None;
+        // What the agent left running goes with it, as it would with a supervisor of its own
+        // (`PTRACE_O_EXITKILL`): a turn's thread is not the cog's end.
+        if !self.options.alone {
+            for pid in self.tracees.keys() {
+                let _ = nix::sys::signal::kill(Pid::from_raw(*pid), Signal::SIGKILL);
+            }
+        }
         // Dropping a proxy abandons its command.
         self.tracees.clear();
         self.dispatcher.close();
@@ -601,8 +745,10 @@ impl Running {
             None
         };
 
+        let forking = crate::fence::seat::forking();
         // SAFETY: the child only runs `child` below and then execs or exits.
         let pid = unsafe { libc::fork() };
+        drop(forking);
         if pid < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -690,6 +836,9 @@ impl Running {
             self.tracees.remove(&pid);
             if pid == self.root {
                 self.status = code;
+                if let Some(started) = &self.options.started {
+                    started.reaped();
+                }
                 tracing::debug!("agent exited with status {code}");
             }
             return;
@@ -1104,6 +1253,11 @@ fn child(
                     }
                 }
                 if terminal && libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                // A turn's agent on pipes leads a process group of its own, as on a terminal
+                // it leads a session.
+                if !terminal && libc::setpgid(0, 0) < 0 {
                     return Err(io::Error::last_os_error());
                 }
             }
