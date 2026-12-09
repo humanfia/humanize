@@ -62,7 +62,7 @@ def test_the_drivers_are_listed_with_what_hides_and_what_was_skipped(
     drivers: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     drivers.list.return_value = _kept(
-        drivers=(
+        harness_drivers=(
             _one("toy", "user", installed=Said(version="current"), ready=False),
             _one("bad", "local", loads=False, error="ImportError: no"),
             _one("codex", "legacy", at="", object=""),
