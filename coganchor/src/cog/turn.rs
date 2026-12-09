@@ -386,7 +386,18 @@ impl CogOps {
             args.local_paths.extend(reached.iter().cloned());
             args.local_execs.extend(reached.iter().cloned());
         }
-        let reaching = |fence: crate::fence::Fence| fence.granting(&reached, &[], &[], &[]);
+        // And the cog's socket, which a fence carving the machine directory out would hide.
+        let granted: Vec<String> = reached
+            .iter()
+            .cloned()
+            .chain(
+                given
+                    .iter()
+                    .filter(|given| given.dir().is_some())
+                    .map(|given| given.socket().to_string_lossy().into_owned()),
+            )
+            .collect();
+        let reaching = |fence: crate::fence::Fence| fence.granting(&granted, &[], &[], &[]);
         // What the turn runs, settled before anything is started for it.
         let how = if args.plain {
             let mut plain =

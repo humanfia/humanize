@@ -52,7 +52,6 @@ python -m hmz ...
 | This program | `skills` | Install, list and remove the hmz skill for using the CLI. |
 |  | `help` | Show the help of hmz or of one command. |
 |  | `update` | Update hmz to its newest release. |
-|  | `internal` | Internal commands used by Humanize; do not run directly. |
 | Other commands | `env-drivers` | List, install and remove env drivers. |
 |  | `harness-drivers` | List, install and remove harness drivers. |
 

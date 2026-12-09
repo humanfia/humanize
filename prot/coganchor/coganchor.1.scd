@@ -404,8 +404,8 @@ against the turn's *cwd* where it has one.
 	one: *tools* carries its standard input to the connection and the
 	connection to its standard output, as they come, until either ends;
 	*hook* sends its standard input as one line and writes the line it is
-	answered with to standard output; *cli* sends {"name": _name_, "argv":
-	[_word_, ...]} and exits with the *code* of the {"code", "out", "err"} it
+	answered with to standard output; *cli* sends
+	{"name": _name_, "argv": [_word_, ...]} and exits with the *code* of the {"code", "out", "err"} it
 	is answered with, having written *out* to standard output and *err* to
 	standard error. Each exits 1 where it cannot connect or is answered
 	nothing. Under *--native* the directory is made on the target, by
