@@ -570,12 +570,12 @@ def test_a_runtime_is_written_on_the_form_its_backends_schema_draws(
 
 #: A backend of the user's own, in their home's `.hmz/backends`: a field of every kind.
 _TOY_TOML = """format = "0"
-type = "env-backend"
+type = "env-driver"
 id = "toy"
 name = "Toy cloud"
 description = "Machines of a cloud that is not there."
 
-[backend]
+[driver]
 object = "toy_backend:Toy"
 env-mixins = ["cpu"]
 pool = "compute"

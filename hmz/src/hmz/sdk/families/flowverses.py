@@ -92,7 +92,7 @@ class Kept:
     touched: tuple[Installed, ...] = ()
     """What an install installed; nothing for any other call."""
     skipped: tuple[Skipped, ...] = ()
-    """Every flowverse-ref passed over, a name taken, with why."""
+    """Every ref to a flowverse passed over, a name taken, with why."""
 
 
 @dataclass(frozen=True)
@@ -100,7 +100,7 @@ class Version:
     """One version of a flow a flowverse lists."""
 
     version: str
-    """A tag, the ref a flow-ref names, or `current`."""
+    """A tag, the ref a ref to a flow names, or `current`."""
     semver: bool
     """Whether it is `v<semver>` or `<id>-v<semver>`: in order, and offered as an update."""
     prerelease: bool
@@ -128,13 +128,13 @@ class Listed:
     flow: str
     """What it is offered under once installed, as `install` takes it."""
     kind: str
-    """`flow` for one the flowverse holds, `flow-ref` for one it points at."""
+    """`flow` for one the flowverse holds, `ref` for one it points at."""
     name: str
     description: str
     url: str
-    """Where it is: the flow-ref's URL, or the flowverse's."""
+    """Where it is: the ref's URL, or the flowverse's."""
     path: str
-    """The directory of the flowverse it is in; "" for a flow-ref."""
+    """The directory of the flowverse it is in; "" for a ref to a flow."""
     installed: str
     """The version installed, "" for none."""
     default: str
@@ -142,7 +142,7 @@ class Listed:
     versions: tuple[Version, ...]
     """Every version: the ones in order newest first, then the rest."""
     entries: tuple[Entry, ...] = ()
-    """Its entry points by key; none for a flow-ref whose default version is not on the
+    """Its entry points by key; none for a ref to a flow whose default version is not on the
     daemon's machine yet."""
 
 
@@ -233,7 +233,7 @@ class Flowverses(Family):
         """Every flowverse, every flow installed out of one, and the newer versions.
 
         Args:
-          workspace: A workspace, as a whole path, whose `.hmz/flows` flowverse-refs name
+          workspace: A workspace, as a whole path, whose `.hmz/flows` refs to flowverses name
             flowverses too; None for the machine's alone.
         """
         return _kept(self._call("flowverses.list", workspace=workspace))
@@ -298,13 +298,13 @@ class Flowverses(Family):
         workspace: str | None = None,
         idem: str | None = None,
     ) -> Kept:
-        """Adds a flowverse: a flowverse-ref in the daemon's user flows, fetched.
+        """Adds a flowverse: a ref to a flowverse in the daemon's user flows, fetched.
 
         Args:
           url: Where it is: `git+<url>[@<ref>][#<dir>]`, an archive's `https://` URL, or an
             absolute path to a directory or archive on the daemon's machine.
           name: What it is kept as, None for the name its URL ends in.
-          workspace: A workspace, as a whole path, whose flowverse-refs count too.
+          workspace: A workspace, as a whole path, whose refs to flowverses count too.
           idem: The key this is done once under.
 
         Raises:
@@ -355,7 +355,7 @@ class Flowverses(Family):
             `@<flowverse>/<id>` for another's.
           version: The version, None for the default: the newest `v<semver>` that is not a
             prerelease.
-          workspace: A workspace, as a whole path, whose flowverse-refs count too.
+          workspace: A workspace, as a whole path, whose refs to flowverses count too.
           idem: The key this is done once under.
 
         Raises:

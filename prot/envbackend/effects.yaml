@@ -22,7 +22,7 @@ unit: envbackend
 
 filesystem:
   read:
-    - "{arg:package}/hmz.toml"  # the host and the bridge, for [backend] object
+    - "{arg:package}/hmz.toml"  # the host and the bridge, for [driver] object
     - "{arg:package}/**"  # the backend's modules, imported
     - "{arg:site}/**"  # what it depends on, imported, and the .pth files there
     - ${HOME}/.ssh/config  # used by hmz's built-in ssh backend: discover, and the files it includes; never an identity file

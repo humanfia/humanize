@@ -442,7 +442,7 @@ def test_an_index_is_every_version_and_what_did_not_read(
             {
                 "id": "review",
                 "flow": "@team/review",
-                "kind": "flow-ref",
+                "kind": "ref",
                 "name": "Review",
                 "description": "Reviews.",
                 "url": "git+https://example.com/flows#review",

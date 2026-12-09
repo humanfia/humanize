@@ -539,9 +539,9 @@ def _toy(workspace: Path) -> None:
     at = workspace / ".hmz" / "backends" / "toy"
     at.mkdir(parents=True)
     (at / "hmz.toml").write_text(
-        'format = "0"\ntype = "env-backend"\nid = "toy"\nname = "Toy"\n'
+        'format = "0"\ntype = "env-driver"\nid = "toy"\nname = "Toy"\n'
         'description = "A toy machine."\n\n'
-        '[backend]\nobject = "toy_backend:Toy"\nenv-mixins = ["cpu", "memory"]\n'
+        '[driver]\nobject = "toy_backend:Toy"\nenv-mixins = ["cpu", "memory"]\n'
     )
     (at / "toy_backend.py").write_text(_TOY)
 
@@ -654,8 +654,8 @@ async def test_an_env_backend_is_installed_and_removed_from_its_page(
     package = tmp_path / "toy"
     package.mkdir()
     (package / "hmz.toml").write_text(
-        'format = "0"\ntype = "env-backend"\nid = "toy"\nname = "Toy"\n\n'
-        '[backend]\nobject = "toy_backend:Toy"\nenv-mixins = ["cpu", "memory"]\n'
+        'format = "0"\ntype = "env-driver"\nid = "toy"\nname = "Toy"\n\n'
+        '[driver]\nobject = "toy_backend:Toy"\nenv-mixins = ["cpu", "memory"]\n'
         'pool = "compute"\n'
     )
     (package / "toy_backend.py").write_text(_TOY)

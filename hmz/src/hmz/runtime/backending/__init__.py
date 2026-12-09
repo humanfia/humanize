@@ -1,7 +1,7 @@
 """Env backends as packages: where they are found, and installing and removing one.
 
 An env backend is a directory, or an archive of one, whose root holds an `hmz.toml` of
-`type = "env-backend"` (:mod:`hmz.runtime.flowing.manifest`): what opens the environments of
+`type = "env-driver"` (:mod:`hmz.runtime.flowing.manifest`): what opens the environments of
 one backend, the `docker` of `-e docker@name/...`. Nothing here imports one: what one is and
 what it can do is read off its `hmz.toml`, and its code is run elsewhere, by a process of its
 own (:mod:`hmz.envbackends`).

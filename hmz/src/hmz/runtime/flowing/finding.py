@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from hmz import here
 from hmz.model.verses import AT, MINE, called, renamed, split
 
-from .manifest import Flow, FlowverseRef, ManifestError, Skipped, opened, scan
+from .manifest import Flow, ManifestError, Ref, Skipped, opened, scan
 from .verses import flowverses, holds, named, nearest, pathed
 
 if TYPE_CHECKING:
@@ -116,12 +116,12 @@ class Held(NamedTuple):
     Attributes:
       flows: Every flow in it, each where it is -- the directory holding its `hmz.toml`, or
         the archive -- and what its `hmz.toml` says; the first of an id where two share one.
-      refs: Every flowverse-ref in it, likewise: only in a directory of your own.
+      refs: Every ref to a flowverse in it, likewise: only in a directory of your own.
       skipped: Everything in it that looked like one of those and is not taken, with why.
     """
 
     flows: list[tuple[Path, Flow]]
-    refs: list[tuple[Path, FlowverseRef]]
+    refs: list[tuple[Path, Ref]]
     skipped: list[Skipped]
 
 
@@ -130,16 +130,15 @@ def held(under: Path, *, mine: bool = False) -> Held:
 
     Args:
       under: The directory, which may not be there at all.
-      mine: Whether it is one of your own, `local` or `user`, which may hold flowverse-refs
-        beside flows. An installed flowverse's holds flows alone.
+      mine: Whether it is one of your own, `local` or `user`, which may hold refs to
+        flowverses beside flows. An installed flowverse's holds flows alone.
 
     Returns:
-      Its flows, its flowverse-refs and what was skipped, each in the order searched.
+      Its flows, its refs to flowverses and what was skipped, each in the order searched.
     """
-    allowed = ("flow", "flow-ref", "flowverse-ref") if mine else ("flow",)
-    found, skipped = scan(under, allowed)
+    found, skipped = scan(under, ("flow",), ("flow", "flowverse") if mine else ())
     flows: list[tuple[Path, Flow]] = []
-    refs: list[tuple[Path, FlowverseRef]] = []
+    refs: list[tuple[Path, Ref]] = []
     ids: dict[str, Path] = {}
     for one in found:
         said = one.manifest
@@ -152,11 +151,11 @@ def held(under: Path, *, mine: bool = False) -> Held:
                 continue
             ids[said.id] = one.at
             flows.append((one.at, said))
-        elif isinstance(said, FlowverseRef):
+        elif isinstance(said, Ref) and said.of == "flowverse":
             refs.append((one.at, said))
         else:
             skipped.append(
-                Skipped(one.at, "a flow-ref is followed only inside a flowverse")
+                Skipped(one.at, "a ref to a flow is followed only inside a flowverse")
             )
     return Held(flows, refs, skipped)
 
@@ -325,7 +324,7 @@ def skipped() -> list[tuple[str, Skipped]]:
 
 
 def pointed() -> list[tuple[str, str]]:
-    """Every flowverse-ref among your own flows, here and in your home directory.
+    """Every ref to a flowverse among your own flows, here and in your home directory.
 
     Returns:
       Each as the name of the directory it is in and the URL it holds, nearest first.

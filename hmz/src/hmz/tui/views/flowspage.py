@@ -437,7 +437,7 @@ class FlowsPage(Screen[None]):
             return rows, "\n".join([t("No flowverse yet."), *passed])
         about = t(
             "Flowverses flows are installed from: git repositories, archives and "
-            "directories, each named by a flowverse-ref. Fetching, adding and removing "
+            "directories, each named by a ref to a flowverse. Fetching, adding and removing "
             "one happen at once."
         )
         return rows, "\n".join([about, *passed])
@@ -723,7 +723,7 @@ class FlowsPage(Screen[None]):
     def _installs_default(self) -> None:
         """Installs the default version of the flow under the cursor of a flowverse's list.
 
-        A flow with no default -- a flow-ref none of whose tags is a `v<semver>` -- has its
+        A flow with no default -- a ref to a flow none of whose tags is a `v<semver>` -- has its
         versions opened instead, for one to be picked.
         """
         name = self._row()

@@ -15,12 +15,12 @@ from hmz.runtime.flowing.manifest import (
     FILE,
     Entry,
     Flow,
-    FlowRef,
     Flowverse,
-    FlowverseRef,
     ManifestError,
+    Ref,
     Source,
     archived,
+    followed,
     loads,
     opened,
     read,
@@ -66,9 +66,11 @@ def flow(at: Path, flow_id: str = "demo") -> Path:
     return at
 
 
-def ref(at: Path, kind: str = "flow-ref", url: str = "../elsewhere") -> Path:
+def ref(at: Path, of: str = "flow", url: str = "../elsewhere") -> Path:
     at.mkdir(parents=True, exist_ok=True)
-    (at / FILE).write_text(f'format = "0"\ntype = "{kind}"\nurl = "{url}"\n')
+    (at / FILE).write_text(
+        f'format = "0"\ntype = "ref"\n\n[ref]\nof = "{of}"\nurl = "{url}"\n'
+    )
     return at
 
 
@@ -168,27 +170,64 @@ def test_a_flowverse_s_flows_stays_inside_its_root(written: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("kind", "url", "read_as"),
+    ("of", "url", "read_as"),
     [
-        ("flow-ref", "./there", Source("path", "./there", None, "")),
+        ("flow", "./there", Source("path", "./there", None, "")),
         (
-            "flowverse-ref",
+            "flowverse",
             "git+ssh://git@example.com/team/verse.git@main#sub/dir",
             Source("git", "ssh://git@example.com/team/verse.git", "main", "sub/dir"),
         ),
         (
-            "flow-ref",
+            "env-driver",
             "https://example.com/a.tar.xz",
             Source("archive", "https://example.com/a.tar.xz", None, ""),
         ),
     ],
 )
-def test_a_ref_reads_its_url(kind: str, url: str, read_as: Source) -> None:
-    said = loads(f'format = "0"\ntype = "{kind}"\nurl = "{url}"\n')
+def test_a_ref_reads_its_url(of: str, url: str, read_as: Source) -> None:
+    said = loads(f'format = "0"\ntype = "ref"\n\n[ref]\nof = "{of}"\nurl = "{url}"\n')
 
-    assert isinstance(said, FlowRef | FlowverseRef)
-    assert said.type == kind
+    assert isinstance(said, Ref)
+    assert (said.type, said.of, said.url) == ("ref", of, url)
     assert said.source == read_as
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        ('[ref]\nof = "ref"\nurl = "./x"\n', "of"),
+        ('[ref]\nof = "harness"\nurl = "./x"\n', "of"),
+        ('[ref]\nurl = "./x"\n', "of"),
+        ('[ref]\nof = "flow"\n', "url"),
+        ('url = "./x"\n', "ref"),
+        ('[ref]\nof = "flow"\nurl = "ftp://x/y"\n', "is not git"),
+    ],
+)
+def test_a_ref_said_wrong_is_refused(text: str, why: str) -> None:
+    with pytest.raises(ManifestError, match=why):
+        loads(f'format = "0"\ntype = "ref"\n{text}')
+
+
+@pytest.mark.parametrize(
+    "old", ["flow-ref", "flowverse-ref", "env-backend-ref", "env-backend"]
+)
+def test_a_type_of_before_is_refused(old: str) -> None:
+    with pytest.raises(ManifestError, match=f"type = '{old}'"):
+        loads(f'format = "0"\ntype = "{old}"\nurl = "./x"\n')
+
+
+def test_followed_takes_only_what_the_ref_says() -> None:
+    flow_ = loads(FLOW)
+    ref_ = loads('format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nurl = "./x"\n')
+
+    assert followed("flow", flow_, "x") is flow_
+    with pytest.raises(
+        ManifestError, match="x is a flow, not the env-driver its ref says"
+    ):
+        followed("env-driver", flow_, "x")
+    with pytest.raises(ManifestError, match="never on to another"):
+        followed("flow", ref_, "x")
 
 
 def test_a_flow_is_published_nowhere_on_this_machine() -> None:
@@ -223,7 +262,7 @@ def test_a_type_is_one_of_four(type_line: str, why: str) -> None:
     with pytest.raises(ManifestError, match=why) as caught:
         loads(FLOW.replace('type = "flow"', type_line))
 
-    assert "flow, flowverse, flow-ref, flowverse-ref" in str(caught.value)
+    assert "flow, flowverse, env-driver, ref" in str(caught.value)
 
 
 @pytest.mark.parametrize("flow_id", ["Ralph", "1x", "a.b", "a b", ""])
@@ -463,7 +502,7 @@ def test_a_tar_link_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(ManifestError, match="a link"):
         opened(archive)
-    assert "a link" in scan(tmp_path, ALL)[1][0].why
+    assert "a link" in scan(tmp_path, ALL, REFS)[1][0].why
 
 
 def test_a_file_held_twice_is_refused(tmp_path: Path) -> None:
@@ -477,7 +516,7 @@ def test_a_file_held_twice_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(ManifestError, match="twice"):
         opened(archive)
-    assert "twice" in scan(tmp_path, ALL)[1][0].why
+    assert "twice" in scan(tmp_path, ALL, REFS)[1][0].why
 
 
 def test_a_zip_member_named_absolute_is_skipped_by_a_search(tmp_path: Path) -> None:
@@ -487,7 +526,7 @@ def test_a_zip_member_named_absolute_is_skipped_by_a_search(tmp_path: Path) -> N
         writing.writestr(info, FLOW)
         info.filename = "/" + FILE
 
-    found, skipped = scan(tmp_path, ALL)
+    found, skipped = scan(tmp_path, ALL, REFS)
 
     assert found == []
     assert [one.at for one in skipped] == [tmp_path / "a.zip"]
@@ -513,7 +552,8 @@ def test_a_file_that_is_no_archive_is_refused(tmp_path: Path) -> None:
 # ------------------------------------------------------------------------ scan
 
 
-ALL = {"flow", "flow-ref", "flowverse-ref"}
+ALL = {"flow"}
+REFS = {"flow", "flowverse"}
 
 
 def test_scan_finds_entries_and_says_why_it_skipped(tmp_path: Path) -> None:
@@ -529,12 +569,12 @@ def test_scan_finds_entries_and_says_why_it_skipped(tmp_path: Path) -> None:
     write(root / "notes.zip", {"readme.md": b"hi"})
     (root / "readme.md").write_text("hi")
 
-    found, skipped = scan(root, ALL)
+    found, skipped = scan(root, ALL, REFS)
 
     assert [(one.at, one.manifest.type) for one in found] == [
         (root / "a" / "b" / "demo", "flow"),
         (root / "c" / "packed.tar.gz", "flow"),
-        (root / "theirs", "flow-ref"),
+        (root / "theirs", "ref"),
     ]
     packed_flow = found[1].manifest
     assert isinstance(packed_flow, Flow)
@@ -544,19 +584,22 @@ def test_scan_finds_entries_and_says_why_it_skipped(tmp_path: Path) -> None:
 
 
 def test_scan_skips_a_type_not_allowed(tmp_path: Path) -> None:
-    ref(tmp_path / "verse", "flowverse-ref", "git+https://example.com/v")
+    ref(tmp_path / "verse", "flowverse", "git+https://example.com/v")
 
-    found, skipped = scan(tmp_path, {"flow", "flow-ref"})
+    found, skipped = scan(tmp_path, {"flow"}, {"flow"})
 
     assert found == []
     assert skipped[0].at == tmp_path / "verse"
-    assert "flowverse-ref is not taken here, only flow, flow-ref" in skipped[0].why
+    assert (
+        "a ref to a flowverse is not taken here, only flow, a ref to a flow"
+        in skipped[0].why
+    )
 
 
 def test_scan_skips_a_broken_archive(tmp_path: Path) -> None:
     (tmp_path / "x.zip").write_bytes(b"nope")
 
-    found, skipped = scan(tmp_path, ALL)
+    found, skipped = scan(tmp_path, ALL, REFS)
 
     assert found == []
     assert [one.at for one in skipped] == [tmp_path / "x.zip"]
@@ -566,7 +609,7 @@ def test_scan_skips_a_broken_archive(tmp_path: Path) -> None:
 def test_scan_skips_an_archive_with_a_bad_manifest(tmp_path: Path) -> None:
     write(tmp_path / "x.zip", {FILE: b'format = 0\ntype = "flow"\n'})
 
-    found, skipped = scan(tmp_path, ALL)
+    found, skipped = scan(tmp_path, ALL, REFS)
 
     assert found == []
     assert 'format = "0"' in skipped[0].why
@@ -579,14 +622,14 @@ def test_scan_of_nothing_finds_nothing(tmp_path: Path) -> None:
 def test_scan_does_not_take_its_root_as_an_entry(tmp_path: Path) -> None:
     flow(tmp_path)
 
-    assert scan(tmp_path, ALL) == ([], [])
+    assert scan(tmp_path, ALL, REFS) == ([], [])
 
 
 def test_scan_goes_round_a_loop_once(tmp_path: Path) -> None:
     flow(tmp_path / "a" / "f")
     (tmp_path / "a" / "loop").symlink_to(tmp_path)
 
-    found, skipped = scan(tmp_path, ALL)
+    found, skipped = scan(tmp_path, ALL, REFS)
 
     assert [one.at for one in found] == [tmp_path / "a" / "f"]
     assert skipped == []
@@ -596,7 +639,7 @@ def test_scan_finds_an_entry_once_however_many_links_lead_to_it(tmp_path: Path) 
     flow(tmp_path / "a")
     (tmp_path / "b").symlink_to(tmp_path / "a")
 
-    found, _ = scan(tmp_path, ALL)
+    found, _ = scan(tmp_path, ALL, REFS)
 
     assert [one.at for one in found] == [tmp_path / "a"]
 
@@ -609,6 +652,6 @@ def test_scan_follows_a_link_out_of_its_root_only_to_an_entry(tmp_path: Path) ->
     (root / "out").symlink_to(tmp_path / "elsewhere")
     (root / "mine").symlink_to(tmp_path / "mine")
 
-    found, _ = scan(root, ALL)
+    found, _ = scan(root, ALL, REFS)
 
     assert [one.at for one in found] == [root / "mine"]

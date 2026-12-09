@@ -1,7 +1,7 @@
 """`hmz web` and the flowverses: adding one, installing out of it, updating and taking it away.
 
 A flowverse here is a real one, on this machine: a directory whose `hmz.toml` says it is one,
-holding a flow of two entry points, pointing with a flow-ref at another -- `demo`, of two entry
+holding a flow of two entry points, pointing with a ref to a flow at another -- `demo`, of two entry
 points too, in a repository of its own tagged `v1.0.0`, `v1.1.0` and `other` -- and holding an
 entry whose `hmz.toml` cannot be read. The page adds it, says what it skipped and why, installs
 the older version of `demo`, is told of the newer one, offers its entry points on a new epic,
@@ -118,7 +118,7 @@ def index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path
         'format = "0"\ntype = "flowverse"\nname = "Theirs"\nflows = "flows"\n'
     )
     (listing / "flows" / "demo" / "hmz.toml").write_text(
-        f'format = "0"\ntype = "flow-ref"\nurl = "git+{demo.as_uri()}"\n'
+        f'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nurl = "git+{demo.as_uri()}"\n'
     )
     _flow(listing / "flows" / "held", "held", "Held in the flowverse itself.")
     (listing / "flows" / "broken").mkdir()
@@ -146,11 +146,11 @@ def test_a_flow_is_installed_updated_and_uninstalled_out_of_a_flowverse(
             verse = next(one for one in added["verses"] if one["name"] == "theirs")
             assert (verse["source"], verse["origin"]) == ("local", "user")
             assert added["skipped"] == []
-            # A second flowverse-ref of the name, deeper among your flows, is passed over.
+            # A second ref to a flowverse of the name, deeper among your flows, is passed over.
             clash = data() / "flows" / "deep" / "theirs"
             clash.mkdir(parents=True)
             (clash / "hmz.toml").write_text(
-                f'format = "0"\ntype = "flowverse-ref"\nurl = "{index}"\n'
+                f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{index}"\n'
             )
             passed = page.call("flowverses.list")["skipped"]
             assert [one["at"] for one in passed] == [str(clash)]
@@ -164,7 +164,7 @@ def test_a_flow_is_installed_updated_and_uninstalled_out_of_a_flowverse(
             demo = flows["demo"]
             assert (demo["flow"], demo["kind"], demo["installed"]) == (
                 "@theirs/demo",
-                "flow-ref",
+                "ref",
                 "",
             )
             assert [one["version"] for one in demo["versions"]] == [
@@ -356,7 +356,7 @@ def test_the_flows_page_installs_out_of_a_flowverse_and_says_what_is_newer(
         expect(held).to_contain_text("Held in the flowverse itself.")
         expect(held.locator("option")).to_have_text(["current (default)"])
         demo = page.locator("[data-hmz=release][data-flow='@theirs/demo']")
-        expect(demo).to_have_attribute("data-kind", "flow-ref")
+        expect(demo).to_have_attribute("data-kind", "ref")
         expect(demo.locator("[data-hmz=flow-url]")).to_contain_text("git+file://")
         expect(demo.locator("optgroup[label=Releases] option")).to_have_text(
             ["v1.1.0 (default)", "v1.0.0"]

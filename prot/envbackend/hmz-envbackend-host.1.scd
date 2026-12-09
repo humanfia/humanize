@@ -17,7 +17,7 @@ and never imports a backend into its own processes.
 
 _PACKAGE_ is the directory holding the backend's *hmz.toml*. _DIR_, then
 whatever its *.pth* files add, and then _PACKAGE_ are put first on the module
-path, and the object *[backend] object* names (_MODULE_*:*_ATTR_) is imported
+path, and the object *[driver] object* names (_MODULE_*:*_ATTR_) is imported
 and, where it is a class, made with no arguments.
 
 It serves the methods of _host.openrpc.json_ beside this page: JSON-RPC 2.0,
@@ -51,7 +51,7 @@ that started it.
 # FILES
 
 _PACKAGE/hmz.toml_
-	Read for *[backend] object*.
+	Read for *[driver] object*.
 
 _PACKAGE/\*\*_, _DIR/\*\*_
 	The backend's modules and what it depends on, imported.

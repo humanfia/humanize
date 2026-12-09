@@ -57,10 +57,10 @@ PATIENCE = 60.0
 
 MANIFEST = """\
 format = "0"
-type = "env-backend"
+type = "env-driver"
 id = "fake"
 name = "Fake"
-[backend]
+[driver]
 object = "fake_backend:FakeBackend"
 env-mixins = ["cpu", "memory"]
 pool = "compute"

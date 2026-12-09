@@ -73,7 +73,7 @@ def package(
     return SimpleNamespace(
         id=id_,
         manifest=SimpleNamespace(
-            backend=SimpleNamespace(
+            driver=SimpleNamespace(
                 env_mixins=("cpu",), pool="none", here_default=here, address=address
             )
         ),

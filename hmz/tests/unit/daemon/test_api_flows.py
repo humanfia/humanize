@@ -190,7 +190,7 @@ def test_a_flowverse_is_its_flows_each_with_every_version() -> None:
     )
     flow = SimpleNamespace(
         id="review",
-        kind="flow-ref",
+        kind="ref",
         name="review",
         description="",
         url="git+https://t:secret@example.com/r#review",
@@ -201,7 +201,7 @@ def test_a_flowverse_is_its_flows_each_with_every_version() -> None:
     )
     other = SimpleNamespace(
         id="x",
-        kind="flow-ref",
+        kind="ref",
         name="x",
         description="",
         url="git+https://example.com/x",
@@ -231,7 +231,7 @@ def test_a_flowverse_is_its_flows_each_with_every_version() -> None:
     assert review == {
         "id": "review",
         "flow": "@theirs/review",
-        "kind": "flow-ref",
+        "kind": "ref",
         "name": "review",
         "description": "",
         "url": "git+https://***@example.com/r#review",

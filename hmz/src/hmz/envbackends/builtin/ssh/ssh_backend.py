@@ -9,7 +9,7 @@ Everything done there is coganchor's, down its ssh road, which is what shares on
 between every command (`ControlMaster`).
 
 A host nobody saved is written in brackets, `-e box=ssh@[me@gpu-box:2222]/srv/x`, as the
-package's `[backend] address` says it may be: :meth:`SSHBackend.address` reads it as the
+package's `[driver] address` says it may be: :meth:`SSHBackend.address` reads it as the
 runtime it would be saved as. The hosts of an ssh config are what :meth:`SSHBackend.discover`
 finds, each as importing it would save it -- by its alias, which `ssh` goes on resolving
 through that config. :meth:`SSHBackend.check` asks the host what a run asks it on the way in:
@@ -61,7 +61,7 @@ _FIELDS = {
 #: The largest port there is.
 _PORT_MAX = 65535
 
-#: What `-e ssh@[...]` may hold, as `[backend] address` in this package's `hmz.toml` says.
+#: What `-e ssh@[...]` may hold, as `[driver] address` in this package's `hmz.toml` says.
 _ADDRESS = re.compile(
     r"(?:(?P<user>[A-Za-z0-9_][A-Za-z0-9._%+-]*)@)?"
     r"(?P<host>[A-Za-z0-9_][A-Za-z0-9._-]*)(?::(?P<port>[0-9]{1,5}))?"

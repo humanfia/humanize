@@ -40,14 +40,16 @@ def verse(at: Path, flows: str = "flows") -> Path:
     return at
 
 
-def ref(at: Path, url: str, kind: str = "flowverse-ref") -> Path:
-    """Writes a ref, `flowverse-ref` or `flow-ref`, to `url` into the directory `at`.
+def ref(at: Path, url: str, of: str = "flowverse") -> Path:
+    """Writes a ref to a flowverse, or to whatever `of` names, at `url` into the directory `at`.
 
     Returns:
       `at`.
     """
     at.mkdir(parents=True, exist_ok=True)
-    (at / "hmz.toml").write_text(f'format = "0"\ntype = "{kind}"\nurl = "{url}"\n')
+    (at / "hmz.toml").write_text(
+        f'format = "0"\ntype = "ref"\n\n[ref]\nof = "{of}"\nurl = "{url}"\n'
+    )
     return at
 
 

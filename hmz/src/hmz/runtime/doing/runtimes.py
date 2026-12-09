@@ -456,12 +456,12 @@ async def _described(found: Backend) -> Described:
         name=said.name,
         description=said.description,
         source=found.origin,
-        env_mixins=tuple(said.backend.env_mixins),
-        pool=said.backend.pool,
-        here_default=said.backend.here_default,
+        env_mixins=tuple(said.driver.env_mixins),
+        pool=said.driver.pool,
+        here_default=said.driver.here_default,
         schema=schema,
         discovers="discover" in can,
-        addresses=said.backend.address is not None or "address" in can,
+        addresses=said.driver.address is not None or "address" in can,
         error=error,
     )
 

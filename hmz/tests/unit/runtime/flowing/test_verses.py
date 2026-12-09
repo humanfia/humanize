@@ -249,7 +249,8 @@ def test_add_writes_a_flowverse_ref_and_fetches_it(git: Git) -> None:
     assert one.fetched
     assert git.cloned == [("file:///srv/theirs.git", under() / "sub" / INDEX, "main")]
     said = (data() / "flows" / "sub" / "hmz.toml").read_text()
-    assert 'type = "flowverse-ref"' in said
+    assert 'type = "ref"' in said
+    assert 'of = "flowverse"' in said
     assert 'url = "git+file:///srv/theirs.git@main#sub"' in said
     git.inside = ""
     assert add(THEIRS, "mine").name == "mine"

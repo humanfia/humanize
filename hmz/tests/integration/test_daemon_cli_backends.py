@@ -40,9 +40,9 @@ for one in "$@"; do : > "$target/$one.py"; done
 def _package(at: Path, id_: str = "toy", *, dependencies: str = '"six"') -> Path:
     at.mkdir(parents=True)
     (at / "hmz.toml").write_text(
-        f'format = "0"\ntype = "env-backend"\nid = "{id_}"\nname = "Toy"\n'
+        f'format = "0"\ntype = "env-driver"\nid = "{id_}"\nname = "Toy"\n'
         f"dependencies = [{dependencies}]\n\n"
-        '[backend]\nobject = "toy_backend:Toy"\nenv-mixins = ["image"]\n'
+        '[driver]\nobject = "toy_backend:Toy"\nenv-mixins = ["image"]\n'
         'pool = "compute"\n'
     )
     (at / "toy_backend.py").write_text("class Toy:\n    pass\n")
@@ -88,7 +88,7 @@ def test_a_backend_is_installed_hidden_by_the_projects_and_removed(
     mine = workspace / ".hmz" / "backends"
     _package(mine / "toy", dependencies="")
     (mine / "bad").mkdir()
-    (mine / "bad" / "hmz.toml").write_text('format = "0"\ntype = "env-backend"\n')
+    (mine / "bad" / "hmz.toml").write_text('format = "0"\ntype = "env-driver"\n')
     listed = _json(capsys, "backends", "list")
     # Humanize's own, found as `builtin`, are listed beside it.
     assert [

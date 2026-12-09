@@ -2,7 +2,7 @@
 
 A flowverse is a directory, or an archive of one, whose root holds an `hmz.toml` of
 `type = "flowverse"` (:mod:`manifest`): its `flows` subdirectory is searched all the way down
-for the flows it lists, each a flow it holds or a `flow-ref` to one somewhere else
+for the flows it lists, each a flow it holds or a ref to one somewhere else
 (:mod:`index`). It comes from one of three places: a git repository, `git+<url>[@<ref>][#<dir>]`,
 cloned shallow into `~/.local/share/hmz/flowverses/<name>/index/`; an archive on the web,
 downloaded there; or a directory or archive on this machine, read where it is. Nothing in it
@@ -10,10 +10,11 @@ runs: what runs is what somebody chose to install out of it, which is kept besid
 `installed/`, and offered under the flowverse's name. Fetching one again changes what may be
 installed, and never what runs.
 
-A flowverse is named by a `flowverse-ref`: an `hmz.toml` of `type = "flowverse-ref"` holding
-its `url`, in a directory of your own flows -- this project's `.hmz/flows` or the one in your
-home -- whose directory's name is the flowverse's. `hmz flowverses add` writes one into the
-one in your home; one of a name already taken is passed over, with why.
+A flowverse is named by a ref to it: an `hmz.toml` of `type = "ref"` whose `[ref]` holds
+`of = "flowverse"` and its `url`, in a directory of your own flows -- this project's
+`.hmz/flows` or the one in your home -- whose directory's name is the flowverse's.
+`hmz flowverses add` writes one into the one in your home; one of a name already taken is
+passed over, with why.
 
 What a flow is called says which flowverse it is of. Humanize's own are said bare, by the
 `id` of their `hmz.toml` -- `ralph_loop` -- and every other place's after an `@` and its name:
@@ -22,7 +23,7 @@ instead, and nothing else is. How those names are put together and taken apart i
 :mod:`hmz.model.verses`, which every end reads.
 
 Three are always there, and none of them can be added or taken away. `official` is Humanize's
-own, a flowverse-ref built in, and is there whether or not it has been fetched yet: a list that
+own, a ref to a flowverse built in, and is there whether or not it has been fetched yet: a list that
 only mentioned it once somebody had thought to add it would be a list that hid what there is.
 And `local` and `user` are the flows of your own: this project's own flows directory, and the
 one in your home. Those two are places rather than flowverses -- nothing fetches them, nothing
@@ -66,6 +67,7 @@ from .manifest import (
     FILE,
     FORMAT,
     ManifestError,
+    Ref,
     Skipped,
     Source,
     opened,
@@ -134,7 +136,7 @@ _QUIET = {"GIT_TERMINAL_PROMPT": "0"}
 #: The most an archive downloaded for a flowverse or a flow may weigh: far beyond any of them.
 _MOST_BYTES = 1 << 30
 
-#: Where, inside a flowverse's own directory, what its flow-refs' repositories tag is kept, as
+#: Where, inside a flowverse's own directory, what its refs' repositories tag is kept, as
 #: it was when the flowverse was last fetched (:mod:`index`).
 TAGS = "tags.json"
 
@@ -146,7 +148,7 @@ class Flowverse:
     Attributes:
       name: What it is called, which is the directory it is kept in and the name its flows are
         offered under.
-      url: Where it is, as its flowverse-ref says -- `git+<url>[@<ref>][#<dir>]`, an archive's
+      url: Where it is, as its ref says -- `git+<url>[@<ref>][#<dir>]`, an archive's
         `https://` URL, or a path -- or "" for one that is nowhere: the two directories your
         own flows live in, and a flowverse's directory nothing names any more.
       at: Where its content is read from: the clone of a repository, the archive downloaded,
@@ -157,7 +159,7 @@ class Flowverse:
       fixed: Whether it is always listed and cannot be removed.
       kind: Where it comes from: `git`, `archive` or `path`, as :func:`manifest.source` reads
         its URL, or "" for one with none.
-      ref: The flowverse-ref that names it -- its directory, or the archive holding it -- or
+      ref: The ref that names it -- its directory, or the archive holding it -- or
         None for one no file names: `official`, your own two, one nothing names any more.
     """
 
@@ -219,7 +221,7 @@ def _mine(name: str) -> Path:
 
 
 def _pointed() -> tuple[list[Flowverse], list[Skipped]]:
-    """Every flowverse a flowverse-ref of your own names, and every one passed over, and why.
+    """Every flowverse a ref to a flowverse of your own names, and every one passed over, and why.
 
     Nearest first: this project's, then yours, each searched all the way down. The name is the
     directory the ref is in; one of a name taken -- by one of the three always there, or by a
@@ -273,7 +275,7 @@ def _of(name: str, url: str, base: Path, *, ref: Path | None = None) -> Flowvers
       name: Its name.
       url: Where it is.
       base: What a relative path is taken from: the directory holding the ref.
-      ref: The flowverse-ref naming it, or None for the one built in.
+      ref: The ref naming it, or None for the one built in.
     """
     said = source(url, local=True)
     if said.kind == "git":
@@ -309,7 +311,7 @@ def flowverses() -> list[Flowverse]:
     """Every place flows come from, in the order they are offered.
 
     Returns:
-      Humanize's own first, then every one a flowverse-ref of yours names, alphabetically,
+      Humanize's own first, then every one a ref to a flowverse of yours names, alphabetically,
       then any whose directory is still there with nothing naming it any more -- what was
       installed out of it is still offered under its name, and removing it is how it goes --
       and last the flows of your own: this project's, then the ones in your home directory.
@@ -335,10 +337,10 @@ def origin(one: Flowverse) -> Literal["builtin", "workspace", "user", ""]:
     """Who named a flowverse: Humanize, this project, or you.
 
     Returns:
-      `builtin` for `official`; `workspace` for one a flowverse-ref in this project's
+      `builtin` for `official`; `workspace` for one a ref to a flowverse in this project's
       `.hmz/flows` names; `user` for every other -- one in your own flows, whether
       `flowverses add` wrote it or you did, which nothing tells apart, and one nothing names
-      any more; "" for your own two, which no flowverse-ref names.
+      any more; "" for your own two, which no ref names.
     """
     if one.name in MINE:
         return ""
@@ -350,7 +352,7 @@ def origin(one: Flowverse) -> Literal["builtin", "workspace", "user", ""]:
 
 
 def skipped() -> list[Skipped]:
-    """Every flowverse-ref of yours that names no flowverse, and why: a name taken."""
+    """Every ref to a flowverse of yours that names no flowverse, and why: a name taken."""
     return _pointed()[1]
 
 
@@ -420,6 +422,11 @@ def described(one: Flowverse) -> tuple[Path, Described]:
         inside = f" in {said.path}" if one.kind == "git" and said.path else ""
         raise ManifestError(f"{plain(one.url)} has no {FILE}{inside}")
     manifest = read(root)
+    if isinstance(manifest, Ref):
+        raise ManifestError(
+            f"the {FILE} of {plain(one.url)} is a ref to a {manifest.of} itself; a ref "
+            "is followed once, never on to another"
+        )
     if not isinstance(manifest, Described):
         raise ManifestError(
             f"the {FILE} of {plain(one.url)} is a {manifest.type}, not a flowverse"
@@ -435,7 +442,7 @@ def problem(one: Flowverse) -> str:
     if one.name in MINE:
         return ""
     if not one.url:
-        return "no flowverse-ref names it any more; remove it"
+        return "no ref names it any more; remove it"
     if not one.fetched:
         return "" if one.kind != "path" else f"there is nothing at {one.at}"
     try:
@@ -446,7 +453,7 @@ def problem(one: Flowverse) -> str:
 
 
 def add(url: str, name: str = "") -> Flowverse:
-    """Names a flowverse with a flowverse-ref in your own flows, and fetches it.
+    """Names a flowverse with a ref to a flowverse in your own flows, and fetches it.
 
     The ref is `<name>/hmz.toml` in the flows directory in your home; nothing is installed
     out of the flowverse.
@@ -496,14 +503,20 @@ def add(url: str, name: str = "") -> Flowverse:
 
 
 def _written(home: Path, name: str, url: str) -> None:
-    """Writes a flowverse-ref, beside its place and moved into it, so it is never half there."""
+    """Writes a ref to a flowverse, beside its place and moved into it, never half there."""
     import tomlkit
 
     home.mkdir(parents=True, exist_ok=True)
     holding = Path(tempfile.mkdtemp(dir=home, prefix=f".{name}."))
     try:
         (holding / FILE).write_text(
-            tomlkit.dumps({"format": FORMAT, "type": "flowverse-ref", "url": url}),
+            tomlkit.dumps(
+                {
+                    "format": FORMAT,
+                    "type": "ref",
+                    "ref": {"of": "flowverse", "url": url},
+                }
+            ),
             encoding="utf-8",
         )
         holding.rename(home / name)
@@ -526,7 +539,7 @@ def fetch(name: str) -> Flowverse:
     """Fetches a flowverse again, or for the first time.
 
     A repository is cloned or brought up to what it says now, an archive downloaded again, and
-    one on this machine read where it is. Either way what its flow-refs' repositories tag is
+    one on this machine read where it is. Either way what its refs' repositories tag is
     asked again the next time it is listed. What is installed out of it is left exactly as it
     is: a newer version is an update to offer, not one to take.
 

@@ -72,7 +72,7 @@ class Flowverses:
             return verses.named(name)
 
     def add(self, url: str, name: str = "") -> Flowverse:
-        """Names a flowverse with a flowverse-ref in your own flows, and fetches it.
+        """Names a flowverse with a ref to a flowverse in your own flows, and fetches it.
 
         Args:
           url: `git+<url>[@<ref>][#<dir>]`, an archive's `https://` URL, or an absolute path
@@ -265,7 +265,7 @@ class Flowverses:
             return verses.origin(one)
 
     def skipped(self) -> list[Skipped]:
-        """Every flowverse-ref of your own, or of this project's, that names no flowverse.
+        """Every ref to a flowverse of your own, or of this project's, that names no flowverse.
 
         Returns:
           Each with why: a name another names already, one always listed, or one that is no

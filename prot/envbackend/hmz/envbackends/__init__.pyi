@@ -1,8 +1,8 @@
 # ruff: noqa: PYI021 -- the docstrings are the protocol's statement of behaviour
 """The env backend API: the module an env backend is written against.
 
-An env backend is the object an `hmz.toml` of `type = "env-backend"` names by its
-`[backend] object = "MODULE:ATTR"`, the module a dotted path from the package's root: an
+An env backend is the object an `hmz.toml` of `type = "env-driver"` names by its
+`[driver] object = "MODULE:ATTR"`, the module a dotted path from the package's root: an
 instance satisfying `EnvBackend`, or a class whose instance made with no arguments does.
 Its `id` is the backend `-e <id>@<runtime>/<path>` names. hmz never imports it into the
 daemon: it runs in a process of its own on hmz's interpreter, the package's root and the
@@ -253,7 +253,7 @@ class CanDiscover[C: Config](Protocol):
 class CanAddress[C: Config](Protocol):
     """A backend that may also reach a machine nobody saved a runtime for.
 
-    `-e <id>@[<address>]/<path>` names such a machine where the package's `[backend]
+    `-e <id>@[<address>]/<path>` names such a machine where the package's `[driver]
     address`, a regular expression, matches the whole address; hmz refuses brackets after
     the id of a backend whose package says none.
     """

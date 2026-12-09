@@ -513,7 +513,7 @@ def official(
     The suite tells git that `https://github.com/` is `<tmp_path>/no-github/`. There, each
     stand-in loop is the directory of its id in a repository of its own,
     `humanfia/<id, dashed>-flow`, its one commit carrying every tag of `tags`; and
-    `humanfia/flowverse` is a flowverse listing each by a flow-ref. What the world had already
+    `humanfia/flowverse` is a flowverse listing each by a ref to a flow. What the world had already
     put where the official flows are installed is taken away first.
     """
     from hmz.model.verses import OFFICIAL
@@ -540,7 +540,7 @@ def official(
         ref = listing / "flows" / name
         ref.mkdir()
         (ref / "hmz.toml").write_text(
-            'format = "0"\ntype = "flow-ref"\n'
+            'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\n'
             f'url = "git+https://github.com/humanfia/{repo.name}#{name}"\n'
         )
     _git(listing, "init", "-q", "-b", "main")

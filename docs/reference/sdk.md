@@ -288,17 +288,17 @@ Access via `Hmz().verses`. Pass flow names as offered: `<id>` for `official`, or
 
 | Method | Returns | What it does |
 | --- | --- | --- |
-| `all()` | list of `Flowverse` | Listed in offer order: `official`, the flowverses flowverse-refs name alphabetically, `local`, `user`. |
+| `all()` | list of `Flowverse` | Listed in offer order: `official`, the flowverses refs name, alphabetically, `local`, `user`. |
 | `nearest()` | list of `Flowverse` | Listed in name lookup order: `local`, `user`, then the rest. |
 | `find(name)` | `Flowverse` or `None` | Flowverse with that name. |
-| `add(url, name="")` | `Flowverse` | Writes a flowverse-ref to `url` (`git+<url>[@<ref>][#<dir>]`, an `https://` archive URL, or an absolute path to a directory or archive) into the daemon's user flows and fetches it, installing nothing. `""` names it after the end of `url`. Raises `Refused` for another `url`, taken, reserved, or invalid names, a failed fetch, or no `hmz.toml` of type `flowverse` at its root. |
-| `fetch(name)` | `Flowverse` | Fetches it again: a clone reset, an archive downloaded, its flow-refs' tags asked again. Raises `Refused` for unknown or unfetchable flowverses, or if the fetch fails. |
-| `remove(name)` | `bool` | Deletes its flowverse-ref, what was fetched, and all flows installed from it. Raises `Refused` for `official`, `local`, `user`, and (409) while an epic runs. |
+| `add(url, name="")` | `Flowverse` | Writes a ref to the flowverse at `url` (`git+<url>[@<ref>][#<dir>]`, an `https://` archive URL, or an absolute path to a directory or archive) into the daemon's user flows and fetches it, installing nothing. `""` names it after the end of `url`. Raises `Refused` for another `url`, taken, reserved, or invalid names, a failed fetch, or no `hmz.toml` of type `flowverse` at its root. |
+| `fetch(name)` | `Flowverse` | Fetches it again: a clone reset, an archive downloaded, its refs' tags asked again. Raises `Refused` for unknown or unfetchable flowverses, or if the fetch fails. |
+| `remove(name)` | `bool` | Deletes its ref, what was fetched, and all flows installed from it. Raises `Refused` for `official`, `local`, `user`, and (409) while an epic runs. |
 | `index(name)` | `Index` | Its flows and every version of each, as last fetched, or empty if unfetched or unknown. |
 | `install(flow, version="")` | list of `Installed` | Installs a version, or switches to it if installed. `""` selects the newest `v<semver>` tag that is not a prerelease, else the newest prerelease, else the one version there is. Returns the one flow. Raises `Refused` for missing flows or versions, a version holding no flow of that id, or a failed fetch or copy, and (409) while an epic runs. |
 | `uninstall(flow)` | `bool` | Removes an installed flow. Raises (409) while an epic runs. |
 | `installed()` | list of `Installed` | Installed flows and their versions. |
-| `updates()` | list of `Update` | Installed flows at a `v<semver>` tag whose flow-ref's repository has a newer one. |
+| `updates()` | list of `Update` | Installed flows at a `v<semver>` tag whose ref's repository has a newer one. |
 | `holds(one)` | list of `Offer` | The flows on offer from that flowverse. |
 | `edited(one)` | `bool` | Whether the clone has local changes that a fetch would overwrite. |
 | `plain(url)` | `str` | URL with credentials stripped. |
@@ -307,8 +307,8 @@ Access via `Hmz().verses`. Pass flow names as offered: `<id>` for `official`, or
 ## EnvBackends {#envbackends}
 
 Access via `Hmz().env_backends`, or `EnvBackends(workspace)`. An env backend is a directory or
-archive whose `hmz.toml` says `type = "env-backend"` (see
-[env-backend](/reference/hmz-toml#env-backend)); an id is answered by the nearest of the
+archive whose `hmz.toml` says `type = "env-driver"` (see
+[env-driver](/reference/hmz-toml#env-driver)); an id is answered by the nearest of the
 workspace's `.hmz/backends`, the user backends, those installed out of a flowverse, and those
 shipped in hmz. Every call asks this machine's daemon through `backends.*`, and raises `OSError`
 if it cannot be reached; what the daemon refuses raises `Refused`.
@@ -513,7 +513,7 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `LiveCall` | `ref`, `name`, `depth`, `since` (the daemon's monotonic seconds), `id`, `parent`, `task`, `resumable` |
 | `Flowverse` | `name`, `url`, `fetched`, `fixed`, `error` (why it lists nothing, `""` for none) |
 | `Index` | `verse`, `flows` (`Listed`), `skipped`, `error`; method `find(id)` |
-| `Listed` | `id`, `kind` (`flow` or `flow-ref`), `name`, `description`, `url`, `path`, `versions` (`Version`), `chosen`; methods `version(name)`, `default()` |
+| `Listed` | `id`, `kind` (`flow` or `ref`), `name`, `description`, `url`, `path`, `versions` (`Version`), `chosen`; methods `version(name)`, `default()` |
 | `Version` | `version` (a tag, a ref, or `current`), `semver`, `prerelease`, `ref`, `commit` |
 | `Installed` | `verse`, `id`, `version`, `commit`, `url`, `path`, `skills`, `called` |
 | `Update` | `installed`, `version` |

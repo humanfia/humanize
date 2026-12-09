@@ -1,12 +1,12 @@
 format = "0"
-type = "env-backend"
+type = "env-driver"
 id = "skybox"
 name = "Skybox"
 description = "Sandboxes of a platform only its SDK talks to, each command run through the SDK."
 # A real backend names its platform's SDK here, installed into a site of its own:
 # dependencies = ["e2b>=1.5"]
 
-[backend]
+[driver]
 object = "skybox_backend:SkyboxBackend"
 env-mixins = []
 pool = "none"

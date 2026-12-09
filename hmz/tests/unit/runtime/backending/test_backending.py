@@ -28,8 +28,8 @@ from hmz.runtime.flowing import verses
 from hmz.runtime.flowing.index import fetched, index
 from hmz.runtime.flowing.manifest import (
     EnvBackend,
-    EnvBackendRef,
     ManifestError,
+    Ref,
     loads,
 )
 from tests.unit.runtime.flowing.doubles_u10 import ref, settle, verse
@@ -47,10 +47,10 @@ def _toml(
 ) -> str:
     deps = ", ".join(f'"{one}"' for one in dependencies)
     return (
-        f'format = "0"\ntype = "env-backend"\nid = "{id_}"\nname = "Toy {id_}"\n'
+        f'format = "0"\ntype = "env-driver"\nid = "{id_}"\nname = "Toy {id_}"\n'
         f"dependencies = [{deps}]\n"
         + (f'requires-python = "{python}"\n' if python else "")
-        + f'\n[backend]\nobject = "{object_}"\nenv-mixins = ["image", "gpu"]\n'
+        + f'\n[driver]\nobject = "{object_}"\nenv-mixins = ["image", "gpu"]\n'
         'pool = "accelerated"\nhere-default = true\n'
     )
 
@@ -115,11 +115,11 @@ def test_an_env_backend_reads_with_its_backend_and_dependencies() -> None:
 
     assert isinstance(said, EnvBackend)
     assert (said.id, said.name) == ("toy", "Toy toy")
-    assert said.backend.object == "toy_backend:Toy"
-    assert (said.backend.module, said.backend.attr) == ("toy_backend", "Toy")
-    assert said.backend.env_mixins == ("image", "gpu")
-    assert said.backend.pool == "accelerated"
-    assert said.backend.here_default
+    assert said.driver.object == "toy_backend:Toy"
+    assert (said.driver.module, said.driver.attr) == ("toy_backend", "Toy")
+    assert said.driver.env_mixins == ("image", "gpu")
+    assert said.driver.pool == "accelerated"
+    assert said.driver.here_default
     assert said.dependencies == ("six>=1.16", "e2b; python_version>'3.0'")
     assert said.requires_python == ">=3.12"
     assert said.runs_on("3.14.0")
@@ -130,20 +130,20 @@ def test_a_backend_says_what_it_takes_in_brackets() -> None:
     said = loads(_toml() + "address = '[a-z]+(:[0-9]+)?'\n")
 
     assert isinstance(said, EnvBackend)
-    assert said.backend.address == "[a-z]+(:[0-9]+)?"
+    assert said.driver.address == "[a-z]+(:[0-9]+)?"
 
 
 def test_a_backend_says_little_and_is_given_the_rest() -> None:
     said = loads(
-        'format = "0"\ntype = "env-backend"\nid = "apple-container"\nname = "A"\n'
-        '[backend]\nobject = "a:B"\n'
+        'format = "0"\ntype = "env-driver"\nid = "apple-container"\nname = "A"\n'
+        '[driver]\nobject = "a:B"\n'
     )
 
     assert isinstance(said, EnvBackend)
-    assert said.backend.env_mixins == ()
-    assert said.backend.pool == "none"
-    assert not said.backend.here_default
-    assert said.backend.address is None
+    assert said.driver.env_mixins == ()
+    assert said.driver.pool == "none"
+    assert not said.driver.here_default
+    assert said.driver.address is None
     assert said.dependencies == ()
     assert said.requires_python is None
     assert said.runs_on("3.0")
@@ -160,7 +160,7 @@ def test_a_backend_says_little_and_is_given_the_rest() -> None:
         (_toml().replace('"image", "gpu"', '"GPU"'), "is not an env mixin"),
         (_toml().replace('"image", "gpu"', '"gpu", "gpu"'), "names a mixin twice"),
         (_toml().replace('"accelerated"', '"quantum"'), "pool"),
-        (_toml().replace('[backend]\nobject = "toy_backend:Toy"\n', ""), "backend"),
+        (_toml().replace('[driver]\nobject = "toy_backend:Toy"\n', ""), "driver"),
         (_toml() + "address = '[a-'\n", "is no regular expression"),
     ],
 )
@@ -169,10 +169,13 @@ def test_a_backend_said_wrong_is_refused_saying_why(text: str, why: str) -> None
         loads(text)
 
 
-def test_an_env_backend_ref_holds_a_url() -> None:
-    said = loads('format = "0"\ntype = "env-backend-ref"\nurl = "../toy"\n')
+def test_a_ref_to_an_env_driver_holds_a_url() -> None:
+    said = loads(
+        'format = "0"\ntype = "ref"\n[ref]\nof = "env-driver"\nurl = "../toy"\n'
+    )
 
-    assert isinstance(said, EnvBackendRef)
+    assert isinstance(said, Ref)
+    assert said.of == "env-driver"
     assert said.source.kind == "path"
 
 
@@ -335,7 +338,7 @@ def test_an_archive_and_a_ref_are_installed_too(home: Path, tmp_path: Path) -> N
     archive = tmp_path / "toy.tgz"
     with tarfile.open(archive, "w:gz") as writing:
         writing.add(packed, arcname="toy")
-    pointing = ref(tmp_path / "pointing", "../toy", "env-backend-ref")
+    pointing = ref(tmp_path / "pointing", "../toy", "env-driver")
 
     assert install(str(archive)).installed == backending.Installed(
         id="toy", url=str(archive)
@@ -348,6 +351,9 @@ def test_an_archive_and_a_ref_are_installed_too(home: Path, tmp_path: Path) -> N
     [
         ("{tmp}/nowhere", "", "neither a directory nor an archive"),
         ("{tmp}/flow", "", "holds no env backend: its hmz.toml is a flow"),
+        ("{tmp}/to-flow", "", "is a flow, not the env-driver its ref says"),
+        ("{tmp}/to-ref", "", "a ref is followed once, never on to another"),
+        ("{tmp}/of-flow", "", "holds no env backend: its hmz.toml is a ref to a flow"),
         ("{tmp}/old", "", "runs on Python <3.0"),
         ("{tmp}/toy", "v1", "a version is named only for a backend a flowverse lists"),
         ("@team", "", "is not @<flowverse>/<backend>"),
@@ -365,6 +371,9 @@ def test_install_refuses(
         'format = "0"\ntype = "flow"\nid = "f"\nname = "f"\n'
         '[entries.f]\nfunction = "__init__:f"\n'
     )
+    ref(tmp_path / "to-flow", "../flow", "env-driver")
+    ref(tmp_path / "to-ref", "../to-flow", "env-driver")
+    ref(tmp_path / "of-flow", "../toy", "flow")
 
     with pytest.raises(ValueError, match=why):
         install(said.format(tmp=tmp_path), version)
@@ -390,7 +399,7 @@ def test_a_flowverse_lists_its_backends_apart_from_its_flows(team: Path) -> None
 
     assert listed.flows == ()
     assert [(one.id, one.kind, one.path) for one in listed.backends] == [
-        ("toy", "env-backend", "flows/backends/toy")
+        ("toy", "env-driver", "flows/backends/toy")
     ]
     assert listed.backend("toy") is not None
     got = fetched("team", "toy", backend=True)

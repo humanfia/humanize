@@ -51,10 +51,10 @@ SSHConfig: Any = ssh.SSHConfig
 def test_the_package_says_what_it_is() -> None:
     said = tomllib.loads((PACKAGE / "hmz.toml").read_text())
 
-    assert (said["type"], said["id"]) == ("env-backend", "ssh")
-    assert said["backend"]["object"] == "ssh_backend:SSHBackend"
-    assert said["backend"]["pool"] == "accelerated"
-    assert said["backend"]["here-default"] is False
+    assert (said["type"], said["id"]) == ("env-driver", "ssh")
+    assert said["driver"]["object"] == "ssh_backend:SSHBackend"
+    assert said["driver"]["pool"] == "accelerated"
+    assert said["driver"]["here-default"] is False
 
 
 @pytest.mark.parametrize(
@@ -78,7 +78,7 @@ def test_what_it_takes_in_brackets_is_an_ssh_destination(
 
     said = tomllib.loads((PACKAGE / "hmz.toml").read_text())
 
-    assert bool(re.fullmatch(said["backend"]["address"], address)) is takes
+    assert bool(re.fullmatch(said["driver"]["address"], address)) is takes
 
 
 def test_it_opens_sweeps_nothing_and_discovers_and_takes_addresses() -> None:

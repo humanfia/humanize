@@ -1,15 +1,15 @@
 ---
 title: Publish and version a flow
-description: Describe a flowverse with an hmz.toml, list flows in it or point at them with flow-refs, version them with git tags, and know which version an install or an update picks.
+description: Describe a flowverse with an hmz.toml, list flows in it or point at them with refs, version them with git tags, and know which version an install or an update picks.
 ---
 
 # Publish and version a flow
 
 Publish a flow by listing it in a flowverse. Users who add the flowverse can then install, update, and run the flow by name.
 
-![A flowverse's hmz.toml names its flows directory, which holds flows of its own and flow-refs; a flow-ref points at a repository whose v-semver tags are the flow's versions](/diagrams/builder-publishing-1.svg)
+![A flowverse's hmz.toml names its flows directory, which holds flows of its own and refs to flows; a ref points at a repository whose v-semver tags are the flow's versions](/diagrams/builder-publishing-1.svg)
 
-A flowverse is a directory, or an archive of one (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`), usually kept in a git repository. Its root holds an `hmz.toml` that says it is a flowverse and names the directory its flows are searched in. Under that directory, every directory or archive holding an `hmz.toml` is one entry: a flow the flowverse holds, or a `flow-ref` pointing at a flow kept somewhere else. For a full walkthrough, see [Publish a flow to a flowverse](/tutorials/publish-a-flow).
+A flowverse is a directory, or an archive of one (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`), usually kept in a git repository. Its root holds an `hmz.toml` that says it is a flowverse and names the directory its flows are searched in. Under that directory, every directory or archive holding an `hmz.toml` is one entry: a flow the flowverse holds, or a `ref` pointing at a flow kept somewhere else. For a full walkthrough, see [Publish a flow to a flowverse](/tutorials/publish-a-flow).
 
 ## Lay out the flow's repository
 
@@ -53,28 +53,31 @@ Humanize ignores unknown keys. A flowverse whose root has no `hmz.toml`, or one 
 
 ## List a flow
 
-Under `flows`, an entry is either a flow or a flow-ref. Humanize searches all the way down and stops at the first `hmz.toml` on each path, so `flows/review/hmz.toml` and `flows/tools/lint/hmz.toml` are both entries. Names starting with `.` or `_` are passed over.
+Under `flows`, an entry is either a flow or a ref to one. Humanize searches all the way down and stops at the first `hmz.toml` on each path, so `flows/review/hmz.toml` and `flows/tools/lint/hmz.toml` are both entries. Names starting with `.` or `_` are passed over.
 
 | Entry | `hmz.toml` | Listed as | Versions |
 | --- | --- | --- | --- |
 | A flow the flowverse holds | `type = "flow"`, the flow's own | its `id` | One, `current`: what the flowverse holds now. |
-| A flow-ref | `type = "flow-ref"` and a `url` | the last part of the URL's `#<dir>`, else the repository's or archive's name | The ref after `@` in the URL, else every tag of the repository. |
+| A ref to a flow | `type = "ref"` and a `[ref]` of `of = "flow"` and a `url` | the last part of the URL's `#<dir>`, else the repository's or archive's name | The ref after `@` in the URL, else every tag of the repository. |
 
-A flow-ref holds only where the flow is:
+A ref holds only what it stands for and where that is:
 
 ```toml
 format = "0"
-type = "flow-ref"
+type = "ref"
+
+[ref]
+of = "flow"
 url = "git+https://github.com/alex/review-flow#review"
 ```
 
-Its `url` is `git+<repository>[@<ref>][#<dir>]`, an `https://` URL of an archive, or a path relative to the flow-ref's directory. Ids must be unique within a flowverse; a second entry of the same id is skipped and the reason shown.
+Its `of` says it stands for a flow, which is all a flowverse needs to list it: nothing is fetched to know. Its `url` is `git+<repository>[@<ref>][#<dir>]`, an `https://` URL of an archive, or a path relative to the ref's directory. What it points at must be a `flow`; a ref pointing at another ref, or at anything not of the type its `of` says, is refused when installed. Ids must be unique within a flowverse; a second entry of the same id is skipped and the reason shown.
 
 In a flowverse added as `team`, these install as `@team/review` and `@team/lint`. In the official flowverse they install bare, as `review` and `lint`.
 
 ## Version with tags
 
-The versions of a flow-ref without an `@<ref>` are the tags of its repository:
+The versions of a ref to a flow without an `@<ref>` are the tags of its repository:
 
 | Tag | Kind |
 | --- | --- |
@@ -83,11 +86,11 @@ The versions of a flow-ref without an `@<ref>` are the tags of its repository:
 | `goal-v1.0.0` under `#review` | Not listed for `review`: the tag of another flow of the repository. |
 | Anything else, such as `nightly` | Listed and installable by name, never ordered and never offered as an update. |
 
-In a repository holding several flows, tag each flow's versions with its directory's name, `<dir>-v<semver>`: a flow-ref at `#<dir>` lists its own tags, the plain `v<semver>` ones and the other tags, and none of another flow's. A flow-ref with no `#<dir>` lists every tag.
+In a repository holding several flows, tag each flow's versions with its directory's name, `<dir>-v<semver>`: a ref to a flow at `#<dir>` lists its own tags, the plain `v<semver>` ones and the other tags, and none of another flow's. A ref to a flow with no `#<dir>` lists every tag.
 
-A version that turns out to hold no `hmz.toml` of type `flow`, or one whose `id` is not the one the flow-ref is listed as, is refused when somebody installs it and passed over with the reason until the flowverse is fetched again. The one ref an `@<ref>` names is passed over the same way, without being fetched again.
+A version that turns out to hold no `hmz.toml` of type `flow`, or one whose `id` is not the one the ref is listed as, is refused when somebody installs it and passed over with the reason until the flowverse is fetched again. The one ref an `@<ref>` names is passed over the same way, without being fetched again.
 
-The flowverse lists each flow with the entry points its `hmz.toml` declares, so people see them before installing. For a flow-ref they show once its default version has been fetched, such as by an install; nothing is fetched only to list them.
+The flowverse lists each flow with the entry points its `hmz.toml` declares, so people see them before installing. For a ref to a flow they show once its default version has been fetched, such as by an install; nothing is fetched only to list them.
 
 ## Publish a new version
 
@@ -100,7 +103,7 @@ Nothing in the flowverse changes. Users see the new version once they fetch the 
 
 | Action | Version chosen |
 | --- | --- |
-| Install with no version | The newest tag in order that is not a prerelease, else the newest prerelease, else the one version there is. A flow-ref with several tags and none in order needs a version named. |
+| Install with no version | The newest tag in order that is not a prerelease, else the newest prerelease, else the one version there is. A ref to a flow with several tags and none in order needs a version named. |
 | Install a named version | That tag, the ref, or `current`, switching the installed version if one is already there. |
 | Update | The newest tag in order after the installed one. Offers prereleases only if a prerelease is installed. A flow installed at `current` or at a tag out of order is never offered one. |
 
@@ -136,7 +139,7 @@ for bad in verses.index("team").skipped:
 
 | Call | Action |
 | --- | --- |
-| `verses.add(url, name)` | Writes a flowverse-ref into your flows and fetches it, installing nothing. Defaults `name` to the name the URL ends in. |
+| `verses.add(url, name)` | Writes a ref to a flowverse into your flows and fetches it, installing nothing. Defaults `name` to the name the URL ends in. |
 | `verses.fetch(name)` | Fetches the flowverse again so new flows and tags appear. |
 | `verses.index(name)` | Returns what it lists: `flows` (each with `versions`, `version(name)` and `default()`), `find(id)`, `skipped` and `error`. |
 | `verses.install(flow, version)` | Installs or switches to a version. |
@@ -175,15 +178,15 @@ print([one.name for one in flows.all() if one.whose == "local"])
 
 `fork` returns the path to the new directory, and the copy is offered as `@local/<name>`. It raises `Refused` (a `ValueError`) if the source flow does not exist or the destination already exists.
 
-To publish your modified flow, move the directory into its own repository and point a flow-ref at it.
+To publish your modified flow, move the directory into its own repository and point a ref at it.
 
 ## Good to know
 
 - Keep flow imports free of side effects like network calls or file writes, because Humanize imports a flow to show what it declares and to run it.
 - Fetching a flowverse updates the flows and versions on offer without changing installed flows. A git flowverse is a clone in `~/.local/share/hmz/flowverses/<name>/index/`, and fetching discards local edits to it; installed flows live beside it in `installed/`. A flowverse on your disk is read where it is.
-- What a flow-ref's repository tags is asked once after each fetch and kept until the next one.
+- What a ref's repository tags is asked once after each fetch and kept until the next one.
 - `hmz exec` never installs flows and refuses to run a listed flow that is not yet installed.
 - Pass `-f 'git+https://github.com/alex/review-flow@v0.2.0#review'` to run a version directly by URL without installing it; see [Call another flow](/builder/calling-flows).
 - The built-in flowverses `official`, `local`, and `user` cannot be removed or used as names for added flowverses. A flowverse name uses letters, digits, `.`, `_`, and `-`.
-- To publish to the official flowverse, open a pull request to [humanfia/flowverse](https://github.com/humanfia/flowverse) adding a flow-ref at `verse/<id>/hmz.toml`. Its versions are then your repository's tags; a new version needs no pull request there.
+- To publish to the official flowverse, open a pull request to [humanfia/flowverse](https://github.com/humanfia/flowverse) adding a ref to a flow at `verse/<id>/hmz.toml`. Its versions are then your repository's tags; a new version needs no pull request there.
 - Test your flow before tagging a version; see [Test a flow](/builder/testing).

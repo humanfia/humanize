@@ -5,8 +5,8 @@ user's backends, `backends/<id>/` of Humanize's data directory; one a flowverse 
 `@<verse>/<id>`, into that flowverse's, `flowverses/<verse>/backends/<id>/` -- beside the flows
 installed out of it, and gone with it. Either copy carries a record of what it was installed
 from, `.installed.json`, written into it before it is moved into place in one rename, so that
-what is there and what it says it is arrive together. An `env-backend-ref` given is followed,
-once, to the backend it names.
+what is there and what it says it is arrive together. A ref given, `of = "env-driver"`, is
+followed once, to the driver it names, which has to be one.
 
 What a backend's `dependencies` name is installed by `uv pip install --target` for the Python
 Humanize runs on, into `backends/<id>/<digest>/site/` of the cache directory: the digest is
@@ -30,9 +30,10 @@ from pathlib import Path
 from hmz import cache
 from hmz.runtime.flowing.manifest import (
     EnvBackend,
-    EnvBackendRef,
     ManifestError,
+    Ref,
     Source,
+    followed,
     opened,
     read,
     source,
@@ -116,7 +117,7 @@ def install(said: str, version: str = "") -> Backend:
 def _fetched(said: str) -> tuple[Path, str, EnvBackend]:
     """The directory a backend given by a path or a URL is, its commit, and what it says.
 
-    An `env-backend-ref` there is followed once.
+    A ref there is followed once, and what it reaches has to be the env backend it says.
 
     Raises:
       ValueError: For what is no path or URL of one, or holds no backend.
@@ -128,14 +129,16 @@ def _fetched(said: str) -> tuple[Path, str, EnvBackend]:
         raise ValueError(str(why)) from None
     at, commit = _got(where, Path.cwd())
     held = _read(at, said)
-    if isinstance(held, EnvBackendRef):
+    if isinstance(held, Ref):
         ref = held.source
         at, commit = _got(ref, at)
-        held = _read(at, ref.url)
-        if isinstance(held, EnvBackendRef):
-            raise ValueError(  # noqa: TRY004 -- what a file says, not a type
-                f"{said} is an env-backend-ref to another; it is followed once"
-            )
+        try:
+            reached = followed(held.of, read(at), ref.url)
+        except ManifestError as why:
+            raise ValueError(f"{said}: {why}") from None
+        if not isinstance(reached, EnvBackend):  # pragma: no cover -- _read says so
+            raise ValueError(f"{said} holds no env backend")  # noqa: TRY004
+        held = reached
     _runs(held)
     return at, commit, held
 
@@ -179,13 +182,17 @@ def _got(where: Source, base: Path) -> tuple[Path, str]:
         raise ValueError(str(why)) from None
 
 
-def _read(at: Path, shown: str) -> EnvBackend | EnvBackendRef:
-    """What the `hmz.toml` of a directory says, refused for anything but a backend or a ref."""
+def _read(at: Path, shown: str) -> EnvBackend | Ref:
+    """What the `hmz.toml` of a directory says: an env driver, or a ref to one; else refused."""
     try:
         held = read(at)
     except ManifestError as why:
         raise ValueError(f"{shown} holds no env backend: {why}") from None
-    if not isinstance(held, EnvBackend | EnvBackendRef):
+    if isinstance(held, Ref) and held.of != "env-driver":
+        raise ValueError(
+            f"{shown} holds no env backend: its hmz.toml is a ref to a {held.of}"
+        )
+    if not isinstance(held, EnvBackend | Ref):
         raise ValueError(f"{shown} holds no env backend: its hmz.toml is a {held.type}")  # noqa: TRY004
     return held
 

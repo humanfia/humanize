@@ -2,8 +2,8 @@
 # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
 # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
 # {env:...}, {flow:...}, {harness:...}, {account:...} what an env, a flow, a harness or an account names;
-# {flowverse:url} and {flow-ref:url} the url of a flowverse-ref, a flowverse's hmz.toml or a flow-ref;
-# {env-backend:source} the source `backends.install` names, {env-backend-ref:url} an env-backend-ref's url;
+# {flowverse:url} the url of a flowverse's hmz.toml or of a ref to a flowverse; {ref:url} the url of a ref
+# (`type = "ref"`) to a flow or an env driver; {env-backend:source} the source `backends.install` names;
 # {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
@@ -40,15 +40,14 @@ filesystem:
     - ${QWEN_CODE_TRUSTED_FOLDERS_PATH}
     - "{workspace}/**"
     - "{flow:dir}/**"
-    - "{flowverse:url}/**"  # a flowverse, or an archive of one, a flowverse-ref names by its path, read in place
-    - "{flow-ref:url}/**"  # a flow, or an archive of one, a flow-ref names by its path
+    - "{flowverse:url}/**"  # a flowverse, or an archive of one, a ref names by its path, read in place
+    - "{ref:url}/**"  # a flow or an env driver, or an archive of one, a ref names by its path
     - "{import:archive}"  # a .hmzepic a client uploads
     - bin/*/coganchor  # the builds beside the package hmz.coganchor
     - envbackends/builtin/**  # the env backends shipped in the package hmz
     - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, installing an env backend's dependencies
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`
     - "{env-backend:source}/**"  # a directory or archive `backends.install` names by its path
-    - "{env-backend-ref:url}/**"  # a directory or archive an env-backend-ref names by its path
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
     - ${XDG_DATA_HOME}/hmz/**
@@ -101,10 +100,9 @@ network:
     - git+https://github.com:443/humanfia/flowverse  # the official flowverse: git ls-remote, clone, fetch
     - https://github.com:443/{owner}/{repo}  # a flow's repository, or a skill a flow names
     - "{flowverse:url}"  # git+<repository> (ls-remote, shallow clone, fetch) or an https:// archive, downloaded through no proxy
-    - "{flow-ref:url}"  # git+<repository> (ls-remote --tags, clone of the version installed) or an https:// archive
+    - "{ref:url}"  # git+<repository> (ls-remote --tags, clone of the version installed) or an https:// archive
     - git+{flow:repository}
     - "{env-backend:source}"  # git+<repository> (ls-remote, clone) or an https:// archive, downloaded through no proxy
-    - "{env-backend-ref:url}"  # the same, for the backend an env-backend-ref names
     - https://pypi.org:443/simple/**  # by `uv`, for an env backend's dependencies
     - https://files.pythonhosted.org:443/**  # by `uv`
     - "{uv:index}"  # by `uv`: an index its own configuration names

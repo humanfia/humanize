@@ -1,17 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://humanfia.ai/hmz/envbackend/env-backend.schema.json",
-  "title": "hmz.toml of an env backend",
+  "title": "hmz.toml of an env driver",
   "description": "The hmz.toml at the root of an env backend's directory, or of the one top-level directory of its archive, read as TOML. Keys not stated here are ignored, so that a file written for a later hmz of the same format reads in this one.",
   "type": "object",
-  "required": ["format", "type", "id", "name", "backend"],
+  "required": ["format", "type", "id", "name", "driver"],
   "properties": {
     "format": {
       "const": "0",
       "description": "The format, as a string."
     },
     "type": {
-      "const": "env-backend"
+      "const": "env-driver"
     },
     "id": {
       "type": "string",
@@ -46,7 +46,7 @@
       "type": "string",
       "description": "A PEP 440 version specifier, such as >=3.12: the Pythons it runs on. A backend whose specifier excludes the Python hmz runs on is skipped where it is found, and refused when installed. Absent: any."
     },
-    "backend": {
+    "driver": {
       "type": "object",
       "required": ["object"],
       "properties": {

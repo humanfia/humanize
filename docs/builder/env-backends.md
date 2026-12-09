@@ -23,7 +23,7 @@ that id's environments in their place.
 
 ```toml [hmz.toml]
 format = "0"
-type = "env-backend"
+type = "env-driver"
 id = "sandbox"                         # -e box=sandbox@<runtime>/<path>
 name = "My sandbox"
 description = "Sandboxes on my platform."
@@ -31,7 +31,7 @@ url = "git+https://github.com/alex/sandbox-backend"
 dependencies = ["my-sandbox-sdk>=1.5"]
 requires-python = ">=3.12"
 
-[backend]
+[driver]
 object = "sandbox_backend:SandboxBackend"
 env-mixins = ["cpu", "memory"]
 pool = "compute"
@@ -42,26 +42,26 @@ address = '[a-z0-9-]+'                 # -e box=sandbox@[<address>]/<path>
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `format` | yes | `"0"`, as a string. |
-| `type` | yes | `"env-backend"`. |
+| `type` | yes | `"env-driver"`. |
 | `id` | yes | What `-e` and `runtimes.<id>` name it by. Matches `[a-z][a-z0-9-]*`. |
 | `name` | yes | What it is shown as. |
 | `description` | no | One line about it. |
 | `url` | no | Where it is published: `git+<scheme>://<repository>[@<ref>][#<dir>]`, or an `https://` URL of an archive. |
 | `dependencies` | no | [PEP 508](https://peps.python.org/pep-0508/) requirements its module imports beyond the standard library, pydantic and hmz. |
 | `requires-python` | no | The Python versions it runs on. A backend that excludes the Python hmz runs on is skipped, and refused when installed. |
-| `backend.object` | yes | `<module>:<attr>`, the module a dotted path from the package's root: an `EnvBackend`, or a class whose instance made with no arguments is one. |
-| `backend.env-mixins` | no | The machine mixins of `hmz.flows` a role on it may declare: `cpu` (`CPUEnvMixin`), `memory` (`MemoryEnvMixin`), `gpu` (`GPUEnvMixin`), `image` (`ImageEnvMixin`). `ComputeEnvMixin` needs `cpu` and `memory`, `AcceleratedEnvMixin` those and `gpu`. Default none. |
-| `backend.pool` | no | The pool roles it fills: `accelerated` for those of `AcceleratedEnvPoolMixin` and below, `compute` for those of `ComputeEnvPoolMixin` and below, `none` for none. Default `none`. |
-| `backend.here-default` | no | Whether `-e box=<id>/<path>`, naming no runtime, means this machine with the `Config`'s defaults. Default `false`: every `-e` names a saved runtime. |
-| `backend.address` | no | A regular expression the whole of `<address>` in `-e box=<id>@[<address>]/<path>` must match, for a machine nobody saved a runtime for. The backend must then be a `CanAddress`. Absent, brackets after its id are refused. |
+| `driver.object` | yes | `<module>:<attr>`, the module a dotted path from the package's root: an `EnvBackend`, or a class whose instance made with no arguments is one. |
+| `driver.env-mixins` | no | The machine mixins of `hmz.flows` a role on it may declare: `cpu` (`CPUEnvMixin`), `memory` (`MemoryEnvMixin`), `gpu` (`GPUEnvMixin`), `image` (`ImageEnvMixin`). `ComputeEnvMixin` needs `cpu` and `memory`, `AcceleratedEnvMixin` those and `gpu`. Default none. |
+| `driver.pool` | no | The pool roles it fills: `accelerated` for those of `AcceleratedEnvPoolMixin` and below, `compute` for those of `ComputeEnvPoolMixin` and below, `none` for none. Default `none`. |
+| `driver.here-default` | no | Whether `-e box=<id>/<path>`, naming no runtime, means this machine with the `Config`'s defaults. Default `false`: every `-e` names a saved runtime. |
+| `driver.address` | no | A regular expression the whole of `<address>` in `-e box=<id>@[<address>]/<path>` must match, for a machine nobody saved a runtime for. The backend must then be a `CanAddress`. Absent, brackets after its id are refused. |
 
 What a role does on the machine -- a shell, files, git, temporary copies, scratch directories --
 needs no mixin listed: every backend meets those through coganchor. The whole format is
-[`hmz.toml`](/reference/hmz-toml#env-backend).
+[`hmz.toml`](/reference/hmz-toml#env-driver).
 
 ## The interface
 
-The object `backend.object` names has a `config` class and three `async` methods:
+The object `driver.object` names has a `config` class and three `async` methods:
 
 | Member | What it does |
 | --- | --- |
@@ -254,12 +254,12 @@ through it like any other command.
 
 ```toml [hmz.toml]
 format = "0"
-type = "env-backend"
+type = "env-driver"
 id = "dexec"
 name = "Docker exec"
 description = "A container of its own per environment, reached through `docker exec -i`."
 
-[backend]
+[driver]
 object = "dexec_backend:DexecBackend"
 env-mixins = ["cpu", "memory", "image"]
 pool = "compute"
@@ -570,14 +570,14 @@ file's path. The key never shows in a list of processes.
 
 ```toml [hmz.toml]
 format = "0"
-type = "env-backend"
+type = "env-driver"
 id = "skybox"
 name = "Skybox"
 description = "Sandboxes of a platform only its SDK talks to, each command run through the SDK."
 # A real backend names its platform's SDK here, installed into a site of its own:
 # dependencies = ["e2b>=1.5"]
 
-[backend]
+[driver]
 object = "skybox_backend:SkyboxBackend"
 env-mixins = []
 pool = "none"
@@ -960,16 +960,19 @@ A backend is found in four places. Of two backends of one id, the nearer wins:
 Installing copies the backend in place of one installed under the same id, with
 its dependencies; `hmz backends remove <id>` takes it away. Neither runs while an epic is going.
 
-To publish one in a flowverse, put the backend's directory, or an `env-backend-ref` naming its
+To publish one in a flowverse, put the backend's directory, or a ref to it naming its
 repository, in the flowverse's `flows` directory beside its flows:
 
 ```toml [flows/sandbox/hmz.toml]
 format = "0"
-type = "env-backend-ref"
+type = "ref"
+
+[ref]
+of = "env-driver"
 url = "git+https://github.com/alex/sandbox-backend"
 ```
 
-A ref's versions are its repository's `v<semver>` tags, as a `flow-ref`'s are. See
+A ref's versions are its repository's `v<semver>` tags, as a ref to a flow has them. See
 [Publish and version a flow](/builder/publishing).
 
 ## Read hmz's own
@@ -990,5 +993,5 @@ hmz's own backends are short reads, in
 
 - [Environment roles](/builder/environments): declare the environments a flow works in.
 - [Pools](/builder/pools): acquire environments as the flow goes.
-- [`hmz.toml`](/reference/hmz-toml#env-backend): every key of a backend's `hmz.toml`.
+- [`hmz.toml`](/reference/hmz-toml#env-driver): every key of a backend's `hmz.toml`.
 - [Environments and runtimes](/reference/environments): the `-e` grammar and target spellings.

@@ -1,10 +1,10 @@
 format = "0"
-type = "env-backend"
+type = "env-driver"
 id = "apple-container"
 name = "Apple container"
 description = "A Linux container of its own per environment, on this Mac's Apple container"
 
-[backend]
+[driver]
 object = "hmz.envbackends.builtin.apple_container:AppleContainerBackend"
 # A container is given whole CPUs and memory, and started from an image; there is no GPU to
 # hand one.

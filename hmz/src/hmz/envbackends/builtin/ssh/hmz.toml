@@ -2,12 +2,12 @@
 # brings up or takes down. Shipped inside the hmz package, and found and run exactly as a
 # backend installed from anywhere else is.
 format = "0"
-type = "env-backend"
+type = "env-driver"
 id = "ssh"
 name = "SSH"
 description = "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets."
 
-[backend]
+[driver]
 object = "ssh_backend:SSHBackend"
 env-mixins = ["cpu", "memory", "gpu", "image"]
 pool = "accelerated"

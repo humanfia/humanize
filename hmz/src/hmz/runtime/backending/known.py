@@ -52,7 +52,7 @@ class Kind:
     @staticmethod
     def of(package: Backend) -> Kind:
         """What one found package says it can be asked for."""
-        said = package.manifest.backend
+        said = package.manifest.driver
         return Kind(
             package.id,
             frozenset(said.env_mixins),
