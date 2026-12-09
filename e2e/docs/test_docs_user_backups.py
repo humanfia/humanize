@@ -228,10 +228,16 @@ def test_an_epic_is_uploaded_in_the_app(world: World) -> None:
     here, _ = _staged(world, away=False)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{here}")
-        upload = page.locator("[data-hmz=upload]")
-        expect(upload).to_be_visible()
+        # The menu beside the epic's title, where Upload is.
+        more = page.locator("[data-hmz=epic-menu]")
+        expect(more).to_be_visible()
         page.wait_for_timeout(800)
         reel = shots.Reel(f"{_PAGE}-upload", window="desktop")
+        reel.web(page, hold=1.6, pointer=more, click=True)
+        more.click()
+        upload = page.get_by_role("menuitem", name="Upload")
+        expect(upload).to_be_visible()
+        page.wait_for_timeout(300)
         reel.web(page, hold=1.8, pointer=upload, click=True)
         upload.click()
         expect(page.get_by_text(f"Uploading to {_LAB}")).to_be_visible()

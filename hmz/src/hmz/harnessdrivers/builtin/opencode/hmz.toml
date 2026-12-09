@@ -1,0 +1,14 @@
+# Humanize's own opencode driver: `-a <role>=opencode/<provider>/<model>`, one `opencode run`
+# a turn, its sessions rows of the SQLite database under its data home.
+format = "0"
+type = "harness-driver"
+id = "opencode"
+name = "OpenCode"
+description = "opencode, driven one `opencode run` per turn."
+
+[driver]
+object = "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver"
+# A session is forked as it is carried on, with `run --fork`.
+agent-mixins = ["fork-in-place"]
+reflective = ["cli", "mcp"]
+environment = true
