@@ -1,10 +1,12 @@
+"""`hmz.harnessdrivers.builtin.kimi.kimi_traces`: Kimi Code's wire logs, read into a trace."""
+
 from __future__ import annotations
 
 import json
 from pathlib import Path
 from typing import Any
 
-from hmz.runtime.tracing.readers import kimi
+from hmz.harnessdrivers.builtin.kimi import kimi_traces as kimi
 from tests.unit.runtime.tracing.logs import ALL, jsonl
 
 T0 = 1_767_225_600

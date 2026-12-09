@@ -66,7 +66,6 @@ from .hooks import (
     Verdict,
 )
 from .human import HumanAgent, HumanSession
-from .kimi import KimiCodeCLIAgent, KimiCodeCLIAgentConfig, KimiCodeCLISession
 from .litellm import LiteLLMAgent, LiteLLMAgentConfig, LiteLLMSession
 from .minimax import MiniMaxCodeAgent, MiniMaxCodeAgentConfig, MiniMaxCodeSession
 from .omp import OhMyPiAgent, OhMyPiAgentConfig, OhMyPiSession
@@ -77,13 +76,12 @@ from .tools import Toolbox
 #: and litellm, which is a model called from this process rather than a CLI.
 #: One table rather than one apiece: whoever reads an `-a` builds an agent from it, and
 #: whoever offers the backends at a prompt asks what each of them can do, and neither should
-#: have to know that `kimi` is a `KimiCodeCLIAgent` for itself.
+#: have to know that `codex` is a `CodexAgent` for itself.
 DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "agy": (AntigravityCLIAgent, AntigravityCLIAgentConfig),
     "cursor-agent": (CursorAgent, CursorAgentConfig),
     "dsh": (DshAgent, DshAgentConfig),
     "grok": (GrokBuildAgent, GrokBuildAgentConfig),
-    "kimi": (KimiCodeCLIAgent, KimiCodeCLIAgentConfig),
     "litellm": (LiteLLMAgent, LiteLLMAgentConfig),
     "mcode": (MiniMaxCodeAgent, MiniMaxCodeAgentConfig),
     "omp": (OhMyPiAgent, OhMyPiAgentConfig),
@@ -170,9 +168,6 @@ __all__ = [
     "HumanSession",
     "Hung",
     "Item",
-    "KimiCodeCLIAgent",
-    "KimiCodeCLIAgentConfig",
-    "KimiCodeCLISession",
     "Ledger",
     "LiteLLMAgent",
     "LiteLLMAgentConfig",

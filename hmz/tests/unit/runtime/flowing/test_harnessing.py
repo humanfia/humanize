@@ -26,7 +26,6 @@ from hmz.flows import (
     HarnessDropped,
     HarnessError,
     HarnessKilled,
-    HarnessKind,
     HarnessMissing,
     HarnessNotInstalled,
     HarnessRefused,
@@ -54,7 +53,6 @@ from hmz.runtime.flowing.harnessing import (
     fenced,
     fields,
     harness_error,
-    prompting,
     read_shape,
     searching,
     verdict,
@@ -64,23 +62,6 @@ NONE = Permission(preset="read-only", network=False, granular=(deny("/"),))
 ALL = Permission()
 
 # ---------------------------------------------------------------------------- permission
-
-
-@pytest.mark.parametrize(
-    ("harness", "hung", "said"),
-    [
-        (HarnessKind.KIMI, frozenset({HookKind.PERMISSION_REQUEST}), True),
-        (HarnessKind.KIMI, frozenset({HookKind.ASK_USER}), True),
-        (HarnessKind.KIMI, frozenset({HookKind.STOP}), False),
-        (HarnessKind.KIMI, frozenset[HookKind](), False),
-        (HarnessKind.CODEX, frozenset({HookKind.PERMISSION_REQUEST}), False),
-        (HarnessKind.GROK, frozenset({HookKind.PERMISSION_REQUEST}), False),
-    ],
-)
-def test_kimi_asks_only_while_a_hook_it_reaches_is_hung(
-    harness: HarnessKind, hung: frozenset[HookKind], said: bool
-) -> None:
-    assert prompting(harness, hung) is said
 
 
 def test_codex_is_asked_for_its_users_questions_by_a_feature() -> None:

@@ -72,12 +72,6 @@ _KINDS: dict[str, tuple[tuple[str, str], ...]] = {
         ("cache_read", "cache_read"),
         ("cache_write", "cache_write"),
     ),
-    "kimi": (
-        ("input", "inputOther"),
-        ("output", "output"),
-        ("cache_read", "inputCacheRead"),
-        ("cache_write", "inputCacheCreation"),
-    ),
 }
 
 
@@ -186,8 +180,8 @@ def _spent(
     that produced it, and names the model on it -- which is how a sub-agent's cheaper model is
     counted as itself. Codex writes a `token_count` event whose `last_token_usage` is the
     request that just came back, the `total_token_usage` beside it being the thread so far.
-    Kimi writes a `turn.step.completed` whose usage is that step's. MiniMax Code writes each
-    answer with the usage of the request it came back on.
+    MiniMax Code writes each answer with the usage of the request it came back on. (Kimi
+    Code's, a `turn.step.completed` whose usage is that step's, its harness driver reads.)
 
     Two of them say one request more than once. Claude writes a row per block of a message --
     its thinking, its words, each tool it calls -- and puts the whole of the request's usage
@@ -236,11 +230,7 @@ def _spent(
         broken = _kinds(backend, said.get("usage") or {})
         answering = f"{said.get('provider') or ''}/{said.get('model') or ''}".strip("/")
         return answering or None, int(sum(broken.values())), broken, None
-    envelope: dict[str, Any] = row.get("envelope") or {}
-    payload: dict[str, Any] = row.get("payload") or envelope.get("payload") or {}
-    spent: dict[str, Any] = payload.get("usage") or {}
-    broken = _kinds("kimi", spent)
-    return None, int(sum(broken.values())), broken, None
+    return None, 0, {}, None
 
 
 def _moment(said: object) -> float | None:

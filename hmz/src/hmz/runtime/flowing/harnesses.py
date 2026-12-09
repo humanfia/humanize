@@ -1193,7 +1193,6 @@ def settled(
     Raises:
       HarnessUnrecoverable: If the CLI cannot be configured so.
     """
-    from hmz.coganchor.agents import KimiCodeCLIAgentConfig
     from hmz.coganchor.machines import AnchoredConfig
 
     here = os.path.expanduser(workdir or os.getcwd())  # noqa: PTH109, PTH111
@@ -1223,8 +1222,6 @@ def settled(
     said = _flowing(harness)
     if said is not None and said.configure is not None:
         changes.update(said.configure(config, frozenset(hung)))
-    if said is None and isinstance(config, KimiCodeCLIAgentConfig):
-        changes["asks"] = harnessing.prompting(harness, hung)
     try:
         return dataclasses.replace(config, **changes)
     except ValueError as refused:

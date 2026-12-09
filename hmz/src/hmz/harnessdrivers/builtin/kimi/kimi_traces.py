@@ -1,4 +1,4 @@
-"""Collector for Kimi Code wire logs."""
+"""Collector for Kimi Code wire logs: what the kimi driver's `collect` reads a trace with."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 import pathlib
 from typing import Any
 
-from hmz.runtime.tracing.session import (
+from hmz.harnessdrivers.engine import (
     Action,
     Session,
     label,
