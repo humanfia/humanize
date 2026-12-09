@@ -20,12 +20,11 @@ from hmz.coganchor.agents import (
     AgentBase,
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
-    CursorAgent,
-    CursorAgentConfig,
     ReflectiveCommand,
     ReflectiveTool,
     SessionBase,
 )
+from hmz.harnessdrivers.builtin.cursor_agent.agent import CursorAgent, CursorAgentConfig
 from tests.integration.doubles_agents import standins
 
 if TYPE_CHECKING:

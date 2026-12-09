@@ -1,0 +1,15 @@
+# Humanize's own Cursor Agent driver: `-a <role>=cursor-agent/<model>`, one
+# `cursor-agent --print` a turn.
+format = "0"
+type = "harness-driver"
+id = "cursor-agent"
+name = "Cursor CLI"
+description = "Cursor's coding agent on the command line, one print run a turn."
+
+[driver]
+object = "hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver:CursorAgentDriver"
+aliases = ["cursor-cli"]
+# What `hmz.flows.CursorAgent` declares: hooks on the subagents it starts and stops.
+agent-mixins = ["subagent-start-hook", "subagent-stop-hook"]
+reflective = ["cli", "mcp"]
+environment = true

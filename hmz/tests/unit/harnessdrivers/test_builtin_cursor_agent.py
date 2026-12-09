@@ -17,18 +17,25 @@ import pytest
 from hmz.coganchor import fence, models
 from hmz.coganchor.agents import (
     KEEPING,
-    CursorAgent,
-    CursorAgentConfig,
-    CursorSession,
     Failed,
     ReflectiveTool,
     Unfenced,
     Unrecoverable,
     Unserved,
 )
-from hmz.coganchor.agents.cursor import spelled
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers import CanAdopt, CanReadTraces, CanTally, HarnessDriver
+from hmz.harnessdrivers.builtin.cursor_agent.agent import (
+    CursorAgent,
+    CursorAgentConfig,
+    CursorSession,
+    spelled,
+)
+from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver import (
+    PROFILE,
+    CursorAgentDriver,
+)
 from hmz.model.accounts import Model
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_core import Run
@@ -629,3 +636,56 @@ def test_a_fence_taken_away_after_tools_were_offered_refuses_the_turn(
 
     with pytest.raises(Unserved, match="--force"):
         session("go")
+
+
+# --- the driver --------------------------------------------------------------------------------
+
+
+def test_the_driver_is_cursor_agent_by_both_its_names() -> None:
+    driver = CursorAgentDriver()
+    assert isinstance(driver, HarnessDriver)
+    assert (driver.agent, driver.config) == (CursorAgent, CursorAgentConfig)
+    assert driver.profile.name == "cursor-agent"
+    assert driver.profile.aliases == ("cursor-agent", "cursor-cli")
+
+
+def test_the_driver_keeps_its_state_here_and_reads_no_traces() -> None:
+    driver = CursorAgentDriver()
+    assert driver.mirroring().state_paths == (
+        "~/.cursor",
+        "~/.local/share/cursor-agent",
+    )
+    assert not isinstance(driver, CanReadTraces | CanAdopt | CanTally)
+
+
+def test_ask_cursor_offers_the_rungs_its_list_spells() -> None:
+    said = (
+        "Available models\n"
+        "\n"
+        "\x1b[1mauto\x1b[0m - Auto (current)\n"
+        "gpt-5.2 - GPT-5.2\n"
+        "gpt-5.2-low - GPT-5.2 Low\n"
+        "gpt-5.2-xhigh - GPT-5.2 Extra High\n"
+        "gpt-5-low-fast - GPT-5 Low Fast\n"
+        "gpt-5-extra-high (default)\n"
+        "composer-2.5\n"
+        "Tip: use --model to choose one\n"
+    )
+    asked: list[list[str]] = []
+
+    def run(argv: list[str]) -> str:
+        asked.append(argv)
+        return said
+
+    listing = CursorAgentDriver().listing()
+    assert (listing.advisory, listing.unladdered) == ((), False)
+    assert tuple(listing.read(PROFILE, run)) == (
+        Model("auto", ()),
+        Model("gpt-5.2", ("xhigh", "low")),
+        Model("gpt-5.2-low", ("low",)),
+        Model("gpt-5.2-xhigh", ("xhigh",)),
+        Model("gpt-5-low-fast", ("low",)),
+        Model("gpt-5-extra-high", ("extra-high",)),
+        Model("composer-2.5", ()),
+    )
+    assert asked == [["--list-models"]]

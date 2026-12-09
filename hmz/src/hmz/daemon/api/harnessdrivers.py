@@ -35,7 +35,6 @@ PRODUCTS: Mapping[str, str] = {
     "agy": "Antigravity",
     "claude": "Claude Code",
     "codex": "Codex",
-    "cursor-agent": "Cursor CLI",
     "dsh": "DeepSeek Harness",
     "grok": "Grok Build",
     "kimi": "Kimi Code",

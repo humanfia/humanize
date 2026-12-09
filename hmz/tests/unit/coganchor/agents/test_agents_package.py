@@ -23,7 +23,6 @@ def test_every_driven_backend_is_a_known_cli_or_litellm() -> None:
         "agy",
         "claude",
         "codex",
-        "cursor-agent",
         "dsh",
         "grok",
         "kimi",

@@ -42,7 +42,6 @@ from .config import (
     Unserved,
     anchored,
 )
-from .cursor import CursorAgent, CursorAgentConfig, CursorSession
 from .dsh import DshAgent, DshAgentConfig, DshSession
 from .event import (
     KINDS,
@@ -87,7 +86,6 @@ DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "agy": (AntigravityCLIAgent, AntigravityCLIAgentConfig),
     "claude": (ClaudeCodeAgent, ClaudeCodeAgentConfig),
     "codex": (CodexAgent, CodexAgentConfig),
-    "cursor-agent": (CursorAgent, CursorAgentConfig),
     "dsh": (DshAgent, DshAgentConfig),
     "grok": (GrokBuildAgent, GrokBuildAgentConfig),
     "kimi": (KimiCodeCLIAgent, KimiCodeCLIAgentConfig),
@@ -168,9 +166,6 @@ __all__ = [
     "CodexAgentConfig",
     "CodexSession",
     "CommandSessionBase",
-    "CursorAgent",
-    "CursorAgentConfig",
-    "CursorSession",
     "DshAgent",
     "DshAgentConfig",
     "DshSession",

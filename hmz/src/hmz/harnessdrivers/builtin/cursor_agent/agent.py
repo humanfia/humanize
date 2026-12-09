@@ -66,13 +66,24 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.coganchor import backends, models
-from hmz.coganchor.homes import merged, merger
-
-from .base import AgentBase, CommandSessionBase
-from .config import AgentConfig, Unfenced, Unserved
-from .event import Event, Failed, Unrecoverable, Usage
-from .hooks import EVERYWHERE, SUBAGENTS, Moment
+from hmz.harnessdrivers.engine import (
+    EVERYWHERE,
+    SUBAGENTS,
+    AgentBase,
+    AgentConfig,
+    CommandSessionBase,
+    Event,
+    Failed,
+    Moment,
+    Unfenced,
+    Unrecoverable,
+    Unserved,
+    Usage,
+    backends,
+    merged,
+    merger,
+    models,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -80,8 +91,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.faking import ReflectiveTool
-    from hmz.coganchor.fence import Fence
+    from hmz.harnessdrivers.engine import Fence, ReflectiveTool
 
 #: What the CLI is installed as. Its installer writes two names and this is the one that can
 #: only be this CLI: `agent` is a name anything on a machine could have taken.
@@ -135,7 +145,7 @@ _ROOM = 120
 #: What Cursor writes on the end of an id to mean that same model served quickly, which is the
 #: only spelling its service tier has now that the bracket is refused: `composer-2.5-fast` is
 #: `composer-2.5` on the faster service and `gpt-5-low-fast` is that rung on it. Not a rung,
-#: which is why it is here and not on the ladder in :mod:`hmz.coganchor.backends`.
+#: which is why it is here and not on the ladder of its profile (:mod:`.cursor_agent_driver`).
 _FAST = "fast"
 
 #: What each kind of token is called on the `usage` Cursor states at the end of a turn. The
@@ -197,7 +207,7 @@ def _carried(model: str) -> str:
     the model's own word to settle rather than the effort's.
 
     The ladder is read off the one place it is written down rather than spelled again here,
-    which is the same place :mod:`hmz.coganchor.models` reads it to tell a listed id's rung
+    which is the same place :mod:`.listing` reads it to tell a listed id's rung
     from its model.
 
     Args:
@@ -298,7 +308,7 @@ def spelled(model: str, effort: str, *, fast: bool, listed: tuple[str, ...]) -> 
 def _served(home: Path, given: dict[str, Any]) -> None:
     """Puts the flow's callbacks among the user's MCP servers, in a virtual home's `mcp.json`.
 
-    The home's `mcp.json` is a copy of the user's own (:attr:`~hmz.coganchor.backends.Profile.
+    The home's `mcp.json` is a copy of the user's own (:attr:`~hmz.harnessdrivers.Profile.
     rewrites`), made only where the agent may read theirs, and theirs is never written. Their
     servers stay, bar one of the same name as Humanize's, which this one stands in for while the
     run lasts. A server here is the user's level, which Cursor runs with no per-project
@@ -307,7 +317,7 @@ def _served(home: Path, given: dict[str, Any]) -> None:
     Args:
       home: The virtual home, whose copy is not there for a user with no file of their own or
         one the agent may not read.
-      given: The servers to add, by name, as :meth:`~hmz.coganchor.agents.tools.Toolbox.config`
+      given: The servers to add, by name, as :meth:`~hmz.harnessdrivers.engine.Toolbox.config`
         says them under `mcpServers`.
 
     Raises:
