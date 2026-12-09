@@ -53,9 +53,9 @@ __all__ = [
     "wrote",
 ]
 
-#: Where each host's `coganchor host` keeps its socket, its record and that record's lock,
-#: inside the daemon's directory: there, rather than with the daemon, so that a daemon started
-#: after one that went finds every host still running and takes it on.
+#: Where each host's flow runner keeps its record and that record's lock, inside the daemon's
+#: directory: there, rather than with the daemon, so that a daemon started after one that went
+#: finds what every runner left; a runner still running dials `daemon.sock` itself.
 HOSTS = "hosts"
 
 #: The socket a frontend reaches the runs through, inside the daemon's directory.
@@ -386,7 +386,7 @@ def alive(pid: int) -> bool:
 
 
 def hosts(where: Path) -> Path:
-    """The directory of every host's socket and record, made private where it is missing.
+    """The directory of every flow runner's record, made private where it is missing.
 
     Args:
       where: The daemon's own directory.
@@ -413,7 +413,7 @@ def hosts(where: Path) -> Path:
 
 
 def hosted(where: Path, workspace: str, slot: str) -> Path:
-    """The record of the host of one workspace and slot; its socket is beside it as `.sock`.
+    """The record of the flow runner of one workspace and slot; its lock is `<record>.lock`.
 
     Args:
       where: The daemon's own directory.
@@ -430,7 +430,7 @@ def hosted(where: Path, workspace: str, slot: str) -> Path:
 
 
 def running(record: Path) -> bool:
-    """Whether the `coganchor host` a record is of still runs: whether it holds the lock.
+    """Whether the flow runner a record is of still runs: whether it holds the lock.
 
     Args:
       record: The host's record.
@@ -456,10 +456,10 @@ def running(record: Path) -> bool:
 
 
 def recorded(record: Path) -> dict[str, Any]:
-    """What a host's record says, or nothing where it cannot be read.
+    """What a flow runner's record says, or nothing where it cannot be read.
 
     Args:
-      record: The host's record.
+      record: The runner's record.
     """
     try:
         said: object = json.loads(record.read_text(encoding="utf-8"))

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:humanize:daemon-runner-record",
+  "title": "runner record",
+  "description": "The record of one flow runner, `hosts/<key>.json` in the machine directory (`<key>` 16 hex digits of a SHA-256 of the workspace, a NUL and the slot), mode 0600, written by the runner by atomic replacement as it starts and as it ends, guarded by `<record>.lock`, which the runner holds with an exclusive flock(2) for as long as it runs. A runner that dies leaves it reading `running` with the lock free. A daemon reads it, and removes a record whose lock is not held, first settling the runs of a runner that did not end with status 0.",
+  "type": "object",
+  "required": ["pid", "started", "workspace", "slot", "state", "status"],
+  "properties": {
+    "pid": {"type": "integer", "minimum": 1, "description": "The runner's process id, the leader of its process group."},
+    "started": {"type": "number", "description": "The Unix time the runner started."},
+    "workspace": {"type": "string", "description": "The workspace it holds runs of, as an absolute path."},
+    "slot": {"type": "string", "description": "Which of the workspace's hosts it is: \"\", chat:<hex>, ai:<hex> or exec:<hex>."},
+    "state": {"enum": ["running", "ended"]},
+    "status": {"type": ["integer", "null"], "description": "The runner's exit status once it ended; null while it runs."}
+  },
+  "additionalProperties": false
+}

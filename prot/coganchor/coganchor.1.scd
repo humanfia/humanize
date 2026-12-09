@@ -12,17 +12,15 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 *coganchor* [*--no-ssh-reuse*] *controller* *--socket* _path_ *--record* _path_ [*--idle* _seconds_] [*--log-level* _level_]
 
-*coganchor* [*--no-ssh-reuse*] *host* *--socket* _path_ *--record* _path_ [*--stop-wait* _seconds_] [*--log-level* _level_] [*--*] _program_ [_arg_...]
-
 *coganchor* *--version*
 
 *coganchor* [_mode_] *-h*|*--help*
 
 # DESCRIPTION
 
-*coganchor* has exactly the modes *cog*, *anchor*, *controller*, *host* and
+*coganchor* has exactly the modes *cog*, *anchor*, *controller* and
 *internal*. No mode, or an unknown one, is a usage error. The help lists *cog*,
-*anchor*, *controller* and *host*. *internal* is reserved for *coganchor*
+*anchor* and *controller*. *internal* is reserved for *coganchor*
 starting itself and is not an interface.
 
 *controller*
@@ -77,22 +75,6 @@ starting itself and is not an interface.
 	to standard output and exits 0 when its control channel ends, leaving no
 	program it started running.
 
-*host*
-	Runs _program_ as a worker apart from the calling process, in a session
-	of its own, so that it outlives it. The worker gets _/dev/null_ as
-	descriptor 0, the host's descriptors 1 and 2, and as descriptor 3 one end
-	of a Unix-domain stream socket pair. For each connection accepted on the
-	host socket, the host sends the byte *c* on that pair carrying the
-	connection's descriptor as SCM_RIGHTS, and never reads or writes the
-	connection itself. Once the socket is bound and the worker started it
-	writes *listening* _pid_ and a line feed to standard output and the
-	starting process exits 0. On SIGTERM it sends SIGTERM to the worker's
-	process group, then SIGKILL after *--stop-wait* seconds; it ignores SIGHUP
-	and SIGINT. When the worker ends, the host removes its socket and, where
-	the worker's status is not 0, runs _program_ _arg_... once more with
-	*--settle=*_status_ appended and no descriptor 3, killed after 60 seconds;
-	it then exits with the worker's status.
-
 Every failure that ends a mode with status 1 writes *hmz:* _reason_ and a line
 feed to standard error. Log lines go to standard error as _YYYY-MM-DD
 HH:MM:SS,mmm_ *hmz* _LEVEL_ _message_. A secret is never read from a command
@@ -113,7 +95,7 @@ channel.
 	One of *debug*, *info*, *warning*, *error*. Default *info* for
 	*controller*, *warning* otherwise.
 
-## controller and host
+## controller
 
 *--socket* _path_
 	The Unix-domain stream socket to serve, created with mode 0600 in place of
@@ -126,10 +108,7 @@ channel.
 	touching the socket.
 
 *--idle* _seconds_
-	(*controller*) Positive number; default 600.
-
-*--stop-wait* _seconds_
-	(*host*) Non-negative number; default 20.
+	Positive number; default 600.
 
 ## anchor
 
@@ -254,8 +233,8 @@ controller's *turns.start*.
 
 *0*
 	*--version* or a help was written; *cog* or *anchor* served until its
-	control channel ended or it was interrupted; *controller* or *host* is
-	listening apart from its starter, or *controller* stopped.
+	control channel ended or it was interrupted; *controller* is listening
+	apart from its starter, or stopped.
 
 *1*
 	A connection, protocol, operating-system or value error; the record is
@@ -268,10 +247,6 @@ controller's *turns.start*.
 *130*
 	*cog* was interrupted from the keyboard.
 
-_status_
-	*host*: the worker's exit status, or 128 plus the number of the signal
-	that ended it.
-
 # ENVIRONMENT
 
 No option and no secret is read from an environment variable. The variables
@@ -280,18 +255,14 @@ No option and no secret is read from an environment variable. The variables
 # FILES
 
 _record_
-	A JSON object of mode 0600, replaced atomically. *controller*: exactly
-	*pid* (integer), *started* (Unix time), *socket* (absolute path),
-	*version* ("coganchor _version_") and *protocol* (the controller protocol).
-	*host*: exactly *pid*, *worker* (the worker's or settle run's pid, or
-	null), *started*, *socket*, *state* (*running*, *settling* or *ended*) and
-	*status* (the worker's status, or null while it runs). Neither mode
-	removes it. JSON Schemas: _schemas/controller-record.schema.json_,
-	_schemas/host-record.schema.json_.
+	A JSON object of mode 0600, replaced atomically: exactly *pid* (integer),
+	*started* (Unix time), *socket* (absolute path), *version* ("coganchor
+	_version_") and *protocol* (the controller protocol). The controller never
+	removes it. JSON Schema: _schemas/controller-record.schema.json_.
 
 _record_*.lock*
 	Held with an exclusive flock(2) while the mode runs. A reader takes the
-	controller or host as running exactly while a shared flock on it cannot be
+	controller as running exactly while a shared flock on it cannot be
 	granted.
 
 The socket, the record and the lock have their modification time renewed at

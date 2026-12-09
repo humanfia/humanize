@@ -10,7 +10,7 @@ from unittest import mock
 import pytest
 
 from hmz import where
-from hmz.daemon.carrying import HOST_LOG, Carrier, Printed, keeps, logged
+from hmz.daemon.carrying import HOST_LOG, Carrier, Printed, keeps, logged, settles
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -218,3 +218,62 @@ def test_close_closes_the_host(host: mock.Mock) -> None:
 
     assert closed.wait(5)
     assert not call.answered.is_set()
+
+
+def _recorded(
+    monkeypatch: pytest.MonkeyPatch,
+    at: Path,
+    epics: list[Path],
+    started: dict[str, Any],
+    ended: Path | None = None,
+) -> mock.Mock:
+    """Stands a workspace's epics in, `ended` the one that ended; answers `note`."""
+    from hmz.runtime import epic as kept
+
+    def journal(one: Path) -> Path:
+        return one / "epic.jsonl"
+
+    def read(one: Path) -> mock.Mock:
+        return mock.Mock(how="done" if one == ended else "")
+
+    monkeypatch.setattr(where, "at", mock.Mock(return_value=at))
+    monkeypatch.setattr(where, "recorded", mock.Mock(return_value=started))
+    monkeypatch.setattr(kept, "epics", mock.Mock(return_value=epics))
+    monkeypatch.setattr(kept, "chats", mock.Mock(return_value=[]))
+    monkeypatch.setattr(kept, "journal", journal)
+    monkeypatch.setattr(kept, "read", read)
+    monkeypatch.setattr(kept, "going", mock.Mock(return_value=False))
+    noted = mock.Mock()
+    monkeypatch.setattr(kept, "note", noted)
+    return noted
+
+
+def test_settles_fails_what_a_dead_runner_left_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left, ended, older = tmp_path / "left", tmp_path / "ended", tmp_path / "older"
+    for one in (left, ended, older):
+        one.mkdir()
+        (one / "epic.jsonl").write_text("")
+    os.utime(older / "epic.jsonl", (1.0, 1.0))
+    noted = _recorded(
+        monkeypatch, tmp_path, [left, ended, older], {"started": 100.0}, ended
+    )
+
+    settles("/w", "")
+
+    noted.assert_called_once_with(left, "ended", how="failed")
+    assert (left / HOST_LOG).read_text() == "the runner running this died\n"
+    assert not (older / HOST_LOG).exists()
+
+
+def test_settles_says_the_status_a_runner_ended_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "epic.jsonl").write_text("")
+    _recorded(monkeypatch, tmp_path, [tmp_path], {})
+
+    settles("/w", "", 1)
+
+    said = (tmp_path / HOST_LOG).read_text()
+    assert said == "the runner running this died (status 1)\n"

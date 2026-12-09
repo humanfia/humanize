@@ -141,6 +141,25 @@ def test_a_hello_arriving_in_pieces_is_still_answered(held: local.Daemon) -> Non
     assert said["result"]["info"]["version"] == PROTOCOL
 
 
+def test_a_client_that_is_no_runner_is_refused_runners_hello(
+    held: local.Daemon,
+) -> None:
+    said = {
+        "workspace": held.workspace,
+        "slot": "",
+        "pid": os.getpid(),
+        "started": "t",
+        "protocol": PROTOCOL,
+    }
+    with _bare() as one:
+        _, refused = _said(
+            one, _HELLO, {"id": 1, "method": "runners.hello", "params": said}
+        )
+
+    assert refused["error"]["code"] == 403
+    assert local.daemons() == [held]
+
+
 def test_runs_held_by_an_older_humanize_are_left_alone(workspace: Path) -> None:
     del workspace
     with standing(where.at(), {}):

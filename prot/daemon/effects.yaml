@@ -202,7 +202,7 @@ subprocess:
   exec:
     - ${SHELL}  # -ilc, once, by `hmz daemon serve`
     - /bin/sh
-    - "{python}"  # the daemon itself, its workers, settle runs
+    - "{python}"  # the daemon itself and its flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json)
     - coganchor
     - "{harness:program}"  # each harness's CLI, as its driver's profile names it (prot/harnessdriver/effects.yaml names each built-in one's): started for a turn by the engine, and asked its version
     - env
@@ -221,10 +221,11 @@ subprocess:
     - wslpath
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
-    - unix://${XDG_RUNTIME_DIR}/hmz/hosts/*.sock
-    - fd:3  # a host's worker, its end of the pair `coganchor host` hands it
+    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # a flow runner dials it, says `runners.hello`, and redials once the daemon has gone
+    - "pipe:{python}"  # a flow runner says on a pipe that it runs, or why it could not
     - signal:0  # an env driver's sharing.stale, to a machine's humanize.pid label: whether that process still exists, nothing sent
-    - signal:SIGTERM  # to a host not gone 20 s after it was closed
+    - signal:SIGTERM  # to a flow runner's process group, not gone 20 s after it was closed
+    - signal:SIGKILL  # to a flow runner's process group, not gone 20 s after that
     - signal:SIGHUP  # ignored
 
 system:

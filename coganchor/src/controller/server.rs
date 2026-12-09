@@ -140,17 +140,17 @@ pub async fn serve(
     let me = nix::unistd::getuid().as_raw();
     let mut touching = Instant::now();
     loop {
-        if touching.elapsed() >= crate::host::TOUCHING {
+        if touching.elapsed() >= crate::detach::TOUCHING {
             // So that no cleaner of temporary files takes them.
             for path in touched {
-                crate::host::touch(path);
+                crate::detach::touch(path);
             }
             touching = Instant::now();
         }
         tokio::select! {
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => {
-                    if crate::host::peer_uid(&stream) != Some(me) {
+                    if crate::detach::peer_uid(&stream) != Some(me) {
                         tracing::warn!("closed a connection from another user");
                         continue;
                     }
