@@ -34,7 +34,7 @@ def test_a_flow_is_set_up_in_the_app(world: World) -> None:
     with world.page(desktop=True) as page:
         go(page, "/new?flow=rlar")
         view = page.locator("[data-hmz=new-epic]")
-        expect(view.locator("[data-hmz=flow-picker] b")).to_have_text("rlar")
+        expect(view.locator("[data-hmz=start] [data-hmz=flow] b")).to_have_text("rlar")
         expect(view.get_by_text("reviewer", exact=True)).to_be_visible()
         expect(view.get_by_text("Asking…")).to_have_count(0)
         view.get_by_label("Most it may cost, in dollars").fill("5")

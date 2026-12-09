@@ -44,6 +44,8 @@ export function mount(root, { query }) {
   let verses = null
   /** The entry points on offer, as `flows.list` last answered: a flow's are said where it is opened. */
   let offered = []
+  /** What `flows.list` last answered, drawn again once what is installed and newer is read. */
+  let flowsRead = null
   let stop = () => {}
   let stopVerses = () => {}
 
@@ -62,6 +64,8 @@ export function mount(root, { query }) {
       if (data) verses = data
       drawUpdates(error)
       if (tab === 'verses') drawVerses(error)
+      // The flows read first are drawn without what is newer: drawn again with it.
+      else if (data && flowsRead) drawFlows(flowsRead)
     })
     if (tab === 'installed') {
       stop = poll('flows.list', {}, 30000, drawFlows)
@@ -152,6 +156,7 @@ export function mount(root, { query }) {
       fill(list, error ? problem(error) : h('p', { class: 'loading' }, t('Reading the flows…')))
       return
     }
+    flowsRead = data
     offered = data.flows
     // An entry point is of the flow installed: `@theirs/demo:x` is `@theirs/demo`'s.
     const installedAs = Object.fromEntries(((verses && verses.installed) || []).map((one) => [one.flow, one]))

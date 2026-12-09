@@ -6014,6 +6014,79 @@
       "x-hmz-writes": false
     },
     {
+      "name": "flows.params",
+      "summary": "Check what a flow is set up with against its own params class.",
+      "description": "Reads params through the flow's own params class, its validators and all, as hmz exec -p does, starting nothing and writing nothing. Answers params as the class writes them back. Refused 400 with the first error, as `<field>: <message>` or the message alone for one of the whole; 404 for a flow not on offer or that will not load, as flows.get. Names the flow as flows.get does.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "flow",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "params",
+          "schema": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "params",
+        "schema": {
+          "type": "object",
+          "required": [
+            "params"
+          ],
+          "properties": {
+            "params": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "workspace",
+        "workspace": "workspace"
+      },
+      "x-hmz-writes": false
+    },
+    {
       "name": "flows.fork",
       "summary": "Copy a flow into the workspace.",
       "description": "Copies the flow's whole directory, hmz.toml, imported files and skills included, into the workspace's `.hmz/flows/<id>` (an archive lands unpacked); answers said and at. 400 for no such flow, one already there, or a failed copy.",

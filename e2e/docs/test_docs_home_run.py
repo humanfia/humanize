@@ -288,9 +288,9 @@ def test_the_loop_turns_on_a_desk(world: World) -> None:
         # Each leaves the graph wider, over a moment: it is zoomed once it is as wide as
         # it will be.
         canvas = page.locator("[data-hmz=graph]")
-        for shut in ("Toggle panel", "Hide sidebar"):
+        for shut in ("Details", "Hide sidebar"):
             was = _still(page, canvas)
-            page.get_by_role("button", name=shut).click()
+            page.get_by_role("button", name=shut, exact=True).click()
             _still(page, canvas, since=was)
         _set(page, (home.DESK[0] - 2 * _CLEAR) / (2 * _WIDE + _APART + 2 * _FRAME))
         page.mouse.move(520, 600)

@@ -214,8 +214,8 @@ def test_a_form_and_a_line_are_answered_in_the_app(world: World) -> None:
         ship = card.get_by_role("radio", name="ship")
         expect(ship).to_be_visible(timeout=60_000)
         # The panel beside the epic is put away: the reel is of the questions alone.
-        page.get_by_role("button", name="Toggle panel").click()
-        expect(page.get_by_role("tab", name="People")).to_have_count(0)
+        page.locator("[data-hmz=pane-details]").click()
+        expect(page.get_by_role("complementary", name="the epic")).to_be_hidden()
         # And the epic is read as a list: its graph is a picture's weight by itself.
         page.get_by_role("button", name="List", exact=True).click()
         page.wait_for_timeout(2600)
@@ -262,7 +262,7 @@ def test_a_role_is_claimed_and_left_in_the_app(world: World) -> None:
     name = _asked(world)
     with world.page(desktop=True, height=330) as page:
         go(page, f"/epics/{name}")
-        page.get_by_role("tab", name="People").click()
+        page.locator("[data-hmz=pane-people]").click()
         claim = page.get_by_role("button", name="Claim")
         expect(claim).to_be_visible(timeout=60_000)
         claim.click()
@@ -276,7 +276,7 @@ def test_a_role_is_claimed_and_left_in_the_app(world: World) -> None:
         )
     with world.page(desktop=True, height=1040) as page:
         go(page, f"/epics/{name}")
-        page.get_by_role("tab", name="People").click()
+        page.locator("[data-hmz=pane-people]").click()
         away = page.get_by_role("button", name="Away for all")
         expect(away).to_be_visible(timeout=60_000)
         away.click()

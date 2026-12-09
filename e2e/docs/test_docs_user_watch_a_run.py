@@ -180,7 +180,7 @@ def test_the_epic_view_of_a_run_under_way(world: World) -> None:
         expect(graph.get_by_text(re.compile(r"^idle"))).to_have_count(1)
         page.wait_for_timeout(2500)
         # The graph with the panel shut, so that it is drawn large.
-        toggle = page.get_by_role("button", name="Toggle panel")
+        toggle = page.locator("[data-hmz=pane-details]")
         toggle.click()
         page.wait_for_timeout(800)
         page.get_by_role("button", name="Zoom in").click()

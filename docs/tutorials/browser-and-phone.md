@@ -107,7 +107,7 @@ Copy the secret it prints, 8 groups of 4 letters and digits joined by `-`. It is
 
 ### In the page
 
-Open **Settings**, then **Daemons**. Under **New daemon**, tap **TCP**. Enter `devbox` in **Name**, its host name or IP address in **Host**, `41817` in **Port**, paste the secret into **Secret**, and tap **Add**.
+Open **Settings**, then **Daemons**. Under **New daemon**, tap **TCP**. Enter `devbox` in **Name**, its host name or IP address and port in **Address**, as `devbox:41817`, paste the secret into **Secret**, and tap **Add**.
 
 ![The New daemon form: TCP chosen, a name, an address and a secret](/shots/tutorials-browser-and-phone-add.svg)
 

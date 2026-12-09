@@ -157,7 +157,7 @@ def test_the_app_asks_for_an_agent_per_role(world: World) -> None:
     with world.page(desktop=True) as page:
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        picker = view.locator("[data-hmz=flow-picker]")
+        picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         picker.click()
         page.get_by_text("@local/careful", exact=True).click()

@@ -28,7 +28,7 @@ You can also resume from the sidebar. Click **More options** on the epic's row (
 
 ![The row menu of a stopped epic, with Resume](/shots/user-resuming-app-menu.svg)
 
-On the new epic's **Epic** tab, the **Resumed from** row links to the earlier epic.
+In the new epic's **Details** pane, the **Resumed from** row links to the earlier epic.
 
 ![The Epic tab of the new epic, with a Resumed from link](/shots/user-resuming-app-origin.svg)
 

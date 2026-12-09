@@ -220,7 +220,7 @@ def test_the_app_says_what_each_role_is_held_to(world: World) -> None:
     with world.page(desktop=True) as page:
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        picker = view.locator("[data-hmz=flow-picker]")
+        picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         picker.click()
         page.get_by_text("@local/guarded", exact=True).click()
@@ -231,14 +231,14 @@ def test_the_app_says_what_each_role_is_held_to(world: World) -> None:
         name.hover()
         expect(page.get_by_text("skills: house-style")).to_be_visible()
         page.wait_for_timeout(300)
-        whole, top = view.bounding_box(), picker.bounding_box()
+        # The flow's setup is a panel beside the box: from its top down to Budget.
+        whole = view.locator("aside[data-hmz=flow-setup]").bounding_box()
         bottom = view.get_by_text("Budget", exact=True).bounding_box()
         assert whole is not None
-        assert top is not None
         assert bottom is not None
         part = _Part(
             whole["x"],
-            top["y"] - 14,
+            whole["y"],
             whole["x"] + whole["width"],
             bottom["y"] + bottom["height"] + 8,
         )

@@ -20,10 +20,8 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import tomlkit
-
 from e2e.docs import shots
-from hmz import config
+from tests.homes import setting
 from tests.integration.conftest import FLOWS
 
 if TYPE_CHECKING:
@@ -138,19 +136,11 @@ def _target(world: World) -> None:
     """Writes a backup target into settings, as the job's step does: a bare repository."""
     held = world.home / "epics.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(held)], check=True)
-    settings = config() / "settings.toml"
-    assert not settings.exists(), "the made-up home has settings of its own to keep"
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(
-        tomlkit.dumps(
-            {
-                "backup": {
-                    "targets": [
-                        {"name": "nightly", "url": str(held), "policies": ["end"]}
-                    ]
-                }
-            }
-        )
+    # Beside what the made-up home's settings hold already.
+    setting(
+        "backup",
+        "targets",
+        value=[{"name": "nightly", "url": str(held), "policies": ["end"]}],
     )
 
 

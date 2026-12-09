@@ -190,7 +190,7 @@ def test_the_app_asks_each_param_as_a_field_of_its_type(world: World) -> None:
     with world.page(desktop=True, height=900) as page:
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        picker = view.locator("[data-hmz=flow-picker]")
+        picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         expect(view.get_by_text("Asking…")).to_have_count(0)
         reel = shots.Reel(f"{_PAGE}-app", window="desktop")

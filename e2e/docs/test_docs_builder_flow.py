@@ -158,7 +158,7 @@ def test_the_app_offers_both_flows_and_asks_what_one_declares(world: World) -> N
     with world.page(desktop=True) as page:
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        picker = view.locator("[data-hmz=flow-picker]")
+        picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         expect(view.get_by_text("Asking…")).to_have_count(0)
         reel.web(page, hold=1.1, pointer=picker, click=True)

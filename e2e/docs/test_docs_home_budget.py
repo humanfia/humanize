@@ -309,7 +309,7 @@ def test_the_meters_fill_and_the_budget_stops_the_run_on_a_phone(world: World) -
         around = canvas.bounding_box()
         assert around
         # On a phone the panel is a sheet over the graph, shut until it is asked for.
-        page.get_by_role("button", name="Toggle panel").click()
+        page.locator("[data-hmz=pane-details]").click()
 
         def put() -> None:
             """The reviewer's head in the strip of the graph the sheet leaves, the actor off it."""

@@ -84,9 +84,9 @@ Click **Plain form** to switch to the standard form, and **Back to** the face's 
 
 ### Claim a role or go away
 
-Open the side panel and click **People**. This tab appears while the epic runs if the flow includes a person role. It lists each role and who holds it: **You**, another window's name, or **Anyone**.
+Click **People** in the epic's bar to open its pane. The button appears while the epic runs if the flow includes a person role. It lists each role and who holds it: **You**, another window's name, or **Anyone**.
 
-![The People tab: the reviewer role is held by You, with Release and Away buttons, and Away for all below](/shots/user-questions-people.svg)
+![The People pane: the reviewer role is held by You, with Release and Away buttons, and Away for all below](/shots/user-questions-people.svg)
 
 | Button | What it does |
 | --- | --- |

@@ -185,7 +185,7 @@ def test_the_flow_is_started_from_the_app(world: World) -> None:
     with world.page(desktop=True) as page:
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        picker = view.locator("[data-hmz=flow-picker]")
+        picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         expect(view.get_by_text("Asking…")).to_have_count(0)
         reel.web(page, hold=1.1, pointer=picker, click=True)
@@ -209,7 +209,9 @@ def test_the_flow_is_started_from_the_app(world: World) -> None:
         box.press("Enter")
         page.wait_for_url(re.compile(r".*#/epics/[^/?]+$"))
         expect(page.get_by_role("button", name="Stop")).to_be_visible()
-        page.get_by_role("button", name="Toggle panel").click()
+        page.locator("[data-hmz=epic-views]").get_by_role(
+            "button", name="Graph"
+        ).click()
         graph = page.locator("[data-hmz=graph]")
         expect(graph.get_by_text(re.compile(r"^working"))).to_have_count(1)
         reel.web(page, hold=2.2)

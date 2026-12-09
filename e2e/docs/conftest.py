@@ -691,8 +691,9 @@ class World:
             init=shots.GATE,
             routed=wire.routes if wire else None,
         ) as page:
-            # Its sidebar has read what the project holds: no picture is of it loading.
-            page.get_by_text(PROJECT, exact=True).first.wait_for()
+            # Its sidebar has read what the project holds: no picture is of it loading. On a
+            # phone the sidebar is a drawer put away, so what it holds is there, not shown.
+            page.get_by_text(PROJECT, exact=True).first.wait_for(state="attached")
             # Nor of its composer still asking which models there are, where it is told.
             with contextlib.suppress(Exception):
                 page.get_by_text("Asking…", exact=True).first.wait_for(

@@ -219,7 +219,7 @@ def test_a_flowverse_is_added_and_its_flow_installed_updated_and_switched(
         tab = page.get_by_role("tab", name="Flowverses")
         reel.web(page, hold=1.3, pointer=tab, click=True)
         tab.click()
-        expect(page.get_by_text("stateful_ralph")).to_be_visible()
+        expect(page.get_by_text("stateful_ralph", exact=True)).to_be_visible()
         add = page.get_by_role("button", name="Add flowverse")
         reel.web(page, hold=1.2, pointer=add, click=True)
         add.click()

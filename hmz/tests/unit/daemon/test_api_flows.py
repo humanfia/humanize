@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from hmz.daemon.api import flows, flowverses, notices, paths, workspaces
 from hmz.flows import EnvDriverKind
@@ -674,3 +674,62 @@ def test_a_folderless_workspace_is_never_listed_and_is_made_again_where_it_went(
     with pytest.raises(RpcError) as missing:
         workspaces.place(str(tmp_path / "gone"))
     assert missing.value.code == Code.NOT_FOUND
+
+
+class _Polish(BaseModel):
+    """Params whose one combination the flow refuses, as `builder/params` writes them."""
+
+    commit: bool = False
+    message: str = ""
+
+    @model_validator(mode="after")
+    def _message_needs_commit(self) -> _Polish:
+        if self.message and not self.commit:
+            raise ValueError("a message needs commit=true")
+        return self
+
+
+def _polishing() -> Any:
+    hmz = _flows("polish")
+
+    def declared(_: str) -> object:
+        return SimpleNamespace(params=_Polish)
+
+    hmz.flows.declared = declared
+    return hmz
+
+
+def test_params_are_read_through_the_flows_own_class_validators_and_all() -> None:
+    hmz = _polishing()
+
+    taken = flows.params_read(hmz, "polish", {"commit": "on", "message": "Add it"})
+
+    assert taken == {"params": {"commit": True, "message": "Add it"}}
+    with pytest.raises(RpcError) as refused:
+        flows.params_read(hmz, "polish", {"message": "Add it"})
+    assert refused.value.code == Code.REFUSED
+    assert refused.value.message == "Value error, a message needs commit=true"
+    with pytest.raises(RpcError) as typed:
+        flows.params_read(hmz, "polish", {"commit": "maybe"})
+    assert typed.value.message.startswith("commit: ")
+
+
+def test_params_of_a_flow_not_on_offer_are_not_read() -> None:
+    with pytest.raises(RpcError) as missing:
+        flows.params_read(_polishing(), "./mine", {})
+    assert missing.value.code == Code.NOT_FOUND
+
+
+def test_only_an_epic_going_holds_flows_still_not_a_chat_or_ai_chan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hosts = {
+        "a": {"state": "running", "slot": "chat:1f"},
+        "b": {"state": "running", "slot": "ai:0"},
+        "c": {"state": "ended", "slot": ""},
+    }
+    monkeypatch.setattr(workspaces, "statuses", lambda: hosts)
+
+    assert not workspaces.epics_going()
+    hosts["d"] = {"state": "stopping", "slot": "exec:2a"}
+    assert workspaces.epics_going()

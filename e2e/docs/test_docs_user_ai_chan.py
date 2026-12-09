@@ -154,8 +154,11 @@ def test_a_conversation_is_made_from_the_drawer(world: World) -> None:
     with world.page(desktop=True) as page:
         go(page, f"/epics/{epic}")
         expect(page.get_by_role("button", name="Ai-chan")).to_be_visible()
-        # The epic's graph is fitted to its view a moment after it is drawn.
-        page.wait_for_timeout(1500)
+        # The panel beside the epic put away, and the epic read as a list: a reel of the
+        # drawer would carry either in every frame, and the graph is a picture's weight.
+        page.locator("[data-hmz=pane-details]").click()
+        page.get_by_role("button", name="List", exact=True).click()
+        page.wait_for_timeout(800)
         reel = shots.Reel("user-ai-chan-new", window="desktop")
         avatar = page.get_by_role("button", name="Ai-chan")
         reel.web(page, hold=1.3, pointer=avatar, click=True)
@@ -206,7 +209,7 @@ def test_her_conversations_are_listed_and_a_row_has_a_menu(world: World) -> None
     # A shorter window, since the list is three rows, but no smaller: a menu's words are
     # printed a hair from where the screen draws them, and in a picture of little else that
     # is more of it than a picture may differ from its screenshot by.
-    with world.page(desktop=True, height=600) as page:
+    with world.page(desktop=True, height=760) as page:
         go(page, f"/epics/{epic}")
         drawer = _drawer(page)
         rows = drawer.locator("[data-hmz=aichan-conversation]")
@@ -218,6 +221,12 @@ def test_her_conversations_are_listed_and_a_row_has_a_menu(world: World) -> None
         menu = page.get_by_role("menu")
         pin = menu.get_by_role("menuitem", name="Pin")
         expect(pin).to_be_visible()
+        # The menu comes in over a moment: a frame of it is of where it comes to rest.
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('[role=menu]')].every((one) =>"
+            " one.getAnimations({ subtree: true }).every((it) =>"
+            " it.playState !== 'running'))"
+        )
         reel.web(page, hold=2.0, pointer=pin, click=True)
         pin.click()
         expect(rows.first).to_contain_text(_TODAY)

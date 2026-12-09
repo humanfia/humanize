@@ -108,6 +108,18 @@ def going() -> list[str]:
     ]
 
 
+def epics_going() -> bool:
+    """Whether an epic is going anywhere on the machine: a chat's host, or Ai-chan's, is none.
+
+    A chat and Ai-chan run no flow, so nothing installed is loaded by them as they go.
+    """
+    return any(
+        status.get("state") in _GOING
+        and not str(status.get("slot") or "").startswith(("chat:", "ai:"))
+        for status in statuses().values()
+    )
+
+
 def listed(
     here: str,
     ran: Sequence[Any],
