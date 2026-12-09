@@ -135,11 +135,16 @@ def test_a_driver_is_installed_hidden_by_the_projects_and_removed(
         ("broken", "local"),
         ("toy", "local"),
     ]
-    # Humanize's own drivers that are not packages yet are listed after them.
-    legacy = {
-        one["id"]: one for one in listed["harness_drivers"] if one["origin"] == "legacy"
+    # Humanize's own drivers are listed after them, packages of its own or not yet.
+    own = {
+        one["id"]: one
+        for one in listed["harness_drivers"]
+        if one["origin"] in ("legacy", "builtin")
     }
-    assert legacy["claude"]["name"] == "Claude Code"
+    assert (own["claude"]["name"], own["claude"]["origin"]) == (
+        "Claude Code",
+        "builtin",
+    )
     assert {one["id"]: one["loads"] for one in listed["harness_drivers"]}[
         "broken"
     ] is False
