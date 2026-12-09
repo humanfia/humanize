@@ -39,7 +39,7 @@ use crate::node::edges::{self, Role};
 /// How often the anchor's files are touched, so that no cleaner of temporary files takes them.
 const TOUCHING: Duration = Duration::from_secs(3600);
 
-/// What the starter of a held process borrows from `coganchor host`, in one place: the lock of
+/// What the starter of a held process borrows from `crate::detach`, in one place: the lock of
 /// a record, binding a socket nobody else may reach, and the like.
 mod held {
     use std::fs::File;
@@ -51,35 +51,35 @@ mod held {
     use nix::fcntl::Flock;
 
     pub fn locked(record: &Path) -> Result<Flock<File>, String> {
-        crate::host::locked(record)
+        crate::detach::locked(record)
     }
 
     pub fn bound(socket: &Path) -> Result<UnixListener, String> {
-        crate::host::bound(socket)
+        crate::detach::bound(socket)
     }
 
     pub fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
-        crate::host::pipe(false)
+        crate::detach::pipe(false)
     }
 
     pub fn lock_of(record: &Path) -> PathBuf {
-        crate::host::lock_of(record)
+        crate::detach::lock_of(record)
     }
 
     pub fn absolute(path: &Path) -> PathBuf {
-        crate::host::absolute(path)
+        crate::detach::absolute(path)
     }
 
     pub fn now() -> f64 {
-        crate::host::now()
+        crate::detach::now()
     }
 
     pub fn touch(path: &Path) {
-        crate::host::touch(path);
+        crate::detach::touch(path);
     }
 
     pub fn peer_uid(stream: &impl AsFd) -> Option<u32> {
-        crate::host::peer_uid(stream)
+        crate::detach::peer_uid(stream)
     }
 }
 

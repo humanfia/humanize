@@ -259,3 +259,51 @@ def test_a_folderless_workspace_is_removed_once_nothing_is_left_of_it(
     assert not made.exists()
     # And one gone already is nothing to remove.
     swept(str(made), set())
+
+
+def _hello(**said: Any) -> dict[str, Any]:
+    return {
+        "workspace": "/w",
+        "slot": "",
+        "pid": 7,
+        "started": "t",
+        "protocol": "4.0.0",
+        **said,
+    }
+
+
+def test_a_runner_nobody_waits_for_is_held_as_it_says_hello(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz import where
+
+    monkeypatch.setattr(where, "at", lambda: tmp_path)
+    changed = mock.Mock()
+    hosts = Hosts(changed)
+    peer = mock.Mock(closed=False)
+
+    hosted = hosts.hello(peer, _hello())
+
+    assert hosts.get("/w", "") is hosted
+    assert hosted.peer is peer
+    assert hosted.listed == {"pid": 7, "workspace": "/w", "started": "t", "slot": ""}
+    assert hosted.keys["kind"] == "host"
+    assert hosted.record == where.hosted(tmp_path, "/w", "")
+    assert hosts.ever
+    changed.assert_called()
+
+
+def test_a_second_runner_of_one_slot_is_refused_409(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz import where
+
+    monkeypatch.setattr(where, "at", lambda: tmp_path)
+    hosts = Hosts(mock.Mock())
+    first = hosts.hello(mock.Mock(closed=False), _hello())
+
+    with pytest.raises(RpcError) as refused:
+        hosts.hello(mock.Mock(closed=False), _hello(pid=8))
+
+    assert refused.value.code == 409
+    assert hosts.get("/w", "") is first

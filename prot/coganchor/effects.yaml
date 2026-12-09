@@ -17,7 +17,7 @@ filesystem:
     - ${XDG_STATE_HOME}/hmz/shadows/*.json
     - ${XDG_STATE_HOME}/hmz/shadows/*.journal
     - ${XDG_STATE_HOME}/hmz/shadows/*.live
-    - "{arg:record}"  # the controller's or a host's record, and <record>.lock
+    - "{arg:record}"  # the controller's or `anchor --listen`'s record, and <record>.lock
     - "{arg:record}.lock"
     - "{arg:record}.*.tmp"  # a record written aside, then renamed over it
     - "{arg:record-stem}.log"  # `anchor --listen`'s log: the record with `.log` for its extension
@@ -102,7 +102,7 @@ network:
     - docker+{target:endpoint}  # through `docker`
     - http://127.0.0.1:*  # the fence's proxy, as a fenced program reaches it
   listen:
-    - unix://{arg:socket}  # the controller's or a host's
+    - unix://{arg:socket}  # the controller's
     - tcp://127.0.0.1:*  # `anchor --control tcp:…`, TLS-PSK; the fence's HTTP proxy; a cog under `--net remote`
     - tcp://*:*  # `link.listen`, one port per edge, TLS-PSK
     - unix://${XDG_RUNTIME_DIR}/hmz/edge-*.sock
@@ -178,7 +178,7 @@ env:
 subprocess:
   exec:
     - "{client:argv}"  # a cog's, an anchor's, `procs.run`'s or `turns.start`'s program
-    - "{arg:program}"  # a host's worker and its settle run; `internal fence` and `internal cred`
+    - "{arg:program}"  # `internal fence` and `internal cred`
     - coganchor
     - /usr/bin/sandbox-exec
     - bwrap
@@ -198,7 +198,6 @@ subprocess:
     - unix://${TMPDIR}/hmz-{uid}/anchor.sock
     - stdio:coganchor  # `attach anchor` reads `listening <pid>` and why it failed from the `anchor --listen` it starts
     - signal:SIGUSR1  # `attach anchor`, to the pid of anchor.json: an anchor of another build, told to drain
-    - fd:3  # a host hands its worker its end of a socket pair
     - fd:{info-fd}  # bubblewrap's --info-fd
 
 system:
@@ -207,6 +206,6 @@ system:
   hardware: []
 
 observability:
-  stdout: false  # stdout is a control channel, or a host's, controller's or shared anchor's `listening <pid>`
+  stdout: false  # stdout is a control channel, or the controller's or shared anchor's `listening <pid>`
   stderr: true
   endpoints: []

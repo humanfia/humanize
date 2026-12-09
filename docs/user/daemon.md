@@ -9,7 +9,7 @@ The daemon is one background process per machine and user. It holds every epic a
 
 ![Humanize Desktop, hmz web, hmz, hmz exec, hmz chat and a Python program all reach one daemon, which keeps one host process per workspace, chat or command-line run](/diagrams/user-daemon-1.svg)
 
-Every interface connects to that one daemon. The daemon starts a host process for each workspace, chat, and `hmz exec` run, and that host holds the run. Each host runs under a `coganchor host` of its own, apart from the daemon: if the daemon crashes, is killed or restarts, every run keeps going, and the next daemon picks the hosts up again. Interfaces reconnect and continue from where they were.
+Every interface connects to that one daemon. The daemon starts a host process for each workspace, chat, and `hmz exec` run, and that host holds the run. Each host is a flow runner, a process the daemon starts apart from itself: if the daemon crashes, is killed or restarts, every run keeps going, each runner connects to the next daemon by itself, and that daemon picks the hosts up again. Interfaces reconnect and continue from where they were.
 
 ## When it starts and stops
 
@@ -22,7 +22,7 @@ You do not need to start or stop the daemon by hand.
 | A host stays | While it holds a run, and after a flow ended with nobody watching, until an interface opens that workspace to read the result. |
 | A chat folds away | 60 seconds after its turn ended with nobody reading it. It carries on when you return to it. |
 | The daemon exits | 2 seconds after its last host and its last client are gone. A daemon that nothing ever connected to exits 60 seconds after it started. After `hmz update`, a daemon started on demand also exits 2 seconds after its last client is gone, leaving its hosts running for the new release's daemon, unless it holds an Ai-chan conversation. |
-| A host crashes | Its `coganchor host` ends what the host started, writes each epic or chat it held as `failed`, and says why in that epic's `host.log`. |
+| A host crashes | The daemon writes each epic or chat the host held as `failed`, and says why in that epic's `host.log`: at once, or as the next daemon starts if none was running. A host told to close that has not gone 20 seconds later is ended, with what it started, by force. |
 | The daemon stays up | While it has a listener for other machines, or when you ran it with `hmz daemon serve` or installed the service. |
 
 A reboot ends the daemon and every run it holds. See [Leave it running and come back](/user/leaving) for what happens when you close a window, and [Resume a run](/user/resuming) to pick a run up later.

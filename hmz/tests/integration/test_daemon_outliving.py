@@ -1,8 +1,9 @@
-"""Hosts outliving the daemon that started them, and a host's worker dying under its runs.
+"""Runners outliving the daemon that started them, and a runner dying under its runs.
 
-Each host runs under a `coganchor host` of its own: a daemon killed outright leaves every run
-going, and the next daemon takes the host on; a worker killed outright is followed by its settle
-run, which writes down that its epic failed.
+Each host is a flow runner of its own, apart from the daemon: a daemon killed outright leaves
+every run going, and the runner dials the next daemon, which takes it on; a runner killed
+outright is settled by the daemon, which writes down that its epic failed -- the daemon of the
+moment, or the next one where none was there.
 """
 
 from __future__ import annotations
@@ -83,24 +84,45 @@ def test_a_daemon_killed_outright_leaves_the_run_going_for_the_next_one(
     assert "the parser printed" in [one.get("text") for one in heard.of("printed")]
 
 
-def test_a_worker_killed_outright_is_settled_and_its_epic_failed(
-    workspace: Path,
-) -> None:
-    held = local.host()
-    _going(held)
-    record = _record(workspace)
-    worker = where.recorded(record)["worker"]
-    assert worker == held.pid
-
-    os.kill(worker, signal.SIGKILL)
-
-    assert until(
-        lambda: where.recorded(record).get("state") == "ended" or not record.exists()
-    )
+def _settled(workspace: Path, record: Path) -> None:
+    """Checks that the runner's record is gone and its epic written down as failed."""
+    assert until(lambda: not record.exists())
     (failed,) = epic.epics(workspace)
     assert until(lambda: not epic.going(failed))
     ran = epic.read(failed)
     assert ran is not None
     assert ran.how == "failed"
-    assert "the host running this died (signal 9)" in (failed / "host.log").read_text()
+    assert "the runner running this died" in (failed / "host.log").read_text()
+
+
+def test_a_runner_killed_outright_is_settled_and_its_epic_failed(
+    workspace: Path,
+) -> None:
+    held = local.host()
+    _going(held)
+    record = _record(workspace)
+    assert where.recorded(record)["pid"] == held.pid
+
+    os.kill(held.pid, signal.SIGKILL)
+
+    _settled(workspace, record)
     assert until(lambda: not held.alive)
+
+
+def test_a_runner_that_died_with_no_daemon_is_settled_by_the_next_one(
+    workspace: Path,
+) -> None:
+    held = local.host()
+    _going(held)
+    record = _record(workspace)
+    first = where.held(where.at())["pid"]
+    os.kill(first, signal.SIGKILL)
+    assert until(lambda: not where.alive(first))
+
+    os.kill(held.pid, signal.SIGKILL)
+    assert until(lambda: not where.running(record))
+    assert record.exists()
+    local.start()
+    assert local.daemons() == []
+
+    _settled(workspace, record)

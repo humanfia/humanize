@@ -61,10 +61,10 @@ build reads it.
 
 ### coganchor
 
-The daemon side (the daemon, its host workers, a flow's runtime) reaches cogs and anchors
+The daemon side (the daemon, its flow runners, a flow's runtime) reaches cogs and anchors
 through one program only: `coganchor controller`, which `hmz.coganchor.controller` starts on
 demand and finds again by the record beside its socket. It is held apart from whatever started
-it, as `coganchor host` is, so that it outlives a daemon its host workers outlive, and it ends
+it, as each flow runner is, so that it outlives a daemon its flow runners outlive, and it ends
 once no client and no node has needed it for ten minutes.
 
 | Link | Between | Carried over | Speaks |
