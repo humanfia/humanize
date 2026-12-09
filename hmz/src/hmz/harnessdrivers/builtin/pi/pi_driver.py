@@ -7,7 +7,6 @@ session logs :mod:`.traces`. Everything else Humanize does with it is a capabili
 - :class:`~hmz.harnessdrivers.CanReadTraces`: its session logs, read into a trace.
 - :class:`~hmz.harnessdrivers.CanAdopt`: where those logs are, for a chat to carry one on.
 - :class:`~hmz.harnessdrivers.CanMirror`: `~/.pi`, which stays on this machine.
-- :class:`~hmz.harnessdrivers.CanAccount`: pointed at a local gateway with `/v1` after it.
 
 Oh My Pi is pi's fork, and its driver (:mod:`hmz.harnessdrivers.builtin.omp`) subclasses this
 one's agent and reuses this one's ladder, log layout and reader.
@@ -18,7 +17,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from hmz.harnessdrivers import (
-    Accounting,
     Adoption,
     Launcher,
     Listing,
@@ -198,9 +196,6 @@ PROFILE = Profile(
     # against the one provider the driver declares for it, under whatever id the turn
     # names -- so what that gateway serves is what a turn of it may name, bare.
     endpoint="PI_GATEWAY_URL",
-    # And the OpenAI one is how the local LiteLLM gateway is spoken to: pi speaks Chat
-    # Completions to it, as a provider of its own the driver declares for the turn.
-    routes="openai-gateway",
     ways=(
         Way(
             name="login",
@@ -436,7 +431,3 @@ class PiDriver:
     def mirroring(self) -> Mirroring:
         """Pi's own state, which stays on this machine."""
         return Mirroring(state_paths=("~/.pi",))
-
-    def accounting(self) -> Accounting:
-        """Pointed at a gateway with `/v1` after it, which its OpenAI provider adds the path to."""
-        return Accounting(versioned=True)

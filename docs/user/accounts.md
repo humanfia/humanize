@@ -133,9 +133,8 @@ Each CLI offers its own list of sign-in methods. The main kinds:
 | Gateway | `anthropic-gateway`, `openai-gateway`, `gemini-gateway` | The address and key of an endpoint that speaks a vendor's API. |
 | Cloud | `bedrock`, `vertex`, `azure`, `foundry` | The profile, project, region or key of your cloud account. |
 | Variables of your own | `env` | Any variables, typed as `NAME=VALUE` lines in the terminal form. The app's form asks nothing for this kind, so an account made there sets no variables. |
-| Through LiteLLM | `litellm-openai-key` and others | Credentials for a local LiteLLM gateway that the CLI is pointed at. |
 
-See [Agents and harnesses](/reference/agents) for the methods each CLI supports, and [Gateways, LiteLLM and custom CLIs](/user/gateways) for gateway and LiteLLM setup.
+See [Agents and harnesses](/reference/agents) for the methods each CLI supports, and [Gateways, LiteLLM and custom CLIs](/user/gateways) for gateway setup.
 
 ## Good to know
 

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import gateway, providers
+from hmz.coganchor import providers
 from hmz.coganchor.agents import Failed, ReflectiveTool, driver
 from hmz.coganchor.agents.config import Unfenced, Unserved
 from hmz.coganchor.agents.event import Unrecoverable
@@ -575,21 +575,7 @@ def test_a_gateway_speaking_no_api_grok_knows_is_unrecoverable(
     assert not spawned
 
 
-# --------------------------------------------------------------- through a LiteLLM gateway
-
-
-class _Gateway:
-    """A gateway that starts nothing: where it would be, and whether it was taken down."""
-
-    def __init__(self, provider: Provider) -> None:
-        self.account = provider
-        self.port = 4321
-        self.url = "http://127.0.0.1:4321"
-        self.key = "sk-master"
-        self.running = True
-
-    def stop(self) -> None:
-        self.running = False
+# --------------------------------------------------------------- through a gateway
 
 
 def _unswapped(self: Provider) -> tuple[tuple[str, str], ...]:
@@ -600,12 +586,16 @@ def _unswapped(self: Provider) -> tuple[tuple[str, str], ...]:
 
 @pytest.fixture
 def routed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An account litellm holds, and a gateway that is only pretended."""
+    """An account of grok's own on somebody's endpoint speaking chat completions."""
     held = Provider(
         cli="grok",
         name="gw",
-        way="litellm-openai-key",
-        env={"OPENAI_API_KEY": "upstream-secret"},
+        way="openai-gateway",
+        env={
+            "GROK_XAI_API_BASE_URL": "https://gw.example/v1",
+            "XAI_API_KEY": "upstream-secret",
+            "GROK_GATEWAY_API_BACKEND": "chat_completions",
+        },
     )
 
     def find(cli: str, name: str) -> Provider:
@@ -615,17 +605,6 @@ def routed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(providers, "find", find)
     monkeypatch.setattr("hmz.coganchor.providers.swaps", _unswapped)
     monkeypatch.setattr("hmz.coganchor.providers.store.swaps", _unswapped)
-    monkeypatch.setattr(gateway, "Gateway", _Gateway)
-
-
-@pytest.mark.usefixtures("routed")
-def test_a_turn_through_a_gateway_speaks_chat_completions_to_it() -> None:
-    env = _agent(provider="gw").environment()
-
-    assert env["GROK_XAI_API_BASE_URL"] == "http://127.0.0.1:4321"
-    assert env["XAI_API_KEY"] == "sk-master"
-    assert env["GROK_GATEWAY_API_BACKEND"] == "chat_completions"
-    assert "upstream-secret" not in env.values()
 
 
 def _opening(current: str) -> Callable[[str], Iterable[str]]:

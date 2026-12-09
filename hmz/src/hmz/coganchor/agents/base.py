@@ -64,7 +64,6 @@ if TYPE_CHECKING:
     from hmz.coganchor.backends import Profile
     from hmz.coganchor.faking import ReflectiveTool
     from hmz.coganchor.fence import Fence
-    from hmz.coganchor.gateway import Gateway
     from hmz.coganchor.homes import Home, Virtual
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.machines import MachineConfig
@@ -112,6 +111,10 @@ def _unkept() -> bool:
 #: sessions themselves: a name no CLI keeps anything under, and never part of a conversation.
 KEPT = ".kept"
 
+
+#: What the ways through the local LiteLLM gateway Humanize once started were called, in front
+#: of the litellm way each went through: an account made by one is refused (`_unrouted`).
+_ROUTED = "litellm-"
 
 #: What a turn exits with when there was nothing to run. The shell's own status for a command
 #: it could not find, put on a spawn that came back as a `FileNotFoundError` instead of as a
@@ -4531,10 +4534,6 @@ class AgentBase(ABC):
         #: What takes that directory and the one its virtual homes are built in away: called
         #: as the agent is stopped, and by the collector for one merely let go of.
         self._sweeping: list[weakref.finalize[..., Any]] = []
-        #: The LiteLLM gateway this agent's turns reach their model through, for an account
-        #: litellm holds, once the first of them has started it; and what guards starting it.
-        self._gateway: Gateway | None = None
-        self._gatewaying = threading.Lock()
 
     @property
     def id(self) -> str:
@@ -4583,7 +4582,7 @@ class AgentBase(ABC):
         # Put back on anything, not only a refusal: a check that failed some other way has
         # accepted nothing either, and the config is still the one it was.
         try:
-            self._routes(self._config)
+            self._unrouted(self._config)
             self._fences(self._config)
         except BaseException:
             self._config = was
@@ -4654,36 +4653,34 @@ class AgentBase(ABC):
                 f"{type(self).__name__} has no way of being told not to search the web; "
                 "web_search must be on for it"
             )
-        self._routes(config)
+        self._unrouted(config)
         self._fences(config)
 
-    def _routes(self, config: AgentConfig) -> None:
-        """Refuses an account held by a local gateway, for a CLI that runs on another machine.
+    def _unrouted(self, config: AgentConfig) -> None:
+        """Refuses an account made by a way through the local LiteLLM gateway Humanize had.
 
-        The gateway is started where the CLI runs, on loopback, and the CLI is pointed at it
-        there. A CLI that runs on another machine -- the target's own, driven natively, or a
-        harness put elsewhere -- would be pointed at a loopback the gateway is not on, and the
-        account the gateway holds is not to be carried to that machine to start one there.
+        Such a way, named `litellm-` and then the litellm way it went through, put a gateway
+        between the CLI and the account, and there is none any more: the account is litellm's
+        credentials, which this CLI has no way of reading. Refused rather than handed to the
+        CLI, which would run on whatever else it found and say nothing of why.
 
         Args:
           config: What the agent is to run at.
 
         Raises:
-          Unserved: If the account goes through a gateway and the CLI would run elsewhere.
+          Unserved: If the account was made by such a way.
         """
-        anchor: AnchorConfig | None = getattr(config.machine, "anchor", None)
-        if anchor is None or not config.provider:
+        if not config.provider:
             return
         from hmz.coganchor import providers
-        from hmz.coganchor.anchor import elsewhere
 
-        if not (anchor.native or elsewhere(anchor)):
-            return
-        if providers.routed(providers.find(self.backend, config.provider)):
+        held = providers.find(self.backend, config.provider)
+        if held is not None and held.way.startswith(_ROUTED):
             raise Unserved(
-                f"{type(self).__name__}: the {config.provider} account goes through a local "
-                "LiteLLM gateway, which runs where the CLI does -- and this CLI runs on "
-                "another machine; run its harness here"
+                f"{type(self).__name__}: the {config.provider} account was made by "
+                f"{held.way}, through a local LiteLLM gateway Humanize no longer starts; "
+                "make it again by one of this CLI's own ways, such as a gateway to an "
+                "endpoint that speaks its API"
             )
 
     def _fences(self, config: AgentConfig) -> None:
@@ -4963,10 +4960,6 @@ class AgentBase(ABC):
             hosts = backends.reachable(
                 profile, providers.composed(self.provider, profile)
             )
-        if (through := self.gateway) is not None:
-            # The gateway the account is held by, on loopback at a port of its own: read
-            # out of no variable `reachable` follows, so named here.
-            hosts = (*hosts, f"127.0.0.1:{through.port}")
         if (provider := self.provider) is not None:
             writes.append(providers.at(provider))
         if sys.platform == "darwin":
@@ -5805,81 +5798,14 @@ class AgentBase(ABC):
         Which is what a provider that is a key, an endpoint or an account on somebody's cloud
         comes to: every one of these CLIs reads such a thing out of a variable of its own.
 
-        For an account litellm holds, that is the gateway holding it instead: the variables of
-        the backend's own way of being pointed at an endpoint
-        (:attr:`~hmz.coganchor.backends.Profile.routes`), pointing it at :attr:`gateway` under
-        that gateway's key -- and none of the account's, which the gateway alone is given.
-
         Returns:
           The variables to add, which is nothing at all for an agent running as its CLI does
           -- and a `PATH` with the flow's command lines first, once there have been any.
         """
         from hmz.coganchor import providers
 
-        if (through := self.gateway) is not None:
-            from hmz.coganchor.backends import named
-            from hmz.coganchor.gateway import spoken
-
-            profile = named(self.backend)
-            assert profile is not None  # noqa: S101 -- only a backend that routes has one
-            # Reached directly, whatever proxy this machine's environment names: a proxy
-            # elsewhere has never heard of this machine's loopback.
-            bypassed = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
-            direct = ",".join(
-                one for one in (bypassed, "127.0.0.1", "localhost") if one
-            )
-            added = spoken(profile, through.url, through.key) | {
-                "NO_PROXY": direct,
-                "no_proxy": direct,
-            }
-        else:
-            added = providers.environ(self.provider)
+        added = providers.environ(self.provider)
         return {**added, **self._shelf.environ(added)}
-
-    @property
-    def gateway(self) -> Gateway | None:
-        """The LiteLLM gateway this agent's turns reach their model through, or None.
-
-        One for an agent whose account was made by a way through a gateway
-        (:func:`hmz.coganchor.backends.routed`), started the first time it is asked for, on
-        this machine -- where the CLI runs: an agent whose CLI runs elsewhere is refused such
-        an account where it is configured. One per agent, and so per account: started again
-        for an account it has since been moved to, and taken down when the agent is stopped
-        or collected, or at exit for one held to the end.
-
-        Raises:
-          Unserved: If the backend has no way of being pointed at a gateway, or its CLI runs
-            on another machine.
-          subprocess.CalledProcessError: If the gateway would not start, which is a turn that
-            could not reach its model.
-        """
-        from hmz.coganchor import providers
-
-        provider = self.provider
-        if not providers.routed(provider):
-            return None
-        assert provider is not None  # noqa: S101 -- `routed` says so
-        from hmz.coganchor.backends import named
-        from hmz.coganchor.gateway import Gateway
-
-        with self._gatewaying:
-            if self._gateway is not None and (
-                self._gateway.account != provider or not self._gateway.running
-            ):
-                self._gateway.stop()
-                self._gateway = None
-            if self._gateway is None:
-                profile = named(self.backend)
-                if profile is None or not profile.routes:
-                    raise Unserved(
-                        f"{self.backend} has no way of being pointed at a LiteLLM gateway, "
-                        f"so the {provider.name} account cannot be used with it"
-                    )
-                self._routes(self._config)
-                # Taken down by its own finalizer once nothing holds it, which is when this
-                # agent is collected, or at exit for one held to the end.
-                self._gateway = Gateway(provider)
-            return self._gateway
 
     def hushed(self) -> frozenset[str]:
         """The variables a turn of this agent is run without, whoever left them lying about.
@@ -6041,14 +5967,6 @@ class AgentBase(ABC):
             argv = [found, *argv[1:]]
         if provider is not None and provider.args:
             argv = [*argv, *provider.args]
-        through = self.gateway
-        if through is not None:
-            from hmz.coganchor.backends import named
-            from hmz.coganchor.gateway import argued
-
-            profile = named(self.backend)
-            assert profile is not None  # noqa: S101 -- `gateway` has checked
-            argv = [*argv, *argued(profile, self.environment())]
         if anchor is not None and native:
             # The target's own CLI keeps its sessions on the target, where nothing of this
             # machine's reaches: they stay where it keeps them, and the run says so.
@@ -6069,15 +5987,6 @@ class AgentBase(ABC):
         # is not to be given it: everything the agent exports is inherited by every command
         # it runs there, and a key crossing to another machine is a key on that machine.
         private = tuple(provider.env) if provider is not None else ()
-        if through is not None:
-            from dataclasses import replace
-
-            # And the gateway it is pointed at instead, on this machine's loopback: kept here
-            # as the agent's own connections are where they would otherwise go to the target.
-            private = (*private, *self.environment())
-            if anchor.net == "remote":
-                held = f"127.0.0.1:{through.port}"
-                anchor = replace(anchor, net_allow=(*anchor.net_allow, held))
         return self._reaching(anchor, provider, virtual).command(
             argv, swaps=(*swaps, *kept), private=private, chdir=cwd
         )
@@ -6444,10 +6353,6 @@ class AgentBase(ABC):
             stood_in = [one for one in self._stand_ins.values() if one]
         for one in stood_in:
             one.stop()
-        with self._gatewaying:
-            through, self._gateway = self._gateway, None
-        if through is not None:
-            through.stop()
         # And the directories made for its processes, which have none left to serve: an agent
         # stopped is an agent ended, and one held to the end of a process that leaves without
         # unwinding is one no collector ever gets to.

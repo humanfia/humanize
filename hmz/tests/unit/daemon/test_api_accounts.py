@@ -29,8 +29,6 @@ class _Account:
 
 
 class _Accounts:
-    GATEWAY = "LiteLLM"
-
     def __init__(self) -> None:
         self.held = {
             ("claude", "work"): _Account("claude", "work", env={"KEY": _SECRET})
@@ -66,9 +64,6 @@ class _Accounts:
 
     def ask(self, cli: str, name: str) -> None:
         raise subprocess.TimeoutExpired(cli, 1)
-
-    def wants(self, cli: str) -> str:
-        return ""
 
     def models(self, cli: str, name: str) -> tuple[Any, ...]:
         return ()

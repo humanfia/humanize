@@ -5,6 +5,8 @@
 //! threads, and long-lived work (commands, tunnels) is handed to [`Sink`]s that stream their
 //! output back through an [`Outbox`] from threads of their own.
 
+pub mod attach;
+pub mod daemon;
 pub mod exports;
 pub mod fsops;
 pub mod grpc;

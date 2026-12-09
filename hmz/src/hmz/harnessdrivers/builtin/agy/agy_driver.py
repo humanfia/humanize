@@ -5,8 +5,7 @@ What it is (:data:`~.agy_profile.PROFILE`), what drives it
 config it is built from), and the four things more than that Humanize does with it, each a
 capability of :mod:`hmz.harnessdrivers`:
 
-- :class:`~hmz.harnessdrivers.CanListModels`: `agy models`, read by :func:`~.agy_listing.listed`;
-  a model a gateway serves takes no effort (`unladdered`).
+- :class:`~hmz.harnessdrivers.CanListModels`: `agy models`, read by :func:`~.agy_listing.listed`.
 - :class:`~hmz.harnessdrivers.CanReadTraces`: its conversations, a database apiece, read by
   :func:`~.agy_traces.collect`.
 - :class:`~hmz.harnessdrivers.CanAdopt`: the conversations a person had of it, listed as the
@@ -44,8 +43,8 @@ class AgyDriver:
     config: ClassVar[type[AgentConfig]] = AntigravityCLIAgentConfig
 
     def listing(self) -> Listing:
-        """`agy models`, its effort read off each name; none for a gateway's models."""
-        return Listing(read=agy_listing.listed, unladdered=agy_listing.UNLADDERED)
+        """`agy models`, its effort read off each name."""
+        return Listing(read=agy_listing.listed)
 
     def collect(
         self,

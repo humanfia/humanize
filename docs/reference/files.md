@@ -263,6 +263,9 @@ When the daemon starts, it moves every chat that an earlier release recorded und
 | `hosts/<key>.json`, `hosts/<key>.json.lock` | The record of one host's flow runner: `pid`, `started`, `workspace`, `slot`, `state` (`running`, `ended`), `status`; and its lock, held while the runner runs. The runner connects to `daemon.sock` itself. Mode `0600`, in a directory of mode `0700`. | The record, once a daemon has found the runner gone and settled what it left; the lock, never |
 | `coganchor.sock` | The socket of this machine's `coganchor controller`, the one way the daemon and its hosts reach cogs and anchors. Mode `0600`. | When the controller exits, after it has served no client and no node for a while |
 | `coganchor.json`, `coganchor.json.lock` | The record of the `coganchor controller` and its lock, held while it runs. Whichever `hmz` process first needs the controller starts it; it outlives the daemon. Mode `0600`. | The record, when the controller exits; the lock, never |
+| `anchor.sock` | The socket of this machine's shared `coganchor anchor`, which every controller that reaches this machine as a target opens its control channels on, one connection each. Mode `0600`. On a target, this is the machine directory of the user the target logs in as. | When the anchor stops listening: after no channel has been open for ten minutes, or when an anchor of another build takes its place |
+| `anchor.json`, `anchor.json.lock` | The record of the shared anchor (`pid`, `started`, `socket`, `version`, `protocol`, `digest`, the build it runs) and its lock, held while it listens. `coganchor attach anchor` starts the anchor where none of its own build listens. Mode `0600`. | Never |
+| `anchor.log` | Standard output and standard error of the shared anchor. Mode `0600`. Appended, never rotated. | Never |
 | `prices.json` | The price list, fetched from the source the setting [`prices`](/reference/settings) names when older than 24 hours. | Never |
 | `releases.json` | `{"latest": "<version>"}`, the newest release of `hmz`. | Never |
 | `models/<cli>/<account>.json`, `models/<cli>/_local.json` | The model catalogue of one account, and of the CLI's own sign-in. | An account's, with the account |
@@ -276,7 +279,7 @@ When the daemon starts, it moves every chat that an earlier release recorded und
 | `.<kind>.<runtime>.lock` | A lock for one runtime. `<kind>` is `docker`, `swarm`, `slurm` or `apple-container`. | Never |
 | `web-<port>.html` | A page that redirects to `hmz web`, with its key. Mode `0600`. | When `hmz web` stops |
 
-Never delete `daemon.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs, nor `coganchor.*` while the controller runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
+Never delete `daemon.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs, nor `coganchor.*` while the controller runs, nor `anchor.*` while the anchor runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
 
 `hmz` processes with different machine directories connect to different daemons: with a different `XDG_RUNTIME_DIR`, or, where that names none, a different temporary directory. See [Daemon and wire](/reference/daemon) and [Environment variables](/reference/environment).
 
@@ -291,7 +294,7 @@ Every directory Humanize makes for one process alone in the temporary directory 
 | The temporary directory of one sandboxed agent process. | When the agent ends |
 | The configuration home one CLI process runs with in place of its own: copies of the CLI's configuration files, and links to the rest of its real home. | When that process exits |
 | The sockets one CLI process reaches Humanize through. Under `/tmp` when the path would be too long for a socket. | When the agent or session ends |
-| The configuration of one `dsh` process, of one LiteLLM gateway process (with its account's credentials, mode `0600`), or the homes of turns run on another machine. | When the agent or session ends |
+| The configuration of one `dsh` process, or the homes of turns run on another machine. | When the agent or session ends |
 | Sessions a flow stored in its state, for an epic with no resume journal. | When the epic ends |
 | A copy of a file of an environment while your editor has it open from the terminal interface. | When the editor closes |
 | The pages of faces the terminal interface opened in your browser. | Never |

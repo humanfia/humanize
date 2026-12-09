@@ -27,7 +27,6 @@ from tests.unit.coganchor.agents.doubles_u5 import (
     housed,
     line,
     option,
-    routing,
     spawning,
 )
 
@@ -494,41 +493,6 @@ def test_a_bare_model_name_reaches_every_provider_declared(tmp_path: Path) -> No
 
 def test_an_agent_without_a_fence_has_none() -> None:
     assert _agent().fenced() is None
-
-
-def test_a_turn_through_a_gateway_declares_it_in_a_copy_of_the_user_s_models(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    routing(monkeypatch, "pi")
-    _declared(tmp_path, {"mine": {"baseUrl": "https://gw.example"}})
-    models = tmp_path / "home/.pi/agent/models.json"
-    before = models.read_bytes()
-    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
-    homes = housed(monkeypatch, "PI_CODING_AGENT_DIR")
-    agent = _agent(model="openai/gpt-5", provider="gw")
-    heard(agent)
-
-    _turn(agent.new(tmp_path))
-
-    (process,) = spawned
-    (home,) = homes
-    named = option(process.args, "--provider")
-    assert named is not None
-    assert json.loads(home["models.json"])["providers"] == {
-        "mine": {"baseUrl": "https://gw.example"},
-        named: {
-            "baseUrl": "http://127.0.0.1:4321/v1",
-            "api": "openai-completions",
-            "apiKey": "$PI_GATEWAY_KEY",
-            "models": [{"id": "openai/gpt-5"}],
-        },
-    }
-    assert option(process.args, "--model") == "openai/gpt-5"
-    env = process.env or {}
-    assert env["PI_GATEWAY_KEY"] == "sk-master"
-    assert "OPENAI_API_KEY" not in env
-    assert "upstream-secret" not in json.dumps(env) + home["models.json"]
-    assert models.read_bytes() == before
 
 
 def test_the_flow_s_skills_are_lodged_in_the_virtual_home(

@@ -70,18 +70,29 @@ once no client and no node has needed it for ten minutes.
 | Link | Between | Carried over | Speaks |
 | --- | --- | --- | --- |
 | client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`) |
-| control | the controller and each node it starts | the node's standard input and output, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | JSON-RPC 2.0, one message a line (`node.*`, `link.*`) |
+| control | the controller and each node it reaches | the standard input and output of the cog, or of `coganchor attach anchor` spliced to the shared anchor's socket, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | JSON-RPC 2.0, one message a line (`node.*`, `link.*`) |
 | edge | two nodes: a cog and an anchor, two anchors, two cogs | direct TCP under TLS 1.3 with a pre-shared key, else a WebRTC data channel whose offer and answer the controller relays, else a relay node splicing two carriers, the TLS still end to end | HTTP/2: gRPC (`coganchor.v1`) for metadata, commands and tunnels; S3 for file content |
 
 A node is `coganchor cog` or `coganchor anchor`, shipped to its machine once per build (named by
-its digest under `~/.cache/hmz`, or a container's `/tmp/hmz`) and started by the controller,
-which tells it its role, its exports and the secret of every edge it is to open. The controller
-schedules them: a cog beside each agent, an anchor beside each environment. Every turn is a
-cog's: one with no target is a plain cog (`coganchor cog --plain`) on the controller's own
-machine, which puts the fence up around its program itself and, on Linux, answers its
-credentials with its own ptrace supervisor; `procs.run` runs under one too. A cog with a target
-walls its agent in the same way, and its anchor fences each command run there with
-`coganchor internal fence`. An edge that closes while its turn runs is brought up again by the next
+its digest under `~/.cache/hmz`, or a container's `/tmp/hmz`) and reached by the controller,
+which tells it, per control channel, its role, its exports and the secret of every edge it is to
+open. The controller schedules them: a cog beside each agent, an anchor beside each
+environment. A cog is started for its turn and ends with it. Every turn is a cog's: one with no
+target is a plain cog (`coganchor cog --plain`) on the controller's own machine, which puts the
+fence up around its program itself and, on Linux, answers its credentials with its own ptrace
+supervisor; `procs.run` runs under one too. A cog with a target walls its agent in the same way,
+and its anchor fences each command run there with `coganchor internal fence`. An anchor is
+shared and persistent: one per machine and user, listening on `anchor.sock` in that machine's
+machine directory, held apart from whatever started it and ending once no control channel has
+been open to it for ten minutes. The controller runs `coganchor attach anchor` down the road for
+each channel it opens (an `anchors.open`, a `targets.check`, a turn's target), which starts the
+anchor where none of the same build runs (one of another build is told to drain: it serves the
+channels it has to their end and gives up the socket) and splices its standard input and output
+to the socket. Each channel has its own exports, commands, tunnels and edges, and ends with the
+session that opened it; the anchor does not. The controller keeps these channels in a pool of
+its own, by machine and user. A `slurm://` job, whose steps' processes end with the step, gets
+an anchor per channel instead, and a `tcp://` target is an anchor already listening there. An
+edge that closes while its turn runs is brought up again by the next
 way in that order, never an earlier one, and the turn ends once none is left.
 
 ## The layers of `hmz/src/hmz`

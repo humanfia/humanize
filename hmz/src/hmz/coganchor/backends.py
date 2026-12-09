@@ -52,7 +52,6 @@ __all__ = [
     "ALIKE",
     "FAULTS",
     "LITELLM_WAYS",
-    "ROUTED",
     "SIGNS",
     "UNKNOWN",
     "Bundled",
@@ -75,11 +74,9 @@ __all__ = [
     "reachable",
     "read",
     "remember",
-    "routed",
     "serves",
     "speaking",
     "trouble",
-    "upstream",
 ]
 
 
@@ -316,10 +313,7 @@ _GATEWAY = (
 
 #: The ways litellm has in: its own key for each vendor it speaks, a gateway apiece for the
 #: two protocols it speaks to somebody else's endpoint, and the clouds. They are the ways an
-#: account of the `litellm` harness is made by, and -- each as a way through the local
-#: LiteLLM gateway, which is litellm's own proxy -- the ways into every backend that names
-#: :attr:`Profile.routes` (:func:`routed`). Written here rather than in the harness's driver
-#: because the gateway is this layer's, and every backend's ways are made of them.
+#: account of the `litellm` harness is made by.
 LITELLM_WAYS: tuple[Way, ...] = (
     *(
         Way(
@@ -881,47 +875,12 @@ def _speaks(name: str) -> Profile:
     )
 
 
-#: What a way through the local LiteLLM gateway is called, in front of the name of the litellm
-#: way it is: `litellm-openai-key` is an OpenAI key, spoken to through the gateway.
-ROUTED = "litellm-"
-
-
-def routed(profile: Profile) -> tuple[Way, ...]:
-    """The ways into a backend that go through the local LiteLLM gateway.
-
-    One per way litellm itself has in, asking what that way asks and setting what it sets: the
-    account is litellm's, and the backend is pointed at the gateway that holds it rather than
-    being handed any of it. Made from litellm's ways rather than written beside each backend's
-    own, so that a way litellm learns is a way every backend that names :attr:`Profile.routes`
-    learns with it.
-
-    Args:
-      profile: The backend.
-
-    Returns:
-      The ways, in litellm's order, and none for a backend that names no way of its own to
-      be spoken to through the gateway by.
-    """
-    if not profile.routes:
-        return ()
-    return tuple(
-        Way(
-            name=f"{ROUTED}{way.name}",
-            about=f"through a local LiteLLM gateway: {way.about}",
-            asks=way.asks,
-            sets=way.sets,
-        )
-        for way in LITELLM_WAYS
-    )
-
-
 def owned(cli: str) -> bool:
     """Whether an account of a backend is made by its own ways alone, as litellm's is.
 
     A backend whose driver says so (:class:`~hmz.coganchor.harnessed.Accounting`, `own`) is
-    handed its account on the call rather than an environment, and its ways are litellm's
-    own: an account of it never goes through a local gateway, and its way names the litellm
-    way it is as it stands.
+    handed its account on the call rather than an environment, and only the ways it names
+    are offered for it.
 
     Args:
       cli: The backend, by any name it answers to.
@@ -933,18 +892,6 @@ def owned(cli: str) -> bool:
 
     packaged = harnessed.capable(cli, harnessed.CanAccount)
     return packaged is not None and packaged.accounting().ways == "own"
-
-
-def upstream(way: str) -> str:
-    """Which of litellm's own ways a way through the gateway is.
-
-    Args:
-      way: What an account says it was made by.
-
-    Returns:
-      The litellm way, or "" for a way that does not go through the gateway.
-    """
-    return way.removeprefix(ROUTED) if way.startswith(ROUTED) else ""
 
 
 def serves(env: Mapping[str, str], backend: str) -> dict[str, str] | None:

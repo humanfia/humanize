@@ -120,7 +120,7 @@ def test_its_models_are_what_its_providers_say_they_take() -> None:
         Model("kimi-k2", PROFILE.efforts, swarms=True),
     ]
     assert asked == [(["provider", "list", "--json"],)]
-    assert (listing.advisory, listing.unladdered) == ((), False)
+    assert listing.advisory == ()
 
 
 @pytest.mark.parametrize(

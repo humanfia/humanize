@@ -351,7 +351,6 @@ One line per account: harness, name (`Local` for the machine's own sign-in), sig
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `gateway` | `string` | Name of the local gateway some ways of signing in go through. |
 | `accounts` | `list` | Every account, the machine's own sign-in listed with an empty name. |
 | `accounts[].cli` | `string` | The harness the account is for. |
 | `accounts[].name` | `string` | Name of the account, empty for the machine's own sign-in. |
@@ -383,14 +382,11 @@ One line per sign-in method: harness, method, what it is. Under it, indented, on
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `gateway` | `string` | Name of the local gateway some ways of signing in go through. |
 | `backends` | `list` | Every harness of the daemon. |
 | `backends[].cli` | `string` | Name of the harness. |
-| `backends[].wants` | `string` | The command that installs what its gateway sign-in methods need, or empty. |
 | `backends[].ways` | `list` | Its sign-in methods. |
 | `backends[].ways[].name` | `string` | Name of the sign-in method, as `--way` takes it. |
 | `backends[].ways[].about` | `string` | What the sign-in method is. |
-| `backends[].ways[].group` | `string` | The gateway it goes through, or empty. |
 | `backends[].ways[].terminal` | `boolean` | Whether it needs a terminal and so cannot be used by `hmz accounts add`. |
 | `backends[].ways[].asks` | `list` | The answers it asks for. |
 | `backends[].ways[].asks[].env` | `string` | The variable the answer is given as. |
@@ -425,7 +421,6 @@ The line `Made HARNESS@ACCOUNT.`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `gateway` | `string` | Name of the local gateway some ways of signing in go through. |
 | `accounts` | `list` | Every account, the machine's own sign-in listed with an empty name. |
 | `accounts[].cli` | `string` | The harness the account is for. |
 | `accounts[].name` | `string` | Name of the account, empty for the machine's own sign-in. |
@@ -461,7 +456,6 @@ The line `Saved.`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `gateway` | `string` | Name of the local gateway some ways of signing in go through. |
 | `accounts` | `list` | Every account, the machine's own sign-in listed with an empty name. |
 | `accounts[].cli` | `string` | The harness the account is for. |
 | `accounts[].name` | `string` | Name of the account, empty for the machine's own sign-in. |
@@ -493,7 +487,6 @@ The line `Removed`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `gateway` | `string` | Name of the local gateway some ways of signing in go through. |
 | `accounts` | `list` | Every account, the machine's own sign-in listed with an empty name. |
 | `accounts[].cli` | `string` | The harness the account is for. |
 | `accounts[].name` | `string` | Name of the account, empty for the machine's own sign-in. |
@@ -553,7 +546,6 @@ The line `Copied to HARNESS`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `gateway` | `string` | Name of the local gateway some ways of signing in go through. |
 | `accounts` | `list` | Every account, the machine's own sign-in listed with an empty name. |
 | `accounts[].cli` | `string` | The harness the account is for. |
 | `accounts[].name` | `string` | Name of the account, empty for the machine's own sign-in. |
@@ -5926,7 +5918,7 @@ An agent turn, a fence and a turn run as an account are the bundled `coganchor` 
 | `cog --plain` | Runs a program on this machine inside its fence, with credentials from an account. | The program's own. `1` where credentials are asked for off Linux, where nothing can supervise it. `126` if the fence fails. `127` if the program cannot be started. |
 | `internal fence` | Runs a program restricted by its flow's policy. | The program's own. `126` if the fence fails. `127` if the program cannot be started. |
 
-Beside these, the daemon, its hosts and a flow's runtime start `coganchor controller --socket PATH --record PATH` on this machine, the first of them to need it: one per user, held apart from whatever started it, ending once nothing has used it for ten minutes. It listens on that Unix-domain socket only, and is never reached from another machine; it starts every cog and anchor, on this machine or another, and carries what they do between them.
+Beside these, the daemon, its hosts and a flow's runtime start `coganchor controller --socket PATH --record PATH` on this machine, the first of them to need it: one per user, held apart from whatever started it, ending once nothing has used it for ten minutes. It listens on that Unix-domain socket only, and is never reached from another machine; it starts every cog and anchor, on this machine or another, and carries what they do between them. It reaches an anchor by running `coganchor attach anchor` on the anchor's machine, which starts `coganchor anchor --listen unix:PATH --record PATH` there where none of the same build runs: one per user and machine, shared by every session and controller, held apart from whatever started it and ending once no session has used it for ten minutes.
 
 `coganchor --version` prints `coganchor <version>`. `coganchor internal able [--policy JSON|@PATH] [--sandbox BACKEND]` prints what this machine can fence, as `{"fs": bool, "net": bool}`; with `--policy`, an `"unheld"` key says why it cannot hold what that policy carves out. `coganchor internal tools` and `coganchor internal cli` are `hmz internal tools` and `hmz internal cli` for a machine without Humanize: an agent's CLI on another machine runs them to reach the flow's tools and command lines.
 

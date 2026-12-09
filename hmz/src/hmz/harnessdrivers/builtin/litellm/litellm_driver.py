@@ -6,16 +6,13 @@ says `environment = false`, and that it takes the flow's tools as functions alon
 (`reflective = ["mcp"]`). Its facts are :data:`PROFILE`, and what Humanize can do with it
 besides driving it is one capability each:
 
-- which models it runs, read off the catalogue litellm ships (:mod:`.litellm_models`) --
-  which is also what an account a local LiteLLM gateway holds runs, for any harness;
+- which models it runs, read off the catalogue litellm ships (:mod:`.litellm_models`);
 - its conversations read into a trace (:mod:`.litellm_traces`), and a run's spending read off
   them as they are written (:mod:`.litellm_tally`);
 - the conversations kept on this machine when a run works elsewhere;
 - installed as a module of this Python, the `[litellm]` extra, and never what a prompt falls
   back to;
-- its accounts made by its own ways alone, each of which is also a way through the local
-  gateway into every harness that can be spoken to through one
-  (:func:`hmz.coganchor.backends.routed`).
+- its accounts made by its own ways alone.
 """
 
 from __future__ import annotations
@@ -90,9 +87,8 @@ PROFILE = Profile(
     # The one variable a gateway account is pointed by, which is what its catalogue is
     # asked of.
     endpoint="LITELLM_GATEWAY_URL",
-    # Each of litellm's ways in, as :data:`hmz.coganchor.backends.LITELLM_WAYS` says them --
-    # which are the ways through the local gateway into every other harness as well. Each
-    # is passed on the call rather than set in the environment: a turn is a call in this
+    # Each of litellm's ways in, as :data:`hmz.coganchor.backends.LITELLM_WAYS` says them.
+    # Each is passed on the call rather than set in the environment: a turn is a call in this
     # process, whose environment is every turn's. With no account at all, litellm reads
     # the variables it always reads -- `OPENAI_API_KEY` and the rest.
     ways=backends.LITELLM_WAYS,

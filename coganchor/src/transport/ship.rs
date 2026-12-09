@@ -242,13 +242,45 @@ pub fn build(platform: &str) -> io::Result<PathBuf> {
 ///
 /// On Linux a program replaced on disk while it runs is named `PATH (deleted)`, which is no
 /// file; `/proc/self/exe` still opens and runs what is running, so that is used instead.
-fn myself() -> io::Result<PathBuf> {
+pub(crate) fn myself() -> io::Result<PathBuf> {
     let path = std::env::current_exe()?;
     let running = Path::new("/proc/self/exe");
     if !path.exists() && running.exists() {
         return Ok(running.to_owned());
     }
     Ok(path)
+}
+
+/// What names the build this program is, as a shared anchor and `attach anchor` compare it:
+/// `<digest16>` where it runs as the `coganchor-<digest16>` a controller shipped, else the
+/// first [`DIGEST`] hex digits of the SHA-256 of its path, size and modification time -- a
+/// build not shipped (a controller's own, on its own machine) is told apart from another
+/// without reading it whole.
+pub fn own() -> io::Result<String> {
+    let path = std::env::current_exe().or_else(|_| myself())?;
+    if let Some(digest) = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix("coganchor-"))
+        .filter(|digest| {
+            digest.len() == DIGEST
+                && digest
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+    {
+        return Ok(digest.to_owned());
+    }
+    let path = myself()?;
+    let found = fs::metadata(&path)?;
+    let said = format!(
+        "{}\0{}\0{}.{}",
+        path.display(),
+        found.size(),
+        found.mtime(),
+        found.mtime_nsec()
+    );
+    Ok(hex::encode(Sha256::digest(said.as_bytes()))[..DIGEST].to_owned())
 }
 
 /// The first [`DIGEST`] hex digits of a file's SHA-256, worked out once per version of it.

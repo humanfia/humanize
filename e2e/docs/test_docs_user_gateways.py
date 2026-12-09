@@ -1,9 +1,8 @@
-"""The pictures of `docs/user/gateways.md`: endpoints, LiteLLM and CLIs of one's own.
+"""The pictures of `docs/user/gateways.md`: endpoints and CLIs of one's own.
 
 An account of Claude Code made in the app for an endpoint that speaks Anthropic's API, the
-same form on a way that goes through the local LiteLLM gateway, the terminal interface's
-form for such an account, a CLI that speaks ACP added there, and a chat with it from the
-command line.
+terminal interface's form for such an account, a CLI that speaks ACP added there, and a chat
+with it from the command line.
 
 Run it by naming it: `uv run pytest e2e/docs/test_docs_user_gateways.py`.
 """
@@ -114,19 +113,6 @@ def test_a_gateway_account_is_made_in_the_app(world: World) -> None:
         page.get_by_text("Secrets stay put").scroll_into_view_if_needed()
         reel.web(page, hold=3.5, poster=True)
         reel.save()
-
-
-def test_a_litellm_way_is_picked_in_the_app(world: World) -> None:
-    with world.page(desktop=True, height=_TALL) as page:
-        go(page, "/settings/accounts")
-        expect(page.get_by_label("Sign-in method")).to_be_visible()
-        _method(page, "claude", "litellm-openai-key", "openai")
-        key = page.locator("#answer-OPENAI_API_KEY")
-        expect(key).to_be_visible()
-        key.fill(_KEY)
-        page.locator("#account-name").focus()
-        making = page.locator("#account-name").locator("xpath=ancestor::form/..")
-        shots.web(page, f"{_PAGE}-litellm", clip=making, pad=16)
 
 
 async def test_a_gateway_account_is_asked_for_in_the_terminal(world: World) -> None:

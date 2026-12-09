@@ -18,38 +18,6 @@ from hmz.model.accounts import AUTO, Asked, Model, Way
 # --- the table -------------------------------------------------------------------------------
 
 
-def test_a_backend_that_routes_takes_every_way_litellm_has_through_a_gateway() -> None:
-    claude = backends.named("claude")
-    litellm = backends.named("litellm")
-    assert claude is not None
-    assert litellm is not None
-
-    through = backends.routed(claude)
-
-    assert [one.name for one in through] == [
-        f"{backends.ROUTED}{one.name}" for one in litellm.ways
-    ]
-    assert [one.asks for one in through] == [one.asks for one in litellm.ways]
-    assert [one.sets for one in through] == [one.sets for one in litellm.ways]
-    assert all(not one.argv and not one.args for one in through)
-
-
-def test_a_backend_that_does_not_route_takes_no_way_through_a_gateway() -> None:
-    omp = backends.named("omp")
-    assert omp is not None
-    assert backends.routed(omp) == ()
-
-
-@pytest.mark.parametrize(
-    ("way", "expected"),
-    [("litellm-openai-key", "openai-key"), ("anthropic-gateway", ""), ("", "")],
-)
-def test_a_way_through_a_gateway_says_which_of_litellms_it_is(
-    way: str, expected: str
-) -> None:
-    assert backends.upstream(way) == expected
-
-
 @pytest.mark.parametrize("sign", backends.SIGNS, ids=lambda one: one.says)
 def test_every_shared_sign_is_a_fault_and_a_pattern(sign: backends.Sign) -> None:
     assert sign.fault in backends.FAULTS

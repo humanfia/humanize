@@ -1312,6 +1312,27 @@ def test_a_tier_or_web_switch_the_backend_cannot_carry_is_refused() -> None:
         Scripted(AgentConfig(model="m", effort="", web_search=False))
 
 
+@pytest.mark.parametrize(
+    ("way", "refused"), [("litellm-openai-key", True), ("key", False)]
+)
+def test_an_account_made_through_the_litellm_gateway_there_was_is_refused(
+    monkeypatch: pytest.MonkeyPatch, way: str, *, refused: bool
+) -> None:
+    from hmz.coganchor import providers
+
+    def find(cli: str, name: str) -> Provider:
+        return Provider(cli=cli, name=name, way=way, env={"OPENAI_API_KEY": "k"})
+
+    monkeypatch.setattr(providers, "find", find)
+    config = AgentConfig(model="m", effort="", provider="gw")
+
+    if refused:
+        with pytest.raises(Unserved, match="LiteLLM gateway Humanize no longer starts"):
+            Scripted(config, backend="double")
+    else:
+        assert Scripted(config, backend="double").config.provider == "gw"
+
+
 def test_a_carve_out_landlock_cannot_hold_is_refused_as_the_config_arrives(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

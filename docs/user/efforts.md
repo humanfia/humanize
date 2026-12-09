@@ -124,5 +124,5 @@ The app chip has no swarm toggle. Configure swarm mode in the terminal or on the
 - Picking a model in the terminal keeps the effort already set if the model takes it. Otherwise it jumps to the model's hardest effort (such as `ultracode` on Claude Code); lower it before saving if you want less. In the app, the effort falls back to **Default** instead, and the chip remembers the effort you last picked for each harness in this browser.
 - A flow can read an agent's effort, but cannot change it.
 - On `cursor-agent`, the effort is part of the model ID, so an effort is available only if your account lists that model at that effort.
-- On `agy`, a model whose name ends in an effort, such as `gemini-3.7-flash-low`, runs at that effort only. Under a [gateway or LiteLLM account](/user/gateways), `agy` takes no effort for any model, so the **Effort** level is hidden and the model runs at its default.
+- On `agy`, a model whose name ends in an effort, such as `gemini-3.7-flash-low`, runs at that effort only. Under a [gateway account](/user/gateways), `agy` takes no effort for any model, so the **Effort** level is hidden and the model runs at its default.
 - See [Coding agents](/user/agents) for the full agent grammar, [Nous: models, retries and fallback](/user/nous) for model retries and fallback, and [Cost and usage](/user/usage) for what harder efforts cost.

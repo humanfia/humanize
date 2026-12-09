@@ -106,7 +106,7 @@ def test_every_record_is_frozen_and_says_nothing_by_default() -> None:
             one.__setattr__(dataclasses.fields(one)[0].name, None)
     assert Adoption().carried is False
     assert Installing().ready is None
-    assert Accounting() == Accounting(ways="any", versioned=False)
+    assert Accounting() == Accounting(ways="any")
 
 
 def test_a_profile_says_what_a_cli_is() -> None:

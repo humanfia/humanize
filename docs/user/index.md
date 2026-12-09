@@ -49,7 +49,7 @@ Humanize is infrastructure: it schedules the nous a flow asks for, gives each ag
 - [Accounts](/user/accounts): manage multiple named credentials for each coding agent.
 - [Nous: models, retries and fallback](/user/nous): select a model and configure retries and fallbacks.
 - [Effort and swarm mode](/user/efforts): set reasoning effort or run a turn as a fleet of subagents.
-- [Gateways, LiteLLM and custom CLIs](/user/gateways): connect third-party endpoints, a local LiteLLM gateway or your own CLI.
+- [Gateways, LiteLLM and custom CLIs](/user/gateways): connect third-party endpoints, a bare model through LiteLLM or your own CLI.
 - [Permissions](/user/permissions): control what an agent can read, modify and reach.
 - [Skills](/user/skills): find where skills live and how agents load them.
 - [Cost and usage](/user/usage): track run costs and view usage by day and by flow.

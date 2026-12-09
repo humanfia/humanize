@@ -5,8 +5,8 @@ run. The loops in `flows/` beside this file are written by this repository in th
 the ones `official` lists, and `loops` puts them where an install out of it would,
 so `-f goal` names one in a test as it does on a machine that installed it.
 
-And every `coganchor controller` a test leaves behind is ended with it, and every env driver
-it made let go of.
+And every `coganchor controller` and shared anchor a test leaves behind is ended with it, and
+every env driver it made let go of.
 """
 
 from __future__ import annotations
@@ -42,6 +42,9 @@ def loops(_humanize_home: None) -> None:
 #: The record a `coganchor controller` keeps beside its socket, its pid in it.
 CONTROLLER_RECORD = "coganchor.json"
 
+#: The record a machine's shared anchor keeps beside its socket, its pid in it.
+ANCHOR_RECORD = "anchor.json"
+
 
 def _held(record: Path) -> bool:
     """Whether the controller of `record` still holds its lock, so its pid is still its own."""
@@ -61,15 +64,16 @@ def _held(record: Path) -> bool:
 
 @pytest.fixture(autouse=True)
 def _controllers_end_with_their_test(_machine_temp: None) -> Iterator[None]:
-    """Ends every `coganchor controller` a test left running under its own `TMPDIR`.
+    """Ends every `coganchor controller` and shared anchor a test left under its own `TMPDIR`.
 
-    The daemon side starts one on demand and it outlives whatever started it, as it must
-    outlive a daemon; one a test started would otherwise wait out its idle time long after the
-    test is over, holding what it spawned.
+    The daemon side starts a controller on demand, and a controller an anchor, and each
+    outlives whatever started it, as it must outlive a daemon; one a test started would
+    otherwise wait out its idle time long after the test is over, holding what it spawned.
     """
     under = Path(os.environ["TMPDIR"])
     yield
-    for record in under.rglob(CONTROLLER_RECORD):
+    records = [*under.rglob(CONTROLLER_RECORD), *under.rglob(ANCHOR_RECORD)]
+    for record in records:
         try:
             said: Any = json.loads(record.read_text())
         except (OSError, ValueError):

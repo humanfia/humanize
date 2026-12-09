@@ -112,7 +112,7 @@
     },
     {
       "name": "targets.check",
-      "summary": "Ask a target what it is, through an anchor started for the call.",
+      "summary": "Ask a target what it is, through its anchor.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -203,7 +203,7 @@
           "$ref": "#/components/errors/Unavailable"
         }
       ],
-      "description": "Starts an anchor on `target` for the length of the call, serving `exports` (default `[]`), and answers what its `node.hello` answers. `token` is required for a `tcp://` target."
+      "description": "Opens a control channel to the anchor of `target` for the length of the call (the user's shared anchor of that machine, started where none of this build runs; see `anchors.open`), serving `exports` (default `[]`) on it, and answers what its `node.hello` answers. `token` is required for a `tcp://` target."
     },
     {
       "name": "fence.able",
@@ -693,7 +693,7 @@
     },
     {
       "name": "anchors.open",
-      "summary": "Start an anchor on a target serving the exports given.",
+      "summary": "Open a channel to the anchor of a target, serving the exports given.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -765,7 +765,7 @@
           "$ref": "#/components/errors/Unavailable"
         }
       ],
-      "description": "Starts an anchor on `target` serving `exports`, and answers a handle unique within the session. For a `tcp://` target the anchor already listening there is reached with `token`, and `exports` is `[]`."
+      "description": "Opens a control channel to the anchor of `target` serving `exports` on that channel, and answers a handle unique within the session. The anchor is shared and persistent: one per machine and user (a `local`, `ssh://`, `docker://`, `apple-container://` or `exec://` target reaches the one of the machine and user it names, which `coganchor attach anchor` starts there where none of this controller's build runs), owned by no session, every handle on it a channel of its own with its own exports, execs, tunnels and edges; it ends by itself once no channel has been open to it for its idle time. A `slurm://` target gets an anchor of the handle's own, ending with it. For a `tcp://` target the anchor already listening there is reached with `token`, and `exports` is `[]`."
     },
     {
       "name": "anchors.close",
@@ -809,7 +809,7 @@
           "$ref": "#/components/errors/NotFound"
         }
       ],
-      "description": "Ends the handle and every exec and tunnel opened on it; the anchor ends where no other handle names it."
+      "description": "Ends the handle, its channel to the anchor, and every exec and tunnel opened on it; no other handle's. A shared anchor ends by itself once idle, an anchor of the handle's own (`slurm://`) with it."
     },
     {
       "name": "fs.stat",

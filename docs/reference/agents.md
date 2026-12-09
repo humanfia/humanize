@@ -107,27 +107,26 @@ Three mixins name sets often needed together, and declaring one declares its par
 
 ## Other harness facts
 
-| Harness | Web search can be switched | Forks a session | One server for all conversations | Swarm | Local LiteLLM gateway | Silent before the watchdog acts |
-| --- | --- | --- | --- | --- | --- | --- |
-| `claude` | yes | yes | no | no | yes | 900 s |
-| `agy` | yes | no | no | no | yes | 900 s |
-| `codex` | yes | yes | yes | no | yes | 900 s |
-| `dsh` | yes | no | no | no | yes | 360 s |
-| `grok` | yes | yes | no | no | yes | 900 s |
-| `kimi` | yes | yes | yes | yes | yes | 900 s |
-| `pi` | no | yes | no | no | yes | 900 s |
-| `omp` | no | yes | no | no | no | 900 s |
-| `qwen` | yes | yes | no | no | yes | 900 s |
-| `opencode` | yes | yes | no | no | yes | 900 s |
-| `mimo` | yes | yes | no | no | yes | 900 s |
-| `cursor-agent` | no | no | no | no | no | 900 s |
-| `mcode` | no | no | no | no | yes | 900 s |
-| `litellm` | no | yes | no | no | no | 900 s |
-| ACP CLI | no | yes | no | no | no | 900 s |
+| Harness | Web search can be switched | Forks a session | One server for all conversations | Swarm | Silent before the watchdog acts |
+| --- | --- | --- | --- | --- | --- |
+| `claude` | yes | yes | no | no | 900 s |
+| `agy` | yes | no | no | no | 900 s |
+| `codex` | yes | yes | yes | no | 900 s |
+| `dsh` | yes | no | no | no | 360 s |
+| `grok` | yes | yes | no | no | 900 s |
+| `kimi` | yes | yes | yes | yes | 900 s |
+| `pi` | no | yes | no | no | 900 s |
+| `omp` | no | yes | no | no | 900 s |
+| `qwen` | yes | yes | no | no | 900 s |
+| `opencode` | yes | yes | no | no | 900 s |
+| `mimo` | yes | yes | no | no | 900 s |
+| `cursor-agent` | no | no | no | no | 900 s |
+| `mcode` | no | no | no | no | 900 s |
+| `litellm` | no | yes | no | no | 900 s |
+| ACP CLI | no | yes | no | no | 900 s |
 
 - Web search: if no, a flow cannot toggle the harness's built-in web search.
 - One server: all conversations on an agent share one server process; restarting it ends the agent's other active turns.
-- Local LiteLLM gateway: the harness supports the `litellm-` sign-in ways below.
 - An ACP CLI forks only if it implements `session/fork`.
 
 ## Effort ladders
@@ -176,12 +175,11 @@ The UI displays each rung with a label:
 
 An account stores the credentials for one sign-in way of one CLI. Ways that run a command require the terminal interface; ways that only prompt for values also work in the app. See [Accounts](/user/accounts) and [Gateways, LiteLLM and custom CLIs](/user/gateways).
 
-Two shared groups of sign-in ways apply across harnesses:
+One shared sign-in way applies across harnesses:
 
 | Way | Offered to | What it is |
 | --- | --- | --- |
 | `env` | Every CLI except `dsh` and `litellm` | Custom environment variables, entered as `NAME=VALUE` lines. |
-| `litellm-openai-key`, `litellm-anthropic-key`, `litellm-gemini-key`, `litellm-xai-key`, `litellm-openrouter-key`, `litellm-deepseek-key`, `litellm-groq-key`, `litellm-mistral-key`, `litellm-openai-gateway`, `litellm-anthropic-gateway`, `litellm-bedrock`, `litellm-vertex`, `litellm-azure` | `claude`, `agy`, `codex`, `dsh`, `grok`, `kimi`, `pi`, `qwen`, `opencode`, `mimo`, `mcode`, when the `hmz[litellm]` extra is installed | The matching `litellm` way, routed through a local LiteLLM gateway. Prompts for the same values. |
 
 ### claude
 

@@ -24,14 +24,12 @@ from hmz.harnessdrivers.builtin.qwen.qwen_agent import (
     QwenCodeAgentConfig,
     QwenCodeSession,
 )
-from hmz.model.accounts import Provider
 from tests import standing
 from tests.unit.coganchor.agents.doubles_u4 import fenceable
 from tests.unit.coganchor.agents.doubles_u5 import (
     afar,
     carried,
     configured,
-    gatewayed,
     heard,
     housed,
     line,
@@ -501,34 +499,6 @@ def test_a_closed_fence_is_left_as_it_is(tmp_path: Path) -> None:
     fence = Fence(write=(str(tmp_path),), online=False)
 
     assert _agent().natively(fence) is fence
-
-
-def test_a_turn_through_a_gateway_is_pointed_at_it_as_an_openai_endpoint(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", "lying-about")
-    gatewayed(
-        monkeypatch,
-        Provider(
-            cli="qwen",
-            name="gw",
-            way="litellm-anthropic-key",
-            env={"ANTHROPIC_API_KEY": "upstream-secret"},
-        ),
-    )
-    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
-    agent = _agent(provider="gw")
-    heard(agent)
-
-    _turn(agent.new(tmp_path))
-
-    (process,) = spawned
-    assert option(process.args, "--auth-type") == "openai"
-    env = process.env
-    assert env is not None
-    assert env["OPENAI_BASE_URL"] == "http://127.0.0.1:4321"
-    assert env["OPENAI_API_KEY"] == "sk-master"
-    assert "ANTHROPIC_API_KEY" not in env
 
 
 def test_a_harness_on_another_machine_has_the_run_s_settings_merged_there(

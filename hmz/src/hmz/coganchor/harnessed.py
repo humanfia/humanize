@@ -103,12 +103,10 @@ class Listing:
         model as a :class:`~hmz.model.accounts.Model` at the rungs it takes.
       advisory: The models offered for a harness that has never been asked, for a CLI whose
         list is written down rather than asked for.
-      unladdered: Whether a model offered through a local LiteLLM gateway takes no effort.
     """
 
     read: Callable[[Profile, Callable[..., str]], list[Model]]
     advisory: tuple[str, ...] = ()
-    unladdered: bool = False
 
 
 @runtime_checkable
@@ -310,14 +308,12 @@ class CanInstall(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Accounting:
-    """How accounts of a harness are made, and how it is pointed at a local gateway.
+    """How accounts of a harness are made.
 
     Attributes:
       ways: Which ways an account of it may be made by: `own` for its own ways alone, as
-        litellm's (`providers.store`), `routed` for those and the ways through a local
-        LiteLLM gateway, as dsh's, `any` for those and an environment of any variables too.
-      versioned: Whether it is pointed at a gateway with `/v1` after it, its SDK adding only
-        the operation.
+        litellm's and dsh's (`providers.store`), `any` for those and an environment of any
+        variables too.
       local: What the account nobody made is, in words, where it is not one signed in
         outside Humanize: where its CLI reads its credentials from. "" for that.
       unaccounted: What is said where it has no account a turn of it runs under, for a
@@ -326,8 +322,7 @@ class Accounting:
         one its driver would refuse is not offered. None for every one.
     """
 
-    ways: Literal["own", "routed", "any"] = "any"
-    versioned: bool = False
+    ways: Literal["own", "any"] = "any"
     local: str = ""
     unaccounted: str = ""
     usable: Callable[[Provider], bool] | None = None

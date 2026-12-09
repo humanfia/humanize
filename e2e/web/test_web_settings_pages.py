@@ -347,8 +347,7 @@ def test_an_account_saved_or_made_says_so_until_it_is_answered(
                 "serves": [],
             }
         ],
-        "backends": [{"cli": "claude", "ways": [way], "wants": ""}],
-        "gateway": "LiteLLM",
+        "backends": [{"cli": "claude", "ways": [way]}],
     }
     # What is saved or made is held; what the page reads beside it is answered at once.
     wire = Wire(
@@ -392,7 +391,7 @@ def test_what_else_is_done_with_an_account_is_behind_more_options(
         "asked": None,
         "serves": ["pi"],
     }
-    listed = {"accounts": [one], "backends": [], "gateway": "LiteLLM"}
+    listed = {"accounts": [one], "backends": []}
     none = {**listed, "accounts": []}
     wire = Wire(
         faked={

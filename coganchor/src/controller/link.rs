@@ -1,8 +1,9 @@
 //! The nodes the controller starts, and their control channels.
 //!
-//! A node is `coganchor cog|anchor --control stdio`, started on its machine down that
-//! machine's road (the binary shipped there first), whose standard input and output are its
-//! control channel; or `coganchor anchor --control tcp:…` listening at a `tcp://` target,
+//! A node is `coganchor cog|anchor --control stdio` or `coganchor attach anchor` (a channel to
+//! the machine's shared anchor), started on its machine down that machine's road (the binary
+//! shipped there first), whose standard input and output are its control channel; or
+//! `coganchor anchor --control tcp:…` listening at a `tcp://` target,
 //! reached inside TLS-PSK under the target's secret. The controller is the client of the
 //! channel ([`Peer`]); what the node notifies is routed to whoever listens for it, by the
 //! command, tunnel, turn or edge it names.

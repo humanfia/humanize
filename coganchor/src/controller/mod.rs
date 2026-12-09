@@ -8,9 +8,10 @@
 //!
 //! The controller serves JSON-RPC 2.0 over NDJSON lines on that Unix socket alone, to
 //! processes of its own user ([`server`]): it starts turns ([`turns`]), runs programs and asks
-//! this machine what it can fence, opens anchors on targets ([`nodes`]), and carries
+//! this machine what it can fence, opens channels to anchors on targets ([`nodes`]), and carries
 //! filesystem calls, commands and tunnels to them ([`proxy`]). It ends once no client session
-//! has been open for `--idle` seconds; everything a session started ends with that session.
+//! has been open for `--idle` seconds; everything a session started ends with that session, the
+//! shared anchors it reached excepted: only its channels to them end.
 
 pub mod edges;
 pub mod link;

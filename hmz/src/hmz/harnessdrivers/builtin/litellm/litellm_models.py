@@ -1,8 +1,7 @@
 """What litellm can call: the catalogue it ships, read as the models a turn may name.
 
-Both what a turn of the `litellm` harness may name and what an account a local LiteLLM gateway
-holds runs behind it, for any harness: :mod:`hmz.coganchor.models` asks this harness's
-listing (:class:`~hmz.harnessdrivers.Listing`) for each.
+What a turn of the `litellm` harness may name: :mod:`hmz.coganchor.models` asks this
+harness's listing (:class:`~hmz.harnessdrivers.Listing`) for it.
 """
 
 from __future__ import annotations
