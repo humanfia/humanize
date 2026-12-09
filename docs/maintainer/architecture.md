@@ -20,7 +20,7 @@ command. [Set up a checkout](/maintainer/setup) and [the checks](/maintainer/che
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `Cargo.toml` | The Cargo workspace of `coganchor/` and `desktop/src-tauri/`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor`, `desktop` for the app |
 | `docs/` | The documentation site |
-| `e2e/` | The end-to-end tests: real agents on real tasks, and the web page in real browsers; never in CI ([where a test goes](/maintainer/tests)). `e2e/envdrivers/` holds the two env drivers the [builder guide](/builder/env-drivers) prints, which `e2e/test_env_drivers.py` installs and runs |
+| `e2e/` | The end-to-end tests: real agents on real tasks, and the web page in real browsers; never in CI ([where a test goes](/maintainer/tests)). `e2e/envdrivers/` holds the two env drivers the [builder guide](/builder/env-drivers) prints, which `e2e/test_env_drivers.py` installs and runs; `e2e/harnessdrivers/` the harness driver the [harness driver guide](/builder/harness-drivers) prints, which `hmz/tests/integration/test_agents_harness_driver.py` drives |
 | `tools/` | The scripts maintainers run by hand: the CLI reference's writer, and the checks and the writer of the interfaces' texts |
 | `pyproject.toml`, `uv.lock`, `conftest.py` | The uv workspace of `hmz/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree; and the plugin every test of `hmz/tests/` and `e2e/` starts from, `hmz/tests/homes.py`, which `conftest.py` loads |
 | `package.json`, `pnpm-workspace.yaml` | The pnpm workspace of `web/`, `desktop/` and `docs/`, on one `pnpm-lock.yaml` |
@@ -49,6 +49,7 @@ texts), is not in it.
 | `prot/flow/` | the flow API `hmz.flows`, which a flow is written against, every public signature in `hmz/**/*.pyi`, and the `hmz.toml` of a ref to a flow, a flowverse or an env driver (`schemas/ref.schema.json`) |
 | `prot/sdk/` | the SDK `hmz.sdk`, a client of the daemon that runs flows, every public signature in `hmz/**/*.pyi` |
 | `prot/envdriver/` | the env driver API `hmz.envdrivers`, which an env driver is written against, every public signature in `hmz/**/*.pyi`, and the `hmz.toml` of an env driver (`schemas/env-driver.schema.json`) |
+| `prot/harnessdriver/` | the harness driver API `hmz.harnessdrivers`, which a harness driver is written against, every public signature in `hmz/**/*.pyi`, and the `hmz.toml` of a harness driver (`schemas/harness-driver.schema.json`) |
 
 Each directory also holds its unit's `effects.yaml`.
 
@@ -96,7 +97,10 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
-| `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller | `rpc`, `runtime.telemetry` |
+| `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller; the harness driver interface and the seam its registry registers with (`coganchor.harnessed`) | `harnessdrivers.profile`, `rpc`, `runtime.telemetry` |
+| `harnessdrivers.profile` | what is true of one coding agent CLI, `Profile` and the shapes of its fields: facts, under every layer that reads one | nothing |
+| `harnessdrivers` | the harness driver API: the interface a driver implements, declared in `coganchor.harnessed` and handed out here, and `harnessdrivers.engine`, the engine objects a driver is written with and the session readers a trace is made of | `coganchor`, `runtime.tracing` |
+| `harnessdrivers.builtin` | hmz's own harness drivers, each a package under `harnessdrivers/builtin/<module>/` found and loaded as any other is | `harnessdrivers` |
 | `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `coganchor`, `rpc.pipe` |
 | `reach.daemons` | the daemons a frontend may switch between, and the client each is reached as over its routes | `coganchor`, `p2p`, `reach`, `rpc`, `trust` |
 | `reach.link` | a frontend's end of a workspace's runs, `Link`: through this machine's daemon over its socket, or another machine's over the session it is reached by | `coganchor`, `rpc` |
@@ -105,6 +109,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `envdrivers` | the env driver API: the interface a driver implements, and sharing a runtime's machines between runs; and the host process a driver runs in and the bridge an `exec://` target runs commands through | `flows`, `rpc` |
 | `envdrivers.builtin` | hmz's own env drivers, each a package under `envdrivers/builtin/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `envdrivers`, `flows`, `rpc` |
 | `runtime` | the rest of `runtime/` not named below, `runtime.envdriving` among it: env driver packages found, installed, and called through the host each runs in | `envdrivers`, `flows`, `rpc` |
+| `runtime.harnessdriving` | harness drivers found, installed, and loaded into this process: registered with `coganchor.harnessed` when imported, their dependencies installed as an env driver's are | `coganchor`, `runtime.envdriving`, `runtime.flowing.manifest` |
 | `runtime.kept` | an agent read back off this machine's settings, where a harness's name is no virtual nous | `coganchor.backends` |
 | `runtime.settings` | `settings.toml` | `runtime.kept`, `coganchor.machines.store`, `coganchor.settings` |
 | `runtime.telemetry` | | `runtime.settings` |
@@ -138,7 +143,14 @@ file beyond its own stays in its layer. The test also holds that:
   registers itself there when it is imported. `flows` imports nothing of `runtime`, not even
   inside a function; a program that defines a flow before anything imported the engine has
   it imported by name, `DEFAULT` in `flows/engine.py`, the one place `flows` reaches above
-  itself.
+  itself. Harness drivers are the same shape: `coganchor.harnessed` declares the
+  `HarnessDriver` interface and its `Can*` capabilities, and a `Registry` it only declares;
+  `runtime.harnessdriving`, which finds drivers by reading `hmz.toml` files, registers itself
+  there when it is imported, and the first ask before anything imported it imports it by name,
+  `DEFAULT` in `coganchor/harnessed.py`. Every table of a harness in `coganchor` and `runtime`
+  asks that seam first and reads its own entry only for a harness no driver answers.
+  `harnessdrivers` hands the interface to a driver's author with the engine, and nothing below
+  it names `harnessdrivers` but its `profile`.
 - **Importing `hmz.flows` loads nothing else of Humanize** but `hmz.coganchor.faking` and
   `model`, whose budget, errors and kinds the flow API hands a flow as its own.
 - **A layer's front door loads no other layer** but `atomic`, `where`, `page` and `model`, and reading an `hmz exec` line loads neither

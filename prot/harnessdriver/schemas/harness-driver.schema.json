@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://humanfia.ai/hmz/harnessdriver/harness-driver.schema.json",
+  "title": "hmz.toml of a harness driver",
+  "description": "The hmz.toml at the root of a harness driver's directory, or of the one top-level directory of its archive, read as TOML. Keys not stated here are ignored, so that a file written for a later hmz of the same format reads in this one.",
+  "type": "object",
+  "required": ["format", "type", "id", "name", "driver"],
+  "properties": {
+    "format": {
+      "const": "0",
+      "description": "The format, as a string."
+    },
+    "type": {
+      "const": "harness-driver"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "The harness: what -a <role>=<id>/<model> names. Of two drivers found under one id, the one of the workspace (.hmz/harnessdrivers) wins over the user's, the user's over a flowverse's, and a flowverse's over hmz's own; a driver of an id wins over hmz's own harness of that id that is no driver."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What it is shown as: the product's own name, such as Claude Code."
+    },
+    "description": {
+      "type": "string",
+      "default": "",
+      "description": "One line about it."
+    },
+    "url": {
+      "type": "string",
+      "description": "Where it is published: git+<scheme>://<repository>[@<ref>][#<directory>], or an https:// URL of an archive."
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A PEP 508 requirement."
+      },
+      "default": [],
+      "description": "What the driver's modules import beyond the standard library and hmz: installed into a site of the driver's own, put last on the module path of the process that drives the CLI, after hmz's own; installed by hmz harness-drivers install, or by the first turn of the driver."
+    },
+    "requires-python": {
+      "type": "string",
+      "description": "A PEP 440 version specifier, such as >=3.13: the Pythons it runs on. A driver whose specifier excludes the Python hmz runs on is skipped where it is found, and refused when installed. Absent: any."
+    },
+    "driver": {
+      "type": "object",
+      "required": ["object"],
+      "properties": {
+        "object": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "description": "<module>:<attr>, the module a dotted path from the driver's root (hmz's own: from hmz's, as hmz.harnessdrivers.builtin.<pkg>.<pkg>_driver:<Name>Driver, <pkg> the id with - written _): an hmz.harnessdrivers.HarnessDriver, or a class whose instance made with no arguments is one. Its profile's name is the id, and its aliases hold the id and every alias. A driver's top-level module is named after it, as <id>_driver, being imported into a process every driver shares."
+        },
+        "aliases": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+          "uniqueItems": true,
+          "default": [],
+          "description": "The other names -a may call it by, besides its id. A name a nearer or earlier driver already answers to is refused with the driver."
+        },
+        "agent-mixins": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "fork-in-place",
+              "fork",
+              "blocking-pre-tool-use-hook",
+              "goal-command",
+              "loop-command",
+              "steering",
+              "permission-request-hook",
+              "subagent-start-hook",
+              "subagent-stop-hook",
+              "ask-user-hook"
+            ]
+          },
+          "uniqueItems": true,
+          "default": [],
+          "description": "The agent mixins of hmz.flows its agents serve, by name: each mixin's class name in kebab case without AgentMixin, fork being ForkAgentMixin and ask-user-hook AskUserHookAgentMixin. An agent role bound to the driver (a HarnessAgent whose driver is its id) may be declared with these alone."
+        },
+        "reflective": {
+          "type": "array",
+          "items": { "enum": ["cli", "mcp"] },
+          "uniqueItems": true,
+          "default": ["cli", "mcp"],
+          "description": "The modes of a ReflectiveTool it takes: mcp, the flow's tools handed to it as MCP servers or functions; cli, programs run on a shell it has."
+        },
+        "environment": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether its turns work in an environment. False for a driver that starts no program and works nowhere -- a model called from hmz's own process -- whose turns are given no env, and whose sessions are opened in the run's own workspace whatever the placement says; reflective then defaults to [\"mcp\"] and may not name cli."
+        }
+      }
+    }
+  }
+}

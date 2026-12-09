@@ -7237,6 +7237,296 @@
       "x-hmz-writes": false
     },
     {
+      "name": "harnessdrivers.list",
+      "summary": "Every harness driver.",
+      "description": "harness_drivers (the harness driver package each id is answered by, the nearest of local, user, flowverse, builtin, by id; then each of Humanize's own drivers no package answers, as legacy, in the order harnesses are listed), shadowed (every package a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not a harness-driver, repeats a name within its place or one a nearer driver answers to, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name: the product it drives, description, origin: `local` (.hmz/harnessdrivers of the workspace), `user` (harnessdrivers/ of the data directory), `flowverse` (flowverses/<verse>/harnessdrivers/ of the data directory), `builtin` (shipped in hmz) or `legacy` (one of Humanize's own drivers not yet a package), verse: the flowverse it was installed out of or ``, at: its directory or archive (`` for a legacy one), object: `<module>:<attr>` of [driver] (`` for a legacy one), aliases: every other name `-a` may call it, agent_mixins: the agent mixins it serves as agent-mixins spells them, reflective: the modes of reflective tool it takes, `cli` and `mcp`, environment: whether its turns work in an environment, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/harnessdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there, loads: whether its object imports and is a harness driver whose profile is called its id and answers its every name, error: why it does not load, or ``}. Listing imports each package's object, as running it would. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        }
+      ],
+      "result": {
+        "name": "list",
+        "schema": {
+          "$ref": "#/components/schemas/HarnessDrivers"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "any"
+      },
+      "x-hmz-writes": false
+    },
+    {
+      "name": "harnessdrivers.get",
+      "summary": "One harness driver.",
+      "description": "The driver id names -- its id or any alias -- as harnessdrivers.list lists it, and shadowed: every package of its id a nearer place hides. No driver of that name 404. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        }
+      ],
+      "result": {
+        "name": "get",
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "description",
+            "origin",
+            "verse",
+            "at",
+            "object",
+            "aliases",
+            "agent_mixins",
+            "reflective",
+            "environment",
+            "dependencies",
+            "requires_python",
+            "url",
+            "installed",
+            "site",
+            "ready",
+            "loads",
+            "error",
+            "shadowed"
+          ],
+          "properties": {
+            "id": {},
+            "name": {},
+            "description": {},
+            "origin": {},
+            "verse": {},
+            "at": {},
+            "object": {},
+            "aliases": {},
+            "agent_mixins": {},
+            "reflective": {},
+            "environment": {},
+            "dependencies": {},
+            "requires_python": {},
+            "url": {},
+            "installed": {},
+            "site": {},
+            "ready": {},
+            "loads": {},
+            "error": {},
+            "shadowed": {}
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "any"
+      },
+      "x-hmz-writes": false
+    },
+    {
+      "name": "harnessdrivers.install",
+      "summary": "Install a harness driver package.",
+      "description": "Installs the harness driver package source names, and what its dependencies name, in place of one installed: a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/harnessdrivers/<id>/` with an .installed.json. Dependencies are installed by `uv pip install --target` for the daemon's Python into `${XDG_CACHE_HOME}/hmz/harnessdrivers/` before the copy is moved into place. Answers said, touched (the driver installed, as harnessdrivers.list lists it) and what harnessdrivers.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no harness-driver, `@<verse>/<id>` (flowverses list no harness drivers), a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "source",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "idem",
+          "schema": {
+            "$ref": "#/components/schemas/Idem"
+          }
+        }
+      ],
+      "result": {
+        "name": "install",
+        "schema": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/HarnessDrivers"
+            },
+            {
+              "type": "object",
+              "required": [
+                "said",
+                "touched"
+              ],
+              "properties": {
+                "said": {},
+                "touched": {
+                  "type": "object"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "daemon"
+      },
+      "x-hmz-writes": true
+    },
+    {
+      "name": "harnessdrivers.remove",
+      "summary": "Remove an installed harness driver package.",
+      "description": "Removes the user's installed copy of the harness driver package id names; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what harnessdrivers.list answers. 409 while an epic is going; 400 for one that is the workspace's or built in, which is not installed. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "idem",
+          "schema": {
+            "$ref": "#/components/schemas/Idem"
+          }
+        }
+      ],
+      "result": {
+        "name": "remove",
+        "schema": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/HarnessDrivers"
+            },
+            {
+              "type": "object",
+              "required": [
+                "said",
+                "removed"
+              ],
+              "properties": {
+                "said": {},
+                "removed": {
+                  "type": "boolean"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "daemon"
+      },
+      "x-hmz-writes": true
+    },
+    {
       "name": "settings.get",
       "summary": "The settings of the daemon's machine, and of a workspace.",
       "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, every_epic, reports (null where never answered), notifications, look, flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true).",
@@ -11865,6 +12155,19 @@
         ],
         "properties": {
           "env_drivers": {},
+          "shadowed": {},
+          "skipped": {}
+        }
+      },
+      "HarnessDrivers": {
+        "type": "object",
+        "required": [
+          "harness_drivers",
+          "shadowed",
+          "skipped"
+        ],
+        "properties": {
+          "harness_drivers": {},
           "shadowed": {},
           "skipped": {}
         }

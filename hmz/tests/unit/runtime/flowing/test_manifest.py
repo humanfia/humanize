@@ -183,6 +183,11 @@ def test_a_flowverse_s_flows_stays_inside_its_root(written: str) -> None:
             "https://example.com/a.tar.xz",
             Source("archive", "https://example.com/a.tar.xz", None, ""),
         ),
+        (
+            "harness-driver",
+            "git+https://example.com/my-cli-driver",
+            Source("git", "https://example.com/my-cli-driver", None, ""),
+        ),
     ],
 )
 def test_a_ref_reads_its_url(of: str, url: str, read_as: Source) -> None:
@@ -256,11 +261,11 @@ def test_no_format_is_refused() -> None:
     ("type_line", "why"),
     [('type = "plugin"', "'plugin'"), ("", "no type")],
 )
-def test_a_type_is_one_of_four(type_line: str, why: str) -> None:
+def test_a_type_is_one_of_five(type_line: str, why: str) -> None:
     with pytest.raises(ManifestError, match=why) as caught:
         loads(FLOW.replace('type = "flow"', type_line))
 
-    assert "flow, flowverse, env-driver, ref" in str(caught.value)
+    assert "flow, flowverse, env-driver, harness-driver, ref" in str(caught.value)
 
 
 @pytest.mark.parametrize("flow_id", ["Ralph", "1x", "a.b", "a b", ""])

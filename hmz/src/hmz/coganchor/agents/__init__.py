@@ -108,16 +108,21 @@ def driver(backend: str) -> tuple[type[AgentBase], type[AgentConfig]]:
       backend: The backend, by the name a command line calls it.
 
     Returns:
-      The agent class and the config class to build it from. A CLI added by hand is driven by
-      the one class that speaks the Agent Client Protocol, since the protocol is the whole of
-      what is known about it.
+      The agent class and the config class to build it from: a harness driver's own where
+      one answers the name (:mod:`hmz.coganchor.harnessed`), else the driver :data:`DRIVEN`
+      names. A CLI added by hand is driven by the one class that speaks the Agent Client
+      Protocol, since the protocol is the whole of what is known about it.
 
     Raises:
       KeyError: If nothing here drives it and nobody has added it.
-      ValueError: If it was written down as an added CLI that cannot be read as one.
+      ValueError: If it was written down as an added CLI that cannot be read as one, or a
+        harness driver answers it that will not load.
     """
-    from hmz.coganchor import backends
+    from hmz.coganchor import backends, harnessed
 
+    packaged = harnessed.driven(backend, prepare=True)
+    if packaged is not None:
+        return (packaged.agent, packaged.config)
     held = DRIVEN.get(backend)
     if held is not None:
         return held

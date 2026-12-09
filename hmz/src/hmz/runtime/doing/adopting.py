@@ -32,7 +32,19 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator
     from pathlib import Path
 
-__all__ = ["CARRIED", "HARNESSES", "Found", "adopt", "files", "listed", "said"]
+    from hmz.coganchor.harnessed import Adoption
+
+__all__ = [
+    "CARRIED",
+    "HARNESSES",
+    "Found",
+    "adopt",
+    "carried",
+    "files",
+    "harnesses",
+    "listed",
+    "said",
+]
 
 #: How much of a session's log is read at its head, and at its tail, to list it.
 _READ = 128 * 1024
@@ -159,7 +171,7 @@ def listed(workspace: Path, owned: Collection[tuple[str, str]] = ()) -> list[Fou
     # As it was named and as it resolves: a harness writes down whichever it was run under.
     spelled = {os.path.abspath(workspace), str(workspace.resolve())}  # noqa: PTH100
     found: list[Found] = []
-    for harness in HARNESSES:
+    for harness in harnesses():
         try:
             found += [
                 one
@@ -176,7 +188,10 @@ def listed(workspace: Path, owned: Collection[tuple[str, str]] = ()) -> list[Fou
 def _of(harness: str, spelled: Collection[str]) -> Iterator[Found]:
     """One harness's sessions that worked in a workspace, by either spelling of its path."""
     profile = backends.named(harness)
-    package = _PACKAGES.get(harness)
+    kept = _adoption(harness)
+    if kept is None:
+        return
+    package = kept.package
     if profile is None or (
         importlib.util.find_spec(package) is None
         if package
@@ -186,14 +201,18 @@ def _of(harness: str, spelled: Collection[str]) -> Iterator[Found]:
     under = profile.directory()
     if under.is_relative_to(data()):
         return
-    if harness in _STORED:
-        database, rows = _STORED[harness]
+    if kept.stored is not None:
+        database, rows = kept.stored
         store = under / database
-        held = _cached(store, functools.partial(rows, harness, store)) or []
+        held: list[Found] = (
+            _cached(store, functools.partial(rows, harness, store)) or []
+        )
         # Once each, where a session says both spellings of the workspace.
         yield from {one.ident: one for one in held if one.cwd in spelled}.values()
         return
-    globs, ident = _LAID[harness]
+    globs, ident = kept.logs, kept.ident
+    if ident is None:
+        return
     logs = {
         path
         for glob in globs
@@ -202,7 +221,7 @@ def _of(harness: str, spelled: Collection[str]) -> Iterator[Found]:
             glob.format(plain=_plain(at), quoted=urllib.parse.quote(at, safe=""))
         )
     }
-    placed = _PLACED.get(harness)
+    placed = kept.placed
     # A session logged more than once is its last log: dsh keeps one per format generation.
     for named, path in {ident(path): path for path in sorted(logs)}.items():
         worked = placed(under, named, path) if placed else ""
@@ -338,6 +357,52 @@ _STORED: dict[str, tuple[str, Callable[[str, Path], list[Found]]]] = {
     "mimo": (mimo.DATABASE, _rows),
     "agy": (agy.SUMMARIES, _summarised),
 }
+
+
+def _adoption(harness: str) -> Adoption | None:
+    """Where a harness keeps its own sessions: its driver's say first, else the tables here.
+
+    Returns:
+      Its :class:`~hmz.coganchor.harnessed.Adoption`, made of :data:`_LAID`, :data:`_STORED`,
+      :data:`_PLACED`, :data:`CARRIED` and :data:`_PACKAGES` for a harness no driver answers;
+      None for one whose sessions are not listed at all.
+    """
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(harness, harnessed.CanAdopt)
+    if packaged is not None:
+        return packaged.adoption()
+    if harness not in HARNESSES:
+        return None
+    laid = _LAID.get(harness)
+    return harnessed.Adoption(
+        logs=laid[0] if laid is not None else (),
+        ident=laid[1] if laid is not None else None,
+        placed=_PLACED.get(harness),
+        stored=_STORED.get(harness),
+        carried=harness in CARRIED,
+        package=_PACKAGES.get(harness, ""),
+    )
+
+
+def harnesses() -> tuple[str, ...]:
+    """Every harness whose own sessions are listed: :data:`HARNESSES`, and the drivers' that can."""
+    from hmz.coganchor import harnessed
+
+    try:
+        ids = list(harnessed.described())
+    except Exception:  # noqa: BLE001 -- no registry hides no harness of the table
+        ids = []
+    return (
+        *(one for one in HARNESSES if one not in ids),
+        *(one for one in ids if harnessed.capable(one, harnessed.CanAdopt) is not None),
+    )
+
+
+def carried(harness: str) -> bool:
+    """Whether a session a harness had of its own can be carried on in a chat."""
+    kept = _adoption(harness)
+    return kept is not None and kept.carried
 
 
 def _read(harness: str, ident: str, path: Path, worked: str = "") -> Found | None:
@@ -490,7 +555,7 @@ def adopt(one: Found, workspace: Path, agent: str = "") -> Path:
     from hmz.runtime.runner import drove
 
     profile = backends.named(one.harness)
-    if profile is None or not profile.forks or one.harness not in CARRIED:
+    if profile is None or not profile.forks or not carried(one.harness):
         raise ValueError(
             f"{one.harness} cannot carry a session of its own on in a chat"
         )

@@ -1,0 +1,511 @@
+"""Harness drivers, as coganchor asks after them: the interface, and the registry seam.
+
+A harness -- one coding agent CLI, the `claude` of `-a coder=claude/...` -- is driven either
+by one of the drivers written into :mod:`hmz.coganchor.agents`, with its facts in
+:data:`hmz.coganchor.backends.PROFILES` and in the tables of the modules that read its logs,
+its models and its usage; or by a harness driver: a directory whose `hmz.toml` is of
+`type = "harness-driver"`, naming an object that implements :class:`HarnessDriver`. A driver
+says what a CLI is (its :class:`~hmz.harnessdrivers.profile.Profile`), what drives it (an
+:class:`AgentBase` and the :class:`AgentConfig` it is built from) and, through the optional
+`Can*` protocols below, each of the things one of those tables said of a built-in harness.
+Whoever reads one of those tables asks here first, and reads the table only for a harness no
+driver answers: so a harness moves into a driver by adding the driver and deleting its
+entries, and nothing else.
+
+The interface is declared here, in the layer that drives harnesses, and is what
+:mod:`hmz.harnessdrivers` hands a driver's author. Which drivers there are is not known here:
+finding them reads `hmz.toml` files where the runtime keeps them, which is a layer above. So
+that layer registers a :class:`Registry` with :func:`register` when it is imported, as the
+engine registers itself with the flow API; the first ask made before anything imported it
+imports :data:`DEFAULT` by name, the one place coganchor reaches above itself.
+
+Every capability is one method answering a record, and each record holds exactly what the
+legacy table held for one harness, in the shape that table held it -- so a harness's entry is
+moved into its package verbatim. The records are frozen, and a package answers the same one
+every time it is asked.
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import threading
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from pathlib import Path
+
+    from hmz.coganchor.agents.base import AgentBase
+    from hmz.coganchor.agents.config import AgentConfig
+    from hmz.coganchor.fence import Fence
+    from hmz.harnessdrivers.profile import Profile
+    from hmz.model.accounts import Model
+
+__all__ = [
+    "DEFAULT",
+    "Accounting",
+    "Adoption",
+    "CanAccount",
+    "CanAdopt",
+    "CanHarnessFlows",
+    "CanInstall",
+    "CanListModels",
+    "CanMirror",
+    "CanReadTraces",
+    "CanTally",
+    "Described",
+    "Flowing",
+    "HarnessDriver",
+    "Installing",
+    "Listing",
+    "Mirroring",
+    "Registry",
+    "Tallying",
+    "capable",
+    "described",
+    "driven",
+    "find",
+    "register",
+    "registry",
+]
+
+log = logging.getLogger(__name__)
+
+
+# ------------------------------------------------------------------------ the interface
+
+
+@runtime_checkable
+class HarnessDriver(Protocol):
+    """What a harness driver's `[driver] object` is: one coding agent CLI, and its driver.
+
+    Attributes:
+      profile: What the CLI is, as everything outside its driver needs to know it. Its
+        `name` is the package's `id`, and its `aliases` hold every name of the package's.
+      agent: The class driving the CLI, an :class:`~hmz.harnessdrivers.engine.AgentBase`:
+        :class:`~hmz.harnessdrivers.engine.CommandSessionBase` for a CLI run once a turn,
+        :class:`~hmz.harnessdrivers.engine.StreamSessionBase` for one held open over a stream.
+      config: What `agent` is built from, an :class:`~hmz.harnessdrivers.engine.AgentConfig`:
+        made as `config(model=..., effort=..., provider=..., nous=...)`.
+    """
+
+    profile: Profile
+    agent: type[AgentBase]
+    config: type[AgentConfig]
+
+
+@dataclass(frozen=True, slots=True)
+class Listing:
+    """How a harness is asked which models it runs: an entry of `models._READING`.
+
+    Attributes:
+      read: Asks the CLI, as `read(profile, run)`: `run(*argv, **kwargs)` runs a command of
+        the CLI's under the account being asked for and answers what it printed. Answers each
+        model as a :class:`~hmz.model.accounts.Model` at the rungs it takes.
+      advisory: The models offered for a harness that has never been asked: an entry of
+        `models._ADVISORY`, for a CLI whose list is written down rather than asked for.
+      unladdered: Whether a model offered through a local LiteLLM gateway takes no effort:
+        a member of `models._UNLADDERED`.
+    """
+
+    read: Callable[[Profile, Callable[..., str]], list[Model]]
+    advisory: tuple[str, ...] = ()
+    unladdered: bool = False
+
+
+@runtime_checkable
+class CanListModels(Protocol):
+    """A harness that can be asked which models it runs."""
+
+    def listing(self) -> Listing:
+        """How it is asked."""
+        ...
+
+
+@runtime_checkable
+class CanReadTraces(Protocol):
+    """A harness whose session logs a trace gathers: a reader of `runtime/tracing/readers/`."""
+
+    def collect(
+        self,
+        home: Path,
+        workspace: Path | None,
+        sessions: tuple[str, ...] | None,
+        window: tuple[float, float],
+    ) -> list[Any]:
+        """The sessions asked for, read off the CLI's home.
+
+        Args:
+          home: The CLI's home, :meth:`Profile.directory` or a copy laid out as it.
+          workspace: The workspace whose sessions are wanted, absolute, or None for every one.
+          sessions: The ids to keep, as `<harness>:<id>` keys, or None for every session.
+          window: The epoch seconds a record must fall within, both ends included.
+
+        Returns:
+          One :class:`hmz.runtime.tracing.session.Session` per session log.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Adoption:
+    """Where a harness keeps the sessions a person had of it, for a chat to carry one on.
+
+    One harness's entries of `runtime/doing/adopting.py`.
+
+    Attributes:
+      logs: The globs a session's log is found by under the CLI's home, taking `{plain}` --
+        the workspace with every character but `[a-zA-Z0-9]` a `-` -- and `{quoted}`, the
+        workspace URL-quoted whole: its entry of `_LAID`, and empty for a harness whose
+        sessions are rows of a database (`stored`).
+      ident: What reads a session's id off its log's path: the second half of `_LAID`.
+      placed: Where a session worked, for a log that does not say, as
+        `placed(home, ident, log)`, "" where unknown: its entry of `_PLACED`, or None.
+      stored: For a harness keeping every session as a row of one database, that database
+        under its home and what reads every row of it as `stored[1](harness, database)` into
+        :class:`hmz.runtime.doing.adopting.Found`: its entry of `_STORED`, or None.
+      carried: Whether a session of it can be carried on in a chat: a member of `CARRIED`.
+      package: The module that says the harness is installed, for one that is a package of
+        this Python and no program: its entry of `_PACKAGES`, "" for a program.
+    """
+
+    logs: tuple[str, ...] = ()
+    ident: Callable[[Path], str] | None = None
+    placed: Callable[[Path, str, Path], str] | None = None
+    stored: tuple[str, Callable[[str, Path], list[Any]]] | None = None
+    carried: bool = False
+    package: str = ""
+
+
+@runtime_checkable
+class CanAdopt(Protocol):
+    """A harness whose own sessions are listed, and may be carried on in a chat."""
+
+    def adoption(self) -> Adoption:
+        """Where they are kept."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Tallying:
+    """How a run's spending is read off a harness's own log as it is written.
+
+    One harness's entries and branches of `runtime/watching/tally.py`.
+
+    Attributes:
+      kinds: What the log calls each kind of token, as `(kind, field)` pairs, the kinds being
+        `input`, `output`, `cache_read` and `cache_write`: its entry of `_KINDS`.
+      spent: What one row says was spent, as `spent(row)`: the model it names or None, the
+        tokens the request cost (0 for a row that is no request), those tokens kind by kind,
+        and which request it is or None -- the branch of `_spent` for it.
+      written: When one row says its request came back, in epoch seconds, or None: the branch
+        of `_written` for it.
+      everywhere: Whether a request's name is unique across every log, so that a row naming
+        one already counted is that request again anywhere: a member of `_EVERYWHERE`.
+      hour: How many of a row's cache writes went to a one-hour cache, or None for a log that
+        never says: the branch of `_hour` for it.
+    """
+
+    kinds: tuple[tuple[str, str], ...]
+    spent: Callable[
+        [dict[str, Any]], tuple[str | None, int, dict[str, float], str | None]
+    ]
+    written: Callable[[dict[str, Any]], float | None]
+    everywhere: bool = False
+    hour: Callable[[dict[str, Any]], int] | None = None
+
+
+@runtime_checkable
+class CanTally(Protocol):
+    """A harness whose own log says what each request cost."""
+
+    def tallying(self) -> Tallying:
+        """How it is read."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Mirroring:
+    """Which files and programs of a CLI's stay on this machine when its work is elsewhere.
+
+    Its entry of `coganchor/statepaths.py`.
+
+    Attributes:
+      state_paths: Its own state: `~/...` paths always served from this machine, its
+        `AgentProfile.state_paths`.
+      programs: The programs of its own runtime beside the one started, as
+        `programs(program, shebang)` -- the program's resolved path and the command its `#!`
+        line names -- which `_codex_runtime_programs` is for Codex; None for none.
+      launched: Prefixes of the names of other programs that are this CLI: an SDK starting a
+        bundled executable rather than the CLI, as `dsh-jsonrpc-agent-` is DeepSeek's.
+    """
+
+    state_paths: tuple[str, ...] = ()
+    programs: Callable[[str, tuple[str, ...]], list[str]] | None = None
+    launched: tuple[str, ...] = ()
+
+
+@runtime_checkable
+class CanMirror(Protocol):
+    """A harness that keeps state of its own, which a mirror of another machine leaves here."""
+
+    def mirroring(self) -> Mirroring:
+        """What stays here."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Flowing:
+    """What a flow's session asks of a harness beyond its config: `runtime/flowing`'s branches.
+
+    Attributes:
+      configure: What a session's config is changed by for the hooks hung on it, as
+        `configure(config, hung)` -- `hung` the :class:`hmz.flows.HookKind` values among
+        `PRE_TOOL_USE`, `PERMISSION_REQUEST` and `ASK_USER` hung on its agent -- answering
+        the fields to replace: what `settled` did for a config of the CLI's own class, with
+        `harnessing.approvals` and `harnessing.prompting`. None for nothing.
+      reasonless: Whether a refusal of a permission request reaches the CLI with no reason,
+        which is then put into the turn instead: a member of `_REASONLESS`.
+      unoffered: Why a turn under a fence may not be offered the flow's own tools, as
+        `unoffered(fence)`, or None where it may: grok's refusal of a fence writing nothing.
+        None for a harness offered them under any fence.
+    """
+
+    configure: Callable[[AgentConfig, frozenset[str]], Mapping[str, Any]] | None = None
+    reasonless: bool = False
+    unoffered: Callable[[Fence | None], str | None] | None = None
+
+
+@runtime_checkable
+class CanHarnessFlows(Protocol):
+    """A harness a flow's session sets up in a way of its own."""
+
+    def flowing(self) -> Flowing:
+        """How."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Installing:
+    """What says a harness is installed here, and what installs it.
+
+    Its entries of `runtime/doing/installed.py` and `runtime/flowing/harnesses.py`.
+
+    Attributes:
+      modules: The modules of this Python it needs, each of which must be found: its entry
+        of `_EXTRAS`, and the first of them its entry of `harnesses._PACKAGES`.
+      missing: What is missing while they are not, in words: the first half of `_LINES`.
+      requirement: The PEP 508 requirements that add them, shell-quoted, for an install no
+        index has an extra of: the second half of `_LINES`.
+      programless: Whether it starts no program, so that nothing is looked for on PATH:
+        dsh, driven through its SDK, and litellm, a model called from this process.
+      ready: Whether it may be chosen without anybody choosing it, as `ready(workspace)`:
+        `ready_to_open`. None for always.
+    """
+
+    modules: tuple[str, ...] = ()
+    missing: str = ""
+    requirement: str = ""
+    programless: bool = False
+    ready: Callable[[Path], bool] | None = None
+
+
+@runtime_checkable
+class CanInstall(Protocol):
+    """A harness needing more than its program on PATH."""
+
+    def installing(self) -> Installing:
+        """What it needs."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Accounting:
+    """How accounts of a harness are made, and how it is pointed at a local gateway.
+
+    Attributes:
+      ways: Which ways an account of it may be made by: `own` for its own ways alone, as
+        litellm's (`providers.store`), `routed` for those and the ways through a local
+        LiteLLM gateway, as dsh's, `any` for those and an environment of any variables too.
+      versioned: Whether it is pointed at a gateway with `/v1` after it, its SDK adding only
+        the operation: a member of `gateway._VERSIONED_FOR`.
+    """
+
+    ways: Literal["own", "routed", "any"] = "any"
+    versioned: bool = False
+
+
+@runtime_checkable
+class CanAccount(Protocol):
+    """A harness whose accounts are made, or reached, otherwise than every CLI's."""
+
+    def accounting(self) -> Accounting:
+        """How."""
+        ...
+
+
+# ------------------------------------------------------------------------ the registry
+
+
+@dataclass(frozen=True, slots=True)
+class Described:
+    """One harness driver found, as its `hmz.toml` says: nothing of it imported.
+
+    Attributes:
+      id: What it is called by, the harness of `-a <role>=<id>/...`.
+      name: What it is shown as: the product's own name.
+      description: One line about it.
+      aliases: Every other name `-a` may call it by.
+      agent_mixins: The agent mixins of `hmz.flows` its agents serve, by the names
+        `agent-mixins` gives them.
+      reflective: The modes of a reflective tool it takes: `cli`, `mcp`.
+      environment: Whether its turns work in an environment.
+      origin: The place it was found in: `local`, `user`, `flowverse` or `builtin`.
+      at: Its directory, or the archive holding it.
+    """
+
+    id: str
+    name: str
+    description: str
+    aliases: tuple[str, ...]
+    agent_mixins: tuple[str, ...]
+    reflective: frozenset[str]
+    environment: bool
+    origin: str
+    at: Path
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Every name `-a` may call it by: its id, then its aliases."""
+        return (self.id, *self.aliases)
+
+
+class Registry(Protocol):
+    """What finds harness drivers, and loads one: :mod:`hmz.runtime.harnessdriving`."""
+
+    def described(self) -> Mapping[str, Described]:
+        """Every harness driver found, by id, the nearest of each id: read, not imported."""
+        ...
+
+    def driven(self, id_: str, *, prepare: bool = False) -> HarnessDriver:
+        """The driver of an id, imported once and kept.
+
+        Args:
+          id_: The driver's id.
+          prepare: Whether to install what it depends on where that is not installed yet:
+            the first turn of it does; asking what it is never does, and refuses it instead.
+
+        Raises:
+          KeyError: For an id no driver has.
+          ValueError: For a driver that will not load: whose object is no harness driver,
+            says of itself what its `hmz.toml` does not, or cannot be imported or made.
+          OSError: For one whose dependencies are not installed, or cannot be.
+        """
+        ...
+
+
+#: The registry imported by name where none is registered: it registers itself.
+DEFAULT = "hmz.runtime.harnessdriving"
+
+_registry: Registry | None = None
+_lock = threading.Lock()
+
+#: The packages that would not load, each said once a process.
+_told: set[tuple[str, str]] = set()
+
+
+def register(found: Registry | None) -> Registry | None:
+    """Makes `found` the registry asked, or with None, none.
+
+    Args:
+      found: The registry, or None to have none: until another is registered, every ask
+        imports :data:`DEFAULT` again.
+
+    Returns:
+      The one registered before, or None.
+    """
+    global _registry
+    with _lock:
+        before, _registry = _registry, found
+    return before
+
+
+def registry() -> Registry:
+    """The registry registered, :data:`DEFAULT` imported first where none is.
+
+    Raises:
+      RuntimeError: If importing :data:`DEFAULT` registers none.
+    """
+    if _registry is None:
+        importlib.import_module(DEFAULT)
+    held = _registry
+    if held is None:
+        raise RuntimeError(f"importing {DEFAULT} registered no harness registry")
+    return held
+
+
+def described() -> Mapping[str, Described]:
+    """Every harness driver found, by id: what their `hmz.toml` files say."""
+    return registry().described()
+
+
+def find(name: str) -> Described | None:
+    """The harness driver a name stands for, by its id or any alias, or None."""
+    held = described()
+    found = held.get(name)
+    if found is not None:
+        return found
+    return next((one for one in held.values() if name in one.aliases), None)
+
+
+def driven(name: str, *, prepare: bool = False) -> HarnessDriver | None:
+    """The driver of the harness driver a name stands for, or None where none has it.
+
+    Args:
+      name: The harness, by its id or any alias.
+      prepare: Whether to install what it depends on where that is not installed yet, as
+        :meth:`Registry.driven` takes it: what is about to drive it does.
+
+    Raises:
+      ValueError: For a driver there is that will not load, or whose dependencies are not
+        installed (and `prepare` is False), saying why.
+    """
+    one = find(name)
+    if one is None:
+        return None
+    try:
+        return registry().driven(one.id, prepare=prepare)
+    except Exception as why:
+        raise ValueError(f"the harness driver {one.id} ({one.at}): {why}") from why
+
+
+def capable[T](name: str, capability: type[T]) -> T | None:
+    """The driver of a harness driver, where it has a capability; never raises.
+
+    What every table of a harness asks first: a package that will not load is said once in
+    the log and taken as having none, so that one broken package leaves every other harness
+    as it was.
+
+    Args:
+      name: The harness, by its id or any alias.
+      capability: One of the `Can*` protocols here.
+
+    Returns:
+      The driver, where a package has the harness and it is an instance of `capability`;
+      None for a harness no package has -- whose legacy entry answers -- and for one that
+      has not the capability.
+    """
+    try:
+        held = driven(name)
+    except ValueError as why:
+        key = (name, str(why))
+        if key not in _told:
+            _told.add(key)
+            log.warning("%s", why)
+        return None
+    except Exception:
+        log.exception("the harness registry could not be asked about %s", name)
+        return None
+    return held if isinstance(held, capability) else None

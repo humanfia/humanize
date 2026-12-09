@@ -87,6 +87,7 @@ _READS: Final = frozenset(
         "chat.harness.get",
         "chat.harness.list",
         "flows.backends",
+        "harnessdrivers.list",
         "paths.list",
         "runs.usage",
         "runtimes.list",
@@ -225,7 +226,8 @@ def spelled(nous: Nous) -> str:
     return f"{whose}/{nous.model}:{nous.effort or _AUTO}"
 
 
-#: Each harness by its vendor's name for it (`names.js`).
+#: Each harness by its vendor's name for it (`names.js`): what names one the daemon has not
+#: said a name of, which `harnessdrivers.list` does for every harness it finds (:func:`learn`).
 _HARNESSES: Final = {
     "agy": "Antigravity",
     "claude": "Claude Code",
@@ -258,9 +260,32 @@ _EFFORTS: Final = {
 }
 
 
+#: Each harness by its product name as the daemon last said it, by every name it answers to.
+_LEARNED: dict[str, str] = {}
+
+
+def learn(harnesses: Sequence[Mapping[str, Any]]) -> None:
+    """Takes each harness's product name as `harnessdrivers.list` says it, by its id and aliases.
+
+    Args:
+      harnesses: What `harnessdrivers.list` answers under `drivers`: each its `id`, `name`
+        and `aliases`. One saying no name leaves what was known of it.
+    """
+    for one in harnesses:
+        name = str(one.get("name") or "")
+        if not name:
+            continue
+        for each in (one.get("id"), *(one.get("aliases") or ())):
+            if each:
+                _LEARNED[str(each)] = name
+
+
 def harness_name(cli: str) -> str:
-    """A harness by its vendor's name for it: `claude` is `Claude Code`; another, as written."""
-    return _HARNESSES.get(cli, cli)
+    """A harness by its vendor's name for it: `claude` is `Claude Code`; another, as written.
+
+    What the daemon said of it first (:func:`learn`), then the names written down here.
+    """
+    return _LEARNED.get(cli) or _HARNESSES.get(cli, cli)
 
 
 def effort_name(effort: str) -> str:
@@ -300,6 +325,14 @@ def _account(accounts: Sequence[_Held], named: str | None) -> _Held | None:
 async def _clis(asks: Asks) -> _Held:
     """The CLIs installed on the daemon's machine, their accounts and models."""
     said = await asyncio.to_thread(asks, "flows.backends")
+    if not _LEARNED:
+        # The product names of the harnesses, once: a daemon that will not say leaves the
+        # names written down here.
+        try:
+            listed = await asyncio.to_thread(asks, "harnessdrivers.list")
+        except Exception:  # noqa: BLE001 -- a name unsaid is a name written down
+            listed = {}
+        learn(cast("list[_Held]", listed.get("harness_drivers") or []))
     return cast("_Held", said.get("clis") or {})
 
 

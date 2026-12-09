@@ -139,7 +139,8 @@ def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
     """
     from hmz.coganchor import backends, nous
 
-    harnesses = {kind.value for kind in HarnessKind} - {HarnessKind.ACP.value}
+    from .spi import harness_of
+
     specs: list[AgentSpec] = []
     roles: set[str] = set()
     for item in flag_items(values, "-a", AgentSpecError):
@@ -161,9 +162,7 @@ def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
         if role in roles:
             raise AgentSpecError(f"-a: the role {role!r} is given twice")
         roles.add(role)
-        harness = (
-            HarnessKind(profile.name) if profile.name in harnesses else HarnessKind.ACP
-        )
+        harness = harness_of(profile.name)
         specs.append(
             AgentSpec(
                 role,

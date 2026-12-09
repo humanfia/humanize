@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from hmz.sdk.envdrivers import EnvDrivers
     from hmz.sdk.epics import Epics
     from hmz.sdk.flows import Flows, Flowverses
+    from hmz.sdk.harnessdrivers import HarnessDrivers
     from hmz.sdk.nous import NousBook
     from hmz.sdk.running import Hmz, Run
     from hmz.sdk.runtimes import Runtimes
@@ -50,6 +51,7 @@ __all__ = [
     "Epics",
     "Flows",
     "Flowverses",
+    "HarnessDrivers",
     "Hmz",
     "NousBook",
     "Refused",
@@ -68,6 +70,7 @@ _WRITTEN = {
     "Epics": "hmz.sdk.epics",
     "Flows": "hmz.sdk.flows",
     "Flowverses": "hmz.sdk.flows",
+    "HarnessDrivers": "hmz.sdk.harnessdrivers",
     "Hmz": "hmz.sdk.running",
     "NousBook": "hmz.sdk.nous",
     "Refused": "hmz.model",

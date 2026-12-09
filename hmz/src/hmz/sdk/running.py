@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from hmz.sdk.families.flows import Backends, Model
     from hmz.sdk.flows import Flows as SdkFlows
     from hmz.sdk.flows import Flowverses as SdkFlowverses
+    from hmz.sdk.harnessdrivers import HarnessDrivers
     from hmz.sdk.nous import NousBook
     from hmz.sdk.private import Fakes
     from hmz.sdk.runtimes import Runtimes
@@ -391,6 +392,13 @@ class Hmz(Workspace):
         from hmz.sdk.envdrivers import EnvDrivers
 
         return EnvDrivers(self._workspace)
+
+    @functools.cached_property
+    def harness_drivers(self) -> HarnessDrivers:
+        """The harness drivers of this workspace and this machine, as the daemon finds them."""
+        from hmz.sdk.harnessdrivers import HarnessDrivers
+
+        return HarnessDrivers(self._workspace)
 
     #: The flows on offer, asked of the daemon: made when first asked for.
     _sdk_flows: SdkFlows | None = None

@@ -45,6 +45,7 @@ __all__ = [
     "Epics",
     "Flows",
     "Flowverses",
+    "HarnessDrivers",
     "Hmz",
     "NousBook",
     "Refused",
@@ -83,6 +84,8 @@ class Hmz:
     def runtimes(self) -> Runtimes: ...
     @property
     def env_drivers(self) -> EnvDrivers: ...
+    @property
+    def harness_drivers(self) -> HarnessDrivers: ...
     @property
     def nous(self) -> NousBook: ...
     @property
@@ -528,6 +531,46 @@ class EnvDrivers:
             Refused: A driver of the workspace or shipped in hmz; 409 while an epic is going.
         """
 
+class HarnessDrivers:
+    """The harness drivers of a workspace and its daemon's machine (`harnessdrivers.*`).
+
+    A harness driver drives one coding agent CLI. A harness driver package is a directory or
+    archive whose root `hmz.toml` says `type = "harness-driver"`, found in
+    `.hmz/harnessdrivers` of the workspace (`local`), the user harness drivers (`user`),
+    those installed out of a flowverse (`flowverse`) and those shipped in hmz (`builtin`); a
+    name is answered by the nearest. Each of hmz's own drivers no package answers is listed
+    after them with origin `legacy`. Every member raises `OSError` where the daemon cannot be
+    reached or started.
+    """
+
+    def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
+    def all(self) -> list[HarnessDriverPackage]:
+        """Every driver: the package each id is answered by, by id, then the legacy ones."""
+
+    def find(self, id: str) -> HarnessDriverPackage | None:  # noqa: A002
+        """The driver `id` -- its id or any alias -- is answered by, or `None` for none."""
+
+    def install(self, source: str) -> HarnessDriverPackage:
+        """Install a harness driver package and the Python packages its `dependencies` name.
+
+        `source` is an absolute path to a directory or archive on the daemon's machine,
+        `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, installed into the user
+        harness drivers. An installed one of the same id is replaced. Installing copies files
+        and runs `uv pip install --target`; it executes no file of the driver. Returns it.
+
+        Raises:
+            Refused: No harness driver there, `@<verse>/<id>`, a `requires-python` excluding
+                the daemon's Python, `uv` missing, or a failed fetch or install; 409 while an
+                epic is going.
+        """
+
+    def remove(self, id: str) -> bool:  # noqa: A002
+        """Remove the user's installed copy of `id`; return whether there was one.
+
+        Raises:
+            Refused: A driver of the workspace or shipped in hmz; 409 while an epic is going.
+        """
+
 class Accounts:
     """Accounts per backend, as this machine's daemon holds them.
 
@@ -947,6 +990,50 @@ class EnvDriverRecord:
     installed: EnvDriverInstall | None
     site: str
     ready: bool
+
+@type_check_only
+class HarnessDriverInstall:
+    """What an installed driver package's `.installed.json` says: `url` is credential-free."""
+
+    version: str
+    commit: str
+    url: str
+    path: str
+
+@type_check_only
+class HarnessDriverPackage:
+    """One harness driver.
+
+    `name` is the product it drives; `origin` is `local`, `user`, `flowverse`, `builtin` or
+    `legacy` (one of hmz's own not yet a package, whose `at`, `object` and `site` are `""`);
+    `verse` is its flowverse or `""`; `at` its directory or archive and `site` the directory
+    its dependencies are installed in, `""` for none, both on the daemon's machine; `object`
+    is `<module>:<attr>`; `aliases` every other name `-a` may call it; `agent_mixins` the
+    agent mixins it serves as `agent-mixins` spells them; `reflective` the modes of a
+    reflective tool it takes; `environment` whether its turns work in an environment;
+    `installed` is `None` for one no install put there; `ready` is whether `site` is `""` or
+    there; `loads` whether its object imports and is a harness driver, `error` why not or `""`.
+    """
+
+    id: str
+    name: str
+    description: str
+    origin: str
+    verse: str
+    at: str
+    object: str
+    aliases: tuple[str, ...]
+    agent_mixins: tuple[str, ...]
+    reflective: tuple[str, ...]
+    environment: bool
+    dependencies: tuple[str, ...]
+    requires_python: str
+    url: str
+    installed: HarnessDriverInstall | None
+    site: str
+    ready: bool
+    loads: bool
+    error: str
 
 @type_check_only
 class Settings:

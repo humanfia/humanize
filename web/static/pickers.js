@@ -8,7 +8,7 @@ import { nousOffered, offering, parted, spelled } from './chips/agent.js'
 import { kindSaid } from './chips/environment.js'
 import { fill, h, iconButton } from './dom.js'
 import { t } from './i18n.js'
-import { effortName, harnessName } from './names.js'
+import { effortName, harnessName, learnHarnesses } from './names.js'
 import { pathPicker } from './paths.js'
 
 /** The CLIs here, each with its accounts and the models each runs, shared by every picker. */
@@ -35,6 +35,15 @@ export async function readBackends(workspace = reading, from = '') {
   if (of !== daemon()) return read
   backends = read
   for (const one of told) one()
+  // The product names of its harnesses, which no picker waits for: one that cannot be read leaves the table's.
+  call('harnessdrivers.list', {}, { on: from || undefined }).then(
+    (answer) => {
+      if (of !== daemon()) return
+      learnHarnesses(answer.harness_drivers)
+      for (const one of told) one()
+    },
+    () => {},
+  )
   // Its virtual nous beside them, which no picker waits for: one that cannot be read offers none.
   call('nous.list', {}, { on: from || undefined }).then(
     (answer) => {

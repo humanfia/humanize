@@ -11,6 +11,10 @@ from __future__ import annotations
 import os
 import shutil
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hmz.coganchor.harnessed import Mirroring
 
 __all__ = ["PROFILES", "AgentProfile", "ResolvedAgent", "profile_for", "resolve"]
 
@@ -158,11 +162,44 @@ class ResolvedAgent:
 def profile_for(name: str) -> AgentProfile:
     """Return the known profile for ``name``, or a permissive generic one."""
     basename = os.path.basename(name)
+    packaged = _mirrored(basename)
+    if packaged is not None:
+        return AgentProfile(name=packaged[0], state_paths=packaged[1].state_paths)
     # The Python SDK launches this bundled executable directly rather than through the
     # `dsh` CLI, but it owns the same durable session state.
     if basename.startswith("dsh-jsonrpc-agent-"):
         return _BY_NAME["dsh"]
     return _BY_NAME.get(basename, AgentProfile(name=basename))
+
+
+def _mirrored(basename: str) -> tuple[str, Mirroring] | None:
+    """The harness driver a program is, and what of it stays here, where a driver says so.
+
+    Asked before :data:`PROFILES`: a harness driver that keeps state of its own says which
+    (:class:`~hmz.coganchor.harnessed.CanMirror`), by its names and the programs it launches.
+    """
+    from hmz.coganchor import harnessed
+
+    try:
+        held = harnessed.described()
+    except Exception:  # noqa: BLE001 -- no registry hides no legacy profile
+        return None
+    for one in held.values():
+        if basename in one.names or any(
+            basename.startswith(prefix) for prefix in _launched(one.id)
+        ):
+            packaged = harnessed.capable(one.id, harnessed.CanMirror)
+            if packaged is not None:
+                return one.id, packaged.mirroring()
+    return None
+
+
+def _launched(id_: str) -> tuple[str, ...]:
+    """The prefixes of the other programs a harness driver says are its CLI."""
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(id_, harnessed.CanMirror)
+    return packaged.mirroring().launched if packaged is not None else ()
 
 
 def resolve(command: list[str]) -> ResolvedAgent:
@@ -206,7 +243,11 @@ def resolve(command: list[str]) -> ResolvedAgent:
     if shebang:
         local_programs.append(shebang[0])
         local_programs.extend(_interpreter(shebang))
-    if profile.name == "codex":
+    packaged = _mirrored(os.path.basename(name))
+    if packaged is not None:
+        if (programs := packaged[1].programs) is not None:
+            local_programs.extend(programs(program, shebang))
+    elif profile.name == "codex":
         local_programs.extend(_codex_runtime_programs(program, shebang))
     local_programs.extend(_beside(program))
 

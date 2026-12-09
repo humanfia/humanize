@@ -34,9 +34,19 @@ def test_a_harness_is_named_as_dash_a_names_it(kind: HarnessKind, name: str) -> 
     assert HarnessKind(name) is kind
 
 
-def test_an_unknown_harness_is_refused() -> None:
-    with pytest.raises(ValueError, match="nope"):
-        HarnessKind("nope")
+def test_what_is_no_harness_id_is_refused() -> None:
+    with pytest.raises(ValueError, match="no_pe"):
+        HarnessKind("no_pe")
+
+
+def test_any_harness_drivers_id_is_a_harness() -> None:
+    kind = HarnessKind("my-cli")
+    assert kind == "my-cli"
+    assert kind.value == "my-cli"
+    assert kind not in tuple(HarnessKind)
+    assert len(HarnessKind) == 15
+    assert HarnessKind.CURSOR_AGENT.name == "CURSOR_AGENT"
+    assert repr(HarnessKind.CLAUDE) == "<HarnessKind.CLAUDE: 'claude'>"
 
 
 # ------------------------------------------------------------------------- EnvDriverKind

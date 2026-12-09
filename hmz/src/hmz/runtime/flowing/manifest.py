@@ -1,10 +1,10 @@
 """What an `hmz.toml` says, and opening the directory or archive that holds one.
 
-A flow, a flowverse and an env driver are each a directory, or an archive of one, whose root
-holds an `hmz.toml`. It says which of four things the directory is::
+A flow, a flowverse, an env driver and a harness driver are each a directory, or an archive
+of one, whose root holds an `hmz.toml`. It says which of five things the directory is::
 
     format = "0"
-    type = "flow"   # or "flowverse", "env-driver", "ref"
+    type = "flow"   # or "flowverse", "env-driver", "harness-driver", "ref"
 
 A `flow` names itself by an `id` and declares every entry point it has under `[entries.<key>]`,
 each a `function` written `<module>:<attr>` with the module a dotted path from the flow's root
@@ -17,14 +17,20 @@ are opened by: it names itself by an `id`, the object implementing the driver un
 `[driver]`, written `<module>:<attr>` as an entry point's function is, what it can give an env
 (`env-mixins`, `pool`, `here-default`), and the PEP 508 `dependencies` installed beside it.
 
-A `ref` stands for one of the other three that is somewhere else. Its `[ref]` table says
+A `harness-driver` is what drives one coding agent CLI -- the `claude` of
+`-a coder=claude/...`: it names itself by an `id`, the object implementing
+:class:`hmz.harnessdrivers.HarnessDriver` under `[driver]`, written as an env driver's object
+is, the names it also answers to (`aliases`), what it serves a flow (`agent-mixins`,
+`reflective`, `environment`), and the PEP 508 `dependencies` installed beside it.
+
+A `ref` stands for one of the other four that is somewhere else. Its `[ref]` table says
 which type that is, `of`, and where it is, `url`::
 
     format = "0"
     type = "ref"
 
     [ref]
-    of = "flow"   # or "flowverse", "env-driver"
+    of = "flow"   # or "flowverse", "env-driver", "harness-driver"
     url = "git+https://github.com/humanfia/flows#ralph_loop"
 
 What a ref stands for is told by `of` alone, without fetching it; once it is fetched, its
@@ -77,6 +83,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterator
 
 __all__ = [
+    "AGENT_MIXINS",
     "ARCHIVES",
     "FILE",
     "FORMAT",
@@ -88,6 +95,8 @@ __all__ = [
     "Flow",
     "Flowverse",
     "Found",
+    "HarnessDriver",
+    "HarnessDriverTable",
     "Manifest",
     "ManifestError",
     "Of",
@@ -115,13 +124,30 @@ FILE = "hmz.toml"
 FORMAT = "0"
 
 #: What an `hmz.toml` may say it is.
-TYPES = ("flow", "flowverse", "env-driver", "ref")
+TYPES = ("flow", "flowverse", "env-driver", "harness-driver", "ref")
 
 #: What a ref may stand for, as its `of` says: every type but `ref` itself.
-type Of = Literal["flow", "flowverse", "env-driver"]
+type Of = Literal["flow", "flowverse", "env-driver", "harness-driver"]
 
 #: The same, as a tuple of the names.
-OF: tuple[Of, ...] = ("flow", "flowverse", "env-driver")
+OF: tuple[Of, ...] = ("flow", "flowverse", "env-driver", "harness-driver")
+
+#: The agent mixins of `hmz.flows` a harness may serve, by the name `agent-mixins` gives each:
+#: `fork` is `ForkAgentMixin`, `ask-user-hook` is `AskUserHookAgentMixin`, and so on, each the
+#: class's name in kebab case without `AgentMixin`. Which class each is, is
+#: :data:`hmz.runtime.flowing.spi.AGENT_MIXINS`.
+AGENT_MIXINS = (
+    "fork-in-place",
+    "fork",
+    "blocking-pre-tool-use-hook",
+    "goal-command",
+    "loop-command",
+    "steering",
+    "permission-request-hook",
+    "subagent-start-hook",
+    "subagent-stop-hook",
+    "ask-user-hook",
+)
 
 #: The archives a flow or a flowverse may come as, by the end of the file's name.
 ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz")
@@ -131,6 +157,10 @@ _ID = re.compile("[a-z][a-z0-9_-]*")
 
 #: What an env driver may be called: what `-e <driver>@<runtime>/<path>` names it by.
 _DRIVER = re.compile("[a-z][a-z0-9-]*")
+
+#: What a harness may be called, and each name it also answers to: what `-a <role>=<id>/...`
+#: names it by.
+_HARNESS = re.compile("[a-z][a-z0-9-]*")
 
 #: What a mixin an env driver can give is called, as a role's type names it.
 _MIXIN = re.compile("[a-z][a-z0-9_-]*")
@@ -496,34 +526,13 @@ class Driver(BaseModel):
         return self.object.partition(":")[2]
 
 
-class EnvDriver(_Located):
-    """An env driver.
-
-    Attributes:
-      id: What it is called by: `[a-z][a-z0-9-]*`, the driver of `-e <id>@<runtime>/...`.
-      name: What it is shown as.
-      description: One line about it.
-      url: Where it is published, or None.
-      driver: Its `[driver]`.
-      dependencies: The PEP 508 requirements installed beside it, each as written.
-      requires_python: The PEP 440 versions of Python it runs on, as `requires-python`
-        says them, or None for any.
-    """
+class _Packaged(_Located):
+    """A package of code Humanize imports: what it depends on, and the Pythons it runs on."""
 
     model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
 
-    type: Literal["env-driver"]
-    id: str
-    driver: Driver
     dependencies: tuple[str, ...] = ()
     requires_python: str | None = Field(default=None, alias="requires-python")
-
-    @field_validator("id")
-    @classmethod
-    def _id(cls, value: str) -> str:
-        if not _DRIVER.fullmatch(value):
-            raise ValueError(f"{value!r} is not an env driver id: {_DRIVER.pattern}")
-        return value
 
     @field_validator("dependencies")
     @classmethod
@@ -563,6 +572,161 @@ class EnvDriver(_Located):
         return SpecifierSet(self.requires_python).contains(version, prereleases=True)
 
 
+class EnvDriver(_Packaged):
+    """An env driver.
+
+    Attributes:
+      id: What it is called by: `[a-z][a-z0-9-]*`, the driver of `-e <id>@<runtime>/...`.
+      name: What it is shown as.
+      description: One line about it.
+      url: Where it is published, or None.
+      driver: Its `[driver]`.
+      dependencies: The PEP 508 requirements installed beside it, each as written.
+      requires_python: The PEP 440 versions of Python it runs on, as `requires-python`
+        says them, or None for any.
+    """
+
+    type: Literal["env-driver"]
+    id: str
+    driver: Driver
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, value: str) -> str:
+        if not _DRIVER.fullmatch(value):
+            raise ValueError(f"{value!r} is not an env driver id: {_DRIVER.pattern}")
+        return value
+
+
+class HarnessDriverTable(BaseModel):
+    """What a harness's `[driver]` says it is and serves.
+
+    Attributes:
+      object: `<module>:<attr>`, the module a dotted path from the harness's root -- or from
+        Humanize's own, for one of Humanize's -- and the attribute the object implementing
+        :class:`hmz.harnessdrivers.HarnessDriver`: an instance, or a class made with no arguments.
+      aliases: The other names `-a` may call it by, besides its id.
+      agent_mixins: The agent mixins of `hmz.flows` its agents serve, as `agent-mixins` names
+        them from :data:`AGENT_MIXINS`.
+      reflective: The modes of a reflective tool it takes: `mcp` for the flow's tools handed
+        over as MCP servers or functions, `cli` for programs on a shell it has.
+      environment: Whether its turns work in an environment: False for a harness that starts
+        no program and works nowhere -- a model called from Humanize's own process -- whose
+        turns are given no `env`.
+    """
+
+    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+
+    object: str
+    aliases: tuple[str, ...] = ()
+    agent_mixins: tuple[str, ...] = Field(default=(), alias="agent-mixins")
+    reflective: tuple[Literal["cli", "mcp"], ...] = ("cli", "mcp")
+    environment: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def _shell(cls, value: Any) -> Any:
+        """Takes `mcp` alone by default for a driver working nowhere, which has no shell."""
+        said: object = value
+        if (
+            isinstance(said, dict)
+            and cast("dict[str, object]", said).get("environment") is False
+            and "reflective" not in said
+        ):
+            return {**cast("dict[str, object]", said), "reflective": ("mcp",)}
+        return value
+
+    @model_validator(mode="after")
+    def _nowhere(self) -> HarnessDriverTable:
+        if not self.environment and "cli" in self.reflective:
+            raise ValueError(
+                "reflective names cli, and a driver with environment = false has no shell"
+            )
+        return self
+
+    @field_validator("object")
+    @classmethod
+    def _object(cls, value: str) -> str:
+        return _pointed(value, "<module>:<object>, as claude_harness:Claude is")
+
+    @field_validator("aliases")
+    @classmethod
+    def _aliases(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for one in value:
+            if not _HARNESS.fullmatch(one):
+                raise ValueError(f"{one!r} is not a harness alias: {_HARNESS.pattern}")
+        if len(set(value)) != len(value):
+            raise ValueError("aliases names one name twice")
+        return value
+
+    @field_validator("agent_mixins")
+    @classmethod
+    def _mixins(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for one in value:
+            if one not in AGENT_MIXINS:
+                raise ValueError(
+                    f"{one!r} is not an agent mixin: one of {', '.join(AGENT_MIXINS)}"
+                )
+        if len(set(value)) != len(value):
+            raise ValueError("agent-mixins names a mixin twice")
+        return value
+
+    @field_validator("reflective")
+    @classmethod
+    def _reflective(
+        cls, value: tuple[Literal["cli", "mcp"], ...]
+    ) -> tuple[Literal["cli", "mcp"], ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("reflective names a mode twice")
+        return value
+
+    @property
+    def module(self) -> str:
+        """The module, as a dotted path from the harness's root."""
+        return self.object.partition(":")[0]
+
+    @property
+    def attr(self) -> str:
+        """The object's name in its module."""
+        return self.object.partition(":")[2]
+
+
+class HarnessDriver(_Packaged):
+    """A harness: what drives one coding agent CLI.
+
+    Attributes:
+      id: What it is called by: `[a-z][a-z0-9-]*`, the harness of `-a <role>=<id>/...`.
+      name: What it is shown as: the product's own name, `Claude Code`.
+      description: One line about it.
+      url: Where it is published, or None.
+      driver: Its `[driver]`.
+      dependencies: The PEP 508 requirements installed beside it, each as written.
+      requires_python: The PEP 440 versions of Python it runs on, or None for any.
+    """
+
+    type: Literal["harness-driver"]
+    id: str
+    driver: HarnessDriverTable
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, value: str) -> str:
+        if not _HARNESS.fullmatch(value):
+            raise ValueError(f"{value!r} is not a harness id: {_HARNESS.pattern}")
+        return value
+
+    @model_validator(mode="after")
+    def _named_once(self) -> HarnessDriver:
+        if self.id in self.driver.aliases:
+            raise ValueError(f"aliases names {self.id}, which is its id already")
+        return self
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Every name `-a` may call it by: its id, then its aliases."""
+        return (self.id, *self.driver.aliases)
+
+
 class Target(BaseModel):
     """What a ref's `[ref]` says: what it stands for, and where that is.
 
@@ -584,7 +748,7 @@ class Target(BaseModel):
 
 
 class Ref(_Manifest):
-    """A flow, a flowverse or an env driver that is somewhere else.
+    """A flow, a flowverse, an env driver or a harness driver that is somewhere else.
 
     Attributes:
       ref: Its `[ref]`.
@@ -610,12 +774,17 @@ class Ref(_Manifest):
 
 
 #: Everything an `hmz.toml` may say it is.
-type Said = Flow | Flowverse | EnvDriver | Ref
+type Said = Flow | Flowverse | EnvDriver | HarnessDriver | Ref
 
 #: What an `hmz.toml` says, told apart by its `type`.
-Manifest = Annotated[Flow | Flowverse | EnvDriver | Ref, Field(discriminator="type")]
+Manifest = Annotated[
+    Flow | Flowverse | EnvDriver | HarnessDriver | Ref,
+    Field(discriminator="type"),
+]
 
-_MANIFEST: TypeAdapter[Flow | Flowverse | EnvDriver | Ref] = TypeAdapter(Manifest)
+_MANIFEST: TypeAdapter[Flow | Flowverse | EnvDriver | HarnessDriver | Ref] = (
+    TypeAdapter(Manifest)
+)
 
 
 def followed(of: Of, said: Said, where: str) -> Said:
