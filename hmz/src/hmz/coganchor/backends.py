@@ -68,7 +68,6 @@ __all__ = [
     "installing",
     "journalled",
     "named",
-    "owned",
     "profiles",
     "program",
     "reachable",
@@ -873,25 +872,6 @@ def _speaks(name: str) -> Profile:
         # is all that can be known of its model API: see :func:`declared`.
         hosts=declared(name)[0],
     )
-
-
-def owned(cli: str) -> bool:
-    """Whether an account of a backend is made by its own ways alone, as litellm's is.
-
-    A backend whose driver says so (:class:`~hmz.coganchor.harnessed.Accounting`, `own`) is
-    handed its account on the call rather than an environment, and only the ways it names
-    are offered for it.
-
-    Args:
-      cli: The backend, by any name it answers to.
-
-    Returns:
-      Whether it is such a backend.
-    """
-    from hmz.coganchor import harnessed
-
-    packaged = harnessed.capable(cli, harnessed.CanAccount)
-    return packaged is not None and packaged.accounting().ways == "own"
 
 
 def serves(env: Mapping[str, str], backend: str) -> dict[str, str] | None:

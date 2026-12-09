@@ -36,7 +36,7 @@ use crate::detach;
 use crate::exit;
 
 /// The controller protocol version, a version of SemVer.
-pub const PROTOCOL: &str = "1.0.0";
+pub const PROTOCOL: &str = "2.0.0";
 
 /// What the controller says it is: `coganchor <version>`.
 pub const VERSION: &str = concat!("coganchor ", env!("CARGO_PKG_VERSION"));

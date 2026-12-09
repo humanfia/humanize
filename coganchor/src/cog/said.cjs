@@ -2,11 +2,15 @@
 // on, patched from inside so that what its turn actually does -- the processes it starts, the
 // files it reads and writes, the connections it opens -- is said out loud to Humanize.
 //
+// Written by the cog into the directory of a turn given `--preload` (coganchor(1)), and named
+// in the variable `--preload` names: what it says goes to the cog as a callback connection of
+// kind `said`, and from there to the flow the turn is the agent of.
+//
 // CommonJS because `--require` takes CommonJS, and it is `--require` that puts this here:
 // `NODE_OPTIONS="--require <this file>"` is read by Node before the CLI's own entry point, so
 // every patch below is in place before the CLI has run a line. Which is also the whole of its
 // reach -- a CLI shipped as a compiled binary has no Node to load this into, and
-// `hmz.coganchor.backends` is where it is written down which of them do.
+// `hmz.harnessdrivers` is where it is written down which of them do.
 //
 // Three rules govern everything here, and each of them is the reason for code that would
 // otherwise read as overcautious:
@@ -30,13 +34,14 @@
 //     variables, reports nothing, and hands nothing on to anything it runs in turn.
 "use strict";
 
-// Where to report, as `hmz.coganchor.agents.preload` names the socket it is listening on. Unset means
-// there is nobody to report to, which is how any other Node program on this machine loads this
-// file -- a child that kept it, a `node` somebody ran by hand -- and does nothing at all.
-const AT = "HMZ_PRELOAD_AT";
+// Where to report: the turn's callback token and the cog's socket, as `<token>:<socket>`. Unset
+// means there is nobody to report to, which is how any other Node program on this machine
+// loads this file -- a `node` somebody ran by hand -- and does nothing at all.
+const AT = "HMZ_CALLBACK";
 
 // The variable this file arrived through, which is trimmed back to whatever else was in it by
-// any process that is not the program the layer was put here for.
+// any process that is not the program the layer was put here for. The cog writes the one
+// `--preload` names here as it writes this file.
 const OPTIONS = "NODE_OPTIONS";
 
 // Which program the layer was put here for, written by the first process to load it so that
@@ -65,10 +70,13 @@ const LIMIT = 100000;
 const LONGEST = 4096;
 
 function start() {
-  const at = process.env[AT];
-  if (!at) {
+  const callback = process.env[AT] || "";
+  const colon = callback.indexOf(":");
+  if (colon <= 0) {
     return;
   }
+  const token = callback.slice(0, colon);
+  const at = callback.slice(colon + 1);
   const net = require("node:net");
   // Captured before anything below is patched, so that the one connection this file makes is
   // not a connection this file reports -- which would be a report that makes another report.
@@ -113,6 +121,16 @@ function start() {
     carrying = null;
   });
   connecting.call(carrying, at);
+  // The first line says what this connection is: the turn's, and a report of what it did.
+  // Said at once, below, rather than with the first report: a connection that says nothing
+  // for a while is one the cog closes. Nothing else goes before it has gone whole.
+  const greeting =
+    JSON.stringify({
+      jsonrpc: "2.0",
+      method: "callback.hello",
+      params: { token: token, kind: "said" },
+    }) + "\n";
+  let greeted = false;
   // Never what keeps this process alive: a CLI whose work is done must exit whether or not
   // anybody is still reading what it said.
   carrying.unref();
@@ -126,6 +144,24 @@ function start() {
     carrying._handle && typeof carrying._handle.fd === "number" && carrying._handle.fd >= 0
       ? carrying._handle.fd
       : null;
+  try {
+    greets();
+  } catch {
+    // Not gone yet: tried again before the first report.
+  }
+
+  // Says the greeting, once; throws, as a report's write does, where it did not go.
+  function greets() {
+    if (greeted) {
+      return;
+    }
+    if (fd === null) {
+      carrying.write(greeting);
+    } else {
+      writing(fd, greeting);
+    }
+    greeted = true;
+  }
 
   function report(did, what) {
     if (carrying === null || telling || said >= LIMIT) {
@@ -160,6 +196,7 @@ function start() {
   // up to say what it did is worse than not saying it.
   function writes(what) {
     try {
+      greets();
       const line = JSON.stringify(what) + "\n";
       if (fd === null) {
         carrying.write(line);
@@ -339,8 +376,9 @@ function belongs(fs, path, file) {
 
 // Somebody else's program, which this layer is not about. The `--require` is taken back out of
 // `NODE_OPTIONS` -- that one and nothing else, so a `--max-old-space-size` somebody set stays
-// exactly as they set it -- and the two variables of ours go with it, so that whatever this
-// program runs in turn finds nothing here at all.
+// exactly as they set it -- and the variable of ours goes with it, so that whatever this
+// program runs in turn finds nothing of this file. The turn's callback variable stays, being
+// the turn's rather than this file's.
 function mine() {
   const held = process.env[OPTIONS] || "";
   const left = held
@@ -352,7 +390,6 @@ function mine() {
   } else {
     delete process.env[OPTIONS];
   }
-  delete process.env[AT];
   delete process.env[IN];
 }
 

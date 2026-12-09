@@ -48,7 +48,6 @@ from hmz.harnessdrivers.engine import (
     arriving,
     merged,
     merger,
-    preloaded,
 )
 
 if TYPE_CHECKING:
@@ -586,7 +585,7 @@ class PiSession(StreamSessionBase):
         return argv
 
     def _environment(self) -> Mapping[str, str]:
-        """What a turn is run with: the provider's, where node may cache pi, and the preload.
+        """What a turn is run with: the provider's, and where node may cache pi.
 
         Returns:
           Those variables. `NODE_COMPILE_CACHE` is left exactly as it was found where somebody has
@@ -594,10 +593,7 @@ class PiSession(StreamSessionBase):
           theirs is the cache they meant -- is not set at all for a turn that lands somewhere
           else, since the path would name a directory on this machine rather than on the one the
           turn runs on, and is not set for an agent configured `compiled=False`, which is the
-          way out of the one thing here Humanize decided rather than read off pi. The preload is
-          there for an agent something is listening to and absent otherwise, which
-          :mod:`hmz.coganchor.agents.preload` decides: pi runs on Node, so what a turn of it runs,
-          reads, writes and opens can be read from inside the process taking it.
+          way out of the one thing here Humanize decided rather than read off pi.
         """
         added = dict(super()._environment())
         chosen = added.get(_COMPILED) or os.environ.get(_COMPILED)
@@ -610,7 +606,7 @@ class PiSession(StreamSessionBase):
             # refused: the compile it would have saved is all that is lost.
             with contextlib.suppress(OSError):
                 added[_COMPILED] = str(machine().joinpath(*_CACHE))
-        return preloaded(self._agent, added)
+        return added
 
     def _extension(self) -> Path:
         """The extension registering the flow's callbacks, written for the process to start.

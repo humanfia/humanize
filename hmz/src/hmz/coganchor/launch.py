@@ -57,11 +57,15 @@ class Launch(list[str]):
         None for none.
       fence: The fence it is held to, as `{"policy": <fence>, "sandbox": <backend>}`, the
         backend there only where this machine's settings name one; None for none.
+      callbacks: Where the callbacks of a program under it are answered, as the controller's
+        `turns.start` takes them: `{"callbacks": <handle>, "clis": [...], "preload": <var>}`;
+        None for a program that makes none.
     """
 
     cog: dict[str, Any] | None
     cred: dict[str, list[list[str]]] | None
     fence: dict[str, Any] | None
+    callbacks: dict[str, Any] | None
 
     def __init__(
         self,
@@ -70,11 +74,13 @@ class Launch(list[str]):
         cog: Mapping[str, Any] | None = None,
         cred: Mapping[str, list[list[str]]] | None = None,
         fence: Mapping[str, Any] | None = None,
+        callbacks: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(argv)
         self.cog = dict(cog) if cog is not None else None
         self.cred = dict(cred) if cred is not None else None
         self.fence = dict(fence) if fence is not None else None
+        self.callbacks = dict(callbacks) if callbacks is not None else None
 
     @classmethod
     def of(cls, argv: Iterable[str]) -> Launch:
@@ -86,7 +92,12 @@ class Launch(list[str]):
     @property
     def held(self) -> bool:
         """Whether coganchor holds it under anything, and so whether the controller runs it."""
-        return self.cog is not None or self.cred is not None or self.fence is not None
+        return (
+            self.cog is not None
+            or self.cred is not None
+            or self.fence is not None
+            or self.callbacks is not None
+        )
 
     def fenced(self, fence: Fence) -> Launch:
         """This launch, held inside `fence` as well, by the backend the settings choose."""
@@ -96,7 +107,15 @@ class Launch(list[str]):
         wrap: dict[str, Any] = {"policy": json.loads(fence.dumps())}
         if backend != AUTO:
             wrap["sandbox"] = backend
-        return Launch(self, cog=self.cog, cred=self.cred, fence=wrap)
+        return Launch(
+            self, cog=self.cog, cred=self.cred, fence=wrap, callbacks=self.callbacks
+        )
+
+    def calling(self, callbacks: Mapping[str, Any] | None) -> Launch:
+        """This launch, its callbacks answered where `callbacks` says, or by none."""
+        return Launch(
+            self, cog=self.cog, cred=self.cred, fence=self.fence, callbacks=callbacks
+        )
 
     def spec(self) -> dict[str, Any]:
         """What the controller's `turns.start` is asked, less where and with what."""
@@ -105,10 +124,14 @@ class Launch(list[str]):
             "argv": list(self),
             "cred": self.cred,
             "fence": self.fence,
+            "callbacks": self.callbacks,
         }
 
     def __repr__(self) -> str:
-        return f"Launch({list(self)!r}, cog={self.cog!r}, cred={self.cred!r}, fence={self.fence!r})"
+        return (
+            f"Launch({list(self)!r}, cog={self.cog!r}, cred={self.cred!r}, "
+            f"fence={self.fence!r}, callbacks={self.callbacks!r})"
+        )
 
 
 def spawnable(argv: Sequence[str]) -> list[str]:
@@ -244,8 +267,8 @@ def run(
         )
     texted = bool(text or encoding or errors)
     fed = input.encode(encoding or "utf-8") if isinstance(input, str) else input
-    if launch.cog is not None:
-        # Anchored: a turn like any other, since only a turn has a cog.
+    if launch.cog is not None or launch.callbacks is not None:
+        # Anchored, or calling back: a turn like any other, as only a turn has either.
         started = popen(
             launch,
             stdin=subprocess.PIPE if fed is not None else subprocess.DEVNULL,
@@ -562,6 +585,7 @@ def _started(
         list(launch),
         cred=launch.cred,
         fence=launch.fence,
+        callbacks=launch.callbacks,
         env=dict(env) if env is not None else dict(os.environ),
         cwd=os.fspath(cwd)
         if cwd is not None
@@ -654,6 +678,7 @@ def main(argv: Sequence[str]) -> int:
         cog=cog,
         cred=said.get("cred"),
         fence=said.get("fence"),
+        callbacks=said.get("callbacks"),
     )
     return carried(launch)
 

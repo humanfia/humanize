@@ -44,7 +44,8 @@ use crate::proto::{Meta, RemoteError, hello_fences, json};
 
 use local::{join, joined, normpath};
 pub use remote::Signals;
-use remote::{Interrupted, Io, Remote, SETTLING, Watched, drives, exchanged, ran};
+pub(crate) use remote::{Feed, SETTLING};
+use remote::{Interrupted, Io, Remote, Watched, drives, exchanged, ran};
 use scripts::{BACK, FIND_PROGRAM, MAKE_SESSION, PACK, PATH_OF, READ_BACK, SCRIPT, SWEEP, Spec};
 use scripts::{WRITE_PRIVATELY, WRITE_WHOLE, sh};
 
@@ -224,6 +225,7 @@ fn turn(
     io: &mut Io<'_>,
     left: &mut Left,
 ) -> anyhow::Result<i32> {
+    let mut environ = environ;
     let workspace = &config.workspace;
     remote.start()?;
     if remote.interrupts() > 0 {
@@ -285,12 +287,39 @@ fn turn(
     {
         write.push(Value::from(left.session.clone()));
     }
-    if !config.paths.is_empty() {
+    let mut paths = config.paths.clone();
+    // The turn's callbacks, carried back from its directory there by a relay of its own; in
+    // its environment rather than on its command line, where the token would be anybody's.
+    let relay = match &config.relayed {
+        Some(relayed) => {
+            let relay = Relay::started(remote, relayed, workspace)?;
+            environ.insert(
+                crate::cog::callbacks::VARIABLE.into(),
+                Value::from(format!("{}:{}/s", relayed.token, relay.dir)),
+            );
+            if let Some(variable) = &relayed.preload {
+                let before = environ.get(variable).and_then(Value::as_str).unwrap_or("");
+                let after = crate::cog::callbacks::preloading(Path::new(&relay.dir), before);
+                environ.insert(variable.clone(), Value::from(after));
+            }
+            paths.insert(0, relay.dir.clone());
+            Some(relay)
+        }
+        None => None,
+    };
+    if let (Some(relay), Some(Value::Array(rules))) = (
+        &relay,
+        fence.as_mut().and_then(|told| told.get_mut("rules")),
+    ) {
+        // What the directory's `coganchor` links to, which the CLI runs inside its fence.
+        rules.push(serde_json::json!([relay.exe, "read"]));
+    }
+    if !paths.is_empty() {
         // Put ahead of the target's own `PATH`, which is only known there; and let past the
         // fence, as the turn's own directory is.
-        said.insert("PATH".into(), path_first(remote, &config.paths, workspace)?);
+        said.insert("PATH".into(), path_first(remote, &paths, workspace)?);
         if let Some(Value::Array(write)) = fence.as_mut().and_then(|told| told.get_mut("write")) {
-            write.extend(config.paths.iter().cloned().map(Value::from));
+            write.extend(paths.iter().cloned().map(Value::from));
         }
     }
     info!("driving {program} on {whence}");
@@ -298,6 +327,66 @@ fn turn(
     argv.push(program);
     argv.extend(command[1..].iter().map(|word| json::from_os(word)));
     drives(remote, &argv, started_in, environ, fence.as_ref(), io)
+}
+
+/// A native turn's relay on the target (`coganchor internal relay`), carrying the callbacks
+/// made there to the cog's socket until it is dropped ([`crate::cog::relay`]).
+struct Relay {
+    /// The turn's directory there.
+    dir: String,
+    /// The `coganchor` there it runs as, which the directory's links to.
+    exe: String,
+    feed: std::sync::Arc<dyn Feed>,
+}
+
+impl Relay {
+    /// Starts the relay with the `coganchor` serving the anchor there, and waits for it to say
+    /// where the turn's directory is.
+    fn started(
+        remote: &dyn Remote,
+        relayed: &crate::cog::config::Relayed,
+        workspace: &str,
+    ) -> anyhow::Result<Relay> {
+        let exe = remote
+            .info()
+            .get("exe")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if exe.is_empty() {
+            anyhow::bail!("the target cannot say where its coganchor is, to carry callbacks");
+        }
+        let mut argv = vec![exe.clone(), "internal".into(), "relay".into()];
+        for name in &relayed.clis {
+            argv.push(format!("--cli={name}"));
+        }
+        if let Some(variable) = &relayed.preload {
+            argv.push(format!("--preload={variable}"));
+        }
+        let running = remote.exec(remote::request(&argv, workspace, Meta::new(), None))?;
+        let Some(begun) = crate::cog::relay::begun(&running.events) else {
+            anyhow::bail!("the target's relay of the turn's callbacks ended before it began");
+        };
+        let feed = std::sync::Arc::clone(&running.feed);
+        let socket = relayed.socket.clone();
+        std::thread::Builder::new()
+            .name("hmz-relay".into())
+            .spawn(move || {
+                crate::cog::relay::spliced(running.events, begun.rest, running.feed, socket);
+            })?;
+        Ok(Relay {
+            dir: begun.dir,
+            exe,
+            feed,
+        })
+    }
+}
+
+impl Drop for Relay {
+    fn drop(&mut self) {
+        // The end of its input is the relay's end: it takes the directory away and exits.
+        let _ = self.feed.end();
+    }
 }
 
 /// `PATH` on the target with `paths` put ahead of it: what a command run there is given now.

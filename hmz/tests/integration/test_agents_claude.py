@@ -493,10 +493,8 @@ def test_a_pre_tool_use_hook_is_served_to_claude_s_own_hook_table(
     assert decided["permissionDecisionReason"] == "never that"
     assert seen == ["rm -rf /"]
     settings = json.loads(claude.calls()[0].flag("--settings") or "{}")
-    assert shlex.split(settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"])[
-        2:5
-    ] == [
-        "hmz",
+    assert shlex.split(settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]) == [
+        "coganchor",
         "internal",
         "hook",
     ]

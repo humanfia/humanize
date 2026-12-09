@@ -11,6 +11,10 @@
 //! notifications, in base64, and its end as `turns.exited`; stopping it ends its channel, which
 //! ends the turn and nothing else the cog runs.
 //!
+//! A turn started with `callbacks`, a handle of some session's (`callbacks.open`), is given the
+//! cog's turn option `callbacks` (with its `clis` and `preload`), and every `turn.callback` its
+//! cog makes is called of that session as `callbacks.call` ([`Called`]).
+//!
 //! `procs.run` runs its program under a plain cog of its own, `coganchor cog --plain`, or as
 //! itself where nothing holds it.
 
@@ -43,7 +47,85 @@ const STOPPING: Duration = Duration::from_secs(5);
 const OUTPUT_MOST: usize = 8 * 1024 * 1024;
 
 /// The keys of a turn's `cog` the controller says itself, never a turn.
-const THE_CONTROLLERS: [&str; 5] = ["check", "control", "log-level", "plain", "sandbox"];
+const THE_CONTROLLERS: [&str; 8] = [
+    "callbacks",
+    "check",
+    "cli",
+    "control",
+    "log-level",
+    "plain",
+    "preload",
+    "sandbox",
+];
+
+/// Where a turn's callbacks are called: the handle, and the turn options it gives the turn.
+struct Called {
+    handle: String,
+    clis: Vec<String>,
+    preload: Option<String>,
+}
+
+impl Called {
+    /// A call's `callbacks`, `clis` and `preload`, where it names an open handle.
+    fn of(session: &Session, p: &Params) -> Result<Option<Called>, Fault> {
+        let clis = match p.get("clis") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(_) => p.texts("clis")?,
+        };
+        let preload = p.opt_text("preload")?;
+        let Some(handle) = p.opt_text("callbacks")? else {
+            if !clis.is_empty() || preload.is_some() {
+                return Err(Fault::params(
+                    "turns.start takes clis and preload only with callbacks.",
+                ));
+            }
+            return Ok(None);
+        };
+        if let Some(name) = clis.iter().find(|name| !crate::cog::callbacks::plain(name)) {
+            return Err(Fault::params(format!(
+                "turns.start takes clis as file names: not {name:?}."
+            )));
+        }
+        if session.controller.callbacks(&handle).is_none() {
+            return Err(Fault::missing(format!("There is no callbacks {handle}.")));
+        }
+        Ok(Some(Called {
+            handle,
+            clis,
+            preload,
+        }))
+    }
+
+    /// The turn options it gives the turn, added to `options`.
+    fn give(&self, options: &mut Map<String, Value>) {
+        options.insert("callbacks".into(), Value::Bool(true));
+        if !self.clis.is_empty() {
+            options.insert("cli".into(), json!(self.clis));
+        }
+        if let Some(preload) = &self.preload {
+            options.insert("preload".into(), Value::from(preload.clone()));
+        }
+    }
+
+    /// What answers the cog's `turn.callback`: `callbacks.call` of the handle's session.
+    fn callee(self, controller: Arc<super::server::Controller>) -> super::link::Callee {
+        let handle = self.handle;
+        Arc::new(move |asked: Value| {
+            let (controller, handle) = (Arc::clone(&controller), handle.clone());
+            Box::pin(async move {
+                let session = controller
+                    .callbacks(&handle)
+                    .ok_or_else(|| Fault::missing(format!("There is no callbacks {handle}.")))?;
+                let mut params = match asked {
+                    Value::Object(params) => params,
+                    _ => Map::new(),
+                };
+                params.insert("callbacks".into(), Value::from(handle));
+                session.call("callbacks.call", Value::Object(params)).await
+            })
+        })
+    }
+}
 
 /// A turn, running or ended; it is the session's until the session ends.
 pub struct Turn {
@@ -124,8 +206,19 @@ pub async fn able(p: &Params) -> Result<Value, Fault> {
 /// `turns.start {cog?, argv, cwd?, env?, cred?, fence?, tty?, winsize?}` -> `{turn, sub, pid?}`.
 pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&[
-        "cog", "argv", "cwd", "env", "cred", "fence", "tty", "winsize",
+        "cog",
+        "argv",
+        "cwd",
+        "env",
+        "cred",
+        "fence",
+        "tty",
+        "winsize",
+        "callbacks",
+        "clis",
+        "preload",
     ])?;
+    let called = Called::of(session, p)?;
     let argv = p.texts("argv")?;
     if argv.is_empty() {
         return Err(Fault::params("turns.start needs a program in argv."));
@@ -151,13 +244,16 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         }
         merge(&mut options, "map", held.maps);
         merge(&mut options, "redirect", held.keeps);
+        if let Some(called) = &called {
+            called.give(&mut options);
+        }
         asked.insert("options".into(), Value::Object(options));
         here(p, &mut asked)?;
         let local = Target::parse("local").map_err(Fault::internal)?;
         let cog = attached(session, &local).await?;
-        return begun(session, cog, None, asked).await;
+        return begun(session, cog, None, asked, called).await;
     };
-    start_cog(session, p, cog, argv, asked).await
+    start_cog(session, p, cog, argv, asked, called).await
 }
 
 /// The call's `cwd` and `env`, or this controller's own, as a turn on this machine is given
@@ -209,16 +305,22 @@ async fn attached(session: &Arc<Session>, harness: &Target) -> Result<Arc<Node>,
 }
 
 /// Asks the cog on `cog` for the turn `asked` says, and holds it as the session's; `targeted`
-/// is what a turn with a target holds beside it, ended with it if the cog refuses.
+/// is what a turn with a target holds beside it, ended with it if the cog refuses; `called`,
+/// where its callbacks are called.
 async fn begun(
     session: &Arc<Session>,
     cog: Arc<Node>,
     targeted: Option<Targeted>,
     mut asked: Map<String, Value>,
+    called: Option<Called>,
 ) -> Result<Value, Fault> {
     let controller = &session.controller;
     let (turn, sub) = (controller.next("turn"), controller.next("sub"));
     asked.insert("turn".into(), Value::from(turn.clone()));
+    if let Some(called) = called {
+        // Before the turn is asked for: a program may call back as soon as it is forked.
+        cog.answering(called.callee(Arc::clone(controller)));
+    }
     let heard = cog.listen(&format!("turn:{turn}"));
     let answer = match cog.call("turn.start", Value::Object(asked)).await {
         Ok(answer) => answer,
@@ -526,6 +628,7 @@ async fn start_cog(
     cog: Map<String, Value>,
     argv: Vec<String>,
     mut asked: Map<String, Value>,
+    called: Option<Called>,
 ) -> Result<Value, Fault> {
     let mut options = cog.clone();
     let mut written = crate::cog::options::written(&p.method, "cog", &cog, &THE_CONTROLLERS)
@@ -632,7 +735,11 @@ async fn start_cog(
             },
         )
     };
-    asked.insert("options".into(), Value::Object(options.clone()));
+    let mut given = options.clone();
+    if let Some(called) = &called {
+        called.give(&mut given);
+    }
+    asked.insert("options".into(), Value::Object(given));
     asked.insert("target_edge".into(), Value::from(edge));
     let targeted = Targeted {
         anchor,
@@ -643,7 +750,7 @@ async fn start_cog(
             argv,
         },
     };
-    begun(session, cog_node, Some(targeted), asked).await
+    begun(session, cog_node, Some(targeted), asked, called).await
 }
 
 /// Hands on what the session sends a turn, one call after another.

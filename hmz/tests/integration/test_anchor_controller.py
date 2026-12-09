@@ -124,7 +124,7 @@ def _ran(
 def test_a_client_is_greeted_with_the_protocol_and_the_controllers_pid(
     control: Controlled,
 ) -> None:
-    assert control.greeted["protocol"] == "1.0.0"
+    assert control.greeted["protocol"] == "2.0.0"
     assert isinstance(control.greeted["version"], str)
     os.kill(control.pid, 0)  # alive, and a process of this user's
 

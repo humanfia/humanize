@@ -80,7 +80,6 @@ from hmz.harnessdrivers.engine import (
     merged,
     merger,
     popen,
-    preloaded,
     run,
     say,
     signalled,
@@ -2163,16 +2162,16 @@ class KimiCodeCLIAgent(AgentBase):
         #: somebody else, and one set up with another fence starts another rather than going
         #: on running turns inside the walls the old one was put up with -- the fence is put
         #: around the daemon once, where it starts, and every session of the agent is a
-        #: session of that one process. With the flow's command lines on its PATH from
-        #: where the shelf was. And the flow's skills its virtual home was
+        #: session of that one process. With the flow's command lines on its PATH, as
+        #: the shelf held them. And the flow's skills its virtual home was
         #: built carrying: one carrying others is started again in a home carrying those. And
         #: the flow's own tools its `mcp.json` names, which Kimi reads as a session opens: one
-        #: offered others, or served from another socket, is started again naming those.
+        #: offered others is started again naming those.
         self._server_as: (
             tuple[
                 str,
                 Fence | None,
-                str,
+                tuple[str, ...],
                 tuple[str, ...],
                 tuple[object, ...],
             ]
@@ -2182,25 +2181,6 @@ class KimiCodeCLIAgent(AgentBase):
         #: The flow's tools as the daemon starting now is to be told of them, read once where
         #: it starts and handed to :meth:`virtual` from there; None while none is starting.
         self._naming: dict[str, Any] | None = None
-
-    def environment(self) -> Mapping[str, str]:
-        """What this agent's daemon is started with, plus the preload where one is wanted.
-
-        On the agent rather than on a session because the daemon is the agent's: one process holds
-        every conversation with it, so there is one runtime to load anything into and it is started
-        once, with this. :mod:`hmz.coganchor.agents.preload` is what decides whether one is wanted
-        -- Kimi Code is a Node program, so what a turn of it runs, reads, writes and opens can be
-        read from inside the process taking it.
-
-        Started once is also the whole of the catch: the question is asked where the daemon is
-        started, so a hook hung after that gets nothing from this backend for as long as the
-        agent lives. A backend that is a process a turn asks it again every turn.
-
-        Returns:
-          The provider's own variables, and the preload beside them for an agent something is
-          listening to.
-        """
-        return preloaded(self, dict(super().environment()))
 
     def natively(self, fence: Fence) -> Fence:
         """None of the fence, which Kimi has no way of holding itself to; plus its port.
@@ -2243,7 +2223,7 @@ class KimiCodeCLIAgent(AgentBase):
             if self._server is not None and self._server_as != (
                 self.node().name,
                 self.config.fence,
-                self.shelf.where(),
+                self.shelf.names(),
                 tuple(one.name for one in self.loaded),
                 self._offered(),
             ):
@@ -2282,7 +2262,7 @@ class KimiCodeCLIAgent(AgentBase):
                 # between the two reads would name the account this server is *not* signed
                 # into, and a server that believes it is already elsewhere is one nothing ever
                 # starts again.
-                account, pathed = self.node().name, self.shelf.where()
+                account, pathed = self.node().name, self.shelf.names()
                 lodged = tuple(one.name for one in self.loaded)
                 # Read once, and what the home is built naming: a session offering others on
                 # another thread in between would otherwise be a daemon recorded as naming
@@ -2296,7 +2276,7 @@ class KimiCodeCLIAgent(AgentBase):
                         "offered the flow's own tools -- they reach Kimi Code in the "
                         "mcp.json of a home this machine builds, and that home is built there"
                     )
-                offered = (names, self.toolbox.address()) if names else ()
+                offered = (names,) if names else ()
                 self._naming = _entries(self.toolbox.config()) if names else {}
                 self._listening = port or None
                 home: Home | None = None
@@ -2353,9 +2333,9 @@ class KimiCodeCLIAgent(AgentBase):
         )
 
     def _offered(self) -> tuple[object, ...]:
-        """What the flow's callbacks are for the daemon: their names, and where they are."""
+        """What the flow's callbacks are for the daemon: their names."""
         names = self.toolbox.names()
-        return (names, self.toolbox.address()) if names else ()
+        return (names,) if names else ()
 
     def stop(self) -> None:
         """Takes no further turn, and takes down the server the turn under way is waiting on."""

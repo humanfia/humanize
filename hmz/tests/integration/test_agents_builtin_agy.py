@@ -441,14 +441,10 @@ def test_an_account_naming_its_own_home_is_refused_before_its_first_turn(
 def test_the_plugin_carrying_the_flow_s_callbacks_is_let_through_its_fence(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    def address(_box: Toolbox) -> str:
-        return str(tmp_path / "sock")
-
     def config(_box: Toolbox, named: str = "humanize") -> dict[str, Any]:
         del named
         return {}
 
-    monkeypatch.setattr(Toolbox, "address", address)
     monkeypatch.setattr(Toolbox, "config", config)
     spawned = spawning(monkeypatch, answers=_answering(*_SAID))
     (tmp_path / "a").mkdir()

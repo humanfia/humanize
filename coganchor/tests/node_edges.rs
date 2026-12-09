@@ -201,7 +201,7 @@ impl Mesh {
         let index = self.start(plain(kind));
         let ctl = self.nodes[index].clone();
         let hello = ctl
-            .call("node.hello", json!({"protocol": "1.0.0"}))
+            .call("node.hello", json!({"protocol": "2.0.0"}))
             .await
             .unwrap();
         assert_eq!(hello["protocol"], control::PROTOCOL);
@@ -606,13 +606,13 @@ async fn the_control_channel_keeps_to_its_methods() {
         .unwrap_err();
     assert_eq!(early["code"], -32600);
     let old = ctl
-        .call("node.hello", json!({"protocol": "2.0.0"}))
+        .call("node.hello", json!({"protocol": "1.4.0"}))
         .await
         .unwrap_err();
     assert_eq!(old["code"], 426);
     assert_eq!(old["data"], json!({"protocol": control::PROTOCOL}));
     let hello = ctl
-        .call("node.hello", json!({"protocol": "1.0.0"}))
+        .call("node.hello", json!({"protocol": "2.0.0"}))
         .await
         .unwrap();
     assert_eq!(
@@ -667,7 +667,7 @@ async fn the_control_channel_keeps_to_its_methods() {
     assert_eq!(keeps["code"], 409);
     assert_eq!(keeps["message"], "A node keeps its role.");
     let hello = ctl
-        .call("node.hello", json!({"protocol": "1.0.0"}))
+        .call("node.hello", json!({"protocol": "2.0.0"}))
         .await
         .unwrap();
     assert_eq!(hello["exports"][0]["bucket"], "e0");
@@ -725,7 +725,7 @@ async fn an_anchor_started_with_exports_keeps_them() {
         ..plain(Role::Anchor)
     });
     let ctl = mesh.nodes[node].clone();
-    ctl.call("node.hello", json!({"protocol": "1.0.0"}))
+    ctl.call("node.hello", json!({"protocol": "2.0.0"}))
         .await
         .unwrap();
     let refused = ctl
@@ -771,7 +771,7 @@ async fn operations_go_to_the_ops_of_the_role() {
     });
     for (node, role) in [(anchor, "anchor"), (cog, "cog")] {
         let ctl = mesh.nodes[node].clone();
-        ctl.call("node.hello", json!({"protocol": "1.0.0"}))
+        ctl.call("node.hello", json!({"protocol": "2.0.0"}))
             .await
             .unwrap();
         ctl.call("node.configure", json!({"role": role}))
@@ -853,7 +853,7 @@ async fn many_channels_each_have_operations_of_their_own() {
     // Counted as open from the call on.
     assert_eq!(*open.borrow_and_update(), 2);
     for (index, ctl) in channels.iter().enumerate() {
-        ctl.call("node.hello", json!({"protocol": "1.0.0"}))
+        ctl.call("node.hello", json!({"protocol": "2.0.0"}))
             .await
             .unwrap();
         ctl.call("node.configure", json!({"role": "anchor"}))

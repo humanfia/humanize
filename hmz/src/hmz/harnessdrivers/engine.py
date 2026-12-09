@@ -12,8 +12,8 @@ A harness driver's agent subclasses one of the bases here, and its sessions one 
 Around them: the :class:`Event` a turn yields and its kinds, the hooks a flow hangs on an
 agent (:class:`Moment`, :class:`Occasion`, :class:`Verdict` ...), the helpers that start a
 program as a turn of this run starts one (:func:`popen`, :func:`run`), a CLI's home built for
-one run (:func:`merged`, :func:`merger`), the preload that watches a Node CLI from inside
-(:func:`preloaded`), the flow's own tools served to a CLI (:class:`Toolbox`, :func:`serve`),
+one run (:func:`merged`, :func:`merger`), the flow's own tools served to a CLI
+(:class:`Toolbox`, :func:`serve`),
 a skill as a listing of a CLI's says it (:class:`Skill`, :func:`shortened_skill`), and the
 session readers a trace is built
 of (:class:`Session`, :class:`Action`, ..., and :mod:`wire`, protobuf read by field number
@@ -124,7 +124,6 @@ from hmz.coganchor.agents.hooks import (
     arriving,
 )
 from hmz.coganchor.agents.native import NativeCommand
-from hmz.coganchor.agents.preload import preloaded
 from hmz.coganchor.agents.schemas import strict
 from hmz.coganchor.agents.skills import SKILLS, Loaded, Skill
 from hmz.coganchor.agents.skills import shortened as shortened_skill
@@ -237,7 +236,6 @@ __all__ = [
     "named",
     "natives",
     "popen",
-    "preloaded",
     "prices",
     "program",
     "programs",

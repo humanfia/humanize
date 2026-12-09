@@ -43,7 +43,19 @@ pub struct AnchorConfig {
     pub fence: Option<Fence>,
     /// Directories put first on the agent's `PATH`, where it runs.
     pub paths: Vec<String>,
+    /// A native turn's callbacks, carried from the target by a relay there.
+    pub relayed: Option<Relayed>,
     pub command: Vec<OsString>,
+}
+
+/// What a native turn's relay on the target carries its callbacks to: the turn's token and the
+/// cog's socket, and what the turn's directory there holds.
+#[derive(Clone, Debug)]
+pub struct Relayed {
+    pub token: String,
+    pub socket: std::path::PathBuf,
+    pub clis: Vec<String>,
+    pub preload: Option<String>,
 }
 
 /// Why a command line gives no settings.
@@ -108,6 +120,7 @@ impl AnchorConfig {
             installs: args.installs.clone(),
             fence,
             paths: args.paths.clone(),
+            relayed: None,
             command: args.command.clone(),
         };
         let harness = config.harnessed().map_err(Refusal::Usage)?;
@@ -414,6 +427,7 @@ mod tests {
             installs: String::new(),
             fence: None,
             paths: Vec::new(),
+            relayed: None,
             command: Vec::new(),
         }
     }

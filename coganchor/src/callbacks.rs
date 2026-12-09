@@ -1,30 +1,36 @@
-//! `coganchor internal tools` and `coganchor internal cli`: a flow's callbacks, reached from
-//! wherever its agent runs.
+//! `coganchor internal tools`, `internal hook` and `internal cli`: a turn's callbacks, made from
+//! anything its program runs.
 //!
-//! The same two programs as `hmz internal tools` and `hmz internal cli`, speaking the same
-//! two protocols to the same sockets, for a machine that has `coganchor` and no Humanize: one
-//! an agent's CLI runs on, the flow's sockets carried there by its anchor (`tunnel.listen`).
+//! Each is what the directory of a turn started with `--callbacks` holds `coganchor` for
+//! ([`crate::cog::callbacks`]): it finds the turn's token and the cog's socket in
+//! `HMZ_CALLBACK` -- its own, or, for a program a CLI started with an environment of its own
+//! choosing, that of the nearest process above it that has one -- connects to the socket, says
+//! `callback.hello` with the token and its kind, and then speaks the kind's protocol, one line
+//! at a time, which the cog hands to the flow that started the turn.
 //!
 //! `tools` relays the CLI's tool protocol, one JSON object a line, between its standard input
-//! and output and the socket. `cli` is one run of a command line: it sends
-//! `{"name": NAME, "argv": [WORD, ...]}` and a line feed, shuts its writing half, and reads one
-//! line back, `{"code": N, "out": TEXT, "err": TEXT}`, which it prints and exits with.
+//! and output and the connection. `hook` sends the one call a CLI's hook table writes on its
+//! standard input as one line, and writes the one line it is answered with. `cli` is one run of
+//! a command line: it sends `{"name": NAME, "argv": [WORD, ...]}`, reads
+//! `{"code": N, "out": TEXT, "err": TEXT}` back, prints it and exits with it.
+//!
+//! `relay` is the one of these that runs beside a native turn's CLI on the target rather than
+//! under it ([`crate::cog::relay`]): it makes the turn's directory there, and carries every
+//! connection made to the socket in it over its own standard streams, to the cog.
 
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::ffi::OsString;
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 
-use crate::cli::{CliArgs, ToolsArgs};
+use crate::cli::{CliArgs, RelayArgs};
+use crate::cog::callbacks::{HELLO, VARIABLE};
 
-/// `coganchor internal tools --at SOCKET`: 0 once either end has gone, 1 for a socket that is
-/// not there -- a flow that has ended, which the CLI reads as tools that are not available.
-pub fn tools(args: ToolsArgs) -> i32 {
-    let held = match UnixStream::connect(&args.at) {
-        Ok(held) => held,
-        Err(why) => {
-            eprintln!("coganchor internal tools: {}: {why}", args.at.display());
-            return 1;
-        }
+/// `coganchor internal tools`: 0 once either end has gone, 1 for a turn that cannot be
+/// reached -- which the CLI reads as tools that are not available.
+pub fn tools() -> i32 {
+    let Some(held) = connected("tools") else {
+        return 1;
     };
     let Ok(writing) = held.try_clone() else {
         return 1;
@@ -40,6 +46,48 @@ pub fn tools(args: ToolsArgs) -> i32 {
     let mut reading = held;
     moved(&mut reading, &mut std::io::stdout().lock());
     0
+}
+
+/// `coganchor internal hook`: 0 once the answer, if any, is written; 1 where the turn cannot
+/// be reached. Never 2, which these CLIs read as the hook itself refusing the tool.
+pub fn hook() -> i32 {
+    let mut said = Vec::new();
+    let _ = std::io::stdin().lock().read_to_end(&mut said);
+    let Some(mut held) = connected("hook") else {
+        return 1;
+    };
+    let mut line = String::new();
+    let exchanged = held
+        .write_all(&one_line(&said))
+        .and_then(|()| held.write_all(b"\n"))
+        .and_then(|()| {
+            let _ = held.shutdown(Shutdown::Write);
+            BufReader::new(&held).read_line(&mut line)
+        });
+    if exchanged.is_err() {
+        return 1;
+    }
+    let _ = std::io::stdout().lock().write_all(line.as_bytes());
+    let _ = std::io::stdout().flush();
+    0
+}
+
+/// What a hook table wrote, as the one line the connection carries a message on: written
+/// again compactly where it is JSON, its white space run together where it is not.
+fn one_line(said: &[u8]) -> Vec<u8> {
+    let said = if said.iter().all(u8::is_ascii_whitespace) {
+        b"{}".as_slice()
+    } else {
+        said
+    };
+    match serde_json::from_slice::<serde_json::Value>(said) {
+        Ok(value) => value.to_string().into_bytes(),
+        Err(_) => said
+            .split(u8::is_ascii_whitespace)
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join(&b' '),
+    }
 }
 
 /// Carries one stream into the other as it comes, each piece flushed at once: the protocol is
@@ -64,16 +112,104 @@ fn moved(from: &mut dyn std::io::Read, to: &mut dyn std::io::Write) {
     }
 }
 
-/// `coganchor internal cli --at SOCKET --name NAME -- WORD...`: what the flow said the program
-/// exits with, or 1 for a flow that is no longer there or gave no answer.
-pub fn cli(args: CliArgs) -> i32 {
-    let name = args.name;
-    let mut held = match UnixStream::connect(&args.at) {
-        Ok(held) => held,
+/// `coganchor internal relay [--cli NAME]... [--preload VARIABLE]`: makes the turn's directory,
+/// furnished as `--callbacks` furnishes one, binds the socket `s` in it, writes its path and a
+/// line feed, and carries each connection to the socket as frames over standard output and
+/// input ([`crate::cog::relay::Frame`]) until standard input ends; then takes the directory
+/// away and exits 0. 1 where the directory or the socket cannot be made.
+pub fn relay(args: &RelayArgs) -> i32 {
+    use crate::cog::callbacks::{Asked, Dir, furnished};
+    use crate::cog::relay::{Frame, Frames, MOST, Writer, reader, writer};
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    let asked = Asked {
+        clis: &args.clis,
+        preload: args.preload.as_deref(),
+    };
+    let made = Dir::made("/s".len()).and_then(|dir| {
+        furnished(dir.path(), &asked)?;
+        let listening = std::os::unix::net::UnixListener::bind(dir.path().join("s"))?;
+        Ok((dir, listening))
+    });
+    let (dir, listening) = match made {
+        Ok(made) => made,
         Err(why) => {
-            eprintln!("{name}: the flow serving it has ended ({why})");
+            eprintln!("coganchor internal relay: {why}");
             return 1;
         }
+    };
+    let out = Arc::new(Mutex::new(std::io::stdout()));
+    let said = |out: &Arc<Mutex<std::io::Stdout>>, bytes: &[u8]| {
+        let mut out = out
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        out.write_all(bytes).and_then(|()| out.flush()).is_ok()
+    };
+    if !said(&out, format!("{}\n", dir.path().display()).as_bytes()) {
+        return 1;
+    }
+    let held: Arc<Mutex<HashMap<u32, Writer>>> = Arc::default();
+    {
+        let (out, held) = (Arc::clone(&out), Arc::clone(&held));
+        std::thread::spawn(move || {
+            for (id, stream) in (1u32..).zip(listening.incoming()) {
+                let Ok(stream) = stream else { continue };
+                let Ok(reading) = stream.try_clone() else {
+                    continue;
+                };
+                held.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(id, writer(stream));
+                if !said(&out, &Frame::Opened(id).encoded()) {
+                    return;
+                }
+                let out = Arc::clone(&out);
+                std::thread::spawn(move || reader(id, reading, |frame| said(&out, frame)));
+            }
+        });
+    }
+    let mut frames = Frames::default();
+    let mut buffer = vec![0u8; MOST];
+    let mut stdin = std::io::stdin().lock();
+    loop {
+        let n = match stdin.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        let Ok(taken) = frames.take(&buffer[..n]) else {
+            break;
+        };
+        for frame in taken {
+            let mut held = held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match frame {
+                Frame::Data(id, data) => {
+                    if let Some(writes) = held.get(&id) {
+                        let _ = writes.send(Some(data));
+                    }
+                }
+                Frame::Ended(id) => {
+                    if let Some(writes) = held.remove(&id) {
+                        let _ = writes.send(None);
+                    }
+                }
+                Frame::Opened(_) => {}
+            }
+        }
+    }
+    drop(dir);
+    0
+}
+
+/// `coganchor internal cli --name NAME -- WORD...`: what the flow said the program exits with,
+/// or 1 for a turn that cannot be reached or gave no answer.
+pub fn cli(args: CliArgs) -> i32 {
+    let name = args.name;
+    let Some(mut held) = connected("cli") else {
+        eprintln!("{name}: the flow serving it has ended");
+        return 1;
     };
     let argv: Vec<String> = args
         .words
@@ -85,7 +221,7 @@ pub fn cli(args: CliArgs) -> i32 {
     let exchanged = held
         .write_all(format!("{asked}\n").as_bytes())
         .and_then(|()| {
-            // Said once and done: the flow reads one line, and needs to know nothing more comes.
+            // Said once and done: nothing more comes.
             let _ = held.shutdown(Shutdown::Write);
             BufReader::new(&held).read_line(&mut line)
         });
@@ -108,51 +244,192 @@ pub fn cli(args: CliArgs) -> i32 {
     i32::try_from(code).unwrap_or(1)
 }
 
+/// A connection to the turn's cog, `kind` said; `None`, having said why on standard error,
+/// where there is no turn to reach or it cannot be reached.
+fn connected(kind: &str) -> Option<UnixStream> {
+    let Some(said) = std::env::var_os(VARIABLE).or_else(above) else {
+        eprintln!("coganchor internal {kind}: no turn to call back: {VARIABLE} is not set");
+        return None;
+    };
+    let said = said.to_string_lossy().into_owned();
+    let Some((token, socket)) = endpoint(&said) else {
+        eprintln!("coganchor internal {kind}: {VARIABLE} is not <token>:<socket>");
+        return None;
+    };
+    let mut held = match UnixStream::connect(socket) {
+        Ok(held) => held,
+        Err(why) => {
+            eprintln!("coganchor internal {kind}: {socket}: {why}");
+            return None;
+        }
+    };
+    let hello = serde_json::json!({
+        "jsonrpc": "2.0",
+        "method": HELLO,
+        "params": {"token": token, "kind": kind},
+    });
+    held.write_all(format!("{hello}\n").as_bytes()).ok()?;
+    Some(held)
+}
+
+/// `<token>:<socket>` split at its first colon; `None` where either is empty.
+fn endpoint(said: &str) -> Option<(&str, &str)> {
+    said.split_once(':')
+        .filter(|(token, socket)| !token.is_empty() && socket.starts_with('/'))
+}
+
+/// `HMZ_CALLBACK` of the nearest process above this one that has it: what a program started
+/// by a CLI that hands its children an environment of its own choosing finds its turn by.
+fn above() -> Option<OsString> {
+    let mut pid = parent(std::process::id())?;
+    for _ in 0..64 {
+        if pid <= 1 {
+            return None;
+        }
+        if let Some(found) = environ_of(pid).and_then(|env| variable_in(&env)) {
+            return Some(found);
+        }
+        pid = parent(pid)?;
+    }
+    None
+}
+
+/// The value of `HMZ_CALLBACK` in an environment block, `NAME=VALUE` entries each ended by a
+/// NUL.
+fn variable_in(block: &[u8]) -> Option<OsString> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let prefix = format!("{VARIABLE}=");
+    block
+        .split(|byte| *byte == 0)
+        .find_map(|entry| entry.strip_prefix(prefix.as_bytes()))
+        .map(|value| std::ffi::OsStr::from_bytes(value).to_owned())
+}
+
+#[cfg(target_os = "linux")]
+fn parent(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // `pid (comm) state ppid ...`, where comm may hold anything but ends at the last `)`.
+    let rest = &stat[stat.rfind(')')? + 1..];
+    rest.split_whitespace().nth(1)?.parse().ok()
+}
+
+#[cfg(target_os = "linux")]
+fn environ_of(pid: u32) -> Option<Vec<u8>> {
+    std::fs::read(format!("/proc/{pid}/environ")).ok()
+}
+
+#[cfg(target_os = "macos")]
+fn parent(pid: u32) -> Option<u32> {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = i32::try_from(std::mem::size_of::<libc::proc_bsdinfo>()).ok()?;
+    // SAFETY: proc_pidinfo writes at most `size` bytes into `info`.
+    let got = unsafe {
+        libc::proc_pidinfo(
+            i32::try_from(pid).ok()?,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&raw mut info).cast(),
+            size,
+        )
+    };
+    (got == size).then_some(info.pbi_ppid)
+}
+
+#[cfg(target_os = "macos")]
+fn environ_of(pid: u32) -> Option<Vec<u8>> {
+    let mut name = [
+        libc::CTL_KERN,
+        libc::KERN_PROCARGS2,
+        i32::try_from(pid).ok()?,
+    ];
+    let mut size: libc::size_t = 0;
+    // SAFETY: asked for the size alone first, then into a buffer of that size.
+    let got = unsafe {
+        libc::sysctl(
+            name.as_mut_ptr(),
+            3,
+            std::ptr::null_mut(),
+            &raw mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if got != 0 || size < 4 {
+        return None;
+    }
+    let mut buffer = vec![0u8; size];
+    // SAFETY: as above.
+    let got = unsafe {
+        libc::sysctl(
+            name.as_mut_ptr(),
+            3,
+            buffer.as_mut_ptr().cast(),
+            &raw mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if got != 0 {
+        return None;
+    }
+    buffer.truncate(size);
+    // argc, then the executable's path, padding NULs, argc arguments, and the environment.
+    let argc = usize::try_from(i32::from_ne_bytes(buffer.get(..4)?.try_into().ok()?)).ok()?;
+    let mut at = 4 + buffer[4..].iter().position(|byte| *byte == 0)?;
+    while buffer.get(at) == Some(&0) {
+        at += 1;
+    }
+    for _ in 0..argc {
+        at += buffer.get(at..)?.iter().position(|byte| *byte == 0)? + 1;
+    }
+    Some(buffer[at..].to_vec())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn parent(_: u32) -> Option<u32> {
+    None
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn environ_of(_: u32) -> Option<Vec<u8>> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read as _;
-    use std::os::unix::net::UnixListener;
-    use std::path::PathBuf;
 
     #[test]
-    fn a_run_is_one_line_asked_and_one_line_answered() {
-        let dir = tempfile::tempdir().unwrap();
-        let at = dir.path().join("cli.sock");
-        let listener = UnixListener::bind(&at).unwrap();
-        let serving = std::thread::spawn(move || {
-            let (held, _) = listener.accept().unwrap();
-            let mut asked = String::new();
-            BufReader::new(&held).read_line(&mut asked).unwrap();
-            let mut rest = Vec::new();
-            (&held).read_to_end(&mut rest).unwrap();
-            (&held)
-                .write_all(b"{\"code\": 3, \"out\": \"\", \"err\": \"\"}\n")
-                .unwrap();
-            (asked, rest)
-        });
-        let code = cli(CliArgs {
-            at: at.clone(),
-            name: "tix".into(),
-            words: vec!["go".into(), "--help".into()],
-        });
-        let (asked, rest) = serving.join().unwrap();
-        assert_eq!(code, 3);
-        assert_eq!(asked, "{\"name\":\"tix\",\"argv\":[\"go\",\"--help\"]}\n");
-        assert!(rest.is_empty());
+    fn the_endpoint_is_split_at_its_first_colon() {
+        assert_eq!(
+            endpoint("ab12:/tmp/x:y.sock"),
+            Some(("ab12", "/tmp/x:y.sock"))
+        );
+        assert_eq!(endpoint(":/tmp/cog.sock"), None);
+        assert_eq!(endpoint("ab12:relative"), None);
+        assert_eq!(endpoint("ab12"), None);
     }
 
     #[test]
-    fn a_flow_that_has_gone_is_a_run_that_failed() {
-        let gone = CliArgs {
-            at: PathBuf::from("/nonexistent/cli.sock"),
-            name: "tix".into(),
-            words: Vec::new(),
-        };
-        assert_eq!(cli(gone), 1);
-        let gone = ToolsArgs {
-            at: PathBuf::from("/nonexistent/tools.sock"),
-        };
-        assert_eq!(tools(gone), 1);
+    fn the_variable_is_found_in_an_environment_block() {
+        let block = b"PATH=/bin\0HMZ_CALLBACK=t:/s\0HOME=/h\0";
+        assert_eq!(variable_in(block), Some(OsString::from("t:/s")));
+        assert_eq!(variable_in(b"PATH=/bin\0"), None);
+    }
+
+    #[test]
+    fn a_hook_call_is_said_on_one_line() {
+        assert_eq!(one_line(b"{\n  \"a\": 1\n}\n"), b"{\"a\":1}");
+        assert_eq!(one_line(b"not\n json"), b"not json");
+        assert_eq!(one_line(b""), b"{}");
+    }
+
+    #[test]
+    fn the_parent_of_this_process_is_found() {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        assert_eq!(
+            parent(std::process::id()),
+            Some(std::os::unix::process::parent_id())
+        );
     }
 }

@@ -23,7 +23,7 @@ names, and what each is for, are:
 - Hooks: `Moment`, `Occasion`, `Verdict`, `Gate`, `Hook`, `Hooks`, `Hung`, `Unhooked`,
   `EVERYWHERE`, `SUBAGENTS`, `WAITING`, `about`, `answers`, `arriving`.
 - Starting a CLI: `popen`, `run`, `signalled`, `spawnable`, `program`, `elsewhere`,
-  `runs_elsewhere`, `named`, `NativeCommand`, `Watchdog`, `preloaded`, `snapshot`, and
+  `runs_elsewhere`, `named`, `NativeCommand`, `Watchdog`, `snapshot`, and
   `supervises` (whether a turn can be supervised on this machine at all).
 - Asking a CLI what it runs, what `CanListModels` answers: `loaded` (the one JSON object a
   CLI printed), `rungs` (the efforts one model takes: its CLI's ladder narrowed to what the
@@ -126,7 +126,6 @@ __all__ = [
     "named",
     "natives",
     "popen",
-    "preloaded",
     "prices",
     "program",
     "programs",

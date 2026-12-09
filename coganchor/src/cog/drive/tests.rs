@@ -235,6 +235,7 @@ fn config(workspace: &str) -> AnchorConfig {
         tell: String::new(),
         installs: String::new(),
         paths: Vec::new(),
+        relayed: None,
         fence: None,
         command: Vec::new(),
     }

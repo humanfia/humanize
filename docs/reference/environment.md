@@ -308,8 +308,9 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `OPENCODE_PERMISSION`, `MIMOCODE_PERMISSION` | `opencode` and `mimo` turns with a sandbox or a web search setting | the tool permissions that follow from them, as JSON |
 | `MIMOCODE_DISABLE_CLAUDE_CODE` | `mimo` turns whose sandbox cannot read `~/.claude.json` | `1` |
 | `NODE_COMPILE_CACHE` | `pi` and `qwen` turns on this machine, unless already set | a cache directory of Humanize's |
-| `NODE_OPTIONS`, `HMZ_PRELOAD_AT` | `kimi`, `pi`, `qwen`, and `mimo` turns on this machine that a flow hooks into | a `--require` added to `NODE_OPTIONS`; the address the preload reports to. The preload sets `HMZ_PRELOAD_IN` for the processes that turn starts. |
-| `PATH` | turns of an agent a flow gives command lines | a directory holding those commands, put first |
+| `NODE_OPTIONS` | `kimi`, `pi`, `qwen`, and `mimo` turns a flow hooks into | a `--require` of the preload the turn's cog writes, added to it. The preload sets `HMZ_PRELOAD_IN` for the processes that turn starts. |
+| `HMZ_CALLBACK` | turns of an agent a flow gives tools, command lines or hooks | `<token>:<socket>`: the turn's callback token and its cog's socket (on the target, its relay's), which `coganchor internal tools`, `hook` and `cli` and the preload reach the flow through |
+| `PATH` | the same turns | the turn's own directory, put first: `coganchor` and a program per command line |
 | `TMPDIR`, `TMP`, `TEMP` | everything inside the sandbox | the sandbox's scratch directory |
 | `XDG_CACHE_HOME`, `UV_CACHE_DIR`, `npm_config_cache`, `PIP_CACHE_DIR`, `GOCACHE` | inside the sandbox, where the usual location is not writable | a directory under the scratch directory |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `https_proxy`, `http_proxy`, `all_proxy` | inside the sandbox with the network closed | the sandbox's proxy on `127.0.0.1`. Empties `NO_PROXY` and `no_proxy` and sets `NODE_USE_ENV_PROXY` to `1`. |

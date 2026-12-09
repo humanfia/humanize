@@ -11,6 +11,7 @@
 //! this machine as it is, held to its fence and answered its credentials by the cog: what every
 //! turn with no target is.
 
+pub mod callbacks;
 pub mod config;
 pub mod drive;
 #[cfg(target_os = "linux")]
@@ -25,6 +26,7 @@ pub mod options;
 pub mod pathcalls;
 pub mod plain;
 pub mod policy;
+pub mod relay;
 pub mod router;
 pub mod run;
 pub mod shadow;

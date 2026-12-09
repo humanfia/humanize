@@ -12,7 +12,7 @@ One list of what Humanize can do rather than one per way in.
 
 Each of them is fetched when it is asked for and not before. A command line that only lists the
 places flows come from must not load the tracer, the sandbox and every coding agent driver
-there is to do it, and `hmz internal tools` must not load any of this at all.
+there is to do it.
 """
 
 from __future__ import annotations

@@ -84,6 +84,7 @@ def turns_are_processes(monkeypatch: pytest.MonkeyPatch) -> None:
             "cog": cog or None,
             "cred": asked.get("cred"),
             "fence": asked.get("fence"),
+            "callbacks": asked.get("callbacks"),
         }
         popen: Any = subprocess.Popen
         return _Turned(
@@ -155,6 +156,11 @@ class _Nowhere:
         del params, timeout
         if method == "session.hello":
             return {"version": "coganchor 0", "protocol": controller.PROTOCOL, "pid": 0}
+        if method == "callbacks.open":
+            # A handle, for a turn whose callbacks nothing will ever make.
+            return {"callbacks": "callbacks-0"}
+        if method == "callbacks.close":
+            return {}
         raise ConnectionRefusedError(f"a unit test reaches no controller ({method})")
 
     def closing(self, told: Any) -> None:

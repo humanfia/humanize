@@ -561,7 +561,7 @@ def echoing(host: str) -> Iterator[tuple[str, int]]:
 METHOD_NOT_FOUND = -32601
 
 #: The protocol version a client of the controller says it speaks.
-PROTOCOL = "1.0.0"
+PROTOCOL = "2.0.0"
 
 
 class RpcError(Exception):

@@ -54,7 +54,7 @@ GROUPS: Final = (
     ),
     ("Daemons", ("daemon", "daemons", "web")),
     ("Notices and questions", ("notices", "ai", "btw")),
-    ("This program", ("skills", "help", "update", "internal")),
+    ("This program", ("skills", "help", "update")),
 )
 
 #: The heading over every command no group of `GROUPS` names.

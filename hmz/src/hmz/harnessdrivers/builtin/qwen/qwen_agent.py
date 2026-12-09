@@ -72,7 +72,6 @@ from hmz.harnessdrivers.engine import (
     Usage,
     merged,
     merger,
-    preloaded,
     snapshot,
 )
 
@@ -1003,15 +1002,11 @@ class QwenCodeSession(StreamSessionBase):
         return ["--session-id", self._minted]
 
     def _environment(self) -> dict[str, str]:
-        """What the turn runs with: the provider's, where Node caches the CLI, and the preload.
+        """What the turn runs with: the provider's, and where Node caches the CLI.
 
         Where the CLI's compiled bundle is kept between processes, unless whoever started the
         flow has said where themselves: a session a turn is a Node process a turn, and eight
         of them starting at once compile the same bundle eight times.
-
-        And the preload, for an agent something is listening to: Qwen Code is a Node program, so
-        what a turn of it actually runs, reads, writes and opens can be read from inside the process
-        it runs in. :mod:`hmz.coganchor.agents.preload` is what decides whether one is wanted.
 
         What it is to think at, its hook table and the flow's callbacks are not variables: they
         are in its virtual home's `settings.json` (:meth:`_merges`).
@@ -1030,27 +1025,25 @@ class QwenCodeSession(StreamSessionBase):
             # refused: the compile it would have saved is all that is lost.
             with contextlib.suppress(OSError):
                 held[_COMPILED] = str(machine().joinpath(*_CACHE))
-        return preloaded(self._agent, held)
+        return held
 
     def _managing(self) -> dict[str, Any]:
         """What the run says in its virtual home's `settings.json`, as :func:`_managed` makes it.
 
         The hook table only where it can be served: a `PreToolUse` read off the stream this
         session reads arrives after Qwen Code has announced the tool and is about to run it,
-        and Qwen Code's own table is the one place it stops and waits to be told. Not for an
-        anchored turn, whose `qwen` runs on another machine and could not reach the socket the
-        relay carries the moment to -- and not for an agent with nothing hung on that moment:
+        and Qwen Code's own table is the one place it stops and waits to be told, wherever its
+        cog runs it. Not for an agent with nothing hung on that moment:
         a table is a program the CLI starts and waits for before every tool it runs, so
         writing one for hooks that are not there is a relay spawned per file read, one after
         another, for nobody.
         """
         gate = (
             self._agent.hooks.gate()
-            if self._agent.anchor is None
-            and self._agent.hooks.hooked(Moment.PRE_TOOL_USE)
+            if self._agent.hooks.hooked(Moment.PRE_TOOL_USE)
             else None
         )
-        self._tabled = gate is not None and gate.serving
+        self._tabled = gate is not None
         box = self._agent.toolbox
         return _managed(self.effort, gate, box if box.offered() else None)
 

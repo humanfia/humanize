@@ -966,15 +966,9 @@ def test_skills_nobody_may_type_are_left_out(
 
 
 @pytest.fixture
-def toolbox(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
-    """Where the flow's tools are served, as a path and never a socket opened."""
-    at = [str(tmp_path / "tools.sock")]
-
-    def address(_box: Toolbox) -> str:
-        return at[0]
-
-    monkeypatch.setattr(Toolbox, "address", address)
-    return at
+def toolbox() -> list[str]:
+    """What the flow's tools are reached by: the bridge a turn's cog puts on its PATH."""
+    return list(Toolbox().command())
 
 
 _SECRET = ReflectiveTool("secret", "Says the secret word.", lambda: "")
@@ -1003,7 +997,7 @@ def test_the_flows_tools_are_a_server_in_the_daemons_mcp_json(
     said = json.loads((Path(env["KIMI_CODE_HOME"]) / "mcp.json").read_text("utf-8"))
     bridge = said["mcpServers"]["humanize"]
     assert "type" not in bridge
-    assert [bridge["command"], *bridge["args"]][-2:] == ["--at", toolbox[0]]
+    assert [bridge["command"], *bridge["args"]] == toolbox
     assert said["mcpServers"]["theirs"] == {"command": "theirs"}
     assert json.loads(theirs.read_text("utf-8")) == mine
 

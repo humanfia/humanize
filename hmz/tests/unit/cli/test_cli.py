@@ -12,7 +12,7 @@ from unittest import mock
 import pytest
 
 import hmz.reach.local
-from hmz.cli import COMMANDS, INTERNAL, main, many, opens, output, summaries
+from hmz.cli import COMMANDS, main, many, opens, output, summaries
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -34,17 +34,9 @@ def test_many_says_a_count_as_english_does(
     assert many(count, thing) == said
 
 
-def test_the_commands_are_these_and_the_internal_door() -> None:
-    commands = [
-        "exec",
-        "web",
-        "daemon",
-        "update",
-        "internal",
-    ]
-    assert list(COMMANDS) == commands
-    assert set(INTERNAL) == {"cli", "hook", "tools"}
-    for run, summary in (*COMMANDS.values(), *INTERNAL.values()):
+def test_the_commands_are_these() -> None:
+    assert list(COMMANDS) == ["exec", "web", "daemon", "update"]
+    for run, summary in COMMANDS.values():
         assert callable(run)
         assert summary
 
@@ -126,35 +118,11 @@ def test_main_reads_this_processs_own_arguments(
     assert capsys.readouterr().out.startswith("hmz ")
 
 
-@pytest.mark.parametrize("argv", [[], ["bogus"], ["--nope"]])
-def test_internal_naming_none_of_them_is_refused(
-    argv: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_internal_is_no_command(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as raised:
-        main(["internal", *argv])
+        main(["internal", "tools"])
     assert raised.value.code == 2
-    assert "usage: hmz internal" in capsys.readouterr().err
-
-
-def test_internal_help_lists_them_all(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as raised:
-        main(["internal", "--help"])
-    assert raised.value.code == 0
-    out = capsys.readouterr().out
-    assert "Not intended to be run directly" in " ".join(out.split())
-    for name, (_, summary) in INTERNAL.items():
-        assert name in out
-        assert summary in out
-
-
-@pytest.mark.parametrize("name", sorted(INTERNAL))
-def test_each_internal_command_answers_its_own_help(
-    name: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    with pytest.raises(SystemExit) as raised:
-        main(["internal", name, "--help"])
-    assert raised.value.code == 0
-    assert f"hmz internal {name}" in capsys.readouterr().out
+    assert "internal" in capsys.readouterr().err
 
 
 class _App:

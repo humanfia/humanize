@@ -941,7 +941,8 @@ class ClaudeCodeSession(StreamSessionBase):
         Claude has announced the tool and is about to run it: a flow refusing one would be
         describing what already happened. Claude's own table is the one place it stops and
         waits to be told, so that is where Humanize puts the moment -- pointed at
-        `hmz internal hook --at <socket>`, which carries it back to the hooks hung on this agent.
+        `coganchor internal hook`, which the turn's cog carries back to the hooks hung on this
+        agent.
 
         Said only where something is actually hung on that moment. A table is a program Claude
         starts and then waits for before every tool it runs, one call after another -- so a
@@ -1014,14 +1015,12 @@ class ClaudeCodeSession(StreamSessionBase):
         """Whether a Claude started now would be given a hook table of its own.
 
         Returns:
-          True where this machine runs the turn and something is hung on the one moment a
-          table is for. Asked as a question of its own because two places need the same
-          answer: the line that builds the settings, and the one that says whether the
-          process now up was built under a different one.
+          True where something is hung on the one moment a table is for, wherever the turn
+          runs: its cog carries the table's calls back. Asked as a question of its own because
+          two places need the same answer: the line that builds the settings, and the one that
+          says whether the process now up was built under a different one.
         """
-        return self._agent.anchor is None and self._agent.hooks.hooked(
-            Moment.PRE_TOOL_USE
-        )
+        return self._agent.hooks.hooked(Moment.PRE_TOOL_USE)
 
     def _write(self, text: str, ticket: str = "") -> str:
         """Renders one thing to say as the user message Claude reads it as.

@@ -632,6 +632,7 @@ fn hello_meta(hello: pb::HelloReply) -> Meta {
         "role" => hello.role,
         "exports" => exports,
         "fence" => serde_json::json!({"fs": fence.fs, "net": fence.net}),
+        "exe" => hello.exe,
     }
 }
 

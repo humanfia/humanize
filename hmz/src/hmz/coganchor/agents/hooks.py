@@ -14,8 +14,8 @@ Most of those moments are read off the turn itself, which is what makes them wor
 backend. `PreToolUse` is the one that cannot be: a CLI announces the tool it has reached for
 on the stream and then runs it, so a verdict read off that stream arrives after the thing it
 was refusing. :class:`Gate` is the answer -- the CLI's *own* hook table, pointed for the
-length of one run at a relay that carries the moment back here, so that a refusal is a word
-the backend waits for rather than a note about what it already did.
+length of one run at a relay that carries the moment back here through the turn's cog, so that
+a refusal is a word the backend waits for rather than a note about what it already did.
 
 Separate from the base classes for the reason :mod:`hmz.coganchor.agents.event` is: these are the
 values, and every backend needs them without needing what drives one.
@@ -35,12 +35,11 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 from .event import Stopped
 
 if TYPE_CHECKING:
-    import socket
-    import tempfile
     from collections.abc import Callable, Mapping
     from types import TracebackType
 
 __all__ = [
+    "COMMAND",
     "EVERYWHERE",
     "SUBAGENTS",
     "Gate",
@@ -377,22 +376,14 @@ class Hooks:
 
         Made here rather than beside the agent so that it lives exactly as long as what it
         serves: a CLI restarted mid-session, or an app server holding every conversation of
-        an agent at once, reaches the same socket it always did.
+        an agent at once, is answered by the same gate it always was.
 
         Returns:
-          The gate, which has bound nothing until something asks where it is.
+          The gate.
         """
         with self._lock:
             if self._gate is None:
                 self._gate = Gate(self)
-                # Taken down when these hooks are, which is when the agent holding them is
-                # collected or this process exits. Held by the finalizer alone, exactly as
-                # the toolbox is: nothing else ever has cause to close one, and a gate left
-                # serving would be a socket, a thread and a directory per agent that ever ran.
-                # It works because the gate holds *these* weakly -- a gate that held them back
-                # would be a cycle, and a cycle is collected when the collector gets round to
-                # it rather than when the agent goes.
-                weakref.finalize(self, self._gate.close)
             return self._gate
 
     def gated(self, moment: Moment) -> bool:
@@ -402,20 +393,17 @@ class Hooks:
           moment: The moment.
 
         Returns:
-          True where a gate is serving it and something is hung on it, which is what tells a
+          True where a gate was asked for and something is hung on it, which is what tells a
           session not to say the moment a second time off the stream it is reading: the CLI
           has already asked, and a turn that fired the moment twice would be one whose hooks
-          ran twice for one tool. False for a gate that could not be served at all, whose
-          turns go on reading the moment off the stream rather than reading it nowhere -- and
-          false with nothing hung, because a CLI is only given a table for a moment something
-          is waiting on, so a gate that was up for an earlier hook is not a gate this turn's
-          process was told about.
+          ran twice for one tool. False with nothing hung, because a CLI is only given a table
+          for a moment something is waiting on, so a gate that was asked for an earlier hook
+          is not a gate this turn's process was told about.
         """
         with self._lock:
             return (
                 self._gate is not None
                 and moment in self._gate.moments
-                and self._gate.serving
                 and bool(self._hung.get(moment))
             )
 
@@ -430,9 +418,9 @@ WAITING = 900
 #: What a hook table is told it is about, for the tables that take a matcher: every tool.
 _MATCHES = "*"
 
-#: How long a socket that nothing has connected to is waited on before the thread serving it
-#: looks again at whether it has been closed, as :mod:`hmz.coganchor.agents.tools` does it.
-_LOOKING = 0.2
+#: What a CLI's own hook table is told to run: the `coganchor` a turn that takes callbacks
+#: finds first on its PATH (`coganchor(1)`, `--callbacks`).
+COMMAND = ("coganchor", "internal", "hook")
 
 #: What a gate answers where it has nothing to say, which is a tool the CLI goes on to run.
 _NOTHING = "{}"
@@ -591,98 +579,30 @@ def answers(line: str, hooks: Hooks) -> str:
     return json.dumps({"hookSpecificOutput": said_back}, separators=(",", ":"))
 
 
-def _accepts(
-    whose: weakref.ReferenceType[Hooks],
-    sock: socket.socket,
-    closed: threading.Event,
-    one_at_a_time: threading.Lock,
-) -> None:
-    """Takes each call to a gate and serves it on a thread of its own.
-
-    A function of the pieces rather than a method of the gate, and holding what it answers for
-    weakly: a thread that held its agent's hooks would be a thread that kept the agent up, and
-    an agent nobody holds any more is one whose socket and whose thread go with it.
-
-    Args:
-      whose: The hooks this gate serves, weakly. Gone is a gate whose agent has gone, and the
-        thread ends with it.
-      sock: What is listening. Held strongly, being what the thread is waiting on -- it is
-        closed by the gate, and the wait ends when it is.
-      closed: Whether the gate has been taken down by hand.
-      one_at_a_time: What keeps two of these from firing a moment at once.
-    """
-    while not closed.is_set() and whose() is not None:
-        try:
-            held, _from = sock.accept()
-        except TimeoutError:
-            continue
-        except OSError:
-            return  # closed under us, which is what closing does
-        threading.Thread(
-            target=_serves,
-            args=(held, whose, one_at_a_time),
-            name="humanize-hook",
-            daemon=True,
-        ).start()
-
-
-def _serves(
-    held: socket.socket,
-    whose: weakref.ReferenceType[Hooks],
-    one_at_a_time: threading.Lock,
-) -> None:
-    """Answers one relay for as long as it is connected.
-
-    Args:
-      held: The connection.
-      whose: The hooks to ask, weakly, for the reason :func:`_accepts` holds them weakly.
-      one_at_a_time: Taken for the whole of each answer. A CLI reaches for several tools at
-        once and each is a relay of its own, so without this a hook would be running in as
-        many threads as the model asked for tools -- where the same hook on the same agent has
-        always been one at a time, being a word in the turn. Per gate, so one agent's moments
-        wait on each other and nobody else's do.
-    """
-    # A relay that has gone is not a failure: its CLI may have been stopped by hand, or given
-    # up on a hook that took longer than it waits, either of which leaves this end writing an
-    # answer to a socket with nobody on it. Said nowhere rather than as a traceback out of a
-    # thread nothing is watching, which is what would land in the middle of a flow's output.
-    with contextlib.suppress(OSError, ValueError), held, held.makefile("rwb") as stream:
-        for line in stream:
-            hooks = whose()
-            if hooks is None:
-                return
-            with one_at_a_time:
-                said = answers(line.decode("utf-8", "replace"), hooks)
-            stream.write((said + "\n").encode())
-            stream.flush()
-
-
 class Gate:
     """One agent's moments, served where the CLI's own hook table can reach them.
 
-    A CLI takes a hook as a program to run, so there is a program --
-    `hmz internal hook --at <socket>`, which does nothing but carry the one call back to this
-    process. The socket is in a
-    directory this user alone may enter, made in this process and taken away with it, and what
-    answers is the flow's own :class:`Hooks`: the same callables a turn fires from its own
-    thread, fired here from the CLI's instead. Which is the whole of the difference this
-    makes -- the CLI is *waiting* for the answer, so a refusal stops the tool rather than
-    describing one that has already run.
+    A CLI takes a hook as a program to run, so there is a program -- `coganchor internal hook`,
+    the one a turn that takes callbacks finds first on its PATH (`coganchor(1)`,
+    `--callbacks`), which does nothing but carry the one call to the cog, and the cog to this
+    process (:mod:`hmz.coganchor.agents.callbacks`) -- and what answers is the flow's own
+    :class:`Hooks`: the same callables a turn fires from its own thread, fired from the CLI's
+    instead (:meth:`answer`). Which is the whole of the difference this makes -- the CLI is
+    *waiting* for the answer, so a refusal stops the tool rather than describing one that has
+    already run.
 
     Scoped to the run and to nothing else. Every table this is written into is one the CLI was
     told about on its own command line or through a file of ours, for the length of one run:
     nothing of the user's own settings is read, written or replaced, so a person's own hooks go
     on being theirs and a flow that ends leaves nothing behind.
 
-    Started when a turn is first run under a hook, and then held for as long as the agent is
-    rather than made again per turn: a CLI restarted mid-session reaches the same socket it
-    always did. Asked for only where something is actually hung on the moment, because a table
-    is a program the CLI starts and waits for before every tool it runs -- a relay per file
-    read, one after another, for hooks that are not there. A hook hung or taken down between
-    two turns is answered the way a changed effort is, by starting the next turn in a process
+    Asked for only where something is actually hung on the moment, because a table is a
+    program the CLI starts and waits for before every tool it runs -- a relay per file read,
+    one after another, for hooks that are not there. A hook hung or taken down between two
+    turns is answered the way a changed effort is, by starting the next turn in a process
     told the new answer; one hung while a turn is running is read off that turn's own stream
-    instead, watching the tool rather than gating it. What is hung is still asked at the moment
-    it fires, which is the only moment that answer is true.
+    instead, watching the tool rather than gating it. What is hung is still asked at the
+    moment it fires, which is the only moment that answer is true.
     """
 
     #: The moments a CLI's own table is pointed here for. One, because one is what this is
@@ -693,104 +613,27 @@ class Gate:
     moments: ClassVar[frozenset[Moment]] = frozenset({Moment.PRE_TOOL_USE})
 
     def __init__(self, hooks: Hooks) -> None:
-        """Initializes a gate that is serving nothing yet.
+        """Initializes a gate.
 
         Args:
           hooks: What is hung on the agent whose turns this gates.
         """
-        # Weakly, so that this is not what keeps them up: the hooks hold the gate, the agent
-        # holds the hooks, and an agent nobody holds any more is collected by its count rather
-        # than waiting on the collector to find a cycle. Which is what makes the finalizer
-        # `Hooks.gate` hangs on them fire when the agent goes rather than whenever.
+        # Weakly, so that this is not what keeps them up: the hooks hold the gate.
         self._hooks = weakref.ref(hooks)
-        self._lock = threading.Lock()
-        self._at = ""
-        self._sock: socket.socket | None = None
-        self._closed = threading.Event()
-        self._where: tempfile.TemporaryDirectory[str] | None = None
-        #: Whether making a socket was tried and could not be done, which is the one thing
-        #: that turns this gate off: a machine with none to spare is a turn whose moment is
-        #: read off the stream again rather than one pointed at a socket nobody is on.
-        self._refused = False
         #: Taken for the whole of one answer, so that a CLI reaching for several tools at once
-        #: still puts them to a hook one at a time.
+        #: still puts them to a hook one at a time, as the same hook on the same agent has
+        #: always been: a word in the turn. Per gate, so one agent's moments wait on each
+        #: other and nobody else's do.
         self._one_at_a_time = threading.Lock()
-
-    def address(self) -> str:
-        """Where this gate is reached, starting it if nothing has yet.
-
-        Returns:
-          The path of the socket it serves on, which is under a directory of its own so that
-          nothing else on the machine can name it.
-        """
-        import socket
-        import tempfile
-        from pathlib import Path
-
-        from hmz.coganchor.unix import sockets
-
-        with self._lock:
-            if self._sock is not None:
-                return self._at
-            # A gate served again after it was closed is an agent still being driven: the
-            # thread that looks would otherwise see the old answer and stop before it began.
-            self._closed.clear()
-            try:
-                self._where = tempfile.TemporaryDirectory(
-                    prefix="hmz.",
-                    dir=sockets(len("/hmz.XXXXXXXX/hook.sock")),
-                    ignore_cleanup_errors=True,
-                )
-                # Inside a directory this user alone may enter: a socket is a way into this
-                # process, and one anybody could connect to is a way in for anybody.
-                where = Path(self._where.name)
-                where.chmod(0o700)
-                self._at = str(where / "hook.sock")
-                self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                self._sock.bind(self._at)
-                self._sock.listen(8)
-                self._sock.settimeout(_LOOKING)
-                self._refused = False
-            except OSError:
-                # A machine with no socket to spare, or a temporary directory whose name is
-                # longer than a Unix socket path may be. The same answer the preload layer
-                # gives: a turn whose `PreToolUse` is read off the stream rather than gated
-                # is weaker than one that is gated, and far better than a turn that will not
-                # run at all. `gated` then says False, so the moment is read off the stream.
-                self._closed.set()
-                self._shut()
-                self._refused = True
-                return ""
-            # Given what it needs rather than the gate itself, and given the hooks weakly: a
-            # thread holding its agent's hooks would be what kept the agent up, and an agent
-            # nobody holds any more is one whose socket, its thread and its directory go the
-            # same way without anything having to be told to close them.
-            threading.Thread(
-                target=_accepts,
-                args=(self._hooks, self._sock, self._closed, self._one_at_a_time),
-                name="humanize-hooks",
-                daemon=True,
-            ).start()
-            return self._at
 
     def command(self) -> list[str]:
         """What a CLI's own hook table is told to run to reach these moments.
 
         Returns:
           The relay, as argv: it carries the one call its CLI writes on a program's stdin to
-          the socket this is served on, so that the hook runs in this process.
+          the turn's cog, so that the hook runs in this process.
         """
-        import sys
-
-        return [
-            sys.executable,
-            "-Pm",
-            "hmz",
-            "internal",
-            "hook",
-            "--at",
-            self.address(),
-        ]
+        return list(COMMAND)
 
     def table(self, wait: int) -> dict[str, Any]:
         """These moments as the hook table a CLI's own settings hold.
@@ -803,14 +646,10 @@ class Gate:
 
         Returns:
           The mapping of event to what runs for it, in the shape Claude Code wrote and the
-          rest of these CLIs copied: one matcher standing for every tool, and one command --
-          and nothing at all where the gate could not be served, a table naming a socket that
-          is not there being a hook that fails to start before every tool call.
+          rest of these CLIs copied: one matcher standing for every tool, and one command.
         """
         import shlex
 
-        if not self.address():
-            return {}
         return {
             moment.value: [
                 {
@@ -827,29 +666,17 @@ class Gate:
             for moment in sorted(self.moments)
         }
 
-    @property
-    def serving(self) -> bool:
-        """Whether a CLI's own table may be pointed here at all.
+    def answer(self, line: str) -> str:
+        """What one call of the CLI's table is answered with, one at a time.
 
-        True for a gate with a socket up and for one nothing has asked the address of yet,
-        which is a gate that will have one the moment a CLI is started. False only where
-        making one was tried and could not be done -- the one case a session has to go on
-        reading the moment off its own stream for, rather than reading it nowhere.
+        Args:
+          line: What the CLI wrote to its hook, as one line.
+
+        Returns:
+          The line to answer with; nothing to say where the agent has gone.
         """
-        return not self._refused
-
-    def close(self) -> None:
-        """Stops serving, and takes the socket away. Doing it twice does it once."""
-        self._closed.set()
-        with self._lock:
-            self._shut()
-
-    def _shut(self) -> None:
-        """Drops the socket and the directory holding it, with this gate's lock held."""
-        sock, self._sock = self._sock, None
-        where, self._where = self._where, None
-        self._at = ""
-        if sock is not None:
-            sock.close()
-        if where is not None:
-            where.cleanup()
+        hooks = self._hooks()
+        if hooks is None:
+            return _NOTHING
+        with self._one_at_a_time:
+            return answers(line, hooks)

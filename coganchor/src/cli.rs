@@ -50,26 +50,30 @@ pub enum Internal {
     /// Say what this machine can fence, as `{"fs": bool, "net": bool}`; with --policy, also
     /// why it cannot hold what that fence carves out of its grants, as `"unheld"`.
     Able(AbleArgs),
-    /// Relay this process's standard input and output to a flow's tools, line by line.
-    Tools(ToolsArgs),
-    /// Run one of a flow's command lines, by asking the flow what it answers.
+    /// Relay this process's standard input and output to its turn's tools, line by line.
+    Tools,
+    /// Relay the one call a CLI's hook table makes on standard input to its turn's hooks.
+    Hook,
+    /// Run one of a flow's command lines, by asking its turn what it answers.
     Cli(CliArgs),
+    /// Carry a native turn's callbacks on the target back over this process's own streams.
+    Relay(RelayArgs),
 }
 
-/// `coganchor internal tools`: the options of `hmz internal tools`.
+/// `coganchor internal relay`.
 #[derive(Clone, Debug, Args)]
-pub struct ToolsArgs {
-    /// The socket the flow serves its tools on.
-    #[arg(long, value_name = "SOCKET")]
-    pub at: PathBuf,
+pub struct RelayArgs {
+    /// A program of the turn's directory running one of the flow's command lines; repeatable.
+    #[arg(long = "cli", value_name = "NAME")]
+    pub clis: Vec<String>,
+    /// The variable a Node.js program loads the turn's preload through.
+    #[arg(long, value_name = "VARIABLE")]
+    pub preload: Option<String>,
 }
 
-/// `coganchor internal cli`: the options of `hmz internal cli`.
+/// `coganchor internal cli`.
 #[derive(Clone, Debug, Args)]
 pub struct CliArgs {
-    /// The socket the flow serves its command lines on.
-    #[arg(long, value_name = "SOCKET")]
-    pub at: PathBuf,
     /// The name the command line was run as.
     #[arg(long)]
     pub name: String,
@@ -204,6 +208,15 @@ pub struct CogArgs {
     /// A directory put first on the agent's PATH, on the machine it runs on; repeatable.
     #[arg(long = "path", value_name = "DIR")]
     pub paths: Vec<String>,
+    /// Give the turn a callback token, its variable and a directory of its own on its PATH.
+    #[arg(long)]
+    pub callbacks: bool,
+    /// A program of the turn's directory running one of the flow's command lines; repeatable.
+    #[arg(long = "cli", value_name = "NAME", requires = "callbacks")]
+    pub clis: Vec<String>,
+    /// The variable a Node.js program loads the turn's preload through.
+    #[arg(long, value_name = "VARIABLE", requires = "callbacks")]
+    pub preload: Option<String>,
     /// The agent to run and its arguments.
     #[arg(
         trailing_var_arg = true,

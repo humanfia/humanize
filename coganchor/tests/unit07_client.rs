@@ -65,6 +65,7 @@ impl pb::node_server::Node for Fake {
             platform: "linux".into(),
             pid: 7,
             role: "anchor".into(),
+            exe: "/far/coganchor".into(),
             exports: vec![
                 pb::Export {
                     r#virtual: b"/w/deep".to_vec(),

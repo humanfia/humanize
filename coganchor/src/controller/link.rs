@@ -6,7 +6,8 @@
 //! `coganchor anchor --control tcp:…` listening at a `tcp://` target,
 //! reached inside TLS-PSK under the target's secret. The controller is the client of the
 //! channel ([`Peer`]); what the node notifies is routed to whoever listens for it, by the
-//! command, tunnel, turn or edge it names.
+//! command, tunnel, turn or edge it names, and the one call a node makes, a cog's
+//! `turn.callback`, to whatever answers it for the channel ([`Node::answering`]).
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -32,13 +33,19 @@ const DIALLING: Duration = Duration::from_secs(30);
 /// node's channel has ended, `("closed", {})`.
 pub type Heard = mpsc::UnboundedReceiver<(String, Value)>;
 
+/// What answers a cog's `turn.callback`: its params, answered with the result or a refusal.
+pub type Callee = Arc<
+    dyn Fn(Value) -> std::pin::Pin<Box<dyn Future<Output = Result<Value, Fault>> + Send>>
+        + Send
+        + Sync,
+>;
+
 /// The key a notification is routed by: the command, tunnel, turn or edge it names.
 fn key_of(method: &str, params: &Value) -> Option<String> {
     let named = |key: &str| params.get(key).and_then(Value::as_str);
     match method {
         "exec.output" | "exec.exited" => named("exec").map(|exec| format!("exec:{exec}")),
         "tunnel.data" => named("tunnel").map(|tunnel| format!("tunnel:{tunnel}")),
-        "tunnel.accepted" => named("listen").map(|listen| format!("listen:{listen}")),
         "turn.output" | "turn.exited" => named("turn").map(|turn| format!("turn:{turn}")),
         "node.status" => named("edge").map(|edge| format!("status:{edge}")),
         "link.signal" => named("edge").map(|edge| format!("signal:{edge}")),
@@ -70,6 +77,8 @@ pub struct Node {
     routes: Arc<Mutex<Routes>>,
     /// The role the controller configured it with, which every later `node.configure` says.
     role: Mutex<Option<String>>,
+    /// What answers the node's `turn.callback`, where anything does.
+    callee: Arc<Mutex<Option<Callee>>>,
 }
 
 /// How a node is reached.
@@ -139,7 +148,13 @@ impl Node {
             }
         };
         let routes: Arc<Mutex<Routes>> = Arc::default();
-        tokio::spawn(route(incoming, Arc::clone(&routes), peer.clone()));
+        let callee: Arc<Mutex<Option<Callee>>> = Arc::default();
+        tokio::spawn(route(
+            incoming,
+            Arc::clone(&routes),
+            Arc::clone(&callee),
+            peer.clone(),
+        ));
         let mut node = Node {
             peer,
             target: target.clone(),
@@ -148,6 +163,7 @@ impl Node {
             child: Mutex::new(child),
             routes,
             role: Mutex::new(None),
+            callee,
         };
         let hello = node
             .call(
@@ -211,13 +227,18 @@ impl Node {
         Fault::new(502, format!("The node on {} ended.", self.target))
     }
 
+    /// Has `callee` answer every `turn.callback` the node makes from now on.
+    pub fn answering(&self, callee: Callee) {
+        *locked(&self.callee) = Some(callee);
+    }
+
     /// Sends the node a notification.
     pub fn notify(&self, method: &str, params: Value) {
         let _ = self.peer.notify(method, params);
     }
 
     /// Hears what the node notifies about `key` (`exec:<exec>`, `tunnel:<tunnel>`,
-    /// `listen:<listen>`, `turn`, `status:<edge>` or `signal:<edge>`), until [`Node::forget`]
+    /// `turn:<turn>`, `status:<edge>` or `signal:<edge>`), until [`Node::forget`]
     /// or the node's end.
     pub fn listen(&self, key: &str) -> Heard {
         let (told, heard) = mpsc::unbounded_channel();
@@ -281,11 +302,13 @@ impl Drop for Node {
     }
 }
 
-/// Hands every notification of a node to whoever listens for what it names; the node makes no
-/// calls, and one it makes is refused. Once its channel ends, every listener is told so.
+/// Hands every notification of a node to whoever listens for what it names, and its
+/// `turn.callback` to what answers it; any other call it makes is refused. Once its channel
+/// ends, every listener is told so.
 async fn route(
     mut incoming: mpsc::UnboundedReceiver<Incoming>,
     routes: Arc<Mutex<Routes>>,
+    callee: Arc<Mutex<Option<Callee>>>,
     peer: Peer,
 ) {
     while let Some(said) = incoming.recv().await {
@@ -301,7 +324,6 @@ async fn route(
                     }
                     None if key.starts_with("exec:")
                         || key.starts_with("tunnel:")
-                        || key.starts_with("listen:")
                         || key == "turn" =>
                     {
                         let early = routes.early.entry(key).or_default();
@@ -311,6 +333,27 @@ async fn route(
                     }
                     None => {}
                 }
+            }
+            Incoming::Call(call) if call.method == "turn.callback" => {
+                let Some(answering) = locked(&callee).clone() else {
+                    call.answer(Err(crate::net::lines::error(
+                        404,
+                        "This turn takes no callbacks.",
+                    )));
+                    continue;
+                };
+                let asked = call.params.clone();
+                // Apart: a callback may take as long as the flow's answer does, and the node's
+                // other notifications go on meanwhile.
+                tokio::spawn(async move {
+                    let answer = answering(asked).await.map_err(|fault| match fault.data {
+                        Some(data) => {
+                            crate::net::lines::error_with(fault.code, fault.message, data)
+                        }
+                        None => crate::net::lines::error(fault.code, fault.message),
+                    });
+                    call.answer(answer);
+                });
             }
             Incoming::Call(call) => {
                 let why = format!("There is no method {}.", call.method);

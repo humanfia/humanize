@@ -2,8 +2,8 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "coganchor controller",
-    "version": "1.0.0",
-    "description": "The methods `coganchor controller` serves on the Unix-domain stream socket its `--socket` names (mode 0600; a connection whose peer is another user id is closed; nothing else is listened on). `info.version` is the controller protocol. Framing: every byte of the stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 with no white space between tokens, followed by a line feed. A reader accepts lines of up to 33554432 bytes; a longer line, a batch, or a line that is not JSON closes the connection. `params` is always an object (by-name). A call's `id` is a string or an integer not in use by another unanswered call of that side; every call is answered exactly once, in any order. A side ignores a notification it does not know and members of results and notifications it does not know. Bytes are carried as base64 (RFC 4648). A path is a JSON string in which a byte 0xXX that is not valid UTF-8 is the lone surrogate \\udcXX. Errors carry `code`, `message` (one sentence) and, where stated, `data`. Server-to-client notifications, which OpenRPC has no object for, are listed under the root extension `x-notifications`; a client-to-server notification is a method with `x-notification: true` and no result. Sessions: one connection is one session. The client sends calls and the notification `session.cancel`; the controller sends responses and notifications and never a call. The first call is `session.hello`. A call of one session never delays another session, and a call naming one turn, anchor, exec or tunnel never delays one naming another. When a session closes, every turn, anchor handle, exec, tunnel, subscription and pending write it opened ends. A session with more than 67108864 bytes of lines waiting to be sent to it is closed. Every target is named by a target spelling. Target spellings: `local[:DIR]`; `ssh://[USER@]HOST[:PORT][?KEYWORD=VALUE&...]`; `docker://CONTAINER[?user=UID[:GID]&env=NAME=VALUE&exec=WORD...][@ENDPOINT]`; `apple-container://CONTAINER`; `slurm://JOBID[?python=PATH]`; `exec://NAME[?argv=WORD&...][&cache=DIR][&mirrors=DIR][&quote=1][&owned=1]`; and `tcp://HOST:PORT`. An `exec://` target is reached by running, on this machine, its `argv` words in order followed by the command, or followed by one string, `exec` and the command's words shell-quoted, where it says `quote=1`; `NAME` (non-empty, without `/`, `?`, `#` or `@`) names the machine, so two spellings of one `NAME` are one machine whatever reaches it; `cache` and `mirrors` are absolute directories there holding coganchor and the mirrors, by default `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` and `.../hmz-mirrors` as the far side expands them; `owned=1` refuses directories that are not the far side's user's alone; with no `argv` a command is run on this machine as it is, coganchor being this controller's own program, and the target is otherwise one reached through a prefix. Values are URL-quoted; any other option, a value holding a line break or NUL, an empty `argv`, a `cache` or `mirrors` that is relative or holds `$`, a backquote, `\"` or `\\`, a `quote` or `owned` other than `1`, a `quote` before any `argv`, or any but `argv` given twice is refused. A `tcp://` target is reached with the secret given as `token`, which the controller never puts on a command line or in an environment.",
+    "version": "2.0.0",
+    "description": "The methods `coganchor controller` serves on the Unix-domain stream socket its `--socket` names (mode 0600; a connection whose peer is another user id is closed; nothing else is listened on). `info.version` is the controller protocol. Framing: every byte of the stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 with no white space between tokens, followed by a line feed. A reader accepts lines of up to 33554432 bytes; a longer line, a batch, or a line that is not JSON closes the connection. `params` is always an object (by-name). A call's `id` is a string or an integer not in use by another unanswered call of that side; every call is answered exactly once, in any order. A side ignores a notification it does not know and members of results and notifications it does not know. Bytes are carried as base64 (RFC 4648). A path is a JSON string in which a byte 0xXX that is not valid UTF-8 is the lone surrogate \\udcXX. Errors carry `code`, `message` (one sentence) and, where stated, `data`. Server-to-client notifications, which OpenRPC has no object for, are listed under the root extension `x-notifications`; a client-to-server notification is a method with `x-notification: true` and no result. Sessions: one connection is one session. The client sends calls and the notification `session.cancel`; the controller sends responses, notifications, and the one call `callbacks.call`, listed under the root extension `x-calls`, which the client answers. The first call is `session.hello`. A call of one session never delays another session, and a call naming one turn, anchor, exec or tunnel never delays one naming another. When a session closes, every turn, anchor handle, callbacks handle, exec, tunnel, subscription and pending write it opened ends, and every `callbacks.call` it has not answered is taken as answered with an error. A session with more than 67108864 bytes of lines waiting to be sent to it is closed. Every target is named by a target spelling. Target spellings: `local[:DIR]`; `ssh://[USER@]HOST[:PORT][?KEYWORD=VALUE&...]`; `docker://CONTAINER[?user=UID[:GID]&env=NAME=VALUE&exec=WORD...][@ENDPOINT]`; `apple-container://CONTAINER`; `slurm://JOBID[?python=PATH]`; `exec://NAME[?argv=WORD&...][&cache=DIR][&mirrors=DIR][&quote=1][&owned=1]`; and `tcp://HOST:PORT`. An `exec://` target is reached by running, on this machine, its `argv` words in order followed by the command, or followed by one string, `exec` and the command's words shell-quoted, where it says `quote=1`; `NAME` (non-empty, without `/`, `?`, `#` or `@`) names the machine, so two spellings of one `NAME` are one machine whatever reaches it; `cache` and `mirrors` are absolute directories there holding coganchor and the mirrors, by default `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` and `.../hmz-mirrors` as the far side expands them; `owned=1` refuses directories that are not the far side's user's alone; with no `argv` a command is run on this machine as it is, coganchor being this controller's own program, and the target is otherwise one reached through a prefix. Values are URL-quoted; any other option, a value holding a line break or NUL, an empty `argv`, a `cache` or `mirrors` that is relative or holds `$`, a backquote, `\"` or `\\`, a `quote` or `owned` other than `1`, a `quote` before any `argv`, or any but `argv` given twice is refused. A `tcp://` target is reached with the secret given as `token`, which the controller never puts on a command line or in an environment.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -389,6 +389,83 @@
       "description": "Runs `argv` on this machine in `cwd`, with `env` as its whole environment where given and the controller's otherwise, `input` on standard input. Given `cred` or `fence`, it runs under a plain cog of its own (`coganchor cog --plain`, coganchor.1) holding it to `fence` and answering the paths of `cred`, `cred.map` as the cog's `--map` and `cred.keep` as its `--redirect`, which exits 126 where the fence cannot be put up and 1 where the paths cannot be answered (off Linux on x86-64 or aarch64, or where the kernel lets nothing trace the program); given neither, the program runs itself. Everything the program started that still runs when it ends is killed then. Answers `exit_code`, or `signal` where a signal ended it. A program still running after `timeout` seconds is killed with its process group and answered with `signal` 9. More than 8388608 bytes on either output is refused with 413 and the program killed. A program that cannot be started is 409 with its errno."
     },
     {
+      "name": "callbacks.open",
+      "summary": "Open a callbacks handle: where the callbacks of the turns started with it are called.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "open",
+        "schema": {
+          "type": "object",
+          "required": [
+            "callbacks"
+          ],
+          "properties": {
+            "callbacks": {
+              "$ref": "#/components/schemas/Handle"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        }
+      ],
+      "description": "Answers a handle unique within the controller, the session's until `callbacks.close` or the session's end. Every line a callback connection of a turn started with it sends (`turns.start` `callbacks`) is called for, of this session, as `callbacks.call`, whichever session started the turn."
+    },
+    {
+      "name": "callbacks.close",
+      "summary": "End a callbacks handle.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "callbacks",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        }
+      ],
+      "result": {
+        "name": "close",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "description": "Ends the handle: a callback of a turn started with it is refused from then on, and its connection closed. A handle that is not this session's is 404 `There is no callbacks <callbacks>.`"
+    },
+    {
       "name": "turns.start",
       "summary": "Run a program, beside a cog where one is asked for; its output comes as turns.output.",
       "paramStructure": "by-name",
@@ -465,6 +542,37 @@
           "schema": {
             "$ref": "#/components/schemas/Winsize"
           }
+        },
+        {
+          "name": "callbacks",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          },
+          "description": "A callbacks handle (`callbacks.open`) of any session: the turn gets the cog's turn option `callbacks`, and every line one of its callback connections sends is called for as `callbacks.call` of the handle's session."
+        },
+        {
+          "name": "clis",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[^/.\\u0000][^/\\u0000]*$"
+            }
+          },
+          "description": "With `callbacks`: the turn option `cli`, once per name."
+        },
+        {
+          "name": "preload",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "description": "With `callbacks`: the turn option `preload`."
         }
       ],
       "result": {
@@ -522,7 +630,7 @@
           "$ref": "#/components/errors/Unavailable"
         }
       ],
-      "description": "Runs `argv` once and answers when it runs, as a turn of the user's shared cog of its harness machine (coganchor.1, `cog --listen`), reached through `coganchor attach cog` on a control channel of the turn's own; the cog runs every other turn beside it, and stopping the turn, or closing its session, ends the turn and not the cog. With a non-empty `cog`, the harness machine is the one `cog.harness` names, and the program runs once the edge from that cog to the target is up, `fence` and `cred` being the turn's own: `fence.policy` its `fence` option (`fence.sandbox` unused but refused with 400 where it is `bwrap`), refused with -32602 where `cog` holds `fence` too, and `cred` as for `procs.run`, refused with 400 where the harness is another machine. Without, the turn is a plain one on this machine's cog, and `cred` and `fence` are as `procs.run`. A turn whose harness is this machine runs with `env` as its whole environment and in `cwd`, or with the controller's own where not given. With `tty` the program runs on a terminal of `winsize` [rows, cols]. Output comes as `turns.output` in the order written and, last, `turns.exited`. A cog that cannot start, or a target that cannot be reached, is 503; a program that cannot be started is 409 with its errno."
+      "description": "Runs `argv` once and answers when it runs, as a turn of the user's shared cog of its harness machine (coganchor.1, `cog --listen`), reached through `coganchor attach cog` on a control channel of the turn's own; the cog runs every other turn beside it, and stopping the turn, or closing its session, ends the turn and not the cog. With a non-empty `cog`, the harness machine is the one `cog.harness` names, and the program runs once the edge from that cog to the target is up, `fence` and `cred` being the turn's own: `fence.policy` its `fence` option (`fence.sandbox` unused but refused with 400 where it is `bwrap`), refused with -32602 where `cog` holds `fence` too, and `cred` as for `procs.run`, refused with 400 where the harness is another machine. Without, the turn is a plain one on this machine's cog, and `cred` and `fence` are as `procs.run`. A turn whose harness is this machine runs with `env` as its whole environment and in `cwd`, or with the controller's own where not given. With `tty` the program runs on a terminal of `winsize` [rows, cols]. Output comes as `turns.output` in the order written and, last, `turns.exited`. A cog that cannot start, or a target that cannot be reached, is 503; a program that cannot be started is 409 with its errno. `callbacks` that is no open handle is 404 `There is no callbacks <callbacks>.`; `clis` or `preload` without `callbacks`, and `cog` holding `callbacks`, `cli` or `preload`, are -32602. A callback of a turn whose handle has ended, or whose `callbacks.call` is answered with an error, closes that callback connection."
     },
     {
       "name": "turns.stdin",
@@ -2305,191 +2413,6 @@
       "description": "Writes `data` to the connection, then shuts its writing half where `eof`. An unknown `tunnel` is 404 `There is no tunnel <tunnel>.`"
     },
     {
-      "name": "tunnel.listen",
-      "summary": "Listen on a socket of the anchor's own; each connection made to it is a tunnel.",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "anchor",
-          "required": true,
-          "schema": {
-            "$ref": "#/components/schemas/Handle"
-          }
-        },
-        {
-          "name": "name",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 32,
-            "pattern": "^[^/\\u0000]+$",
-            "not": {
-              "enum": [
-                ".",
-                ".."
-              ]
-            }
-          },
-          "description": "The socket's file name in the anchor's directory."
-        },
-        {
-          "name": "local",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "pattern": "^/"
-          },
-          "description": "The Unix-domain stream socket on the controller's machine each connection is spliced to."
-        }
-      ],
-      "result": {
-        "name": "listen",
-        "schema": {
-          "type": "object",
-          "required": [
-            "path",
-            "dir",
-            "exe"
-          ],
-          "properties": {
-            "path": {
-              "type": "string",
-              "pattern": "^/",
-              "description": "The socket the anchor listens on."
-            },
-            "dir": {
-              "type": "string",
-              "pattern": "^/",
-              "description": "The anchor's directory."
-            },
-            "exe": {
-              "type": "string",
-              "description": "The `coganchor` serving the anchor, as its machine names it; empty where it cannot say."
-            }
-          },
-          "additionalProperties": true
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Cancelled"
-        },
-        {
-          "$ref": "#/components/errors/TooLarge"
-        },
-        {
-          "$ref": "#/components/errors/NotFound"
-        },
-        {
-          "$ref": "#/components/errors/Conflict"
-        },
-        {
-          "$ref": "#/components/errors/Upstream"
-        },
-        {
-          "$ref": "#/components/errors/Unavailable"
-        }
-      ],
-      "description": "Has the anchor listen on a Unix-domain stream socket called `name` in a directory of its own, and splices every connection made to it to the socket `local` of the controller's machine: the bytes each side writes reach the other in order, the end of one side's writing shuts the other's writing half, and the connection ends once both have. A `local` that cannot be connected to ends that connection at once. The directory is made by the anchor's first `tunnel.listen` or `tunnel.programs`: mode 0700, its path at most 103 bytes with any `name`, under `TMPDIR` where that leaves room and under `/tmp` otherwise. The socket, the programs and the directory are removed when the anchor ends. A `name` already a socket or program of the anchor's is 409 `<name> is in use.`; an operating-system failure is 409 with `data.errno`."
-    },
-    {
-      "name": "tunnel.programs",
-      "summary": "Put programs in the anchor's directory, taking away those put there before.",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "anchor",
-          "required": true,
-          "schema": {
-            "$ref": "#/components/schemas/Handle"
-          }
-        },
-        {
-          "name": "programs",
-          "required": true,
-          "schema": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "name",
-                "argv"
-              ],
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 32,
-                  "pattern": "^[^/.\\u0000][^/\\u0000]*$",
-                  "not": {
-                    "enum": [
-                      ".",
-                      ".."
-                    ]
-                  }
-                },
-                "argv": {
-                  "$ref": "#/components/schemas/Argv"
-                }
-              },
-              "additionalProperties": false
-            }
-          }
-        }
-      ],
-      "result": {
-        "name": "programs",
-        "schema": {
-          "type": "object",
-          "required": [
-            "dir"
-          ],
-          "properties": {
-            "dir": {
-              "type": "string",
-              "pattern": "^/",
-              "description": "The anchor's directory."
-            }
-          },
-          "additionalProperties": true
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Conflict"
-        },
-        {
-          "$ref": "#/components/errors/NotFound"
-        },
-        {
-          "$ref": "#/components/errors/Upstream"
-        },
-        {
-          "$ref": "#/components/errors/Unavailable"
-        }
-      ],
-      "description": "Makes each of `programs`, each `name` once and not beginning with `.`, an executable file of mode 0700 in the anchor's directory (`tunnel.listen`) that runs its `argv` with the arguments it was run with after them, and removes every program an earlier call put there that is not among them. Each is replaced whole: a program run while it is replaced runs as it was or as it is. A `name` that is a socket of the anchor's is 409 `<name> is in use.`"
-    },
-    {
       "name": "sessions.migrate",
       "summary": "Copy the state of an exited turn to another harness machine.",
       "paramStructure": "by-name",
@@ -3127,6 +3050,62 @@
         "socket": {
           "default": "socket",
           "description": "The path `coganchor controller --socket` names."
+        }
+      }
+    }
+  ],
+  "x-calls": [
+    {
+      "name": "callbacks.call",
+      "summary": "Of the client that opened `callbacks`: one line a callback connection of a turn sent.",
+      "description": "Called for each line, in order, that a callback connection of the turn `turn` (a handle of the session that started it) sends, as the cog called `turn.callback` (control.openrpc.json): `kind` the connection's, `line` without its line feed. The next line of that connection is not called for before this call is answered. Answered with `line`, it is written back to the connection with a line feed; `{}` writes nothing; an error closes the connection.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "callbacks",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "enum": [
+              "tools",
+              "cli",
+              "hook",
+              "said"
+            ]
+          }
+        },
+        {
+          "name": "line",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "answered",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "string",
+              "pattern": "^[^\\n]*$"
+            }
+          },
+          "additionalProperties": true
         }
       }
     }

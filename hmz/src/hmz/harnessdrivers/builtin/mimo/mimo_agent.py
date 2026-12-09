@@ -29,7 +29,6 @@ from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgentConfig,
     OpencodeSession,
 )
-from hmz.harnessdrivers.engine import preloaded
 
 #: What a gateway way calls the provider it configures, the variable that says where it is --
 #: which is how a turn knows its account is one -- and the one its model is named by. All three
@@ -62,16 +61,9 @@ class MimoCodeSession(OpencodeSession):
     )
 
     def _environment(self) -> dict[str, str]:
-        """What opencode's driver runs a turn with, plus the preload where one is wanted.
+        """What opencode's driver runs a turn with, and what mimocode needs beside it.
 
-        The one place the two part company: what mimocode is installed as is a Node script, where
-        opencode is a single-file executable with its runtime compiled in and reads none of this.
-        What that script starts is a binary of the same kind, so what is watched here is the
-        launcher and the one spawn it makes -- which is the whole of what a runtime can be asked
-        about a program that has none. :func:`~hmz.harnessdrivers.engine.preloaded` decides
-        whether one is wanted at all.
-
-        And one thing opencode does not do: mimocode reads Claude Code's `~/.claude.json` as it
+        One thing opencode does not do: mimocode reads Claude Code's `~/.claude.json` as it
         starts, for the MCP servers configured there, and dies where it may not -- which a fence
         that keeps the home from being read is. That file is another CLI's, secrets and all, so
         it is not granted; mimocode is told to leave Claude Code's settings alone instead, which
@@ -80,7 +72,7 @@ class MimoCodeSession(OpencodeSession):
         And under a gateway account, the model this turn is of as the one its provider lists:
         see :meth:`_gateway`.
         """
-        environment = preloaded(self._agent, super()._environment())
+        environment = dict(super()._environment())
         fence = self._agent.config.fence
         if fence is not None and not fence.allows(Path.home() / ".claude.json"):
             environment["MIMOCODE_DISABLE_CLAUDE_CODE"] = "1"
