@@ -78,7 +78,6 @@ def echo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Standins]:
 
 def test_the_driver_is_found_by_its_id_and_its_alias(echo: Standins) -> None:
     del echo
-    # Beside Humanize's own, which are found wherever a driver is looked for.
     (found,) = [
         one for one in harnessdriving.found().harnesses if one.origin != "builtin"
     ]

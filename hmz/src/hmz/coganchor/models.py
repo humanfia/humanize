@@ -93,15 +93,9 @@ _LISTED = "list"
 #: answers and what a first prompt offers before there is a cache to read.
 _DSH_MODELS = ("deepseek-v4-flash", "deepseek-v4-pro")
 
-#: The same for Qwen Code, which has no command that lists what it runs: it is a client of an
-#: OpenAI-compatible endpoint, so the catalogue belongs to the account rather than to the CLI.
-#: These are what it ships pointed at, for an account that names no endpoint of its own; one
-#: that does is answered by that endpoint, which is where its catalogue was all along.
-_QWEN_MODELS = ("qwen3-coder-plus", "qwen3-coder-flash")
-
 #: The backends whose catalogue is written down here rather than asked for, which is what a
-#: prompt offers before either has been asked.
-_ADVISORY = {"dsh": _DSH_MODELS, "qwen": _QWEN_MODELS}
+#: prompt offers before it has been asked.
+_ADVISORY = {"dsh": _DSH_MODELS}
 
 #: MiniMax's own models as MiniMax Code 0.5.9's table has them, each with the rungs it takes.
 #: `mcode provider list` lists what has been added to it and nothing of its own -- the two
@@ -1068,24 +1062,6 @@ def _plain(said: str) -> str:
     return _COLOURED.sub("", said)
 
 
-def _qwen(profile: Profile, _run: Callable[..., str]) -> list[Model]:
-    """What Qwen Code runs where its account names no endpoint to ask instead.
-
-    It has no command that lists them: it is an OpenAI-compatible client, so its catalogue is
-    the account's rather than the CLI's, and there is nothing here to ask. An account that
-    sets `OPENAI_BASE_URL` never reaches this -- the endpoint is asked and answers -- so these
-    are the ids Qwen Code ships pointed at, for the account that named nowhere else.
-
-    Args:
-      profile: Qwen Code's own.
-      _run: Unused, there being no question to put.
-
-    Returns:
-      The advisory models, in the order Qwen Code offers them.
-    """
-    return [Model(name, profile.efforts, profile.swarms) for name in _ADVISORY["qwen"]]
-
-
 def _mcode(profile: Profile, run: Callable[..., str]) -> list[Model]:
     """What MiniMax Code runs: every model added to it, and then MiniMax's own.
 
@@ -1246,7 +1222,6 @@ _READING: dict[str, Callable[[Profile, Callable[..., str]], list[Model]]] = {
     "mcode": _mcode,
     "pi": _pi,
     "omp": _omp,
-    "qwen": _qwen,
 }
 
 
