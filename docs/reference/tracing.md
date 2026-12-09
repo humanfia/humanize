@@ -252,6 +252,8 @@ Times are epoch seconds. Each entry in `threads` contains the thread ID, start t
 
 Humanize reads logs from each harness's home directory and from the epic's `sessions/<harness>/` directory. To change home paths, see [Environment variables](/reference/environment).
 
+Each reader is its harness driver's `CanReadTraces` capability, in the driver's package under [`hmz/src/hmz/harnessdrivers/builtin/<harness>/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin) (`cursor_agent/` for `cursor-agent`). A [harness driver](/builder/harness-drivers) of your own reads its harness's logs the same way, by implementing `collect`.
+
 | Harness | Default home | Reads | Session key | Sub-agents |
 | --- | --- | --- | --- | --- |
 | `claude` | `~/.claude` | `projects/<workspace>/*.jsonl` and `subagents/**/*.jsonl` under it | `claude:<id>`, sub-agent `claude:<id>:<file>` | Yes |
@@ -268,6 +270,6 @@ Humanize reads logs from each harness's home directory and from the epic's `sess
 | `mcode` | `~/.minimax` | `v2/sessions/*/*/*/*-session_*/messages.jsonl`, and SQLite `v2/sqlite/runtime-state.sqlite` for the workspace, read-only | `mcode:<id>` | No, their work is in the parent's log |
 | `litellm` | `~/.local/state/hmz/litellm` | `sessions/*.jsonl` | `litellm:<id>` | A forked conversation hangs from its origin |
 
-`cursor-agent` and CLIs added over ACP have no reader; their sessions do not appear in traces, timelines, or transcripts.
+`cursor-agent`, CLIs added over ACP, and a harness driver without `CanReadTraces` have no reader; their sessions do not appear in traces, timelines, or transcripts.
 
 For harness capabilities, see [Agents and harnesses](/reference/agents).

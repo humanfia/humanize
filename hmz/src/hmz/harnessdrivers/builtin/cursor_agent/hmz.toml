@@ -13,3 +13,4 @@ aliases = ["cursor-cli"]
 agent-mixins = ["subagent-start-hook", "subagent-stop-hook"]
 reflective = ["cli", "mcp"]
 environment = true
+order = 120

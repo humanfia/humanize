@@ -20,7 +20,6 @@ from hmz.coganchor.agents import (
     SessionBase,
     driver,
 )
-from hmz.coganchor.agents.dsh_skills import configuration
 from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
@@ -30,7 +29,9 @@ from hmz.harnessdrivers.builtin.dsh.agent import (
     DshSession,
     native_ready,
 )
+from hmz.harnessdrivers.builtin.dsh.skilling import configuration
 from hmz.model.accounts import Provider
+from tests import standing
 from tests.unit.coganchor.agents.doubles_core import Run
 from tests.unit.coganchor.agents.doubles_u4 import fenceable
 from tests.unit.coganchor.agents.doubles_u5 import configured, gatewayed, heard
@@ -39,6 +40,18 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from hmz.coganchor.agents.event import Event
+
+
+@pytest.fixture(autouse=True)
+def _alone(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Driven against stand-in processes alone, as a unit test is (`tests.standing`).
+
+    Named to come before this module's other autouse fixtures, which pytest runs in the
+    order of their names: they set up on top of it, as they did under the unit conftest.
+    """
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 @dataclass(frozen=True)

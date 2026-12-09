@@ -1,8 +1,7 @@
 """Which models Claude Code runs, asked of Claude Code itself: its driver's listing.
 
-Moved whole out of :mod:`hmz.coganchor.models`, whose `_READING` held it for `claude` until
-Claude Code became a harness driver of Humanize's own: :func:`read` is the
-:attr:`hmz.harnessdrivers.Listing.read` of its driver.
+:func:`read` is the :attr:`hmz.harnessdrivers.Listing.read` of its driver; what asks it, and
+keeps what it says, is :mod:`hmz.coganchor.models`.
 """
 
 from __future__ import annotations

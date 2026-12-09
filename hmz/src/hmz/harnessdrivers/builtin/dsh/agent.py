@@ -45,11 +45,11 @@ from hmz.harnessdrivers.engine import (
     backends,
     runs_elsewhere,
     say,
-    skill_configuration,
     spawnable,
 )
 
 from .profile import PROFILE, SDK
+from .skilling import configuration
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -962,7 +962,7 @@ class DshSession(SessionBase):
         moved = kept is None or kept.expanduser().absolute() != home
         row: dict[str, Any] | None = None
         if moved:
-            configured = skill_configuration(home)
+            configured = configuration(home)
             if configured is None:
                 row = {"id": _STOCK, "disabled": True}
             else:

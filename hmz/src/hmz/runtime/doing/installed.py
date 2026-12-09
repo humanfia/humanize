@@ -33,19 +33,7 @@ if TYPE_CHECKING:
     from hmz.model.accounts import Model
     from hmz.runtime.doing.accounts import Accounts
 
-__all__ = ["adding", "installable", "installed", "ready_to_open"]
-
-#: The backends that want something of this Python environment as well as of this machine,
-#: by the modules that say the extra carrying one is installed. Every module of it, because
-#: half an extra is a backend that starts and then stops somewhere further in. A backend
-#: named here without its extra is offered with the line that adds it rather than hidden,
-#: because somebody who has the CLI and not the package is owed the difference.
-_EXTRAS: dict[str, tuple[str, ...]] = {}
-
-#: What each backend behind an extra is missing when it is missing, and the packages of that
-#: extra: the line for a Humanize installed from a repository or a checkout, which an index
-#: has no `hmz[...]` of.
-_LINES: dict[str, tuple[str, str]] = {}
+__all__ = ["adding", "extra", "installable", "installed", "ready_to_open"]
 
 
 def installed(accounts: Accounts) -> dict[str, tuple[Model, ...]]:
@@ -87,13 +75,13 @@ def installable(accounts: Accounts) -> dict[str, tuple[Model, ...]]:
     """
     return {
         backend: accounts.models(backend)
-        for backend in (*_EXTRAS, *_packaged())
+        for backend in _packaged()
         if _is_here(backend) and not _has_extra(backend)
     }
 
 
 def _installing(backend: str) -> Installing | None:
-    """What a harness driver says installs it, or None for one the tables here answer."""
+    """What a harness driver says installs it, or None for one needing only its program."""
     from hmz.coganchor import harnessed
 
     packaged = harnessed.capable(backend, harnessed.CanInstall)
@@ -101,12 +89,17 @@ def _installing(backend: str) -> Installing | None:
 
 
 def _packaged() -> tuple[str, ...]:
-    """The harness drivers wanting modules of this Python: those an extra would be for."""
+    """The harness drivers wanting modules of this Python: those an extra would be for.
+
+    Every module of it, because half an extra is a backend that starts and then stops
+    somewhere further in. One without its extra is offered with the line that adds it rather
+    than hidden, because somebody who has the CLI and not the package is owed the difference.
+    """
     from hmz.coganchor import harnessed
 
     try:
         ids = list(harnessed.described())
-    except Exception:  # noqa: BLE001 -- no registry hides no harness of the tables
+    except Exception:  # noqa: BLE001 -- no registry: no harness wants anything
         return ()
     return tuple(
         one for one in ids if (said := _installing(one)) is not None and said.modules
@@ -127,13 +120,24 @@ def adding(backend: str) -> str:
       Humanize from an index, and its packages for one installed from anywhere else.
     """
     said = _installing(backend)
-    if said is not None and said.missing:
-        extra: tuple[str, str] | None = (said.missing, said.requirement)
-    else:
-        extra = _LINES.get(backend) if said is None else None
-    if extra is None:
+    if said is None or not said.missing:
         return f"install {backend}, then reopen Humanize"
-    missing, requirement = extra
+    return extra(backend, said.missing, said.requirement)
+
+
+def extra(name: str, missing: str, requirement: str) -> str:
+    """The line that adds an extra of Humanize's to this Python environment.
+
+    Args:
+      name: The extra, `hmz[<name>]`.
+      missing: What is missing while it is not installed, in words.
+      requirement: The PEP 508 requirements that add it, shell-quoted, for a Humanize
+        installed from anywhere but an index, which has no extra of it.
+
+    Returns:
+      What is missing, and the command that adds it: the extra of the release running, for a
+      Humanize from an index, and its packages for one installed from anywhere else.
+    """
     # A Humanize from an index has no `direct_url.json` (PEP 610), and that index has its
     # extra, pinned to the version running so that nothing else of Humanize is installed.
     # And one that is no distribution at all -- a checkout on `PYTHONPATH` -- is anywhere else.
@@ -142,7 +146,7 @@ def adding(backend: str) -> str:
     except importlib.metadata.PackageNotFoundError:
         hmz = None
     if hmz is not None and hmz.read_text("direct_url.json") is None:
-        requirement = shlex.quote(f"hmz[{backend}]=={hmz.version}")
+        requirement = shlex.quote(f"hmz[{name}]=={hmz.version}")
     executable = str(Path(sys.executable).absolute())
     command = f"uv pip install --python {shlex.quote(executable)} {requirement}"
     return f"{missing}; run: {command}; then reopen hmz"
@@ -158,14 +162,14 @@ def _has_extra(backend: str) -> bool:
     said = _installing(backend)
     return all(
         importlib.util.find_spec(module) is not None
-        for module in (said.modules if said is not None else _EXTRAS.get(backend, ()))
+        for module in (said.modules if said is not None else ())
     )
 
 
 def _is_here(backend: str) -> bool:
     """Whether the program a backend's turns are taken by is on this machine."""
-    # A harness driver may say it starts no program -- litellm's, a model called from this
-    # process, does -- and then there is no program to look for.
+    # A harness driver may say it starts no program -- a model called from this process,
+    # say -- and then there is no program to look for.
     said = _installing(backend)
     if said is not None and said.programless:
         return True
@@ -182,20 +186,19 @@ def ready_to_open(backend: str, where: Path) -> bool:
     """Whether an installed backend may be chosen without somebody choosing it.
 
     A CLI on ``PATH`` is there because somebody installed it, and installing it is a choice
-    about what to run agents on. A harness driver may say otherwise (`Installing.ready`):
-    DeepSeek Harness's, whose package somebody may have added for one agent rather than for
-    all of them, and which says nothing about whether its local account has been configured.
-    It remains installed and selectable without a key, but must not make a new prompt look
-    ready to run.
+    about what to run agents on. A harness driver may say otherwise (`Installing.ready`): one
+    whose package somebody may have added for one agent rather than for all of them, and
+    which says nothing about whether its local account has been configured, remains installed
+    and selectable without a key, but must not make a new prompt look ready to run.
 
     Args:
       backend: The backend being considered as the implicit fallback.
       where: The workspace its local account would run in.
 
     Returns:
-      Whether the backend may be used as the implicit local fallback. Never litellm: a
-      model with no tools is something a flow asks for by name, and never what a prompt
-      falls back to doing work with.
+      Whether the backend may be used as the implicit local fallback, as its driver's
+      `Installing.ready` says: a model with no tools, say, is something a flow asks for by
+      name, and never what a prompt falls back to doing work with.
     """
     said = _installing(backend)
     return said is None or said.ready is None or said.ready(where)

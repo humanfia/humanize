@@ -14,8 +14,6 @@ capability of :mod:`hmz.harnessdrivers`:
   chat: it cannot fork one.
 - :class:`~hmz.harnessdrivers.CanMirror`: `~/.gemini`, its own state, kept on this machine
   when its work is on another.
-
-Each answers what its entry of Humanize's own tables said of agy before it was a driver.
 """
 
 from __future__ import annotations

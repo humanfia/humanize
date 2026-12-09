@@ -823,6 +823,11 @@ export function mountSidebar(root, context, where) {
     seen()
     if (data) draw()
   })
+  // The daemon has said what its harnesses are called (`harnessdrivers.list`): a harness's row
+  // drawn before it said so is drawn again by name.
+  window.addEventListener('hmz:harnesses', () => {
+    if (data) draw()
+  })
   // The view drawn took another address -- a chat just started, an epic going, named -- whose
   // row is marked.
   window.addEventListener('hmz:renamed', () => {

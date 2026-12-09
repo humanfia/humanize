@@ -1,9 +1,7 @@
 """pi's harness driver: its profile, the agent driving it, and what else hmz asks of it.
 
-What pi is (:data:`PROFILE`) was its entry of `coganchor/backends.py`, the agent
-(:mod:`.agent`) was `coganchor/agents/pi.py` and the reader of its session logs
-(:mod:`.traces`) `runtime/tracing/readers/pi.py`. Each other table that said something of pi
-is a capability here, holding what its entry held:
+What pi is is :data:`PROFILE`, the agent driving it :mod:`.agent` and the reader of its
+session logs :mod:`.traces`. Everything else Humanize does with it is a capability here:
 
 - :class:`~hmz.harnessdrivers.CanListModels`: `pi --list-models`, read as the table it prints.
 - :class:`~hmz.harnessdrivers.CanReadTraces`: its session logs, read into a trace.

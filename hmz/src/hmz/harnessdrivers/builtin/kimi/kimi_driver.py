@@ -3,9 +3,9 @@
 :class:`KimiDriver` is the object the package's `hmz.toml` names. Its profile is
 :data:`PROFILE`; its agent is
 :class:`~hmz.harnessdrivers.builtin.kimi.kimi_agent.KimiCodeCLIAgent`, built from
-:class:`~hmz.harnessdrivers.builtin.kimi.kimi_agent.KimiCodeCLIAgentConfig`. And it has every
-capability Humanize's own tables said of it while it drove Kimi Code itself: its models
-are asked of `kimi provider list --json`; its wire logs are read into a trace
+:class:`~hmz.harnessdrivers.builtin.kimi.kimi_agent.KimiCodeCLIAgentConfig`. And it has a
+capability for everything else Humanize does with it: its models are asked of
+`kimi provider list --json`; its wire logs are read into a trace
 (:mod:`hmz.harnessdrivers.builtin.kimi.kimi_traces`); its own sessions are listed for a chat to
 read; a run's spending is read off the events `kimi web` logs per session; its state stays on
 this machine when its work is elsewhere; a flow's session starts it at `yolo` while a hook

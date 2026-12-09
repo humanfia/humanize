@@ -5197,25 +5197,20 @@ class AgentBase(ABC):
     def backend(self) -> str:
         """The coding agent this drives, named as a command line names it.
 
-        Asked of the one table that already says which class drives which backend, so that
+        Asked of the harness drivers, which say which class drives which backend, so that
         the answer is a name the rest of Humanize can look up -- it is what this agent's
-        accounts, its skills and its cost are all kept under. A class is never spelled like
-        the command it drives by luck: `CursorAgent` drives `cursor-agent`, and the class
-        keeps the product's own name while the backend is called what it is installed as.
+        accounts, its skills and its cost are all kept under: the id of the driver whose
+        agent this is. A class is never spelled like the command it drives by luck:
+        `CursorAgent` drives `cursor-agent`, and the class keeps the product's own name while
+        the backend is called what it is installed as.
 
-        A harness driver's agent is the package's id, its driver saying which class it is.
-
-        Falling back on the class's own name for a driver that is in no table -- one
-        somebody is writing, a stand-in a test drives -- since that is the only thing there
-        is to go on and a made-up name would be worse than a guessable one.
+        Falling back on the class's own name for an agent no driver names -- one somebody is
+        writing, a stand-in a test drives -- since that is the only thing there is to go on
+        and a made-up name would be worse than a guessable one.
         """
         from hmz.coganchor import harnessed
-        from hmz.coganchor.agents import DRIVEN
         from hmz.coganchor.backends import named
 
-        held = {cls: name for name, (cls, _) in DRIVEN.items()}
-        if (driven := held.get(type(self))) is not None:
-            return driven
         for id_ in harnessed.described():
             packaged = harnessed.capable(id_, harnessed.HarnessDriver)
             if packaged is not None and packaged.agent is type(self):

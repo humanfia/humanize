@@ -14,8 +14,8 @@ agent (:class:`Moment`, :class:`Occasion`, :class:`Verdict` ...), the helpers th
 program as a turn of this run starts one (:func:`popen`, :func:`run`), a CLI's home built for
 one run (:func:`merged`, :func:`merger`), the preload that watches a Node CLI from inside
 (:func:`preloaded`), the flow's own tools served to a CLI (:class:`Toolbox`, :func:`serve`),
-DeepSeek Harness's own skill provider as its user configured it, which the listing of its
-skills reads too (:func:`skill_configuration`), and the session readers a trace is built
+a skill as a listing of a CLI's says it (:class:`Skill`, :func:`shortened_skill`), and the
+session readers a trace is built
 of (:class:`Session`, :class:`Action`, ..., and :mod:`wire`, protobuf read by field number
 with no schema to read it against).
 
@@ -95,9 +95,6 @@ from hmz.coganchor.agents.config import (
     Unserved,
     anchored,
 )
-from hmz.coganchor.agents.dsh_skills import (
-    configuration as skill_configuration,  # dsh's stock skill provider, as it is configured
-)
 from hmz.coganchor.agents.event import (
     KINDS,
     Event,
@@ -128,7 +125,8 @@ from hmz.coganchor.agents.hooks import (
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.coganchor.agents.preload import preloaded
 from hmz.coganchor.agents.schemas import strict
-from hmz.coganchor.agents.skills import Loaded, Skill
+from hmz.coganchor.agents.skills import SKILLS, Loaded, Skill
+from hmz.coganchor.agents.skills import shortened as shortened_skill
 from hmz.coganchor.agents.tools import Toolbox, serve
 from hmz.coganchor.agents.watchdog import Watchdog
 from hmz.coganchor.anchor import AnchorConfig
@@ -173,6 +171,7 @@ __all__ = [
     "KINDS",
     "OUTCOMES",
     "SERVICE_TIERS",
+    "SKILLS",
     "SUBAGENTS",
     "WAITING",
     "WINDOW",
@@ -251,8 +250,8 @@ __all__ = [
     "say",
     "serve",
     "settings",
+    "shortened_skill",
     "signalled",
-    "skill_configuration",
     "snapshot",
     "spawnable",
     "strict",

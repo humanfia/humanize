@@ -28,6 +28,20 @@ from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
 )
 from hmz.harnessdrivers.builtin.kimi.kimi_driver import PROFILE, KimiDriver
 from hmz.model.accounts import Model
+from tests import standing
+
+
+@pytest.fixture(autouse=True)
+def _alone(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Driven against stand-in processes alone, as a unit test is (`tests.standing`).
+
+    Named to come before this module's other autouse fixtures, which pytest runs in the
+    order of their names: they set up on top of it, as they did under the unit conftest.
+    """
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+
 
 #: Where the package is, as Humanize ships it.
 PACKAGE = Path(hmz.__file__).parent / "harnessdrivers" / "builtin" / "kimi"
@@ -53,6 +67,7 @@ def test_its_manifest_says_what_kimi_code_always_could_do() -> None:
         ],
         "reflective": ["cli", "mcp"],
         "environment": True,
+        "order": 60,
     }
 
 

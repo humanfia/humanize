@@ -8,8 +8,8 @@ project's that makes it start a program; :class:`Bundled`, a file inside its ins
 
 Written here, beneath everything that reads one, so that a harness driver can say what its
 CLI is without importing the code that drives it, and so that reading a profile costs
-nothing: the facts of Humanize's own harnesses are :data:`hmz.coganchor.backends.PROFILES`, a
-package's are its driver's `profile`, and :func:`hmz.coganchor.backends.named` answers both.
+nothing: the facts of every harness -- Humanize's own built-in drivers' and any other
+package's -- are its driver's `profile`, which :func:`hmz.coganchor.backends.named` answers.
 Nothing here imports anything of Humanize's but the accounts' types.
 """
 

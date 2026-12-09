@@ -29,9 +29,8 @@ _ID_ or one of a package's *aliases* -- is answered by the nearest place
 holding one; the packages a nearer place hides are listed as shadowed. An entry
 whose *hmz.toml* cannot be read, is of another type, repeats a name within its
 place or one a nearer driver answers to, cannot be unpacked, or whose
-*requires-python* excludes the daemon's Python is skipped, with why. Each of
-hmz's own drivers that no package answers is listed after the packages, as
-*legacy*. Every form sends the current directory, whole, as the workspace.
+*requires-python* excludes the daemon's Python is skipped, with why. Every
+form sends the current directory, whole, as the workspace.
 
 *list*, *show*
 	Every harness driver with the product it drives, those shadowed and those

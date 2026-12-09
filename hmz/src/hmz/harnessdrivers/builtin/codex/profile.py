@@ -1,8 +1,7 @@
 """What Codex is, as everything outside its driver needs to know it: its profile.
 
-Moved whole out of :data:`hmz.coganchor.backends.PROFILES`, where it was written beside every
-other harness Humanize drives: where its home is and what it keeps there, its effort ladder,
-what it says when a turn fails, what it reaches, and the ways an account of it is made.
+Where its home is and what it keeps there, its effort ladder, what it says when a turn
+fails, what it reaches, and the ways an account of it is made.
 """
 
 from __future__ import annotations

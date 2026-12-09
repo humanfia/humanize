@@ -13,3 +13,4 @@ aliases = ["mimocode", "mimo-code"]
 agent-mixins = ["fork-in-place"]
 reflective = ["cli", "mcp"]
 environment = true
+order = 110

@@ -4,6 +4,7 @@
 // the document names then, so each module is loaded once per language.
 
 import { languages } from './files.mjs'
+import { BUILTIN_DRIVERS } from './harnesses.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
@@ -34,6 +35,8 @@ async function written(language, act) {
 test('an effort is said in the page’s language, a harness and a model as their vendors write them', async () => {
   const hans = await loaded('names.js', 'zh-Hans')
   const hant = await loaded('names.js', 'zh-Hant')
+  // A harness is named as the daemon names it, which each module, loaded anew, has heard.
+  for (const one of [hans, hant]) one.learnHarnesses(BUILTIN_DRIVERS)
   await written('zh-Hans', () => {
     assert.deepEqual(['ultra', 'max', 'xhigh', 'extra-high', 'high', 'medium', 'low', 'minimal', 'none', 'off', 'as configured'].map(hans.effortName), ['极限', '最高', '超高', '超高', '高', '中', '低', '最低', '无', '关闭', '按配置'])
     assert.equal(hans.effortName(''), '默认')

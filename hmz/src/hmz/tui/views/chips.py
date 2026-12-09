@@ -69,6 +69,7 @@ __all__ = [
     "mode_of",
     "mode_picked",
     "modes_offered",
+    "named",
     "nous_offered",
     "nous_picked",
     "parted",
@@ -226,25 +227,6 @@ def spelled(nous: Nous) -> str:
     return f"{whose}/{nous.model}:{nous.effort or _AUTO}"
 
 
-#: Each harness by its vendor's name for it (`names.js`): what names one the daemon has not
-#: said a name of, which `harnessdrivers.list` does for every harness it finds (:func:`learn`).
-_HARNESSES: Final = {
-    "agy": "Antigravity",
-    "claude": "Claude Code",
-    "codex": "Codex",
-    "cursor-agent": "Cursor CLI",
-    "dsh": "DeepSeek Harness",
-    "grok": "Grok Build",
-    "kimi": "Kimi Code",
-    "litellm": "LiteLLM",
-    "mcode": "MiniMax Code",
-    "mimo": "MiMo Code",
-    "omp": "Oh My Pi",
-    "opencode": "OpenCode",
-    "pi": "Pi",
-    "qwen": "Qwen Code",
-}
-
 #: Every rung of every harness's ladder, by the text the page names it with.
 _EFFORTS: Final = {
     "ultra": "Ultra",
@@ -260,7 +242,8 @@ _EFFORTS: Final = {
 }
 
 
-#: Each harness by its product name as the daemon last said it, by every name it answers to.
+#: Each harness by its product name as the daemon last said it, by every name it answers to:
+#: the `name` of its harness driver's `hmz.toml`, which `harnessdrivers.list` says.
 _LEARNED: dict[str, str] = {}
 
 
@@ -281,11 +264,11 @@ def learn(harnesses: Sequence[Mapping[str, Any]]) -> None:
 
 
 def harness_name(cli: str) -> str:
-    """A harness by its vendor's name for it: `claude` is `Claude Code`; another, as written.
+    """A harness by its vendor's name for it: `claude` is `Claude Code`.
 
-    What the daemon said of it first (:func:`learn`), then the names written down here.
+    What the daemon said of it (:func:`learn`); one it has not said a name of, as written.
     """
-    return _LEARNED.get(cli) or _HARNESSES.get(cli, cli)
+    return _LEARNED.get(cli, cli)
 
 
 def effort_name(effort: str) -> str:
@@ -322,17 +305,27 @@ def _account(accounts: Sequence[_Held], named: str | None) -> _Held | None:
     return next((one for one in accounts if one.get("models")), own)
 
 
+async def named(asks: Asks) -> bool:
+    """Learns the product names of the daemon's harnesses, once (:func:`learn`).
+
+    Returns:
+      Whether any was learned now: a view that drew a harness by its id draws it again. A
+      daemon that will not say leaves each harness called by its id.
+    """
+    if _LEARNED:
+        return False
+    try:
+        listed = await asyncio.to_thread(asks, "harnessdrivers.list")
+    except Exception:  # noqa: BLE001 -- a name unsaid is the id it is called by
+        return False
+    learn(cast("list[_Held]", listed.get("harness_drivers") or []))
+    return bool(_LEARNED)
+
+
 async def _clis(asks: Asks) -> _Held:
     """The CLIs installed on the daemon's machine, their accounts and models."""
     said = await asyncio.to_thread(asks, "flows.backends")
-    if not _LEARNED:
-        # The product names of the harnesses, once: a daemon that will not say leaves the
-        # names written down here.
-        try:
-            listed = await asyncio.to_thread(asks, "harnessdrivers.list")
-        except Exception:  # noqa: BLE001 -- a name unsaid is a name written down
-            listed = {}
-        learn(cast("list[_Held]", listed.get("harness_drivers") or []))
+    await named(asks)
     return cast("_Held", said.get("clis") or {})
 
 

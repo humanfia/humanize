@@ -1,8 +1,7 @@
 """What Claude Code is, as everything outside its driver needs to know it: its profile.
 
-Facts rather than code, moved whole out of :data:`hmz.coganchor.backends.PROFILES` when Claude
-Code became a harness driver of Humanize's own: what it is called, where its home is and what
-under it a session is logged to, how hard it thinks, the accounts it runs as and the ways each
+Facts rather than code: what it is called, where its home is and what under it a session is
+logged to, how hard it thinks, the accounts it runs as and the ways each
 is made, what a turn of it cannot run without reaching. Every field is documented on
 :class:`hmz.harnessdrivers.Profile`.
 """

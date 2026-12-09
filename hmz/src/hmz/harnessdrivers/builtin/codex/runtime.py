@@ -1,7 +1,7 @@
 """The programs of Codex's own runtime, which stay on this machine when its work is on another.
 
-Moved out of :mod:`hmz.coganchor.statepaths`, where it was `_codex_runtime_programs`. A path
-here is the string a traced process named, as it is there, so `pathlib` is not reached for.
+What its driver's `Mirroring.programs` answers. A path here is the string a traced process
+named, as it is there, so `pathlib` is not reached for.
 """
 
 from __future__ import annotations

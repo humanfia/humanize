@@ -577,7 +577,8 @@ class Agent(Protocol):
             SessionError: `session` is not this agent's (or a derived one's), is busy,
                 closed or interrupted, is a fork whose parent moved on, `env`'s workdir
                 is not a directory, or a `USER_PROMPT_SUBMIT` hook blocked.
-            UnsupportedOperation: `env` or `harness_runtime` on a `litellm` agent; a
+            UnsupportedOperation: `env` or `harness_runtime` on an agent whose harness
+                driver says `environment = false`, as `litellm`'s; a
                 `harness_runtime` off the turn's machine; a later turn on another
                 machine, another placement, or another workdir on a harness that cannot
                 fork there; a reflective tool on a harness off this machine; or what the
@@ -671,9 +672,9 @@ class HarnessKind(str, metaclass=_Harnesses):
 REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]]
 """Read-only: each `HarnessKind` to the `ReflectiveTool` modes its harness takes.
 
-`cli` for every harness of hmz's own but `litellm`, which has no shell; `mcp` for every one.
-Iterating it is iterating hmz's own; looking up a harness driver's id answers what its
-`hmz.toml`'s `reflective` names, and one no driver answers raises `KeyError`.
+Each is what the `hmz.toml` of the harness driver answering it names in `reflective`: of
+hmz's own, `cli` for every one but `litellm`, which has no shell, and `mcp` for every one.
+Iterating it is iterating hmz's own; one no driver answers raises `KeyError`.
 """
 
 HARNESS_AGENTS: Mapping[HarnessKind, type]

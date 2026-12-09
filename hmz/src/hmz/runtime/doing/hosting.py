@@ -3292,8 +3292,8 @@ def _read_only(source: AgentBase, name: str, **instead: Any) -> AgentBase:
       Unfenced: If the fence cannot be held on this machine, saying so -- rather than a side
         question answered by an agent that could write.
     """
+    from hmz.coganchor import harnessed
     from hmz.coganchor.fence import READ, Fence
-    from hmz.runtime.flowing.harnessing import ASKING_FEATURE
 
     fence = source.config.fence
     reading = (
@@ -3306,28 +3306,19 @@ def _read_only(source: AgentBase, name: str, **instead: Any) -> AgentBase:
     # approval would reach every server this workspace names on the flow's say-so.
     if hasattr(source.config, "allowed_tools"):
         settings["allowed_tools"] = ()
-    # Claude's `asks` would start the copy at `manual`, putting every request to approval, and
-    # Kimi's at `yolo` -- a source's hook hung on PERMISSION_REQUEST is not the side
-    # conversation's to wait on.
-    if hasattr(source.config, "asks"):
-        settings["asks"] = False
     if hasattr(source.config, "approve_mcps"):
         settings["approve_mcps"] = False
     # Nothing is let out of Codex's read-only sandbox.
     if hasattr(source.config, "unsandboxed"):
         settings["unsandboxed"] = ()
-    # Codex's `approvals` would open the copy's thread at `untrusted` over the `never` its
-    # fence is told with, and its asking feature would let it ask a user nobody plays: both
-    # are there for hooks hung on the source, and none is hung on the copy.
-    if hasattr(source.config, "approvals"):
-        settings["approvals"] = ""
-    features = cast(
-        "tuple[tuple[str, Any], ...] | None", getattr(source.config, "features", None)
-    )
-    if features is not None:
-        settings["features"] = tuple(
-            one for one in features if one[0] != ASKING_FEATURE
-        )
+    # What a flow's session starts its CLI with for the hooks hung on it -- Claude's `asks`
+    # at `manual`, Codex's approval policy at `untrusted` and its asking feature, say -- is
+    # there for hooks hung on the source, and none is hung on the copy: its harness driver
+    # says what it is started with for none.
+    packaged = harnessed.capable(source.backend, harnessed.CanHarnessFlows)
+    configure = packaged.flowing().configure if packaged is not None else None
+    if configure is not None:
+        settings.update(configure(source.config, frozenset()))
     clone = source.clone(
         config=dataclasses.replace(source.config, **settings), name=name, skills=()
     )

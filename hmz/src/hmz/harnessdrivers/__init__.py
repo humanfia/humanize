@@ -15,8 +15,8 @@ What the driver is written with -- the bases of an agent and its sessions, event
 helpers launching a program -- is :mod:`hmz.harnessdrivers.engine`. A package imports this module
 and that one, and nothing else of Humanize's.
 
-Every record a capability answers is frozen and holds exactly what one harness's entry in
-Humanize's own tables held, in that shape: see each one.
+Every record a capability answers is frozen, and a driver answers the same one every time it
+is asked: see each one.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from hmz.coganchor.harnessed import (
     CanHarnessFlows,
     CanInstall,
     CanListModels,
+    CanListSkills,
     CanMirror,
     CanReadTraces,
     CanTally,
@@ -54,6 +55,7 @@ __all__ = [
     "CanHarnessFlows",
     "CanInstall",
     "CanListModels",
+    "CanListSkills",
     "CanMirror",
     "CanReadTraces",
     "CanTally",

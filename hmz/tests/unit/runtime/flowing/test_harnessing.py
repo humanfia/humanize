@@ -46,7 +46,6 @@ from hmz.flows import (
     read_only,
 )
 from hmz.runtime.flowing.harnessing import (
-    ASKING_FEATURE,
     FAULTS,
     MOMENTS,
     answer,
@@ -62,10 +61,6 @@ NONE = Permission(preset="read-only", network=False, granular=(deny("/"),))
 ALL = Permission()
 
 # ---------------------------------------------------------------------------- permission
-
-
-def test_codex_is_asked_for_its_users_questions_by_a_feature() -> None:
-    assert ASKING_FEATURE == "default_mode_request_user_input"
 
 
 @pytest.mark.parametrize(

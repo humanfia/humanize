@@ -33,14 +33,6 @@ if TYPE_CHECKING:
 
 __all__ = ["Seen", "Tally", "reported"]
 
-#: The backends whose name for a request is unique across every log, so that a row naming one
-#: already counted is that request again wherever it is written: Claude's, whose ids come from
-#: the API, says so through its driver. Any other backend's name for a request is only the
-#: thread's total so far, which says a row is the one before it said again and nothing more:
-#: two threads, or one thread after it has been cut back, can come to the same total over
-#: different requests.
-_EVERYWHERE: frozenset[str] = frozenset()
-
 #: Past this, a time a log wrote down as a number is in milliseconds rather than seconds:
 #: a hundred billion seconds is three thousand years off, and as many milliseconds 1973.
 _MILLISECONDS = 1e11
@@ -48,12 +40,6 @@ _MILLISECONDS = 1e11
 #: How often the logs are looked at. Often enough that a turn's spending shows while the turn
 #: is still running, and cheap because only what has been appended since is ever read.
 _EVERY = 1.0
-
-
-#: What each backend's log calls each kind of token. A kind is named the same thing wherever
-#: it is counted, so that one flow reading two backends reads one word for one thing -- and
-#: so that the prices, which are per kind, can be put against any of them.
-_KINDS: dict[str, tuple[tuple[str, str], ...]] = {}
 
 
 #: Where the cache writes a row says went to a cache kept for an hour are counted beside the
@@ -71,7 +57,12 @@ _told: dict[str, tuple[float, Tallying | None]] = {}
 
 
 def _tallying(backend: str) -> Tallying | None:
-    """How a harness driver says its log is read, or None for one read by the tables here."""
+    """How a harness driver says its log is read, or None for a backend whose log is not.
+
+    A kind of token is named the same thing whatever the log calls it -- `input`, `output`,
+    `cache_read`, `cache_write` -- so that one flow reading two backends reads one word for
+    one thing, and so that the prices, which are per kind, can be put against any of them.
+    """
     from hmz.coganchor import harnessed
 
     now = time.monotonic()
@@ -85,10 +76,15 @@ def _tallying(backend: str) -> Tallying | None:
 
 
 def _everywhere(backend: str) -> bool:
-    """Whether a backend's name for a request holds across every log: :data:`_EVERYWHERE`."""
-    if (packaged := _tallying(backend)) is not None:
-        return packaged.everywhere
-    return backend in _EVERYWHERE
+    """Whether a backend's name for a request holds across every log, as its driver says.
+
+    As Claude's ids, which come from the API, do. Any other backend's name for a request is
+    only the thread's total so far, which says a row is the one before it said again and
+    nothing more: two threads, or one thread after it has been cut back, can come to the same
+    total over different requests.
+    """
+    packaged = _tallying(backend)
+    return packaged is not None and packaged.everywhere
 
 
 def _hour(backend: str, row: dict[str, Any]) -> int:
@@ -128,9 +124,12 @@ def reported(backend: str) -> frozenset[str]:
       The kinds, empty for a backend whose logs are not read here at all -- which is not
       the same as one whose logs say nothing, and reads the same way: nothing claimed.
     """
-    if (packaged := _tallying(backend)) is not None:
-        return frozenset(kind for kind, _ in packaged.kinds)
-    return frozenset(kind for kind, _ in _KINDS.get(backend, ()))
+    packaged = _tallying(backend)
+    return (
+        frozenset(kind for kind, _ in packaged.kinds)
+        if packaged is not None
+        else frozenset()
+    )
 
 
 def _spent(
@@ -161,8 +160,9 @@ def _spent(
       cost -- zero for a row that is not one of these -- and what those tokens were, kind by
       kind, which is the only reckoning a price can be put against; and which request it is,
       or None where the row does not say and is a request of its own -- a name that holds
-      across every log for a backend in `_EVERYWHERE`, and only beside the row before it in
-      the same log for any other. A harness driver that can tally reads its own rows.
+      across every log for a backend whose driver says so (`Tallying.everywhere`), and only
+      beside the row before it in the same log for any other. Its harness driver reads its
+      own rows; a backend whose driver cannot tally spends nothing that is read here.
     """
     if (packaged := _tallying(backend)) is not None:
         return packaged.spent(row)

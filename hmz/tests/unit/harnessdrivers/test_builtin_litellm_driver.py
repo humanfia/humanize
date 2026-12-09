@@ -52,6 +52,7 @@ def test_it_is_a_driver_of_the_id_its_manifest_names() -> None:
         "agent-mixins": ["fork"],
         "reflective": ["mcp"],
         "environment": False,
+        "order": 140,
     }
 
 

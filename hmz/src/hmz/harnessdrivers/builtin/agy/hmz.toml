@@ -12,3 +12,4 @@ aliases = ["antigravity"]
 agent-mixins = []
 reflective = ["cli", "mcp"]
 environment = true
+order = 20

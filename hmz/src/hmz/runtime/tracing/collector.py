@@ -20,10 +20,6 @@ if TYPE_CHECKING:
     from .profile import Process, Sample
     from .session import Session
 
-#: Which reader reads which backend's logs. Where those logs are, and in what order the
-#: backends are gone through, is :mod:`hmz.coganchor.backends`.
-_READERS: dict[str, Callable[..., list[Session]]] = {}
-
 
 def _reader(
     harness: str,
@@ -39,13 +35,17 @@ def _reader(
     ]
     | None
 ):
-    """What reads one harness's sessions: its driver's, where it can, else :data:`_READERS`."""
+    """What reads one harness's sessions: its driver's, or None for one whose driver cannot.
+
+    Where its logs are, and in what order the harnesses are gone through, is
+    :mod:`hmz.coganchor.backends`.
+    """
     from hmz.coganchor import harnessed
 
     packaged = harnessed.capable(harness, harnessed.CanReadTraces)
     if packaged is not None:
         return packaged.collect
-    return _READERS.get(harness)
+    return None
 
 
 def _profiled(

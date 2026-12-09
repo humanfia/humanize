@@ -15,3 +15,4 @@ aliases = ["kimi-code"]
 agent-mixins = ["fork", "goal-command", "steering", "permission-request-hook", "ask-user-hook"]
 reflective = ["cli", "mcp"]
 environment = true
+order = 60

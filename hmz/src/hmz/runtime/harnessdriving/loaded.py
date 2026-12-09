@@ -23,9 +23,13 @@ are the extra of hmz named after the driver (`hmz[dsh]`), installed with hmz int
 environment, and what is missing of them is said by the driver's own
 :class:`~hmz.harnessdrivers.CanInstall` (:func:`site_of`).
 
-Each driver is loaded once per content of its `hmz.toml`, failures included: a driver edited
-is loaded again, its modules imported afresh, and one that would not load is not tried again
-until it is.
+A driver that loaded is kept for as long as the process runs. Its classes are what every
+agent and config made of it are instances of, and what another driver importing its modules
+holds -- so its modules are never imported afresh beneath them, and a driver edited or
+installed again is driven as it was until Humanize is restarted (said once in the log).
+Humanize's own ship with it and are never looked at again. One that would not load is kept
+refused per content of its `hmz.toml`: it is not tried again until that is edited, and then
+its modules -- which nothing holds -- are imported afresh.
 """
 
 from __future__ import annotations
@@ -33,11 +37,12 @@ from __future__ import annotations
 import importlib
 import importlib.machinery
 import importlib.util
+import logging
 import site
 import sys
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from hmz.coganchor.harnessed import HarnessDriver
 from hmz.runtime.envdriving.sites import prepared
@@ -47,9 +52,14 @@ from hmz.runtime.flowing.manifest import FILE
 if TYPE_CHECKING:
     from .finding import Package
 
-__all__ = ["forget", "loaded", "put_last", "site_of"]
+__all__ = ["forget", "loaded", "put_last", "refused", "site_of"]
+
+log = logging.getLogger(__name__)
 
 _lock = threading.RLock()
+
+#: The drivers said to need a restart, by their root and the stamp they were said at.
+_told: set[tuple[Path, int]] = set()
 
 #: Every driver loaded or refused, by its root: the stamp of the `hmz.toml` it was loaded
 #: from, and the driver or why it would not load.
@@ -93,16 +103,23 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
     # importing them would otherwise wait on while holding the import another thread waits on.
     importlib.import_module("hmz.coganchor.agents")
     root = package.root.absolute()
-    try:
-        stamp = (root / FILE).stat().st_mtime_ns
-    except OSError:
-        stamp = 0
+    stamp = _stamp(package, root)
     with _lock:
         held = _held.get(root)
-        if held is not None and held[0] == stamp:
-            if isinstance(held[1], Exception):
+        if held is not None and isinstance(held[1], Exception):
+            if held[0] == stamp:
                 raise held[1]
-            return held[1]
+        elif held is not None:
+            kept = cast("HarnessDriver", held[1])
+            if held[0] != stamp and (root, stamp) not in _told:
+                _told.add((root, stamp))
+                log.warning(
+                    "the harness driver %s (%s) changed after it was loaded: it is driven "
+                    "as it was until Humanize is restarted",
+                    package.id,
+                    root,
+                )
+            return kept
         said = package.manifest
         site_at = site_of(package)
         if site_at is not None and not site_at.is_dir():
@@ -129,6 +146,29 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
             raise refused from why
         _held[root] = (stamp, found)
         return found
+
+
+def _stamp(package: Package, root: Path) -> int:
+    """What changes as the `hmz.toml` a driver is loaded from does; nothing, for Humanize's own."""
+    if package.origin == "builtin":
+        return 0
+    try:
+        return (root / FILE).stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def refused(package: Package) -> Exception | None:
+    """Why a driver would not load when it was last tried, as it is now; None for any other.
+
+    Asks nothing of the driver: one not tried yet, or edited since it was refused, is None.
+    """
+    root = package.root.absolute()
+    with _lock:
+        held = _held.get(root)
+    if held is None or not isinstance(held[1], Exception):
+        return None
+    return held[1] if held[0] == _stamp(package, root) else None
 
 
 def _made(package: Package, root: Path, site_at: Path | None) -> HarnessDriver:
@@ -198,7 +238,10 @@ def _within(module: object, root: Path) -> bool:
 
 
 def _forget_modules(root: Path) -> None:
-    """Drops every module imported from a driver's directory, to be imported afresh."""
+    """Drops every module imported from a refused driver's directory, to be imported afresh.
+
+    Only ever one that never loaded: nothing made of it holds its classes.
+    """
     for name, module in list(sys.modules.items()):
         where = getattr(module, "__file__", None)
         if isinstance(where, str) and Path(where).is_relative_to(root):
@@ -209,3 +252,4 @@ def forget() -> None:
     """Lets go of every driver loaded, so that each is loaded again when next asked."""
     with _lock:
         _held.clear()
+        _told.clear()

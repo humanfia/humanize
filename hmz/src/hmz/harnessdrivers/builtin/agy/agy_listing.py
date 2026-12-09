@@ -1,7 +1,6 @@
 """What Antigravity CLI runs, as `agy models` says it: what its driver's `Listing` reads.
 
-Moved here whole from :mod:`hmz.coganchor.models`, where it was the reading of `agy` in
-`_READING`; what asks it and keeps what it says is still that module's.
+What asks it, and keeps what it says, is :mod:`hmz.coganchor.models`.
 """
 
 from __future__ import annotations

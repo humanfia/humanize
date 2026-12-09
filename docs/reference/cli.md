@@ -3707,7 +3707,7 @@ Prints what was done, in one line.
 
 ## hmz harness-drivers
 
-A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = "harness-driver"`, found in this project's .hmz/harnessdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first; Humanize's own drivers that are not packages yet are listed as legacy. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.
+A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = "harness-driver"`, found in this project's .hmz/harnessdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.
 
 ```text
 hmz harness-drivers list
@@ -3737,9 +3737,9 @@ Under Harness drivers, one line per driver: its id, the product it drives, where
 | `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
 | `harness_drivers[].name` | `string` | The product it drives. |
 | `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package. |
+| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own. |
 | `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `harness_drivers[].at` | `string` | Its folder or archive, or empty for a legacy one. |
+| `harness_drivers[].at` | `string` | Its folder or archive. |
 | `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
 | `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
 | `harness_drivers[].agent_mixins` | `list` | The agent mixins it serves. |
@@ -3779,9 +3779,9 @@ Prints the driver's id, product and place, then its folder, object, aliases, age
 | `id` | `string` | The id of the harness driver, as `-a` names it. |
 | `name` | `string` | The product it drives. |
 | `description` | `string` | One line about it. |
-| `origin` | `string` | Where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package. |
+| `origin` | `string` | Where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own. |
 | `verse` | `string` | The flowverse it was installed from, or empty. |
-| `at` | `string` | Its folder or archive, or empty for a legacy one. |
+| `at` | `string` | Its folder or archive. |
 | `object` | `string` | The object that implements it, `module:attr`. |
 | `aliases` | `list` | The other names `-a` may call it by. |
 | `agent_mixins` | `list` | The agent mixins it serves. |
@@ -3823,9 +3823,9 @@ Prints what was done, in one line.
 | `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
 | `harness_drivers[].name` | `string` | The product it drives. |
 | `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package. |
+| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own. |
 | `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `harness_drivers[].at` | `string` | Its folder or archive, or empty for a legacy one. |
+| `harness_drivers[].at` | `string` | Its folder or archive. |
 | `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
 | `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
 | `harness_drivers[].agent_mixins` | `list` | The agent mixins it serves. |
@@ -3869,9 +3869,9 @@ Prints what was done, in one line.
 | `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
 | `harness_drivers[].name` | `string` | The product it drives. |
 | `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package. |
+| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own. |
 | `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `harness_drivers[].at` | `string` | Its folder or archive, or empty for a legacy one. |
+| `harness_drivers[].at` | `string` | Its folder or archive. |
 | `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
 | `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
 | `harness_drivers[].agent_mixins` | `list` | The agent mixins it serves. |

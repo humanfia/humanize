@@ -624,7 +624,6 @@ def test_a_harness_that_carries_no_copy_on_lists_its_sessions_all_the_same(
         "1970-01-01T00:11:00+00:00",
     )
     assert found[0].updated == "1970-01-01T00:16:40+00:00"
-    assert not set(adopting.CARRIED) & {one.harness for one in found}
     assert {one.harness for one in found} <= set(adopting.harnesses())
     # Each is left out once a chat or an epic opened it, as any other is.
     owned = {(one.harness, one.ident) for one in found}

@@ -88,6 +88,7 @@ __all__ = [
     "FILE",
     "FORMAT",
     "OF",
+    "ORDERLESS",
     "TYPES",
     "Driver",
     "Entry",
@@ -161,6 +162,9 @@ _DRIVER = re.compile("[a-z][a-z0-9-]*")
 #: What a harness may be called, and each name it also answers to: what `-a <role>=<id>/...`
 #: names it by.
 _HARNESS = re.compile("[a-z][a-z0-9-]*")
+
+#: The `order` of a harness driver that gives none: after every one that does.
+ORDERLESS = 1000
 
 #: What a mixin an env driver can give is called, as a role's type names it.
 _MIXIN = re.compile("[a-z][a-z0-9_-]*")
@@ -623,6 +627,7 @@ class HarnessDriverTable(BaseModel):
       environment: Whether its turns work in an environment: False for a harness that starts
         no program and works nowhere -- a model called from Humanize's own process -- whose
         turns are given no `env`.
+      order: Where it is offered among the harnesses, lower first; those of one order by id.
     """
 
     model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
@@ -632,6 +637,7 @@ class HarnessDriverTable(BaseModel):
     agent_mixins: tuple[str, ...] = Field(default=(), alias="agent-mixins")
     reflective: tuple[Literal["cli", "mcp"], ...] = ("cli", "mcp")
     environment: bool = True
+    order: int = Field(default=ORDERLESS, ge=0)
 
     @model_validator(mode="before")
     @classmethod

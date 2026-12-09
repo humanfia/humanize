@@ -1,7 +1,7 @@
 """Oh My Pi's harness driver: pi's, where omp is pi, and its own where the two part company.
 
-What omp is (:data:`PROFILE`) was its entry of `coganchor/backends.py` and the agent
-(:mod:`.agent`) `coganchor/agents/omp.py`, a subclass of pi's. omp keeps pi's ladder and pi's
+What omp is is :data:`PROFILE`, and the agent driving it (:mod:`.agent`) a subclass of
+pi's. omp keeps pi's ladder and pi's
 log line for line, so its thinking levels are pi's
 (:data:`hmz.harnessdrivers.builtin.pi.pi_driver.LADDER`) and its sessions are read by pi's
 reader under its own name. Its capabilities:

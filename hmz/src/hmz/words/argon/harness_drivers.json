@@ -6,9 +6,9 @@
    "text": "list, install and remove harness drivers"
   },
   {
-   "wants": "A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = \"harness-driver\"`, found in this project's .hmz/harnessdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first; Humanize's own drivers that are not packages yet are listed as legacy. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.",
+   "wants": "A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = \"harness-driver\"`, found in this project's .hmz/harnessdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.",
    "where": "text of `hmz harness-drivers --help`",
-   "text": "A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = \"harness-driver\"`, found in this project's .hmz/harnessdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first; Humanize's own drivers that are not packages yet are listed as legacy. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running."
+   "text": "A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = \"harness-driver\"`, found in this project's .hmz/harnessdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running."
   },
   {
    "wants": "list the harness drivers",
@@ -41,14 +41,14 @@
    "text": "the product it drives"
   },
   {
-   "wants": "where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package",
+   "wants": "where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own",
    "where": "text of `hmz harness-drivers --help`",
-   "text": "where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package"
+   "text": "where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own"
   },
   {
-   "wants": "its folder or archive, or empty for a legacy one",
+   "wants": "its folder or archive",
    "where": "text of `hmz harness-drivers --help`",
-   "text": "its folder or archive, or empty for a legacy one"
+   "text": "its folder or archive"
   },
   {
    "wants": "the other names `-a` may call it by",

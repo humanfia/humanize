@@ -23,3 +23,5 @@ agent-mixins = [
 ]
 reflective = ["cli", "mcp"]
 environment = true
+# Where it is offered among the harnesses: Humanize's own in tens, any other after them.
+order = 10

@@ -57,6 +57,8 @@ Append `:auto` if a model name ends with `:` followed by a word, as in the fifth
 
 Each harness name matches its installed command; `dsh` and `litellm` are Python packages with no command. Restrict a flow role to one harness using its role type. See the [CLI reference](/reference/cli) for flags.
 
+Every harness is a harness driver: each below is one of Humanize's own, a package under [`hmz/src/hmz/harnessdrivers/builtin/<harness>/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin) (`cursor_agent/` for `cursor-agent`) holding its `hmz.toml`, its profile, its agent and config, and the capabilities it has. They are offered in the order their `hmz.toml` files give, the order of this table. A harness of your own is a driver installed with `hmz harness-drivers install` or put in a workspace's `.hmz/harnessdrivers/`, and one under the id of a harness below drives it instead: see [Harness drivers](/builder/harness-drivers). `hmz harness-drivers list` lists every driver there is.
+
 | Harness | Product | Aliases | Role type | Install |
 | --- | --- | --- | --- | --- |
 | `claude` | Claude Code | `claude-code` | `ClaudeCodeAgent` | `npm i -g @anthropic-ai/claude-code` |
@@ -412,21 +414,20 @@ When a turn fails, Humanize reads the exit status, then matches the CLI output a
 Use `hmz.coganchor.agents` to drive a harness directly from Python with no flow and no daemon. Build every agent from an `AgentConfig` subclass for that harness.
 
 ```python
-from hmz.coganchor.agents import Allowance, Budget, ClaudeCodeSession, Ledger, driver
+from hmz.coganchor.agents import Allowance, Budget, Ledger, driver
 
 Agent, Config = driver("claude")
 agent = Agent(Config(model="claude-haiku-4-5", effort="low", service_tier="fast"))
 agent.allowance = Ledger(Allowance(hours=6, dollars=50), [agent])
 
-session = ClaudeCodeSession(agent, ".")
+session = agent.new(".")
 session.budget = Budget(seconds=90, when="immediately", then="fail")
 print(session("Summarise the README."))
 ```
 
 | Name | What it is |
 | --- | --- |
-| `driver(name)` | Returns the agent class and config class for a harness name. Returns `AcpAgent` and `AcpAgentConfig` for an added ACP CLI. Raises `KeyError` for an unknown name or an alias such as `claude-code`. |
-| `DRIVEN` | Dict mapping built-in harness names to their agent and config class pair. |
+| `driver(name)` | Returns the agent class and config class of the harness driver a harness name or alias is answered by, installing what the driver depends on where it is not yet. Returns `AcpAgent` and `AcpAgentConfig` for an added ACP CLI. Raises `KeyError` for an unknown name, and `ValueError` for a driver that will not load. |
 | `Unserved` | `ValueError` raised when you build an agent with a setting its harness does not support. |
 
 ### AgentConfig

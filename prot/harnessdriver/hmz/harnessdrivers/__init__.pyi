@@ -10,8 +10,8 @@ root and the site its `dependencies` are installed into last on the module path;
 the driver is refused.
 
 A driver answers a harness: every question hmz asks of the harness -- which class drives it,
-what it is, and each of the capabilities below -- is asked of the driver first, and of hmz's
-own tables only for a harness no driver answers. Each capability is a protocol of one method,
+what it is, and each of the capabilities below -- is asked of the driver, hmz's own harnesses
+being built-in drivers found as any other is. Each capability is a protocol of one method,
 told apart with `isinstance`, answering a frozen record; a driver without one is a harness
 that does not do that: lists no models, reads no traces, and so on.
 
@@ -44,6 +44,7 @@ __all__ = [
     "CanHarnessFlows",
     "CanInstall",
     "CanListModels",
+    "CanListSkills",
     "CanMirror",
     "CanReadTraces",
     "CanTally",
@@ -63,6 +64,10 @@ __all__ = [
 
 #: `hmz.model.accounts.Model`: one model a CLI runs, at the rungs it takes.
 type _Model = Any
+#: `hmz.model.accounts.Provider`: one account of a CLI's.
+type _Provider = Any
+#: `hmz.harnessdrivers.engine.Skill`: one skill a CLI would load.
+type _Skill = Any
 #: `hmz.harnessdrivers.engine.AgentConfig`, `hmz.harnessdrivers.engine.Fence`.
 type _AgentConfig = Any
 type _Fence = Any
@@ -147,18 +152,28 @@ class CanAccount(Protocol):
     def accounting(self) -> Accounting:
         """How."""
 
+@runtime_checkable
+class CanListSkills(Protocol):
+    """A harness that finds the skills it loads its own way, rather than by its profile's globs."""
+
+    def skills(self, where: Path) -> list[_Skill]:
+        """The skills it would load working in `where`, a whole path, in the order it lists them.
+
+        Each a `hmz.harnessdrivers.engine.Skill`: its name, its description on one line
+        (`hmz.harnessdrivers.engine.shortened_skill`) and whose it is, `yours` or `this project`.
+        """
+
 @dataclass(frozen=True, slots=True)
 class Listing:
-    """How a harness is asked which models it runs: an entry of `models._READING`.
+    """How a harness is asked which models it runs.
 
     Attributes:
       read: Asks the CLI, as `read(profile, run)`: `run(*argv, **kwargs)` runs a command of
         the CLI's under the account being asked for and answers what it printed. Answers each
         model as a :class:`~hmz.model.accounts.Model` at the rungs it takes.
-      advisory: The models offered for a harness that has never been asked: an entry of
-        `models._ADVISORY`, for a CLI whose list is written down rather than asked for.
-      unladdered: Whether a model offered through a local LiteLLM gateway takes no effort:
-        a member of `models._UNLADDERED`.
+      advisory: The models offered for a harness that has never been asked, for a CLI whose
+        list is written down rather than asked for.
+      unladdered: Whether a model offered through a local LiteLLM gateway takes no effort.
     """
 
     read: Callable[[Profile, Callable[..., str]], list[_Model]]
@@ -169,22 +184,20 @@ class Listing:
 class Adoption:
     """Where a harness keeps the sessions a person had of it, for a chat to carry one on.
 
-    One harness's entries of `runtime/doing/adopting.py`.
-
     Attributes:
       logs: The globs a session's log is found by under the CLI's home, taking `{plain}` --
         the workspace with every character but `[a-zA-Z0-9]` a `-` -- and `{quoted}`, the
-        workspace URL-quoted whole: its entry of `_LAID`, and empty for a harness whose
-        sessions are rows of a database (`stored`).
-      ident: What reads a session's id off its log's path: the second half of `_LAID`.
+        workspace URL-quoted whole; empty for a harness whose sessions are rows of a
+        database (`stored`).
+      ident: What reads a session's id off its log's path.
       placed: Where a session worked, for a log that does not say, as
-        `placed(home, ident, log)`, "" where unknown: its entry of `_PLACED`, or None.
+        `placed(home, ident, log)`, "" where unknown; None for a log that always says.
       stored: For a harness keeping every session as a row of one database, that database
         under its home and what reads every row of it as `stored[1](harness, database)` into
-        :class:`hmz.runtime.doing.adopting.Found`: its entry of `_STORED`, or None.
-      carried: Whether a session of it can be carried on in a chat: a member of `CARRIED`.
+        :class:`hmz.runtime.doing.adopting.Found`; None for one keeping logs.
+      carried: Whether a session of it can be carried on in a chat.
       package: The module that says the harness is installed, for one that is a package of
-        this Python and no program: its entry of `_PACKAGES`, "" for a program.
+        this Python and no program; "" for a program.
     """
 
     logs: tuple[str, ...] = ...
@@ -198,20 +211,17 @@ class Adoption:
 class Tallying:
     """How a run's spending is read off a harness's own log as it is written.
 
-    One harness's entries and branches of `runtime/watching/tally.py`.
-
     Attributes:
       kinds: What the log calls each kind of token, as `(kind, field)` pairs, the kinds being
-        `input`, `output`, `cache_read` and `cache_write`: its entry of `_KINDS`.
+        `input`, `output`, `cache_read` and `cache_write`.
       spent: What one row says was spent, as `spent(row)`: the model it names or None, the
         tokens the request cost (0 for a row that is no request), those tokens kind by kind,
-        and which request it is or None -- the branch of `_spent` for it.
-      written: When one row says its request came back, in epoch seconds, or None: the branch
-        of `_written` for it.
+        and which request it is or None.
+      written: When one row says its request came back, in epoch seconds, or None.
       everywhere: Whether a request's name is unique across every log, so that a row naming
-        one already counted is that request again anywhere: a member of `_EVERYWHERE`.
+        one already counted is that request again anywhere.
       hour: How many of a row's cache writes went to a one-hour cache, or None for a log that
-        never says: the branch of `_hour` for it.
+        never says.
     """
 
     kinds: tuple[tuple[str, str], ...]
@@ -225,8 +235,6 @@ class Tallying:
 @dataclass(frozen=True, slots=True)
 class Mirroring:
     """Which files and programs of a CLI's stay on this machine when its work is elsewhere.
-
-    Its entry of `coganchor/statepaths.py`.
 
     Attributes:
       state_paths: Its own state: `~/...` paths always served from this machine, its
@@ -244,7 +252,7 @@ class Mirroring:
 
 @dataclass(frozen=True, slots=True)
 class Flowing:
-    """What a flow's session asks of a harness beyond its config: `runtime/flowing`'s branches.
+    """What a flow's session asks of a harness beyond its config.
 
     Attributes:
       configure: What a session's config is changed by for the hooks hung on it, as
@@ -253,7 +261,7 @@ class Flowing:
         the fields to replace: Codex's approval policy and asking feature, say, or whether
         Claude Code or Kimi Code is started so that it asks. None for nothing.
       reasonless: Whether a refusal of a permission request reaches the CLI with no reason,
-        which is then put into the turn instead: a member of `_REASONLESS`.
+        which is then put into the turn instead.
       unoffered: Why a turn under a fence may not be offered the flow's own tools, as
         `unoffered(fence)`, or None where it may: grok's refusal of a fence writing nothing.
         None for a harness offered them under any fence.
@@ -267,14 +275,12 @@ class Flowing:
 class Installing:
     """What says a harness is installed here, and what installs it.
 
-    Its entries of `runtime/doing/installed.py` and `runtime/flowing/harnesses.py`.
-
     Attributes:
-      modules: The modules of this Python it needs, each of which must be found: its entry
-        of `_EXTRAS`, and the first of them its entry of `harnesses._PACKAGES`.
-      missing: What is missing while they are not, in words: the first half of `_LINES`.
+      modules: The modules of this Python it needs, each of which must be found; the first
+        of them says a flow's session of it can be opened.
+      missing: What is missing while they are not, in words.
       requirement: The PEP 508 requirements that add them, shell-quoted, for an install no
-        index has an extra of: the second half of `_LINES`.
+        index has an extra of.
       programless: Whether it starts no program, so that nothing is looked for on PATH:
         dsh, driven through its SDK, and litellm, a model called from this process.
       ready: Whether it may be chosen without anybody choosing it, as `ready(workspace)`:
@@ -296,11 +302,20 @@ class Accounting:
         litellm's (`providers.store`), `routed` for those and the ways through a local
         LiteLLM gateway, as dsh's, `any` for those and an environment of any variables too.
       versioned: Whether it is pointed at a gateway with `/v1` after it, its SDK adding only
-        the operation: a member of `gateway._VERSIONED_FOR`.
+        the operation.
+      local: What the account nobody made is, in words, where it is not one signed in
+        outside Humanize: where its CLI reads its credentials from. "" for that.
+      unaccounted: What is said where it has no account a turn of it runs under, for a
+        harness that cannot run on the account nobody made alone. "" for one that can.
+      usable: Whether an account of it is one a turn of it runs under, as `usable(account)`:
+        one its driver would refuse is not offered. None for every one.
     """
 
     ways: Literal["own", "routed", "any"] = ...
     versioned: bool = ...
+    local: str = ...
+    unaccounted: str = ...
+    usable: Callable[[_Provider], bool] | None = ...
 
 @dataclass(frozen=True, slots=True)
 class Described:
@@ -317,6 +332,8 @@ class Described:
       environment: Whether its turns work in an environment.
       origin: The place it was found in: `local`, `user`, `flowverse` or `builtin`.
       at: Its directory, or the archive holding it.
+      order: Where it is offered among the harnesses, lower first; those of one order by id:
+        its `[driver] order`.
     """
 
     id: str
@@ -328,6 +345,7 @@ class Described:
     environment: bool
     origin: str
     at: Path
+    order: int = ...
     @property
     def names(self) -> tuple[str, ...]:
         """Every name `-a` may call it by: its id, then its aliases."""

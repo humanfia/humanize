@@ -44,12 +44,12 @@ class HarnessDriverPackage:
     """The product it drives: `Claude Code`."""
     description: str
     origin: str
-    """`local`, `user`, `flowverse`, `builtin` or `legacy`: the place it is found in."""
+    """`local`, `user`, `flowverse` or `builtin`: the place it is found in."""
     verse: str
     at: str
-    """Its directory, or the archive holding it, on the daemon's machine; "" for `legacy`."""
+    """Its directory, or the archive holding it, on the daemon's machine."""
     object: str
-    """`<module>:<attr>`: what implements it; "" for `legacy`."""
+    """`<module>:<attr>`: what implements it."""
     aliases: tuple[str, ...]
     """Every other name `-a` may call it by."""
     agent_mixins: tuple[str, ...]

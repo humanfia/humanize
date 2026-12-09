@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from hmz.coganchor.harnessed import Mirroring
 
-__all__ = ["PROFILES", "AgentProfile", "ResolvedAgent", "profile_for", "resolve"]
+__all__ = ["AgentProfile", "ResolvedAgent", "profile_for", "resolve"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,10 +27,6 @@ class AgentProfile:
     #: Paths holding the agent's own state; always served from this machine.
     state_paths: tuple[str, ...] = ()
 
-
-PROFILES: tuple[AgentProfile, ...] = ()
-
-_BY_NAME: dict[str, AgentProfile] = {profile.name: profile for profile in PROFILES}
 
 #: Directories that hold per-user state for *any* agent and should never be
 #: mirrored, even when the workspace happens to contain them: Humanize's own
@@ -71,25 +67,25 @@ class ResolvedAgent:
 
 
 def profile_for(name: str) -> AgentProfile:
-    """Return the known profile for ``name``, or a permissive generic one."""
+    """Return the profile its harness driver says ``name`` has, or a permissive generic one."""
     basename = os.path.basename(name)
     packaged = _mirrored(basename)
     if packaged is not None:
         return AgentProfile(name=packaged[0], state_paths=packaged[1].state_paths)
-    return _BY_NAME.get(basename, AgentProfile(name=basename))
+    return AgentProfile(name=basename)
 
 
 def _mirrored(basename: str) -> tuple[str, Mirroring] | None:
     """The harness driver a program is, and what of it stays here, where a driver says so.
 
-    Asked before :data:`PROFILES`: a harness driver that keeps state of its own says which
+    A harness driver that keeps state of its own says which
     (:class:`~hmz.coganchor.harnessed.CanMirror`), by its names and the programs it launches.
     """
     from hmz.coganchor import harnessed
 
     try:
         held = harnessed.described()
-    except Exception:  # noqa: BLE001 -- no registry hides no legacy profile
+    except Exception:  # noqa: BLE001 -- no registry: every program is a generic one
         return None
     for one in held.values():
         if basename in one.names or any(

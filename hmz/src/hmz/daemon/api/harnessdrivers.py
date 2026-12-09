@@ -3,8 +3,7 @@
 A harness driver drives one coding agent CLI, the `claude` of `-a coder=claude/...`. Every
 harness driver package in every place -- this project's `.hmz/harnessdrivers`, the user's,
 those installed out of a flowverse and Humanize's own -- the one each id is answered by, the
-ones a nearer place hides and what was skipped with why; and beside them each of Humanize's
-own drivers that is not a package yet, as `legacy`. One by any name; installing a package
+ones a nearer place hides and what was skipped with why. One by any name; installing a package
 with what it depends on, and removing an installed one. A URL is never answered with
 anything signed into it. Nothing is installed or removed while an epic runs anywhere on the
 machine. A call naming a workspace sees that workspace's `.hmz/harnessdrivers` as well as
@@ -13,7 +12,6 @@ the machine's.
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,15 +21,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from contextlib import AbstractContextManager
 
-    from hmz.coganchor.backends import Profile
     from hmz.rpc import Call, Handler
     from hmz.runtime.harnessdriving import Package
 
-__all__ = ["METHODS", "PRODUCTS", "described", "listed"]
-
-#: The product each of Humanize's own harness drivers that is not a package yet drives, whose
-#: `hmz.toml` would say it as `name`: what the interfaces call a harness, by its id.
-PRODUCTS: Mapping[str, str] = {}
+__all__ = ["METHODS", "described", "listed"]
 
 
 def _loads(one: Package) -> str:
@@ -84,60 +77,17 @@ def described(one: Package) -> dict[str, Any]:
     }
 
 
-def _mixin(capability: type) -> str:
-    """A mixin of `hmz.flows` as `agent-mixins` spells it: `ForkAgentMixin` is `fork`."""
-    stem = capability.__name__.removesuffix("AgentMixin")
-    return re.sub(r"(?<!^)(?=[A-Z])", "-", stem).lower()
-
-
-def _legacy(profile: Profile) -> dict[str, Any]:
-    """One of Humanize's own drivers that is not a package yet, as a package is answered."""
-    from hmz.model.kinds import HarnessKind
-    from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES
-
-    try:
-        served = HARNESS_CAPABILITIES[HarnessKind(profile.name)]
-    except (KeyError, ValueError):
-        served = frozenset[type]()
-    return {
-        "id": profile.name,
-        "name": PRODUCTS.get(profile.name, profile.name),
-        "description": "",
-        "origin": "legacy",
-        "verse": "",
-        "at": "",
-        "object": "",
-        "aliases": [one for one in profile.aliases if one != profile.name],
-        "agent_mixins": sorted(_mixin(one) for one in served),
-        "reflective": ["cli", "mcp"],
-        "environment": True,
-        "dependencies": [],
-        "requires_python": "",
-        "url": "",
-        "installed": None,
-        "site": "",
-        "ready": True,
-        "loads": True,
-        "error": "",
-    }
-
-
 def listed() -> dict[str, Any]:
     """Every harness driver, the packages a nearer place hides, and what was skipped.
 
     Looked for afresh, rather than as a harness is when a turn asks: a person asking after
     a package just put in place sees it.
     """
-    from hmz.coganchor.backends import PROFILES
     from hmz.runtime.harnessdriving import harnesses
 
     held = harnesses()
-    packaged = {one.id for one in held.harnesses}
     return {
-        "harness_drivers": [
-            *(described(one) for one in held.harnesses),
-            *(_legacy(one) for one in PROFILES if one.name not in packaged),
-        ],
+        "harness_drivers": [described(one) for one in held.harnesses],
         "shadowed": [described(one) for one in held.shadowed],
         "skipped": [{"at": str(one.at), "why": one.why} for one in held.skipped],
     }
@@ -149,19 +99,15 @@ def _shown(name: str) -> dict[str, Any]:
     Raises:
       RpcError: 404, if no driver answers that name.
     """
-    from hmz.coganchor.backends import PROFILES
     from hmz.runtime.harnessdriving import harnesses
 
     held = harnesses()
     one = held.find(name)
-    if one is not None:
-        return described(one) | {
-            "shadowed": [described(each) for each in held.shadowed if each.id == one.id]
-        }
-    legacy = next((each for each in PROFILES if name in each.aliases), None)
-    if legacy is None:
+    if one is None:
         raise RpcError(Code.NOT_FOUND, f"There is no harness driver {name}.")
-    return _legacy(legacy) | {"shadowed": []}
+    return described(one) | {
+        "shadowed": [described(each) for each in held.shadowed if each.id == one.id]
+    }
 
 
 def _installs(said: Mapping[str, Any]) -> dict[str, Any]:

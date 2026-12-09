@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import backends, statepaths
-from hmz.coganchor.statepaths import PROFILES, profile_for, resolve
+from hmz.coganchor import statepaths
+from hmz.coganchor.statepaths import profile_for, resolve
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -29,18 +29,6 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("HOME", str(held / "home"))
     monkeypatch.setenv("PATH", str(held / "empty"))
     return held
-
-
-def test_every_profile_is_named_once_and_after_a_backend() -> None:
-    names = [one.name for one in PROFILES]
-    assert len(names) == len(set(names))
-    assert set(names) == {one.name for one in backends.PROFILES}
-
-
-@pytest.mark.parametrize("profile", PROFILES, ids=lambda one: one.name)
-def test_every_state_path_is_under_the_home(profile: statepaths.AgentProfile) -> None:
-    assert profile.state_paths
-    assert all(one.startswith("~/") for one in profile.state_paths)
 
 
 @pytest.mark.parametrize(

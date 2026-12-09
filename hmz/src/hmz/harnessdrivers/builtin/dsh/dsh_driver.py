@@ -28,10 +28,10 @@ from hmz.harnessdrivers import (
     Profile,
     Tallying,
 )
-from hmz.model.accounts import Model
+from hmz.model.accounts import Model, Provider
 
 from . import agent as driving
-from . import traces
+from . import skilling, traces
 from .agent import DshAgent, DshAgentConfig
 from .profile import PROFILE, SDK
 
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from hmz.harnessdrivers.engine import Session
+    from hmz.harnessdrivers.engine import Session, Skill
 
 __all__ = ["MODELS", "DshDriver"]
 
@@ -157,6 +157,28 @@ def _ready(where: Path) -> bool:
     return driving.native_ready(where)
 
 
+def _usable(account: Provider) -> bool:
+    """Whether a turn of it runs under an account: one made by a way of its own, with a key.
+
+    Every one of its ways asks for `DEEPSEEK_API_KEY` -- the key on its own, or a gateway's
+    URL and the key that endpoint takes -- and its turns refuse an account made any other way,
+    so these are the accounts of it worth offering at all. Read off its profile rather than
+    listed, so that a way added there is one offered without this being touched.
+    """
+    return account.way in {way.name for way in PROFILE.ways} and bool(
+        account.env.get("DEEPSEEK_API_KEY", "").strip()
+    )
+
+
+_ACCOUNTING = Accounting(
+    ways="routed",
+    local="uses the credentials and base URL dsh saved, or environment variables",
+    unaccounted="the DeepSeek harness needs an API key: add an account to save one, or "
+    "set DEEPSEEK_API_KEY and open hmz again",
+    usable=_usable,
+)
+
+
 class DshDriver:
     """DeepSeek Harness: the harness driver its `hmz.toml` names."""
 
@@ -209,4 +231,8 @@ class DshDriver:
 
     def accounting(self) -> Accounting:
         """Its own ways and the gateway's: no `env` way, its turns refusing any other."""
-        return Accounting(ways="routed")
+        return _ACCOUNTING
+
+    def skills(self, where: Path) -> list[Skill]:
+        """The skills it would load working in `where`, found as its runtime finds them."""
+        return skilling.listed(where)

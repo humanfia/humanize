@@ -134,13 +134,13 @@ def test_a_cli_the_gateway_could_route_says_how_to_add_it_while_it_cannot(
     def routed(profile: object) -> tuple[object, ...]:
         return (WAY,) if routes else ()
 
-    def adding(backend: str) -> str:
-        return "the line" if backend == "litellm" else ""
+    def extra(name: str, missing: str, requirement: str) -> str:
+        return "the line" if name == "litellm" else ""
 
     monkeypatch.setattr(backends, "named", {"claude": ONE}.get)
     monkeypatch.setattr(backends, "routed", routed)
     monkeypatch.setattr(gateway, "gatewayable", lambda: gatewayable)
-    monkeypatch.setattr(installed, "adding", adding)
+    monkeypatch.setattr(installed, "extra", extra)
 
     assert Accounts().wants("claude") == said
 

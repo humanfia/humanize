@@ -136,11 +136,11 @@ def _driver(at: str) -> tuple[Field, ...]:
         f(
             "origin",
             "string",
-            "where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` "
-            "for one of Humanize's own that is not a package",
+            "where it was found: `local`, `user`, `flowverse`, or `builtin` for one "
+            "of Humanize's own",
         ),
         f("verse", "string", "the flowverse it was installed from, or empty"),
-        f("at", "string", "its folder or archive, or empty for a legacy one"),
+        f("at", "string", "its folder or archive"),
         f("object", "string", "the object that implements it, `module:attr`"),
         f("aliases", "list", "the other names `-a` may call it by"),
         f("agent_mixins", "list", "the agent mixins it serves"),
@@ -194,8 +194,7 @@ COMMANDS = (
         "`-a ROLE=claude/MODEL`. A harness driver package is a folder or archive "
         'whose hmz.toml says `type = "harness-driver"`, found in this project\'s '
         ".hmz/harnessdrivers, your own, those installed from a flowverse and "
-        "Humanize's own, the nearest first; Humanize's own drivers that are not "
-        "packages yet are listed as legacy. These commands list them, show one, "
+        "Humanize's own, the nearest first. These commands list them, show one, "
         "install a package with the Python packages it depends on, and remove one. "
         "Harness drivers cannot be installed or removed while an epic is running.",
         commands=(

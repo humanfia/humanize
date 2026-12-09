@@ -102,13 +102,17 @@ def _imported(file: Path, seen: set[Path]) -> set[str]:
                 and (ROOT / "hmz/src/hmz" / parts[1]).is_dir()
             ):
                 paths.add(f"hmz/src/hmz/{parts[1]}/module.py")
-            beside = HERE / f"{parts[-1]}.py"
+            # A helper of the tests' own anywhere under `hmz/tests/`: a double beside this
+            # file, `tests.standing`, or a unit package's double a test borrows. Not
+            # `tests.homes`, the plugin every test runs under, which `shared` lists whole.
+            beside = ROOT / "hmz" / Path(*parts).with_suffix(".py")
             if (
-                parts[:2] == ["tests", "integration"]
-                and len(parts) == 3
-                and beside.exists()
+                parts[0] == "tests"
+                and parts[1:] != ["homes"]
+                and len(parts) > 1
+                and beside.is_file()
             ):
-                paths.add(f"hmz/tests/integration/{beside.name}")
+                paths.add(beside.relative_to(ROOT).as_posix())
                 paths |= _imported(beside, seen)
     return paths
 
@@ -154,7 +158,12 @@ def test_a_package_runs_when_what_every_unit_test_starts_from_changed(
 ) -> None:
     filters = _filters()[f"unit-{package}"]
     # pytest loads all three for every package: their fixtures are under every unit test.
-    runs = ["conftest.py", "hmz/tests/homes.py", "hmz/tests/unit/conftest.py"]
+    runs = [
+        "conftest.py",
+        "hmz/tests/homes.py",
+        "hmz/tests/unit/conftest.py",
+        "hmz/tests/standing.py",
+    ]
 
     skipped = [path for path in runs if not any(f.fullmatch(path) for f in filters)]
 

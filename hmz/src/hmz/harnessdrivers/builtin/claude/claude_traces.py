@@ -1,7 +1,7 @@
 """Collector for Claude Code transcripts: what its driver's `collect` answers.
 
-Moved whole out of `hmz/runtime/tracing/readers/`, where it read `claude` for the collector
-until Claude Code became a harness driver of Humanize's own.
+Its sessions' transcripts, and each sub-agent's, read off Claude Code's home into the sessions
+a trace is made of (:class:`~hmz.harnessdrivers.CanReadTraces`).
 """
 
 from __future__ import annotations

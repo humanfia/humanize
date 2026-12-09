@@ -80,6 +80,7 @@ from textual.widgets.option_list import Option
 
 from hmz.coganchor import backends
 from hmz.coganchor.agents import driver
+from hmz.coganchor.harnessed import Accounting
 from hmz.model.accounts import AUTO, SWARM, Asked, Model, Provider, Way, name_refused
 from hmz.model.accounts import asks as unanswered
 from hmz.model.accounts import env as variables_of
@@ -4457,20 +4458,12 @@ def _serving(cli: str, way: str, names: Iterable[str]) -> tuple[str, ...]:
     return providers.serves(Provider(cli=cli, name="", way=way, env=env))
 
 
-def _dsh_ways() -> frozenset[str]:
-    """The ways an account of DeepSeek Harness can be made by, read off its driver's profile.
+def _accounting(cli: str) -> Accounting:
+    """How accounts of a CLI are made, as its harness driver says: every CLI's way for none."""
+    from hmz.coganchor import harnessed
 
-    Read off the profile rather than named here: every one of them asks for
-    `DEEPSEEK_API_KEY` -- the key on its own, or a gateway's URL and the key that endpoint
-    takes -- and its driver refuses an account made any other way, so these are the accounts
-    of it worth offering at all.
-    """
-    profile = backends.named("dsh")
-    return (
-        frozenset(way.name for way in profile.ways)
-        if profile is not None
-        else frozenset()
-    )
+    packaged = harnessed.capable(cli, harnessed.CanAccount)
+    return packaged.accounting() if packaged is not None else Accounting()
 
 
 class Made(NamedTuple):
@@ -6101,35 +6094,16 @@ class Accounts(Picks):
     def rows(self) -> list[tuple[str, str, str]]:
         """The machine's own first, and then every account that CLI has here."""
         found = [one for one in self._held.accounts(self._backend) if one.name]
-        if self._backend == "dsh":
-            # Only the accounts a turn of it would actually run under. Its driver refuses one
-            # made some other way -- dsh is the one backend with no `env` way, so an account
-            # claiming one was not made here -- and a row offered here that every turn
-            # refuses is a row whose only effect is the failure it leads to. Which ways those
-            # are is read off the profile rather than listed, so that one added there is one
-            # this list offers without being touched.
-            ways = _dsh_ways()
-            found = [
-                one
-                for one in found
-                if one.way in ways and one.env.get("DEEPSEEK_API_KEY", "").strip()
-            ]
+        said = _accounting(self._backend)
+        if said.usable is not None:
+            # Only the accounts a turn of it would actually run under: a row offered here
+            # that every turn refuses is a row whose only effect is the failure it leads to.
+            found = [one for one in found if said.usable(one)]
         return [
             (
                 "",
                 t(_LOCAL),
-                (
-                    t(
-                        "uses the credentials and base URL dsh saved, or "
-                        "environment variables"
-                    )
-                )
-                if self._backend == "dsh"
-                else t(
-                    "uses the API keys litellm reads from this machine's environment"
-                )
-                if self._backend == "litellm"
-                else t("signed in outside Humanize"),
+                t(said.local) if said.local else t("signed in outside Humanize"),
             ),
             *((one.name, one.name, _sets(one)) for one in found),
         ]
@@ -6138,12 +6112,9 @@ class Accounts(Picks):
         """Says what came of making one, or where they come from for a CLI that has none."""
         if self._said:
             return self._said
-        if self._backend == "dsh" and len(self._rows or []) < 2:  # noqa: PLR2004
-            return t(
-                "the DeepSeek harness needs an API key: add an "
-                "account to save one, or set DEEPSEEK_API_KEY and "
-                "open hmz again"
-            )
+        unaccounted = _accounting(self._backend).unaccounted
+        if unaccounted and len(self._rows or []) < 2:  # noqa: PLR2004
+            return t(unaccounted)
         if len(self._rows or []) > 1:
             return ""
         return t("No account yet.")

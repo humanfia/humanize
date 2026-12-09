@@ -267,6 +267,7 @@ environment = true
 | `agent-mixins` | array of strings | no | The agent mixins of `hmz.flows` its agents serve, none twice: `fork-in-place`, `fork`, `blocking-pre-tool-use-hook`, `goal-command`, `loop-command`, `steering`, `permission-request-hook`, `subagent-start-hook`, `subagent-stop-hook`, `ask-user-hook` -- each mixin's class name in kebab case without `AgentMixin`. A `HarnessAgent` role bound to the driver may declare these alone. Default `[]`. |
 | `reflective` | array of strings | no | The modes of a `ReflectiveTool` it takes: `mcp`, `cli`. Default `["cli", "mcp"]`, and `["mcp"]` where `environment = false`, which may not name `cli`. |
 | `environment` | boolean | no | Whether its turns work in an environment. `false`: it starts no program, its turns are given no `env`, and its sessions are opened in the run's own workspace. Default `true`. |
+| `order` | integer | no | Where the harness is offered among the harnesses, lower first; harnesses of one order are offered by id. Humanize's own give theirs in tens below 1000. Default `1000`. |
 
 Listing drivers reads only their `hmz.toml` files; a driver is imported when it is first asked
 for.
@@ -282,8 +283,9 @@ for.
 
 A name -- an `id` or an alias -- is answered by the first place in that order that holds one;
 the drivers it hides are listed as shadowed. Within one place, the first entry of an id is
-taken, and an entry naming a name an earlier or nearer driver answers to is skipped. A driver
-answers its harness before Humanize's own tables do.
+taken, and an entry naming a name an earlier or nearer driver answers to is skipped. Every
+harness Humanize ships is a `builtin` driver, so one of a nearer place under its id drives it
+instead; one that will not load hides nothing, the next of its id being driven in its place.
 
 `hmz harness-drivers install` installs `dependencies` as an env driver's are, into
 `~/.cache/hmz/harnessdrivers/<id>/<digest>/site/`, which goes last on the module path of the

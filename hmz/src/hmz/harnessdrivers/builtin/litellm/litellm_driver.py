@@ -149,4 +149,7 @@ class LiteLLMDriver:
 
     def accounting(self) -> Accounting:
         """Its own ways alone: a turn is handed the account rather than an environment."""
-        return Accounting(ways="own")
+        return Accounting(
+            ways="own",
+            local="uses the API keys litellm reads from this machine's environment",
+        )

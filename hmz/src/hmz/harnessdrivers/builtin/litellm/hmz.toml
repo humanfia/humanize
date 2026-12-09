@@ -17,3 +17,4 @@ agent-mixins = ["fork"]
 reflective = ["mcp"]
 # A model called from this process: its turns work in no environment.
 environment = false
+order = 140
