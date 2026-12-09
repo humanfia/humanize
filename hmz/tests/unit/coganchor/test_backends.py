@@ -700,7 +700,7 @@ def test_read_refuses(spec: str, why: str) -> None:
 
 def test_nothing_added_is_the_built_in_backends_alone() -> None:
     assert backends.speaking() == {}
-    assert backends.profiles() == backends.harnesses()
+    assert [one.name for one in backends.profiles()] == list(backends.ORDER)
     assert backends.declared("my-agent") == ((), ())
 
 

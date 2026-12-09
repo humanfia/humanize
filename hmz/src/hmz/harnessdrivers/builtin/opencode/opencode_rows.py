@@ -36,7 +36,7 @@ import pathlib
 import sqlite3
 from typing import Any, cast
 
-from hmz.runtime.tracing.session import (
+from hmz.harnessdrivers.engine import (
     Action,
     Session,
     label,
