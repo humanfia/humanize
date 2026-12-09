@@ -26,14 +26,14 @@ You do not install Humanize on the server. Humanize copies a small binary there 
 A runtime is a machine saved under a name.
 
 1. Open **Settings**, then **Runtimes**.
-2. Scroll to **SSH config**, click **Read SSH config**, tick `gpu-box`, and click **Import**.
+2. Scroll to **Find runtimes**, leave the **Driver** on SSH and click **Find**, tick `gpu-box`, and click **Add picked**.
 3. Click **Check** on the new row. A tick and a CPU count confirm that Humanize can reach the server.
 
-![Settings, Runtimes: Read SSH config lists the hosts, gpu-box is ticked and imported, and Check answers with a tick and 18 cpu](/shots/tutorials-work-on-a-server-import.svg)
+![Settings, Runtimes: Find lists the hosts of the SSH config, gpu-box is ticked and imported, and Check answers with a tick and 18 cpu](/shots/tutorials-work-on-a-server-import.svg)
 
-In the terminal interface, open `/settings runtimes` and use **Read SSH config** and **Add runtime…** at the bottom.
+In the terminal interface, open `/settings runtimes` and use **Import** and **Add runtime…** at the bottom.
 
-![The terminal interface's Runtimes page, listing gpu-box under ssh and sandbox under docker](/shots/tutorials-work-on-a-server-tui.svg)
+![The terminal interface's Runtimes page, listing sandbox under docker and gpu-box under ssh](/shots/tutorials-work-on-a-server-tui.svg)
 
 ## 2. Start a chat on the server
 

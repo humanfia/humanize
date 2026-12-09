@@ -14,14 +14,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import fence, providers
-from hmz.coganchor.agents import (
-    Failed,
+from hmz.harnessdrivers.builtin.mimo.mimo_agent import (
     MimoCodeAgent,
     MimoCodeAgentConfig,
     MimoCodeSession,
-    OpencodeAgent,
 )
-from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers.builtin.opencode.opencode_agent import OpencodeAgent
+from hmz.harnessdrivers.engine import Failed, Fence
 from tests.unit.coganchor.agents.doubles_u4 import Spawner, fenceable
 from tests.unit.coganchor.agents.doubles_u5 import routing
 

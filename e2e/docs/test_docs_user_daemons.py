@@ -155,8 +155,7 @@ def _centred(page: Page, part: Locator) -> None:
 def _filled(form: Locator, devbox: _Devbox) -> None:
     """The TCP form, filled in with where `devbox` listens and the secret it made."""
     form.get_by_label("Name").fill(_DEVBOX)
-    form.get_by_label("Host").fill(_DEVBOX)
-    form.get_by_label("Port").fill(str(devbox.port))
+    form.get_by_label("Address").fill(f"{_DEVBOX}:{devbox.port}")
     form.get_by_label("Secret").fill(devbox.secret)
 
 
