@@ -553,7 +553,7 @@
     }
    }
   },
-  "dumps": "{\"variable\":\"CODEX_HOME\",\"default\":\".codex\",\"rewrites\":[\"config.toml\"],\"outside\":[[\"config.toml\",\".codex.toml\"]],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"sessions\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.codex:_ruled\",\"[\\\"hmz-git\\\", \\\"caf\\\\u00e9 \\\\\\\"q\\\\\\\"\\\"]\"]],\"records\":[[\"state_*.sqlite\",\"threads\",\"rollout_path\"]],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"CODEX_HOME\",\"default\":\".codex\",\"rewrites\":[\"config.toml\"],\"outside\":[[\"config.toml\",\".codex.toml\"]],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"sessions\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.codex.agent:_ruled\",\"[\\\"hmz-git\\\", \\\"caf\\\\u00e9 \\\\\\\"q\\\\\\\"\\\"]\"]],\"records\":[[\"state_*.sqlite\",\"threads\",\"rollout_path\"]],\"keeps\":\"\"}",
   "linked": [
    "sessions",
    "state_5.sqlite"

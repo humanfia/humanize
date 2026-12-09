@@ -50,9 +50,10 @@ ask, and Humanize answers every request yes unless the hook says no -- never a m
 - Claude Code, a PERMISSION_REQUEST hook: `manual` in place of `bypassPermissions`, so every
   tool that would change something is asked about (:func:`prompting`).
 - Codex, a PERMISSION_REQUEST hook: the fence's sandbox, and approval policy `untrusted`, so
-  every command but a known-safe read is asked about (:func:`approvals`). An ASK_USER hook
-  switches on Codex's `default_mode_request_user_input` feature instead, without which its
-  agent cannot ask its user anything outside plan mode.
+  every command but a known-safe read is asked about. An ASK_USER hook switches on Codex's
+  `default_mode_request_user_input` feature (:data:`ASKING_FEATURE`) instead, without which
+  its agent cannot ask its user anything outside plan mode. Both are its harness driver's
+  to say (:class:`~hmz.harnessdrivers.Flowing`), in `hmz.harnessdrivers.builtin.codex`.
 - Kimi Code, either hook: `yolo` in place of `auto`, which asks about what the CLI deems
   risky, and is the mode where the agent may ask its user at all (:func:`prompting`).
 
@@ -107,9 +108,7 @@ __all__ = [
     "ASKING_FEATURE",
     "FAULTS",
     "MOMENTS",
-    "UNTRUSTED",
     "answer",
-    "approvals",
     "fenced",
     "fields",
     "harness_error",
@@ -119,30 +118,13 @@ __all__ = [
     "verdict",
 ]
 
-#: Codex's approval policy while a PERMISSION_REQUEST hook is hung: everything but a
-#: known-safe read is asked about, over whatever sandbox the fence puts it in.
-UNTRUSTED: Final = "untrusted"
-
-#: The feature Codex's agent needs to ask its user anything outside plan mode.
+#: The feature Codex's agent needs to ask its user anything outside plan mode: what its
+#: harness driver switches on while an ASK_USER hook is hung, and a side question's copy of
+#: the agent is started without.
 ASKING_FEATURE: Final = "default_mode_request_user_input"
 
 #: The hooks Kimi Code runs at `yolo` for: its approvals, and its agent's questions.
 _KIMI_ASKS: Final = frozenset({HookKind.PERMISSION_REQUEST, HookKind.ASK_USER})
-
-
-def approvals(harness: HarnessKind, hung: frozenset[HookKind]) -> str:
-    """The approval policy a Codex session is started with over its fence's, or "".
-
-    Args:
-      harness: The CLI.
-      hung: The hooks hung on the agent now.
-
-    Returns:
-      :data:`UNTRUSTED` for Codex while a PERMISSION_REQUEST hook is hung, and "" otherwise.
-    """
-    if harness is HarnessKind.CODEX and HookKind.PERMISSION_REQUEST in hung:
-        return UNTRUSTED
-    return ""
 
 
 def prompting(harness: HarnessKind, hung: frozenset[HookKind]) -> bool:

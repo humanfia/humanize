@@ -50,9 +50,7 @@ from hmz.runtime.flowing.harnessing import (
     ASKING_FEATURE,
     FAULTS,
     MOMENTS,
-    UNTRUSTED,
     answer,
-    approvals,
     fenced,
     fields,
     harness_error,
@@ -66,20 +64,6 @@ NONE = Permission(preset="read-only", network=False, granular=(deny("/"),))
 ALL = Permission()
 
 # ---------------------------------------------------------------------------- permission
-
-
-@pytest.mark.parametrize(
-    ("harness", "hung", "said"),
-    [
-        (HarnessKind.CODEX, frozenset({HookKind.PERMISSION_REQUEST}), UNTRUSTED),
-        (HarnessKind.CODEX, frozenset({HookKind.ASK_USER}), ""),
-        (HarnessKind.CLAUDE, frozenset({HookKind.PERMISSION_REQUEST}), ""),
-    ],
-)
-def test_codex_asks_about_everything_while_a_permission_hook_is_hung(
-    harness: HarnessKind, hung: frozenset[HookKind], said: str
-) -> None:
-    assert approvals(harness, hung) == said
 
 
 @pytest.mark.parametrize(

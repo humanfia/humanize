@@ -30,7 +30,6 @@ from .base import (
 )
 from .board import Board, Item, Refused
 from .clis import Shelf
-from .codex import CodexAgent, CodexAgentConfig, CodexSession
 from .config import (
     CUTOFFS,
     OUTCOMES,
@@ -81,7 +80,6 @@ from .tools import Toolbox
 #: have to know that `kimi` is a `KimiCodeCLIAgent` for itself.
 DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "agy": (AntigravityCLIAgent, AntigravityCLIAgentConfig),
-    "codex": (CodexAgent, CodexAgentConfig),
     "cursor-agent": (CursorAgent, CursorAgentConfig),
     "dsh": (DshAgent, DshAgentConfig),
     "grok": (GrokBuildAgent, GrokBuildAgentConfig),
@@ -153,9 +151,6 @@ __all__ = [
     "AntigravityCLISession",
     "Board",
     "Budget",
-    "CodexAgent",
-    "CodexAgentConfig",
-    "CodexSession",
     "CommandSessionBase",
     "CursorAgent",
     "CursorAgentConfig",

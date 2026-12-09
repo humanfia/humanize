@@ -72,9 +72,6 @@ _UNDER = "models"
 #: letter or a digit, so one starting with anything else is never somebody's account.
 _LOCAL = "_local"
 
-#: What codex marks the models it offers with. It has others it does not offer, and a list of
-#: what can be chosen is the ones it lists.
-_LISTED = "list"
 
 #: The advisory catalogue shipped by the official DeepSeek adapter. Its preview SDK has no
 #: model-list request, so where the account names no endpoint this is both what asking it
@@ -586,37 +583,6 @@ def _rungs(profile: Profile, said: object) -> tuple[str, ...]:
     return kept or profile.efforts
 
 
-def _codex(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """Codex's own catalogue, which it renders as JSON and says the efforts in.
-
-    Args:
-      profile: Codex's own.
-      run: What puts the question.
-
-    Returns:
-      One per model it offers, at the reasoning levels it said that model takes.
-
-    Raises:
-      ValueError: If what it rendered cannot be read.
-    """
-    said = _loaded(run(["debug", "models"]))
-    found: list[Model] = []
-    for one in cast("list[Any]", said.get("models") or []):
-        model = cast("dict[str, Any]", one)
-        # It has models it does not offer -- a review model of its own, the open ones -- and
-        # a list of what can be chosen is the ones it says can be.
-        if model.get("visibility") != _LISTED:
-            continue
-        levels = [
-            cast("dict[str, Any]", rung).get("effort")
-            for rung in cast("list[Any]", model.get("supported_reasoning_levels") or [])
-        ]
-        found.append(
-            Model(str(model.get("slug") or ""), _rungs(profile, levels), profile.swarms)
-        )
-    return found
-
-
 def _kimi(profile: Profile, run: Callable[..., str]) -> list[Model]:
     """Kimi Code's models, which are the ones its providers between them front.
 
@@ -1099,7 +1065,6 @@ def _write(at: Path, models: list[Model]) -> None:
 #: a model of, and there would be nothing to offer at the prompt.
 _READING: dict[str, Callable[[Profile, Callable[..., str]], list[Model]]] = {
     "agy": _agy,
-    "codex": _codex,
     "cursor-agent": _cursor,
     "dsh": _dsh,
     "grok": _grok,

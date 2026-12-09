@@ -52,20 +52,13 @@ _EVERY = 1.0
 
 #: What each backend's log calls each kind of token. A kind is named the same thing wherever
 #: it is counted, so that one flow reading two backends reads one word for one thing -- and
-#: so that the prices, which are per kind, can be put against any of them. Codex's rollout is
-#: the odd one out: its `input_tokens` has the cached reads inside it, so the read is taken
-#: back out rather than paid for twice.
+#: so that the prices, which are per kind, can be put against any of them.
 _KINDS: dict[str, tuple[tuple[str, str], ...]] = {
     "dsh": (
         ("input", "inputTokens"),
         ("output", "outputTokens"),
         ("cache_read", "cacheReadTokens"),
         ("cache_write", "cacheWriteTokens"),
-    ),
-    "codex": (
-        ("input", "input_tokens"),
-        ("output", "output_tokens"),
-        ("cache_read", "cached_input_tokens"),
     ),
     "mcode": (
         ("input", "input"),
@@ -176,22 +169,11 @@ def _kinds(backend: str, usage: dict[str, Any]) -> dict[str, float]:
       Tokens by kind, holding only the kinds this backend actually reported -- a kind that is
       not here is one it does not report, which is not the same as one it reports as nothing.
     """
-    broken = {
+    return {
         kind: float(usage.get(named) or 0)
         for kind, named in _KINDS.get(backend, ())
         if usage.get(named)
     }
-    if backend == "codex" and "cache_read" in broken:
-        # Codex counts its cached reads inside the input rather than beside it, and a token
-        # priced as an input and again as a cached read is a token billed twice. A prompt
-        # that was wholly cached leaves no plain input at all, and is written down as having
-        # none rather than as having nought of it.
-        rest = broken.get("input", 0.0) - broken["cache_read"]
-        if rest > 0:
-            broken["input"] = rest
-        else:
-            broken.pop("input", None)
-    return broken
 
 
 def _spent(
@@ -256,20 +238,6 @@ def _spent(
         return answering or None, int(sum(broken.values())), broken, None
     envelope: dict[str, Any] = row.get("envelope") or {}
     payload: dict[str, Any] = row.get("payload") or envelope.get("payload") or {}
-    if backend == "codex":
-        info: dict[str, Any] = payload.get("info") or {}
-        counted: dict[str, Any] = info.get("last_token_usage") or {}
-        # The thread so far, which is what names the request: it rises with every one that
-        # comes back, and a row that says it again unmoved is the last request said again.
-        thread: object = info.get("total_token_usage")
-        # The total is Codex's own rather than what the kinds add up to: a rollout row naming
-        # only the total still says what that request cost, and that is what is counted.
-        return (
-            None,
-            int(counted.get("total_tokens") or 0),
-            _kinds(backend, counted),
-            json.dumps(thread, sort_keys=True) if thread else None,
-        )
     spent: dict[str, Any] = payload.get("usage") or {}
     broken = _kinds("kimi", spent)
     return None, int(sum(broken.values())), broken, None

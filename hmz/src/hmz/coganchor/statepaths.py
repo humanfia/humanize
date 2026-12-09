@@ -33,10 +33,6 @@ PROFILES: tuple[AgentProfile, ...] = (
         name="agy",
         state_paths=("~/.gemini",),
     ),
-    AgentProfile(
-        name="codex",
-        state_paths=("~/.codex",),
-    ),
     # Cursor Agent keeps its settings, its rules and its login under one directory, and the
     # versions of the CLI itself under another -- the second being where it re-execs from, so
     # it stays on this machine like every other agent's own program.
@@ -107,8 +103,6 @@ _XDG_HOMES: tuple[str, ...] = (
     "XDG_STATE_HOME",
     "XDG_CACHE_HOME",
 )
-
-_CODEX_VENDOR_BIN = os.path.join("vendor", "x86_64-unknown-linux-musl", "bin")
 
 
 @dataclass(slots=True)
@@ -207,11 +201,8 @@ def resolve(command: list[str]) -> ResolvedAgent:
         local_programs.append(shebang[0])
         local_programs.extend(_interpreter(shebang))
     packaged = _mirrored(os.path.basename(name))
-    if packaged is not None:
-        if (programs := packaged[1].programs) is not None:
-            local_programs.extend(programs(program, shebang))
-    elif profile.name == "codex":
-        local_programs.extend(_codex_runtime_programs(program, shebang))
+    if packaged is not None and (programs := packaged[1].programs) is not None:
+        local_programs.extend(programs(program, shebang))
     local_programs.extend(_beside(program))
 
     return ResolvedAgent(
@@ -314,43 +305,3 @@ def _beside(program: str) -> list[str]:
         return []
     beside = (os.path.join(directory, name) for name in names)
     return [one for one in beside if os.path.isfile(one) and os.access(one, os.X_OK)]
-
-
-def _codex_runtime_programs(program: str, shebang: tuple[str, ...]) -> list[str]:
-    """Return the Node, native CLI and code-mode host that implement Codex."""
-    programs: list[str] = []
-    node = next((part for part in shebang if os.path.basename(part) == "node"), None)
-    if node:
-        found = shutil.which(node) if os.path.sep not in node else node
-        if found and os.path.exists(found):
-            programs.extend((os.path.abspath(found), os.path.realpath(found)))
-
-    package = os.path.dirname(os.path.dirname(program))
-    candidates = [
-        program,
-        os.path.join(package, _CODEX_VENDOR_BIN, "codex"),
-        os.path.join(
-            package,
-            "node_modules",
-            "@openai",
-            "codex-linux-x64",
-            _CODEX_VENDOR_BIN,
-            "codex",
-        ),
-        os.path.join(
-            os.path.dirname(package),
-            "codex-linux-x64",
-            _CODEX_VENDOR_BIN,
-            "codex",
-        ),
-    ]
-    for candidate in candidates:
-        if os.path.basename(candidate) != "codex" or not os.path.isfile(candidate):
-            continue
-        native = os.path.realpath(candidate)
-        programs.extend((os.path.abspath(candidate), native))
-        for directory in {os.path.dirname(candidate), os.path.dirname(native)}:
-            host = os.path.join(directory, "codex-code-mode-host")
-            if os.path.isfile(host):
-                programs.extend((os.path.abspath(host), os.path.realpath(host)))
-    return programs

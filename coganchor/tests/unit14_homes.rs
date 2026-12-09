@@ -1046,7 +1046,7 @@ fn codex_rules_link_the_users_own_and_write_humanizes_beside() {
     symlink(&theirs, tmp.path.join("home/rules")).expect("linked");
 
     mergers::merge(
-        "hmz.coganchor.agents.codex:_ruled",
+        "hmz.harnessdrivers.builtin.codex.agent:_ruled",
         &tmp.path.join("home"),
         &json!(["hmz-git"]),
     )

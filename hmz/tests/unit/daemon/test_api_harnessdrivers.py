@@ -77,6 +77,8 @@ def found(monkeypatch: pytest.MonkeyPatch) -> list[Found]:
     monkeypatch.setattr(
         hmz.coganchor.backends, "PROFILES", (_legacy("toy"), _legacy("codex"))
     )
+    # The product a legacy harness is shown as, whichever of Humanize's own are packages now.
+    monkeypatch.setattr(harnessdrivers, "PRODUCTS", {"codex": "Codex"})
     monkeypatch.setattr("hmz.daemon.api.workspaces.going", list, raising=True)
     return held
 

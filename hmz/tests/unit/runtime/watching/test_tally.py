@@ -75,7 +75,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Where every backend here logs, with `backends.named` answering for them."""
     where = tmp_path / "logs"
     where.mkdir()
-    known = {"claude", "codex", "dsh", "kimi", "mcode", "litellm"}
+    known = {"claude", "dsh", "kimi", "mcode", "litellm"}
 
     def named(backend: str) -> _Profile | None:
         return _Profile(backend, where) if backend in known else None
@@ -117,7 +117,6 @@ def _claude(
     ("backend", "kinds"),
     [
         ("claude", {"input", "output", "cache_read", "cache_write"}),
-        ("codex", {"input", "output", "cache_read"}),
         ("dsh", {"input", "output", "cache_read", "cache_write"}),
         ("nobody", set[str]()),
     ],
@@ -355,51 +354,6 @@ def test_rows_from_before_the_session_was_opened_are_not_this_runs(
     tally.read()
 
     assert told.totals["opus"][0] == 8
-
-
-def test_codex_takes_cached_reads_out_of_its_input(home: Path, told: _Told) -> None:
-    def counted(total: int, cached: int, inputs: int, out: int) -> dict[str, Any]:
-        return {
-            "payload": {
-                "info": {
-                    "last_token_usage": {
-                        "total_tokens": inputs + out,
-                        "input_tokens": inputs,
-                        "cached_input_tokens": cached,
-                        "output_tokens": out,
-                    },
-                    "total_token_usage": {"total_tokens": total},
-                }
-            }
-        }
-
-    _write(
-        home / "s1.jsonl",
-        counted(110, 60, 100, 10),
-        counted(110, 60, 100, 10),  # the same request, said again
-        counted(150, 30, 30, 10),  # wholly cached: no plain input left
-    )
-    tally = _tally(told, Seen("a", "codex", "gpt-5", idents=frozenset({"s1"})))
-
-    tally.read()
-
-    assert told.totals == {
-        "gpt-5": (150, {"input": 40.0, "cache_read": 90.0, "output": 20.0})
-    }
-
-
-def test_a_total_the_kinds_do_not_account_for_is_spent_under_no_kind(
-    home: Path, told: _Told
-) -> None:
-    _write(
-        home / "s1.jsonl",
-        {"payload": {"info": {"last_token_usage": {"total_tokens": 50}}}},
-    )
-    tally = _tally(told, Seen("a", "codex", "gpt-5", idents=frozenset({"s1"})))
-
-    tally.read()
-
-    assert told.totals == {"gpt-5": (50, {"": 50.0})}
 
 
 def test_dsh_reads_assistant_messages_alone(home: Path, told: _Told) -> None:
