@@ -1,4 +1,8 @@
-"""Collector for Claude Code transcripts."""
+"""Collector for Claude Code transcripts: what its driver's `collect` answers.
+
+Moved whole out of `hmz/runtime/tracing/readers/`, where it read `claude` for the collector
+until Claude Code became a harness driver of Humanize's own.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,7 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.runtime.tracing.session import (
+from hmz.harnessdrivers.engine import (
     Action,
     Session,
     label,

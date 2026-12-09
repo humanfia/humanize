@@ -21,8 +21,6 @@ from pydantic import BaseModel
 
 from hmz.coganchor.agents import (
     Budget,
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
     Event,
     Failed,
     Moment,
@@ -32,6 +30,10 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers.builtin.claude.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+)
 from hmz.model.chat import resolve
 from tests.homes import setting
 from tests.integration.doubles_agents import Standins, kinds, standins
@@ -505,7 +507,9 @@ def managed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """This machine's `managed-settings.json`, in a folder of the test's."""
     folder = tmp_path / "managed"
     folder.mkdir()
-    monkeypatch.setattr("hmz.coganchor.agents.claude.MANAGED", (folder,))
+    monkeypatch.setattr(
+        "hmz.harnessdrivers.builtin.claude.claude_agent.MANAGED", (folder,)
+    )
     return folder / "managed-settings.json"
 
 

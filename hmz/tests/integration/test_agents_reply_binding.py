@@ -10,14 +10,16 @@ import pytest
 from hmz.coganchor import nous
 from hmz.coganchor.agents import (
     Budget,
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
     CodexAgent,
     CodexAgentConfig,
     Failed,
     Moment,
     Unrecoverable,
     Verdict,
+)
+from hmz.harnessdrivers.builtin.claude.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
 )
 from tests.integration.doubles_agents import standins
 

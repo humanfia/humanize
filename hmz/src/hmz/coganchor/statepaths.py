@@ -34,15 +34,6 @@ PROFILES: tuple[AgentProfile, ...] = (
         state_paths=("~/.gemini",),
     ),
     AgentProfile(
-        name="claude",
-        state_paths=(
-            "~/.claude",
-            "~/.claude.json",
-            "~/.local/share/claude",
-            "~/.cache/claude-cli-nodejs",
-        ),
-    ),
-    AgentProfile(
         name="codex",
         state_paths=("~/.codex",),
     ),

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -33,13 +34,12 @@ if TYPE_CHECKING:
 __all__ = ["Seen", "Tally", "reported"]
 
 #: The backends whose name for a request is unique across every log, so that a row naming one
-#: already counted is that request again wherever it is written. Claude's ids come from the
-#: API, and a session it has resumed or forked writes the messages it carried over again under
-#: the new name -- which a run reads too, the backend having called the session both. Any other
-#: backend's name for a request is only the thread's total so far, which says a row is the one
-#: before it said again and nothing more: two threads, or one thread after it has been cut
-#: back, can come to the same total over different requests.
-_EVERYWHERE = frozenset({"claude"})
+#: already counted is that request again wherever it is written: Claude's, whose ids come from
+#: the API, says so through its driver. Any other backend's name for a request is only the
+#: thread's total so far, which says a row is the one before it said again and nothing more:
+#: two threads, or one thread after it has been cut back, can come to the same total over
+#: different requests.
+_EVERYWHERE: frozenset[str] = frozenset()
 
 #: Past this, a time a log wrote down as a number is in milliseconds rather than seconds:
 #: a hundred billion seconds is three thousand years off, and as many milliseconds 1973.
@@ -56,12 +56,6 @@ _EVERY = 1.0
 #: the odd one out: its `input_tokens` has the cached reads inside it, so the read is taken
 #: back out rather than paid for twice.
 _KINDS: dict[str, tuple[tuple[str, str], ...]] = {
-    "claude": (
-        ("input", "input_tokens"),
-        ("output", "output_tokens"),
-        ("cache_read", "cache_read_input_tokens"),
-        ("cache_write", "cache_creation_input_tokens"),
-    ),
     "dsh": (
         ("input", "inputTokens"),
         ("output", "outputTokens"),
@@ -102,12 +96,24 @@ _KINDS: dict[str, tuple[tuple[str, str], ...]] = {
 _HOUR = "1h"
 
 
+#: What each backend's driver said of reading its log, and when it was asked: asked again
+#: once a look at the logs (:data:`_EVERY`) has gone by. Every row of a log asks it several
+#: times, and asking a driver reads where the drivers are, which is no cost to pay per row.
+_told: dict[str, tuple[float, Tallying | None]] = {}
+
+
 def _tallying(backend: str) -> Tallying | None:
     """How a harness driver says its log is read, or None for one read by the tables here."""
     from hmz.coganchor import harnessed
 
+    now = time.monotonic()
+    held = _told.get(backend)
+    if held is not None and now - held[0] < _EVERY:
+        return held[1]
     packaged = harnessed.capable(backend, harnessed.CanTally)
-    return packaged.tallying() if packaged is not None else None
+    said = packaged.tallying() if packaged is not None else None
+    _told[backend] = (now, said)
+    return said
 
 
 def _everywhere(backend: str) -> bool:
@@ -121,7 +127,8 @@ def _hour(backend: str, row: dict[str, Any]) -> int:
     """How many of one row's cache writes it says went to a one-hour cache.
 
     Args:
-      backend: Whose log the row came out of. Claude's is the only one that says.
+      backend: Whose log the row came out of. Claude's is the only one that says, through
+        its driver.
       row: The row, as read.
 
     Returns:
@@ -129,14 +136,7 @@ def _hour(backend: str, row: dict[str, Any]) -> int:
     """
     if (packaged := _tallying(backend)) is not None:
         return packaged.hour(row) if packaged.hour is not None else 0
-    if backend != "claude":
-        return 0
-    message: dict[str, Any] = row.get("message") or {}
-    usage: dict[str, Any] = message.get("usage") or {}
-    written: object = usage.get("cache_creation")
-    if not isinstance(written, dict):
-        return 0
-    return int(cast("dict[str, Any]", written).get("ephemeral_1h_input_tokens") or 0)
+    return 0
 
 
 def reported(backend: str) -> frozenset[str]:
@@ -228,25 +228,13 @@ def _spent(
     """
     if (packaged := _tallying(backend)) is not None:
         return packaged.spent(row)
-    if backend == "claude":
-        message: dict[str, Any] = row.get("message") or {}
-        usage: dict[str, Any] = message.get("usage") or {}
-        broken = _kinds(backend, usage)
-        return (
-            str(message.get("model") or "") or None,
-            int(sum(broken.values())),
-            broken,
-            # The message, which every row of it carries and every copy of it keeps, and the
-            # request where a row names no message.
-            str(message.get("id") or row.get("requestId") or "") or None,
-        )
     if backend == "dsh":
         if row.get("type") != "assistant/message":
             return None, 0, {}, None
         data: dict[str, Any] = row.get("data") or {}
-        message = data.get("message") or {}
+        message: dict[str, Any] = data.get("message") or {}
         source: dict[str, Any] = message.get("source") or {}
-        usage = data.get("usage") or {}
+        usage: dict[str, Any] = data.get("usage") or {}
         broken = _kinds(backend, usage)
         return (
             str(source.get("model") or "") or None,

@@ -1192,11 +1192,7 @@ def settled(
     Raises:
       HarnessUnrecoverable: If the CLI cannot be configured so.
     """
-    from hmz.coganchor.agents import (
-        ClaudeCodeAgentConfig,
-        CodexAgentConfig,
-        KimiCodeCLIAgentConfig,
-    )
+    from hmz.coganchor.agents import CodexAgentConfig, KimiCodeCLIAgentConfig
     from hmz.coganchor.machines import AnchoredConfig
 
     here = os.path.expanduser(workdir or os.getcwd())  # noqa: PTH109, PTH111
@@ -1233,9 +1229,7 @@ def settled(
         asks = ((feature, True),) if HookKind.ASK_USER in hung else ()
         changes["features"] = rest + asks
         changes["approvals"] = harnessing.approvals(harness, hung)
-    if said is None and isinstance(
-        config, (ClaudeCodeAgentConfig, KimiCodeCLIAgentConfig)
-    ):
+    if said is None and isinstance(config, KimiCodeCLIAgentConfig):
         changes["asks"] = harnessing.prompting(harness, hung)
     try:
         return dataclasses.replace(config, **changes)

@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import AnchorConfig, crossing
-from hmz.coganchor.backends import PROFILES, Launcher
+from hmz.coganchor import AnchorConfig, backends, crossing
+from hmz.coganchor.backends import Launcher
 from hmz.rpc.errors import Code, RpcError
 from tests.unit.coganchor.doubles_controller import Far, controlled
 
@@ -89,7 +89,9 @@ def test_json_with_comments_and_trailing_commas_is_read_as_the_clis_read_it() ->
 def test_claude_s_own_settings_hold_a_command_hook_and_not_a_plugin_turned_off() -> (
     None
 ):
-    claude = next(one for one in PROFILES if one.name == "claude").launchers
+    profile = backends.named("claude")
+    assert profile is not None
+    claude = profile.launchers
     hook = {"PreToolUse": [{"matcher": "Bash", "hooks": [{"command": "audit"}]}]}
     files = {
         ".claude/settings.json": json.dumps({"enabledPlugins": {"x@market": False}}),
@@ -126,7 +128,7 @@ def test_a_file_that_cannot_be_read_is_held_for_what_it_might_say() -> None:
 
 
 def test_every_cli_s_launchers_are_files_of_a_kind_that_is_read() -> None:
-    launchers = [one for profile in PROFILES for one in profile.launchers]
+    launchers = [one for profile in backends.harnesses() for one in profile.launchers]
 
     assert launchers, "some CLI reads a project's hooks"
     for launcher in launchers:

@@ -29,7 +29,6 @@ from .base import (
     StreamSessionBase,
 )
 from .board import Board, Item, Refused
-from .claude import ClaudeCodeAgent, ClaudeCodeAgentConfig, ClaudeCodeSession
 from .clis import Shelf
 from .codex import CodexAgent, CodexAgentConfig, CodexSession
 from .config import (
@@ -82,7 +81,6 @@ from .tools import Toolbox
 #: have to know that `kimi` is a `KimiCodeCLIAgent` for itself.
 DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "agy": (AntigravityCLIAgent, AntigravityCLIAgentConfig),
-    "claude": (ClaudeCodeAgent, ClaudeCodeAgentConfig),
     "codex": (CodexAgent, CodexAgentConfig),
     "cursor-agent": (CursorAgent, CursorAgentConfig),
     "dsh": (DshAgent, DshAgentConfig),
@@ -155,9 +153,6 @@ __all__ = [
     "AntigravityCLISession",
     "Board",
     "Budget",
-    "ClaudeCodeAgent",
-    "ClaudeCodeAgentConfig",
-    "ClaudeCodeSession",
     "CodexAgent",
     "CodexAgentConfig",
     "CodexSession",
