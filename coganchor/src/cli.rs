@@ -1,5 +1,5 @@
-//! The command line: `coganchor cog | anchor | controller | internal {fence, cred,
-//! able, tools, cli}`.
+//! The command line: `coganchor cog | anchor | controller | attach anchor | internal {fence,
+//! cred, able, tools, cli}`.
 //!
 //! `cog` takes every option `hmz internal anchor` takes, with the same defaults; `anchor` is `hmz internal anchor serve`.
 //! `hmz` keeps those older spellings as aliases that run this program.
@@ -30,6 +30,10 @@ pub enum Mode {
     Anchor(AnchorArgs),
     /// Apart from whatever starts it: serve the controller API on SOCKET, to this user alone.
     Controller(ControllerArgs),
+    /// On a machine: reach this user's shared node there, starting it if need be, as a control
+    /// channel on standard input and output.
+    #[command(subcommand)]
+    Attach(Attach),
     /// Programs coganchor and Humanize start for themselves.
     #[command(hide = true, subcommand)]
     Internal(Internal),
@@ -160,15 +164,44 @@ pub struct CogArgs {
 
 /// `coganchor anchor`: a node of role `anchor` (or `relay`) the controller drives.
 #[derive(Clone, Debug, Args)]
+#[command(group(clap::ArgGroup::new("channel").required(true).args(["control", "listen"])))]
 pub struct AnchorArgs {
     /// The control channel: `stdio`, or `tcp:[HOST:]PORT` keyed by the secret on the first
     /// line of standard input.
     #[arg(long, value_name = "CHANNEL")]
-    pub control: String,
+    pub control: Option<String>,
+    /// Apart from whatever starts it: serve a control channel on every connection to the
+    /// Unix-domain socket PATH, to this user alone, until idle.
+    #[arg(long, value_name = "unix:PATH", requires = "record")]
+    pub listen: Option<String>,
+    /// (--listen) The JSON record of the anchor; `<PATH>.lock` is its lock.
+    #[arg(long, value_name = "PATH", requires = "listen")]
+    pub record: Option<PathBuf>,
+    /// (--listen) How long the anchor stays with no control channel before it ends.
+    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
+    pub idle: f64,
     /// A directory to serve, VIRTUAL[:REAL]; repeatable. Without any, the control channel
     /// names what is served.
     #[arg(long = "export", value_name = "VIRTUAL[:REAL]")]
     pub exports: Vec<String>,
+    /// One of debug, info, warning, error (default: warning).
+    #[arg(long, value_parser = crate::log::LEVELS)]
+    pub log_level: Option<String>,
+}
+
+/// What `coganchor attach` reaches.
+#[derive(Debug, Subcommand)]
+pub enum Attach {
+    /// This user's anchor on this machine, listening on `anchor.sock` in the machine directory.
+    Anchor(AttachArgs),
+}
+
+/// `coganchor attach anchor`.
+#[derive(Clone, Debug, Args)]
+pub struct AttachArgs {
+    /// How long an anchor started here stays with no control channel before it ends.
+    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
+    pub idle: f64,
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,

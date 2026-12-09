@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import json
 import os
 import signal
 import socket
 import stat
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -35,7 +37,6 @@ from tests.integration.doubles_anchor import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 #: The directory a client names, which the anchor answers from a real one.
 VIRTUAL = "/project"
@@ -162,6 +163,29 @@ def test_a_local_target_is_checked_for_its_machine_and_exports(
     assert isinstance(found["pid"], int)
     assert found["hostname"]
     assert set(found["fence"]) >= {"fs", "net"}
+
+
+def test_one_anchor_per_machine_is_shared_and_outlives_each_controller(
+    real: Path,
+) -> None:
+    (real / "a.txt").write_text("a\n")
+    exports = [{"virtual": VIRTUAL, "real": str(real)}]
+    with controlled() as one:
+        pid = one.call("targets.check", target=f"local:{real}")["pid"]
+        opened = one.call("anchors.open", target=f"local:{real}", exports=exports)
+        with controlled() as two:
+            assert two.call("targets.check", target=f"local:{real}")["pid"] == pid
+            theirs = two.call("anchors.open", target=f"local:{real}", exports=[])
+            # Its own channel, its own exports: none.
+            with pytest.raises(RpcError):
+                two.call("fs.stat", anchor=theirs["anchor"], path=f"{VIRTUAL}/a.txt")
+        # The other controller and its channel gone, this one's is as it was.
+        found = one.call("fs.stat", anchor=opened["anchor"], path=f"{VIRTUAL}/a.txt")
+        assert found["size"] == 2
+    os.kill(pid, 0)  # the anchor waits out its idle time
+    machine = Path(os.environ["TMPDIR"]) / f"hmz-{os.getuid()}"
+    assert json.loads((machine / "anchor.json").read_text())["pid"] == pid
+    assert (machine / "anchor.sock").is_socket()
 
 
 def test_a_file_written_through_the_anchor_lands_on_the_target_and_reads_back(

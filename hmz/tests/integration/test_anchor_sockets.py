@@ -8,7 +8,10 @@ that nothing under it would fit -- and is bound, which is what refuses a path to
 from __future__ import annotations
 
 import ast
+import contextlib
+import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -17,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from hmz.coganchor import binary
 from hmz.coganchor.agents.clis import Shelf
 from hmz.coganchor.agents.hooks import Hooks, Moment
 from hmz.coganchor.agents.preload import Watch
@@ -120,3 +124,37 @@ def test_an_ssh_control_directory_not_this_users_alone_is_not_shared() -> None:
         prefix = _prefix(environ)
     assert not any(one.startswith("ControlPath=") for one in prefix)
     assert "ControlMaster=auto" not in prefix
+
+
+def test_the_shared_anchors_socket_is_reached_however_long_its_path(long: Path) -> None:
+    try:
+        program = binary.here()
+    except FileNotFoundError as missing:
+        pytest.skip(str(missing))
+    environ = {k: v for k, v in os.environ.items() if k != "XDG_RUNTIME_DIR"}
+    environ["TMPDIR"] = str(long)
+    machine = long / f"hmz-{os.getuid()}"
+    attached = subprocess.Popen(
+        [str(program), "attach", "anchor", "--idle", "30"],
+        env=environ,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    assert attached.stdin is not None
+    assert attached.stdout is not None
+    try:
+        attached.stdin.write(
+            b'{"jsonrpc": "2.0", "id": 1, "method": "node.hello",'
+            b' "params": {"protocol": "1.2.0"}}\n'
+        )
+        attached.stdin.flush()
+        said = json.loads(attached.stdout.readline())
+        assert said["result"]["role"] == "anchor"
+        assert len(str(machine / "anchor.sock").encode()) > LONGEST
+        assert (machine / "anchor.sock").is_socket()
+    finally:
+        attached.stdin.close()
+        attached.wait(timeout=30)
+        record = json.loads((machine / "anchor.json").read_text())
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(record["pid"], signal.SIGTERM)
