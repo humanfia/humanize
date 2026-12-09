@@ -24,7 +24,7 @@ pub const NAMES: [&str; 5] = [
     "hmz.coganchor.agents.codex:_ruled",
     "hmz.coganchor.agents.grok:_entered",
     "hmz.coganchor.agents.pi:_declare",
-    "hmz.coganchor.agents.qwen:_merged",
+    "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged",
 ];
 
 /// Runs the merger `name` on the virtual home `home`, built moments ago and not yet started
@@ -41,7 +41,7 @@ pub fn merge(name: &str, home: &Path, said: &Value) -> io::Result<()> {
         "hmz.coganchor.agents.codex:_ruled" => codex::ruled(home, said),
         "hmz.coganchor.agents.grok:_entered" => grok::entered(home, said),
         "hmz.coganchor.agents.pi:_declare" => pi::declare(home, said),
-        "hmz.coganchor.agents.qwen:_merged" => qwen::merged(home, said),
+        "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged" => qwen::merged(home, said),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("no merger {name:?}"),
