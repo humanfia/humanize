@@ -44,7 +44,6 @@ PRODUCTS: Mapping[str, str] = {
     "omp": "Oh My Pi",
     "opencode": "OpenCode",
     "pi": "Pi",
-    "qwen": "Qwen Code",
 }
 
 #: The cache directory a package's dependencies are installed under.

@@ -4,7 +4,7 @@ import datetime
 from pathlib import Path
 from typing import Any
 
-from hmz.runtime.tracing.readers import qwen
+from hmz.harnessdrivers.builtin.qwen import qwen_traces as qwen
 from tests.unit.runtime.tracing.logs import ALL, jsonl
 
 T0 = 1_767_225_600
