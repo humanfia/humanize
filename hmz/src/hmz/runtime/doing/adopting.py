@@ -92,10 +92,6 @@ def _plain(at: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]", "-", at)
 
 
-def _stemmed(path: Path) -> str:
-    return path.stem
-
-
 def _dated(path: Path) -> str:
     """The id of a log named `<started>_<id>`, as pi and omp name one."""
     return path.stem.partition("_")[2] or path.stem
