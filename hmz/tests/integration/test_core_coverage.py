@@ -37,6 +37,10 @@ SESSION = {"session.hello", "session.cancel", "rpc.discover"}
 
 #: The methods no declared command calls, and why none does.
 UNTYPED = {
+    "flows.params": (
+        "checks a flow's params on the terminal interface's sheet before it is set; from a "
+        "shell, `hmz exec -p` and `hmz flows check` are refused in the same words"
+    ),
     "epic.aside": (
         "which side conversation a frontend has open is state of a frontend that stays; a "
         "command that ends holds none, and `hmz btw` asks a side question through `btw.ask`"

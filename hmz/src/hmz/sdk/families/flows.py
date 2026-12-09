@@ -255,6 +255,7 @@ class Flows(Family):
         "flows.backends",
         "flows.setup",
         "flows.check",
+        "flows.params",
         "flows.fork",
     )
 
@@ -420,6 +421,35 @@ class Flows(Family):
             said["unreadable"],
             dict(said),
         )
+
+    def params(
+        self,
+        flow: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        workspace: str | None = None,
+    ) -> dict[str, Any]:
+        """Reads a flow's params through the flow's own class, validators and all.
+
+        Args:
+          flow: The flow, as `list` names it.
+          params: Its params, field by field, None for its defaults.
+          workspace: The workspace whose flows are on offer, None for those no project's.
+
+        Returns:
+          The params as the class writes them back.
+
+        Raises:
+          hmz.sdk.Refused: 400, with the first error the class raised, as
+            `<field>: <message>`; 404, for a flow not on offer or that will not load.
+        """
+        said = self._call(
+            "flows.params",
+            workspace=workspace,
+            flow=flow,
+            params=None if params is None else dict(params),
+        )
+        return dict(said["params"])
 
     def fork(self, workspace: str, flow: str, *, idem: str | None = None) -> Forked:
         """Copies a flow into a workspace, to be changed there.
