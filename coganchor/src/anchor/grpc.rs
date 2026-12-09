@@ -257,6 +257,9 @@ impl Node for Anchor {
                 fs: self.able.fs,
                 net: self.able.net,
             }),
+            exe: std::env::current_exe()
+                .map(|exe| exe.to_string_lossy().into_owned())
+                .unwrap_or_default(),
         }))
     }
 }

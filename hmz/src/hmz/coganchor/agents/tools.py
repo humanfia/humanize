@@ -14,11 +14,12 @@ of these CLIs already takes a tool it was not shipped with. It is spoken here ra
 through a client library for the reason `hmz.coganchor` speaks its own protocol here: what is
 needed is four methods of a JSON-RPC subset over a pipe, in a process that is threaded rather
 than asynchronous, and every library for it is written the other way round. What a backend is
-handed is a command to run -- `hmz internal tools --at <socket>` -- which relays that pipe to this
+handed is a command to run -- `coganchor internal tools` -- which relays that pipe to this
 process. The callback therefore runs where the flow is, which is the whole point: a tool that
-ran anywhere else would be a subprocess and not a callback. A CLI on another machine is handed
-`coganchor internal tools --at <socket there>` instead, the socket carried back here by the
-controller (:mod:`hmz.coganchor.agents.carried`).
+ran anywhere else would be a subprocess and not a callback. The bridge is the same wherever the
+CLI runs: the `coganchor` the cog puts first on the PATH of a turn that takes callbacks, which
+carries each line to the cog, and the cog to this process
+(:mod:`hmz.coganchor.agents.callbacks`).
 
 What is offered is the agent's rather than one conversation's. A CLI is told about its tools
 where it is started, and some of these are started once per agent and hold every conversation
@@ -29,26 +30,21 @@ conversations offering a tool of one name are offering one tool.
 from __future__ import annotations
 
 import json
-import socket
-import tempfile
 import threading
 import traceback
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
-
-from hmz.coganchor.unix import sockets
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from hmz.coganchor.agents.carried import Carried
     from hmz.coganchor.faking import ReflectiveTool
 
-__all__ = ["PROTOCOL", "SOCKET", "Toolbox", "serve"]
+__all__ = ["COMMAND", "PROTOCOL", "Toolbox", "serve"]
 
-#: What the socket a toolbox is carried to on another machine is called there.
-SOCKET = ".tools.sock"
+#: What a CLI is told to run to reach the flow's tools: the `coganchor` a turn that takes
+#: callbacks finds first on its PATH (`coganchor(1)`, `--callbacks`).
+COMMAND = ("coganchor", "internal", "tools")
 
 #: The version of the protocol this speaks, which is what a client is answered with. The
 #: revision every one of these CLIs shipped against; a client asking for another is answered
@@ -58,48 +54,28 @@ PROTOCOL = "2025-06-18"
 #: What the server calls itself where a client asks.
 _WHOSE = "humanize"
 
-#: How long a socket that nothing has connected to is waited on before the thread serving it
-#: looks again at whether it has been closed. A number rather than a blocking accept, so that
-#: taking a toolbox down does not need the socket poked to wake it.
-_LOOKING = 0.2
-
 #: What a JSON-RPC error is answered with, by the code the protocol gives each.
 _NO_METHOD, _BAD_PARAMS = -32601, -32602
 
 
 class Toolbox:
-    """The callbacks one agent's conversations are offering, served over a socket.
+    """The callbacks one agent's conversations are offering, as one list.
 
     Held by the agent rather than by a session, for the reason its hooks are: a CLI is told
     about its tools where it is started, and the backends that hold one process for every
     conversation of an agent would otherwise have to be told twice.
 
-    Nothing is started until something is offered: an agent whose flow hands it no callbacks
-    has no socket, no thread and no bridge, and its turns are the turns they always were.
+    Nothing is offered until a conversation offers something: an agent whose flow hands it no
+    callbacks has no bridge, and its turns are the turns they always were.
     """
 
     def __init__(self) -> None:
-        """Initializes a toolbox nothing has been put in and nothing is serving."""
+        """Initializes a toolbox nothing has been put in."""
         #: What each conversation is offering, by the id of the conversation: a session that
         #: stops offering something takes it away, and one that never offered anything is not
         #: in here at all.
         self._held: dict[int, tuple[ReflectiveTool, ...]] = {}
         self._lock = threading.RLock()
-        self._at: str = ""
-        self._sock: socket.socket | None = None
-        self._serving: threading.Thread | None = None
-        self._closed = threading.Event()
-        self._where: tempfile.TemporaryDirectory[str] | None = None
-        self._through: Callable[[], Carried | None] | None = None
-
-    def carried(self, through: Callable[[], Carried | None]) -> None:
-        """Says how to find out where the CLI reaching these runs.
-
-        Args:
-          through: Asked each time a command is wanted: what carries the socket to the
-            machine the CLI runs on, or None while it runs on this one.
-        """
-        self._through = through
 
     def offers(self, whose: int, tools: Iterable[ReflectiveTool]) -> None:
         """Says which callbacks one conversation is putting in front of the agent.
@@ -147,71 +123,17 @@ class Toolbox:
         with self._lock:
             return not self._held
 
-    def address(self) -> str:
-        """Where this toolbox is reached, starting it if nothing has yet.
-
-        Returns:
-          The path of the socket it serves on, which is under a directory of its own so that
-          nothing else on the machine can name it.
-        """
-        with self._lock:
-            if self._sock is not None:
-                return self._at
-            # A toolbox served again after it was closed is one an agent went on being
-            # offered callbacks through: the thread that was looking would otherwise see the
-            # old answer and stop before it had taken anything.
-            self._closed.clear()
-            self._where = tempfile.TemporaryDirectory(
-                prefix="hmz.",
-                dir=sockets(len("/hmz.XXXXXXXX/tools.sock")),
-                ignore_cleanup_errors=True,
-            )
-            # Inside a directory this user alone may enter: a socket is a way into this
-            # process, and one anybody could connect to is a way in for anybody.
-            where = Path(self._where.name)
-            where.chmod(0o700)
-            self._at = str(where / "tools.sock")
-            self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            self._sock.bind(self._at)
-            self._sock.listen(8)
-            self._sock.settimeout(_LOOKING)
-            self._serving = threading.Thread(
-                target=self._accepts, name="humanize-tools", daemon=True
-            )
-            self._serving.start()
-            return self._at
-
     def command(self) -> list[str]:
         """What a coding agent is told to run to reach these callbacks.
 
-        For a CLI on this machine both halves of it are this machine's: the program is the
-        Humanize installed here, and the socket is in this very process, inside a directory
-        nothing off this machine can name. For a CLI on another machine neither would be
-        there, so it is the `coganchor` on that machine instead, and a socket there that the
-        controller carries back to this one (:meth:`carried`).
+        The `coganchor` of the turn's own directory, first on the PATH of every program of a
+        turn that takes callbacks, wherever its cog runs it: it relays the pipe the CLI speaks
+        the protocol over to the cog, which hands each line back here (:meth:`answer`).
 
         Returns:
-          The bridge, as argv: it relays the pipe its CLI speaks the protocol over to the
-          socket this is served on, so that the callback runs in this process.
-
-        Raises:
-          Uncarried: If the CLI runs on a machine the socket cannot be carried to.
+          The bridge, as argv.
         """
-        import sys
-
-        through = self._through() if self._through is not None else None
-        if through is not None:
-            exe, at = through.socket(SOCKET, self.address())
-            return [exe, "internal", "tools", "--at", at]
-        return [
-            sys.executable,
-            "-Pm",
-            "hmz",
-            "internal",
-            "tools",
-            "--at",
-            self.address(),
-        ]
+        return list(COMMAND)
 
     def config(self, named: str = _WHOSE) -> dict[str, Any]:
         """These callbacks as the entry a CLI's own MCP configuration holds.
@@ -230,46 +152,23 @@ class Toolbox:
             }
         }
 
-    def close(self) -> None:
-        """Stops serving, and takes the socket away. Doing it twice does it once."""
-        self._closed.set()
-        with self._lock:
-            sock, self._sock = self._sock, None
-            where, self._where = self._where, None
-        if sock is not None:
-            sock.close()
-        if where is not None:
-            where.cleanup()
-
-    def _accepts(self) -> None:
-        """Takes each connection and serves it on a thread of its own, until this is closed."""
-        while not self._closed.is_set():
-            sock = self._sock
-            if sock is None:
-                return
-            try:
-                held, _from = sock.accept()
-            except TimeoutError:
-                continue
-            except OSError:
-                return  # closed under us, which is what closing does
-            threading.Thread(
-                target=self._serves, args=(held,), name="humanize-tool", daemon=True
-            ).start()
-
-    def _serves(self, held: socket.socket) -> None:
-        """Answers one client for as long as it is connected.
+    def answer(self, line: str) -> str | None:
+        """What one line a CLI wrote to its bridge is answered with, as a line.
 
         Args:
-          held: The connection.
+          line: The message, as it was written.
+
+        Returns:
+          The line to write back, or None for a notification and for a line that is not a
+          message at all.
         """
-        with held, held.makefile("rwb") as stream:
-            for line in stream:
-                answer = serve(line.decode("utf-8", "replace"), self.offered)
-                if answer is None:
-                    continue  # a notification, which is not answered
-                stream.write((json.dumps(answer) + "\n").encode())
-                stream.flush()
+        said = serve(line, self.offered)
+        return None if said is None else json.dumps(said)
+
+    def close(self) -> None:
+        """Takes back everything offered. Doing it twice does it once."""
+        with self._lock:
+            self._held.clear()
 
 
 @dataclass(frozen=True, slots=True)

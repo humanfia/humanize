@@ -10,7 +10,6 @@ function, and the status and the streams carried back.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -31,6 +30,7 @@ from tests.integration.doubles_agents import standins
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 #: What every stand-in does with a prompt: runs it, and says how that went as JSON.
 _RUNS = r"""
@@ -177,11 +177,8 @@ def test_a_command_line_taken_back_is_not_found_and_the_shelf_goes_with_the_agen
 
     session.shelves(None)
     assert _ran(session, "tix full")["code"] == 127
-    where = agent.shelf.where()
-    assert where
     session.close()
     agent.shelf.close()
-    assert not Path(where).exists()
     assert agent.shelf.empty()
 
 
@@ -194,15 +191,13 @@ def test_an_agent_stopped_takes_its_shelf_and_its_toolbox_away(
     agent.toolbox.offers(
         1, [ReflectiveTool("shout", "Says a word louder.", lambda: "HI")]
     )
-    shelf = Path(agent.shelf.where())
-    box = Path(agent.toolbox.address()).parent
-    assert shelf.is_dir()
-    assert box.is_dir()
+    assert agent.shelf.names() == ("tix",)
+    assert agent.toolbox.names() == ("shout",)
 
     agent.stop()
 
-    assert not shelf.exists()
-    assert not box.exists()
+    assert agent.shelf.empty()
+    assert agent.toolbox.empty()
 
 
 class Helpless(BaseModel):

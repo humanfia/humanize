@@ -13,6 +13,11 @@ first needed. Output the controller streams -- a turn's, a command's, a tunnel's
 notifications naming a subscription, which :class:`Controller` hands to whoever holds that
 subscription: a :class:`Turn` or an :class:`Exec`, shaped like `subprocess.Popen`, a
 :class:`Tunnel`, or a :class:`Subscription` read as a queue.
+
+The one call the controller makes of a session is `callbacks.call`: a line a program under a
+turn sent back over the cog (`coganchor(1)`, `--callbacks`), for the callbacks handle the turn
+was started with. :meth:`Controller.serving` opens such a handle for what answers those lines,
+each answered on a thread of its own.
 """
 
 from __future__ import annotations
@@ -33,7 +38,7 @@ from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, Self, cast
 from hmz.rpc.errors import Closed, RpcError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
 __all__ = [
@@ -43,9 +48,11 @@ __all__ = [
     "PROTOCOL",
     "RECORD",
     "SOCKET",
+    "Answering",
     "Controller",
     "Exec",
     "Kind",
+    "Served",
     "Subscription",
     "Tunnel",
     "Turn",
@@ -60,7 +67,7 @@ __all__ = [
 ]
 
 #: The controller protocol version this side speaks, said in `session.hello`.
-PROTOCOL = "1.0.0"
+PROTOCOL = "1.1.0"
 
 #: What a client of the controller is.
 type Kind = Literal["daemon", "worker", "cli"]
@@ -241,6 +248,10 @@ type Dial = Callable[[Callable[[_Told], None]], _Peer]
 #: `("closed", {})` where the session ended first.
 type Listener = Callable[[str, dict[str, Any]], None]
 
+#: What answers the lines a turn's callback connections send: given the connection's kind
+#: (`tools`, `cli`, `hook` or `said`) and one line, the line to write back, or None for none.
+type Answering = Callable[[str, str], str | None]
+
 
 def _dials(mdir: Path | None) -> Dial:
     """Opens sessions to this machine's controller, started where it is not running."""
@@ -375,6 +386,8 @@ class Controller:
         self._early: dict[str, tuple[_Peer, list[tuple[str, dict[str, Any]]]]] = {}
         #: Subscriptions whose session ended before anybody took them.
         self._gone: set[str] = set()
+        #: What answers each callbacks handle's calls, by the handle.
+        self._answering: dict[str, Answering] = {}
         #: What the controller said to `session.hello`.
         self.hello: dict[str, Any] = {}
         self._peer: _Peer = self._opens()
@@ -449,7 +462,10 @@ class Controller:
         return cast("Any", said)
 
     def _told(self, held: list[_Peer], told: _Told) -> None:
-        """Hands a notification to the holder of the subscription it names."""
+        """Hands a notification to the holder of the subscription it names, and a call on."""
+        if told.method == "callbacks.call" and getattr(told, "id", None) is not None:
+            self._called(cast("Any", told))
+            return
         sub = told.params.get("sub")
         if not isinstance(sub, str) or not held:
             return
@@ -487,6 +503,62 @@ class Controller:
                 listener("closed", {})
                 return
             self._listeners[sub] = (peer, listener)
+
+    def _called(self, call: Any) -> None:
+        """Answers one `callbacks.call`, on a thread of its own: the reader never waits."""
+        from hmz.rpc.errors import RpcError as Refused
+
+        params = cast("dict[str, Any]", call.params)
+        with self._lock:
+            answering = self._answering.get(str(params.get("callbacks")))
+
+        def answer() -> None:
+            if answering is None:
+                call.fail(Refused(404, "There is no such callbacks handle here."))
+                return
+            try:
+                said = answering(str(params.get("kind")), str(params.get("line", "")))
+            except Exception as why:  # noqa: BLE001 -- refused, which closes the connection
+                call.fail(Refused(500, f"The flow could not answer: {why}"))
+                return
+            call.answer({} if said is None else {"line": said})
+
+        threading.Thread(target=answer, name="hmz-callback", daemon=True).start()
+
+    def serving(self, answering: Answering) -> Served:
+        """What a turn's callbacks are answered by from now on: a callbacks handle of its own.
+
+        Args:
+          answering: What answers each line, called on a thread of its own per line.
+
+        Returns:
+          What names the handle, opened again on whichever session is open when it is next
+          asked for, a handle being its session's.
+        """
+        return Served(self, answering)
+
+    def open_callbacks(self, answering: Answering) -> tuple[_Peer, str]:
+        """Opens a callbacks handle on the session open now, answered by `answering`."""
+        peer = self._session()
+        said = self.call("callbacks.open", {})
+        handle = str(said["callbacks"])
+        with self._lock:
+            self._answering[handle] = answering
+        return peer, handle
+
+    def close_callbacks(self, handle: str, *, there: bool = True) -> None:
+        """Ends a callbacks handle here, and at the controller where `there` says so.
+
+        Args:
+          handle: The handle.
+          there: Whether the session it is of is still open, and to be told; one that has
+            closed took the handle with it.
+        """
+        with self._lock:
+            self._answering.pop(handle, None)
+        if there:
+            with contextlib.suppress(RpcError, Closed, OSError):
+                self.call("callbacks.close", {"callbacks": handle})
 
     def subscription(self, sub: str) -> Subscription:
         """A subscription, read as a queue."""
@@ -828,24 +900,6 @@ class Controller:
         said = self.tunnel_open(anchor, host, port)
         return Tunnel(self, str(said["tunnel"]), str(said["sub"]))
 
-    def tunnel_listen(self, anchor: str, name: str, local: str) -> dict[str, Any]:
-        """`tunnel.listen`: a socket where an anchor is, carried to `local` here.
-
-        Returns:
-          `{path, dir, exe}`: the socket there, the directory of the anchor's own it is in,
-          and the `coganchor` serving it there.
-        """
-        return self.call(
-            "tunnel.listen", {"anchor": anchor, "name": name, "local": local}
-        )
-
-    def tunnel_programs(
-        self, anchor: str, programs: Mapping[str, Sequence[str]]
-    ) -> dict[str, Any]:
-        """`tunnel.programs`: the programs in that directory, by name; `{dir}`."""
-        listed = [{"name": name, "argv": list(argv)} for name, argv in programs.items()]
-        return self.call("tunnel.programs", {"anchor": anchor, "programs": listed})
-
     # ------------------------------------------------------------------ turns
 
     def turns_start(
@@ -859,6 +913,7 @@ class Controller:
         env: Mapping[str, str] | None = None,
         tty: bool = False,
         winsize: tuple[int, int] | None = None,
+        callbacks: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """`turns.start`: a program, beside a cog where one is asked for; `{turn, sub}`.
 
@@ -872,7 +927,10 @@ class Controller:
           env: Its whole environment, or None for the controller's.
           tty: Whether it runs on a terminal.
           winsize: That terminal's window, as `(rows, cols)`.
+          callbacks: Where its callbacks are answered: `{callbacks, clis?, preload?}`, the
+            handle of a :class:`Served` and what the turn is given beside it.
         """
+        called = dict(callbacks or {})
         return self.call(
             "turns.start",
             _given(
@@ -884,6 +942,9 @@ class Controller:
                 env=None if env is None else dict(env),
                 tty=tty or None,
                 winsize=None if winsize is None else list(winsize),
+                callbacks=called.get("callbacks"),
+                clis=list(called.get("clis") or ()) or None,
+                preload=called.get("preload"),
             ),
         )
 
@@ -910,6 +971,7 @@ class Controller:
         env: Mapping[str, str] | None = None,
         tty: bool = False,
         winsize: tuple[int, int] | None = None,
+        callbacks: Mapping[str, Any] | None = None,
         stdout: int | None = subprocess.PIPE,
         stderr: int | None = subprocess.PIPE,
         encoding: str | None = None,
@@ -925,6 +987,7 @@ class Controller:
             env=env,
             tty=tty,
             winsize=winsize,
+            callbacks=callbacks,
         )
         turn = Turn(
             self,
@@ -945,6 +1008,48 @@ class Controller:
     def sessions_migrate(self, turn: str, to_harness: str) -> dict[str, Any]:
         """`sessions.migrate`: an exited turn's state copied to another harness; `{files}`."""
         return self.call("sessions.migrate", {"turn": turn, "to_harness": to_harness})
+
+
+class Served:
+    """A callbacks handle of a session's, opened again on the session open when it is asked for.
+
+    A handle is its session's, and ends with it: the turns started with it end with that
+    session too, so a session opened again is one whose next turn needs a handle of its own.
+
+    Args:
+      controller: The session.
+      answering: What answers the lines of every turn started with the handle.
+    """
+
+    def __init__(self, controller: Controller, answering: Answering) -> None:
+        self._controller = controller
+        self._answering = answering
+        self._lock = threading.Lock()
+        self._held: tuple[_Peer, str] | None = None
+
+    def handle(self) -> str:
+        """The handle, opened on the session open now where the one held is of another.
+
+        Raises:
+          OSError: If the controller could not be reached.
+          RpcError: If it refused.
+        """
+        with self._lock:
+            held = self._held
+            if held is not None and held[0].closed:
+                # Gone with the session it was of: forgotten here too.
+                self._controller.close_callbacks(held[1], there=False)
+                held = None
+            if held is None:
+                held = self._held = self._controller.open_callbacks(self._answering)
+            return held[1]
+
+    def close(self) -> None:
+        """Ends the handle, if one is open. Twice is once."""
+        with self._lock:
+            held, self._held = self._held, None
+        if held is not None:
+            self._controller.close_callbacks(held[1], there=not held[0].closed)
 
 
 def _last(method: str, params: dict[str, Any]) -> bool:

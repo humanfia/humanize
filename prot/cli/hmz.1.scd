@@ -29,9 +29,8 @@ Where the first argument is a command, every later argument, *-h* and *--help*
 included, is handed to that command unchanged. Any other first argument is a
 usage error. _COMMAND_ is one of: *accounts*, *ai*, *backup*, *btw*,
 *chat*, *daemon*, *daemons*, *env*, *env-drivers*, *epic*, *exec*, *flows*,
-*flowverses*, *harness-drivers*, *help*, *hosts*, *internal*, *notices*, *nous*, *runs*,
-*runtimes*, *settings*, *skills*, *update*, *web*, *workspaces*. Each has its page *hmz-*_COMMAND_(1),
-except *internal*, which Humanize runs itself and which is no interface.
+*flowverses*, *harness-drivers*, *help*, *hosts*, *notices*, *nous*, *runs*,
+*runtimes*, *settings*, *skills*, *update*, *web*, *workspaces*. Each has its page *hmz-*_COMMAND_(1).
 
 *python -m hmz* behaves exactly as *hmz* with the same command line.
 

@@ -316,7 +316,7 @@ A relative `-w`/`--workspace` path is read from the directory the command is typ
 
 On failure, the command writes `hmz <command>: <message>` to standard error. With `--json` it prints `{"error": {"code": <code>, "message": <message>}}` on standard output instead; `code` is the daemon's error code, `503` if the daemon is unreachable, or `504` if it did not answer in time.
 
-The sections from here to `hmz internal` are written from the declarations by `tools/cli_reference.py`.
+The sections from here to `coganchor` are written from the declarations by `tools/cli_reference.py`.
 
 <!-- declared commands: written by tools/cli_reference.py from hmz/src/hmz/cli/commands; do not edit by hand -->
 
@@ -5890,25 +5890,8 @@ Prints one folder per line that the typed text could become, written as it was t
 
 <!-- declared commands: end -->
 
-## hmz internal
+## coganchor
 
-Humanize spawns these three internal commands for its own processes. Use this reference to diagnose failures; do not run them directly.
-
-```text
-hmz internal hook --at SOCKET
-hmz internal tools --at SOCKET
-hmz internal cli --at SOCKET --name NAME [-- WORDS...]
-```
-
-| Command | What it does | Exit |
-| --- | --- | --- |
-| `hook` | Relays one agent hook call (from JSON on stdin) to a flow. | `0` after reading input. `1` for bad arguments. |
-| `tools` | Relays agent tool calls to a flow. | `0` when either end closes. `1` if the socket is unreachable. |
-| `cli` | Relays one flow CLI invocation to the flow. | The flow's return status. `1` if the flow is gone. |
-
-Run `hmz internal COMMAND --help` for full options.
-
-### coganchor
 
 An agent turn, a fence and a turn run as an account are the bundled `coganchor` binary's, never a line of `hmz`. The daemon side reaches `coganchor controller` over a Unix socket, and the controller starts everything else: `coganchor cog` on the machine the agent runs on, `coganchor anchor` on the machine its work lands on. Every turn is a turn of its machine's shared cog, which runs every turn of every session at once: a turn with no target runs its program on this machine, held inside its own fence and answered its own credentials by the cog. A program `procs.run` runs inside a fence runs under `coganchor cog --plain`, a plain cog of its own. `coganchor internal fence` stays for the anchor, which fences each command a fenced agent runs on its machine. No option takes its default from an environment variable. Every mode also takes `--no-ssh-reuse`, before or after the mode, which runs every `ssh` on a connection of its own; Humanize passes it when the setting `ssh_reuse` is `false`.
 
@@ -5920,7 +5903,7 @@ An agent turn, a fence and a turn run as an account are the bundled `coganchor` 
 
 Beside these, the daemon, its hosts and a flow's runtime start `coganchor controller --socket PATH --record PATH` on this machine, the first of them to need it: one per user, held apart from whatever started it, ending once nothing has used it for ten minutes. It listens on that Unix-domain socket only, and is never reached from another machine; it starts every cog and anchor, on this machine or another, and carries what they do between them. It reaches an anchor by running `coganchor attach anchor` on the anchor's machine, which starts `coganchor anchor --listen unix:PATH --record PATH` there where none of the same build runs: one per user and machine, shared by every session and controller, held apart from whatever started it and ending once no session has used it for ten minutes. It reaches a cog the same way, by running `coganchor attach cog` on the machine the agent runs on, which starts `coganchor cog --listen unix:PATH --record PATH` there.
 
-`coganchor --version` prints `coganchor <version>`. `coganchor internal able [--policy JSON|@PATH] [--sandbox BACKEND]` prints what this machine can fence, as `{"fs": bool, "net": bool}`; with `--policy`, an `"unheld"` key says why it cannot hold what that policy carves out. `coganchor internal tools` and `coganchor internal cli` are `hmz internal tools` and `hmz internal cli` for a machine without Humanize: an agent's CLI on another machine runs them to reach the flow's tools and command lines.
+`coganchor --version` prints `coganchor <version>`. `coganchor internal able [--policy JSON|@PATH] [--sandbox BACKEND]` prints what this machine can fence, as `{"fs": bool, "net": bool}`; with `--policy`, an `"unheld"` key says why it cannot hold what that policy carves out. A turn that makes callbacks -- the flow's own tools, command lines and hook table, and the preload of a Node CLI -- is started with `--callbacks`: its cog gives it a token of its own, sets `HMZ_CALLBACK` to `<token>:<the cog's socket>` on its program, and puts a directory of the turn's own first on its `PATH`, holding `coganchor` and a program per `--cli`. `coganchor internal tools`, `coganchor internal hook` and `coganchor internal cli --name NAME -- WORDS...` run from there make a connection back to the cog with that token, and the cog hands each line to the flow through the controller. They work the same wherever the cog runs the turn, on this machine or under a harness on another; for a turn of the target's own CLI (`--native`) the directory is made on the target by `coganchor internal relay`, which carries each connection there back to the cog.
 
 ### cog options
 
@@ -5953,15 +5936,17 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--fence` | `JSON` | The fence policy applied to the agent. |
 | `--sandbox` | `auto`, `landlock` or `bwrap` | Under `--plain`, the Linux sandbox backend. The controller gives it, never the `cog` object. |
 | `--path` | `DIR` | A directory put first on the agent's `PATH`, on the machine the agent runs on. Repeatable. |
+| `--callbacks` | | Gives the turn a callback token, `HMZ_CALLBACK` and a directory of its own first on its `PATH`; under `--native`, on the target, through a relay there. The controller gives it, never the `cog` object. |
+| `--cli` | `NAME` | With `--callbacks`, a program of the turn's directory running one of the flow's command lines. Repeatable. The controller gives it. |
+| `--preload` | `VARIABLE` | With `--callbacks`, the variable a Node.js CLI loads the turn's preload through. The controller gives it. |
 
 `--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `exec://NAME?argv=WORD&...`, `tcp://HOST:PORT` or `local[:DIR]`. See [Target spellings](/reference/environments#target-spellings).
 
-### internal fence, hook, tools and cli options
+### internal fence and cli options
 
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
 | `--policy` | `fence` | `JSON` or `@PATH` | The fence policy, or a file holding it. |
 | `--relay` | `fence` | `DIR` | Carries loopback through this directory inside a network namespace. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
-| `--at` | `hook`, `tools`, `cli` | `SOCKET` | The socket the flow serves. Required. Also taken by `coganchor internal tools` and `coganchor internal cli`. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |

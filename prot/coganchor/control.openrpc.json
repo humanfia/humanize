@@ -2,8 +2,8 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "coganchor node control channel",
-    "version": "1.3.0",
-    "description": "The control channel between the `coganchor controller` (client) and one cog, anchor or relay (server). `info.version` is the node protocol. Carriers: the standard input and output of `coganchor anchor --control stdio`, `coganchor attach anchor` or `coganchor attach cog` (trusted; lines carried directly; `attach anchor` and `attach cog` carry them unread to and from a connection to the Unix-domain socket of `coganchor anchor --listen unix:...` or `coganchor cog --listen unix:...`, the user's shared anchor or cog of the machine, a connection to the cog's beginning with the channel's `node.hello` call), or a TCP connection to `coganchor anchor --control tcp:...` carried inside TLS 1.3 PSK under the anchor's secret, the controller as TLS client. An anchor serving many channels (`--control tcp:` or `--listen unix:`) keeps each channel's role, exports, edges, commands and tunnels apart from every other's; the shared cog keeps each channel's edges, state and turns apart from every other's, and runs the turns of every channel at once. A side that stops reading or writing closes the channel both ways; a node ends every edge, program and tunnel of a channel when it ends. Framing: every byte of the stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 with no white space between tokens, followed by a line feed. A reader accepts lines of up to 33554432 bytes; a longer line, a batch, or a line that is not JSON closes the connection. `params` is always an object (by-name). A call's `id` is a string or an integer not in use by another unanswered call of that side; every call is answered exactly once, in any order. A side ignores a notification it does not know and members of results and notifications it does not know. Bytes are carried as base64 (RFC 4648). A path is a JSON string in which a byte 0xXX that is not valid UTF-8 is the lone surrogate \\udcXX. Errors carry `code`, `message` (one sentence) and, where stated, `data`. Server-to-client notifications, which OpenRPC has no object for, are listed under the root extension `x-notifications`; a client-to-server notification is a method with `x-notification: true` and no result. Node-to-controller notifications are under `x-notifications`; the controller sends calls and `link.signal`. An unknown call is -32601 `There is no method <method>.` The `fs.*`, `exec.*` and `tunnel.*` methods are those of the controller's openrpc.json without `anchor`, with effects as node.proto states; an operating-system failure is 409 with `data.errno`. Edges between nodes: an edge is one byte stream named by an edge name and keyed by its edge secret, carried by TCP, a Unix-domain socket, a WebRTC data channel, or a hop through a relay. Every edge carries TLS 1.3 PSK under its edge secret, its client side the TLS client; a handshake not complete within 30 seconds, or a PSK identity other than the edge's, is closed. A direct edge then carries the HTTP/2 connection of node.proto; a hop carries, unread, the bytes of the edge spliced through it. A WebRTC carrier has one ordered, reliable data channel labelled `hmz` opened by the offerer (the `link.dial` side), whose binary messages of at most 16384 bytes carry the stream; a text message closes it, and a data channel not open 30 seconds after the answer is closed.",
+    "version": "1.4.0",
+    "description": "The control channel between the `coganchor controller` (client) and one cog, anchor or relay (server). `info.version` is the node protocol. Carriers: the standard input and output of `coganchor anchor --control stdio`, `coganchor attach anchor` or `coganchor attach cog` (trusted; lines carried directly; `attach anchor` and `attach cog` carry them unread to and from a connection to the Unix-domain socket of `coganchor anchor --listen unix:...` or `coganchor cog --listen unix:...`, the user's shared anchor or cog of the machine, a connection to the cog's beginning with the channel's `node.hello` call), or a TCP connection to `coganchor anchor --control tcp:...` carried inside TLS 1.3 PSK under the anchor's secret, the controller as TLS client. An anchor serving many channels (`--control tcp:` or `--listen unix:`) keeps each channel's role, exports, edges, commands and tunnels apart from every other's; the shared cog keeps each channel's edges, state and turns apart from every other's, and runs the turns of every channel at once. A side that stops reading or writing closes the channel both ways; a node ends every edge, program and tunnel of a channel when it ends. Framing: every byte of the stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 with no white space between tokens, followed by a line feed. A reader accepts lines of up to 33554432 bytes; a longer line, a batch, or a line that is not JSON closes the connection. `params` is always an object (by-name). A call's `id` is a string or an integer not in use by another unanswered call of that side; every call is answered exactly once, in any order. A side ignores a notification it does not know and members of results and notifications it does not know. Bytes are carried as base64 (RFC 4648). A path is a JSON string in which a byte 0xXX that is not valid UTF-8 is the lone surrogate \\udcXX. Errors carry `code`, `message` (one sentence) and, where stated, `data`. Server-to-client notifications, which OpenRPC has no object for, are listed under the root extension `x-notifications`; a client-to-server notification is a method with `x-notification: true` and no result. Node-to-controller notifications are under `x-notifications`, and the one call a node makes of the controller, `turn.callback` (a cog's), under the root extension `x-calls`; the controller sends calls and `link.signal`, and answers every call the node makes. An unknown call is -32601 `There is no method <method>.` The `fs.*`, `exec.*` and `tunnel.*` methods are those of the controller's openrpc.json without `anchor`, with effects as node.proto states; an operating-system failure is 409 with `data.errno`. Edges between nodes: an edge is one byte stream named by an edge name and keyed by its edge secret, carried by TCP, a Unix-domain socket, a WebRTC data channel, or a hop through a relay. Every edge carries TLS 1.3 PSK under its edge secret, its client side the TLS client; a handshake not complete within 30 seconds, or a PSK identity other than the edge's, is closed. A direct edge then carries the HTTP/2 connection of node.proto; a hop carries, unread, the bytes of the edge spliced through it. A WebRTC carrier has one ordered, reliable data channel labelled `hmz` opened by the offerer (the `link.dial` side), whose binary messages of at most 16384 bytes carry the stream; a text message closes it, and a data channel not open 30 seconds after the answer is closed.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -417,7 +417,7 @@
     {
       "name": "turn.start",
       "summary": "On a cog, run a turn: its program, once.",
-      "description": "Runs `argv` once as the turn `turn` of this channel, under `options`, with `env` (where given; the cog's own environment otherwise) as its whole environment and, for a plain turn, in `cwd` (where given); a relative path among `options` is taken against `cwd`. A plain turn runs its program on the cog's machine; any other runs it against the edge `target_edge` names, or the channel's `target_edge` (`node.configure`) where it names none. Answered once the program has been forked on the cog's machine, with its `pid`; with `{}` once the turn has ended without one, or at once for a turn whose program runs on its target (`native`). On a terminal of `winsize` (default [24, 80]) where `tty`, on pipes otherwise; the program never shares the control channel. Output comes as `turn.output` in the order written and, last, `turn.exited`, both naming `turn`. Any number of turns of any number of channels run at once, each a name of its channel's own while it runs: one running already is 409 `There is a turn <turn> already.` Options the cog refuses are -32602 or 400 with why; a turn with a target before its edge is up is 503 `The target edge is not up.`; a plain program held to nothing that cannot be started is 409 with `data.errno`, and is no turn; a channel that has ended is 503.",
+      "description": "Runs `argv` once as the turn `turn` of this channel, under `options`, with `env` (where given; the cog's own environment otherwise) as its whole environment and, for a plain turn, in `cwd` (where given); a relative path among `options` is taken against `cwd`. A plain turn runs its program on the cog's machine; any other runs it against the edge `target_edge` names, or the channel's `target_edge` (`node.configure`) where it names none. Answered once the program has been forked on the cog's machine, with its `pid`; with `{}` once the turn has ended without one, or at once for a turn whose program runs on its target (`native`). On a terminal of `winsize` (default [24, 80]) where `tty`, on pipes otherwise; the program never shares the control channel. Output comes as `turn.output` in the order written and, last, `turn.exited`, both naming `turn`. Any number of turns of any number of channels run at once, each a name of its channel's own while it runs: one running already is 409 `There is a turn <turn> already.` Options the cog refuses are -32602 or 400 with why; a turn with a target before its edge is up is 503 `The target edge is not up.`; a plain program held to nothing that cannot be started is 409 with `data.errno`, and is no turn; a channel that has ended is 503. A turn with the option `callbacks` is given a callback token of its own, which ends with it (coganchor.1, *--callbacks*); every line a callback connection of it sends is called for as `turn.callback` on this channel.",
       "params": [
         {
           "name": "turn",
@@ -1908,148 +1908,6 @@
         }
       ],
       "description": "Writes `data` to the connection, then shuts its writing half where `eof`. An unknown `tunnel` is 404 `There is no tunnel <tunnel>.`"
-    },
-    {
-      "name": "tunnel.listen",
-      "summary": "Listen on a socket of the anchor's own; each connection made to it is a tunnel.",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "name",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 32,
-            "pattern": "^[^/\\u0000]+$",
-            "not": {
-              "enum": [
-                ".",
-                ".."
-              ]
-            }
-          },
-          "description": "The socket's file name in the anchor's directory."
-        }
-      ],
-      "result": {
-        "name": "listen",
-        "schema": {
-          "type": "object",
-          "required": [
-            "listen",
-            "path",
-            "dir",
-            "exe"
-          ],
-          "properties": {
-            "listen": {
-              "$ref": "#/components/schemas/Handle"
-            },
-            "path": {
-              "type": "string",
-              "pattern": "^/",
-              "description": "The socket the anchor listens on."
-            },
-            "dir": {
-              "type": "string",
-              "pattern": "^/",
-              "description": "The anchor's directory."
-            },
-            "exe": {
-              "type": "string",
-              "description": "The `coganchor` serving the anchor, as its machine names it; empty where it cannot say."
-            }
-          },
-          "additionalProperties": true
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Conflict"
-        }
-      ],
-      "description": "Listens on a Unix-domain stream socket called `name` in the anchor's directory, as the controller's `tunnel.listen` says. Each connection made to it is announced as `tunnel.accepted` before any `tunnel.data` of it, then carried as a tunnel: its bytes come as `tunnel.data`, the end of its writing as `tunnel.data` with empty `data` and `eof` true, and `tunnel.send` writes to it, `eof` shutting its writing half."
-    },
-    {
-      "name": "tunnel.programs",
-      "summary": "Put programs in the anchor's directory, taking away those put there before.",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "programs",
-          "required": true,
-          "schema": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "name",
-                "argv"
-              ],
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 32,
-                  "pattern": "^[^/.\\u0000][^/\\u0000]*$",
-                  "not": {
-                    "enum": [
-                      ".",
-                      ".."
-                    ]
-                  }
-                },
-                "argv": {
-                  "$ref": "#/components/schemas/Argv"
-                }
-              },
-              "additionalProperties": false
-            }
-          }
-        }
-      ],
-      "result": {
-        "name": "programs",
-        "schema": {
-          "type": "object",
-          "required": [
-            "dir"
-          ],
-          "properties": {
-            "dir": {
-              "type": "string",
-              "pattern": "^/",
-              "description": "The anchor's directory."
-            }
-          },
-          "additionalProperties": true
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Conflict"
-        }
-      ],
-      "description": "Makes each of `programs`, each `name` once and not beginning with `.`, an executable file of mode 0700 in the anchor's directory (`tunnel.listen`) that runs its `argv` with the arguments it was run with after them, and removes every program an earlier call put there that is not among them. Each is replaced whole: a program run while it is replaced runs as it was or as it is. A `name` that is a socket of the anchor's is 409 `<name> is in use.`"
     }
   ],
   "x-notifications": [
@@ -2145,26 +2003,6 @@
           "required": false,
           "schema": {
             "type": "integer"
-          }
-        }
-      ]
-    },
-    {
-      "name": "tunnel.accepted",
-      "summary": "A connection made to a socket `tunnel.listen` listens on, now the tunnel `tunnel`.",
-      "params": [
-        {
-          "name": "listen",
-          "required": true,
-          "schema": {
-            "$ref": "#/components/schemas/Handle"
-          }
-        },
-        {
-          "name": "tunnel",
-          "required": true,
-          "schema": {
-            "$ref": "#/components/schemas/Handle"
           }
         }
       ]
@@ -2669,5 +2507,54 @@
         "message": "Refused as asked: what was asked cannot be run as it is."
       }
     }
-  }
+  },
+  "x-calls": [
+    {
+      "name": "turn.callback",
+      "summary": "Of the controller, by a cog: one line a callback connection of a turn sent.",
+      "description": "Called by the cog for each line, in order, that a connection to its socket sends after a `callback.hello` naming the token of the running turn `turn` of this channel (coganchor.1, *cog*): `line` without its line feed, and `kind`, the connection's. The next line of that connection is not called for before this call is answered. Answered with `line`, the cog writes it and a line feed back to the connection; answered `{}`, it writes nothing. Answered with an error, or not answered before the channel ends, the cog closes the connection. Once the turn has ended no more calls are made for it.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "enum": [
+              "tools",
+              "cli",
+              "hook",
+              "said"
+            ]
+          }
+        },
+        {
+          "name": "line",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "answered",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "string",
+              "pattern": "^[^\\n]*$"
+            }
+          },
+          "additionalProperties": true
+        }
+      }
+    }
+  ]
 }

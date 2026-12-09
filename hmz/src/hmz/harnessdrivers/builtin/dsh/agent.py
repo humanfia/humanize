@@ -755,8 +755,8 @@ class DshSession(SessionBase):
         # anchored one, which works in a mirror the anchor makes once it is running and
         # starts it in: the anchor is started wherever there is a directory to start it in.
         started = where if self._agent.anchor is None else _nearest(where)
-        # Where the shelf was, read before the environment is built out of it.
-        pathed = self._agent.shelf.where()
+        # What the shelf held, read before the runtime is started.
+        pathed = self._agent.shelf.names()
         # An account is the whole of what a turn under it runs on: its key, and the endpoint
         # to send that key to where the account was made by a gateway way. The layers an
         # installed dsh reads -- its `settings.yaml`, its credential store, the project's
@@ -766,9 +766,6 @@ class DshSession(SessionBase):
         # machine happens to be pointed at, and the account's own would never be read at all.
         if self._agent.provider is None:
             environment = _native_dsh_environment(Path(where))
-            # With the flow's command lines on its PATH, which an account's environment
-            # already carries.
-            environment |= self._agent.shelf.environ()
         else:
             environment = dict(self._agent.environment())
         # The one preset this driver can start a runtime at (see `_UNCONFINED`), said

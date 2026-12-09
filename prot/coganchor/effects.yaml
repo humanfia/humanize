@@ -13,6 +13,8 @@ filesystem:
     - "{shelf}/*/coganchor"  # the builds beside this program, copied to other machines
     - "{client:exports}/**"  # an anchor's `fs.*` and S3 objects, within the exports it opens
     - "{fence:readable}/**"  # what a fence lets its program read
+    - /proc/*/environ  # `internal tools|hook|cli`, Linux: HMZ_CALLBACK of the nearest process above that has it
+    - /proc/*/stat  # the same: each process's parent
   write:
     - ${XDG_STATE_HOME}/hmz/shadows/*.json
     - ${XDG_STATE_HOME}/hmz/shadows/*.journal
@@ -48,8 +50,6 @@ filesystem:
     - /tmp/hmz-mirrors-*/**
     - "{target:mirrors}/**"  # an exec:// target's `mirrors`
     - "{client:exports}/**"  # an anchor's writes, by atomic replacement
-    - "${TMPDIR}/hmz.*/.{client:name}.tmp"  # a program `tunnel.programs` names
-    - "/tmp/hmz.*/.{client:name}.tmp"
   create:
     - ${XDG_STATE_HOME}/hmz/shadows/
     - ${XDG_RUNTIME_DIR}/hmz/
@@ -63,17 +63,18 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
-    - ${TMPDIR}/hmz.*/  # staged credentials, Linux; an anchor's own directory (`tunnel.listen`), mode 0700
+    - ${TMPDIR}/hmz.*/  # staged credentials, Linux; the directory of a turn with `--callbacks`; mode 0700
+    - ${TMPDIR}/hmz.*/coganchor  # in a turn's directory: a link to this program
+    - "${TMPDIR}/hmz.*/{client:cli}"  # in a turn's directory: a program `--cli` names, mode 0700
+    - ${TMPDIR}/hmz.*/said.cjs  # in a turn's directory: the preload `--preload` names
+    - /tmp/hmz.*/  # a native turn's directory on the target, where ${TMPDIR} leaves no room for its socket
+    - /tmp/hmz.*/*  # what it holds, as above
+    - ${TMPDIR}/hmz.*/s  # a native turn's directory on the target: its relay's socket
     - ${TMPDIR}/hmz.*/*  # a staged copy of a `--map` credential, mode 0600
     - "{fence:tmp}/hmz.*/"  # the same, inside a fence: under its scratch
     - "{fence:tmp}/hmz.*/*"
     - "{arg:map}.coganchor-*"  # a rename or link across filesystems between a path of a `--map` pair (either side, or beneath it) and one beside it: copied, then renamed into place
     - "{arg:redirect}.coganchor-*"
-    - /tmp/hmz.*/  # an anchor's own directory, where ${TMPDIR} leaves no room for a socket
-    - "${TMPDIR}/hmz.*/{client:name}"  # a socket `tunnel.listen` names, a program `tunnel.programs` names
-    - "/tmp/hmz.*/{client:name}"
-    - "${TMPDIR}/hmz.*/.{client:name}.tmp"  # a program written whole, then renamed
-    - "/tmp/hmz.*/.{client:name}.tmp"
     - "{fence:tmp}/"  # mode 0700
     - ${HOME}/**/  # missing directories of ~ a fence permits writing, mode 0700
     - "{arg:socket}"
@@ -90,13 +91,11 @@ filesystem:
     - /tmp/hmz-mirrors/**
     - /tmp/hmz-mirrors-*/**
     - "{target:mirrors}/**"
-    - ${TMPDIR}/hmz.*/
+    - ${TMPDIR}/hmz.*/  # staged credentials; the directory of a turn with `--callbacks`, with everything in it, as the turn ends
+    - /tmp/hmz.*/  # a native turn's directory on the target, as its relay ends
     - "{fence:tmp}/hmz.*/"  # the staged credentials of a fenced turn, as it ends
     - "{arg:map}"  # the source of such a rename, once copied into place
     - "{arg:redirect}"
-    - /tmp/hmz.*/  # an anchor's own directory, with everything in it, as the anchor ends
-    - "${TMPDIR}/hmz.*/{client:name}"  # a program `tunnel.programs` no longer names
-    - "/tmp/hmz.*/{client:name}"
     - "{arg:socket}"
     - "{arg:listen}"
     - ${XDG_RUNTIME_DIR}/hmz/edge-*.sock
@@ -132,11 +131,11 @@ network:
     - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock  # `cog --listen`, the user's shared cog of a machine
     - unix://${TMPDIR}/hmz-{uid}/cog.sock
     - unix://{arg:listen}
+    - unix://${TMPDIR}/hmz.*/s  # `internal relay`, a native turn's callbacks on the target
+    - unix:///tmp/hmz.*/s
     - udp://*:*  # a p2p carrier's ICE host candidates
     - unix://{fence:relay}/out-*.sock  # a fence under bubblewrap that cuts the network
     - unix://{fence:relay}/in-*.sock
-    - unix://${TMPDIR}/hmz.*/{client:name}  # `tunnel.listen`, on an anchor's machine
-    - unix:///tmp/hmz.*/{client:name}
 
 env:
   read:
@@ -165,6 +164,9 @@ env:
     - npm_config_cache
     - PIP_CACHE_DIR
     - GOCACHE
+    - HMZ_CALLBACK  # `internal tools|hook|cli` and the preload, reaching their turn
+    - HMZ_PRELOAD_IN  # by the preload, in a Node program of a turn with `--preload`
+    - "{client:preload}"  # the same: the variable it was loaded through
   write:
     - TMPDIR
     - PATH  # `--path`, ahead of the PATH the agent would otherwise have
@@ -189,6 +191,9 @@ env:
     - HUMANIZE
     - HUMANIZE_TARGET
     - HUMANIZE_WORKSPACE
+    - HMZ_CALLBACK  # on the program of a turn with `--callbacks`
+    - "{client:preload}"  # the variable `--preload` names, `--require` added to it; by the preload, its `--require` taken out again in a program it is not about
+    - HMZ_PRELOAD_IN  # by the preload, for what its program starts; removed by it in a program it is not about
     - "{client:env}"  # a client's `env`, on the program of `turns.start` (`turn.start`), `procs.run` or `exec.start`
     - "{arg:home-variable}"  # the variable `--home` names, on an agent with a virtual home
     - DOCKER_HOST  # removed, for an endpoint other than `local`
@@ -213,8 +218,10 @@ subprocess:
     - /bin/sh
   ipc:
     - unix://{arg:socket}
-    - unix://{client:local}  # the controller, splicing a connection `tunnel.listen` accepted
-    - unix://{arg:at}  # `internal tools` and `internal cli`, reaching a flow
+    - unix://{env:HMZ_CALLBACK}  # `internal tools|hook|cli` and the preload, the cog's (or a native turn's relay's) socket a callback connection is made to
+    - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock  # the cog, connecting each connection a native turn's relay carried to its own socket
+    - unix://${TMPDIR}/hmz-{uid}/cog.sock
+    - stdio:{exec}  # `internal relay`, its frames carried over the streams of a command of the turn's
     - stdio:{ssh,docker,container,srun,exec}  # `attach cog`, `attach anchor` (or `anchor --control stdio`) on a machine
     - stdio:coganchor  # `attach cog` and `attach anchor` on this machine, and what they read from the node they start
     - unix://${XDG_RUNTIME_DIR}/hmz/anchor.sock  # `attach anchor`, splicing its standard input and output to the shared anchor
@@ -228,8 +235,9 @@ subprocess:
 
 system:
   clock: true
-  random: true
-  hardware: []
+  random: true  # edge secrets, ids, and a turn's callback token
+  hardware:
+    - sysctl:kern.procargs2  # `internal tools|hook|cli`, macOS: the environment of a process above it
 
 observability:
   stdout: false  # stdout is a control channel, or the controller's, shared anchor's or shared cog's `listening <pid>`

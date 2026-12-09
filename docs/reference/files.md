@@ -297,7 +297,7 @@ Every directory Humanize makes for one process alone in the temporary directory 
 | The sessions of one side question. | When the side question closes |
 | The temporary directory of one sandboxed agent process. | When the agent ends |
 | The configuration home one CLI process runs with in place of its own: copies of the CLI's configuration files, and links to the rest of its real home. | When that process exits |
-| The sockets one CLI process reaches Humanize through. Under `/tmp` when the path would be too long for a socket. | When the agent or session ends |
+| The directory one turn that reaches back to its flow is given by its cog, first on its `PATH`: `coganchor`, a program per command line of the flow's, and the preload of a Node CLI. Made on the machine the turn runs on. | When the turn ends |
 | The configuration of one `dsh` process, or the homes of turns run on another machine. | When the agent or session ends |
 | Sessions a flow stored in its state, for an epic with no resume journal. | When the epic ends |
 | A copy of a file of an environment while your editor has it open from the terminal interface. | When the editor closes |

@@ -69,7 +69,7 @@ once no client and no node has needed it for ten minutes.
 
 | Link | Between | Carried over | Speaks |
 | --- | --- | --- | --- |
-| client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`) |
+| client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `callbacks.*`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`); the controller calls `callbacks.call` of a client back |
 | control | the controller and each node it reaches | the standard input and output of `coganchor attach cog` or `coganchor attach anchor`, spliced to the shared cog's or anchor's socket, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | JSON-RPC 2.0, one message a line (`node.*`, `link.*`, `turn.*`, `state.*`) |
 | edge | two nodes: a cog and an anchor, two anchors, two cogs | direct TCP under TLS 1.3 with a pre-shared key, else a WebRTC data channel whose offer and answer the controller relays, else a relay node splicing two carriers, the TLS still end to end | HTTP/2: gRPC (`coganchor.v1`) for metadata, commands and tunnels; S3 for file content |
 
@@ -106,6 +106,21 @@ with the step, gets an anchor per channel instead, and a `tcp://` target is an a
 listening there. An edge that closes while its turn runs is brought up again by the next way in
 that order, never an earlier one, and the turn ends once none is left. A turn's target edge is
 its own: one edge per turn, even where two turns of one cog reach the same anchor.
+
+A turn reaches back to the flow that started it through its cog, wherever the cog runs it. A
+flow runner opens a callbacks handle per agent (`callbacks.open`) and starts each turn of the
+agent that offers tools, command lines or hooks with it (`turns.start` `callbacks`); the cog then
+gives the turn a token of its own and its program `HMZ_CALLBACK=<token>:<cog.sock>`, and puts a
+directory of the turn's first on its `PATH`: `coganchor`, a script per command line shelved, and
+the preload a Node CLI loads. `coganchor internal tools`, `hook` and `cli`, and the preload,
+connect to `cog.sock` and say `callback.hello` with the token and their kind; the cog relays each
+line as `turn.callback` on the turn's control channel, the controller as `callbacks.call` to the
+session holding the handle, and the runner answers it with the agent's toolbox, shelf, hooks or
+watch (`hmz.coganchor.agents.callbacks`). A token dies with its turn, and one no running turn has
+closes its connection unanswered. A turn of the target's own CLI (`--native`) runs where the
+cog's socket is not, so the cog runs `coganchor internal relay` on the target beside it: it makes
+the turn's directory there with a socket in it, and carries each connection to that socket over
+its own streams to the cog, which connects it to `cog.sock` like any other.
 
 ## The layers of `hmz/src/hmz`
 
@@ -281,8 +296,7 @@ package under `envdrivers/builtin/<module>/`, found as `builtin`:
 
 1. A module under `cli/` if it takes a parser of its own, and a thin wrapper in
    `cli/__init__.py`.
-2. An entry in `COMMANDS` there, or in `INTERNAL` for a line Humanize runs for itself, which
-   `hmz internal` routes.
+2. An entry in `COMMANDS` there.
 3. Its output through `cli/output.py` where it has a `--json`.
 4. A terse help: every flag's help, summary, description and epilog is thirty words or fewer.
    A unit test in `hmz/tests/unit/cli/` fails on anything longer.

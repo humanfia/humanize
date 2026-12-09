@@ -20,7 +20,7 @@ use crate::proto::{CHUNK_SIZE, Meta, RemoteError, Stream};
 /// How long a short command may take (`_SETTLING`): generous, since each is a round trip to a
 /// machine that may be far away, and bounded, since a target that stopped answering must read
 /// as one that has rather than hang the turn.
-pub(super) const SETTLING: Duration = Duration::from_secs(120);
+pub(crate) const SETTLING: Duration = Duration::from_secs(120);
 
 /// What a status has added to it to say a signal ended the command (`_SIGNALLED`).
 const SIGNALLED: i64 = 128;

@@ -108,8 +108,19 @@ starting itself and is not an interface.
 	*anchor --listen* does; it also collects every process its turns leave
 	behind whose parent has gone. Each connection to _path_ from a process of
 	the same user begins with a line saying what it is: a control channel's
-	is its *node.hello* call, and a connection whose first line is anything
-	else, or that sends none within 30 seconds, is closed. Each control channel has its own edges, state and turns,
+	is its *node.hello* call; a callback connection's is
+	{"jsonrpc":"2.0","method":"callback.hello","params":{"token":_token_,"kind":_kind_}},
+	_kind_ one of *tools*, *cli*, *hook* and *said*; a connection whose first
+	line is anything else, or that sends none within 30 seconds, is closed.
+	A callback connection whose _token_ is not that of a turn still running
+	(see *--callbacks*) is closed without a byte written to it. Otherwise
+	every further line it sends, up to 33554432 bytes, is handed in order,
+	without its line feed, to the controller of the turn's channel as
+	*turn.callback* (_control.openrpc.json_), the next only once the one
+	before has been answered; a line it is answered with is written back with
+	a line feed, and a refusal closes the connection. The connection is closed
+	once it has ended its writing half and its last line has been answered,
+	and as its turn ends. Each control channel has its own edges, state and turns,
 	which end with it and with no other channel. A turn is started by
 	*turn.start* with the options of its own (OPTIONS, *turn options*) and its
 	program; the cog runs every turn of every channel at once, each with its
@@ -377,6 +388,49 @@ against the turn's *cwd* where it has one.
 	command run there is given. Under *--native* a fenced program may also
 	write it.
 
+*--callbacks*
+	Give the turn a callback token of its own: at least 128 random bits as
+	lowercase hex, which no other turn has and which ends with the turn. The
+	turn's program is given *HMZ_CALLBACK* (see ENVIRONMENT), and a directory
+	of the turn's own, mode 0700, removed as the turn ends, put first on its
+	*PATH* ahead of every *--path*, and, for a turn with a target, among its
+	*--local-path* and *--local-exec* paths; a fence the turn is held to lets
+	the program read it and this program. The directory holds *coganchor*,
+	this program, which run as *coganchor internal tools*, *coganchor internal
+	hook* or *coganchor internal cli --name* _name_ [*--* _word_...] from
+	anything under the turn makes a callback connection of the kind its name
+	says to the socket *HMZ_CALLBACK* names, found in its own environment or,
+	where that has none, in that of the nearest process above it that has
+	one: *tools* carries its standard input to the connection and the
+	connection to its standard output, as they come, until either ends;
+	*hook* sends its standard input as one line and writes the line it is
+	answered with to standard output; *cli* sends {"name": _name_, "argv":
+	[_word_, ...]} and exits with the *code* of the {"code", "out", "err"} it
+	is answered with, having written *out* to standard output and *err* to
+	standard error. Each exits 1 where it cannot connect or is answered
+	nothing. Under *--native* the directory is made on the target, by
+	*coganchor internal relay* run there beside the program as a command of
+	the turn's own with the program the target's anchor serves from
+	(*node.proto*, *HelloReply.exe*): it binds a socket in the directory,
+	which *HMZ_CALLBACK* names there with the turn's token, and carries every
+	connection made to it to the cog's socket, the cog reading its first
+	line as that of any other; the directory and the socket are removed as
+	the turn ends.
+
+*--cli* _name_
+	Repeatable, with *--callbacks*; one file name, not beginning with *.*.
+	A program of the turn's directory called _name_ that runs *coganchor
+	internal cli --name* _name_ *--* with the words it is run with.
+
+*--preload* _variable_
+	With *--callbacks*. A file of the turn's directory that a Node.js program
+	loads before its own, named in _variable_ as *--require* _file_ after
+	what the turn's environment says there. Run in a Node.js program under
+	the turn, it makes a callback connection of kind *said* and writes to it
+	one JSON object a line, {"did": _what_, "what": _detail_}, for each
+	program spawned, file read or written and connection made by the
+	package it was loaded for, never by another.
+
 # EXIT STATUS
 
 *0*
@@ -408,6 +462,11 @@ _status_
 
 No option and no secret is read from an environment variable. The variables
 *coganchor* reads and sets are those of _effects.yaml_.
+
+*HMZ_CALLBACK*
+	Set on the program of a turn with *--callbacks* to _token_*:*_socket_:
+	the turn's callback token and the absolute path of the cog's socket,
+	or, under *--native*, of its relay's on the target.
 
 # FILES
 
@@ -446,6 +505,13 @@ _machine_*/anchor.sock*, _machine_*/anchor.json*, _machine_*/anchor.json.lock*, 
 _machine_*/cog.sock*, _machine_*/cog.json*, _machine_*/cog.json.lock*, _machine_*/cog.log*
 	The socket, record, lock and log of the user's shared cog of the
 	machine, as *attach cog* starts it.
+
+_tmp_*/hmz.*_XXXXXX_*/*
+	The directory of a turn with *--callbacks*, in the cog's temporary
+	directory, or, under *--native*, the target's (in _/tmp_ where a socket
+	in the temporary directory's would not fit): *coganchor*, a symbolic link
+	to this program; one program per *--cli*; *said.cjs* under *--preload*;
+	and, under *--native*, *s*, the relay's socket.
 
 The socket, the record and the lock have their modification time renewed at
 least every 3600 seconds while the mode runs. The socket is removed on exit,

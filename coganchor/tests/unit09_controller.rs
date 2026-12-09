@@ -188,7 +188,7 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     keys.sort_unstable();
     assert_eq!(keys, ["pid", "protocol", "socket", "started", "version"]);
     assert_eq!(record["pid"], started.pid);
-    assert_eq!(record["protocol"], "1.0.0");
+    assert_eq!(record["protocol"], "1.1.0");
     // Held: a second one says by whom.
     let again = start(dir.path(), "600", "").err().unwrap();
     assert!(
@@ -205,16 +205,16 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     );
     let refused = client.call(
         "session.hello",
-        json!({"protocol": "1.1.0", "client": {"name": "t", "kind": "cli"}}),
+        json!({"protocol": "1.2.0", "client": {"name": "t", "kind": "cli"}}),
     );
     assert_eq!(refused["error"]["code"], 426);
     assert_eq!(
         refused["error"]["message"],
-        "The controller speaks protocol 1.0.0."
+        "The controller speaks protocol 1.1.0."
     );
-    assert_eq!(refused["error"]["data"]["protocol"], "1.0.0");
+    assert_eq!(refused["error"]["data"]["protocol"], "1.1.0");
     let hello = client.hello();
-    assert_eq!(hello["protocol"], "1.0.0");
+    assert_eq!(hello["protocol"], "1.1.0");
     assert_eq!(hello["pid"], started.pid);
     assert!(hello["version"].as_str().unwrap().starts_with("coganchor "));
     let twice = client.call(
@@ -583,151 +583,183 @@ fn a_turns_state_is_migrated_by_cogs_over_an_edge_of_their_own() {
     assert_eq!(std::fs::read(tell.join("told")).unwrap(), b"tell state");
 }
 
-/// `command` run to its end with `input` on its standard input, or a failure once it has run
-/// longer than `PATIENCE`: a program that never ends is a hang this test reports, not one it
-/// waits out.
-fn ran_within(mut command: Command, input: &[u8]) -> std::process::Output {
-    const PATIENCE: Duration = Duration::from_secs(30);
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
-    let pid = child.id();
-    let (done, waited) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = done.send(child.wait_with_output());
-    });
-    match waited.recv_timeout(PATIENCE) {
-        Ok(output) => output.unwrap(),
-        Err(_) => {
-            let _ = nix::sys::signal::kill(
-                nix::unistd::Pid::from_raw(pid as i32),
-                nix::sys::signal::Signal::SIGKILL,
-            );
-            panic!("{command:?} did not end within {PATIENCE:?}");
+/// Reads what the controller sends until `turns.exited` for `sub`, answering each
+/// `callbacks.call` meanwhile with `answer`; what the turn wrote to its standard output, how
+/// it ended, and the calls.
+fn answering(
+    client: &mut Client,
+    sub: &Value,
+    answer: &dyn Fn(&Value) -> Value,
+) -> (String, Value, Vec<Value>) {
+    let mut out = Vec::new();
+    let mut called = Vec::new();
+    let mut held = std::mem::take(&mut client.heard).into_iter();
+    loop {
+        let said = held.next().unwrap_or_else(|| client.read());
+        if said["method"] == "callbacks.call" {
+            let result = answer(&said["params"]);
+            let line = json!({"jsonrpc": "2.0", "id": said["id"], "result": result});
+            client.send_line(&line.to_string());
+            called.push(said["params"].clone());
+            continue;
+        }
+        if said["params"]["sub"] != *sub {
+            continue;
+        }
+        if said["method"] == "turns.output" && said["params"]["stream"] == 1 {
+            out.extend(unb64(&said["params"]["data"]));
+        }
+        if said["method"] == "turns.exited" {
+            let out = String::from_utf8_lossy(&out).into_owned();
+            return (out, said["params"].clone(), called);
         }
     }
 }
 
-/// A socket of this test's, served as the flow's are: each connection is read a line at a
-/// time, each line answered by `answer`, until `lines` lines have been, and then closed. Not
-/// to the end of what it is sent: the end a peer's `shutdown` of writing marks is not always
-/// seen across the splice on macOS, and a flow's own servers answer each line as it comes.
-fn serving(at: &Path, lines: usize, answer: fn(&str) -> String) {
-    let listener = std::os::unix::net::UnixListener::bind(at).unwrap();
-    std::thread::spawn(move || {
-        for held in listener.incoming() {
-            let Ok(held) = held else { return };
-            std::thread::spawn(move || {
-                let mut reading = BufReader::new(held.try_clone().unwrap());
-                let mut writing = held;
-                for _ in 0..lines {
-                    let mut line = String::new();
-                    if reading.read_line(&mut line).unwrap_or(0) == 0 {
-                        return;
-                    }
-                    writing.write_all(answer(&line).as_bytes()).unwrap();
-                }
-            });
-        }
-    });
+/// Answers a callback as a flow's would: a command line by what it was asked, tools by echoing
+/// what they sent.
+fn flow(asked: &Value) -> Value {
+    let line = asked["line"].as_str().unwrap();
+    if asked["kind"] == "cli" {
+        let said: Value = serde_json::from_str(line).unwrap();
+        let out = format!("{} {}\n", said["name"], said["argv"]);
+        return json!({"line": json!({"code": 3, "out": out, "err": ""}).to_string()});
+    }
+    json!({"line": format!("echo {line}")})
 }
 
 #[test]
-fn an_anchor_carries_connections_to_its_sockets_back_to_this_machines() {
+fn a_turns_callbacks_are_called_of_the_session_holding_their_handle() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = start(dir.path(), "600", "").unwrap();
+    let mut flow_side = Client::connect(&started.socket);
+    flow_side.hello();
+    let handle = flow_side.ok("callbacks.open", json!({}))["callbacks"].clone();
+    // Another session -- a process a flow spawned -- starts the turn with the flow's handle.
+    let mut starter = Client::connect(&started.socket);
+    starter.hello();
+    let script = "tix go; echo \"tix=$?\"; echo '{\"id\":1}' | coganchor internal tools";
+    let turn = starter.ok(
+        "turns.start",
+        json!({
+            "argv": ["sh", "-c", script],
+            "env": {"PATH": "/usr/bin:/bin"},
+            "callbacks": handle,
+            "clis": ["tix"],
+        }),
+    );
+    // The calls come to the handle's session; the output to the one that started the turn.
+    let mut called = Vec::new();
+    while called.len() < 2 {
+        let said = flow_side.read();
+        assert_eq!(said["method"], "callbacks.call", "{said}");
+        assert_eq!(said["params"]["callbacks"], handle);
+        let line = json!({"jsonrpc": "2.0", "id": said["id"], "result": flow(&said["params"])});
+        flow_side.send_line(&line.to_string());
+        called.push(said["params"]["kind"].clone());
+    }
+    assert_eq!(called, [json!("cli"), json!("tools")]);
+    let (out, exited, _) = answering(&mut starter, &turn["sub"], &flow);
+    assert_eq!(out, "\"tix\" [\"go\"]\ntix=3\necho {\"id\":1}\n");
+    assert_eq!(exited["exit_code"], 0, "{exited}");
+
+    // A handle closed is refused to a turn.
+    flow_side.ok("callbacks.close", json!({"callbacks": handle}));
+    let gone = starter.call(
+        "turns.start",
+        json!({"argv": ["true"], "callbacks": handle}),
+    );
+    assert_eq!(gone["error"]["code"], 404, "{gone}");
+    let alone = starter.call("turns.start", json!({"argv": ["true"], "clis": ["tix"]}));
+    assert_eq!(alone["error"]["code"], -32602, "{alone}");
+    let twice = flow_side.call("callbacks.close", json!({"callbacks": handle}));
+    assert_eq!(twice["error"]["code"], 404, "{twice}");
+}
+
+#[test]
+fn a_callback_whose_session_has_gone_closes_its_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = start(dir.path(), "600", "").unwrap();
+    let mut flow_side = Client::connect(&started.socket);
+    flow_side.hello();
+    let handle = flow_side.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let mut starter = Client::connect(&started.socket);
+    starter.hello();
+    let script = "sleep 1; echo '{\"id\":1}' | coganchor internal tools; echo \"tools=$?\"";
+    let turn = starter.ok(
+        "turns.start",
+        json!({
+            "argv": ["sh", "-c", script],
+            "env": {"PATH": "/usr/bin:/bin"},
+            "callbacks": handle,
+        }),
+    );
+    drop(flow_side);
+    let (out, exited, called) = answering(&mut starter, &turn["sub"], &flow);
+    assert!(called.is_empty());
+    assert_eq!(out, "tools=0\n", "{exited}");
+}
+
+/// A turn whose harness is another machine -- an `exec://` one, which runs its commands here as
+/// they are -- calls back through the cog of that machine all the same.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_harness_elsewhere_calls_its_tools_back() {
     let dir = tempfile::tempdir().unwrap();
     let started = start(dir.path(), "600", "").unwrap();
     let here = std::fs::canonicalize(dir.path()).unwrap();
-    let mut client = Client::connect(&started.socket);
-    client.hello();
-    // What a flow serves its command lines and its tools on, each answered as they are.
-    let cli_at = here.join("cli.sock");
-    serving(&cli_at, 1, |asked| {
-        let asked: Value = serde_json::from_str(asked).unwrap();
-        let out = format!("{} {}\n", asked["name"], asked["argv"]);
-        format!("{}\n", json!({"code": 3, "out": out, "err": "said\n"}))
-    });
-    let tools_at = here.join("tools.sock");
-    serving(&tools_at, 2, str::to_owned);
-
-    let anchor =
-        client.ok("anchors.open", json!({"target": "local", "exports": []}))["anchor"].clone();
-    let listened = client.ok(
-        "tunnel.listen",
-        json!({"anchor": anchor, "name": ".cli.sock", "local": cli_at.to_str().unwrap()}),
-    );
-    let (exe, at) = (
-        listened["exe"].as_str().unwrap().to_owned(),
-        listened["path"].as_str().unwrap().to_owned(),
-    );
-    let forwards = PathBuf::from(listened["dir"].as_str().unwrap());
-    assert_eq!(PathBuf::from(&at), forwards.join(".cli.sock"));
-    let mode = std::os::unix::fs::PermissionsExt::mode(
-        &std::fs::metadata(&forwards).unwrap().permissions(),
-    );
-    assert_eq!(mode & 0o777, 0o700);
-    let again = client.call(
-        "tunnel.listen",
-        json!({"anchor": anchor, "name": ".cli.sock", "local": cli_at.to_str().unwrap()}),
-    );
-    assert_eq!(again["error"]["code"], 409, "{again}");
-    let stocked = client.ok(
-        "tunnel.programs",
-        json!({"anchor": anchor, "programs": [
-            {"name": "tix", "argv": [exe, "internal", "cli", "--at", at, "--name", "tix", "--"]},
-        ]}),
-    );
-    assert_eq!(stocked["dir"], listened["dir"]);
-    let mut tix = Command::new(forwards.join("tix"));
-    tix.args(["go", "--help"]);
-    let ran = ran_within(tix, b"");
-    assert_eq!(ran.status.code(), Some(3));
-    assert_eq!(ran.stdout, b"\"tix\" [\"go\",\"--help\"]\n");
-    assert_eq!(ran.stderr, b"said\n");
-
-    let tools = client.ok(
-        "tunnel.listen",
-        json!({"anchor": anchor, "name": ".tools.sock", "local": tools_at.to_str().unwrap()}),
-    );
-    let mut relay = Command::new(&exe);
-    relay
-        .args(["internal", "tools", "--at"])
-        .arg(tools["path"].as_str().unwrap());
-    let relayed = ran_within(relay, b"{\"id\":1}\n{\"id\":2}\n");
-    assert!(relayed.status.success());
-    assert_eq!(relayed.stdout, b"{\"id\":1}\n{\"id\":2}\n");
-
-    // A native turn finds the programs on its PATH.
     let ws = here.join("ws");
     std::fs::create_dir(&ws).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let handle = client.ok("callbacks.open", json!({}))["callbacks"].clone();
     let turn = client.ok(
         "turns.start",
         json!({
-            "cog": {"target": format!("local:{}", ws.display()), "workspace": "/w",
-                    "native": true, "path": [forwards.to_str().unwrap()]},
-            "argv": ["sh", "-c", "tix from the turn"],
+            "cog": {"target": format!("local:{}", ws.display()), "harness": "exec://elsewhere",
+                    "workspace": "/w", "shadow": here.join("mirror").to_str().unwrap()},
+            "argv": ["sh", "-c", "echo '{\"id\":5}' | coganchor internal tools"],
+            "env": {"PATH": "/usr/bin:/bin"},
+            "callbacks": handle,
         }),
     );
-    let (output, exited) = client.until("turns.exited", &turn["sub"]);
-    let out: Vec<u8> = output
-        .iter()
-        .filter(|one| one["stream"] == 1)
-        .flat_map(|one| unb64(&one["data"]))
-        .collect();
-    assert_eq!(
-        String::from_utf8_lossy(&out),
-        "\"tix\" [\"from\",\"the\",\"turn\"]\n"
-    );
-    assert_eq!(exited["exit_code"], 3, "{exited}");
+    let (out, exited, called) = answering(&mut client, &turn["sub"], &flow);
+    assert_eq!(out, "echo {\"id\":5}\n", "{exited}");
+    assert_eq!(called.len(), 1);
+    assert_eq!(called[0]["kind"], "tools");
+}
 
-    // The directory goes with the anchor.
-    client.ok("anchors.close", json!({"anchor": anchor}));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while forwards.exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(!forwards.exists());
+/// A turn of the target's own CLI calls back from the target, through a relay there.
+#[test]
+fn a_native_turn_calls_back_through_its_relay_on_the_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = start(dir.path(), "600", "").unwrap();
+    let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
+    std::fs::create_dir(&ws).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let handle = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let script = "tix go; echo \"tix=$?\"; echo '{\"id\":3}' | coganchor internal tools; \
+                  case \"$HMZ_CALLBACK\" in *:*/hmz.*/s) echo relayed;; esac";
+    let turn = client.ok(
+        "turns.start",
+        json!({
+            "cog": {"target": format!("local:{}", ws.display()), "workspace": "/w", "native": true},
+            "argv": ["sh", "-c", script],
+            "callbacks": handle,
+            "clis": ["tix"],
+        }),
+    );
+    let (out, exited, called) = answering(&mut client, &turn["sub"], &flow);
+    assert_eq!(
+        out,
+        "\"tix\" [\"go\"]\ntix=3\necho {\"id\":3}\nrelayed\n",
+        "{exited}"
+    );
+    assert_eq!(exited["exit_code"], 0, "{exited}");
+    let kinds: Vec<&Value> = called.iter().map(|one| &one["kind"]).collect();
+    assert_eq!(kinds, [&json!("cli"), &json!("tools")]);
 }

@@ -299,7 +299,7 @@ impl CogOps {
             Some(Value::String(cwd)) if cwd.starts_with('/') => Some(cwd.clone()),
             Some(_) => return Err(refuse(-32602, "turn.start takes cwd as an absolute path.")),
         };
-        let env = match params.get("env") {
+        let mut env = match params.get("env") {
             None | Some(Value::Null) => None,
             Some(Value::Object(env)) => Some(
                 env.iter()
@@ -336,15 +336,79 @@ impl CogOps {
         {
             crate::cog::options::rooted(&mut args, cwd);
         }
+        // Its callbacks: a token, its variable and a directory of its own, which every program
+        // under it may run and read.
+        // A native turn's directory is the target's, made by its relay there.
+        let given = if args.callbacks {
+            if let Some(name) = args
+                .clis
+                .iter()
+                .find(|name| !crate::cog::callbacks::plain(name))
+            {
+                return Err(refuse(400, format!("{name:?} is no name of a command line.")));
+            }
+            let call = context
+                .call
+                .clone()
+                .ok_or_else(|| refuse(503, "The control channel has ended."))?;
+            let asked = crate::cog::callbacks::Asked {
+                clis: &args.clis,
+                preload: args.preload.as_deref(),
+            };
+            let given = if args.native {
+                crate::cog::callbacks::give(&name, call, &asked, None)
+            } else {
+                let mut given_env = env
+                    .take()
+                    .unwrap_or_else(|| std::env::vars_os().collect());
+                let given = crate::cog::callbacks::give(&name, call, &asked, Some(&mut given_env));
+                env = Some(given_env);
+                given
+            };
+            Some(given.map_err(|said| refuse(503, said))?)
+        } else {
+            None
+        };
+        // What a fence the turn is held to lets through for its callbacks: the directory, and
+        // this program the directory's `coganchor` is.
+        let reached: Vec<String> = given
+            .iter()
+            .filter_map(|given| given.dir())
+            .flat_map(|dir| {
+                let me = std::env::current_exe()
+                    .map(|me| me.to_string_lossy().into_owned())
+                    .ok();
+                std::iter::once(dir.to_string_lossy().into_owned()).chain(me)
+            })
+            .collect();
+        if !args.plain {
+            args.local_paths.extend(reached.iter().cloned());
+            args.local_execs.extend(reached.iter().cloned());
+        }
+        let reaching = |fence: crate::fence::Fence| fence.granting(&reached, &[], &[], &[]);
         // What the turn runs, settled before anything is started for it.
         let how = if args.plain {
-            let plain =
+            let mut plain =
                 crate::cog::plain::Plain::of(&args).map_err(|(_, said)| refuse(400, said))?;
+            if given.is_some() {
+                plain.fence = plain.fence.map(reaching);
+            }
             How::Plain(Box::new(plain))
         } else {
-            let config = AnchorConfig::settle(&args).map_err(|why| match why {
+            let mut config = AnchorConfig::settle(&args).map_err(|why| match why {
                 Unsettled::Usage(said) | Unsettled::Failed(said) => refuse(400, said),
             })?;
+            if let Some(given) = &given {
+                config.fence = config.fence.map(reaching);
+                if config.native {
+                    config.relayed = Some(crate::cog::config::Relayed {
+                        token: given.token().to_owned(),
+                        socket: given.socket().to_owned(),
+                        clis: args.clis.clone(),
+                        preload: args.preload.clone(),
+                    });
+                }
+            }
             let named = match params.get("target_edge") {
                 None | Some(Value::Null) => context.target_edge.clone(),
                 Some(Value::String(edge)) => Some(edge.clone()),
@@ -473,6 +537,8 @@ impl CogOps {
                 } else {
                     how.run(&seat, &held.signals, &told)
                 };
+                // Its callbacks end with it: its token, its directory and every connection.
+                drop(given);
                 seat.reaped();
                 // Its ends closed here, its output reaches its end once the program's own
                 // copies are gone too -- however long one it left behind holds on to it.

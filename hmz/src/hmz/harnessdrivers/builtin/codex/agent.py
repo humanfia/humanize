@@ -360,7 +360,7 @@ type _Knows = tuple[
     tuple[str, ...],
     tuple[str, ...],
     Fence | None,
-    str,
+    tuple[str, ...],
     tuple[str, ...],
     Fence | None,
 ]
@@ -960,7 +960,7 @@ class _AppServer:
         #: has been set up as something its server reads only as it starts, starts another
         #: rather than going on talking to this one. Kept here rather than on the agent, so
         #: that two starting at once cannot leave the agent believing either is the other.
-        self.knows: _Knows = ("", (), (), None, "", (), None)
+        self.knows: _Knows = ("", (), (), None, (), (), None)
         #: The virtual home it was started in, dropped once it is down.
         self.home = home
         #: Whose turns run here, so that what is teed can be what nobody is watching. Held
@@ -3457,7 +3457,7 @@ class CodexAgent(AgentBase):
             offering,
             tuple(self._argv(offering)),
             fence,
-            self.shelf.where(),
+            self.shelf.names(),
             tuple(one.name for one in self.loaded),
             None if fence is None else self.natively(fence),
         )
@@ -3788,6 +3788,10 @@ class CodexAgent(AgentBase):
                 f"mcp_servers.humanize.command={json.dumps(held[0])}",
                 "-c",
                 f"mcp_servers.humanize.args={json.dumps(held[1:])}",
+                # Codex hands a server only the variables it names, and the bridge finds its
+                # turn by this one (`coganchor(1)`, `--callbacks`).
+                "-c",
+                'mcp_servers.humanize.env_vars=["HMZ_CALLBACK"]',
             ]
         # And no hook table, which is the one thing this same `-c` will not carry. Codex has
         # one -- `hooks.pre_tool_use` takes a matcher and a command, and a table given here is

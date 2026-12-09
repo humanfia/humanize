@@ -138,10 +138,6 @@ network:
     - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock
     - tcp://{settings:listen}  # TLS-PSK, only while a named secret exists
     - udp://*:*  # p2p: ICE, DTLS, SCTP, only while a named secret exists
-    - unix://${TMPDIR}/hmz.*/hook.sock
-    - unix://${TMPDIR}/hmz.*/tools.sock
-    - unix://${TMPDIR}/hmz.*/said.sock
-    - unix://${TMPDIR}/hmz.*/cli.sock
 
 env:
   read:
@@ -168,9 +164,6 @@ env:
     - USER
     - LOGNAME
     - "{harness:home-var}"  # each harness's home variable, as its driver's profile names it
-    - NODE_OPTIONS  # by the preload, in a Node harness
-    - HMZ_PRELOAD_AT  # by the preload
-    - HMZ_PRELOAD_IN  # by the preload
     - "{account:variables}"  # the variables the ways in of each harness name, an account's `env`
   write:
     - PATH
@@ -194,9 +187,6 @@ env:
     - HOME  # /tmp, in an env's container
     - NVIDIA_VISIBLE_DEVICES
     - SSH_ASKPASS_REQUIRE
-    - NODE_OPTIONS
-    - HMZ_PRELOAD_AT
-    - HMZ_PRELOAD_IN
 
 subprocess:
   exec:

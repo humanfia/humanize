@@ -21,11 +21,6 @@ from pathlib import Path
 import pytest
 
 from hmz.coganchor import binary
-from hmz.coganchor.agents.clis import Shelf
-from hmz.coganchor.agents.hooks import Hooks, Moment
-from hmz.coganchor.agents.preload import Watch
-from hmz.coganchor.agents.tools import Toolbox
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.unix import LONGEST
 
 
@@ -44,41 +39,29 @@ def _binds(path: str) -> None:
     Path(path).unlink()
 
 
-def test_each_socket_of_a_harness_fits(
-    long: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(tempfile, "tempdir", str(long))
-    hooks = Hooks(frozenset(Moment), "a")
-    gate = hooks.gate()
-    watch = Watch(hooks)
-    box = Toolbox()
-    shelf = Shelf()
-    shelf.shelves(
-        1,
-        (
-            ReflectiveTool(
-                "one",
-                "One.",
-                mode="cli",
-                commands=(ReflectiveCommand("go", "Go.", print),),
-            ),
-        ),
+def test_a_native_turns_relay_socket_fits(long: Path) -> None:
+    exe = binary.found()
+    assert exe is not None
+    relay = subprocess.Popen(
+        [str(exe), "internal", "relay", "--cli", "tix"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        env={**os.environ, "TMPDIR": str(long)},
     )
     try:
-        for at in (gate.address(), watch.address(), box.address()):
-            assert at
-            assert not at.startswith(str(long))
-            assert len(at.encode()) <= LONGEST
-            assert Path(at).is_socket()
-        sock = os.path.join(shelf.where(), "cli.sock")  # noqa: PTH118
-        assert not sock.startswith(str(long))
-        assert len(sock.encode()) <= LONGEST
-        assert Path(sock).is_socket()
+        assert relay.stdout is not None
+        dir_ = Path(relay.stdout.readline().decode().strip())
+        sock = dir_ / "s"
+        assert not str(sock).startswith(str(long))
+        assert len(str(sock).encode()) <= LONGEST
+        assert sock.is_socket()
+        assert (dir_ / "tix").is_file()
+        assert (dir_ / "coganchor").resolve() == Path(exe).resolve()
     finally:
-        gate.close()
-        watch.close()
-        box.close()
-        shelf.close()
+        assert relay.stdin is not None
+        relay.stdin.close()
+        assert relay.wait(timeout=30) == 0
+    assert not dir_.exists(), "the directory goes with the relay"
 
 
 def _prefix(environ: dict[str, str]) -> list[str]:

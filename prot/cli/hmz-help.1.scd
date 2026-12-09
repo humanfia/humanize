@@ -24,7 +24,7 @@ what declared commands share; and what to run next. The groups, in order, are:
 (*runs*, *backup*); *Environments* (*env*); *Setting things up* (*flows*,
 *flowverses*, *workspaces*, *settings*, *accounts*, *nous*, *runtimes*);
 *Daemons* (*daemon*, *daemons*, *web*); *Notices and questions* (*notices*,
-*ai*, *btw*); *This program* (*skills*, *help*, *update*, *internal*); and last
+*ai*, *btw*); *This program* (*skills*, *help*, *update*); and last
 *Other commands* for any other. A group with no command is left out.
 
 *hmz help* _COMMAND_... writes what *hmz* _COMMAND_... *--help* writes and exits

@@ -125,6 +125,8 @@ message HelloReply {
   repeated Export exports = 7;
   // What this machine can fence; both false means nothing.
   FenceAbility fence = 8;
+  // The program serving, as its machine names it; empty where it cannot say.
+  string exe = 9;
 }
 
 message PathRequest {

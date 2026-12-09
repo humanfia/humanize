@@ -233,8 +233,6 @@ def test_tools_carried_where_agy_would_run_its_commands_are_refused(
     agy: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agent = AntigravityCLIAgent(CONFIG)
-    # Served first, so that its socket is not under the temporary directory moved below.
-    agent.toolbox.address()
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "a"))

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
-import tempfile
 from typing import Any, NoReturn
 
 import pytest
@@ -242,9 +240,18 @@ def test_a_gate_is_made_once_and_serves_only_pre_tool_use() -> None:
     gate = hooks.gate()
     assert hooks.gate() is gate
     assert Gate.moments == {Moment.PRE_TOOL_USE}
-    assert gate.serving
-    gate.close()
-    gate.close()
+    assert gate.command() == ["coganchor", "internal", "hook"]
+    (entry,) = gate.table(WAITING)["PreToolUse"]
+    assert entry["hooks"][0]["command"] == "coganchor internal hook"
+
+
+def test_a_gate_answers_one_call_with_the_hooks_verdict() -> None:
+    hooks = _hooks()
+    hooks.on(Moment.PRE_TOOL_USE, lambda _: Verdict(refused=True, because="no"))
+    said = json.loads(
+        hooks.gate().answer('{"hook_event_name": "PreToolUse", "tool_name": "Bash"}')
+    )
+    assert said["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 def test_gated_needs_a_gate_and_a_hook() -> None:
@@ -255,28 +262,3 @@ def test_gated_needs_a_gate_and_a_hook() -> None:
     assert hooks.gated(Moment.PRE_TOOL_USE)
     hooks.on(Moment.STOP, lambda _: None)
     assert not hooks.gated(Moment.STOP)  # not a moment a gate serves
-
-
-def test_a_gate_that_cannot_be_made_serves_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def refuse(*_: object, **__: object) -> NoReturn:
-        raise OSError("no room")
-
-    monkeypatch.setattr(tempfile, "TemporaryDirectory", refuse)
-    hooks = _hooks()
-    hooks.on(Moment.PRE_TOOL_USE, lambda _: None)
-    gate = hooks.gate()
-    assert gate.address() == ""
-    assert not gate.serving
-    assert gate.table(WAITING) == {}
-    assert gate.command() == [
-        sys.executable,
-        "-Pm",
-        "hmz",
-        "internal",
-        "hook",
-        "--at",
-        "",
-    ]
-    assert not hooks.gated(Moment.PRE_TOOL_USE)

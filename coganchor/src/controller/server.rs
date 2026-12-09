@@ -4,7 +4,9 @@
 //! session is `session.hello`; errors carry the codes of the daemon's RPC, and
 //! an anchor's operating-system error carries its `errno` in `data`. Calls that only hand
 //! something on to a running turn, command or tunnel are carried out in the order they come;
-//! every other call is carried out apart, so that no call waits on another.
+//! every other call is carried out apart, so that no call waits on another. The controller
+//! makes one call of a client, `callbacks.call`, for a callbacks handle it opened
+//! ([`Session::call`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -54,6 +56,8 @@ pub struct Controller {
     activity: Mutex<Activity>,
     sessions: Mutex<Vec<Weak<Session>>>,
     ice_servers: Vec<Value>,
+    /// The session each open callbacks handle is of.
+    callbacks: Mutex<HashMap<String, Weak<Session>>>,
 }
 
 /// How many sessions are open, and since when that count is what it is.
@@ -75,7 +79,16 @@ impl Controller {
                 since: Instant::now(),
             }),
             sessions: Mutex::new(Vec::new()),
+            callbacks: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// The session the callbacks handle `handle` is of, while both are open.
+    pub fn callbacks(&self, handle: &str) -> Option<Arc<Session>> {
+        locked(&self.callbacks)
+            .get(handle)
+            .and_then(Weak::upgrade)
+            .filter(|session| !session.is_closed())
     }
 
     /// A name never given before by this controller: `<kind>-<n>`.
@@ -205,6 +218,8 @@ async fn run(stream: UnixStream, controller: Arc<Controller>) {
         anchors: Mutex::new(HashMap::new()),
         execs: Mutex::new(HashMap::new()),
         tunnels: Mutex::new(HashMap::new()),
+        calls: Mutex::new(HashMap::new()),
+        handles: Mutex::new(HashSet::new()),
     });
     // `fs.write`s, one after another in the order sent: each piece follows the one before.
     let held = Arc::downgrade(&session);
@@ -504,12 +519,18 @@ pub struct Session {
     pub anchors: Mutex<HashMap<String, Arc<proxy::Anchor>>>,
     pub execs: Mutex<HashMap<String, Arc<proxy::Flow>>>,
     pub tunnels: Mutex<HashMap<String, Arc<proxy::Flow>>>,
+    /// The calls this side made of the client and has not had answered, by id.
+    calls: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Result<Value, Fault>>>>,
+    /// The callbacks handles this session opened.
+    handles: Mutex<HashSet<String>>,
 }
 
 /// Calls carried out as they are read, so that those naming one turn, command or tunnel are
 /// carried out in the order sent.
-const IN_ORDER: [&str; 9] = [
+const IN_ORDER: [&str; 11] = [
     "session.hello",
+    "callbacks.open",
+    "callbacks.close",
     "turns.stdin",
     "turns.signal",
     "turns.resize",
@@ -521,7 +542,7 @@ const IN_ORDER: [&str; 9] = [
 ];
 
 /// Every other call.
-const APART: [&str; 25] = [
+const APART: [&str; 23] = [
     "targets.check",
     "fence.able",
     "turns.start",
@@ -544,8 +565,6 @@ const APART: [&str; 25] = [
     "fs.utime",
     "exec.start",
     "tunnel.open",
-    "tunnel.listen",
-    "tunnel.programs",
     "sessions.migrate",
 ];
 
@@ -612,8 +631,9 @@ impl Session {
             _ => return self.reply(Id::Null, Err(not_a_request())),
         };
         if !object.contains_key("method") {
-            // A response: this side sends no calls, so it answers none of them.
+            // A response: to a call of this side's, or to none, which is ignored.
             if object.contains_key("result") || object.contains_key("error") {
+                self.answered(object);
                 return;
             }
             return self.reply(id_of(object), Err(not_a_request()));
@@ -686,10 +706,76 @@ impl Session {
         });
     }
 
+    /// Calls `method` of the client, answered with its result or its error; a session that
+    /// closes first is 502.
+    pub async fn call(&self, method: &str, params: Value) -> Result<Value, Fault> {
+        let gone = || Fault::new(502, "The client's session ended.");
+        let id = self.controller.next("call");
+        let (told, answer) = tokio::sync::oneshot::channel();
+        {
+            let mut calls = locked(&self.calls);
+            if self.is_closed() {
+                return Err(gone());
+            }
+            calls.insert(id.clone(), told);
+        }
+        let line =
+            serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        self.send(line.to_string());
+        answer.await.unwrap_or_else(|_| Err(gone()))
+    }
+
+    /// Takes the client's answer to a call this side made.
+    fn answered(&self, object: &Map<String, Value>) {
+        let Some(id) = object.get("id").and_then(Value::as_str) else {
+            return;
+        };
+        let Some(waiting) = locked(&self.calls).remove(id) else {
+            return;
+        };
+        let answer = match (object.get("result"), object.get("error")) {
+            (Some(result), _) => Ok(result.clone()),
+            (None, Some(error)) => Err(Fault {
+                code: error
+                    .get("code")
+                    .and_then(Value::as_i64)
+                    .and_then(|code| i32::try_from(code).ok())
+                    .unwrap_or(-32603),
+                message: error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("The client refused.")
+                    .to_owned(),
+                data: error.get("data").cloned(),
+            }),
+            (None, None) => return,
+        };
+        let _ = waiting.send(answer);
+    }
+
+    /// `callbacks.open {}` -> `{callbacks}`, and `callbacks.close {callbacks}` -> `{}`.
+    fn callbacks(self: &Arc<Self>, p: &Params) -> Result<Value, Fault> {
+        if p.method == "callbacks.open" {
+            p.only(&[])?;
+            let handle = self.controller.next("callbacks");
+            locked(&self.handles).insert(handle.clone());
+            locked(&self.controller.callbacks).insert(handle.clone(), Arc::downgrade(self));
+            return Ok(serde_json::json!({"callbacks": handle}));
+        }
+        p.only(&["callbacks"])?;
+        let handle = p.text("callbacks")?;
+        if !locked(&self.handles).remove(&handle) {
+            return Err(Fault::missing(format!("There is no callbacks {handle}.")));
+        }
+        locked(&self.controller.callbacks).remove(&handle);
+        Ok(Value::Object(Map::new()))
+    }
+
     /// A call carried out as it is read.
-    fn in_order(&self, p: &Params) -> Result<Value, Fault> {
+    fn in_order(self: &Arc<Self>, p: &Params) -> Result<Value, Fault> {
         match p.method.as_str() {
             "session.hello" => self.hello(p),
+            "callbacks.open" | "callbacks.close" => self.callbacks(p),
             "turns.stdin" | "turns.signal" | "turns.resize" => turns::control(self, p),
             _ => proxy::control(self, p),
         }
@@ -706,8 +792,6 @@ impl Session {
             "procs.run" => turns::run(self, p).await,
             "exec.start" => proxy::exec(self, p).await,
             "tunnel.open" => proxy::tunnel(self, p).await,
-            "tunnel.listen" => proxy::listen(self, p).await,
-            "tunnel.programs" => proxy::programs(self, p).await,
             "sessions.migrate" => turns::migrate(self, p).await,
             _ => proxy::fs(self, p).await,
         }
@@ -763,6 +847,14 @@ impl Session {
         }
         locked(&self.execs).clear();
         locked(&self.tunnels).clear();
+        // Every call of the client's still waiting fails as the session's end.
+        locked(&self.calls).clear();
+        let handles: Vec<String> = locked(&self.handles).drain().collect();
+        let mut callbacks = locked(&self.controller.callbacks);
+        for handle in handles {
+            callbacks.remove(&handle);
+        }
+        drop(callbacks);
         for (_, anchor) in locked(&self.anchors).drain() {
             anchor.node.end();
         }

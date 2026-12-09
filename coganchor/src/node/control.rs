@@ -1,7 +1,9 @@
 //! A node's control channel.
 //!
 //! The controller speaks JSON-RPC 2.0 to the node, one object a line, as its client; the node
-//! answers calls and sends notifications, and never calls. `coganchor anchor --control stdio`
+//! answers calls and sends notifications, and makes one call of its own: a cog's
+//! `turn.callback`, which hands the controller a line a turn's callback connection sent
+//! ([`Caller`]). `coganchor anchor --control stdio`
 //! serves one channel on standard input and output, a carrier the controller trusts;
 //! `coganchor anchor --control tcp:…` serves one per TCP connection, inside TLS-PSK under the
 //! secret of its first line ([`serve_tcp`]), and `coganchor anchor|cog --listen unix:…` one per
@@ -39,7 +41,7 @@ use crate::node::edges::{
 use crate::node::relay;
 
 /// The node protocol.
-pub const PROTOCOL: &str = "1.3.0";
+pub const PROTOCOL: &str = "1.4.0";
 
 /// The longest line read.
 const MAX_LINE: usize = 32 * 1024 * 1024;
@@ -75,12 +77,18 @@ type Answer = Result<Value, Refusal>;
 /// Sends one notification on the control channel: its method and params.
 pub type Notify = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
+/// Calls the controller on the control channel: its method and params, answered with the
+/// controller's result or its refusal; a channel that has ended is 503.
+pub type Caller = Arc<dyn Fn(&str, Value) -> BoxFuture<Answer> + Send + Sync>;
+
 /// What an operation is carried out against: the node's exports as they now are, and, for a
 /// cog, the name of its target edge.
 #[derive(Clone, Default)]
 pub struct Context {
     pub exports: Option<Arc<ExportTable>>,
     pub target_edge: Option<String>,
+    /// What calls the controller on the channel the operation came on.
+    pub call: Option<Caller>,
 }
 
 /// The operations served on a control channel beside the node's own methods: an anchor's
@@ -130,6 +138,9 @@ pub struct Node {
     /// Set once the control channel has ended: nothing more is begun or brought up.
     over: AtomicBool,
     inner: Mutex<Inner>,
+    /// The calls this node made of the controller and has not had answered, by id.
+    calls: Mutex<HashMap<u64, oneshot::Sender<Answer>>>,
+    ids: std::sync::atomic::AtomicU64,
 }
 
 #[derive(Default)]
@@ -180,6 +191,17 @@ pub type Fresh = Arc<dyn Fn() -> Arc<dyn Ops> + Send + Sync>;
 /// what a channel whose edges are delivered to its own operations is made with.
 pub type Wired = Arc<dyn Fn(&Wiring) -> (Arc<dyn Ops>, Wiring) + Send + Sync>;
 
+/// What reads a connection whose first line is no control channel's.
+pub type Reading = Box<dyn AsyncRead + Unpin + Send>;
+/// What writes to such a connection.
+pub type Writing = Box<dyn AsyncWrite + Unpin + Send>;
+
+/// Serves a connection whose first line, `first` (read whole, its line feed included), is a
+/// call of another method than `node.hello`: the rest of it on `reading`, its answers on
+/// `writing`. `None` where that method is none it serves, and the connection is closed.
+pub type Greeter =
+    Arc<dyn Fn(&str, Value, Reading, Writing) -> Option<BoxFuture<()>> + Send + Sync>;
+
 /// A node serving many control channels at once, each with operations ([`Fresh`]), edges and
 /// exports of its own, and counting those still open.
 #[derive(Clone)]
@@ -190,6 +212,8 @@ pub struct Many {
     open: Arc<tokio::sync::watch::Sender<usize>>,
     /// The operations of every channel made, while they last.
     made: Arc<Mutex<Vec<std::sync::Weak<dyn Ops>>>>,
+    /// What serves a greeted connection that is no control channel: a cog's callbacks.
+    greeter: Option<Greeter>,
 }
 
 /// Counts one channel as open for as long as it is held.
@@ -218,7 +242,15 @@ impl Many {
             fresh,
             open: Arc::new(tokio::sync::watch::channel(0).0),
             made: Arc::default(),
+            greeter: None,
         }
+    }
+
+    /// This node, serving a greeted connection that is no control channel with `greeter`.
+    #[must_use]
+    pub fn greeting(mut self, greeter: Greeter) -> Many {
+        self.greeter = Some(greeter);
+        self
     }
 
     /// Ends the work of every channel still open: its programs and tunnels.
@@ -263,8 +295,9 @@ impl Many {
     }
 
     /// [`Many::serve`] a connection whose first line says what it is: a control channel's is
-    /// its `node.hello` call, served on as the channel's first; anything else -- no line within
-    /// 30 seconds, one too long, or one that is no such call -- closes the connection.
+    /// its `node.hello` call, served on as the channel's first; a call the [`Greeter`] serves
+    /// is handed to it, and counts as no channel; anything else -- no line within 30 seconds,
+    /// one too long, or one that is no such call -- closes the connection.
     pub fn serve_greeted<R, W>(
         &self,
         reader: R,
@@ -290,11 +323,26 @@ impl Many {
                     .read_until(b'\n', &mut first),
             )
             .await;
-            let hello = matches!(read, Ok(Ok(_)))
-                && first.ends_with(b"\n")
-                && serde_json::from_slice::<Value>(&first)
-                    .is_ok_and(|said| said.get("method") == Some(&Value::from("node.hello")));
-            if !hello {
+            let said = (matches!(read, Ok(Ok(_))) && first.ends_with(b"\n"))
+                .then(|| serde_json::from_slice::<Value>(&first).ok())
+                .flatten();
+            let Some(said) = said else {
+                return;
+            };
+            let method = said.get("method").and_then(Value::as_str).unwrap_or("");
+            if method != "node.hello" {
+                drop(open);
+                let greeted = many.greeter.as_ref().and_then(|greeter| {
+                    greeter(
+                        method,
+                        said.clone(),
+                        Box::new(reader) as Reading,
+                        Box::new(writer) as Writing,
+                    )
+                });
+                if let Some(served) = greeted {
+                    served.await;
+                }
                 return;
             }
             let channel = many.serve(std::io::Cursor::new(first).chain(reader), writer);
@@ -371,6 +419,8 @@ where
         stage: AtomicU8::new(NEW),
         over: AtomicBool::new(false),
         inner: Mutex::default(),
+        calls: Mutex::default(),
+        ids: std::sync::atomic::AtomicU64::new(1),
     });
     let mut lines = FramedRead::new(reader, LinesCodec::new_with_max_length(MAX_LINE));
     // A line too long, not UTF-8, not JSON or a batch ends the channel as its end does.
@@ -386,6 +436,11 @@ where
         node.over.store(true, Ordering::SeqCst);
     }
     node.edges.close_all();
+    // Every call still waiting is answered as the channel's end.
+    node.calls
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
     if let Some(ops) = &node.start.ops {
         ops.end();
     }
@@ -457,8 +512,9 @@ impl Node {
             return true;
         }
         let Some(method) = message.get("method") else {
-            // A node makes no calls, so no response answers one of its.
-            if !(message.contains_key("result") || message.contains_key("error")) {
+            if message.contains_key("result") || message.contains_key("error") {
+                self.answered(&message);
+            } else {
                 self.answer(reply_to.clone(), Err(not_rpc()));
             }
             return true;
@@ -516,6 +572,63 @@ impl Node {
         true
     }
 
+    /// Takes the controller's answer to a call this node made; one to no call is ignored.
+    fn answered(&self, message: &Map<String, Value>) {
+        let Some(id) = message.get("id").and_then(Value::as_u64) else {
+            return;
+        };
+        let waiting = self
+            .calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&id);
+        let Some(waiting) = waiting else {
+            return;
+        };
+        let answer = match (message.get("result"), message.get("error")) {
+            (Some(result), _) => Ok(result.clone()),
+            (None, Some(error)) => Err(Refusal {
+                code: error.get("code").and_then(Value::as_i64).unwrap_or(-32603),
+                message: error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("The controller refused.")
+                    .to_owned(),
+                data: error.get("data").cloned(),
+            }),
+            (None, None) => return,
+        };
+        let _ = waiting.send(answer);
+    }
+
+    /// What calls the controller on this channel, holding the node only weakly.
+    fn caller(self: &Arc<Self>) -> Caller {
+        let node = Arc::downgrade(self);
+        Arc::new(move |method: &str, params: Value| {
+            let gone = || Err(refuse(503, "The control channel has ended."));
+            let Some(node) = node.upgrade() else {
+                return Box::pin(async move { gone() });
+            };
+            let id = node.ids.fetch_add(1, Ordering::Relaxed);
+            let (told, answer) = oneshot::channel();
+            {
+                let mut calls = node
+                    .calls
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if node.over.load(Ordering::SeqCst) {
+                    return Box::pin(async move { gone() });
+                }
+                calls.insert(id, told);
+            }
+            let _ = node.out.send(
+                json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
+            );
+            drop(node);
+            Box::pin(async move { answer.await.unwrap_or_else(|_| gone()) })
+        })
+    }
+
     async fn call(self: &Arc<Self>, method: &str, params: Map<String, Value>) -> Answer {
         match method {
             "link.listen" => self.listen(&params).await,
@@ -535,6 +648,7 @@ impl Node {
                         let context = Context {
                             exports: self.exports(),
                             target_edge: self.inner().target_edge.clone(),
+                            call: Some(self.caller()),
                         };
                         ops.call(method, params, notify, context).await
                     }

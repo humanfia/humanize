@@ -36,7 +36,7 @@ from typing import (
 from hmz.coganchor.launch import popen
 from hmz.model.accounts import AUTO, Provider
 
-from .carried import Carried
+from .callbacks import Callbacks
 from .clis import Shelf
 from .codenames import codename
 from .config import Unfenced, Unserved
@@ -790,7 +790,7 @@ class SessionBase(ABC):
         #: Where the agent's shelf was when that was started (:meth:`Shelf.where`): "" for
         #: one started before anything was ever shelved, which has none of the flow's command
         #: lines on its PATH and is started again once there are some.
-        self._pathed = ""
+        self._pathed: tuple[str, ...] = ()
         #: The shape the turn now running was asked to answer in, or None for one asked for
         #: nothing in particular. Written under the lock that serializes the turns and read
         #: by whatever builds the call, since a command line and a process's own arguments
@@ -2633,7 +2633,7 @@ class SessionBase(ABC):
         """
         return self._as is not None and (
             self._as != self._agent.node().name
-            or self._pathed != self._agent.shelf.where()
+            or self._pathed != self._agent.shelf.names()
         )
 
     @property
@@ -3825,7 +3825,7 @@ class StreamSessionBase(SessionBase):
         account = self._agent.node().name
         # And where the shelf was, for the same reason: a process started without it on its
         # PATH is started again once it is there (:meth:`elsewhere`).
-        pathed = self._agent.shelf.where()
+        pathed = self._agent.shelf.names()
         argv, environ, home = self._spawning(argv)
         try:
             started = popen(
@@ -4503,29 +4503,18 @@ class AgentBase(ABC):
         #: The agent this one takes turns for, for a stand-in, or None for one a flow made.
         #: Weakly, as it is that agent that holds this one.
         self._stands_for: weakref.ref[AgentBase] | None = None
-        #: The flow's own callbacks this agent's conversations are offering, and the socket
-        #: they are served on. The agent's rather than a session's because a CLI is told
-        #: about its tools where it is started, and some of these are started once per agent.
-        #: Nothing is served until something is offered.
+        #: The flow's own callbacks this agent's conversations are offering. The agent's
+        #: rather than a session's because a CLI is told about its tools where it is started,
+        #: and some of these are started once per agent.
         self._toolbox = Toolbox()
-        # What is serving them goes when the agent does, and at exit for one held to the end:
-        # a socket nothing is behind is a socket nothing can answer on.
-        weakref.finalize(self, self._toolbox.close)
-        #: The flow's own command lines this agent's conversations are shelving, and the
-        #: directory and socket that put them on its PATH. Nothing is made until something
-        #: is shelved.
+        #: The flow's own command lines this agent's conversations are shelving, which the
+        #: cog of a turn puts on its PATH.
         self._shelf = Shelf()
-        weakref.finalize(self, self._shelf.close)
-        #: What carries the sockets of both to the machine this agent's CLI runs on, where
-        #: that is not this one; made the first time a turn there needs it, and closed with
-        #: the agent. Asked for by the toolbox through a weak reference, so that it holds
-        #: nothing of the agent alive.
-        self._carried: dict[str, Carried] = {}
-        self._carrying = threading.Lock()
-        held = weakref.ref(self)
-        self._toolbox.carried(
-            lambda: None if (agent := held()) is None else agent._carrier()
-        )
+        #: What answers the callbacks of this agent's turns -- its tools, command lines, hook
+        #: table and preload -- through a callbacks handle of the controller's, opened the
+        #: first time a turn needs one and closed with the agent.
+        self._callbacks = Callbacks(self)
+        weakref.finalize(self, self._callbacks.close)
         #: The scratch directory a fenced agent's processes are given as their `TMPDIR`, made
         #: the first time a fenced turn is spawned and taken away with the agent. One per
         #: agent rather than per process, so that what a turn leaves there -- a build's
@@ -4975,12 +4964,9 @@ class AgentBase(ABC):
                     self._scratch = tempfile.mkdtemp(prefix="hmz.")
                     self._sweeping.append(weakref.finalize(self, _swept, self._scratch))
                 tmp = self._scratch
-        # And the flow's command lines, once there are any: the scripts on the PATH and the
-        # socket they reach this process on, which are this agent's own.
-        shelf = self._shelf.where()
         return replace(
             fence.granting(
-                read=[*(one.at for one in self._loads), *([shelf] if shelf else [])],
+                read=[one.at for one in self._loads],
                 write=writes,
                 hosts=hosts,
             ),
@@ -5799,13 +5785,11 @@ class AgentBase(ABC):
         comes to: every one of these CLIs reads such a thing out of a variable of its own.
 
         Returns:
-          The variables to add, which is nothing at all for an agent running as its CLI does
-          -- and a `PATH` with the flow's command lines first, once there have been any.
+          The variables to add, which is nothing at all for an agent running as its CLI does.
         """
         from hmz.coganchor import providers
 
-        added = providers.environ(self.provider)
-        return {**added, **self._shelf.environ(added)}
+        return providers.environ(self.provider)
 
     def hushed(self) -> frozenset[str]:
         """The variables a turn of this agent is run without, whoever left them lying about.
@@ -5904,13 +5888,13 @@ class AgentBase(ABC):
         fence = self.fenced()
         if fence is not None and self._config.machine is not None:
             # Held by the anchor rather than around it, on both machines: see `_abroad`.
-            return self._wrapped(argv, cwd, fence, home, virtual)
+            return self._calling(self._wrapped(argv, cwd, fence, home, virtual))
         wrapped = self._wrapped(argv, cwd, home=home, virtual=virtual)
         if fence is None:
-            return wrapped
+            return self._calling(wrapped)
         rest = self.natively(fence)
         if rest.open:
-            return wrapped
+            return self._calling(wrapped)
         from hmz.coganchor import binary
         from hmz.coganchor.fence import inside
 
@@ -5921,7 +5905,37 @@ class AgentBase(ABC):
             # The supervisor, which is `coganchor` again and is started inside the wall: a
             # fence that reads less than `/` has to let it be read as the CLI's programs are.
             read.append(str(supervisor))
-        return inside(wrapped, rest.granting(read=read))
+        return self._calling(inside(wrapped, rest.granting(read=read)))
+
+    def _calling(self, launch: Launch) -> Launch:
+        """A launch, its callbacks answered here where its turn makes any.
+
+        A turn makes them where the flow offers this agent tools it reaches over a bridge,
+        has shelved command lines, or has something hung on `PreToolUse` -- which the CLI's own
+        hook table, and a Node CLI's preload, are what serve. Such a turn is one of a cog's
+        wherever it runs, started with this agent's callbacks handle (:class:`Callbacks`): the
+        cog puts `coganchor`, and a program for each command line shelved, first on its PATH,
+        and the preload in the variable the backend takes it through -- on the target, for a
+        turn of the target's own CLI, through a relay the cog runs there.
+
+        Args:
+          launch: The turn, as :meth:`spawned` built it.
+
+        Returns:
+          It, with its callbacks where it makes any.
+        """
+        from hmz.coganchor.agents.hooks import Moment
+        from hmz.coganchor.backends import named
+
+        hooked = self._hooks.hooked(Moment.PRE_TOOL_USE)
+        bridged = not (self._toolbox.empty() or self.pipes_tools)
+        if not (bridged or hooked or not self._shelf.empty()):
+            return launch
+        profile = named(self.backend)
+        preload = profile.preloads if profile is not None and hooked else ""
+        return launch.calling(
+            self._callbacks.given(clis=self._shelf.names(), preload=preload)
+        )
 
     def _wrapped(
         self,
@@ -6042,28 +6056,18 @@ class AgentBase(ABC):
     ) -> AnchorConfig:
         """The anchor, plus whatever a turn under it has to be able to reach where it runs.
 
-        Under a supervisor that is the bridge to the flow's own callbacks, for an agent that
-        is offering any: the program that carries its lines to the flow has to run where the
-        harness does, and not on the target, where everything a CLI spawns under an anchor
-        goes unless it is named. So, once the flow has shelved any command lines, is the
-        shelf: the scripts on the agent's PATH and the program they start. Under a harness
-        here those are Humanize and a directory of this process's own; under a harness on
-        another machine they are that machine's `coganchor` and a directory its anchor keeps,
-        the sockets carried back here (:mod:`hmz.coganchor.agents.carried`), the scripts put
-        first on the CLI's PATH there.
-
-        Under an anchor driving the target's own CLI it is four other things, each of which a
-        mirror and a tracer would otherwise have done: the variables a provider's account must
-        not be run beside, the credential files that account keeps, the virtual home a CLI is
+        Under an anchor driving the target's own CLI it is four things, each of which a mirror
+        and a tracer would otherwise have done: the variables a provider's account must not be
+        run beside, the credential files that account keeps, and the virtual home a CLI is
         started in (:meth:`homed`) with the flow's skills lodged in it, which the anchor builds
-        there, and the shelf, put first on the CLI's PATH there -- carried there as under a
-        harness elsewhere, for a target that is another machine. The bridge to the flow's
-        callbacks is in the CLI's own configuration already (:meth:`Toolbox.command`), carried
-        the same way.
+        there.
 
-        Under a harness on another machine it is also the CLI's virtual home, which the anchor
-        supervising the CLI there builds around it, with the flow's skills carried there
-        by the coganchor controller, and what the driver manages merged into it.
+        Under a harness on another machine it is the CLI's virtual home, which the anchor
+        supervising the CLI there builds around it, with the flow's skills carried there by the
+        coganchor controller, and what the driver manages merged into it.
+
+        The flow's own callbacks are none of these: the cog of a turn that takes them puts what
+        reaches them first on the turn's PATH, wherever it runs it (:meth:`spawned`).
 
         Args:
           anchor: Where this agent's turns land.
@@ -6073,30 +6077,13 @@ class AgentBase(ABC):
 
         Returns:
           It, or a copy saying what this turn has to be given.
-
-        Raises:
-          Uncarried: If the CLI runs on another machine, the flow has shelved command lines,
-            and their socket cannot be carried there.
         """
         from dataclasses import replace
 
         if anchor.native:
-            from pathlib import Path
-
             from hmz.coganchor import homes
             from hmz.coganchor.backends import installing, named
 
-            # Put on the PATH the target composes for the CLI, which is not one sent from
-            # here -- not even for a `local` target, whose environment the anchor composes
-            # all the same.
-            first: tuple[str, ...] = ()
-            through = self._carrier(anchor)
-            bridged = not (self._toolbox.empty() or self.pipes_tools)
-            if through is not None and (bridged or not self._shelf.empty()):
-                # The directory the sockets are in, which a fenced CLI is let reach.
-                first = (self._carried_to(through, bridged=bridged)[0],)
-            elif not self._shelf.empty():
-                first = (str(Path(self._shelf.where()) / "bin"),)
             projects = self._projecting(provider)
             brings = self._bringing(projects)
             profile = named(self.backend)
@@ -6124,100 +6111,13 @@ class AgentBase(ABC):
                 installs=installing(self.backend),
                 brings=brings,
                 tells=str(self._telling()) if brings else "",
-                paths=tuple(dict.fromkeys((*anchor.paths, *first))),
             )
-        import sys
-
         from hmz.coganchor.anchor import elsewhere
 
-        execs, paths = list(anchor.local_execs), list(anchor.local_paths)
-        ahead = list(anchor.paths)
-        if not (self._toolbox.empty() or self.pipes_tools):
-            # Humanize here, or the `coganchor` of a harness elsewhere: what the CLI is told.
-            execs.append(self._toolbox.command()[0])
-        through = self._carrier(anchor)
-        bridged = not (self._toolbox.empty() or self.pipes_tools)
-        if through is not None and (bridged or not self._shelf.empty()):
-            # The sockets and the scripts are that machine's, in a directory its anchor keeps,
-            # and so is what a script runs; neither is reached through a PATH said from here.
-            there, exe = self._carried_to(through, bridged=bridged)
-            paths.append(there)
-            if not self._shelf.empty():
-                execs += [there, exe]
-                ahead.append(there)
-        elif through is None and (shelf := self._shelf.where()):
-            # The scripts and the socket are this machine's, and so is what a script runs.
-            execs += [shelf, sys.executable]
-            paths.append(shelf)
-        execs, paths = list(dict.fromkeys(execs)), list(dict.fromkeys(paths))
-        ahead = list(dict.fromkeys(ahead))
-        home = anchor.home
-        if elsewhere(anchor):
-            home = virtual if virtual is not None else self.virtual()
-        if (tuple(execs), tuple(paths), tuple(ahead), home) == (
-            anchor.local_execs,
-            anchor.local_paths,
-            anchor.paths,
-            anchor.home,
-        ):
+        if not elsewhere(anchor):
             return anchor
-        return replace(
-            anchor,
-            local_execs=tuple(execs),
-            local_paths=tuple(paths),
-            paths=tuple(ahead),
-            home=home,
-        )
-
-    def _carrier(self, anchor: AnchorConfig | None = None) -> Carried | None:
-        """What carries the flow's sockets to the machine this agent's CLI runs on.
-
-        One for each machine the agent's turns run on, made the first time a turn there needs
-        it and kept until the agent stops -- a turn still running on one is not cut off by
-        another moving elsewhere; nothing for a CLI that runs here.
-
-        Args:
-          anchor: Where the turn lands, defaulting to where this agent's turns do.
-
-        Returns:
-          It, or None for a CLI on this machine.
-        """
-        from hmz.coganchor.agents.carried import elsewhere
-
-        where = elsewhere(self.anchor if anchor is None else anchor)
-        if where is None:
-            return None
-        target, token = where
-        with self._carrying:
-            held = self._carried.get(target)
-            if held is None:
-                held = self._carried[target] = Carried(target, token)
-                weakref.finalize(self, held.close)
-            return held
-
-    def _carried_to(self, through: Carried, *, bridged: bool) -> tuple[str, str]:
-        """The flow's tools and command lines, carried to the machine `through` carries to.
-
-        Args:
-          through: What carries their sockets there.
-          bridged: Whether the CLI reaches the tools through a bridge it starts.
-
-        Returns:
-          The directory there the sockets and the command lines are in, and the `coganchor`
-          there that reaches them.
-
-        Raises:
-          Uncarried: If the sockets cannot be carried there.
-        """
-        from hmz.coganchor.agents import clis, tools
-
-        exe, programs = "", {}
-        if bridged:
-            exe, _ = through.socket(tools.SOCKET, self._toolbox.address())
-        if not self._shelf.empty():
-            exe, at = through.socket(clis.SOCKET, self._shelf.address())
-            programs = self._shelf.programs(exe, at)
-        return through.stock(programs), exe
+        home = virtual if virtual is not None else self.virtual()
+        return anchor if home == anchor.home else replace(anchor, home=home)
 
     def _bringing(
         self, projects: Sequence[tuple[str, str]]
@@ -6360,10 +6260,7 @@ class AgentBase(ABC):
             sweep()
         self._toolbox.close()
         self._shelf.close()
-        with self._carrying:
-            carried, self._carried = list(self._carried.values()), {}
-        for one in carried:
-            one.close()
+        self._callbacks.close()
 
     def watch(
         self, listener: Callable[[AgentBase, SessionBase | None, Event], None]

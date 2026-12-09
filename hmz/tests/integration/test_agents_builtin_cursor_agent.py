@@ -600,7 +600,11 @@ def test_the_flows_tools_are_a_user_level_server_in_the_virtual_home(
 
     servers = seen[0]["mcpServers"]
     assert sorted(servers) == ["humanize", "mine"]
-    assert "--at" in servers["humanize"]["args"]
+    assert [servers["humanize"]["command"], *servers["humanize"]["args"]] == [
+        "coganchor",
+        "internal",
+        "tools",
+    ]
     assert seen[1] == theirs
     assert json.loads((real / "mcp.json").read_text(encoding="utf-8")) == theirs
     assert "--approve-mcps" not in spawner.last.args
