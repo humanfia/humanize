@@ -78,30 +78,6 @@ PROFILES: tuple[AgentProfile, ...] = (
         name="omp",
         state_paths=("~/.omp",),
     ),
-    # opencode and mimocode are one program under two names, and each keeps its install, its
-    # settings, its cached model catalogue and the database its sessions are rows of in four
-    # directories of its own -- and the locks it takes around refreshing that catalogue in a
-    # fifth.
-    AgentProfile(
-        name="opencode",
-        state_paths=(
-            "~/.opencode",
-            "~/.config/opencode",
-            "~/.local/share/opencode",
-            "~/.cache/opencode",
-            "~/.local/state/opencode",
-        ),
-    ),
-    AgentProfile(
-        name="mimo",
-        state_paths=(
-            "~/.mimocode",
-            "~/.config/mimocode",
-            "~/.local/share/mimocode",
-            "~/.cache/mimocode",
-            "~/.local/state/mimocode",
-        ),
-    ),
 )
 
 _BY_NAME = {profile.name: profile for profile in PROFILES}
