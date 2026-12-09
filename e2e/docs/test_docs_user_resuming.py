@@ -109,7 +109,9 @@ def test_an_ended_epic_is_resumed_in_the_app(world: World) -> None:
         # Stopped before its record is drawn: a running epic's panel counts its seconds.
         world.stop(new)
         _open(page, new)
-        page.get_by_role("tab", name="Epic").click()
+        details = page.locator("[data-hmz=pane-details]")
+        if details.get_attribute("aria-pressed") != "true":
+            details.click()
         origin = page.get_by_role("link", name=name)
         origin.scroll_into_view_if_needed()
         expect(origin).to_be_visible()

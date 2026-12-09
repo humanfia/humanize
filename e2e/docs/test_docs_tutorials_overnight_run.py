@@ -9,7 +9,7 @@ by naming it: `uv run pytest e2e/docs/test_docs_tutorials_overnight_run.py`.
 
 A price list is staged here, since the world comes with none and a cost limit on a model
 nobody prices says so on screen: a file of made-up list prices for the stand-in's models,
-read as `HUMANIZE_PRICES` names it.
+named by the setting `prices`.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from e2e.web.doubles_browser import go
 from hmz.coganchor import prices
 from hmz.tui.flows import Flows
 from hmz.tui.pick import Configures, Confirms, Leaves
+from tests.homes import setting
 from tests.integration.doubles_tui import on, onto, shows, until
 
 if TYPE_CHECKING:
@@ -78,10 +79,13 @@ def _prices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             }
         )
     )
-    monkeypatch.setenv("HUMANIZE_PRICES", str(at))
+    setting("prices", value=str(at))
     # One list is held per process, fetched at most once an hour: a scene run after another
     # that fetched its own has this one fetched into its home, where none is kept, and is
     # not left with a cost limit over a model nobody prices, which never ends its epic.
+    # A fetch an earlier scene left going lands after this one's list is set, and serves
+    # the list it fetched in its place: it is let land first.
+    vars(prices)["_idle"].wait(60)
     monkeypatch.setattr(prices, "_listing", None)
     monkeypatch.setattr(prices, "_read_from", None)
     monkeypatch.setattr(prices, "_tried", 0.0)
@@ -276,7 +280,7 @@ def test_a_person_says_they_are_away_in_the_app(world: World) -> None:
         # its screenshot, and the reel is taken again from where it began.
         for left in (2, 1, 0):
             reel = shots.Reel(f"{_PAGE}-app-away", window="desktop")
-            people = page.get_by_role("tab", name="People")
+            people = page.locator("[data-hmz=pane-people]")
             reel.web(page, hold=1.4, pointer=people, click=True)
             people.click()
             away = page.get_by_role("button", name="Away for all")
@@ -293,7 +297,7 @@ def test_a_person_says_they_are_away_in_the_app(world: World) -> None:
                     raise
                 back.click()
                 expect(away).to_be_visible()
-                page.get_by_role("tab", name="Epic").click()
+                page.locator("[data-hmz=pane-details]").click()
             else:
                 break
     world.stop(name)

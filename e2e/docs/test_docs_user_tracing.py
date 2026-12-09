@@ -261,7 +261,7 @@ def test_the_switches_in_the_app(world: World) -> None:
     with world.page(desktop=True) as page:
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        picker = view.locator("[data-hmz=flow-picker]")
+        picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         picker.click()
         flow = page.get_by_text("rlar", exact=True).first

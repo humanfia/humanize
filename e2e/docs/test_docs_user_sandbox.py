@@ -174,7 +174,7 @@ def test_the_app_shows_what_the_fence_refused(world: World) -> None:
         thread = page.locator("[data-hmz=thread]")
         expect(thread).to_contain_text("refused")
         # The panel shut, and the command opened to what it really printed.
-        page.get_by_role("button", name="Toggle panel").click()
+        page.locator("[data-hmz=pane-details]").click()
         page.wait_for_timeout(800)
         thread.get_by_text("Bash:").first.click()
         page.wait_for_timeout(800)

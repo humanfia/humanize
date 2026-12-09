@@ -185,7 +185,7 @@ def test_a_flow_is_installed_in_the_app(world: World, tmp_path: Path) -> None:
         tab = page.get_by_role("tab", name="Flowverses")
         reel.web(page, hold=1.4, pointer=tab, click=True)
         tab.click()
-        expect(page.get_by_text("stateful_ralph")).to_be_visible()
+        expect(page.get_by_text("stateful_ralph", exact=True)).to_be_visible()
         row = page.locator('[data-hmz="release"][data-flow="rlar"]')
         install = row.get_by_role("button", name="Install", exact=True)
         expect(install).to_be_visible()
@@ -236,7 +236,7 @@ def test_a_flowverse_is_added_in_the_app(world: World, tmp_path: Path) -> None:
     _released(tmp_path, "0.1.0")
     with world.page(desktop=True) as page:
         go(page, "/flows?tab=verses")
-        expect(page.get_by_text("stateful_ralph")).to_be_visible()
+        expect(page.get_by_text("stateful_ralph", exact=True)).to_be_visible()
         reel = shots.Reel(f"{_PAGE}-add", window="desktop")
         add = page.get_by_role("button", name="Add flowverse")
         reel.web(page, hold=1.3, pointer=add, click=True)

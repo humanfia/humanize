@@ -270,9 +270,9 @@ def test_the_question_is_asked_and_answered_in_the_app(world: World) -> None:
     with world.page(desktop=True) as page:
         # Started as the page says: New epic, the flow, one limit, the task, Send.
         go(page, "/new")
-        page.get_by_role("button", name=re.compile("^flow ")).click()
+        page.get_by_role("button", name=re.compile("^Flow: ")).click()
         page.get_by_role("menuitem", name=re.compile("sign_off")).click()
-        expect(page.get_by_role("button", name="flow @local/sign_off")).to_be_visible()
+        expect(page.get_by_role("button", name="Flow: @local/sign_off")).to_be_visible()
         expect(page.get_by_role("textbox", name="Task")).to_have_attribute(
             "placeholder", re.compile("sign_off")
         )

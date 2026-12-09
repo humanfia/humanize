@@ -189,8 +189,13 @@ def test_the_command_line_shows_every_version(world: World, tmp_path: Path) -> N
         text=True,
         check=True,
     ).stdout
-    # In order newest first, then the tag out of order, then what was skipped.
-    shown = [line.split()[1] for line in said.splitlines() if "@team/review" in line]
+    # In order newest first, then the tag out of order, then what was skipped. A version's
+    # line starts with its flow; the entry points under them are indented.
+    shown = [
+        line.split()[1]
+        for line in said.splitlines()
+        if line.startswith("@team/review ")
+    ]
     assert shown == ["v0.3.0-rc.1", "v0.2.0", "v0.1.0", "nightly"], said
     assert "nightly *" in said, said
     assert "1 skipped" in said, said

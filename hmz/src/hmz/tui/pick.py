@@ -2477,6 +2477,41 @@ def params_of(flow: str, kept: Mapping[str, Any]) -> BaseModel | None:
         return None
 
 
+def params_refused(
+    flow: str, params: Mapping[str, Any], daemon: str | None = None
+) -> str:
+    """Why a flow's own params class refuses what it is set up with, or "" where it takes it.
+
+    The class this interface holds is read back from the JSON schema the daemon answers, so
+    a validator of the flow's own -- one combination it will not run -- is not in it: the
+    daemon, which holds the flow, reads the params through the class itself
+    (`flows.params`).
+
+    Args:
+      flow: The flow, by the name it is offered under.
+      params: Its params, as the held class writes them.
+      daemon: The daemon to ask, as :func:`declaration` takes it.
+
+    Returns:
+      The refusal in the flow's words, or "" -- for params it takes, and for a daemon that
+      could not be asked, where the start says what it would have.
+    """
+    from hmz.rpc import Code, RpcError
+
+    daemon = daemon or LOCAL_DAEMON
+    try:
+        _rpc(
+            daemon,
+            "flows.params",
+            {**_machine_wide(daemon), "flow": flow, "params": dict(params)},
+        )
+    except _UNREACHED as why:
+        refused = why.__cause__
+        if isinstance(refused, RpcError) and refused.code == Code.REFUSED:
+            return refused.message
+    return ""
+
+
 #: The units a duration is written back in, largest first, in microseconds. Days and not
 #: weeks: `12d` is read at a glance where `1w5d` has to be added up.
 _WRITTEN_IN = (("d", 86_400_000_000), ("h", 3_600_000_000), ("m", 60_000_000))
@@ -3659,6 +3694,7 @@ class Configures(Drafts["BaseModel"]):
         *,
         asked: str = "",
         about: str = "",
+        checks: Callable[[Mapping[str, Any]], str] | None = None,
     ) -> None:
         """Initializes the setting up.
 
@@ -3670,9 +3706,13 @@ class Configures(Drafts["BaseModel"]):
             other thing asked this way -- what a run of the flow may spend, which is a
             question about the run rather than about the flow and has to say so.
           about: The line under it, or "" for the one setting a flow up carries.
+          checks: What else to ask of what the model takes before it is answered with: why
+            it is refused, or "". None for nothing more -- a model held whole, as a budget's
+            is, has said everything already.
         """
         super().__init__()
         self._flow = flow
+        self._checks = checks
         self._asked = asked
         self._about = about
         self._model = model
@@ -3984,12 +4024,19 @@ class Configures(Drafts["BaseModel"]):
                 if read == given:
                     raise
                 taken = self._model.model_validate(read)
-            self.dismiss(taken)
         except ValidationError as refused:
             first = refused.errors()[0]
             where = ".".join(str(part) for part in first.get("loc") or ())
             self._wrong = f"{where}: {first['msg']}" if where else str(first["msg"])
             self._fill()
+            return
+        if self._checks is not None and (
+            why := self._checks(json.loads(taken.model_dump_json()))
+        ):
+            self._wrong = why
+            self._fill()
+            return
+        self.dismiss(taken)
 
 
 class Picks(Sheet[str]):

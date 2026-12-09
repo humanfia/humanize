@@ -15,15 +15,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-import tomlkit
 from playwright.sync_api import expect
 
 from e2e.docs import shots
 from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
-from hmz import config
 from hmz.tui.flows import Flows
 from hmz.tui.pick import Agent, Configures, Confirms
+from tests.homes import setting
 from tests.integration.doubles_tui import on, onto, screen, shows
 
 if TYPE_CHECKING:
@@ -143,23 +142,17 @@ def _staged(world: World) -> None:
     flows = world.workspace / ".hmz" / "flows"
     flows.mkdir(parents=True, exist_ok=True)
     write_flow(flows / "review_loop", _FLOW)
-    settings = config() / "settings.toml"
-    assert not settings.exists(), "the made-up home has settings of its own to keep"
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(
-        tomlkit.dumps(
+    # Beside what the made-up home's settings hold already.
+    setting(
+        "backup",
+        "targets",
+        value=[
             {
-                "backup": {
-                    "targets": [
-                        {
-                            "name": "offsite",
-                            "url": "git@github.com:alex/epic-backups.git",
-                            "policies": ["end"],
-                        }
-                    ]
-                }
+                "name": "offsite",
+                "url": "git@github.com:alex/epic-backups.git",
+                "policies": ["end"],
             }
-        )
+        ],
     )
     world.says(_SAYS)
 
@@ -206,7 +199,7 @@ def test_an_epic_is_set_up_in_the_app(world: World) -> None:
     with world.page(desktop=True, height=940) as page:
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        picker = view.locator("[data-hmz=flow-picker]")
+        picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         expect(view.get_by_text("Asking…")).to_have_count(0)
         picker.click()

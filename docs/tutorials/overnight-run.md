@@ -59,9 +59,9 @@ Type `/afk` and press <kbd>enter</kbd>.
 
 The status line now starts with `afk`. Normally, a flow that asks a person a question waits for an answer. While you are away, `hmz` answers each question immediately with an empty response so the epic keeps running.
 
-In the app, open the **People** tab in the side panel and click **Away for all**. This tab appears only when the flow includes a person. `stateful_ralph` has none, so the picture shows a flow with a reviewer.
+In the app, click **People** in the epic's bar to open its pane, and click **Away for all**. The button appears only when the flow includes a person. `stateful_ralph` has none, so the picture shows a flow with a reviewer.
 
-![The People tab is opened and Away for all is clicked](/shots/tutorials-overnight-run-app-away.svg)
+![The People pane is opened and Away for all is clicked](/shots/tutorials-overnight-run-app-away.svg)
 
 ## 4. Leave it running
 

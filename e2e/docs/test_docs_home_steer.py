@@ -329,7 +329,7 @@ def _steered(world: World, page: Page, reel: shots.Reel, *, folded: bool) -> Non
     go(page, f"/epics/{name}")
     go(page, thread)
     if folded:
-        page.get_by_role("button", name="Toggle panel").click()
+        page.locator("[data-hmz=pane-details]").click()
     expect(box).to_have_attribute("placeholder", f"Message {actor}/1")
     expect(log.get_by_text("pytest -q")).to_have_count(3)
     expect(page.get_by_text("began just now")).to_have_count(0)

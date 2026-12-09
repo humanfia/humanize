@@ -163,7 +163,7 @@ Start the flow in the app or `hmz` to see questions appear as the flow runs. See
 
 ## Handle nobody being there
 
-Check `human.away` to see if no person is present to answer. This state can change during a run. A role is away when the epic runs via `hmz exec`, when the person enables `/afk` in the terminal or clicks **Away** on the **People** tab, or when the run starts from the SDK without an outworlder driver or from `run_fake` without `outworlder`.
+Check `human.away` to see if no person is present to answer. This state can change during a run. A role is away when the epic runs via `hmz exec`, when the person enables `/afk` in the terminal or clicks **Away** in the **People** pane, or when the run starts from the SDK without an outworlder driver or from `run_fake` without `outworlder`.
 
 When the role is away, `run` returns immediately:
 

@@ -236,6 +236,21 @@ class _Devbox:
     secret: str
 
 
+def _free(port: int) -> None:
+    """Waits for a port the page's pictures name to be let go of by a scene before this one."""
+    deadline = time.monotonic() + 30
+    while True:
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise
+            else:
+                return
+        time.sleep(0.2)
+
+
 @contextlib.contextmanager
 def _devbox(world: World) -> Generator[_Devbox]:
     """Another machine's daemon, listening on a TCP port, until the block ends.
@@ -259,6 +274,7 @@ def _devbox(world: World) -> Generator[_Devbox]:
         # Short, as a socket's path under it must be.
         TMPDIR=tempfile.mkdtemp(prefix="d", dir=str(base)),
     )
+    _free(_LISTENS)
     serving = subprocess.Popen(
         [
             sys.executable,
@@ -320,8 +336,7 @@ def test_another_machine_is_added_by_its_secret(world: World) -> None:
             "Reach over TCP"
         )
         form.get_by_label("Name").fill(_DEVBOX)
-        form.get_by_label("Host").fill(_DEVBOX)
-        form.get_by_label("Port").fill(str(devbox.port))
+        form.get_by_label("Address").fill(f"{_DEVBOX}:{devbox.port}")
         form.get_by_label("Secret").fill(devbox.secret)
         add = form.get_by_role("button", name="Add", exact=True)
         add.scroll_into_view_if_needed()

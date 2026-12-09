@@ -17,8 +17,7 @@ and what came of it, and opened it only says its input again.
 Run it by naming it: `uv run pytest e2e/docs/test_docs_home_replay.py`.
 
 A price list is staged, since the world comes with none and a run nobody prices says no
-cost: a file of made-up list prices for the stand-in's models, read as `HUMANIZE_PRICES`
-names it.
+cost: a file of made-up list prices for the stand-in's models, named by the setting `prices`.
 
 What is left out, and why. The desk's panel is shut: under its figures it says the epic's id
 and where it is written and worked, with no way to fold that, and at this window's height
@@ -38,6 +37,7 @@ from playwright.sync_api import expect
 from e2e.docs import home, shots
 from e2e.web.doubles_browser import go
 from hmz.coganchor import prices
+from tests.homes import setting
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -148,8 +148,11 @@ def _prices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             }
         )
     )
-    monkeypatch.setenv("HUMANIZE_PRICES", str(at))
+    setting("prices", value=str(at))
     # One list is held per process: a scene run after another reads its own, not the last's.
+    # A fetch an earlier scene left going lands after this one's list is set, and serves
+    # the list it fetched in its place: it is let land first.
+    vars(prices)["_idle"].wait(60)
     monkeypatch.setattr(prices, "_listing", None)
     monkeypatch.setattr(prices, "_read_from", None)
     monkeypatch.setattr(prices, "_tried", 0.0)
@@ -231,7 +234,7 @@ def test_a_finished_run_is_read_back_at_a_desk(world: World) -> None:
         _ended(page, name)
         # The panel beside it says where the epic is written and where it worked, under its
         # figures and with no way to fold that: shut, so that no path is in the picture.
-        page.get_by_role("button", name="Toggle panel").click()
+        page.locator("[data-hmz=pane-details]").click()
         side = page.locator("[data-hmz=sidebar]")
         epic = side.locator("[data-hmz=epic]")
         bar = page.locator("[data-hmz=graph] [data-hmz=graph-session]").first
@@ -272,7 +275,7 @@ def test_a_finished_run_is_read_back_on_a_phone(world: World) -> None:
         _swiped(page, heads, -60)
         _swiped(page, heads, _middle(heads)[1] - (bar["y"] + bar["height"] + _HEADS))
         _still(page)
-        panel = page.get_by_role("button", name="Toggle panel")
+        panel = page.locator("[data-hmz=pane-details]")
         reel = shots.Reel("home-replay-phone")
         reel.web(page, hold=2.8, pointer=panel, click=True)
         panel.click()

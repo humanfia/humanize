@@ -190,7 +190,9 @@ def test_an_epic_is_stopped_in_the_app(world: World) -> None:
         _look(page, "a2-asked")
         reel.web(page, hold=1.8, pointer=yes, click=True, caption="it asks first")
         yes.click()
-        expect(page.get_by_role("button", name="Export")).to_be_visible(timeout=60_000)
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_have_count(
+            0, timeout=60_000
+        )
         expect(page.get_by_text("Reading its turns")).to_have_count(0)
         expect(_row(page).get_by_text("Stopped")).to_be_visible(timeout=30_000)
         page.wait_for_timeout(600)

@@ -295,9 +295,11 @@ def test_the_person_switches_to_the_plain_form_and_back(world: World) -> None:
         expect(frame.get_by_role("button", name="Approve")).to_be_visible()
         # The list of sessions in place of the graph, which is what a reel of it weighs.
         page.get_by_role("button", name="List", exact=True).click()
+        # The panel beside the epic put away: the epic's own column is then the whole view.
+        page.locator("[data-hmz=pane-details]").click()
         page.wait_for_timeout(800)
         switch = card.get_by_role("button", name="Plain form")
-        reel = shots.Reel(f"{_PAGE}-switch", clip=page.locator(".work"), pad=0)
+        reel = shots.Reel(f"{_PAGE}-switch", clip=page.locator(".view-epic"), pad=0)
         reel.web(page, hold=2.4, pointer=switch, click=True, poster=True)
         switch.click()
         expect(card.get_by_role("radio", name="approve")).to_be_visible()

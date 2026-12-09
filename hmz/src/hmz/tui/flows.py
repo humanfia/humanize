@@ -87,6 +87,7 @@ from .pick import (
     iffy,
     params_model,
     params_of,
+    params_refused,
     read_drivers,
     read_machines,
     setting,
@@ -2049,6 +2050,7 @@ class Flows(Drafts[Chosen]):
                         self._flow,
                         model,
                         self._params if isinstance(self._params, model) else None,
+                        checks=partial(params_refused, self._flow),
                     )
                 )
                 if held is not None:

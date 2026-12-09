@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import datetime
 import enum
+import html
 import math
+import re
 from typing import TYPE_CHECKING, Any, Literal, cast
 from unittest import mock
 
@@ -24,7 +26,7 @@ from hmz.tui import pick
 from tests.unit.tui import doubles_u14 as doubles
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
 
 class _Params(BaseModel):
@@ -79,6 +81,12 @@ class _Daemon:
         self.asked: list[str] = []
 
     def call(self, method: str, params: dict[str, Any], **_: object) -> Any:
+        if method == "flows.params":
+            # The flow's own class refuses a message without a commit.
+            given = dict(params["params"])
+            if given.get("message") and not given.get("commit"):
+                raise RpcError(400, "Value error, a message needs commit=true")
+            return {"params": given}
         assert method == "flows.get"
         name = str(params["name"])
         self.asked.append(name)
@@ -498,3 +506,45 @@ async def test_a_param_left_blank_that_is_unset_by_default_stays_unset(
         form.applied()
         await pilot.pause()
     assert answers == [taken]
+
+
+async def test_what_the_flow_itself_refuses_is_said_on_the_sheet_and_answers_nothing() -> (
+    None
+):
+    from textual.app import App
+
+    asked: list[Mapping[str, Any]] = []
+
+    def checks(params: Mapping[str, Any]) -> str:
+        asked.append(params)
+        return "Value error, a message needs commit=true" if params["cost"] else ""
+
+    form = pick.Configures("loop", _Capped, None, checks=checks)
+    answers: list[BaseModel | None] = []
+
+    class _Host(App[None]):
+        def on_mount(self) -> None:
+            self.push_screen(form, answers.append)
+
+    host = _Host()
+    async with host.run_test() as pilot:
+        await pilot.pause()
+        form.dropped("cost", "1.5")
+        form.applied()
+        await pilot.pause()
+        assert answers == []
+        cells = re.findall(r"<text[^>]*>([^<]*)</text>", host.export_screenshot())
+        drawn = html.unescape("".join(cells)).replace("\xa0", " ")
+        assert "a message needs commit=true" in drawn
+        form.dropped("cost", "")
+        form.applied()
+        await pilot.pause()
+    assert answers == [_Capped()]
+    assert asked[0]["cost"] == 1.5
+
+
+def test_params_are_refused_in_the_words_the_daemon_refused_them_with() -> None:
+    refused = pick.params_refused("loop", {"message": "Add it"})
+
+    assert refused == "Value error, a message needs commit=true"
+    assert pick.params_refused("loop", {"message": "Add it", "commit": True}) == ""

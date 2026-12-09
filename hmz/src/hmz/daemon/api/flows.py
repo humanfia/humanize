@@ -102,6 +102,16 @@ def offered(hmz: Any, name: str, *, own: bool = True) -> dict[str, Any]:
     Raises:
       RpcError: 404, if it is not on offer there or will not load.
     """
+    _offers(hmz, name, own=own)
+    return declared(hmz, name)
+
+
+def _offers(hmz: Any, name: str, *, own: bool) -> None:
+    """Refuses a flow not on offer in a workspace, as :func:`offered` names one.
+
+    Raises:
+      RpcError: 404, if it is not on offer there.
+    """
     names = {one.name for one in _on_offer(hmz, own=own)}
     meant = _nearest(hmz, name, names)
     # A flow of one entry point is offered bare, and named by its key as well: its ref.
@@ -119,7 +129,6 @@ def offered(hmz: Any, name: str, *, own: bool = True) -> dict[str, Any]:
                 f"name one as {name}:<key>.",
             )
         raise RpcError(Code.NOT_FOUND, f"{name} is not a flow on offer here.")
-    return declared(hmz, name)
 
 
 def _nearest(hmz: Any, name: str, names: set[str]) -> str:
@@ -445,6 +454,46 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def params_read(
+    hmz: Any, name: str, params: Mapping[str, Any] | None, *, own: bool = True
+) -> dict[str, Any]:
+    """What a flow is set up with, read through the flow's own params class.
+
+    The class is the flow's, validators and all, so a combination it refuses is refused here
+    in its own words -- which a client holding only its JSON schema cannot say.
+
+    Args:
+      hmz: Humanize, for the workspace.
+      name: The flow, as it is offered.
+      params: Its params, field by field, or None for none given.
+      own: Whether the workspace's own flows are on offer, as :func:`offered` takes it.
+
+    Returns:
+      The params as the class writes them back, under `params`.
+
+    Raises:
+      RpcError: 404, as :func:`declared`, for a flow not on offer or that will not load;
+        400 with the first error the class raised, as `<field>: <message>`.
+    """
+    from pydantic import ValidationError
+
+    # Only a flow on offer, never a path or a repository a client names: loading one runs it.
+    _offers(hmz, name, own=own)
+    try:
+        flow = hmz.flows.declared(name)
+    except Exception as why:
+        raise RpcError(Code.NOT_FOUND, f"{name} cannot be set up: {why}") from why
+    try:
+        taken = flow.params.model_validate(dict(params or {}))
+    except ValidationError as why:
+        first = why.errors(include_url=False)[0]
+        where = ".".join(str(part) for part in first.get("loc") or ())
+        raise _refused(
+            f"{where}: {first['msg']}" if where else str(first["msg"])
+        ) from why
+    return {"params": json.loads(taken.model_dump_json())}
+
+
 def _refused(why: str) -> RpcError:
     return RpcError(Code.REFUSED, why)
 
@@ -563,6 +612,11 @@ def _get(call: Call) -> dict[str, Any]:
     return offered(hmz, call.params["name"], own=own)
 
 
+def _params(call: Call) -> dict[str, Any]:
+    hmz, own = _read(call)
+    return params_read(hmz, call.params["flow"], call.params.get("params"), own=own)
+
+
 def _backends(call: Call) -> dict[str, Any]:
     from pathlib import Path
 
@@ -581,4 +635,5 @@ METHODS: Mapping[str, Handler] = {
     "flows.setup": _setup,
     "flows.fork": lambda call: forked(_hmz(call), call.params["flow"]),
     "flows.check": lambda call: checked(_holding(call), call.params),
+    "flows.params": _params,
 }

@@ -117,6 +117,7 @@ def test_each_family_names_the_methods_it_calls() -> None:
         "flows.backends",
         "flows.setup",
         "flows.check",
+        "flows.params",
         "flows.fork",
     )
     assert (
@@ -532,4 +533,18 @@ def test_a_directory_is_listed_and_a_path_completed(client: mock.Mock) -> None:
     assert Paths(client).complete("~/co") == ["~/code/", "~/cold/"]
     client.call.assert_called_once_with(
         "paths.complete", {"typed": "~/co"}, idem=None, seconds=None
+    )
+
+
+def test_params_are_read_through_the_flows_own_class(client: mock.Mock) -> None:
+    client.call.return_value = {"params": {"commit": True, "message": "Add it"}}
+
+    taken = Flows(client).params("polish", {"commit": "on", "message": "Add it"})
+
+    assert taken == {"commit": True, "message": "Add it"}
+    client.call.assert_called_once_with(
+        "flows.params",
+        {"flow": "polish", "params": {"commit": "on", "message": "Add it"}},
+        idem=None,
+        seconds=None,
     )

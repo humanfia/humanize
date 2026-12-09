@@ -215,7 +215,10 @@ def test_the_flow_is_started_watched_and_done(world: World, tmp_path: Path) -> N
 
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        expect(view.locator("[data-hmz=flow-picker] b")).to_have_text(_FLOW)
+        # A new epic opens on no flow: the one just installed is picked under the box.
+        view.locator("[data-hmz=start] [data-hmz=flow]").click()
+        page.get_by_role("menu", name="Flow").get_by_text(_FLOW, exact=True).click()
+        expect(view.locator("[data-hmz=start] [data-hmz=flow] b")).to_have_text(_FLOW)
         expect(view.get_by_text("reviewer", exact=True)).to_be_visible()
         expect(view.get_by_text("Asking…")).to_have_count(0)
         view.get_by_label("Longest it may take, in minutes").fill("10")

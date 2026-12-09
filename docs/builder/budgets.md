@@ -174,7 +174,7 @@ function = "__init__:drafted"
 
 `drafted` uses the same imports, `Agents`, and `Envs` as `capped`. `polish` loops until it spends its 300 tokens. Its next turn raises `OutputTokensExceeded`, which exits `polish` and reaches `drafted` at the `await`. `drafted` catches it and continues. An exception raised for a called flow's budget always has `own` set to `False`.
 
-In the app, the **Epic** tab lists the call under **Called flows** as `stopped`, while the epic itself finishes as done.
+In the app, the epic's **Details** pane lists the call under **Called flows** as `stopped`, while the epic itself finishes as done.
 
 ![Humanize Desktop with the finished epic: the Epic tab lists the called flow drafted:polish as stopped, and the epic is done](/shots/builder-budgets-called.svg)
 

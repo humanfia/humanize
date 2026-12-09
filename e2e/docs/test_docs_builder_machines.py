@@ -78,14 +78,19 @@ from hmz.flows import (
     EnvCollection,
     FlowContext,
     FlowParams,
+    ForkAgentMixin,
     GitWorktreeEnvMixin,
     LocalEnv,
     flow,
 )
 
 
+class Coder(Agent, ForkAgentMixin):
+    """Its session is carried into a worktree for a later turn."""
+
+
 class Agents(AgentCollection):
-    coder: Agent
+    coder: Coder
 
 
 class Workspace(LocalEnv, GitWorktreeEnvMixin):

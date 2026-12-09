@@ -81,6 +81,9 @@ def _priced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *models: str) -> No
     )
     setting("prices", value=str(at))
     # One list is held per process: a scene run after another reads its own, not the last's.
+    # A fetch an earlier scene left going lands after this one's list is set, and serves
+    # the list it fetched in its place: it is let land first.
+    vars(prices)["_idle"].wait(60)
     monkeypatch.setattr(prices, "_listing", None)
     monkeypatch.setattr(prices, "_read_from", None)
     monkeypatch.setattr(prices, "_tried", 0.0)

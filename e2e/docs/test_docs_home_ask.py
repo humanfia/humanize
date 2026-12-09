@@ -263,7 +263,7 @@ def test_a_question_is_answered_at_a_desk(world: World) -> None:
         name = _asked(world, page, short=False)
         # The thread and the question under it are the picture: the panel beside them is
         # folded, and the sidebar's list of the epic's sessions, which is not what moves.
-        page.get_by_role("button", name="Toggle panel").click()
+        page.locator("[data-hmz=pane-details]").click()
         page.get_by_role("button", name="Collapse", exact=True).click()
         page.mouse.move(160, 480)
         page.evaluate("document.activeElement?.blur()")

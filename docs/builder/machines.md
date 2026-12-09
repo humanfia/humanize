@@ -111,7 +111,7 @@ To get machines while the flow runs, each with the resources one job needs, decl
 
 ## Move a session between environments
 
-Take the next turn of the same session inside `with` another environment. A session has no environment of its own: each turn works in the default environment of its moment, so the conversation moves with it.
+Take the next turn of the same session inside `with` another environment. A session has no environment of its own: each turn works in the default environment of its moment, so the conversation moves with it. Moving a session into another directory needs `ForkAgentMixin` on the agent's role; without it the turn fails with `CapabilityNotGranted`. See [Branching](/builder/branching) for which harnesses support it.
 
 ::: code-group
 
@@ -122,14 +122,19 @@ from hmz.flows import (
     EnvCollection,
     FlowContext,
     FlowParams,
+    ForkAgentMixin,
     GitWorktreeEnvMixin,
     LocalEnv,
     flow,
 )
 
 
+class Coder(Agent, ForkAgentMixin):
+    """Its session is carried into a worktree for a later turn."""
+
+
 class Agents(AgentCollection):
-    coder: Agent
+    coder: Coder
 
 
 class Workspace(LocalEnv, GitWorktreeEnvMixin):

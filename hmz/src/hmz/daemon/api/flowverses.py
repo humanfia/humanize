@@ -253,9 +253,9 @@ def _machine(workspace: str | None = None) -> Any:
 
 def _changes(change: str) -> Handler:
     def handler(call: Call) -> dict[str, Any]:
-        from .workspaces import going
+        from .workspaces import epics_going
 
-        running = change in _IDLE and bool(going())
+        running = change in _IDLE and epics_going()
         return changed(
             _machine(call.params.get("workspace")),
             change,
