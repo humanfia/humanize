@@ -38,7 +38,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from hmz import machine
 from hmz.coganchor import launch, providers
@@ -191,11 +191,9 @@ def offered(cli: str, provider: str = "") -> tuple[Model, ...]:
         # to know, and it runs as whoever installed it configured it. One row so that an
         # agent can be configured at all.
         return (Model(profile.efforts[0], profile.efforts, profile.swarms),)
-    if not found and profile is not None and profile.name in _ADVISORY:
-        return tuple(
-            Model(name, profile.efforts, profile.swarms)
-            for name in _ADVISORY[profile.name]
-        )
+    advisory = _asked_how(profile.name).advisory if profile is not None else ()
+    if not found and profile is not None and advisory:
+        return tuple(Model(name, profile.efforts, profile.swarms) for name in advisory)
     return found
 
 
@@ -277,7 +275,7 @@ def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, 
     profile = named(cli)
     if profile is None:
         raise ValueError(f"{cli}: no such coding agent")
-    reading = _READING.get(profile.name)
+    reading = _asked_how(profile.name).read
     if reading is None:
         raise ValueError(f"{profile.name} has no way of being asked what it runs")
     held = providers.find(profile.name, provider) if provider else None
@@ -344,7 +342,7 @@ def _routed(profile: Profile, held: Provider) -> list[Model]:
     """
     from hmz.coganchor.gateway import prefix
 
-    ladder = () if profile.name in _UNLADDERED else profile.efforts
+    ladder = () if _asked_how(profile.name).unladdered else profile.efforts
     litellm = named("litellm")
     assert litellm is not None  # noqa: S101 -- one of Humanize's own
     environ = dict(held.env)
@@ -1276,3 +1274,26 @@ _READING: dict[str, Callable[[Profile, Callable[..., str]], list[Model]]] = {
     "opencode": _listed,
     "mimo": _listed,
 }
+
+
+class _Asking(NamedTuple):
+    """How one backend is asked what it runs, from its package or from the tables above."""
+
+    read: Callable[[Profile, Callable[..., str]], list[Model]] | None
+    advisory: tuple[str, ...]
+    unladdered: bool
+
+
+def _asked_how(cli: str) -> _Asking:
+    """How a backend is asked what it runs: its package's :class:`~harnessed.Listing` first.
+
+    A harness driver that can list its models answers for itself; any other backend is
+    answered by :data:`_READING`, :data:`_ADVISORY` and :data:`_UNLADDERED`.
+    """
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(cli, harnessed.CanListModels)
+    if packaged is not None:
+        said = packaged.listing()
+        return _Asking(said.read, said.advisory, said.unladdered)
+    return _Asking(_READING.get(cli), tuple(_ADVISORY.get(cli, ())), cli in _UNLADDERED)

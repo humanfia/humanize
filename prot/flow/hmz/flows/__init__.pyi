@@ -120,6 +120,7 @@ __all__ = [
     "GoalCommandAgentMixin",
     "Graceful",
     "GrokBuildAgent",
+    "HarnessAgent",
     "HarnessContended",
     "HarnessDropped",
     "HarnessError",
@@ -623,34 +624,56 @@ class Agent(Protocol):
         self, fn: HookFn[SessionEndHookParams, SessionEndHookResult] | None
     ) -> None: ...
 
-class HarnessKind(StrEnum):
-    """The harnesses, each valued as the command line names it.
+class _Harnesses(type):
+    def __iter__(cls) -> Iterator[HarnessKind]:
+        """Hmz's own harnesses, `CLAUDE` to `ACP` in the order below."""
 
-    `LITELLM` is a model called directly, chat completions over the session's history,
-    with no shell or filesystem and no tools but the flow's `mcp`-mode tools. `ACP` is a
-    harness a user added, driven over the Agent Client Protocol.
+    def __len__(cls) -> int: ...
+
+class HarnessKind(str, metaclass=_Harnesses):
+    """A harness's id: `[a-z][a-z0-9-]*`, whether or not a harness driver of it is installed.
+
+    Made of the id of one of hmz's own, it is that one's constant below (`is` holds); any
+    other is the id of a harness driver, valued as the command line names it. `LITELLM` is a
+    model called directly, chat completions over the session's history, with no shell or
+    filesystem and no tools but the flow's `mcp`-mode tools. `ACP` is a harness a user added,
+    driven over the Agent Client Protocol.
+
+    Raises:
+        ValueError: Made of anything that is no such id.
     """
 
-    CLAUDE = "claude"
-    CODEX = "codex"
-    CURSOR_AGENT = "cursor-agent"
-    OPENCODE = "opencode"
-    MIMO = "mimo"
-    MCODE = "mcode"
-    QWEN = "qwen"
-    KIMI = "kimi"
-    GROK = "grok"
-    PI = "pi"
-    OMP = "omp"
-    AGY = "agy"
-    DSH = "dsh"
-    LITELLM = "litellm"
-    ACP = "acp"
+    CLAUDE: ClassVar[HarnessKind]
+    CODEX: ClassVar[HarnessKind]
+    CURSOR_AGENT: ClassVar[HarnessKind]
+    OPENCODE: ClassVar[HarnessKind]
+    MIMO: ClassVar[HarnessKind]
+    MCODE: ClassVar[HarnessKind]
+    QWEN: ClassVar[HarnessKind]
+    KIMI: ClassVar[HarnessKind]
+    GROK: ClassVar[HarnessKind]
+    PI: ClassVar[HarnessKind]
+    OMP: ClassVar[HarnessKind]
+    AGY: ClassVar[HarnessKind]
+    DSH: ClassVar[HarnessKind]
+    LITELLM: ClassVar[HarnessKind]
+    ACP: ClassVar[HarnessKind]
+
+    def __new__(cls, value: object) -> HarnessKind: ...  # noqa: PYI034
+    @property
+    def value(self) -> str:
+        """The id, as a `str`."""
+
+    @property
+    def name(self) -> str:
+        """The constant's name for one of hmz's own, such as `CURSOR_AGENT`; else the id."""
 
 REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]]
 """Read-only: each `HarnessKind` to the `ReflectiveTool` modes its harness takes.
 
-`cli` for every harness but `litellm`, which has no shell; `mcp` for every harness.
+`cli` for every harness of hmz's own but `litellm`, which has no shell; `mcp` for every one.
+Iterating it is iterating hmz's own; looking up a harness driver's id answers what its
+`hmz.toml`'s `reflective` names, and one no driver answers raises `KeyError`.
 """
 
 HARNESS_AGENTS: Mapping[HarnessKind, type]
@@ -659,7 +682,9 @@ HARNESS_AGENTS: Mapping[HarnessKind, type]
 A harness protocol's bases are exactly the mixins its harness serves. A role typed as
 one asks for that harness: another harness is refused before the epic starts, and with
 `HarnessMismatch` in a nested call. A role typed `Agent` plus mixins takes any harness
-serving them all.
+serving them all. Iterating it is iterating hmz's own; looking up a harness driver's id
+answers a `HarnessAgent` whose `driver` is that id and whose bases are the mixins its
+`hmz.toml`'s `agent-mixins` names, and one no driver answers raises `KeyError`.
 """
 
 # Agent mixins
@@ -746,8 +771,21 @@ class SupervisedAgentMixin(
 
 # Harness protocols
 
+class HarnessAgent(Agent, Protocol):
+    """An agent of one harness, and of no other: the harness driver `driver` names.
+
+    A role typed as a subclass of it setting `driver` to a harness driver's id takes only
+    that harness: another on `-a` is refused before the epic starts, and with
+    `HarnessMismatch` in a nested call. It may be declared only with the agent mixins the
+    driver serves, as its `hmz.toml`'s `agent-mixins` names them; a driver nobody has
+    installed, or one not serving a mixin declared, raises `FlowDefinitionError` as the flow
+    is read. Each harness protocol below is one, `driver` its harness's id.
+    """
+
+    driver: ClassVar[str]
+
 class ClaudeCodeAgent(
-    Agent,
+    HarnessAgent,
     BlockingPreToolUseHookAgentMixin,
     ForkAgentMixin,
     GoalCommandAgentMixin,
@@ -758,9 +796,11 @@ class ClaudeCodeAgent(
     SubagentStopHookAgentMixin,
     AskUserHookAgentMixin,
     Protocol,
-): ...
+):
+    driver: ClassVar[str] = "claude"
+
 class CodexAgent(
-    Agent,
+    HarnessAgent,
     ForkAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
@@ -769,35 +809,48 @@ class CodexAgent(
     SubagentStopHookAgentMixin,
     AskUserHookAgentMixin,
     Protocol,
-): ...
+):
+    driver: ClassVar[str] = "codex"
+
 class CursorAgent(
-    Agent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
-): ...
-class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
-class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol): ...
+    HarnessAgent, SubagentStartHookAgentMixin, SubagentStopHookAgentMixin, Protocol
+):
+    driver: ClassVar[str] = "cursor-agent"
+
+class OpenCodeAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
+    driver: ClassVar[str] = "opencode"
+
+class MiMoCodeAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
+    driver: ClassVar[str] = "mimo"
+
 class MiniMaxCodeAgent(
-    Agent,
+    HarnessAgent,
     SubagentStartHookAgentMixin,
     SubagentStopHookAgentMixin,
     Protocol,
-): ...
+):
+    driver: ClassVar[str] = "mcode"
+
 class QwenCodeAgent(
-    Agent,
+    HarnessAgent,
     BlockingPreToolUseHookAgentMixin,
     ForkInPlaceAgentMixin,
     Protocol,
-): ...
+):
+    driver: ClassVar[str] = "qwen"
+
 class KimiCodeAgent(
-    Agent,
+    HarnessAgent,
     ForkAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,
     AskUserHookAgentMixin,
     Protocol,
-): ...
+):
+    driver: ClassVar[str] = "kimi"
 
-class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+class GrokBuildAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
     """With an `mcp`-mode tool offered, some turns raise `HarnessUnrecoverable`.
 
     Those are a fork's first turn, a turn without network, and every turn of an agent set
@@ -805,24 +858,33 @@ class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, Protocol):
     which. A turn with an `output_schema` or without write access to the workdir runs.
     """
 
-class PiAgent(
-    Agent,
-    ForkInPlaceAgentMixin,
-    SteeringAgentMixin,
-    AskUserHookAgentMixin,
-    Protocol,
-): ...
-class OhMyPiAgent(
-    Agent,
-    ForkInPlaceAgentMixin,
-    SteeringAgentMixin,
-    AskUserHookAgentMixin,
-    Protocol,
-): ...
-class AntigravityAgent(Agent, Protocol): ...
-class DeepSeekHarnessAgent(Agent, GoalCommandAgentMixin, Protocol): ...
+    driver: ClassVar[str] = "grok"
 
-class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
+class PiAgent(
+    HarnessAgent,
+    ForkInPlaceAgentMixin,
+    SteeringAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
+):
+    driver: ClassVar[str] = "pi"
+
+class OhMyPiAgent(
+    HarnessAgent,
+    ForkInPlaceAgentMixin,
+    SteeringAgentMixin,
+    AskUserHookAgentMixin,
+    Protocol,
+):
+    driver: ClassVar[str] = "omp"
+
+class AntigravityAgent(HarnessAgent, Protocol):
+    driver: ClassVar[str] = "agy"
+
+class DeepSeekHarnessAgent(HarnessAgent, GoalCommandAgentMixin, Protocol):
+    driver: ClassVar[str] = "dsh"
+
+class LiteLLMAgent(HarnessAgent, ForkAgentMixin, Protocol):
     """Takes no `env` or `harness_runtime`, and no `cli`-mode tools.
 
     Its `mcp`-mode tools are offered as functions the model's chat completions may call: a
@@ -832,12 +894,16 @@ class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
     100th completion still calls tools fails with `HarnessUnrecoverable`.
     """
 
-class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+    driver: ClassVar[str] = "litellm"
+
+class AcpAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
     """With an `mcp`-mode tool offered, some CLIs raise `HarnessUnrecoverable` on every turn.
 
     Those are the CLIs that say at the handshake they start no MCP server over stdio
     (`"stdio": false` in their `mcpCapabilities`).
     """
+
+    driver: ClassVar[str] = "acp"
 
 # Reflective tools
 

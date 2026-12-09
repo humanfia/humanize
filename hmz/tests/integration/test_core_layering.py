@@ -39,8 +39,24 @@ BOTTOM = ("hmz.atomic", "hmz.model", "hmz.page", "hmz.where")
 #: layer a module is under is its layer, and naming a layer covers every module inside it.
 ALLOWED: dict[str, set[str]] = {
     **{one: set() for one in BOTTOM},
-    # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing.
-    "hmz.coganchor": {"hmz.rpc", "hmz.runtime.telemetry"},
+    # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing; and
+    # what a harness is, which a harness driver says as Humanize's own harnesses do.
+    "hmz.coganchor": {"hmz.harnessdrivers.profile", "hmz.rpc", "hmz.runtime.telemetry"},
+    # What is true of one coding agent CLI: facts, under every layer that reads one.
+    "hmz.harnessdrivers.profile": set(),
+    # The harness driver interface, declared in coganchor and handed out here with the engine
+    # a driver is written with, and the session readers a trace is made of.
+    "hmz.harnessdrivers": {"hmz.coganchor", "hmz.runtime.tracing"},
+    # Humanize's own harness drivers, each found and loaded as any other is: the interface
+    # and the engine, and nothing else.
+    "hmz.harnessdrivers.builtin": {"hmz.harnessdrivers"},
+    # Which harness drivers there are, read off their `hmz.toml`, and loading one: registered
+    # with coganchor's seam, its dependencies installed as an env driver's are.
+    "hmz.runtime.harnessdriving": {
+        "hmz.coganchor",
+        "hmz.runtime.envdriving",
+        "hmz.runtime.flowing.manifest",
+    },
     # An env driver's host, called over its pipe in JSON-RPC: the driver API's models, and
     # the flow API's errors a driver raises, raised again here.
     "hmz.runtime": {"hmz.envdrivers", "hmz.flows", "hmz.rpc"},

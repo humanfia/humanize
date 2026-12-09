@@ -4,7 +4,7 @@ hmz\.sdk\.fakes
 # The modules the offered names are written in: the protocol names no module of the SDK
 # but `hmz.sdk`, and the daemon's own methods (`client`, `daemons`, `families`) are
 # internal to hmz.
-hmz\.sdk\.(client|daemons|envdrivers|epics|faking|families|flows|nous|private|running|settings)(\..+)?
+hmz\.sdk\.(client|daemons|envdrivers|epics|faking|families|flows|harnessdrivers|nous|private|running|settings)(\..+)?
 # A `Refused` is made by hmz and caught by a program; its constructor is hmz's own, and the
 # CLI and the daemon's clients build one.
 hmz\.sdk\.Refused\.__init__

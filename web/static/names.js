@@ -97,8 +97,20 @@ const MODELS = [
   [/^as configured$/, () => t('As configured')],
 ]
 
-/** A harness by its vendor's name for it: `claude` is `Claude Code`; one unknown, as written. */
+/** Each harness by its product name as the daemon last said it (`harnessdrivers.list`), by every name it answers to. */
+const learned = new Map()
+
+/** Takes each harness's product name as `harnessdrivers.list` says it, by its id and its aliases; one saying none keeps what was known. */
+export function learnHarnesses(harnesses) {
+  for (const one of harnesses || []) {
+    if (!one || !one.name) continue
+    for (const each of [one.id, ...(one.aliases || [])]) if (each) learned.set(each, one.name)
+  }
+}
+
+/** A harness by its vendor's name for it: `claude` is `Claude Code`; what the daemon said first, then the table; one unknown, as written. */
 export function harnessName(id) {
+  if (learned.has(id)) return learned.get(id)
   const known = Object.hasOwn(ALIASES, id) ? ALIASES[id] : id
   return Object.hasOwn(HARNESSES, known) ? HARNESSES[known] : id || ''
 }

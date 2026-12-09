@@ -5203,16 +5203,23 @@ class AgentBase(ABC):
         the command it drives by luck: `CursorAgent` drives `cursor-agent`, and the class
         keeps the product's own name while the backend is called what it is installed as.
 
+        A harness driver's agent is the package's id, its driver saying which class it is.
+
         Falling back on the class's own name for a driver that is in no table -- one
         somebody is writing, a stand-in a test drives -- since that is the only thing there
         is to go on and a made-up name would be worse than a guessable one.
         """
+        from hmz.coganchor import harnessed
         from hmz.coganchor.agents import DRIVEN
         from hmz.coganchor.backends import named
 
         held = {cls: name for name, (cls, _) in DRIVEN.items()}
         if (driven := held.get(type(self))) is not None:
             return driven
+        for id_ in harnessed.described():
+            packaged = harnessed.capable(id_, harnessed.HarnessDriver)
+            if packaged is not None and packaged.agent is type(self):
+                return id_
         said = (
             type(self)
             .__name__.removesuffix("Agent")

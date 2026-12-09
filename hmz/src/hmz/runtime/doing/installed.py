@@ -31,6 +31,7 @@ from hmz.coganchor.backends import (
 )
 
 if TYPE_CHECKING:
+    from hmz.coganchor.harnessed import Installing
     from hmz.model.accounts import Model
     from hmz.runtime.doing.accounts import Accounts
 
@@ -99,9 +100,30 @@ def installable(accounts: Accounts) -> dict[str, tuple[Model, ...]]:
     """
     return {
         backend: accounts.models(backend)
-        for backend in _EXTRAS
+        for backend in (*_EXTRAS, *_packaged())
         if _is_here(backend) and not _has_extra(backend)
     }
+
+
+def _installing(backend: str) -> Installing | None:
+    """What a harness driver says installs it, or None for one the tables here answer."""
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(backend, harnessed.CanInstall)
+    return packaged.installing() if packaged is not None else None
+
+
+def _packaged() -> tuple[str, ...]:
+    """The harness drivers wanting modules of this Python: those an extra would be for."""
+    from hmz.coganchor import harnessed
+
+    try:
+        ids = list(harnessed.described())
+    except Exception:  # noqa: BLE001 -- no registry hides no harness of the tables
+        return ()
+    return tuple(
+        one for one in ids if (said := _installing(one)) is not None and said.modules
+    )
 
 
 def adding(backend: str) -> str:
@@ -117,7 +139,12 @@ def adding(backend: str) -> str:
       What is missing, and the command that adds it: the extra of the release running, for a
       Humanize from an index, and its packages for one installed from anywhere else.
     """
-    if (extra := _LINES.get(backend)) is None:
+    said = _installing(backend)
+    if said is not None and said.missing:
+        extra: tuple[str, str] | None = (said.missing, said.requirement)
+    else:
+        extra = _LINES.get(backend) if said is None else None
+    if extra is None:
         return f"install {backend}, then reopen Humanize"
     missing, requirement = extra
     # A Humanize from an index has no `direct_url.json` (PEP 610), and that index has its
@@ -141,9 +168,10 @@ def _is_installed(backend: str) -> bool:
 
 def _has_extra(backend: str) -> bool:
     """Whether the whole of the extra a backend is driven through is installed here."""
+    said = _installing(backend)
     return all(
         importlib.util.find_spec(module) is not None
-        for module in _EXTRAS.get(backend, ())
+        for module in (said.modules if said is not None else _EXTRAS.get(backend, ()))
     )
 
 
@@ -151,7 +179,8 @@ def _is_here(backend: str) -> bool:
     """Whether the program a backend's turns are taken by is on this machine."""
     # dsh is driven through its SDK rather than its CLI, and litellm is a model called from
     # this process, so for neither is there a program to look for.
-    if backend in ("dsh", "litellm"):
+    said = _installing(backend)
+    if said.programless if said is not None else backend in ("dsh", "litellm"):
         return True
     # A CLI somebody added is started by the command they gave rather than by its own name.
     if (added := speaking().get(backend)) is not None:
@@ -180,6 +209,9 @@ def ready_to_open(backend: str, where: Path) -> bool:
       model with no tools is something a flow asks for by name, and never what a prompt
       falls back to doing work with.
     """
+    said = _installing(backend)
+    if said is not None:
+        return said.ready(where) if said.ready is not None else True
     if backend == "litellm":
         return False
     if backend != "dsh":
