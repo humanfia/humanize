@@ -18,12 +18,14 @@ from pydantic import BaseModel
 from hmz.coganchor import providers
 from hmz.coganchor.agents import (
     Failed,
-    QwenCodeAgent,
-    QwenCodeAgentConfig,
     ReflectiveTool,
 )
 from hmz.coganchor.agents.hooks import Moment
 from hmz.coganchor.gateway import gatewayable
+from hmz.harnessdrivers.builtin.qwen.qwen_agent import (
+    QwenCodeAgent,
+    QwenCodeAgentConfig,
+)
 from tests.homes import rehome, setting
 from tests.integration.doubles_agents import (
     CHATTING,

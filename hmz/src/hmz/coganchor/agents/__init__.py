@@ -74,7 +74,6 @@ from .minimax import MiniMaxCodeAgent, MiniMaxCodeAgentConfig, MiniMaxCodeSessio
 from .omp import OhMyPiAgent, OhMyPiAgentConfig, OhMyPiSession
 from .opencode import OpencodeAgent, OpencodeAgentConfig, OpencodeSession
 from .pi import PiAgent, PiAgentConfig, PiSession
-from .qwen import QwenCodeAgent, QwenCodeAgentConfig, QwenCodeSession
 from .tools import Toolbox
 
 #: What each coding agent CLI is driven by here, under the name a command line calls it --
@@ -95,7 +94,6 @@ DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "omp": (OhMyPiAgent, OhMyPiAgentConfig),
     "opencode": (OpencodeAgent, OpencodeAgentConfig),
     "pi": (PiAgent, PiAgentConfig),
-    "qwen": (QwenCodeAgent, QwenCodeAgentConfig),
 }
 
 
@@ -208,9 +206,6 @@ __all__ = [
     "PiAgentConfig",
     "PiSession",
     "Question",
-    "QwenCodeAgent",
-    "QwenCodeAgentConfig",
-    "QwenCodeSession",
     "Reading",
     "ReflectiveCommand",
     "ReflectiveTool",
