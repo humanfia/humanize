@@ -1,0 +1,15 @@
+# Humanize's own MiMo Code driver: `-a <role>=mimo/<provider>/<model>`, opencode's driver under
+# the name mimocode is installed as, with the flags and the variables it differs by.
+format = "0"
+type = "harness-driver"
+id = "mimo"
+name = "MiMo Code"
+description = "MiMo Code, opencode's fork, driven one `mimo run` per turn."
+
+[driver]
+object = "hmz.harnessdrivers.builtin.mimo.mimo_driver:MimoDriver"
+aliases = ["mimocode", "mimo-code"]
+# A session is forked as it is carried on, with `run --fork`, as opencode's is.
+agent-mixins = ["fork-in-place"]
+reflective = ["cli", "mcp"]
+environment = true

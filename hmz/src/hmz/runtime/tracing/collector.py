@@ -22,9 +22,7 @@ from .readers import (
     kimi,
     litellm,
     mcode,
-    mimo,
     omp,
-    opencode,
     pi,
     qwen,
 )
@@ -46,9 +44,7 @@ _READERS = {
     "kimi": kimi.collect,
     "litellm": litellm.collect,
     "mcode": mcode.collect,
-    "mimo": mimo.collect,
     "omp": omp.collect,
-    "opencode": opencode.collect,
     "pi": pi.collect,
     "qwen": qwen.collect,
 }
@@ -292,7 +288,7 @@ def _gathered(
         # Only the backends somebody has written a reader for: the rest keep their sessions
         # in a format nobody has taken apart yet, and a home directory being there is not a
         # reason to fail the whole trace. Being a database is no longer one of the reasons --
-        # opencode and mimocode keep theirs in SQLite and are read with a query.
+        # opencode's and mimocode's drivers keep theirs in SQLite and read it with a query.
         if reader is None:
             continue
         # The CLI's own home, and every place Humanize kept a session of it: a directory

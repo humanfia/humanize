@@ -21,11 +21,12 @@ import os
 import re
 import sqlite3
 import urllib.parse
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from hmz import data
 from hmz.coganchor import backends
-from hmz.runtime.tracing.readers import agy, mcode, mimo, opencode
+from hmz.model.agents import Found
+from hmz.runtime.tracing.readers import agy, mcode
 from hmz.runtime.tracing.session import mapping
 
 if TYPE_CHECKING:
@@ -61,30 +62,6 @@ _MODEL = re.compile(r'"model(?:Id|Alias)?"\s*:\s*"([^"<][^"]*)"')
 #: A thread another one started or was cut from, as Codex and dsh say it on its first line.
 _CHILD = re.compile(r'"(?:parent_thread_id|forked_from_id|parentSession)"\s*:\s*"')
 _ROLLOUT = re.compile(r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(.+)")
-
-
-class Found(NamedTuple):
-    """One session a harness had of its own.
-
-    Attributes:
-      harness: The CLI that had it.
-      ident: What that CLI calls it.
-      title: The first line it was told, or "" where its head says none.
-      began: When it began, as its log first says, else when its log was last written.
-      updated: When its log was last written.
-      cwd: Where it worked.
-      model: The model it last ran on, or "" where its log says none.
-      log: Its log.
-    """
-
-    harness: str
-    ident: str
-    title: str
-    began: str
-    updated: str
-    cwd: str
-    model: str
-    log: Path
 
 
 def _plain(at: str) -> str:
@@ -147,7 +124,7 @@ CARRIED = ("claude", "codex", "grok", "pi", "omp", "qwen")
 
 #: The harnesses whose own sessions are listed, and so can be read: those that keep a
 #: session as a log, and those that keep every session as rows of one database.
-HARNESSES = (*_LAID, "opencode", "mimo", "agy")
+HARNESSES = (*_LAID, "agy")
 
 #: What is installed of a harness that is a package of this Python and no program.
 _PACKAGES = {"dsh": "deepseek_harness"}
@@ -288,37 +265,6 @@ def _queried(store: Path, query: str) -> list[sqlite3.Row]:
         connection.close()
 
 
-def _rows(harness: str, store: Path) -> list[Found]:
-    """Every session opencode or mimocode keeps in its database that no other one started."""
-    found: list[Found] = []
-    for row in _queried(store, "select * from session"):
-        # By name, each where it is there: the fork dropped columns the original keeps.
-        held = {name: row[name] for name in row.keys()}  # noqa: SIM118 -- a Row is no mapping
-        try:
-            began, updated = (
-                _moment(float(held[name]) / 1000)
-                for name in ("time_created", "time_updated")
-            )
-            model = mapping(json.loads(held.get("model") or "null")).get("modelID")
-        except (KeyError, TypeError, ValueError):
-            continue
-        if held.get("parent_id") or not isinstance(held.get("directory"), str):
-            continue
-        found.append(
-            Found(
-                harness=harness,
-                ident=str(held["id"]),
-                title=str(held.get("title") or "").strip().partition("\n")[0][:_TITLE],
-                began=began,
-                updated=updated,
-                cwd=held["directory"],
-                model=model if isinstance(model, str) else "",
-                log=store,
-            )
-        )
-    return found
-
-
 def _summarised(harness: str, store: Path) -> list[Found]:
     """Every conversation Antigravity summarises that no other one started, per workspace."""
     found: list[Found] = []
@@ -353,8 +299,6 @@ def _summarised(harness: str, store: Path) -> list[Found]:
 #: Each harness that keeps its sessions as rows: the database they are in, under its home,
 #: and what reads every one of them out of it.
 _STORED: dict[str, tuple[str, Callable[[str, Path], list[Found]]]] = {
-    "opencode": (opencode.DATABASE, _rows),
-    "mimo": (mimo.DATABASE, _rows),
     "agy": (agy.SUMMARIES, _summarised),
 }
 
