@@ -12,13 +12,12 @@ from hmz.coganchor.agents import (
     Budget,
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
-    CodexAgent,
-    CodexAgentConfig,
     Failed,
     Moment,
     Unrecoverable,
     Verdict,
 )
+from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
 from tests.integration.doubles_agents import standins
 
 if TYPE_CHECKING:

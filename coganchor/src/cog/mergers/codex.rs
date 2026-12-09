@@ -1,5 +1,5 @@
 //! Codex's merger: an execpolicy file of Humanize's in the virtual home's `rules/`. Port of
-//! `hmz.coganchor.agents.codex._ruled`.
+//! `hmz.harnessdrivers.builtin.codex.agent._ruled`.
 
 use std::fs;
 use std::io;

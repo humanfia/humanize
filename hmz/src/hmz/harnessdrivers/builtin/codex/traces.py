@@ -8,7 +8,7 @@ import pathlib
 import re
 from typing import Any
 
-from hmz.runtime.tracing.session import (
+from hmz.harnessdrivers.engine import (
     Action,
     Session,
     label,

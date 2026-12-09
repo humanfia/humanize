@@ -237,7 +237,7 @@ class Mirroring:
         `AgentProfile.state_paths`.
       programs: The programs of its own runtime beside the one started, as
         `programs(program, shebang)` -- the program's resolved path and the command its `#!`
-        line names -- which `_codex_runtime_programs` is for Codex; None for none.
+        line names -- as Codex's driver lists its Node and native CLI; None for none.
       launched: Prefixes of the names of other programs that are this CLI: an SDK starting a
         bundled executable rather than the CLI, as `dsh-jsonrpc-agent-` is DeepSeek's.
     """
@@ -265,7 +265,7 @@ class Flowing:
         `configure(config, hung)` -- `hung` the :class:`hmz.flows.HookKind` values among
         `PRE_TOOL_USE`, `PERMISSION_REQUEST` and `ASK_USER` hung on its agent -- answering
         the fields to replace: what `settled` did for a config of the CLI's own class, with
-        `harnessing.approvals` and `harnessing.prompting`. None for nothing.
+        Codex's approvals and `harnessing.prompting`. None for nothing.
       reasonless: Whether a refusal of a permission request reaches the CLI with no reason,
         which is then put into the turn instead: a member of `_REASONLESS`.
       unoffered: Why a turn under a fence may not be offered the flow's own tools, as

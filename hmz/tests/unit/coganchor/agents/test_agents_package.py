@@ -22,7 +22,6 @@ def test_every_driven_backend_is_a_known_cli_or_litellm() -> None:
     assert set(DRIVEN) == {
         "agy",
         "claude",
-        "codex",
         "cursor-agent",
         "dsh",
         "grok",

@@ -47,7 +47,6 @@ def test_every_state_path_is_under_the_home(profile: statepaths.AgentProfile) ->
     ("name", "expected"),
     [
         ("claude", "claude"),
-        ("/usr/local/bin/codex", "codex"),
         ("cursor-agent", "cursor-agent"),
         ("dsh-jsonrpc-agent-darwin-arm64", "dsh"),
         ("/opt/x/dsh-jsonrpc-agent-linux", "dsh"),
@@ -220,22 +219,3 @@ def test_a_program_outside_a_package_keeps_no_neighbours(
     neighbour = _program(root / "bin" / "other")
     monkeypatch.setenv("PATH", str(root / "bin"))
     assert str(neighbour) not in resolve(["pi"]).local_programs
-
-
-def test_codex_keeps_its_native_runtime_here(
-    root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    package = root / "codex"
-    _program(package / "bin" / "codex", "#!/usr/bin/env node\n")
-    vendor = package / "vendor" / "x86_64-unknown-linux-musl" / "bin"
-    native = _program(vendor / "codex")
-    host = _program(vendor / "codex-code-mode-host")
-    node = _program(root / "tools" / "node")
-    monkeypatch.setenv(
-        "PATH", os.pathsep.join([str(package / "bin"), str(root / "tools")])
-    )
-
-    found = resolve(["codex"])
-
-    assert {str(native), str(host), str(node)} <= set(found.local_programs)
-    assert found.local_programs == sorted(set(found.local_programs))

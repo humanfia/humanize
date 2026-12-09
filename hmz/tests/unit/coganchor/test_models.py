@@ -54,7 +54,7 @@ class Ran:
 @pytest.fixture
 def backend(asking: None, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Ran]:
     """Answers for the backend `ask` would start, with every endpoint it could ask unset."""
-    for profile in backends.PROFILES:
+    for profile in backends.harnesses():
         if profile.endpoint:
             monkeypatch.delenv(profile.endpoint, raising=False)
 
@@ -327,45 +327,6 @@ def test_ask_claude_refused_says_why(
     with pytest.raises(ValueError, match=why):
         models.ask("claude")
     assert models.offered("claude") == ()
-
-
-def test_ask_codex_reads_the_listed_models(backend: Callable[..., Ran]) -> None:
-    ran = backend(
-        json.dumps(
-            {
-                "models": [
-                    {
-                        "slug": "gpt-5.6-sol",
-                        "visibility": "list",
-                        "supported_reasoning_levels": [
-                            {"effort": "high"},
-                            {"effort": "low"},
-                        ],
-                    },
-                    {"slug": "review-only", "visibility": "hide"},
-                    {"slug": "gpt-5", "visibility": "list"},
-                ]
-            }
-        )
-    )
-    profile = backends.named("codex")
-    assert profile is not None
-    assert models.ask("codex") == (
-        Model("gpt-5.6-sol", ("high", "low")),
-        Model("gpt-5", profile.efforts),
-    )
-    assert ran.argv[1:] == ["debug", "models"]
-
-
-@pytest.mark.parametrize(
-    ("said", "error"), [("not json", ValueError), ("[1]", TypeError)]
-)
-def test_ask_codex_that_says_something_else(
-    backend: Callable[..., Ran], said: str, error: type[Exception]
-) -> None:
-    backend(said)
-    with pytest.raises(error):
-        models.ask("codex")
 
 
 def test_ask_kimi_reads_its_providers(backend: Callable[..., Ran]) -> None:

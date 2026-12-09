@@ -16,7 +16,6 @@ from . import chrome
 from .readers import (
     agy,
     claude,
-    codex,
     dsh,
     grok,
     kimi,
@@ -40,7 +39,6 @@ if TYPE_CHECKING:
 _READERS = {
     "agy": agy.collect,
     "claude": claude.collect,
-    "codex": codex.collect,
     "dsh": dsh.collect,
     "grok": grok.collect,
     "kimi": kimi.collect,

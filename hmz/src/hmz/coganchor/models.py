@@ -84,10 +84,6 @@ _CUSTOM = "Custom model"
 #: one under that spelling answers that there is no such model.
 _WINDOW = re.compile(r"\[[^\]]*\]$")
 
-#: What codex marks the models it offers with. It has others it does not offer, and a list of
-#: what can be chosen is the ones it lists.
-_LISTED = "list"
-
 #: What opencode and mimocode write after a model to say how much it holds.
 _ABOUT = " — "
 
@@ -708,37 +704,6 @@ def _answered(said: str) -> list[dict[str, Any]]:
     raise ValueError("it said nothing about what it runs")
 
 
-def _codex(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """Codex's own catalogue, which it renders as JSON and says the efforts in.
-
-    Args:
-      profile: Codex's own.
-      run: What puts the question.
-
-    Returns:
-      One per model it offers, at the reasoning levels it said that model takes.
-
-    Raises:
-      ValueError: If what it rendered cannot be read.
-    """
-    said = _loaded(run(["debug", "models"]))
-    found: list[Model] = []
-    for one in cast("list[Any]", said.get("models") or []):
-        model = cast("dict[str, Any]", one)
-        # It has models it does not offer -- a review model of its own, the open ones -- and
-        # a list of what can be chosen is the ones it says can be.
-        if model.get("visibility") != _LISTED:
-            continue
-        levels = [
-            cast("dict[str, Any]", rung).get("effort")
-            for rung in cast("list[Any]", model.get("supported_reasoning_levels") or [])
-        ]
-        found.append(
-            Model(str(model.get("slug") or ""), _rungs(profile, levels), profile.swarms)
-        )
-    return found
-
-
 def _kimi(profile: Profile, run: Callable[..., str]) -> list[Model]:
     """Kimi Code's models, which are the ones its providers between them front.
 
@@ -1261,7 +1226,6 @@ def _write(at: Path, models: list[Model]) -> None:
 _READING: dict[str, Callable[[Profile, Callable[..., str]], list[Model]]] = {
     "agy": _agy,
     "claude": _claude,
-    "codex": _codex,
     "cursor-agent": _cursor,
     "dsh": _dsh,
     "grok": _grok,

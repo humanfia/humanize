@@ -1179,7 +1179,7 @@ class GrokBuildSession(StreamSessionBase):
             # Held as Codex's models hold one, closed and every property required: a grok
             # account behind a gateway runs a model that refuses a structured output that is
             # not, and every model takes one that is.
-            from .codex import strict
+            from .schemas import strict
 
             argv += ["--json-schema", json.dumps(strict(schema.model_json_schema()))]
         if self._id is not None:

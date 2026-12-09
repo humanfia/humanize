@@ -31,7 +31,6 @@ from .base import (
 from .board import Board, Item, Refused
 from .claude import ClaudeCodeAgent, ClaudeCodeAgentConfig, ClaudeCodeSession
 from .clis import Shelf
-from .codex import CodexAgent, CodexAgentConfig, CodexSession
 from .config import (
     CUTOFFS,
     OUTCOMES,
@@ -86,7 +85,6 @@ from .tools import Toolbox
 DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "agy": (AntigravityCLIAgent, AntigravityCLIAgentConfig),
     "claude": (ClaudeCodeAgent, ClaudeCodeAgentConfig),
-    "codex": (CodexAgent, CodexAgentConfig),
     "cursor-agent": (CursorAgent, CursorAgentConfig),
     "dsh": (DshAgent, DshAgentConfig),
     "grok": (GrokBuildAgent, GrokBuildAgentConfig),
@@ -164,9 +162,6 @@ __all__ = [
     "ClaudeCodeAgent",
     "ClaudeCodeAgentConfig",
     "ClaudeCodeSession",
-    "CodexAgent",
-    "CodexAgentConfig",
-    "CodexSession",
     "CommandSessionBase",
     "CursorAgent",
     "CursorAgentConfig",

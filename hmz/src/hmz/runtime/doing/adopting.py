@@ -60,7 +60,6 @@ _AT = re.compile(r'"timestamp"\s*:\s*"([^"]+)"')
 _MODEL = re.compile(r'"model(?:Id|Alias)?"\s*:\s*"([^"<][^"]*)"')
 #: A thread another one started or was cut from, as Codex and dsh say it on its first line.
 _CHILD = re.compile(r'"(?:parent_thread_id|forked_from_id|parentSession)"\s*:\s*"')
-_ROLLOUT = re.compile(r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(.+)")
 
 
 class Found(NamedTuple):
@@ -101,12 +100,6 @@ def _dated(path: Path) -> str:
     return path.stem.partition("_")[2] or path.stem
 
 
-def _rolled(path: Path) -> str:
-    """The id of a Codex rollout, named for the moment it opened and then the id."""
-    named = _ROLLOUT.fullmatch(path.stem)
-    return named[1] if named else ""
-
-
 def _within(path: Path) -> str:
     return path.parent.name
 
@@ -126,10 +119,6 @@ def _encoded(path: Path) -> str:
 #: directory after it -- and what reads a session's id off its log's path.
 _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
     "claude": (("projects/{plain}/*.jsonl",), _stemmed),
-    "codex": (
-        ("sessions/**/rollout-*.jsonl", "archived_sessions/**/rollout-*.jsonl"),
-        _rolled,
-    ),
     "grok": (("sessions/{quoted}/*/updates.jsonl",), _within),
     "pi": (("sessions/*/*.jsonl",), _dated),
     "omp": (("sessions/*/*.jsonl",), _dated),
@@ -143,7 +132,7 @@ _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
 
 #: The harnesses a session of whose own is carried on in a chat: exactly those that keep a
 #: session as files of its own, name them by its id, and carry one on from a copy of them.
-CARRIED = ("claude", "codex", "grok", "pi", "omp", "qwen")
+CARRIED = ("claude", "grok", "pi", "omp", "qwen")
 
 #: The harnesses whose own sessions are listed, and so can be read: those that keep a
 #: session as a log, and those that keep every session as rows of one database.

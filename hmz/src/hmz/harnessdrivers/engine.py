@@ -113,6 +113,7 @@ from hmz.coganchor.agents.hooks import (
 )
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.coganchor.agents.preload import preloaded
+from hmz.coganchor.agents.schemas import strict
 from hmz.coganchor.agents.skills import Loaded, Skill
 from hmz.coganchor.agents.tools import Toolbox, serve
 from hmz.coganchor.agents.watchdog import Watchdog
@@ -137,6 +138,11 @@ from hmz.runtime.tracing.session import (
     truncate,
     wanted,
 )
+
+#: One JSON object out of what a CLI printed when asked which models it runs.
+loaded = models._loaded  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+#: The efforts one model takes, its CLI's ladder narrowed to what the CLI said of it.
+rungs = models._rungs  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
 
 __all__ = [
     "ACP_ALWAYS",
@@ -211,6 +217,7 @@ __all__ = [
     "identifying",
     "inside",
     "label",
+    "loaded",
     "mapping",
     "merged",
     "merger",
@@ -225,6 +232,7 @@ __all__ = [
     "providers",
     "records",
     "run",
+    "rungs",
     "runs_elsewhere",
     "say",
     "serve",
@@ -232,6 +240,7 @@ __all__ = [
     "signalled",
     "snapshot",
     "spawnable",
+    "strict",
     "summarize",
     "text_of",
     "title_of",

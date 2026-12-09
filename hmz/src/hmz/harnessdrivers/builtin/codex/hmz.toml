@@ -1,0 +1,24 @@
+# Humanize's own Codex driver: `-a <role>=codex/<model>`, every turn on `codex app-server`.
+format = "0"
+type = "harness-driver"
+id = "codex"
+name = "Codex"
+description = "OpenAI's coding agent, driven through its app server."
+
+[driver]
+object = "hmz.harnessdrivers.builtin.codex.codex_driver:CodexDriver"
+aliases = []
+# What `hmz.flows.CodexAgent` declares: a fork into another workdir, its own `/goal`, a word
+# steered into a running turn, an approval a hook can refuse, the sub-agents it starts and
+# stops, and a question its agent puts to its user.
+agent-mixins = [
+    "fork",
+    "goal-command",
+    "steering",
+    "permission-request-hook",
+    "subagent-start-hook",
+    "subagent-stop-hook",
+    "ask-user-hook",
+]
+reflective = ["cli", "mcp"]
+environment = true

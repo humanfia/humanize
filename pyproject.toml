@@ -129,12 +129,13 @@ ignore = [
 # whole of `coganchor`, which also holds the drivers and the facts about the CLIs they drive
 # -- and those write a path the way everything else here does.
 "hmz/src/hmz/coganchor/{anchor,argv,policy,proto,remote,statepaths,transport}.py" = ["PTH"]
+"hmz/src/hmz/harnessdrivers/builtin/codex/runtime.py" = ["PTH"]
 # A handle and the client it came off, a session and its agent: each pair is two
 # halves of one object declared in one file, and the underscore keeps the halves
 # out of the package's public surface rather than out of each other's.
 "hmz/src/hmz/coganchor/remote.py" = ["SLF001"]
 "hmz/src/hmz/coganchor/agents/base.py" = ["SLF001"]
-"hmz/src/hmz/coganchor/agents/codex.py" = ["SLF001"]
+"hmz/src/hmz/harnessdrivers/builtin/codex/agent.py" = ["SLF001"]
 "hmz/src/hmz/coganchor/agents/dsh.py" = ["SLF001"]
 "hmz/src/hmz/coganchor/agents/kimi.py" = ["SLF001"]
 "hmz/src/hmz/coganchor/agents/litellm.py" = ["SLF001"]

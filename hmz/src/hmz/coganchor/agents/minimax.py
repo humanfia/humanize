@@ -321,7 +321,7 @@ class MiniMaxCodeSession(CommandSessionBase):
         if (schema := self._shaping) is not None:
             # Held closed and with every property required, as the strict structured output
             # it asks its models for has to be.
-            from .codex import strict
+            from .schemas import strict
 
             argv += [
                 "--output-schema",

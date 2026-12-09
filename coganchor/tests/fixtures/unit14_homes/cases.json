@@ -76,7 +76,7 @@
       "lodges": "skills",
       "made": ["sessions"],
       "records": [["state_*.sqlite", "threads", "rollout_path"]],
-      "merges": [["hmz.coganchor.agents.codex:_ruled", ["hmz-git", "café \"q\""]]]
+      "merges": [["hmz.harnessdrivers.builtin.codex.agent:_ruled", ["hmz-git", "café \"q\""]]]
     },
     "user": [
       {"path": "user/.codex/config.toml", "text": "model = \"gpt-5\"\n"},
