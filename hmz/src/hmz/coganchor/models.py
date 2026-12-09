@@ -1053,8 +1053,6 @@ def _plain(said: str) -> str:
     return _COLOURED.sub("", said)
 
 
-
-
 def _listed(profile: Profile, run: Callable[..., str]) -> list[Model]:
     """What opencode and mimocode list, which is a model a line and its size after it.
 
