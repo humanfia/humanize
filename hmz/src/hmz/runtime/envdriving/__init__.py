@@ -2,9 +2,9 @@
 
 An env driver is a directory, or an archive of one, whose root holds an `hmz.toml` of
 `type = "env-driver"` (:mod:`hmz.runtime.flowing.manifest`): what opens the environments of
-one driver, the `docker` of `-e docker@name/...`. Nothing here imports one: what one is and
-what it can do is read off its `hmz.toml`, and its code is run elsewhere, by a process of its
-own (:mod:`hmz.envdrivers`).
+one driver, the `docker` of `-e docker@name/...`. What one is and what it can do is read off
+its `hmz.toml`; its code is imported only once its environments are to be opened, or its
+runtimes asked about (:mod:`.hosting`).
 
 :mod:`.known` says which ids there are, and what an environment on each may be declared
 with. :mod:`.finding` says where they are: this project's, the user's, those installed out of a

@@ -4,18 +4,21 @@
 An env driver is the object an `hmz.toml` of `type = "env-driver"` names by its
 `[driver] object = "MODULE:ATTR"`, the module a dotted path from the package's root: an
 instance satisfying `EnvDriver`, or a class whose instance made with no arguments does.
-Its `id` is the driver `-e <id>@<runtime>/<path>` names. hmz never imports it into the
-daemon: it runs in a process of its own on hmz's interpreter, the package's root and the
-site its `dependencies` are installed into first on its path, and is called there
-(`python -m hmz.envdrivers.host`, `host.openrpc.json`). That process is one per driver per
-hmz process that opens environments of it -- the daemon, a run, a worker -- is that
-process's child, and lives exactly as long as it: it ends once its standard input does,
-which is when that process closes it or dies.
+Its `id` is the driver `-e <id>@<runtime>/<path>` names. hmz imports it into each of its
+processes that opens environments of it -- the daemon, a flow runner -- the first time that
+process asks something of it: the package's root and the site its `dependencies` are
+installed into go last on the module path, after hmz's own, and a driver whose top-level
+module is already imported from elsewhere is refused (`EnvUnavailable`). One instance is
+made per process, and every method of it is called on one event loop there, on a thread of
+its own: concurrently, and never from another loop. What it raises of `EnvError` and
+`ResourceUnmet` reaches the caller as it is; anything else as an `EnvError` saying what it
+was. A driver has no process of its own: what it prints is that process's output.
 
 What crosses between hmz and the driver -- every argument and result of the methods
 below but `OpenRequest.progress` and the streams of `CanExec.exec` -- is a pydantic model,
-or a list of them, and is passed as `model_dump_json()` reads back with
-`model_validate_json()`.
+or a list of them, which reads back from `model_dump_json()` with `model_validate_json()` as
+itself: a `Sandbox` is read again from what the driver set of it, and its `handle` is all
+the bridge is handed.
 
 A runtime is one set of settings of a driver, `runtimes.<id>.<runtime>` in
 settings.toml, validated as the driver's `EnvDriver.config` with `name` set to
@@ -158,10 +161,10 @@ class Sandbox(pydantic.BaseModel):
     answers in its place. `workdir`: absolute or `~/...` on the machine; an absolute one
     answering a `~/...` request says where `~` is, every path under the request's taken to be
     under it. `resources`: what it was given (default `Resources()`); an amount the driver
-    leaves unset (absent from the JSON the host answers `open` with) is what hmz finds the
-    machine to have once reached. `managed`: whether `close` takes it down (default True); an
-    agent anchored to a managed machine works in a mirror of its own, kept with the
-    environment under `${XDG_STATE_HOME}/hmz/envs/mirrors/` and deleted with it.
+    leaves unset (absent from `model_dump(exclude_unset=True)` of what `open` answered) is
+    what hmz finds the machine to have once reached. `managed`: whether `close` takes it
+    down (default True); an agent anchored to a managed machine works in a mirror of its
+    own, kept with the environment under `${XDG_STATE_HOME}/hmz/envs/mirrors/` and deleted with it.
     `placement_harness`: where a session's harness runs, `env` (installed on the machine),
     `machine` (hmz's carried there) or `auto` (default). `mirrored`: whether an agent
     anchored to an unmanaged machine works in such a mirror too, rather than at the

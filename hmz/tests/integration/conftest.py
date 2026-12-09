@@ -5,8 +5,8 @@ run. The loops in `flows/` beside this file are written by this repository in th
 the ones `official` lists, and `loops` puts them where an install out of it would,
 so `-f goal` names one in a test as it does on a machine that installed it.
 
-And every `coganchor controller` and shared anchor a test leaves behind is ended with it, as is
-every env driver host it started.
+And every `coganchor controller` and shared anchor a test leaves behind is ended with it, and
+every env driver it made let go of.
 """
 
 from __future__ import annotations
@@ -102,17 +102,41 @@ def _controllers_end_with_their_test(_machine_temp: None) -> Iterator[None]:
             break
 
 
-@pytest.fixture(autouse=True)
-def _driver_hosts_end_with_their_test() -> Iterator[None]:
-    """Ends every env driver host this process started during a test.
+def let_go_of_drivers(under: Path) -> None:
+    """Lets go of every env driver this process made, and forgets those a test wrote.
 
-    A host lives as long as the process that started it, and is reused by every later ask of
-    its driver: one started under a test's own `PATH` and stand-in programs would answer the
+    Every driver made is let go of, and every module imported from under `under` -- where
+    the tests write their drivers -- forgotten with its directory on the module path: the
+    next test's driver of the same module name, at a path of its own, would be refused as
+    one whose module is imported from elsewhere already.
+    """
+    import sys
+
+    from hmz.runtime.envdriving import hosting, loaded
+
+    hosting.stop_all()
+    loaded.forget()
+    base = under.resolve()
+    for name, module in list(sys.modules.items()):
+        where = getattr(module, "__file__", None)
+        if isinstance(where, str) and Path(where).resolve().is_relative_to(base):
+            del sys.modules[name]
+    sys.path[:] = [
+        one
+        for one in sys.path
+        if not one or not Path(one).resolve().is_relative_to(base)
+    ]
+
+
+@pytest.fixture(autouse=True)
+def _drivers_end_with_their_test(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[None]:
+    """Lets go of every env driver this process made during a test.
+
+    A driver made is kept as long as the process, and asked by every later ask of it: one
+    holding what it read under a test's own `PATH` and stand-in programs would answer the
     next test with them.
     """
     yield
-    from hmz.runtime.envdriving import finding, hosting
-
-    with contextlib.suppress(OSError):
-        for one in finding.drivers().drivers:
-            hosting.hosted(one).stop()
+    let_go_of_drivers(tmp_path_factory.getbasetemp())

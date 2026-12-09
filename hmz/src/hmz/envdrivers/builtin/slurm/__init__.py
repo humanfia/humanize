@@ -20,8 +20,8 @@ must not keep every other run here out of it. While it waits, how it waits is re
 job's state and Slurm's reason, then its node -- and a job that waits longer than the runtime's
 `max_wait` is cancelled and the run told why Slurm said it was waiting; one whose `open` is
 given up on is cancelled too. A run that died without cancelling its jobs leaves them labelled
-with its host and process -- the process the driver's host opens machines for, not the host's
-own -- and :meth:`SlurmDriver.sweep` cancels any whose process is gone.
+with its host and process -- the hmz process the driver is imported into -- and
+:meth:`SlurmDriver.sweep` cancels any whose process is gone.
 """
 
 from __future__ import annotations
@@ -542,8 +542,8 @@ async def _placed(
 
 
 def _opener() -> str:
-    """The process this one -- the driver's host -- opens machines for: its parent."""
-    return str(os.getppid())
+    """The process machines are opened for: this one, which the driver is imported into."""
+    return str(os.getpid())
 
 
 def _cancelled(job: str) -> None:
@@ -559,6 +559,9 @@ def _cancelled(job: str) -> None:
             stdin=subprocess.DEVNULL,
             timeout=_ASKING,
             check=False,
+            # In a session of its own: an interrupt typed at a terminal the process opening
+            # environments runs in must not end the cleanup it is doing.
+            start_new_session=True,
         )
     except subprocess.TimeoutExpired as error:
         raise OSError(f"job {job} was not cancelled within {_ASKING:g}s") from error

@@ -1,28 +1,30 @@
 # ${NAME} is an environment variable; ${TMPDIR} stands for its default (/tmp) where unset.
 # {source:name} is a value known only at run time: {arg:driver} and {arg:runtime} what a
 # driver passes `sharing.held`, {label:pid} the `humanize.pid` label of a machine it passes
-# `sharing.stale`, {arg:package} and {arg:site} the PACKAGE and --site DIR the host and the
-# bridge are started with, {rpc:source} the `source` a host's `discover` call is given,
-# {settings:runtimes} a runtime's endpoint, as settings.toml keeps it.
+# `sharing.stale`, {arg:package} the directory holding a driver's hmz.toml and {arg:site} the
+# directory what it depends on is installed into -- as the process importing it finds them,
+# and as the bridge is started with them (PACKAGE, --site DIR) -- {rpc:source} the `source`
+# a driver's `discover` is given, {settings:runtimes} a runtime's endpoint, as settings.toml
+# keeps it.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
-# These are the effects of hmz.envdrivers itself, run inside a driver's process: the host
-# (`python -m hmz.envdrivers.host`, hmz-envdriver-host(1)), the bridge
-# (`python -m hmz.envdrivers.bridge`, hmz-envdriver-bridge(1)) and what a driver calls of
-# it. What a driver installed from elsewhere (local, user, flowverse) does -- the commands it
-# runs, the hosts it reaches -- is that driver's, and is in no manifest of hmz's; what
-# Humanize's own drivers do is declared here (below). Starting the host is in
-# prot/daemon/effects.yaml, and the bridge is an exec:// target's {target:argv} in
-# prot/coganchor/effects.yaml. The host's
-# standard input and output carry host.openrpc.json, and the bridge's those of its command:
-# both are inbound interfaces, not observability.
-# Humanize's own drivers (hmz/src/hmz/envdrivers/builtin/<id>/) run in that same host, so
+# These are the effects of hmz.envdrivers itself and of what a driver calls of it, run in
+# whichever process imports a driver: each process of hmz's that opens environments of it --
+# the daemon and its flow runners, whose manifest prot/daemon/effects.yaml declares every one
+# of these as its own -- and the bridge (`python -m hmz.envdrivers.bridge`,
+# hmz-envdriver-bridge(1)), an exec:// target's {target:argv} in prot/coganchor/effects.yaml.
+# A driver has no process of its own. What a driver installed from elsewhere (local, user,
+# flowverse) does -- the commands it runs, the hosts it reaches -- is that driver's, and is in
+# no manifest of hmz's; what Humanize's own drivers do is declared here (below). The bridge's
+# standard input and output carry those of its command: an inbound interface, not
+# observability.
+# Humanize's own drivers (hmz/src/hmz/envdrivers/builtin/<id>/) are imported the same way, so
 # what each of them does is declared here too, each line annotated with the driver using it.
 version: 1
 unit: envdriver
 
 filesystem:
   read:
-    - "{arg:package}/hmz.toml"  # the host and the bridge, for [driver] object
+    - "{arg:package}/hmz.toml"  # the process importing the driver and the bridge, for [driver] object
     - "{arg:package}/**"  # the driver's modules, imported
     - "{arg:site}/**"  # what it depends on, imported, and the .pth files there
     - ${HOME}/.ssh/config  # used by hmz's built-in ssh driver: discover, and the files it includes; never an identity file
@@ -97,5 +99,5 @@ system:
 
 observability:
   stdout: false
-  stderr: true  # the host: a driver that cannot be loaded, and whatever the driver prints; the bridge: why it could not run a command
+  stderr: true  # the bridge: why it could not run a command, and whatever the driver prints
   endpoints: []

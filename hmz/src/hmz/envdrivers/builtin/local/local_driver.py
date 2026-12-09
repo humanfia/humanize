@@ -2,7 +2,7 @@
 
 The smallest driver there is, and the one every run opens -- its workspace, what fills a
 `LocalEnv` role nobody passed, is a machine of it -- so it is written as any other is, and goes
-through the same path: found as a package, run in a host process of its own, its machine a
+through the same path: found as a package, imported and called as any other is, its machine a
 `DriverMachine` of Humanize's.
 
 There is nothing to bring up. :meth:`LocalDriver.open` answers this machine, as the target

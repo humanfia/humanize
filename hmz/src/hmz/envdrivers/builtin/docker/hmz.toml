@@ -7,7 +7,7 @@ name = "Docker"
 description = "A container of its own per environment, on a docker daemon."
 
 [driver]
-object = "docker_driver:DockerDriver"
+object = "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver"
 env-mixins = ["cpu", "memory", "gpu", "image"]
 pool = "accelerated"
 here-default = true
