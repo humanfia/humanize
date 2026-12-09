@@ -117,8 +117,9 @@ def _of(harness: str, spelled: Collection[str]) -> Iterator[Found]:
     if kept.stored is not None:
         database, rows = kept.stored
         store = under / database
+        extras = tuple(sorted(path for glob in kept.logs for path in under.glob(glob)))
         held: list[Found] = (
-            _cached(store, functools.partial(rows, harness, store)) or []
+            _cached(store, functools.partial(rows, harness, store), extras=extras) or []
         )
         # Once each, where a session says both spellings of the workspace.
         yield from {one.ident: one for one in held if one.cwd in spelled}.values()
@@ -145,10 +146,12 @@ def _of(harness: str, spelled: Collection[str]) -> Iterator[Found]:
             yield one
 
 
-def _cached[T](path: Path, read: Callable[[], T]) -> T | None:
+def _cached[T](
+    path: Path, read: Callable[[], T], *, extras: tuple[Path, ...] = ()
+) -> T | None:
     """What one file was last read as, read again only once it has been written again."""
     stamp: tuple[int, ...] = ()
-    for at in (path, path.with_name(f"{path.name}-wal")):
+    for at in (path, path.with_name(f"{path.name}-wal"), *extras):
         with contextlib.suppress(OSError):
             stat = at.stat()
             stamp += (stat.st_mtime_ns, stat.st_size)

@@ -7,11 +7,11 @@ import { BUILTIN_DRIVERS } from './harnesses.mjs'
 
 test('every harness the daemon names is named as its driver names the product, by any of its names', () => {
   // hmz's own harness drivers (hmz/src/hmz/harnessdrivers/builtin/), as harnessdrivers.list says them.
-  const named = { claude: 'Claude Code', codex: 'Codex', 'cursor-agent': 'Cursor CLI', agy: 'Antigravity', grok: 'Grok Build', kimi: 'Kimi Code', qwen: 'Qwen Code', opencode: 'OpenCode', mimo: 'MiMo Code', mcode: 'MiniMax Code', pi: 'Pi', omp: 'Oh My Pi', dsh: 'DeepSeek Harness', litellm: 'LiteLLM', acp: 'Agent Client Protocol' }
+  const named = { claude: 'Claude Code', codex: 'Codex', 'cursor-agent': 'Cursor CLI', agy: 'Antigravity', grok: 'Grok Build', kimi: 'Kimi Code', qwen: 'Qwen Code', opencode: 'OpenCode', mimo: 'MiMo Code', mcode: 'MiniMax Code', pi: 'Pi', omp: 'Oh My Pi', dsh: 'DeepSeek Harness', devin: 'Devin CLI', litellm: 'LiteLLM', acp: 'Agent Client Protocol' }
   assert.deepEqual(Object.fromEntries(BUILTIN_DRIVERS.map((one) => [one.id, one.name])), named)
   for (const [id, name] of Object.entries(named)) assert.equal(harnessName(id), name)
   // The other names a harness is asked for by, each its driver's `aliases`.
-  assert.deepEqual(['claude-code', 'cursor-cli', 'antigravity'].map(harnessName), ['Claude Code', 'Cursor CLI', 'Antigravity'])
+  assert.deepEqual(['claude-code', 'cursor-cli', 'antigravity', 'devin-cli'].map(harnessName), ['Claude Code', 'Cursor CLI', 'Antigravity', 'Devin CLI'])
   // A CLI somebody added, and nothing inherited from a plain object.
   for (const raw of ['gemini', 'my-agent', 'constructor', '']) assert.equal(harnessName(raw), raw)
 })

@@ -302,6 +302,7 @@ Use a harness-typed role to require a specific CLI and all mixins in its row. Pa
 | `OhMyPiAgent` | `OMP` | `omp` | `Steering`, `AskUserHook`, `ForkInPlace` |
 | `AntigravityAgent` | `AGY` | `agy` | none |
 | `DeepSeekHarnessAgent` | `DSH` | `dsh` | `GoalCommand` |
+| `DevinAgent` | `DEVIN` | `devin` | none |
 | `LiteLLMAgent` | `LITELLM` | `litellm` | `Fork`. Direct model call with no CLI or tools; ignores the default environment, and `env` on turns must be `None`. |
 | `AcpAgent` | `ACP` | `acp` | `ForkInPlace`. Custom CLI driven over the Agent Client Protocol; it forks only if it offers forking. |
 

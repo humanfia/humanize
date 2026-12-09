@@ -268,6 +268,7 @@ Each reader is its harness driver's `CanReadTraces` capability, in the driver's 
 | `opencode` | `~/.local/share/opencode` | SQLite `opencode.db`, read-only | `opencode:<id>` | Yes |
 | `mimo` | `~/.local/share/mimocode` | SQLite `mimocode.db`, read-only | `mimo:<id>` | Yes |
 | `mcode` | `~/.minimax` | `v2/sessions/*/*/*/*-session_*/messages.jsonl`, and SQLite `v2/sqlite/runtime-state.sqlite` for the workspace, read-only | `mcode:<id>` | No, their work is in the parent's log |
+| `devin` | `~/.local/share/devin` | SQLite `cli/sessions.db` (read-only) and file store `cli/sessions/*/log.jsonl` | `devin:<id>`, sub-agent `devin:<id>:<agent>` | Yes |
 | `litellm` | `~/.local/state/hmz/litellm` | `sessions/*.jsonl` | `litellm:<id>` | A forked conversation hangs from its origin |
 
 `cursor-agent`, CLIs added over ACP, and a harness driver without `CanReadTraces` have no reader; their sessions do not appear in traces, timelines, or transcripts.

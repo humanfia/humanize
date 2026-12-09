@@ -19,6 +19,7 @@ Humanize names an agent by its installed command and offers it when that command
 | `codex` | Codex | | `npm i -g @openai/codex` |
 | `agy` | Antigravity | `antigravity` | from its vendor |
 | `cursor-agent` | Cursor CLI | `cursor-cli` | `curl https://cursor.com/install -fsS \| bash` |
+| `devin` | Devin CLI | `devin-cli` | `curl -fsSL https://cli.devin.ai/install.sh \| bash` |
 | `dsh` | DeepSeek Harness | `deepseek-harness` | the `hmz[dsh]` extra |
 | `grok` | Grok Build | `grok-build`, `grokbuild` | `npm i -g @xai-official/grok` |
 | `kimi` | Kimi Code | `kimi-code` | `npm i -g @moonshot-ai/kimi-code`, and the `hmz[kimi]` extra |
@@ -47,7 +48,7 @@ Every agent can chat and fill a standard flow role. When a flow requires extra c
 | `pi`, `omp` | yes | no | yes | yes |
 | `dsh` | no | yes | yes | no |
 | `grok`, `opencode`, `mimo`, `qwen` | no | no | yes | yes |
-| `agy`, `mcode` | no | no | yes | no |
+| `agy`, `devin`, `mcode` | no | no | yes | no |
 | `cursor-agent` | no | no | no | no |
 | `litellm` | no | no | no | yes |
 

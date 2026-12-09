@@ -102,6 +102,7 @@ Humanize reads each harness's home variable to find its sessions, state, and cre
 | `mimo` | `XDG_DATA_HOME` | `mimocode` | `~/.local/share/mimocode` |
 | `cursor-agent` | `CURSOR_CONFIG_DIR` | | `~/.cursor` |
 | `mcode` | `MINIMAX_DATA_DIR` | | `~/.minimax` |
+| `devin` | `XDG_DATA_HOME` | `devin` | `~/.local/share/devin` |
 
 For `qwen`, Humanize also watches the settings files `QWEN_CODE_SYSTEM_SETTINGS_PATH` and `QWEN_CODE_SYSTEM_DEFAULTS_PATH` name, so a change to them reaches the next turn.
 

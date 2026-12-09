@@ -19,6 +19,7 @@ Humanize does not change or disable your skills. It installs exactly one, the [h
 | `codex` | `~/.codex/skills/`, `~/.agents/skills/` | `.agents/skills/`, `.codex/skills/` |
 | `agy` | `~/.gemini/antigravity-cli/skills/` | `.agents/skills/` |
 | `cursor-agent` | `~/.cursor/skills/`, `~/.config/cursor/skills/` | `.cursor/skills/` |
+| `devin` | `~/.config/devin/skills/`, `~/.agents/skills/`, `~/.codeium/*/skills/`, `~/.claude/skills/`, `~/.copilot/skills/`, `~/.codex/skills/`, `~/.kiro/skills/` | `.devin/skills/`, `.agents/skills/`, `.windsurf/skills/`, `.codeium/skills/`, `.claude/skills/`, `.github/skills/`, `.codex/skills/`, `.kiro/skills/` |
 | `grok` | `~/.grok/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.cursor/skills/` | `.grok/skills/`, `.agents/skills/`, `.claude/skills/`, `.cursor/skills/` |
 | `kimi` | `~/.kimi-code/skills/`, `~/.agents/skills/` | `.kimi-code/skills/`, `.agents/skills/` |
 | `mcode` | `~/.minimax/skills/`, `~/.agents/skills/`, `~/.claude/skills/`, `~/.codex/skills/` | `.minimax/skills/`, `.claude/skills/`, `.agents/skills/` |
