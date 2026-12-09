@@ -67,11 +67,6 @@ def _plain(at: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]", "-", at)
 
 
-def _dated(path: Path) -> str:
-    """The id of a log named `<started>_<id>`, as pi and omp name one."""
-    return path.stem.partition("_")[2] or path.stem
-
-
 def _within(path: Path) -> str:
     return path.parent.name
 
@@ -80,15 +75,14 @@ def _within(path: Path) -> str:
 #: under its home, taking `{plain}` and `{quoted}` -- the workspace as that harness names a
 #: directory after it -- and what reads a session's id off its log's path.
 _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
-    "pi": (("sessions/*/*.jsonl",), _dated),
-    "omp": (("sessions/*/*.jsonl",), _dated),
     # A log per format generation, and only uncompressed, which is all its reader reads.
     "dsh": (("sessions/*/*/session.v*.jsonl",), _within),
 }
 
 #: The harnesses a session of whose own is carried on in a chat: exactly those that keep a
 #: session as files of its own, name them by its id, and carry one on from a copy of them.
-CARRIED = ("pi", "omp")
+#: Every such harness's driver now says so itself.
+CARRIED: tuple[str, ...] = ()
 
 #: The harnesses whose own sessions are listed, and so can be read: those that keep a
 #: session as a log, and those that keep every session as rows of one database.

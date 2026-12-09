@@ -1,5 +1,5 @@
 //! pi's merger: one provider into the virtual home's copy of `models.json`. Port of
-//! `hmz.coganchor.agents.pi._declare`.
+//! `hmz.harnessdrivers.builtin.pi.agent._declare`.
 
 use std::fs;
 use std::io;

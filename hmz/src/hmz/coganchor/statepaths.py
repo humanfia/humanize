@@ -39,16 +39,6 @@ PROFILES: tuple[AgentProfile, ...] = (
         name="litellm",
         state_paths=("~/.local/state/hmz/litellm",),
     ),
-    AgentProfile(
-        name="pi",
-        state_paths=("~/.pi",),
-    ),
-    # omp keeps its home, its caches, its logs and the native addons it unpacks under one
-    # directory, its sessions and sign-ins among them.
-    AgentProfile(
-        name="omp",
-        state_paths=("~/.omp",),
-    ),
 )
 
 _BY_NAME = {profile.name: profile for profile in PROFILES}

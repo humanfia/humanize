@@ -763,7 +763,7 @@
     "text": "{}\n"
    }
   },
-  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\",\"settings.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.pi:_declare\",\"{\\\"named\\\": \\\"humanize-0123456789ab\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://127.0.0.1:4321/v1\\\", \\\"api\\\": \\\"openai-completions\\\", \\\"apiKey\\\": \\\"$PI_GATEWAY_KEY\\\", \\\"models\\\": [{\\\"id\\\": \\\"openai/gpt-5\\\"}]}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\",\"settings.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.pi.agent:_declare\",\"{\\\"named\\\": \\\"humanize-0123456789ab\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://127.0.0.1:4321/v1\\\", \\\"api\\\": \\\"openai-completions\\\", \\\"apiKey\\\": \\\"$PI_GATEWAY_KEY\\\", \\\"models\\\": [{\\\"id\\\": \\\"openai/gpt-5\\\"}]}}\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": [
    [
@@ -782,7 +782,7 @@
    }
   },
   "dropped": {},
-  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.pi:_declare\",\"{\\\"named\\\": \\\"humanize-x\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://x\\\", \\\"models\\\": []}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.pi.agent:_declare\",\"{\\\"named\\\": \\\"humanize-x\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://x\\\", \\\"models\\\": []}}\"]],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": [
    [
@@ -792,7 +792,7 @@
   ]
  },
  "pi-not-json": {
-  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.coganchor.agents.pi:_declare\",\"{\\\"named\\\": \\\"humanize-x\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://x\\\", \\\"models\\\": []}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.pi.agent:_declare\",\"{\\\"named\\\": \\\"humanize-x\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://x\\\", \\\"models\\\": []}}\"]],\"records\":[],\"keeps\":\"\"}",
   "error": "ValueError",
   "left": []
  },

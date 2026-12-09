@@ -1,0 +1,13 @@
+# Oh My Pi, pi's fork: one `omp --mode rpc` held open and spoken to in pi's protocol.
+format = "0"
+type = "harness-driver"
+id = "omp"
+name = "Oh My Pi"
+description = "Oh My Pi, pi's fork, held open in its RPC mode as pi is."
+
+[driver]
+object = "hmz.harnessdrivers.builtin.omp.omp_driver:OmpDriver"
+aliases = ["oh-my-pi"]
+agent-mixins = ["fork-in-place", "steering", "ask-user-hook"]
+reflective = ["cli", "mcp"]
+environment = true

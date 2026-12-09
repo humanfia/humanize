@@ -20,8 +20,6 @@ def test_every_driven_backend_is_a_known_cli_or_litellm() -> None:
     assert set(DRIVEN) == {
         "dsh",
         "litellm",
-        "omp",
-        "pi",
     }
     for name, (agent, config) in DRIVEN.items():
         assert issubclass(agent, AgentBase), name

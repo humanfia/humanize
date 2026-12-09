@@ -60,8 +60,6 @@ from .hooks import (
 )
 from .human import HumanAgent, HumanSession
 from .litellm import LiteLLMAgent, LiteLLMAgentConfig, LiteLLMSession
-from .omp import OhMyPiAgent, OhMyPiAgentConfig, OhMyPiSession
-from .pi import PiAgent, PiAgentConfig, PiSession
 from .tools import Toolbox
 
 #: What each coding agent CLI is driven by here, under the name a command line calls it --
@@ -72,8 +70,6 @@ from .tools import Toolbox
 DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "dsh": (DshAgent, DshAgentConfig),
     "litellm": (LiteLLMAgent, LiteLLMAgentConfig),
-    "omp": (OhMyPiAgent, OhMyPiAgentConfig),
-    "pi": (PiAgent, PiAgentConfig),
 }
 
 
@@ -155,12 +151,6 @@ __all__ = [
     "Meter",
     "Moment",
     "Occasion",
-    "OhMyPiAgent",
-    "OhMyPiAgentConfig",
-    "OhMyPiSession",
-    "PiAgent",
-    "PiAgentConfig",
-    "PiSession",
     "Question",
     "Reading",
     "ReflectiveCommand",

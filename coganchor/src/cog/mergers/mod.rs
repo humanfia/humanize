@@ -1,7 +1,6 @@
 //! The mergers a virtual home names: each folds what a driver manages into the copy of a CLI's
-//! configuration in the home just built. Ports of the `@merger` functions in
-//! `hmz.coganchor.agents.{grok,pi}`, `hmz.harnessdrivers.builtin.agy.agy_agent`,
-//! `hmz.harnessdrivers.builtin.codex.agent` and `hmz.harnessdrivers.builtin.qwen.qwen_agent`.
+//! configuration in the home just built. Ports of the `@merger` functions in the built-in
+//! harness drivers of agy, codex, grok, pi and qwen, under `hmz.harnessdrivers.builtin`.
 //! [Unit 14]
 //!
 //! Python finds a merger by its module and its name, importing the module where nothing has
@@ -25,7 +24,7 @@ pub const NAMES: [&str; 5] = [
     "hmz.harnessdrivers.builtin.agy.agy_agent:_agents",
     "hmz.harnessdrivers.builtin.codex.agent:_ruled",
     "hmz.harnessdrivers.builtin.grok.agent:_entered",
-    "hmz.coganchor.agents.pi:_declare",
+    "hmz.harnessdrivers.builtin.pi.agent:_declare",
     "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged",
 ];
 
@@ -42,7 +41,7 @@ pub fn merge(name: &str, home: &Path, said: &Value) -> io::Result<()> {
         "hmz.harnessdrivers.builtin.agy.agy_agent:_agents" => agy::agents(home),
         "hmz.harnessdrivers.builtin.codex.agent:_ruled" => codex::ruled(home, said),
         "hmz.harnessdrivers.builtin.grok.agent:_entered" => grok::entered(home, said),
-        "hmz.coganchor.agents.pi:_declare" => pi::declare(home, said),
+        "hmz.harnessdrivers.builtin.pi.agent:_declare" => pi::declare(home, said),
         "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged" => qwen::merged(home, said),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,

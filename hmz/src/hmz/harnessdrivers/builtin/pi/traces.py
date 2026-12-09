@@ -26,7 +26,7 @@ so the cached read sits beside what was read rather than inside it -- the opposi
 Grok Build, and the difference between a bill and one several times it.
 `reasoning` never exceeds `output`, so the thinking is part of what was written.
 
-omp writes the same log under its own home, and :mod:`.omp` reads it with this. The
+omp writes the same log under its own home, and omp's driver reads it with this. The
 records it adds -- a `title` at the head, `custom` ones between -- carry no message and
 are passed over, and its `model_change` names the model as `provider/id` in one field.
 """
@@ -37,7 +37,7 @@ import datetime
 import pathlib
 from typing import Any, cast
 
-from hmz.runtime.tracing.session import (
+from hmz.harnessdrivers.engine import (
     Action,
     Session,
     label,

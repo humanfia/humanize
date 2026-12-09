@@ -34,8 +34,6 @@ __all__ = ["METHODS", "PRODUCTS", "described", "listed"]
 PRODUCTS: Mapping[str, str] = {
     "dsh": "DeepSeek Harness",
     "litellm": "LiteLLM",
-    "omp": "Oh My Pi",
-    "pi": "Pi",
 }
 
 #: The driver that starts no program: a model called from the daemon's own process, which

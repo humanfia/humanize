@@ -667,65 +667,6 @@ def _litellm(profile: Profile, _run: Callable[..., str]) -> list[Model]:
     return found
 
 
-def _pi(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """Pi's models, which it prints as a table of the providers it has credentials for.
-
-    pi is a client of whichever providers you have signed in to rather than a backend with
-    models of its own, so what it lists is what this install can actually reach.
-
-    Args:
-      profile: pi's own.
-      run: What puts the question.
-
-    Returns:
-      One per model, as `provider/id`, at pi's own thinking levels -- which it says of itself
-      rather than of each model.
-    """
-    found: list[Model] = []
-    for line in run(["--list-models"]).splitlines():
-        columns = line.split()
-        # The line that names the columns is not a model, and neither is a line with no room
-        # for a provider and an id in it.
-        if len(columns) < 2 or columns[:2] == ["provider", "model"]:  # noqa: PLR2004
-            continue
-        found.append(
-            Model(f"{columns[0]}/{columns[1]}", profile.efforts, profile.swarms)
-        )
-    return found
-
-
-def _omp(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """What omp runs, which it lists as JSON with the efforts each model takes.
-
-    A client of whichever providers it is signed in to or holds a key of, as pi is, so what it
-    lists is what this install can reach -- its `models.yml` providers among them.
-
-    Args:
-      profile: omp's own.
-      run: What puts the question.
-
-    Returns:
-      One per model, as `provider/id`, at the efforts omp says it takes and `off` beside them,
-      which every model that thinks takes and none lists. A model that does not think is
-      offered at no rung.
-
-    Raises:
-      ValueError: If what it printed cannot be read.
-    """
-    found: list[Model] = []
-    for one in cast(
-        "list[Any]", _loaded(run(["models", "--json"])).get("models") or []
-    ):
-        model = cast("dict[str, Any]", one)
-        if not model.get("selector"):
-            continue
-        efforts = (
-            _rungs(profile, model.get("thinking")) if model.get("reasoning") else ()
-        )
-        found.append(Model(str(model["selector"]), efforts, profile.swarms))
-    return found
-
-
 def _loaded(said: str) -> dict[str, Any]:
     """One JSON object out of what a backend printed.
 
@@ -834,8 +775,6 @@ def _write(at: Path, models: list[Model]) -> None:
 _READING: dict[str, Callable[[Profile, Callable[..., str]], list[Model]]] = {
     "dsh": _dsh,
     "litellm": _litellm,
-    "pi": _pi,
-    "omp": _omp,
 }
 
 

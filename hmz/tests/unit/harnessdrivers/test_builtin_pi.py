@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.pi`: one pi process in RPC mode, held open across turns."""
+"""`hmz.harnessdrivers.builtin.pi`: one pi process in RPC mode, held open across turns."""
 
 from __future__ import annotations
 
@@ -9,20 +9,18 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import fence
-from hmz.coganchor.agents import (
-    Failed,
+from hmz.coganchor.agents import Failed, driver
+from hmz.coganchor.agents.native import NativeCommand
+from hmz.coganchor.agents.skills import Loaded
+from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers.builtin.pi.agent import (
     PiAgent,
     PiAgentConfig,
     PiSession,
-    driver,
+    listed,
 )
-from hmz.coganchor.agents.native import NativeCommand
-from hmz.coganchor.agents.pi import listed
-from hmz.coganchor.agents.skills import Loaded
-from hmz.coganchor.fence import Fence
-
-from .doubles_u4 import fenceable
-from .doubles_u5 import (
+from tests.unit.coganchor.agents.doubles_u4 import fenceable
+from tests.unit.coganchor.agents.doubles_u5 import (
     configured,
     heard,
     housed,
@@ -773,3 +771,26 @@ def test_a_fence_names_no_credential_under_the_home_it_already_writes(
     home = str(tmp_path / "home" / ".pi" / "agent")
     assert home in fence.write
     assert not any(one.startswith(home + "/") for one in fence.write)
+
+
+def test_ask_pi_reads_its_table() -> None:
+    from hmz.harnessdrivers.builtin.pi.pi_driver import PROFILE, PiDriver
+
+    said = (
+        "provider  model           context\n"
+        "anthropic claude-opus-5   1M\n"
+        "\n"
+        "lonely\n"
+        "openai    gpt-5.6-sol     400K\n"
+    )
+    asked: list[str] = []
+
+    def run(argv: list[str]) -> str:
+        asked[:] = ["pi", *argv]
+        return said
+
+    assert [one.name for one in PiDriver().listing().read(PROFILE, run)] == [
+        "anthropic/claude-opus-5",
+        "openai/gpt-5.6-sol",
+    ]
+    assert asked[1:] == ["--list-models"]

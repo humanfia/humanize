@@ -16,8 +16,6 @@ from . import chrome
 from .readers import (
     dsh,
     litellm,
-    omp,
-    pi,
 )
 
 if TYPE_CHECKING:
@@ -31,8 +29,6 @@ if TYPE_CHECKING:
 _READERS = {
     "dsh": dsh.collect,
     "litellm": litellm.collect,
-    "omp": omp.collect,
-    "pi": pi.collect,
 }
 
 

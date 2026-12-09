@@ -122,9 +122,11 @@ def _made(package: Package, root: Path, site_at: Path | None) -> HarnessDriver:
     said = package.manifest
     if site_at is not None:
         put_last(str(site_at))
-    if str(root) not in sys.path:
-        sys.path.append(str(root))
     named = said.driver.module
+    # One of Humanize's own is a module of `hmz`, named whole: its directory on the path would
+    # be its modules a second time, under names as plain as `agent`.
+    if named.partition(".")[0] != "hmz" and str(root) not in sys.path:
+        sys.path.append(str(root))
     already = sys.modules.get(named.partition(".")[0])
     if already is not None and not _within(already, root):
         raise ValueError(
