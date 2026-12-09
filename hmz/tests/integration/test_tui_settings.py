@@ -662,6 +662,9 @@ async def test_an_env_driver_is_installed_and_removed_from_its_page(
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await into_settings(pilot, "runtimes")
+        # Import joins the actions once the drivers have said which discover, moving
+        # the ones after it: a click before then can land on it instead.
+        await until(pilot, lambda: bool(app.screen.query("#act-imports")), "Import")
         await pilot.click("#act-drivers")
         await on(pilot, EnvDrivers)
         await shows(pilot, "Env drivers", "docker", "builtin · Docker ·")

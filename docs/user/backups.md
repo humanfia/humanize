@@ -57,9 +57,9 @@ On the **New epic** page, the **Backup** section shows a checkbox for each confi
 
 ### Back up now
 
-Click the **Upload** arrow at the top of an epic, or choose **Upload** from the menu of an epic or chat in the sidebar. The page shows `Uploading to lab` and returns immediately. The upload goes to the epic's assigned targets, or to the default targets if none were assigned. Hover over **Upload** to see the status of the last backup to each target.
+Open the menu beside an epic's title and choose **Upload**, or choose **Upload** from the menu of an epic or chat in the sidebar. The page shows `Uploading to lab` and returns immediately. The upload goes to the epic's assigned targets, or to the default targets if none were assigned. Hover over **Upload** to see the status of the last backup to each target.
 
-![Upload is clicked at the top of an epic, and the page says Uploading to lab](/shots/user-backups-upload.svg)
+![Upload is chosen from the menu beside an epic's title, and the page says Uploading to lab](/shots/user-backups-upload.svg)
 
 ### Download from a target
 

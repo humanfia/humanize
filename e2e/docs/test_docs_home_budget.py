@@ -10,8 +10,8 @@ most of the screen, under the head of the reviewer in what the sheet leaves of t
 it by naming it: `uv run pytest e2e/docs/test_docs_home_budget.py`.
 
 A price list is staged, since the world comes with none and a cost limit counts only what is
-priced: a file of made-up list prices for the stand-in's models, read as `HUMANIZE_PRICES`
-names it. Only what an agent writes is priced, and every turn is scripted to write as much as
+priced: a file of made-up list prices for the stand-in's models, named by the setting
+`prices`. Only what an agent writes is priced, and every turn is scripted to write as much as
 any other, so a turn costs one dollar to the cent and the fifth meets the five the epic may
 spend. The reviewer is scripted never to be satisfied, so that only the budget ends it. The
 limits of tokens and of time are there to be seen part spent, and are never reached.
@@ -39,6 +39,7 @@ from playwright.sync_api import expect
 from e2e.docs import home, shots
 from e2e.web.doubles_browser import go
 from hmz.coganchor import prices
+from tests.homes import setting
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -147,7 +148,7 @@ def _prices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             }
         )
     )
-    monkeypatch.setenv("HUMANIZE_PRICES", str(at))
+    setting("prices", value=str(at))
     # A process fetches its list at most once an hour, and each scene has a home of its own
     # with none kept in it: with nothing ever fresh, this one's is fetched however lately the
     # last scene's was, and it is fetched here, before the run that is held to it.
