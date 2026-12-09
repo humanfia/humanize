@@ -826,6 +826,11 @@ ORDER = (
 )
 
 
+#: What :func:`harnesses` last made, and of what: the drivers found, the registry that found
+#: them and :data:`PROFILES`, each by identity.
+_harnessed: tuple[object, object, object, tuple[Profile, ...]] | None = None
+
+
 def harnesses() -> tuple[Profile, ...]:
     """Every harness Humanize drives with a driver: :data:`PROFILES`, and every package's.
 
@@ -835,29 +840,48 @@ def harnesses() -> tuple[Profile, ...]:
     Returns:
       The profiles, Humanize's own in :data:`ORDER` and then the other packages' by id.
     """
+    global _harnessed  # noqa: PLW0603 -- one table of the drivers a process
     from hmz.coganchor import harnessed
 
     packaged: list[Profile] = []
     try:
-        ids = list(harnessed.described())
+        described = harnessed.described()
     except Exception:
         log.exception("the harness drivers could not be listed")
-        ids = []
-    for id_ in ids:
+        described = {}
+    # Asked of nearly everything, and by name once per harness in a loop over them: what was
+    # made of the same drivers found, each of which loaded, is what is made of them again.
+    # The table found is one object for as long as nothing under the places it was found in
+    # changes, so a driver added, removed or edited is a table, and these profiles, anew.
+    kept = _harnessed
+    if (
+        kept is not None
+        and kept[0] is described
+        and kept[1] is harnessed.registry()
+        and kept[2] is PROFILES
+    ):
+        return kept[3]
+    whole = True
+    for id_ in described:
         held = harnessed.capable(id_, harnessed.HarnessDriver)
         if held is not None:
             packaged.append(held.profile)
+        else:
+            whole = False  # asked again: one that will not load yet may by the next ask
     # A driver answering a name of one of Humanize's own hides it whole: its profile and its
     # driver are one harness's, never half of each.
     answered = {name for one in packaged for name in one.aliases}
-    kept = [one for one in PROFILES if answered.isdisjoint(one.aliases)]
+    legacy = [one for one in PROFILES if answered.isdisjoint(one.aliases)]
     placed = {name: at for at, name in enumerate(ORDER)}
-    return tuple(
+    made = tuple(
         sorted(
-            (*kept, *packaged),
+            (*legacy, *packaged),
             key=lambda one: (placed.get(one.name, len(placed)), one.name),
         )
     )
+    if whole and described:
+        _harnessed = (described, harnessed.registry(), PROFILES, made)
+    return made
 
 
 def _speaks(name: str) -> Profile:

@@ -410,6 +410,10 @@ class Registry(Protocol):
 DEFAULT = "hmz.runtime.harnessdriving"
 
 _registry: Registry | None = None
+
+#: The drivers :func:`driven` loaded, by the name asked, and of what: the drivers found and
+#: the registry that found them, each by identity.
+_drove: tuple[object, object, dict[str, HarnessDriver]] | None = None
 _lock = threading.Lock()
 
 #: The packages that would not load, each said once a process.
@@ -472,13 +476,29 @@ def driven(name: str, *, prepare: bool = False) -> HarnessDriver | None:
       ValueError: For a driver there is that will not load, or whose dependencies are not
         installed (and `prepare` is False), saying why.
     """
+    held = registry()
+    table = held.described()
+    kept = _drove
+    if kept is not None and kept[0] is table and kept[1] is held and name in kept[2]:
+        return kept[2][name]
     one = find(name)
     if one is None:
         return None
     try:
-        return registry().driven(one.id, prepare=prepare)
+        made = held.driven(one.id, prepare=prepare)
     except Exception as why:
         raise ValueError(f"the harness driver {one.id} ({one.at}): {why}") from why
+    # Kept for as long as the same drivers are found: every table of every harness asks
+    # this, often once a harness in a loop over them, and a driver loaded is the same
+    # driver until something under the places it was found in changes.
+    drove = kept[2] if kept is not None and kept[0] is table and kept[1] is held else {}
+    _set_drove((table, held, {**drove, name: made}))
+    return made
+
+
+def _set_drove(kept: tuple[object, object, dict[str, HarnessDriver]]) -> None:
+    global _drove  # noqa: PLW0603 -- one table of the drivers a process
+    _drove = kept
 
 
 def capable[T](name: str, capability: type[T]) -> T | None:
