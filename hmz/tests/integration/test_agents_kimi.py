@@ -19,14 +19,12 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor import providers
-from hmz.coganchor.agents import (
-    Failed,
+from hmz.coganchor.agents import Failed, Question, ReflectiveTool
+from hmz.coganchor.gateway import gatewayable
+from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
     KimiCodeCLIAgent,
     KimiCodeCLIAgentConfig,
-    Question,
-    ReflectiveTool,
 )
-from hmz.coganchor.gateway import gatewayable
 from tests.homes import rehome
 from tests.integration.doubles_agents import (
     CHATTING,

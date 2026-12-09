@@ -25,6 +25,8 @@ modules move. The modules a driver reaches for whole -- the facts of every CLI
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from hmz.coganchor import backends, gateway, models, prices, providers, settings
 from hmz.coganchor.agents._inputs import snapshot
 from hmz.coganchor.agents.acp import (
@@ -138,6 +140,9 @@ from hmz.runtime.tracing.session import (
     wanted,
 )
 
+if TYPE_CHECKING:
+    from hmz.harnessdrivers.profile import Profile
+
 __all__ = [
     "ACP_ALWAYS",
     "ACP_ANSWERED",
@@ -211,6 +216,7 @@ __all__ = [
     "identifying",
     "inside",
     "label",
+    "loaded",
     "mapping",
     "merged",
     "merger",
@@ -225,6 +231,7 @@ __all__ = [
     "providers",
     "records",
     "run",
+    "rungs",
     "runs_elsewhere",
     "say",
     "serve",
@@ -238,3 +245,27 @@ __all__ = [
     "truncate",
     "wanted",
 ]
+
+
+def loaded(said: str) -> dict[str, Any]:
+    """One JSON object out of what a CLI printed when asked which models it runs.
+
+    Raises:
+      TypeError: If it printed something that is not an object.
+      ValueError: If it printed something that is not JSON at all.
+    """
+    return models._loaded(said)  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+
+
+def rungs(profile: Profile, said: object) -> tuple[str, ...]:
+    """The efforts one model takes, out of what its CLI said of it: its ladder narrowed.
+
+    Args:
+      profile: The CLI's.
+      said: What it said the model takes, however it said it, or nothing.
+
+    Returns:
+      The efforts, hardest first: the whole ladder where it said nothing of the model, or
+      named none it has a word for.
+    """
+    return models._rungs(profile, said)  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001

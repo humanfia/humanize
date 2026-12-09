@@ -111,11 +111,6 @@ def _within(path: Path) -> str:
     return path.parent.name
 
 
-def _wired(path: Path) -> str:
-    """The id of a Kimi Code session, which the directory its agents are in is named by."""
-    return path.parents[2].name
-
-
 def _encoded(path: Path) -> str:
     """The id of a MiniMax Code session, which its directory names in URL-safe base64."""
     return mcode.decoded(path.parent.name)
@@ -134,8 +129,6 @@ _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
     "pi": (("sessions/*/*.jsonl",), _dated),
     "omp": (("sessions/*/*.jsonl",), _dated),
     "qwen": (("projects/{plain}/chats/*.jsonl",), _stemmed),
-    # A wire per agent of a session, of which the session's own is its `main` agent's.
-    "kimi": (("sessions/*/session_*/agents/main/wire.jsonl",), _wired),
     "mcode": (("v2/sessions/*/*/*/*-session_*/messages.jsonl",), _encoded),
     # A log per format generation, and only uncompressed, which is all its reader reads.
     "dsh": (("sessions/*/*/session.v*.jsonl",), _within),
@@ -247,21 +240,6 @@ def _cached[T](path: Path, read: Callable[[], T]) -> T | None:
     return cast("T", kept[1])
 
 
-def _stated(state: Path) -> str:
-    """Where a Kimi Code session worked, as the state beside its agents says, or ""."""
-    try:
-        said = mapping(json.loads(state.read_bytes())).get("workDir")
-    except (OSError, ValueError):
-        return ""
-    return said if isinstance(said, str) else ""
-
-
-def _kimi(under: Path, ident: str, log: Path) -> str:
-    del under, ident
-    state = log.parents[2] / "state.json"
-    return _cached(state, functools.partial(_stated, state)) or ""
-
-
 def _mcode(under: Path, ident: str, log: Path) -> str:
     del log
     # In the database a session is resumed out of, which is read once for all of them.
@@ -271,7 +249,7 @@ def _mcode(under: Path, ident: str, log: Path) -> str:
 
 #: Where a session worked, for a harness whose log does not say: asked of its home by the
 #: session's id and its log.
-_PLACED: dict[str, Callable[[Path, str, Path], str]] = {"kimi": _kimi, "mcode": _mcode}
+_PLACED: dict[str, Callable[[Path, str, Path], str]] = {"mcode": _mcode}
 
 
 def _moment(seconds: float) -> str:

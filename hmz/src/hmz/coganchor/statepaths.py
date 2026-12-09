@@ -61,10 +61,6 @@ PROFILES: tuple[AgentProfile, ...] = (
         name="grok",
         state_paths=("~/.grok",),
     ),
-    AgentProfile(
-        name="kimi",
-        state_paths=("~/.kimi-code", "~/.kimi"),
-    ),
     # MiniMax Code keeps its settings, its sign-in, its sessions and the runtime it serves
     # them from under one directory, and read the one it used to be called before that.
     # litellm is a model called from this process rather than a program, and keeps nothing

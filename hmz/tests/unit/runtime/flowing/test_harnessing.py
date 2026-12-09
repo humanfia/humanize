@@ -88,15 +88,11 @@ def test_codex_asks_about_everything_while_a_permission_hook_is_hung(
         (HarnessKind.CLAUDE, frozenset({HookKind.PERMISSION_REQUEST}), True),
         (HarnessKind.CLAUDE, frozenset({HookKind.ASK_USER}), False),
         (HarnessKind.CLAUDE, frozenset({HookKind.PRE_TOOL_USE}), False),
-        (HarnessKind.KIMI, frozenset({HookKind.PERMISSION_REQUEST}), True),
-        (HarnessKind.KIMI, frozenset({HookKind.ASK_USER}), True),
-        (HarnessKind.KIMI, frozenset({HookKind.STOP}), False),
-        (HarnessKind.KIMI, frozenset[HookKind](), False),
         (HarnessKind.CODEX, frozenset({HookKind.PERMISSION_REQUEST}), False),
         (HarnessKind.GROK, frozenset({HookKind.PERMISSION_REQUEST}), False),
     ],
 )
-def test_claude_and_kimi_ask_only_while_a_hook_they_reach_is_hung(
+def test_claude_asks_only_while_a_hook_it_reaches_is_hung(
     harness: HarnessKind, hung: frozenset[HookKind], said: bool
 ) -> None:
     assert prompting(harness, hung) is said

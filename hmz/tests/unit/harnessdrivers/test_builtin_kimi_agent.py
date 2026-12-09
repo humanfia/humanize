@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.kimi`: turns submitted to the app server `kimi web` holds open."""
+"""`hmz.harnessdrivers.builtin.kimi.kimi_agent`: turns put to the app server `kimi web` holds."""
 
 from __future__ import annotations
 
@@ -19,24 +19,33 @@ from hmz.coganchor import fence
 from hmz.coganchor.agents import (
     KEEPING,
     Failed,
-    KimiCodeCLIAgent,
-    KimiCodeCLIAgentConfig,
-    KimiCodeCLISession,
     ReflectiveTool,
     Unrecoverable,
     driver,
 )
 from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
-from hmz.coganchor.agents.kimi import LOG_LEVELS, READABLE
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.agents.tools import Toolbox
 from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
+    LOG_LEVELS,
+    READABLE,
+    KimiCodeCLIAgent,
+    KimiCodeCLIAgentConfig,
+    KimiCodeCLISession,
+)
 from hmz.model.accounts import Provider
 from tests.homes import setting
-
-from .doubles_core import Run
-from .doubles_u4 import fenceable
-from .doubles_u5 import UNREAL_PID, Process, configured, gatewayed, heard, spawning
+from tests.unit.coganchor.agents.doubles_core import Run
+from tests.unit.coganchor.agents.doubles_u4 import fenceable
+from tests.unit.coganchor.agents.doubles_u5 import (
+    UNREAL_PID,
+    Process,
+    configured,
+    gatewayed,
+    heard,
+    spawning,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

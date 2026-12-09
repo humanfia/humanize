@@ -64,17 +64,28 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.coganchor.homes import merged, merger
-from hmz.coganchor.launch import popen, run, signalled
+from hmz.harnessdrivers.engine import (
+    EVERYWHERE,
+    AgentBase,
+    AgentConfig,
+    Event,
+    Failed,
+    Moment,
+    NativeCommand,
+    Question,
+    SessionBase,
+    Unrecoverable,
+    Usage,
+    Watchdog,
+    merged,
+    merger,
+    popen,
+    preloaded,
+    run,
+    say,
+    signalled,
+)
 from hmz.model.accounts import SWARM
-
-from .base import AgentBase, SessionBase
-from .config import AgentConfig
-from .event import Event, Failed, Question, Unrecoverable, Usage, say
-from .hooks import EVERYWHERE, Moment
-from .native import NativeCommand
-from .preload import preloaded
-from .watchdog import Watchdog
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -84,11 +95,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
     from websockets.sync.client import ClientConnection
 
-    from hmz.coganchor.fence import Fence
-    from hmz.coganchor.gateway import Gateway
-    from hmz.coganchor.homes import Home, Virtual
-
-    from .skills import Loaded
+    from hmz.harnessdrivers.engine import Fence, Gateway, Home, Loaded, Virtual
 
 #: What to say when the websocket client a session is told about its own turn over is not
 #: in this Python environment. Kimi Code is an extra rather than part of every install, so

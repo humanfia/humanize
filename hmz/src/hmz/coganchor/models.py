@@ -739,30 +739,6 @@ def _codex(profile: Profile, run: Callable[..., str]) -> list[Model]:
     return found
 
 
-def _kimi(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """Kimi Code's models, which are the ones its providers between them front.
-
-    Args:
-      profile: Kimi Code's own.
-      run: What puts the question.
-
-    Returns:
-      One per model it is configured for, at the efforts it said each takes.
-
-    Raises:
-      ValueError: If what it dumped cannot be read.
-    """
-    said = _loaded(run(["provider", "list", "--json"]))
-    return [
-        Model(
-            str(name),
-            _rungs(profile, cast("dict[str, Any]", one).get("supportEfforts")),
-            profile.swarms,
-        )
-        for name, one in cast("dict[str, Any]", said.get("models") or {}).items()
-    ]
-
-
 def _dsh(profile: Profile, _run: Callable[..., str]) -> list[Model]:
     """The advisory catalogue shipped by the official DeepSeek Harness adapter.
 
@@ -1265,7 +1241,6 @@ _READING: dict[str, Callable[[Profile, Callable[..., str]], list[Model]]] = {
     "cursor-agent": _cursor,
     "dsh": _dsh,
     "grok": _grok,
-    "kimi": _kimi,
     "litellm": _litellm,
     "mcode": _mcode,
     "pi": _pi,

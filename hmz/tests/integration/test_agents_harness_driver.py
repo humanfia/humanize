@@ -78,7 +78,9 @@ def echo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Standins]:
 
 def test_the_driver_is_found_by_its_id_and_its_alias(echo: Standins) -> None:
     del echo
-    (found,) = harnessdriving.found().harnesses
+    (found,) = [
+        one for one in harnessdriving.found().harnesses if one.origin != "builtin"
+    ]
     assert (found.id, found.origin) == ("echo-cli", "local")
     assert harnessed.find("echo") == harnessed.find("echo-cli")
     agent, config = driver("echo")

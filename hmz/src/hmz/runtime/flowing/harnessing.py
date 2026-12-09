@@ -54,7 +54,8 @@ ask, and Humanize answers every request yes unless the hook says no -- never a m
   switches on Codex's `default_mode_request_user_input` feature instead, without which its
   agent cannot ask its user anything outside plan mode.
 - Kimi Code, either hook: `yolo` in place of `auto`, which asks about what the CLI deems
-  risky, and is the mode where the agent may ask its user at all (:func:`prompting`).
+  risky, and is the mode where the agent may ask its user at all (its harness driver's
+  `flowing`, in `hmz/harnessdrivers/builtin/kimi/`).
 
 `network` is also the CLI's own web tools: on for True, off for False where the CLI can be
 told, and left as the CLI has it where it cannot (cursor-agent, mcode, omp, pi, acp). At
@@ -126,9 +127,6 @@ UNTRUSTED: Final = "untrusted"
 #: The feature Codex's agent needs to ask its user anything outside plan mode.
 ASKING_FEATURE: Final = "default_mode_request_user_input"
 
-#: The hooks Kimi Code runs at `yolo` for: its approvals, and its agent's questions.
-_KIMI_ASKS: Final = frozenset({HookKind.PERMISSION_REQUEST, HookKind.ASK_USER})
-
 
 def approvals(harness: HarnessKind, hung: frozenset[HookKind]) -> str:
     """The approval policy a Codex session is started with over its fence's, or "".
@@ -149,24 +147,20 @@ def prompting(harness: HarnessKind, hung: frozenset[HookKind]) -> bool:
     """Whether a session's CLI is started so that it asks, for the hooks hung.
 
     Claude's `bypassPermissions` asks nothing, so a PERMISSION_REQUEST hook would never be
-    reached at it: while one is hung, it runs at `manual` instead. Kimi's `auto` asks nothing
-    either and denies the agent's questions outright, so while a PERMISSION_REQUEST or an
-    ASK_USER hook is hung it runs at `yolo`. Humanize answers every request yes unless the
-    hook says no. Read off the hooks the flow hung and nothing else: the flow's own hooks on
-    every agent it drives are what reach those hooks, not a reason to ask.
+    reached at it: while one is hung, it runs at `manual` instead. Humanize answers every
+    request yes unless the hook says no. Kimi Code, the other CLI started so, says so itself
+    (its harness driver's `flowing`). Read off the hooks the flow hung and nothing else: the
+    flow's own hooks on every agent it drives are what reach those hooks, not a reason to ask.
 
     Args:
       harness: The CLI.
       hung: The hooks hung on the agent now.
 
     Returns:
-      True for Claude Code while a PERMISSION_REQUEST hook is hung, and for Kimi Code while a
-      PERMISSION_REQUEST or an ASK_USER hook is.
+      True for Claude Code while a PERMISSION_REQUEST hook is hung.
     """
     if harness is HarnessKind.CLAUDE:
         return HookKind.PERMISSION_REQUEST in hung
-    if harness is HarnessKind.KIMI:
-        return not _KIMI_ASKS.isdisjoint(hung)
     return False
 
 

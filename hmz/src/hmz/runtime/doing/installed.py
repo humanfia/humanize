@@ -44,7 +44,6 @@ __all__ = ["adding", "installable", "installed", "ready_to_open"]
 #: because somebody who has the CLI and not the package is owed the difference.
 _EXTRAS = {
     "dsh": ("deepseek_harness", "dotenv"),
-    "kimi": ("websockets",),
     "litellm": ("litellm",),
 }
 
@@ -53,10 +52,6 @@ _EXTRAS = {
 #: has no `hmz[...]` of.
 _LINES = {
     "dsh": ("DeepSeek Harness is not installed", f"'{DSH_SDK}' 'python-dotenv>=1.2.3'"),
-    "kimi": (
-        "Kimi Code is installed, but the websockets package is not",
-        "'websockets>=15,<18'",
-    ),
     "litellm": ("litellm is not installed", f"'{LITELLM_SDK}'"),
 }
 

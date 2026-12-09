@@ -38,7 +38,6 @@ PRODUCTS: Mapping[str, str] = {
     "cursor-agent": "Cursor CLI",
     "dsh": "DeepSeek Harness",
     "grok": "Grok Build",
-    "kimi": "Kimi Code",
     "litellm": "LiteLLM",
     "mcode": "MiniMax Code",
     "mimo": "MiMo Code",

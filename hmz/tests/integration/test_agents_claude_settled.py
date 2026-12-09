@@ -16,10 +16,10 @@ import pytest
 from hmz.coganchor.agents import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
-    KimiCodeCLIAgentConfig,
     Question,
 )
 from hmz.flows import HarnessKind, HookKind, Permission
+from hmz.harnessdrivers.builtin.kimi.kimi_agent import KimiCodeCLIAgentConfig
 from hmz.runtime.flowing.harnesses import settled
 from tests.integration.doubles_agents import Standins, standins
 
