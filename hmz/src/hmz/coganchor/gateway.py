@@ -210,7 +210,7 @@ def credentials(provider: Provider | None) -> dict[str, str]:
     held = next(
         (
             one
-            for profile in backends.PROFILES
+            for profile in backends.harnesses()
             if profile.name == "litellm"
             for one in profile.ways
             if one.name == way
@@ -302,7 +302,15 @@ def spoken(profile: backends.Profile, url: str, key: str) -> dict[str, str]:
     way = _routes(profile)
     if way is None:
         return {}
-    where = f"{url}{_VERSIONED}" if profile.name in _VERSIONED_FOR else url
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(profile.name, harnessed.CanAccount)
+    versioned = (
+        packaged.accounting().versioned
+        if packaged is not None
+        else profile.name in _VERSIONED_FOR
+    )
+    where = f"{url}{_VERSIONED}" if versioned else url
     held: dict[str, str] = {}
     for asked in way.asks:
         if asked.secret:

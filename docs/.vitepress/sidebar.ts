@@ -188,6 +188,7 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
         { text: 'Machines and moving sessions', link: '/builder/machines' },
         { text: 'Pools', link: '/builder/pools' },
         { text: 'Env backends', link: '/builder/env-backends' },
+        { text: 'Harness drivers', link: '/builder/harness-drivers' },
       ],
     },
     {

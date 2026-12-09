@@ -35,9 +35,10 @@ import concurrent.futures
 import logging
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
 from hmz.flows import (
     HARNESS_AGENTS,
@@ -51,6 +52,7 @@ from hmz.flows import (
     GitEnvMixin,
     GitWorktreeEnvMixin,
     GoalCommandAgentMixin,
+    HarnessKind,
     HookKind,
     LoopCommandAgentMixin,
     OutworlderAway,
@@ -65,7 +67,7 @@ from hmz.flows import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
     from pathlib import Path, PurePosixPath
 
     import pydantic
@@ -74,7 +76,6 @@ if TYPE_CHECKING:
     from hmz.coganchor.machines import MachineConfig
     from hmz.flows import (
         EnvBackendKind,
-        HarnessKind,
         HookResult,
         Permission,
         ReflectiveTool,
@@ -83,6 +84,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AGENT_CAPABILITIES",
+    "AGENT_MIXINS",
     "ENV_CAPABILITIES",
     "ENV_TOOLS",
     "HARNESS_CAPABILITIES",
@@ -106,6 +108,9 @@ __all__ = [
     "away_answer",
     "capabilities_of",
     "default_result",
+    "driven_harness",
+    "harness_of",
+    "nowhere",
 ]
 
 log = logging.getLogger(__name__)
@@ -171,11 +176,114 @@ def capabilities_of(declared: type) -> frozenset[type]:
     return frozenset(one for one in declared.__mro__ if one in _CAPABILITIES)
 
 
+#: The agent mixins a harness driver's `hmz.toml` may name in `agent-mixins`, by name: what
+#: :data:`hmz.runtime.flowing.manifest.AGENT_MIXINS` spells.
+AGENT_MIXINS: Mapping[str, type] = MappingProxyType(
+    {
+        "fork-in-place": ForkInPlaceAgentMixin,
+        "fork": ForkAgentMixin,
+        "blocking-pre-tool-use-hook": BlockingPreToolUseHookAgentMixin,
+        "goal-command": GoalCommandAgentMixin,
+        "loop-command": LoopCommandAgentMixin,
+        "steering": SteeringAgentMixin,
+        "permission-request-hook": PermissionRequestHookAgentMixin,
+        "subagent-start-hook": SubagentStartHookAgentMixin,
+        "subagent-stop-hook": SubagentStopHookAgentMixin,
+        "ask-user-hook": AskUserHookAgentMixin,
+    }
+)
+
+
+def driven_harness(kind: str) -> tuple[frozenset[type], frozenset[str]] | None:
+    """What a harness driver serves, as its `hmz.toml` says: its mixins and reflective modes.
+
+    Args:
+      kind: The harness, by its driver's id.
+
+    Returns:
+      The agent mixins its `agent-mixins` names, and the modes its `reflective` names; None
+      for a harness no harness driver answers.
+    """
+    from hmz.coganchor import harnessed
+
+    try:
+        said = harnessed.described().get(kind)
+    except Exception:  # noqa: BLE001 -- no registry is no driver
+        return None
+    if said is None:
+        return None
+    return frozenset(AGENT_MIXINS[one] for one in said.agent_mixins), said.reflective
+
+
+#: The harnesses whose turns work nowhere: a model called from this process, with no CLI to
+#: put on a machine and no workdir for it to work in. Their sessions are opened here whatever
+#: the placement says, which is the run's own workspace -- a turn of one is given no env.
+_NOWHERE: frozenset[HarnessKind] = frozenset({HarnessKind.LITELLM})
+
+
+def nowhere(harness: str) -> bool:
+    """Whether a harness's turns work nowhere, and are given no environment.
+
+    A harness driver's `hmz.toml` says so with `environment = false`; any other harness is
+    one of :data:`_NOWHERE`.
+    """
+    from hmz.coganchor import harnessed
+
+    try:
+        said = harnessed.find(harness)
+    except Exception:  # noqa: BLE001 -- no registry hides no harness of the table
+        said = None
+    if said is not None:
+        return not said.environment
+    return harness in _NOWHERE
+
+
+def harness_of(backend: str) -> HarnessKind:
+    """The harness a backend `-a` names is, by any name it answers to.
+
+    One of Humanize's own by its id; a harness driver by its id or an alias, as its id; and
+    anything else -- a CLI somebody added by hand -- `acp`, the protocol it is driven over.
+    """
+    own = {str(one) for one in HarnessKind} - {str(HarnessKind.ACP)}
+    if backend in own:
+        return HarnessKind(backend)
+    from hmz.coganchor import harnessed
+
+    try:
+        said = harnessed.find(backend)
+    except Exception:  # noqa: BLE001 -- no registry is no driver
+        said = None
+    return HarnessKind(said.id) if said is not None else HarnessKind.ACP
+
+
+class _Capabilities(Mapping[HarnessKind, frozenset[type]]):
+    """:data:`HARNESS_CAPABILITIES`, a harness driver's looked up as it is asked for.
+
+    Humanize's own as their protocols declare, any other as
+    its harness driver's does. Iterating it is iterating Humanize's own.
+    """
+
+    def __init__(self) -> None:
+        self._own = {
+            kind: capabilities_of(protocol) for kind, protocol in HARNESS_AGENTS.items()
+        }
+
+    def __getitem__(self, kind: HarnessKind | str) -> frozenset[type]:
+        held = self._own.get(cast("HarnessKind", kind))
+        if held is not None:
+            return held
+        return capabilities_of(HARNESS_AGENTS[cast("HarnessKind", kind)])
+
+    def __iter__(self) -> Iterator[HarnessKind]:
+        return iter(self._own)
+
+    def __len__(self) -> int:
+        return len(self._own)
+
+
 #: What each harness's driver serves, which is exactly what its protocol in
 #: :data:`hmz.flows.HARNESS_AGENTS` declares -- the one table both are read from.
-HARNESS_CAPABILITIES: Mapping[HarnessKind, frozenset[type]] = MappingProxyType(
-    {kind: capabilities_of(protocol) for kind, protocol in HARNESS_AGENTS.items()}
-)
+HARNESS_CAPABILITIES: Mapping[HarnessKind, frozenset[type]] = _Capabilities()
 
 # ------------------------------------------------------------------------------ one turn
 

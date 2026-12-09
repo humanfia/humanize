@@ -877,6 +877,9 @@ class _Adopting:
         self.adopted: list[tuple[str, Path, str]] = []
         self.refuses = ""
 
+    def carried(self, harness: str) -> bool:
+        return harness in self.CARRIED
+
     def listed(self, workspace: Path, owned: set[tuple[str, str]]) -> list[Any]:
         self.asked.append((workspace, owned))
         return [one for one in self.found if (one.harness, one.ident) not in owned]

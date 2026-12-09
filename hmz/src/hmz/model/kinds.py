@@ -8,36 +8,112 @@ reads off a command line, and every frontend draws. Written here, at the bottom,
 from __future__ import annotations
 
 import re
-from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-__all__ = ["ENV_BACKEND_ID", "EnvBackendKind", "HarnessKind"]
+__all__ = ["ENV_BACKEND_ID", "HARNESS_ID", "EnvBackendKind", "HarnessKind"]
 
 
-class HarnessKind(StrEnum):
-    """Which coding agent CLI an agent is -- or `litellm`, a model -- by the name `-a` gives it."""
+#: What a harness's id may be: what `-a <role>=<id>/...` names it by, and a harness driver's `id`.
+HARNESS_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
 
-    CLAUDE = "claude"
-    CODEX = "codex"
-    CURSOR_AGENT = "cursor-agent"
-    OPENCODE = "opencode"
-    MIMO = "mimo"
-    MCODE = "mcode"
-    QWEN = "qwen"
-    KIMI = "kimi"
-    GROK = "grok"
-    PI = "pi"
-    OMP = "omp"
-    AGY = "agy"
-    DSH = "dsh"
+
+class _Harnesses(type):
+    """`HarnessKind` as a class: iterating it is iterating Humanize's own harnesses."""
+
+    def __iter__(cls) -> Iterator[HarnessKind]:
+        return iter(_HARNESSES.values())
+
+    def __len__(cls) -> int:
+        return len(_HARNESSES)
+
+
+class HarnessKind(str, metaclass=_Harnesses):
+    """Which coding agent CLI an agent is -- or `litellm`, a model -- by the name `-a` gives it.
+
+    Any id a harness driver may have (:data:`HARNESS_ID`) is one, whether or not a driver of
+    that id is found: which ones are is what the runtime finds, not what is written here. Made
+    of the id of one of Humanize's own, it is that one's constant -- the very object -- so `is`
+    holds as it did of an enum; iterating the class is iterating those.
+
+    Raises:
+      ValueError: Made of what is no id, such as `cursor_agent`.
+    """
+
+    __slots__ = ()
+
+    CLAUDE: ClassVar[HarnessKind]
+    CODEX: ClassVar[HarnessKind]
+    CURSOR_AGENT: ClassVar[HarnessKind]
+    OPENCODE: ClassVar[HarnessKind]
+    MIMO: ClassVar[HarnessKind]
+    MCODE: ClassVar[HarnessKind]
+    QWEN: ClassVar[HarnessKind]
+    KIMI: ClassVar[HarnessKind]
+    GROK: ClassVar[HarnessKind]
+    PI: ClassVar[HarnessKind]
+    OMP: ClassVar[HarnessKind]
+    AGY: ClassVar[HarnessKind]
+    DSH: ClassVar[HarnessKind]
     #: A model called directly, one chat completion a turn over the session's history: no
     #: CLI, no tools, no filesystem, and so no environment -- `env` on its turns is None.
-    LITELLM = "litellm"
+    LITELLM: ClassVar[HarnessKind]
     #: A CLI somebody added by hand, driven over the Agent Client Protocol.
-    ACP = "acp"
+    ACP: ClassVar[HarnessKind]
+
+    def __new__(cls, value: object) -> HarnessKind:  # noqa: PYI034 -- an own one is no `cls()`
+        """The harness of an id; Humanize's own constant for one of its own."""
+        held = _HARNESSES.get(value) if isinstance(value, str) else None
+        if held is not None:
+            return held
+        if not isinstance(value, str) or not HARNESS_ID.match(value):
+            raise ValueError(
+                f"{value!r} is not a harness id: {HARNESS_ID.pattern[:-2]}"
+            )
+        return super().__new__(cls, value)
+
+    @property
+    def value(self) -> str:
+        """The id, as a `str`: what an enum member's `value` was."""
+        return str(self)
+
+    @property
+    def name(self) -> str:
+        """The constant's name for one of Humanize's own -- `CURSOR_AGENT` -- else the id."""
+        return next((named for named, one in _NAMES.items() if one is self), str(self))
+
+    def __repr__(self) -> str:
+        """`<HarnessKind.CLAUDE: 'claude'>`, as an enum member's was."""
+        return f"<HarnessKind.{self.name}: {str(self)!r}>"
+
+
+#: Humanize's own harnesses, by id, in the order they are offered.
+_HARNESSES: dict[str, HarnessKind] = {}
+#: The same by the constant's name.
+_NAMES: dict[str, HarnessKind] = {}
+for _name, _id in (
+    ("CLAUDE", "claude"),
+    ("CODEX", "codex"),
+    ("CURSOR_AGENT", "cursor-agent"),
+    ("OPENCODE", "opencode"),
+    ("MIMO", "mimo"),
+    ("MCODE", "mcode"),
+    ("QWEN", "qwen"),
+    ("KIMI", "kimi"),
+    ("GROK", "grok"),
+    ("PI", "pi"),
+    ("OMP", "omp"),
+    ("AGY", "agy"),
+    ("DSH", "dsh"),
+    ("LITELLM", "litellm"),
+    ("ACP", "acp"),
+):
+    _HARNESSES[_id] = str.__new__(HarnessKind, _id)
+    _NAMES[_name] = _HARNESSES[_id]
+    setattr(HarnessKind, _name, _HARNESSES[_id])
+del _name, _id
 
 
 #: What an env backend's id may be: what `-e <id>@<runtime>/...` and `runtimes.<id>` name it by.

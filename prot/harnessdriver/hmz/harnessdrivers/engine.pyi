@@ -1,0 +1,140 @@
+# ruff: noqa: PYI021, F822 -- the docstrings state the behaviour; the names are __getattr__'s
+"""What a harness driver's agent and sessions are written with: hmz's own engine, re-exported.
+
+Every name `hmz.harnessdrivers.engine.__all__` lists is the very object hmz's own drivers
+use, re-exported from hmz's engine so that a driver importing it from here keeps working when
+the engine's modules move. Their behaviour is the engine's own and is not restated here; the
+names, and what each is for, are:
+
+- The bases: `AgentBase` (one CLI at one account, model and effort, holding sessions; a
+  subclass implements `new(cwd)`), `SessionBase` (one conversation), `CommandSessionBase` (a
+  CLI run once per turn: `_turn(prompt) -> (argv, stdin)`, `_reads(line, *, error)`,
+  `_result(transcript) -> Event`, `_read_session_id(transcript) -> str`),
+  `StreamSessionBase` (one held open over a stream: `_command`, `_write`, `_read`, `_stale`,
+  `_restarted`), `AgentConfig` (what an agent is built from, a frozen dataclass a driver
+  subclasses), `Meter`, `identifying`, `DRAIN_SECONDS`, `KEEPING`, `WINDOW`, `ended`,
+  `programs`, `IN_SHAPE`, and the ACP driver `AcpAgent`, `AcpAgentConfig`, `AcpSession`,
+  `McpServer` with `ACP_ALWAYS`, `ACP_ANSWERED`, `ACP_CAPABILITIES`, `ACP_GRANTS`,
+  `ACP_SAYS`, `ACP_VERSION`, `acp_bridged`.
+- Settings: `Budget`, `CUTOFFS`, `OUTCOMES`, `SERVICE_TIERS`, `Unfenced`, `Unserved`,
+  `anchored`.
+- What a turn yields: `Event` and `KINDS`, `Failed`, `Question`, `Saying`, `Stopped`,
+  `Unrecoverable`, `Usage`, `say`.
+- Hooks: `Moment`, `Occasion`, `Verdict`, `Gate`, `Hook`, `Hooks`, `Hung`, `Unhooked`,
+  `EVERYWHERE`, `SUBAGENTS`, `WAITING`, `about`, `answers`, `arriving`.
+- Starting a CLI: `popen`, `run`, `signalled`, `spawnable`, `program`, `elsewhere`,
+  `runs_elsewhere`, `named`, `NativeCommand`, `Watchdog`, `preloaded`, `snapshot`.
+- Its home and the machine it works on: `Home`, `Virtual`, `merged`, `merger`, `Fence`,
+  `inside`, `natives`, `AnchorConfig`, `AnchoredConfig`, `Gateway`.
+- The flow's own tools and skills: `Toolbox`, `serve`, `ReflectiveTool`, `ReflectiveCommand`,
+  `Loaded`, `Skill`.
+- A trace's sessions, what `CanReadTraces.collect` answers: `Session`, `Action`, `label`,
+  `mapping`, `records`, `summarize`, `text_of`, `title_of`, `truncate`, `wanted`.
+- Whole modules: `backends`, `gateway`, `models`, `prices`, `providers`, `settings`.
+"""
+
+from typing import Any
+
+__all__ = [
+    "ACP_ALWAYS",
+    "ACP_ANSWERED",
+    "ACP_CAPABILITIES",
+    "ACP_GRANTS",
+    "ACP_SAYS",
+    "ACP_VERSION",
+    "CUTOFFS",
+    "DRAIN_SECONDS",
+    "EVERYWHERE",
+    "IN_SHAPE",
+    "KEEPING",
+    "KINDS",
+    "OUTCOMES",
+    "SERVICE_TIERS",
+    "SUBAGENTS",
+    "WAITING",
+    "WINDOW",
+    "AcpAgent",
+    "AcpAgentConfig",
+    "AcpSession",
+    "Action",
+    "AgentBase",
+    "AgentConfig",
+    "AnchorConfig",
+    "AnchoredConfig",
+    "Budget",
+    "CommandSessionBase",
+    "Event",
+    "Failed",
+    "Fence",
+    "Gate",
+    "Gateway",
+    "Home",
+    "Hook",
+    "Hooks",
+    "Hung",
+    "Loaded",
+    "McpServer",
+    "Meter",
+    "Moment",
+    "NativeCommand",
+    "Occasion",
+    "Question",
+    "ReflectiveCommand",
+    "ReflectiveTool",
+    "Saying",
+    "Session",
+    "SessionBase",
+    "Skill",
+    "Stopped",
+    "StreamSessionBase",
+    "Toolbox",
+    "Unfenced",
+    "Unhooked",
+    "Unrecoverable",
+    "Unserved",
+    "Usage",
+    "Verdict",
+    "Virtual",
+    "Watchdog",
+    "about",
+    "acp_bridged",
+    "anchored",
+    "answers",
+    "arriving",
+    "backends",
+    "elsewhere",
+    "ended",
+    "gateway",
+    "identifying",
+    "inside",
+    "label",
+    "mapping",
+    "merged",
+    "merger",
+    "models",
+    "named",
+    "natives",
+    "popen",
+    "preloaded",
+    "prices",
+    "program",
+    "programs",
+    "providers",
+    "records",
+    "run",
+    "runs_elsewhere",
+    "say",
+    "serve",
+    "settings",
+    "signalled",
+    "snapshot",
+    "spawnable",
+    "summarize",
+    "text_of",
+    "title_of",
+    "truncate",
+    "wanted",
+]
+
+def __getattr__(name: str) -> Any:
+    """One of the engine's names listed above."""

@@ -1586,9 +1586,10 @@ def _conversation(before: Ran) -> tuple[Kept | None, str]:
     if not before.sessions:
         return None, _restarted("it was not kept as it stopped")
     last = before.sessions[-1]
-    try:
-        harness = HarnessKind(last.backend)
-    except ValueError:
+    from hmz.runtime.flowing.spi import harness_of
+
+    harness = harness_of(last.backend)
+    if harness is HarnessKind.ACP and last.backend != HarnessKind.ACP:
         return None, _restarted(f"no harness here is called {last.backend}")
     return Kept(harness, last.ident, where(before.at, last)), ""
 

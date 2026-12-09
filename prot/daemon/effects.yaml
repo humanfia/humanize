@@ -3,7 +3,8 @@
 # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
 # {env:...}, {flow:...}, {harness:...}, {account:...} what an env, a flow, a harness or an account names;
 # {flowverse:url} the url of a flowverse's hmz.toml or of a ref to a flowverse; {ref:url} the url of a ref
-# (`type = "ref"`) to a flow or an env driver; {env-backend:source} the source `backends.install` names;
+# (`type = "ref"`) to a flow, an env driver or a harness driver; {env-backend:source} the source `backends.install` names;
+# {harness-driver:source} the source `harnessdrivers.install` names;
 # {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
@@ -41,13 +42,15 @@ filesystem:
     - "{workspace}/**"
     - "{flow:dir}/**"
     - "{flowverse:url}/**"  # a flowverse, or an archive of one, a ref names by its path, read in place
-    - "{ref:url}/**"  # a flow or an env driver, or an archive of one, a ref names by its path
+    - "{ref:url}/**"  # a flow, an env driver or a harness driver, or an archive of one, a ref names by its path
     - "{import:archive}"  # a .hmzepic a client uploads
     - bin/*/coganchor  # the builds beside the package hmz.coganchor
     - envbackends/builtin/**  # the env backends shipped in the package hmz
+    - harnessdrivers/builtin/**  # the harness driver packages shipped in the package hmz
     - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, installing an env backend's dependencies
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`
     - "{env-backend:source}/**"  # a directory or archive `backends.install` names by its path
+    - "{harness-driver:source}/**"  # a directory or archive `harnessdrivers.install` names by its path
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
     - ${XDG_DATA_HOME}/hmz/**
@@ -58,6 +61,7 @@ filesystem:
     - "{workspace}/**"  # through a local env, and <workspace>/.hmz/flows/
     - ${XDG_CACHE_HOME}/hmz/archives/**  # a flow archive unpacked, by its SHA-256
     - ${XDG_CACHE_HOME}/hmz/backends/**  # an env backend's dependencies, by `uv`, and an archive downloaded
+    - ${XDG_CACHE_HOME}/hmz/harness-drivers/**  # a harness driver package's dependencies, by `uv`
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache, and the builds of sdists it makes there
     - "{harness:home}/{harness:kept-paths}"  # a session forked or carried on, not kept in an epic
   create:
@@ -78,6 +82,7 @@ filesystem:
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
     - ${XDG_CACHE_HOME}/hmz/backends/*/.*/**  # an env backend's dependencies half installed
+    - ${XDG_CACHE_HOME}/hmz/harness-drivers/*/.*/**  # a harness driver package's dependencies half installed
     - ${XDG_CACHE_HOME}/hmz/backends/.downloads/**  # an archive half downloaded
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`, pruning its own cache
     - ${XDG_STATE_HOME}/hmz/**

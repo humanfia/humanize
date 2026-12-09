@@ -1206,6 +1206,52 @@ _ENV_TYPES: dict[
 _HARNESSES = {protocol: kind for kind, protocol in HARNESS_AGENTS.items()}
 
 
+def _driven(declared: type, where: str) -> list[HarnessKind]:
+    """The harnesses an agent type is bound to: by its harness's protocol, or `driver`.
+
+    A harness named by `driver` on a class of the flow's own -- rather than by one of the
+    harness protocols of `hmz.flows`, which declare what their harness serves -- is checked
+    against what serves it: that there is a driver of it, and that it serves every agent
+    mixin the type is declared with, as its `hmz.toml`'s `agent-mixins` says.
+
+    Raises:
+      FlowDefinitionError: For a `driver` that is no harness id, names no harness driver
+        installed, or a driver not serving one of the type's mixins.
+    """
+    bound: list[HarnessKind] = []
+    named: list[HarnessKind] = []
+    for klass in declared.__mro__:
+        kind = _HARNESSES.get(klass)
+        said = vars(klass).get("driver") if kind is None else None
+        if kind is None and isinstance(said, str) and said:
+            try:
+                kind = HarnessKind(said)
+            except ValueError:
+                raise FlowDefinitionError(
+                    f"{where}.driver is {said!r}, which is no harness driver's id"
+                ) from None
+            if kind not in named:
+                named.append(kind)
+        if kind is not None and kind not in bound:
+            bound.append(kind)
+    for kind in named:
+        from .spi import HARNESS_CAPABILITIES, capabilities_of
+
+        try:
+            serves = HARNESS_CAPABILITIES[kind]
+        except KeyError:
+            raise FlowDefinitionError(
+                f"{where}.driver is {kind!r}, and no harness driver {kind} is installed; "
+                "install it with hmz harness-drivers install"
+            ) from None
+        if lacking := capabilities_of(declared) - serves:
+            raise FlowDefinitionError(
+                f"{where}: the harness driver {kind} does not serve "
+                f"{', '.join(sorted(one.__name__ for one in lacking))}"
+            )
+    return bound
+
+
 def _agent_type(
     declared: type,
 ) -> tuple[
@@ -1228,7 +1274,7 @@ def _agent_type(
         raise FlowDefinitionError(
             f"{where}: an agent cannot be declared with an environment's mixins"
         )
-    harnesses = [_HARNESSES[one] for one in declared.__mro__ if one in _HARNESSES]
+    harnesses = _driven(declared, where)
     if len(harnesses) > 1:
         raise FlowDefinitionError(
             f"{where}: no agent is both {' and '.join(harnesses)}"
@@ -1460,14 +1506,12 @@ def serves(backend: str, role: AgentRole | None) -> bool:
     """
     if role is None:
         return True
-    from hmz.flows import HarnessKind
     from hmz.runtime import flowing
 
-    try:
-        harness = HarnessKind(backend)
-    except ValueError:
-        # Every backend Humanize does not drive itself is driven over ACP.
-        harness = HarnessKind.ACP
+    from .spi import harness_of
+
+    # Every backend neither Humanize nor a harness driver drives is driven over ACP.
+    harness = harness_of(backend)
     if role.harness is not None and harness != role.harness:
         return False
     if role.unserved(harness) is not None:

@@ -8,6 +8,9 @@ renamed into it, so that two installs at once never leave half of one. :func:`si
 where it is, for the process a backend runs in to put first on its path; :func:`prepared`
 installs it there where it is not yet.
 
+The same for a harness driver (:mod:`hmz.runtime.harnessdriving`), under `harness-drivers/<id>/`
+instead: `under` says which, so that an env backend and a harness of one id never share one.
+
 Apart from :mod:`.installing`, which copies packages into place, because what starts a
 backend's process asks only this of it.
 """
@@ -31,7 +34,7 @@ from .finding import Backend
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from hmz.runtime.flowing.manifest import EnvBackend
+    from hmz.runtime.flowing.manifest import EnvBackend, HarnessDriverManifest
 
 __all__ = ["prepared", "site"]
 
@@ -40,8 +43,14 @@ __all__ = ["prepared", "site"]
 _PATIENCE = 900.0
 
 
-def site(backend: Backend | EnvBackend) -> Path | None:
+def site(
+    backend: Backend | EnvBackend | HarnessDriverManifest, under: str = "backends"
+) -> Path | None:
     """Where what a backend depends on is installed, whether or not it is yet.
+
+    Args:
+      backend: The backend, or a harness driver's manifest.
+      under: The directory of the cache it is kept under: `backends`, or `harnesses`.
 
     Returns:
       The `site` directory to put first on the path of the process it runs in, or None for a
@@ -58,11 +67,17 @@ def site(backend: Backend | EnvBackend) -> Path | None:
         "dependencies": list(said.dependencies),
     }
     digest = hashlib.sha256(json.dumps(wanted, sort_keys=True).encode()).hexdigest()
-    return cache() / "backends" / said.id / digest[:16] / "site"
+    return cache() / under / said.id / digest[:16] / "site"
 
 
-def prepared(backend: Backend | EnvBackend) -> Path | None:
+def prepared(
+    backend: Backend | EnvBackend | HarnessDriverManifest, under: str = "backends"
+) -> Path | None:
     """What a backend depends on, installed where it is not yet.
+
+    Args:
+      backend: The backend, or a harness driver's manifest.
+      under: The directory of the cache it is kept under, as :func:`site` takes it.
 
     Returns:
       Its :func:`site`, there, or None for one that depends on nothing.
@@ -71,7 +86,7 @@ def prepared(backend: Backend | EnvBackend) -> Path | None:
       OSError: If `uv` is not there, or cannot install them.
     """
     said = backend.manifest if isinstance(backend, Backend) else backend
-    at = site(said)
+    at = site(said, under)
     if at is None or at.is_dir():
         return at
     uv = shutil.which("uv")

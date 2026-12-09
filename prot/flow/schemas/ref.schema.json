@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://humanfia.ai/hmz/flow/ref.schema.json",
   "title": "hmz.toml of a ref",
-  "description": "The hmz.toml of a ref: a flow, a flowverse or an env driver that is somewhere else, read as TOML. What it stands for is told by of alone, without fetching it; once fetched, the hmz.toml there must say type = of, and a ref reaching another ref is refused rather than followed. Keys not stated here are ignored, so that a file written for a later hmz of the same format reads in this one.",
+  "description": "The hmz.toml of a ref: a flow, a flowverse, an env driver or a harness driver that is somewhere else, read as TOML. What it stands for is told by of alone, without fetching it; once fetched, the hmz.toml there must say type = of, and a ref reaching another ref is refused rather than followed. Keys not stated here are ignored, so that a file written for a later hmz of the same format reads in this one.",
   "type": "object",
   "required": ["format", "type", "ref"],
   "properties": {
@@ -18,8 +18,8 @@
       "required": ["of", "url"],
       "properties": {
         "of": {
-          "enum": ["flow", "flowverse", "env-driver"],
-          "description": "The type of what it stands for. A ref to a flowverse is taken in a directory of the user's own flows (.hmz/flows of a workspace, or the user's); a ref to a flow or to an env driver inside a flowverse's flows."
+          "enum": ["flow", "flowverse", "env-driver", "harness-driver"],
+          "description": "The type of what it stands for. A ref to a flowverse is taken in a directory of the user's own flows (.hmz/flows of a workspace, or the user's); a ref to a flow or to an env driver inside a flowverse's flows; a ref to a harness driver where hmz harness-drivers install is given it, flowverses listing no harness drivers yet."
         },
         "url": {
           "type": "string",

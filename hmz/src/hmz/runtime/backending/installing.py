@@ -50,7 +50,7 @@ from .finding import (
 )
 from .sites import prepared, site
 
-__all__ = ["RECORD", "Installed", "install", "prepared", "remove", "site"]
+__all__ = ["RECORD", "Installed", "got", "install", "prepared", "put", "remove", "site"]
 
 #: How many times an install moves what is in its way aside before giving up on the place.
 _TRIES = 3
@@ -101,7 +101,7 @@ def install(said: str, version: str = "") -> Backend:
         kept = Installed(id=manifest.id, commit=commit, url=said)
         root = user()
     prepared(manifest)
-    _put(root, manifest.id, kept, at)
+    put(root, manifest.id, kept, at)
     there = root / manifest.id
     return Backend(
         manifest.id,
@@ -127,11 +127,11 @@ def _fetched(said: str) -> tuple[Path, str, EnvBackend]:
         where = source(said, local=True)
     except ValueError as why:
         raise ValueError(str(why)) from None
-    at, commit = _got(where, Path.cwd())
+    at, commit = got(where, Path.cwd())
     held = _read(at, said)
     if isinstance(held, Ref):
         ref = held.source
-        at, commit = _got(ref, at)
+        at, commit = got(ref, at)
         try:
             reached = followed(held.of, read(at), ref.url)
         except ManifestError as why:
@@ -143,7 +143,7 @@ def _fetched(said: str) -> tuple[Path, str, EnvBackend]:
     return at, commit, held
 
 
-def _got(where: Source, base: Path) -> tuple[Path, str]:
+def got(where: Source, base: Path) -> tuple[Path, str]:
     """The directory holding the `hmz.toml` a source names, fetched, and its commit.
 
     Raises:
@@ -216,7 +216,7 @@ def _runs(said: EnvBackend) -> None:
         )
 
 
-def _put(root: Path, id_: str, kept: Installed, source: Path) -> None:
+def put(root: Path, id_: str, kept: Installed, source: Path) -> None:
     """Copies a backend into `<root>/<id>`, its record in it, moving aside what was there.
 
     Raises:

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from .families.files import Files
     from .families.flows import Flows
     from .families.flowverses import Flowverses
+    from .families.harnessdrivers import HarnessDrivers
     from .families.harnesses import Harnesses
     from .families.hosts import Hosts
     from .families.notices import Notices
@@ -252,6 +253,13 @@ class Client(Session):
         from .families.harnesses import Harnesses
 
         return Harnesses(self)
+
+    @functools.cached_property
+    def harnessdrivers(self) -> HarnessDrivers:
+        """Harness drivers (`harnessdrivers.*`)."""
+        from .families.harnessdrivers import HarnessDrivers
+
+        return HarnessDrivers(self)
 
     @functools.cached_property
     def runtimes(self) -> Runtimes:

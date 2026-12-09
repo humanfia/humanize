@@ -108,7 +108,7 @@ from hmz.flows import (
 
 from . import harnessing
 from .specs import spelled
-from .spi import HARNESS_CAPABILITIES, HookBridge, Kept, away_answer
+from .spi import HARNESS_CAPABILITIES, HookBridge, Kept, away_answer, nowhere
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
@@ -130,6 +130,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents.native import NativeCommand
     from hmz.coganchor.backends import Profile
     from hmz.coganchor.fence import Fence
+    from hmz.coganchor.harnessed import Flowing
     from hmz.coganchor.machines import AnchoredConfig, MachineConfig
     from hmz.flows import (
         BudgetExceeded,
@@ -152,7 +153,7 @@ if TYPE_CHECKING:
     )
 
 __all__ = [
-    "HarnessDriver",
+    "FlowHarness",
     "HarnessSession",
     "HumanOutworlder",
     "Listener",
@@ -185,14 +186,39 @@ _DRAIN: Final = 30.0
 #: that says the package is installed.
 _PACKAGES: Final = {"dsh": "deepseek_harness", "litellm": "litellm"}
 
-#: The harnesses whose turns work nowhere: a model called from this process, with no CLI to
-#: put on a machine and no workdir for it to work in. Their sessions are opened here whatever
-#: the placement says, which is the run's own workspace -- a turn of one is given no env.
-_NOWHERE: Final = frozenset({HarnessKind.LITELLM})
-
 #: The CLIs whose answer to a permission request carries no reason, which a refusal's reason
 #: is steered into the turn for instead: Codex's approvals are a decision and nothing else.
 _REASONLESS: Final = frozenset({HarnessKind.CODEX})
+
+
+def _flowing(harness: str) -> Flowing | None:
+    """How a harness driver sets a flow's session up, or None for one the tables here answer."""
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(harness, harnessed.CanHarnessFlows)
+    return packaged.flowing() if packaged is not None else None
+
+
+def _package(harness: str) -> str | None:
+    """The module that says a harness of no program is installed, or None for a program.
+
+    :data:`_PACKAGES`, or its
+    driver's first module where it starts no program.
+    """
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(harness, harnessed.CanInstall)
+    if packaged is None:
+        return _PACKAGES.get(harness)
+    said = packaged.installing()
+    return said.modules[0] if said.programless and said.modules else None
+
+
+def _reasonless(harness: str) -> bool:
+    """Whether a harness's refusals carry no reason: :data:`_REASONLESS`, or its driver's."""
+    said = _flowing(harness)
+    return said.reasonless if said is not None else harness in _REASONLESS
+
 
 #: What asks an environment's machine whether a CLI is there, by its name and then by the
 #: last part of its path -- the two a native turn looks for -- exiting with :data:`_NOT_FOUND`
@@ -223,7 +249,7 @@ _STARTING: Final = frozenset(
 HOOK_TIMEOUT: float = 900.0
 
 
-def open_agent(spec: AgentSpec, name: str = "") -> HarnessDriver:
+def open_agent(spec: AgentSpec, name: str = "") -> FlowHarness:
     """Makes the driver for one `-a`.
 
     Starts nothing and looks for nothing: the CLI is reached when the first session opens,
@@ -267,10 +293,10 @@ def open_agent(spec: AgentSpec, name: str = "") -> HarnessDriver:
         kind(config)
     except ValueError as refused:
         raise HarnessUnrecoverable(f"{spec}: {refused}") from refused
-    return HarnessDriver(spec, kind, config, profile, name=name)
+    return FlowHarness(spec, kind, config, profile, name=name)
 
 
-class HarnessDriver:
+class FlowHarness:
     """The driver of one CLI at one account, model and effort; see the module docstring."""
 
     __slots__ = (
@@ -614,7 +640,7 @@ class HarnessDriver:
         # DeepSeek Harness and litellm are packages rather than programs: what each installs
         # is a module of this Python, and no program on any PATH. Looked for as a program,
         # neither was ever here, and every agent of them was refused.
-        package = _PACKAGES.get(self._named())
+        package = _package(self._named())
         if (
             importlib.util.find_spec(package) is None
             if package is not None
@@ -689,7 +715,7 @@ class HarnessDriver:
 
         machine = placement.machine
         asked = placement.harness
-        if self.harness in _NOWHERE:
+        if nowhere(self.harness):
             if asked.kind != "auto":
                 raise UnsupportedOperation(
                     f"{self.harness} starts no program of its own, so it runs here "
@@ -1197,13 +1223,19 @@ def settled(
         "machine": machine,
         "fence": fence,
     }
-    if isinstance(config, CodexAgentConfig):
+    said = _flowing(harness)
+    if said is not None:
+        if said.configure is not None:
+            changes.update(said.configure(config, frozenset(hung)))
+    elif isinstance(config, CodexAgentConfig):
         feature = harnessing.ASKING_FEATURE
         rest = tuple(one for one in config.features if one[0] != feature)
         asks = ((feature, True),) if HookKind.ASK_USER in hung else ()
         changes["features"] = rest + asks
         changes["approvals"] = harnessing.approvals(harness, hung)
-    if isinstance(config, (ClaudeCodeAgentConfig, KimiCodeCLIAgentConfig)):
+    if said is None and isinstance(
+        config, (ClaudeCodeAgentConfig, KimiCodeCLIAgentConfig)
+    ):
         changes["asks"] = harnessing.prompting(harness, hung)
     try:
         return dataclasses.replace(config, **changes)
@@ -1228,7 +1260,7 @@ def _environ(config: AgentConfig, profile: Profile | None) -> Mapping[str, str]:
 
 
 class HarnessSession:
-    """One session of a :class:`HarnessDriver`: one conversation with its CLI.
+    """One session of a :class:`FlowHarness`: one conversation with its CLI.
 
     Every method may be called from the engine's loop, and :meth:`interrupt` from any thread.
     """
@@ -1278,7 +1310,7 @@ class HarnessSession:
 
     def __init__(
         self,
-        driver: HarnessDriver,
+        driver: FlowHarness,
         agent: AgentBase,
         session: SessionBase,
         *,
@@ -1404,7 +1436,7 @@ class HarnessSession:
         return Kept(harness, named, into)
 
     @property
-    def driver(self) -> HarnessDriver:
+    def driver(self) -> FlowHarness:
         """The driver it is a session of."""
         return self._driver
 
@@ -1546,7 +1578,7 @@ class HarnessSession:
         if (
             said is not None
             and kind is HookKind.PERMISSION_REQUEST
-            and self._driver.harness in _REASONLESS
+            and _reasonless(self._driver.harness)
         ):
             # The CLI takes a refusal with no reason, so the reason is put into the turn.
             with contextlib.suppress(Exception):
@@ -1663,7 +1695,12 @@ class HarnessSession:
         """
         _refuse_spent(request.limits)
         fence = self._agent.config.fence
-        if (
+        said = _flowing(self._driver.harness)
+        if said is not None:
+            why = said.unoffered(fence) if said.unoffered and self._tools else None
+            if why is not None:
+                raise HarnessUnrecoverable(f"{self._driver.harness}: {why}")
+        elif (
             self._driver.harness is HarnessKind.GROK
             and self._tools
             and fence is not None
@@ -2491,6 +2528,6 @@ async def _threaded[T](work: Callable[[], T]) -> T:
 if TYPE_CHECKING:
     from .spi import AgentDriver
 
-    _: type[AgentDriver] = HarnessDriver
+    _: type[AgentDriver] = FlowHarness
     __: type[SessionHandle] = HarnessSession
     ___: type[OutworlderDriver] = HumanOutworlder

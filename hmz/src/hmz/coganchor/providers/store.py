@@ -84,15 +84,26 @@ def ways(cli: str) -> tuple[Way, ...]:
       gateway, for a backend that can be spoken to through one -- while the gateway can be
       started here at all. Nothing at all for a name no backend answers to.
     """
+    from hmz.coganchor import harnessed
     from hmz.coganchor.gateway import gatewayable
 
     profile = backends.named(cli)
     if profile is None:
         return ()
-    if profile.name == "litellm":
+    packaged = harnessed.capable(profile.name, harnessed.CanAccount)
+    ways = (
+        packaged.accounting().ways
+        if packaged is not None
+        else "own"
+        if profile.name == "litellm"
+        else "routed"
+        if profile.name == "dsh"
+        else "any"
+    )
+    if ways == "own":
         return profile.ways
     through = backends.routed(profile) if gatewayable() else ()
-    if profile.name == "dsh":
+    if ways == "routed":
         return (*profile.ways, *through)
     return (*profile.ways, *through, ENV)
 

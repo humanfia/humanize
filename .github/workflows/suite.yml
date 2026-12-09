@@ -85,6 +85,7 @@ jobs:
               - hmz/src/hmz/runtime/**
               - hmz/src/hmz/flows/**
               - hmz/src/hmz/coganchor/**
+              - hmz/src/hmz/harnessdrivers/**
             # hmz/tests/unit/conftest.py is under every unit test, and under no other.
             unit: &unit
               - *shared
@@ -95,6 +96,8 @@ jobs:
             unit-daemon: [*unit, hmz/src/hmz/daemon/**, hmz/tests/unit/daemon/**, prot/daemon/openrpc.json]
             # hmz.envbackends re-exports the flow API's errors as its own, which its tests hold.
             unit-envbackends: [*unit, hmz/src/hmz/envbackends/**, hmz/src/hmz/flows/**, hmz/tests/unit/envbackends/**]
+            # The harness driver interface is declared in coganchor and handed out here.
+            unit-harnessdrivers: [*unit, hmz/src/hmz/harnessdrivers/**, hmz/src/hmz/coganchor/harnessed.py, hmz/tests/unit/harnessdrivers/**]
             unit-flows: [*unit, hmz/src/hmz/flows/**, hmz/tests/unit/flows/**]
             unit-runtime: [*unit, hmz/src/hmz/runtime/**, hmz/tests/unit/runtime/**]
             unit-sdk: [*unit, hmz/src/hmz/sdk/**, hmz/tests/unit/sdk/**]

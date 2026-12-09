@@ -1,0 +1,15 @@
+# The worked example of docs/builder/harness-drivers.md: a harness driver for `echo-cli`, a
+# command line that answers a prompt with the prompt and keeps a session by an id it prints.
+format = "0"
+type = "harness-driver"
+id = "echo-cli"
+name = "Echo CLI"
+description = "A stand-in coding agent CLI that answers with what it was told."
+
+[driver]
+object = "echo_cli_driver:EchoCli"
+aliases = ["echo"]
+# A session can be forked in place, which every CLI that resumes a session by its id can.
+agent-mixins = ["fork-in-place"]
+reflective = ["cli", "mcp"]
+environment = true

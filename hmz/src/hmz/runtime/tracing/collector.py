@@ -30,7 +30,7 @@ from .readers import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
     from .profile import Process, Sample
     from .session import Session
@@ -52,6 +52,29 @@ _READERS = {
     "pi": pi.collect,
     "qwen": qwen.collect,
 }
+
+
+def _reader(
+    harness: str,
+) -> (
+    Callable[
+        [
+            pathlib.Path,
+            pathlib.Path | None,
+            tuple[str, ...] | None,
+            tuple[float, float],
+        ],
+        list[Session],
+    ]
+    | None
+):
+    """What reads one harness's sessions: its driver's, where it can, else :data:`_READERS`."""
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(harness, harnessed.CanReadTraces)
+    if packaged is not None:
+        return packaged.collect
+    return _READERS.get(harness)
 
 
 def _profiled(
@@ -264,8 +287,8 @@ def _gathered(
     window = (bounds[0], bounds[1])
     places = [pathlib.Path(one) for one in kept or ()]
     collected: list[Session] = []
-    for each in backends.PROFILES:
-        reader = _READERS.get(each.name)
+    for each in backends.harnesses():
+        reader = _reader(each.name)
         # Only the backends somebody has written a reader for: the rest keep their sessions
         # in a format nobody has taken apart yet, and a home directory being there is not a
         # reason to fail the whole trace. Being a database is no longer one of the reasons --

@@ -46,6 +46,7 @@ Write flows in Python with this guide. Humanize is the infrastructure a flow run
 - [Machines and moving sessions](/builder/machines): specify machine requirements and move sessions between environments.
 - [Pools](/builder/pools): acquire environments as the flow goes, each a machine of its own, under caps.
 - [Env backends](/builder/env-backends): write the kind of machine environments are brought up on.
+- [Harness drivers](/builder/harness-drivers): drive a coding agent CLI of your own.
 
 ## Ship it
 

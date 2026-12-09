@@ -26,6 +26,7 @@ For a walkthrough, read [The Python SDK](/builder/sdk) or [Drive Humanize from P
 | `Accounts` | class | Accounts that agents run as. `Hmz().accounts`. |
 | `Runtimes` | class | Saved runtimes. `Hmz().runtimes`. |
 | `EnvBackends` | class | Env backends and installing them. `Hmz().env_backends`. |
+| `HarnessDrivers` | class | Harness drivers and installing them. `Hmz().harness_drivers`. |
 | `NousBook` | class | Every nous. `Hmz().nous`. |
 | `Epics` | class | Past and running epics in a workspace. `Hmz().epics`. |
 | `fakes` | module | In-memory drivers and `run_fake`. |
@@ -56,6 +57,7 @@ class Hmz:
 | `accounts` | `Accounts` | [Accounts](#accounts). |
 | `runtimes` | `Runtimes` | [Runtimes](#runtimes). |
 | `env_backends` | `EnvBackends` | [EnvBackends](#envbackends). |
+| `harness_drivers` | `HarnessDrivers` | [HarnessDrivers](#harnessdrivers). |
 | `nous` | `NousBook` | [NousBook](#nousbook). |
 | `epics` | `Epics` | [Epics](#epics) of this workspace. |
 | `backups` | `Backups` | [Backup targets](#backups). Internal type. |
@@ -324,6 +326,30 @@ An `EnvBackend` has `id`, `name`, `description`, `origin` (`local`, `user`, `flo
 `builtin`), `verse`, `at`, `object`, `env_mixins`, `pool`, `here_default`, `dependencies`,
 `requires_python`, `url`, `installed` (`None`, or `version`, `commit`, `url` and `path`), `site`
 (where its dependencies are installed, `""` for none) and `ready`.
+
+## HarnessDrivers {#harnessdrivers}
+
+Access via `Hmz().harness_drivers`, or `HarnessDrivers(workspace)`. A harness driver drives one
+coding agent CLI. A harness driver package is a directory or archive whose `hmz.toml` says
+`type = "harness-driver"` (see [harness-driver](/reference/hmz-toml#harness-driver)); a name,
+its id or an alias, is answered by the nearest of the workspace's `.hmz/harness-drivers`, the
+user harness drivers, those installed out of a flowverse, and those shipped in hmz. Each of
+hmz's own drivers no package answers is listed after them, with origin `legacy`. Every call
+asks this machine's daemon through `harnessdrivers.*`, and raises `OSError` if it cannot be
+reached; what the daemon refuses raises `Refused`.
+
+| Method | Returns | What it does |
+| --- | --- | --- |
+| `all()` | list of `HarnessDriverPackage` | The package each id is answered by, by id, then the legacy drivers. |
+| `find(id)` | `HarnessDriverPackage` or `None` | The driver `id`, its id or an alias, is answered by. |
+| `install(source)` | `HarnessDriverPackage` | Installs a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no harness driver there, `@<verse>/<id>`, a `requires-python` excluding the daemon's Python, `uv` missing, or a failed fetch or install, and (409) while an epic runs. |
+| `remove(id)` | `bool` | Removes the user's installed copy of `id`. Raises `Refused` for one of the workspace or shipped in hmz, and (409) while an epic runs. |
+
+A `HarnessDriverPackage` has `id`, `name` (the product it drives), `description`, `origin`
+(`local`, `user`, `flowverse`, `builtin` or `legacy`), `verse`, `at`, `object`, `aliases`,
+`agent_mixins`, `reflective`, `environment`, `dependencies`, `requires_python`, `url`,
+`installed` (`None`, or `version`, `commit`, `url` and `path`), `site`, `ready`, `loads`
+(whether its object imports and is a harness driver) and `error` (why not, `""` where it does).
 
 ## Accounts {#accounts}
 

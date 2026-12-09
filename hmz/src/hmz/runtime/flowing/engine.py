@@ -2352,6 +2352,12 @@ class _Engine:
     def new_outworlder(self) -> Outworlder:
         return new_outworlder()
 
+    def harness(self, kind: str) -> tuple[frozenset[type], frozenset[str]] | None:
+        """What a harness driver serves, for the flow API's tables of every harness."""
+        from .spi import driven_harness
+
+        return driven_harness(kind)
+
 
 # The flow API imports nothing of this layer: importing the engine is what registers it there.
 flows_engine.register(_Engine())

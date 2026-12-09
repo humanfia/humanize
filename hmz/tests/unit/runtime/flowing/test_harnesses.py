@@ -48,7 +48,7 @@ from hmz.flows import (
 )
 from hmz.runtime.flowing import harnessing
 from hmz.runtime.flowing.harnesses import (
-    HarnessDriver,
+    FlowHarness,
     HarnessSession,
     open_agent,
     open_outworlder,
@@ -301,7 +301,7 @@ class Sink:
 
 
 async def _session(
-    driver: HarnessDriver, workdir: Path, hooks: HookTable | None = None
+    driver: FlowHarness, workdir: Path, hooks: HookTable | None = None
 ) -> HarnessSession:
     return await driver.open(
         _placed(workdir), permission=Permission(), skills=(), hooks=hooks or HookTable()
@@ -472,7 +472,7 @@ HERE = Harnessing("machine")
 AUTO = Harnessing()
 
 
-def _driven() -> HarnessDriver:
+def _driven() -> FlowHarness:
     """A driver whose sessions on another machine have their harness where it was put."""
     return open_agent(_spec())
 
@@ -906,7 +906,7 @@ async def test_a_later_turn_asking_nothing_carries_on_where_its_harness_ran(
 
 
 async def _carrying(
-    driver: HarnessDriver, placement: Placement, kept: Kept = TOLD
+    driver: FlowHarness, placement: Placement, kept: Kept = TOLD
 ) -> HarnessSession:
     return await driver.open(
         placement, permission=Permission(), skills=(), hooks=HookTable(), carry_on=kept

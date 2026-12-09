@@ -1,0 +1,382 @@
+---
+title: Harness drivers
+description: Drive a coding agent CLI of your own, as a package hmz loads through one interface.
+---
+
+# Harness drivers
+
+A harness driver drives one coding agent CLI: what `-a <role>=<id>/<model>` names before the
+`/`. Claude Code, Codex and Kimi Code are each a harness, and so is a CLI of your own. A driver
+is shipped the way a flow is, as a directory or an archive with an `hmz.toml` at its root, and
+is written in Python against `hmz.harnessdrivers` and `hmz.harnessdrivers.engine`.
+
+A driver says three things: what the CLI is (its profile), the class that drives it (an agent
+and its sessions), and what that class is built from (its config). Everything else hmz can do
+with a CLI -- ask which models it runs, read its logs into a trace, list its sessions for a chat
+to carry one on, count what a run spent as it goes -- is an optional capability, one method
+each. A driver without one is a harness that simply does not do that.
+
+hmz's own harnesses are being moved into drivers of exactly this kind, shipped inside hmz. A
+driver you install under one of their ids drives that id's agents in their place.
+
+A CLI that speaks the Agent Client Protocol needs no driver: add it at the prompt and it is
+driven over ACP. Write a driver when the CLI speaks something else, or when you want more of it
+than the protocol says.
+
+## The package
+
+```toml [hmz.toml]
+format = "0"
+type = "harness-driver"
+id = "my-cli"                          # -a coder=my-cli/<model>
+name = "My CLI"
+description = "My coding agent, on my models."
+url = "git+https://github.com/alex/my-cli-driver"
+dependencies = ["my-cli-sdk>=2"]
+requires-python = ">=3.13"
+
+[driver]
+object = "my_cli_driver:MyCli"
+aliases = ["mine"]
+agent-mixins = ["fork", "steering"]
+reflective = ["cli", "mcp"]
+environment = true
+```
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `format` | yes | `"0"`, as a string. |
+| `type` | yes | `"harness-driver"`. |
+| `id` | yes | What `-a` names it by. Matches `[a-z][a-z0-9-]*`. |
+| `name` | yes | What it is shown as: the product's own name, `Claude Code`. Pickers and chips show it. |
+| `description` | no | One line about it. |
+| `url` | no | Where it is published: `git+<scheme>://<repository>[@<ref>][#<dir>]`, or an `https://` URL of an archive. |
+| `dependencies` | no | [PEP 508](https://peps.python.org/pep-0508/) requirements its modules import beyond the standard library and hmz. |
+| `requires-python` | no | The Python versions it runs on. A driver that excludes the Python hmz runs on is skipped, and refused when installed. |
+| `driver.object` | yes | `<module>:<attr>`, the module a dotted path from the driver's root: a `HarnessDriver`, or a class whose instance made with no arguments is one. |
+| `driver.aliases` | no | The other names `-a` may call it by. Default none. |
+| `driver.agent-mixins` | no | The agent mixins of `hmz.flows` its agents serve, by name. Default none. |
+| `driver.reflective` | no | The modes of a flow's `ReflectiveTool` it takes: `mcp`, handed over as MCP servers or functions; `cli`, programs on a shell it has. Default both. |
+| `driver.environment` | no | Whether its turns work in an environment. `false` for a driver that starts no program -- a model called from hmz's own process -- whose turns are given no `env`. Default `true`. |
+
+An agent mixin is named by its class's name in kebab case without `AgentMixin`:
+
+| Name | Mixin |
+| --- | --- |
+| `fork-in-place` | `ForkInPlaceAgentMixin` |
+| `fork` | `ForkAgentMixin` (which is `fork-in-place` too) |
+| `blocking-pre-tool-use-hook` | `BlockingPreToolUseHookAgentMixin` |
+| `goal-command` | `GoalCommandAgentMixin` |
+| `loop-command` | `LoopCommandAgentMixin` |
+| `steering` | `SteeringAgentMixin` |
+| `permission-request-hook` | `PermissionRequestHookAgentMixin` |
+| `subagent-start-hook` | `SubagentStartHookAgentMixin` |
+| `subagent-stop-hook` | `SubagentStopHookAgentMixin` |
+| `ask-user-hook` | `AskUserHookAgentMixin` |
+
+List a mixin only where your agent class does what it promises. The whole format is
+[`hmz.toml`](/reference/hmz-toml#harness-driver).
+
+### Naming the modules
+
+A driver is imported into the process that drives its CLI, beside every other driver, so its
+modules share one namespace with theirs. Name your top-level module after the driver --
+`my_cli_driver`, not `driver` -- and import your other modules through it. A driver whose module
+is already imported from somewhere else is refused rather than handed that other module.
+
+hmz's own drivers are modules of hmz: their `object` is written whole from hmz's root,
+`hmz.harnessdrivers.builtin.<id>:<Attr>`, with the id's `-` written `_`.
+
+## The interface
+
+The object `driver.object` names has three attributes:
+
+| Attribute | What it is |
+| --- | --- |
+| `profile` | A `Profile`: what the CLI is, as everything outside its driver needs to know it. Its `name` is the driver's `id`, and its `aliases` hold the id and every alias, or the driver is refused. |
+| `agent` | The class driving the CLI, a subclass of `AgentBase`. |
+| `config` | What `agent` is built from, a frozen dataclass subclassing `AgentConfig`: hmz makes it as `config(model=..., effort=..., provider=..., nous=...)`. |
+
+### Profile
+
+`Profile` is a frozen dataclass of facts about the CLI. The fields you will set first:
+
+| Field | Meaning |
+| --- | --- |
+| `name`, `aliases` | The id, and every name `-a` may call it by, the id included. |
+| `home_var`, `home_dir` | The variable that moves the CLI's home, and where the home is by default under the user's own. |
+| `logs` | The files one session is logged to under that home, as globs taking `{ident}`. |
+| `efforts` | The effort ladder, hardest first, in the CLI's own words. Empty: any effort. |
+| `resumes`, `forks` | Whether a conversation can be picked back up, and forked. |
+| `creds`, `ways` | Where it keeps a credential, and the ways an account of it is made. |
+| `signs` | What it says when a turn fails, and which kind of failure that is. |
+| `hosts` | What a turn cannot run without reaching, for a fenced turn's network. |
+
+Every field is documented on `hmz.harnessdrivers.profile.Profile`.
+
+### The agent and its sessions
+
+Subclass one of the engine's bases, imported from `hmz.harnessdrivers.engine`:
+
+| Base | For | You write |
+| --- | --- | --- |
+| `AgentBase` | the agent: one CLI at one account, model and effort, holding sessions | `new(cwd)`, answering a new session |
+| `CommandSessionBase` | a CLI run once per turn, as `claude -p` or `opencode run` | `_turn(prompt) -> (argv, stdin)`, `_read_session_id(transcript)`; and, for a CLI answering in JSON, `_reads(line, *, error)` and `_result(transcript)` with `protocol = True` |
+| `StreamSessionBase` | a CLI held open over a stream, one JSON line a message | `_command()`, `_write(...)`, `_read(...)`, `_stale(...)`, `_restarted(...)` |
+
+A session's id, once the first turn has landed, is `self._id`; the agent's config is
+`self._agent.config`. A turn yields `Event`s -- `text`, `tool`, and a `result` it ends on.
+The engine also hands you what hmz's own drivers are written with: hooks (`Moment`,
+`Occasion`, `Verdict`), starting a program as a turn of this run (`popen`, `run`), a CLI's
+home built for one run (`merged`, `merger`), the preload that watches a Node CLI from inside
+(`preloaded`), and the flow's own tools served to a CLI (`Toolbox`, `serve`). A driver imports
+`hmz.harnessdrivers`, `hmz.harnessdrivers.engine` and `hmz.model`, and nothing else of hmz's.
+
+## The capabilities
+
+A driver may also be any of these, each one method answering a frozen record. hmz finds them
+with `isinstance`, and asks a driver before it reads its own tables of the harnesses it drives
+itself:
+
+| Protocol | Method | Record | What it says |
+| --- | --- | --- | --- |
+| `CanListModels` | `listing()` | `Listing(read, advisory=(), unladdered=False)` | How the CLI is asked which models it runs: `read(profile, run)`, `run(*argv)` running a command of it under the account asked for. `advisory` is offered before it has been asked. |
+| `CanReadTraces` | `collect(home, workspace, sessions, window)` | a list of `Session` | Its session logs read into a trace: `home` the CLI's home, `workspace` the one wanted or `None`, `sessions` the `<harness>:<id>` keys wanted or `None`, `window` the epoch seconds a record falls within. |
+| `CanAdopt` | `adoption()` | `Adoption(logs, ident, placed, stored, carried, package)` | Where it keeps the sessions a person had of it, for a chat to list and carry one on: the globs of its logs (taking `{plain}` and `{quoted}`, the workspace spelled as it spells a directory), what reads an id off a log's path, or the database its sessions are rows of. |
+| `CanTally` | `tallying()` | `Tallying(kinds, spent, written, everywhere=False, hour=None)` | How a run's spending is read off its log as it is written: what each kind of token is called, and what one row says was spent and when. |
+| `CanMirror` | `mirroring()` | `Mirroring(state_paths, programs=None, launched=())` | What of the CLI stays on this machine when its work is on another: its state directories, the programs of its runtime, the other programs that are it. |
+| `CanHarnessFlows` | `flowing()` | `Flowing(configure=None, reasonless=False, unoffered=None)` | How a flow's session sets it up: the config fields to change for the hooks hung on it, whether a refusal reaches it with no reason, and why a fence keeps a turn from the flow's tools. |
+| `CanInstall` | `installing()` | `Installing(modules, missing, requirement, programless, ready)` | What says it is installed beyond its program on `PATH`: modules of this Python, the line that adds them, and whether it starts no program at all. |
+| `CanAccount` | `accounting()` | `Accounting(ways="any", versioned=False)` | Which ways an account of it is made by, and whether it is pointed at a local gateway with `/v1`. |
+
+Each record holds exactly what one entry of hmz's own tables held for a harness hmz drives
+itself, in the same shape: the docstring of each names the table. A harness moved into a driver
+moves its entries into these records as they were.
+
+## How hmz loads a driver
+
+A driver is found in four places, each searched for directories and archives whose `hmz.toml`
+says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
+
+| Place | Where | How it gets there |
+| --- | --- | --- |
+| `local` | `.hmz/harness-drivers/` of the workspace | Put it there: it is used as it is. |
+| `user` | `~/.local/share/hmz/harness-drivers/` | `hmz harness-drivers install` of a path or URL. |
+| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harness-drivers/` | Not yet: flowverses do not list harness drivers. |
+| `builtin` | Inside hmz, `hmz/harnessdrivers/builtin/` | Shipped with it. |
+
+- A name is an id or an alias. A driver naming one a nearer or earlier driver already answers
+  to is skipped, with why; so is one that cannot be read or does not run on this Python.
+- hmz asks a driver first, for every question it has of a harness: which class drives it, its
+  profile, and each capability. Its own tables answer only a harness no driver answers.
+- A driver is imported into the process that drives its CLI -- the daemon's, a run's --
+  rather than one of its own: an agent's sessions are threads of that process. Its top-level
+  module is imported from its own directory, and that directory and the site its
+  `dependencies` are installed into (with `uv pip install --target`, under
+  `~/.cache/hmz/harness-drivers/<id>/`) go last on the module path, after hmz's own: nothing a
+  driver ships hides a module hmz imports. `uv` must be on the daemon's `PATH`.
+  `hmz harness-drivers install` installs them, and so does the first turn of a driver found in
+  a workspace; until then, asking what the driver is refuses it rather than installing
+  anything.
+- A driver is loaded once per content of its `hmz.toml`: edit it and the next ask loads it
+  again, its modules imported afresh.
+- A driver that will not load -- a module that will not import, an object that is no driver,
+  a profile naming another id -- is said once in the daemon's log and left out: its harness is
+  no harness anybody can run, and every other harness is as it was. Building an agent of it
+  says why.
+- Listing drivers reads only their `hmz.toml` files; `hmz harness-drivers list` also says
+  whether each loads.
+
+## Bind a role to one driver
+
+A role that only makes sense on your harness is typed as a `HarnessAgent` subclass setting
+`driver` to its id:
+
+```python
+from hmz.flows import ForkInPlaceAgentMixin, HarnessAgent
+
+
+class Coder(HarnessAgent, ForkInPlaceAgentMixin):
+    driver = "echo-cli"
+```
+
+`-a coder=echo-cli/echo-small` fills it, and `-a` naming another harness is refused before the
+run starts. It may declare only the mixins the driver's `agent-mixins` lists. A flow naming a
+driver nobody has installed, or a mixin its driver does not serve, is refused with
+`FlowDefinitionError` when it is read. hmz's own harness protocols, `ClaudeCodeAgent` and the
+rest, are `HarnessAgent`s too, each with its harness's id as `driver`.
+
+A role typed `Agent` plus mixins takes any harness whose driver serves them, yours included.
+
+## Try a driver
+
+The worked example drives `echo-cli`, a command line that answers a prompt with the prompt:
+`echo-cli --json [--resume <id>]` reads the prompt on stdin and prints one JSON line,
+`{"session": <id>, "answer": <prompt>}`. That is a CLI run once per turn, so its session is a
+`CommandSessionBase`. It can also be asked which models it runs.
+
+```toml [hmz.toml]
+# The worked example of docs/builder/harness-drivers.md: a harness driver for `echo-cli`, a
+# command line that answers a prompt with the prompt and keeps a session by an id it prints.
+format = "0"
+type = "harness-driver"
+id = "echo-cli"
+name = "Echo CLI"
+description = "A stand-in coding agent CLI that answers with what it was told."
+
+[driver]
+object = "echo_cli_driver:EchoCli"
+aliases = ["echo"]
+# A session can be forked in place, which every CLI that resumes a session by its id can.
+agent-mixins = ["fork-in-place"]
+reflective = ["cli", "mcp"]
+environment = true
+```
+
+```python [echo_cli_driver.py]
+"""A harness driver for `echo-cli`: the worked example of `docs/builder/harness-drivers.md`.
+
+`echo-cli --json [--resume <id>]` reads a prompt on stdin and prints one JSON line,
+`{"session": <id>, "answer": <prompt>, "tokens": <n>}`: a new session's id when none is
+resumed, the same one when it is. That is a CLI run once per turn, so its session is a
+:class:`~hmz.harnessdrivers.engine.CommandSessionBase`: `_turn` builds the command, `_reads`
+reads each line it prints, `_result` the answer it ends on and `_read_session_id` the id every
+later turn resumes. Its facts are a :class:`~hmz.harnessdrivers.Profile`; and it can be asked
+which models it runs, which is the one optional capability it has
+(:class:`~hmz.harnessdrivers.CanListModels`).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, ClassVar
+
+from hmz.harnessdrivers import Listing, Profile
+from hmz.harnessdrivers.engine import (
+    AgentBase,
+    AgentConfig,
+    CommandSessionBase,
+    Event,
+)
+from hmz.model.accounts import Model
+
+if TYPE_CHECKING:
+    import os
+    from collections.abc import Callable, Iterable
+
+#: What `echo-cli` is, as everything outside its driver needs to know it.
+PROFILE = Profile(
+    name="echo-cli",
+    aliases=("echo-cli", "echo"),
+    home_var="ECHO_CLI_HOME",
+    home_dir=".echo-cli",
+    logs=(),
+    efforts=("high", "low"),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class EchoCliConfig(AgentConfig):
+    """What an `echo-cli` agent is built from: the common settings, nothing of its own."""
+
+
+class EchoCliSession(CommandSessionBase):
+    """One `echo-cli` session: a run of the command per turn, resumed by the id it printed."""
+
+    protocol: ClassVar[bool] = True
+
+    def _turn(self, prompt: str) -> tuple[list[str], str | None]:
+        argv = ["echo-cli", "--json", "--model", self._agent.config.model]
+        if self._id is not None:
+            argv += ["--resume", self._id]
+        return argv, prompt
+
+    def _reads(self, line: str, *, error: bool) -> Iterable[Event]:
+        # The one line it prints is the answer, which `_result` reads; what it says on
+        # stderr is what it is doing.
+        if error:
+            yield Event(kind="tool", text=line.rstrip("\n"))
+
+    def _result(self, transcript: str) -> Event:
+        said = json.loads(transcript.strip().splitlines()[-1])
+        return Event(kind="result", text=str(said["answer"]))
+
+    def _read_session_id(self, transcript: str) -> str:
+        return str(json.loads(transcript.strip().splitlines()[-1])["session"])
+
+
+class EchoCliAgent(AgentBase):
+    """An `echo-cli` agent: one account, model and effort, and the sessions it holds."""
+
+    def new(self, cwd: str | os.PathLike[str] | None = None) -> EchoCliSession:
+        """Opens a new session, which `echo-cli` names at its first turn."""
+        return EchoCliSession(self, cwd)
+
+
+def _models(profile: Profile, run: Callable[..., str]) -> list[Model]:
+    """Asks `echo-cli --list-models`, one model a line."""
+    return [
+        Model(line.strip(), profile.efforts, profile.swarms)
+        for line in run("echo-cli", "--list-models").splitlines()
+        if line.strip()
+    ]
+
+
+class EchoCli:
+    """The harness driver its `hmz.toml` names: the profile, the agent and its config."""
+
+    profile = PROFILE
+    agent = EchoCliAgent
+    config = EchoCliConfig
+
+    def listing(self) -> Listing:
+        """How `echo-cli` is asked which models it runs."""
+        return Listing(read=_models)
+```
+
+Both files are in hmz's repository under `e2e/harness-drivers/echo-cli/`, and
+`hmz/tests/integration/test_agents_harness_driver.py` drives them against a stand-in `echo-cli`.
+Copy the directory into `.hmz/harness-drivers/` of a workspace, put an `echo-cli` on `PATH`, and
+it is a harness:
+
+```sh
+hmz harness-drivers list
+hmz harness-drivers show echo
+hmz exec -f my-flow -a coder=echo/echo-small "say hello"
+```
+
+## Publish and install
+
+`hmz harness-drivers install` takes:
+
+| Source | Example |
+| --- | --- |
+| A directory | `hmz harness-drivers install ./my-cli-driver` |
+| An archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) | `hmz harness-drivers install ./my-cli-driver.tar.gz` |
+| A git repository | `hmz harness-drivers install git+https://github.com/alex/my-cli-driver@v1.0.0` |
+| An archive's URL | `hmz harness-drivers install https://example.com/my-cli-driver.tar.gz` |
+
+Installing copies the driver into the user's place in place of one installed under the same
+id, with its dependencies; `hmz harness-drivers remove <id>` takes it away. Neither runs while
+an epic is going. A driver of the workspace's or hmz's own is not installed, and is not removed.
+
+## Read hmz's own
+
+hmz's own drivers live in
+[`hmz/src/hmz/harnessdrivers/builtin/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin),
+one directory per harness. A harness hmz still drives itself has its driver in
+`hmz/src/hmz/coganchor/agents/` and its facts in hmz's tables; `hmz harness-drivers list`
+shows it as `legacy`.
+
+Moving one of those into a driver is adding its directory under `builtin/` -- the profile out
+of `coganchor/backends.py`, the agent and config out of `coganchor/agents/`, and each table's
+entry as the record of the capability that replaces it -- and deleting every entry it had in
+the tables. The test `test_no_harness_is_both_a_builtin_driver_and_a_legacy_entry`
+(`hmz/tests/integration/test_agents_harness_driver.py`) fails while any id is both.
+
+## Next
+
+- [Agent roles](/builder/agents): declare the agents a flow drives.
+- [Env backends](/builder/env-backends): the same kind of package, for the machines environments are on.
+- [`hmz.toml`](/reference/hmz-toml#harness-driver): every key of a driver's `hmz.toml`.

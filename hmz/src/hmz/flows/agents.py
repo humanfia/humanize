@@ -30,10 +30,20 @@ from __future__ import annotations
 
 import functools
 import itertools
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, Self, cast, overload
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Literal,
+    Protocol,
+    Self,
+    cast,
+    overload,
+)
 
 import pydantic
 
@@ -44,7 +54,7 @@ from .collecting import RoleCollection
 from .engine import registered
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Iterator, Sequence
 
     from hmz.coganchor.faking import ReflectiveTool
 
@@ -98,6 +108,7 @@ __all__ = [
     "GoalCommandAgentMixin",
     "Graceful",
     "GrokBuildAgent",
+    "HarnessAgent",
     "HarnessKind",
     "InteractiveAgentMixin",
     "KimiCodeAgent",
@@ -866,8 +877,30 @@ class SupervisedAgentMixin(
 # ---------------------------------------------------------------------- the harnesses
 
 
+class HarnessAgent(Agent, Protocol):
+    """An agent of one harness, and of no other: the harness driver `driver` names.
+
+    A role typed as a subclass of it setting `driver` to a harness driver's id takes only that
+    harness: another on `-a` is refused before the run starts, and a caller passing an agent
+    of another harness raises :class:`~hmz.flows.CapabilityMissing`. It may be declared only
+    with the agent mixins the driver says it serves -- its `hmz.toml`'s `agent-mixins` -- and a
+    driver nobody has installed is refused as the flow is read::
+
+        class Coder(HarnessAgent, ForkAgentMixin, SteeringAgentMixin):
+            driver = "my-cli"
+
+    Each of Humanize's own harnesses is one, with every mixin it serves: :class:`ClaudeCodeAgent`
+    is `driver = "claude"`, and so on.
+
+    Attributes:
+      driver: The harness driver's id, as `-a <role>=<id>/...` names it.
+    """
+
+    driver: ClassVar[str] = ""
+
+
 class ClaudeCodeAgent(
-    Agent,
+    HarnessAgent,
     BlockingPreToolUseHookAgentMixin,
     ForkAgentMixin,
     GoalCommandAgentMixin,
@@ -881,9 +914,11 @@ class ClaudeCodeAgent(
 ):
     """Claude Code, with everything it can do."""
 
+    driver: ClassVar[str] = "claude"
+
 
 class CodexAgent(
-    Agent,
+    HarnessAgent,
     ForkAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
@@ -895,44 +930,56 @@ class CodexAgent(
 ):
     """Codex, with everything it can do."""
 
+    driver: ClassVar[str] = "codex"
+
 
 class CursorAgent(
-    Agent,
+    HarnessAgent,
     SubagentStartHookAgentMixin,
     SubagentStopHookAgentMixin,
     Protocol,
 ):
     """Cursor Agent, with everything it can do."""
 
+    driver: ClassVar[str] = "cursor-agent"
 
-class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+
+class OpenCodeAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
     """opencode, with everything it can do."""
 
+    driver: ClassVar[str] = "opencode"
 
-class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+
+class MiMoCodeAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
     """MiMo Code, with everything it can do."""
+
+    driver: ClassVar[str] = "mimo"
 
 
 class MiniMaxCodeAgent(
-    Agent,
+    HarnessAgent,
     SubagentStartHookAgentMixin,
     SubagentStopHookAgentMixin,
     Protocol,
 ):
     """MiniMax Code, with everything it can do."""
 
+    driver: ClassVar[str] = "mcode"
+
 
 class QwenCodeAgent(
-    Agent,
+    HarnessAgent,
     BlockingPreToolUseHookAgentMixin,
     ForkInPlaceAgentMixin,
     Protocol,
 ):
     """Qwen Code, with everything it can do."""
 
+    driver: ClassVar[str] = "qwen"
+
 
 class KimiCodeAgent(
-    Agent,
+    HarnessAgent,
     ForkAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
@@ -942,8 +989,10 @@ class KimiCodeAgent(
 ):
     """Kimi Code, with everything it can do."""
 
+    driver: ClassVar[str] = "kimi"
 
-class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+
+class GrokBuildAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
     """Grok Build, with everything it can do.
 
     Its `mcp`-mode tools reach it over ACP, the one way grok is given a tool of the flow's.
@@ -954,9 +1003,11 @@ class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, Protocol):
     :class:`~hmz.flows.HarnessUnrecoverable`, whose message names which.
     """
 
+    driver: ClassVar[str] = "grok"
+
 
 class PiAgent(
-    Agent,
+    HarnessAgent,
     ForkInPlaceAgentMixin,
     SteeringAgentMixin,
     AskUserHookAgentMixin,
@@ -964,9 +1015,11 @@ class PiAgent(
 ):
     """pi, with everything it can do."""
 
+    driver: ClassVar[str] = "pi"
+
 
 class OhMyPiAgent(
-    Agent,
+    HarnessAgent,
     ForkInPlaceAgentMixin,
     SteeringAgentMixin,
     AskUserHookAgentMixin,
@@ -974,46 +1027,135 @@ class OhMyPiAgent(
 ):
     """Oh My Pi, with everything it can do."""
 
+    driver: ClassVar[str] = "omp"
 
-class AntigravityAgent(Agent, Protocol):
+
+class AntigravityAgent(HarnessAgent, Protocol):
     """Antigravity, with everything it can do."""
 
+    driver: ClassVar[str] = "agy"
 
-class DeepSeekHarnessAgent(Agent, GoalCommandAgentMixin, Protocol):
+
+class DeepSeekHarnessAgent(HarnessAgent, GoalCommandAgentMixin, Protocol):
     """DeepSeek Harness, with everything it can do."""
 
+    driver: ClassVar[str] = "dsh"
 
-class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
+
+class LiteLLMAgent(HarnessAgent, ForkAgentMixin, Protocol):
     """A model called through litellm, with everything it can do: its turns take no `env`.
 
     Its tools are the flow's own alone, offered as functions its completions call and run in
     the flow's process; it has no shell, so no `clis`.
     """
 
+    driver: ClassVar[str] = "litellm"
 
-class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+
+class AcpAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
     """A CLI added by hand, known by the protocol it speaks, with everything that serves."""
+
+    driver: ClassVar[str] = "acp"
+
+
+class _Harnessed[V](Mapping[HarnessKind, V]):
+    """A table of every harness: Humanize's own as written, any other as its driver says.
+
+    Iterating it, and its length, are Humanize's own harnesses alone; looking up any other
+    harness's id asks the engine what that harness driver's `hmz.toml` says, and a harness no
+    driver answers is a `KeyError` as in any table.
+    """
+
+    def __init__(
+        self, own: Mapping[HarnessKind, V], made: Callable[[HarnessKind], V | None]
+    ) -> None:
+        self._own = MappingProxyType(dict(own))
+        self._made = made
+
+    def __getitem__(self, kind: HarnessKind | str) -> V:
+        held = self._own.get(cast("HarnessKind", kind))
+        if held is not None:
+            return held
+        try:
+            harness = HarnessKind(kind)
+        except ValueError:
+            raise KeyError(kind) from None
+        made = self._made(harness)
+        if made is None:
+            raise KeyError(kind)
+        return made
+
+    def __iter__(self) -> Iterator[HarnessKind]:
+        return iter(self._own)
+
+    def __len__(self) -> int:
+        return len(self._own)
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({dict(self._own)!r})"
+
+
+def _said(kind: HarnessKind) -> tuple[frozenset[type], frozenset[str]] | None:
+    """What a harness driver's `hmz.toml` says it serves, as the engine reads it, or None."""
+    asked = getattr(registered(), "harness", None)
+    return asked(str(kind)) if asked is not None else None
+
+
+def _modes(kind: HarnessKind) -> frozenset[Literal["mcp", "cli"]] | None:
+    said = _said(kind)
+    if said is None:
+        return None
+    return frozenset[Literal["mcp", "cli"]](
+        one for one in said[1] if one in ("mcp", "cli")
+    )
+
+
+#: The protocol made for each harness driver asked about, by its id and what it serves.
+_MADE: dict[tuple[str, frozenset[type]], type] = {}
+
+
+def _protocol(kind: HarnessKind) -> type | None:
+    said = _said(kind)
+    if said is None:
+        return None
+    key = (str(kind), said[0])
+    made = _MADE.get(key)
+    if made is None:
+        bases = tuple(sorted(said[0], key=lambda one: one.__name__))
+        made = _MADE[key] = cast(
+            "type",
+            cast("Any", type(HarnessAgent))(
+                f"HarnessAgent[{kind}]",
+                (HarnessAgent, *bases, Protocol),
+                {
+                    "__doc__": f"The {kind} harness, with everything it can do.",
+                    "__module__": __name__,
+                    "driver": str(kind),
+                },
+            ),
+        )
+    return made
 
 
 #: The modes of :class:`~hmz.flows.ReflectiveTool` each harness takes: `mcp` everywhere, each
 #: harness being handed the flow's tools as MCP servers or, on litellm, as functions its chat
 #: completions call; and `cli` wherever there is a shell to run a program in, which is
-#: everywhere but litellm.
-REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]] = (
-    MappingProxyType(
-        {
-            kind: frozenset[Literal["mcp", "cli"]](
-                ("mcp",) if kind is HarnessKind.LITELLM else ("cli", "mcp")
-            )
-            for kind in HarnessKind
-        }
-    )
+#: everywhere but litellm. A harness driver's are its `hmz.toml`'s `reflective`.
+REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]] = _Harnessed(
+    {
+        kind: frozenset[Literal["mcp", "cli"]](
+            ("mcp",) if kind is HarnessKind.LITELLM else ("cli", "mcp")
+        )
+        for kind in HarnessKind
+    },
+    _modes,
 )
 
 #: Each harness's own protocol, which is what a role typed as it asks for: that harness, and
 #: every mixin it serves. A CLI added by hand is known by the protocol it speaks and nothing
-#: else, so it is an `AcpAgent`.
-HARNESS_AGENTS: Mapping[HarnessKind, type] = MappingProxyType(
+#: else, so it is an `AcpAgent`. A harness driver's is a :class:`HarnessAgent` with the mixins
+#: its `hmz.toml`'s `agent-mixins` names.
+HARNESS_AGENTS: Mapping[HarnessKind, type] = _Harnessed(
     {
         HarnessKind.CLAUDE: ClaudeCodeAgent,
         HarnessKind.CODEX: CodexAgent,
@@ -1030,5 +1172,6 @@ HARNESS_AGENTS: Mapping[HarnessKind, type] = MappingProxyType(
         HarnessKind.DSH: DeepSeekHarnessAgent,
         HarnessKind.LITELLM: LiteLLMAgent,
         HarnessKind.ACP: AcpAgent,
-    }
+    },
+    _protocol,
 )

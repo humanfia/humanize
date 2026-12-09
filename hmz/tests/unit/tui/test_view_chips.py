@@ -167,6 +167,24 @@ def test_every_text_a_chip_names_a_value_by_is_one_of_the_words() -> None:
     assert chips.harness_name("mine") == "mine"
 
 
+def test_a_harness_the_daemon_names_is_named_as_it_said_by_any_of_its_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(chips, "_LEARNED", {})
+
+    chips.learn(
+        [
+            {"id": "toy", "name": "Toy Code", "aliases": ["toy-code"]},
+            {"id": "codex", "name": "", "aliases": []},
+        ]
+    )
+
+    assert chips.harness_name("toy") == "Toy Code"
+    assert chips.harness_name("toy-code") == "Toy Code"
+    # One the daemon said no name of keeps the one written down.
+    assert chips.harness_name("codex") == "Codex"
+
+
 def test_the_permissions_are_the_three_presets_narrowest_first() -> None:
     offered = chips.modes_offered()
 

@@ -120,6 +120,7 @@ from .spi import (
     TurnRequest,
     away_answer,
     default_result,
+    nowhere,
 )
 
 if TYPE_CHECKING:
@@ -470,7 +471,7 @@ class AgentView:
 
     def _placement(self, env: Env | None) -> Placement:
         """Where a turn given `env` works."""
-        if env is None and self._driver.harness is not HarnessKind.LITELLM:
+        if env is None and not nowhere(self._driver.harness):
             env = default_env(self._node)
         if env is None:
             # The run's own workspace, which no role of the flow names.
@@ -661,19 +662,23 @@ class AgentView:
         budget: Budget | None = None,
     ) -> str | pydantic.BaseModel:
         taken = self._own(session)
-        if self._driver.harness is HarnessKind.LITELLM:
+        if nowhere(self._driver.harness):
             if harness_runtime is not None:
                 raise UnsupportedOperation(
-                    f"{self._role}: litellm is a model called directly, with no harness "
+                    f"{self._role}: {self._driver.harness} is a model called directly, "
+                    "with no harness "
                     "to run anywhere; run it with harness_runtime=None"
                 )
             if env is not None:
                 raise UnsupportedOperation(
-                    f"{self._role}: litellm is a model called directly, with no shell and "
+                    f"{self._role}: {self._driver.harness} is a model called directly, "
+                    "with no shell and "
                     "no filesystem, so its turns work in no environment; run it with "
                     "env=None"
                 )
-            if self._grant.clis or self._grant.tools:
+            if self._driver.harness is HarnessKind.LITELLM and (
+                self._grant.clis or self._grant.tools
+            ):
                 raise UnsupportedOperation(
                     f"{self._role}: litellm is a model called directly, with no shell or "
                     "tools, so it takes none of the role's reflective tools"

@@ -26,6 +26,8 @@ from hmz.coganchor import backends, prices
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from hmz.coganchor.harnessed import Tallying
+
     from .monitor import Monitor
 
 __all__ = ["Seen", "Tally", "reported"]
@@ -100,6 +102,21 @@ _KINDS: dict[str, tuple[tuple[str, str], ...]] = {
 _HOUR = "1h"
 
 
+def _tallying(backend: str) -> Tallying | None:
+    """How a harness driver says its log is read, or None for one read by the tables here."""
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(backend, harnessed.CanTally)
+    return packaged.tallying() if packaged is not None else None
+
+
+def _everywhere(backend: str) -> bool:
+    """Whether a backend's name for a request holds across every log: :data:`_EVERYWHERE`."""
+    if (packaged := _tallying(backend)) is not None:
+        return packaged.everywhere
+    return backend in _EVERYWHERE
+
+
 def _hour(backend: str, row: dict[str, Any]) -> int:
     """How many of one row's cache writes it says went to a one-hour cache.
 
@@ -110,6 +127,8 @@ def _hour(backend: str, row: dict[str, Any]) -> int:
     Returns:
       The tokens, or nought where the row does not say.
     """
+    if (packaged := _tallying(backend)) is not None:
+        return packaged.hour(row) if packaged.hour is not None else 0
     if backend != "claude":
         return 0
     message: dict[str, Any] = row.get("message") or {}
@@ -141,6 +160,8 @@ def reported(backend: str) -> frozenset[str]:
       The kinds, empty for a backend whose logs are not read here at all -- which is not
       the same as one whose logs say nothing, and reads the same way: nothing claimed.
     """
+    if (packaged := _tallying(backend)) is not None:
+        return frozenset(kind for kind, _ in packaged.kinds)
     return frozenset(kind for kind, _ in _KINDS.get(backend, ()))
 
 
@@ -203,8 +224,10 @@ def _spent(
       kind, which is the only reckoning a price can be put against; and which request it is,
       or None where the row does not say and is a request of its own -- a name that holds
       across every log for a backend in `_EVERYWHERE`, and only beside the row before it in
-      the same log for any other.
+      the same log for any other. A harness driver that can tally reads its own rows.
     """
+    if (packaged := _tallying(backend)) is not None:
+        return packaged.spent(row)
     if backend == "claude":
         message: dict[str, Any] = row.get("message") or {}
         usage: dict[str, Any] = message.get("usage") or {}
@@ -308,6 +331,8 @@ def _written(backend: str, row: dict[str, Any]) -> float | None:
       The moment, or None where the row does not say -- which is counted, a row nobody can
       place being more likely this run's than not.
     """
+    if (packaged := _tallying(backend)) is not None:
+        return packaged.written(row)
     if backend == "dsh":
         return _moment(row.get("time"))
     if backend in ("mcode", "litellm"):
@@ -523,7 +548,7 @@ class Tally:
                     ).items()
                 }
             )
-            if request is not None and backend in _EVERYWHERE:
+            if request is not None and _everywhere(backend):
                 # A request said again counts for the most any row of it has said, kind by
                 # kind, and not for every row it was said on.
                 before = self._requests.setdefault((backend, request), Counter[str]())

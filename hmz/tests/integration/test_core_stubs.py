@@ -24,10 +24,17 @@ ROOT = Path(__file__).resolve().parents[3]
 
 #: Each component's stubs, as one tree of `hmz` each: the SDK's and the env backend API's
 #: import the flow API's.
-STUBS = (ROOT / "prot" / "flow", ROOT / "prot" / "sdk", ROOT / "prot" / "envbackend")
+STUBS = (
+    ROOT / "prot" / "flow",
+    ROOT / "prot" / "sdk",
+    ROOT / "prot" / "envbackend",
+    ROOT / "prot" / "harnessdriver",
+)
 
 
-@pytest.mark.parametrize("package", ["hmz.flows", "hmz.sdk", "hmz.envbackends"])
+@pytest.mark.parametrize(
+    "package", ["hmz.flows", "hmz.sdk", "hmz.envbackends", "hmz.harnessdrivers"]
+)
 def test_the_runtime_is_what_its_stub_states(package: str, tmp_path: Path) -> None:
     for tree in STUBS:
         shutil.copytree(tree / "hmz", tmp_path / "hmz", dirs_exist_ok=True)

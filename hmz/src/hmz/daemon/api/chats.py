@@ -371,7 +371,7 @@ def _harness_row(one: Found, workspace: Path) -> dict[str, Any]:
         "model": one.model,
         "began": one.began,
         "updated": one.updated,
-        "continuable": one.harness in adopting.CARRIED,
+        "continuable": adopting.carried(one.harness),
     }
 
 
@@ -419,7 +419,7 @@ def _harness_adopt(call: Call) -> dict[str, Any]:
     from hmz.runtime.doing import adopting
 
     harness = str(call.params["harness"])
-    if harness not in adopting.CARRIED:
+    if not adopting.carried(harness):
         raise RpcError(
             Code.CONFLICT, f"A session of {harness} cannot be continued in a chat."
         )

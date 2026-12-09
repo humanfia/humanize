@@ -34,6 +34,7 @@ PROGRAMS = {
         "flow",
         "sdk",
         "envbackend",
+        "harnessdriver",
     ),
     # The page `hmz web` serves, a unit of its own beside the package.
     ROOT / "web" / "static": ("web",),

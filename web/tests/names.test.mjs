@@ -2,7 +2,7 @@ import './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { EFFORTS, HARNESSES, effortName, harnessName, modelName, modelRoute, verseName } from '../static/names.js'
+import { EFFORTS, HARNESSES, effortName, harnessName, learnHarnesses, modelName, modelRoute, verseName } from '../static/names.js'
 
 test('every harness Humanize drives is named as its vendor names it, one unknown as written', () => {
   // The ids of `DRIVEN` (hmz/src/hmz/coganchor/agents/__init__.py).
@@ -14,6 +14,17 @@ test('every harness Humanize drives is named as its vendor names it, one unknown
   for (const [id, name] of Object.entries(named)) assert.equal(harnessName(id), name)
   // A CLI somebody added, and nothing inherited from a plain object.
   for (const raw of ['gemini', 'my-agent', 'constructor', '']) assert.equal(harnessName(raw), raw)
+})
+
+test('a harness the daemon names is named as it said by any of its names, one it names not as the table does', () => {
+  learnHarnesses([
+    { id: 'toy', name: 'Toy Code', aliases: ['toy-code'] },
+    { id: 'codex', name: '', aliases: [] },
+  ])
+  assert.equal(harnessName('toy'), 'Toy Code')
+  assert.equal(harnessName('toy-code'), 'Toy Code')
+  assert.equal(harnessName('codex'), 'Codex')
+  learnHarnesses(undefined)
 })
 
 test('every rung of every ladder is named, no rung is `Default`, and a fleet is said after its rung', () => {

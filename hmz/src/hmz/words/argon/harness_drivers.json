@@ -1,0 +1,194 @@
+{
+ "entries": [
+  {
+   "wants": "list, install and remove harness drivers",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "list, install and remove harness drivers"
+  },
+  {
+   "wants": "A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = \"harness-driver\"`, found in this project's .hmz/harness-drivers, your own, those installed from a flowverse and Humanize's own, the nearest first; Humanize's own drivers that are not packages yet are listed as legacy. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = \"harness-driver\"`, found in this project's .hmz/harness-drivers, your own, those installed from a flowverse and Humanize's own, the nearest first; Humanize's own drivers that are not packages yet are listed as legacy. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running."
+  },
+  {
+   "wants": "list the harness drivers",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "list the harness drivers"
+  },
+  {
+   "wants": "Under Harness drivers, one line per driver: its id, the product it drives, where it was found, the version installed, and whether it does not load or its dependencies still have to be installed; then the packages a nearer place hides, and what was skipped and why.",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "Under Harness drivers, one line per driver: its id, the product it drives, where it was found, the version installed, and whether it does not load or its dependencies still have to be installed; then the packages a nearer place hides, and what was skipped and why."
+  },
+  {
+   "wants": "print the product each harness driver drives, with jq",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "print the product each harness driver drives, with jq"
+  },
+  {
+   "wants": "every harness driver, the nearest package of each id first",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "every harness driver, the nearest package of each id first"
+  },
+  {
+   "wants": "the id of the harness driver, as `-a` names it",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "the id of the harness driver, as `-a` names it"
+  },
+  {
+   "wants": "the product it drives",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "the product it drives"
+  },
+  {
+   "wants": "where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package"
+  },
+  {
+   "wants": "its folder or archive, or empty for a legacy one",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "its folder or archive, or empty for a legacy one"
+  },
+  {
+   "wants": "the other names `-a` may call it by",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "the other names `-a` may call it by"
+  },
+  {
+   "wants": "the agent mixins it serves",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "the agent mixins it serves"
+  },
+  {
+   "wants": "the modes of reflective tool it takes, `cli` and `mcp`",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "the modes of reflective tool it takes, `cli` and `mcp`"
+  },
+  {
+   "wants": "whether its turns work in an environment",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "whether its turns work in an environment"
+  },
+  {
+   "wants": "whether its object imports and is a harness driver",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "whether its object imports and is a harness driver"
+  },
+  {
+   "wants": "why it does not load, or empty",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "why it does not load, or empty"
+  },
+  {
+   "wants": "the harness driver packages a nearer place hides",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "the harness driver packages a nearer place hides"
+  },
+  {
+   "wants": "show one harness driver",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "show one harness driver"
+  },
+  {
+   "wants": "Prints the driver's id, product and place, then its folder, object, aliases, agent mixins, reflective tools, environment, dependencies, site and what it was installed from, and the packages of its id a nearer place hides.",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "Prints the driver's id, product and place, then its folder, object, aliases, agent mixins, reflective tools, environment, dependencies, site and what it was installed from, and the packages of its id a nearer place hides."
+  },
+  {
+   "wants": "the id of the harness driver, or any name it answers to",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "the id of the harness driver, or any name it answers to"
+  },
+  {
+   "wants": "show the harness driver `claude`",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "show the harness driver `claude`"
+  },
+  {
+   "wants": "the harness driver packages of this id a nearer place hides",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "the harness driver packages of this id a nearer place hides"
+  },
+  {
+   "wants": "install a harness driver package and what it depends on",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "install a harness driver package and what it depends on"
+  },
+  {
+   "wants": "Copies the harness driver package into your own and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running.",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "Copies the harness driver package into your own and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running."
+  },
+  {
+   "wants": "where the harness driver package is: a folder or archive, `git+URL[@REF][#DIR]`, or an https:// URL of an archive",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "where the harness driver package is: a folder or archive, `git+URL[@REF][#DIR]`, or an https:// URL of an archive"
+  },
+  {
+   "wants": "install the harness driver package in the folder `my-driver`",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "install the harness driver package in the folder `my-driver`"
+  },
+  {
+   "wants": "the harness driver installed, as `drivers` lists it",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "the harness driver installed, as `drivers` lists it"
+  },
+  {
+   "wants": "remove an installed harness driver package",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "remove an installed harness driver package"
+  },
+  {
+   "wants": "Removes your installed copy of the harness driver package. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "Removes your installed copy of the harness driver package. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running."
+  },
+  {
+   "wants": "the installed harness driver package's id",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "the installed harness driver package's id"
+  },
+  {
+   "wants": "remove the harness driver package `my-driver` after confirming",
+   "where": "text of `hmz harness-drivers --help`",
+   "text": "remove the harness driver package `my-driver` after confirming"
+  },
+  {
+   "wants": "Does not load: {why}",
+   "where": "said by `hmz harness-drivers`",
+   "text": "Does not load: {why}"
+  },
+  {
+   "wants": "Harness drivers",
+   "where": "said by `hmz harness-drivers`",
+   "text": "Harness drivers"
+  },
+  {
+   "wants": "Aliases",
+   "where": "said by `hmz harness-drivers`",
+   "text": "Aliases"
+  },
+  {
+   "wants": "Agent mixins",
+   "where": "said by `hmz harness-drivers`",
+   "text": "Agent mixins"
+  },
+  {
+   "wants": "Reflective tools",
+   "where": "said by `hmz harness-drivers`",
+   "text": "Reflective tools"
+  },
+  {
+   "wants": "Error",
+   "where": "said by `hmz harness-drivers`",
+   "text": "Error"
+  },
+  {
+   "wants": "No harness drivers found.",
+   "where": "said by `hmz harness-drivers`",
+   "text": "No harness drivers found."
+  }
+ ]
+}

@@ -1,0 +1,47 @@
+# {source:name} is a value known only at run time: {driver:root} the directory holding a harness
+# driver's hmz.toml, wherever it was found (.hmz/harness-drivers, ${XDG_DATA_HOME}/hmz/harness-drivers,
+# a flowverse's harness-drivers, or hmz's own harnessdrivers/builtin), and {driver:site} the site
+# its dependencies are installed into, under ${XDG_CACHE_HOME}/hmz/harness-drivers/.
+# These are the effects of hmz.harnessdrivers itself: the interface a harness driver implements
+# and the engine re-exports it is written with, loaded into the process that drives the CLI --
+# the daemon's (prot/daemon/effects.yaml), which finds, installs and loads drivers. What a
+# driver installed from elsewhere does -- the CLI it starts, the files it reads -- is that
+# driver's, and is in no manifest of hmz's. What the engine it is written with does when a
+# driver calls it -- starting a CLI, its home, its hooks -- is the engine's, stated in
+# prot/daemon/effects.yaml and prot/coganchor/effects.yaml. hmz's own harnesses are driven by
+# that engine until each becomes a driver under hmz/src/hmz/harnessdrivers/builtin/, when what
+# it does is declared here, each line annotated with the driver using it.
+version: 1
+unit: harnessdriver
+
+filesystem:
+  read:
+    - "{driver:root}/hmz.toml"  # [driver] object, and the stamp a driver is reloaded by
+    - "{driver:root}/**"  # the driver's modules, imported
+    - "{driver:site}/**"  # what it depends on, imported, and the .pth files there
+  write: []
+  create: []
+  delete: []
+  tmpdir: false
+
+network:
+  outbound: []
+  listen: []
+
+env:
+  read: []
+  write: []
+
+subprocess:
+  exec: []
+  ipc: []
+
+system:
+  clock: false
+  random: false
+  hardware: []
+
+observability:
+  stdout: false
+  stderr: false
+  endpoints: []
