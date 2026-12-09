@@ -844,6 +844,7 @@ def harnesses() -> tuple[Profile, ...]:
     from hmz.coganchor import harnessed
 
     packaged: list[Profile] = []
+    described: Mapping[str, object]
     try:
         described = harnessed.described()
     except Exception:
