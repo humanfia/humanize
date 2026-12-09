@@ -38,7 +38,6 @@ def _account(one: Account) -> dict[str, Any]:
 def _document(listing: Listing) -> dict[str, Any]:
     """Every account, by its names: what each command that changes one answers."""
     return {
-        "gateway": listing.gateway,
         "accounts": [_account(one) for one in listing.accounts],
     }
 
@@ -78,16 +77,13 @@ def _ways(call: Call) -> None:
                 lines.append(f"    {ask.env}  {about}".rstrip())
     call.answers(
         {
-            "gateway": listing.gateway,
             "backends": [
                 {
                     "cli": backend.cli,
-                    "wants": backend.wants,
                     "ways": [
                         {
                             "name": way.name,
                             "about": way.about,
-                            "group": way.group,
                             "terminal": way.terminal,
                             "asks": [
                                 {
@@ -246,11 +242,6 @@ _STDIN = Arg(
 
 ACCOUNTS = (
     Field(
-        "gateway",
-        "string",
-        "name of the local gateway some ways of signing in go through",
-    ),
-    Field(
         "accounts",
         "list",
         "every account, the machine's own sign-in listed with an empty name",
@@ -347,19 +338,8 @@ COMMANDS = (
                 "is. Under it, indented, one line per answer it asks for: "
                 "the variable and what it is.",
                 output=(
-                    Field(
-                        "gateway",
-                        "string",
-                        "name of the local gateway some ways of signing in go through",
-                    ),
                     Field("backends", "list", "every harness of the daemon"),
                     Field("backends[].cli", "string", "name of the harness"),
-                    Field(
-                        "backends[].wants",
-                        "string",
-                        "the command that installs what its gateway sign-in "
-                        "methods need, or empty",
-                    ),
                     Field("backends[].ways", "list", "its sign-in methods"),
                     Field(
                         "backends[].ways[].name",
@@ -370,11 +350,6 @@ COMMANDS = (
                         "backends[].ways[].about",
                         "string",
                         "what the sign-in method is",
-                    ),
-                    Field(
-                        "backends[].ways[].group",
-                        "string",
-                        "the gateway it goes through, or empty",
                     ),
                     Field(
                         "backends[].ways[].terminal",

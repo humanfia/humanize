@@ -4,17 +4,16 @@ opencode is driven one ``opencode run`` a turn (:mod:`.opencode_agent`), and is 
 profile says (:mod:`.opencode_profile`). Beyond those, it can be asked which models it runs
 (``opencode models``, a model a line), its sessions are read into a trace and listed for a chat
 out of the SQLite database it keeps them in (:mod:`.opencode_rows`, :mod:`.opencode_listed`),
-it keeps state of its own in five directories a mirror leaves on this machine, and it is
-pointed at a local gateway with `/v1` after it. mimocode's driver is this one under another
-name (:mod:`hmz.harnessdrivers.builtin.mimo.mimo_driver`), and takes the model listing from
-here.
+and it keeps state of its own in five directories a mirror leaves on this machine. mimocode's
+driver is this one under another name (:mod:`hmz.harnessdrivers.builtin.mimo.mimo_driver`),
+and takes the model listing from here.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from hmz.harnessdrivers import Accounting, Adoption, Listing, Mirroring
+from hmz.harnessdrivers import Adoption, Listing, Mirroring
 from hmz.harnessdrivers.builtin.opencode import opencode_rows
 from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgent,
@@ -81,9 +80,6 @@ _MIRRORING = Mirroring(
     )
 )
 
-#: Its SDKs take a base URL with the API's version in it, and add only the operation.
-_ACCOUNTING = Accounting(versioned=True)
-
 
 class OpencodeDriver:
     """opencode: its profile, the agent driving it and its config, and what else it can do."""
@@ -115,7 +111,3 @@ class OpencodeDriver:
     def mirroring(self) -> Mirroring:
         """What of it stays on this machine: its five directories."""
         return _MIRRORING
-
-    def accounting(self) -> Accounting:
-        """How it is pointed at a local gateway: with `/v1` after it."""
-        return _ACCOUNTING

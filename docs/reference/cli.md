@@ -351,7 +351,6 @@ One line per account: harness, name (`Local` for the machine's own sign-in), sig
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `gateway` | `string` | Name of the local gateway some ways of signing in go through. |
 | `accounts` | `list` | Every account, the machine's own sign-in listed with an empty name. |
 | `accounts[].cli` | `string` | The harness the account is for. |
 | `accounts[].name` | `string` | Name of the account, empty for the machine's own sign-in. |
@@ -383,14 +382,11 @@ One line per sign-in method: harness, method, what it is. Under it, indented, on
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `gateway` | `string` | Name of the local gateway some ways of signing in go through. |
 | `backends` | `list` | Every harness of the daemon. |
 | `backends[].cli` | `string` | Name of the harness. |
-| `backends[].wants` | `string` | The command that installs what its gateway sign-in methods need, or empty. |
 | `backends[].ways` | `list` | Its sign-in methods. |
 | `backends[].ways[].name` | `string` | Name of the sign-in method, as `--way` takes it. |
 | `backends[].ways[].about` | `string` | What the sign-in method is. |
-| `backends[].ways[].group` | `string` | The gateway it goes through, or empty. |
 | `backends[].ways[].terminal` | `boolean` | Whether it needs a terminal and so cannot be used by `hmz accounts add`. |
 | `backends[].ways[].asks` | `list` | The answers it asks for. |
 | `backends[].ways[].asks[].env` | `string` | The variable the answer is given as. |
@@ -425,7 +421,6 @@ The line `Made HARNESS@ACCOUNT.`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `gateway` | `string` | Name of the local gateway some ways of signing in go through. |
 | `accounts` | `list` | Every account, the machine's own sign-in listed with an empty name. |
 | `accounts[].cli` | `string` | The harness the account is for. |
 | `accounts[].name` | `string` | Name of the account, empty for the machine's own sign-in. |
@@ -461,7 +456,6 @@ The line `Saved.`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `gateway` | `string` | Name of the local gateway some ways of signing in go through. |
 | `accounts` | `list` | Every account, the machine's own sign-in listed with an empty name. |
 | `accounts[].cli` | `string` | The harness the account is for. |
 | `accounts[].name` | `string` | Name of the account, empty for the machine's own sign-in. |
@@ -493,7 +487,6 @@ The line `Removed`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `gateway` | `string` | Name of the local gateway some ways of signing in go through. |
 | `accounts` | `list` | Every account, the machine's own sign-in listed with an empty name. |
 | `accounts[].cli` | `string` | The harness the account is for. |
 | `accounts[].name` | `string` | Name of the account, empty for the machine's own sign-in. |
@@ -553,7 +546,6 @@ The line `Copied to HARNESS`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `gateway` | `string` | Name of the local gateway some ways of signing in go through. |
 | `accounts` | `list` | Every account, the machine's own sign-in listed with an empty name. |
 | `accounts[].cli` | `string` | The harness the account is for. |
 | `accounts[].name` | `string` | Name of the account, empty for the machine's own sign-in. |

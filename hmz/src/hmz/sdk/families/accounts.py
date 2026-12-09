@@ -60,8 +60,6 @@ class Way:
 
     name: str
     about: str
-    group: str
-    """The gateway it goes through, or `""`."""
     terminal: bool
     """Whether it runs the harness's own sign-in, which only a terminal can make."""
     asks: tuple[Ask, ...]
@@ -73,8 +71,6 @@ class Backend:
 
     cli: str
     ways: tuple[Way, ...]
-    wants: str
-    """The line that installs what its gateway ways need, or `""` where nothing is missing."""
 
     def way(self, name: str) -> Way | None:
         """Its way of that name, or None."""
@@ -85,8 +81,6 @@ class Backend:
 class Listing:
     """Every account a daemon holds, and how each of its harnesses can be signed in to."""
 
-    gateway: str
-    """What the gateway is called."""
     accounts: tuple[Account, ...]
     backends: tuple[Backend, ...]
     said: dict[str, Any]
@@ -117,7 +111,6 @@ class Login:
 
 def _listing(said: Mapping[str, Any]) -> Listing:
     return Listing(
-        gateway=str(said.get("gateway", "")),
         accounts=tuple(
             Account(
                 cli=str(one["cli"]),
@@ -138,7 +131,6 @@ def _listing(said: Mapping[str, Any]) -> Listing:
                     Way(
                         name=str(way["name"]),
                         about=str(way.get("about") or ""),
-                        group=str(way.get("group") or ""),
                         terminal=bool(way.get("terminal")),
                         asks=tuple(
                             Ask(
@@ -152,7 +144,6 @@ def _listing(said: Mapping[str, Any]) -> Listing:
                     )
                     for way in one.get("ways") or ()
                 ),
-                wants=str(one.get("wants") or ""),
             )
             for one in said.get("backends") or ()
         ),

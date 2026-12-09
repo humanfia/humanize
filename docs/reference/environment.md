@@ -82,7 +82,6 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 | `GIT_SSH_COMMAND`, `GIT_SSH` | When neither is set, the `git` that backs up epics runs `ssh` with `BatchMode=yes` and `ConnectTimeout=20`. |
 | `CUDA_VISIBLE_DEVICES` | Narrows the GPUs a local or `ssh` environment reports, read on the machine the environment is on: a comma-separated list of indices or `GPU-` UUID prefixes. Set but empty means no GPU. Unset means every GPU `nvidia-smi` lists. |
 | `WSL_DISTRO_NAME` | Set by WSL. When present, the daemon reports itself as running in that distribution, and translates a Windows path given for a `.hmzepic` file to [import](/user/export) with `wslpath -u`. No other path is translated. |
-| `NO_PROXY`, `no_proxy` | Preserved, with `127.0.0.1` and `localhost` added, for turns that go through a local gateway. |
 
 ## Harness homes
 
@@ -288,7 +287,7 @@ litellm
   OPENAI_API_KEY OPENROUTER_API_KEY VERTEXAI_LOCATION VERTEXAI_PROJECT XAI_API_KEY
 ```
 
-`litellm` is the local gateway, not a harness.
+`litellm` is a model called from Humanize's own process, not a CLI.
 
 ## Set by Humanize
 
@@ -316,7 +315,7 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `NVIDIA_VISIBLE_DEVICES` | containers of Docker environments | `void`, except when Docker's `--gpus` hands out the GPUs |
 | `HOME` | containers of Docker and Apple container environments | `/tmp`, unless the environment's own variables set it |
 | `TERM` | a terminal opened in an environment | `xterm-256color` |
-| `LITELLM_LOCAL_MODEL_COST_MAP` | the local LiteLLM gateway | `True`. `DATABASE_URL`, `LITELLM_MASTER_KEY`, and `CONFIG_FILE_PATH` are removed. |
+| `LITELLM_LOCAL_MODEL_COST_MAP` | the process a `litellm` turn is called from, unless already set | `True` |
 | `GIT_TERMINAL_PROMPT` | the `git` that backs up epics | `0` |
 | `SSH_ASKPASS_REQUIRE` | the `ssh` that checks a runtime | `never`: fails rather than prompts |
 

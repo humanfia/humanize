@@ -20,7 +20,6 @@ if TYPE_CHECKING:
 
 #: What `accounts.list` answers: claude, which has a key and its own login, and codex.
 _LISTED: dict[str, Any] = {
-    "gateway": "LiteLLM",
     "accounts": [
         {"cli": "claude", "name": "work", "way": "key", "sets": ["KEY"], "made": "m"},
         {"cli": "claude", "name": "", "way": "", "sets": []},
@@ -32,15 +31,13 @@ _LISTED: dict[str, Any] = {
                 {
                     "name": "key",
                     "about": "a key",
-                    "group": "",
                     "terminal": False,
                     "asks": [{"env": "KEY", "about": "the key", "secret": True}],
                 },
                 {"name": "login", "about": "its own", "terminal": True, "asks": []},
             ],
-            "wants": "",
         },
-        {"cli": "codex", "ways": [], "wants": ""},
+        {"cli": "codex", "ways": []},
     ],
 }
 
@@ -147,7 +144,6 @@ def test_what_a_daemon_keeps_is_read_once_and_read_back_without_values(
     assert daemon.methods() == ["accounts.list", "flows.backends"]
     assert held.here == frozenset({"claude"})
     assert held.clis() == ["claude", "codex"]
-    assert held.gateway == "LiteLLM"
     assert [one.name for one in held.accounts("claude")] == ["work", ""]
     assert held.find("claude", "work") == Provider(
         cli="claude", name="work", way="key", env={"KEY": "\0"}, made="m"

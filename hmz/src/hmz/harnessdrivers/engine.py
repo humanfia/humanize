@@ -28,7 +28,8 @@ Everything here is the very object Humanize's own drivers use, re-exported: a pa
 importing it from here rather than from `hmz.coganchor` keeps working when the engine's
 modules move. The modules a driver reaches for whole -- the facts of every CLI
 (:mod:`~hmz.coganchor.backends`), the accounts (:mod:`~hmz.coganchor.providers`), the models
-(:mod:`~hmz.coganchor.models`), prices, settings and the local gateway -- are here as modules.
+(:mod:`~hmz.coganchor.models`), prices, settings and a litellm account as litellm's own
+parameters (:mod:`~hmz.coganchor.litellm_params`) -- are here as modules.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor import backends, gateway, models, prices, providers, settings
+from hmz.coganchor import backends, litellm_params, models, prices, providers, settings
 from hmz.coganchor.agents._inputs import snapshot
 from hmz.coganchor.agents.acp import (
     _ALWAYS as ACP_ALWAYS,  # pyright: ignore[reportPrivateUsage] -- grok's ACP mode
@@ -134,7 +135,6 @@ from hmz.coganchor.anchor import elsewhere as runs_elsewhere
 from hmz.coganchor.backends import elsewhere, named, program
 from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import Fence, inside, natives
-from hmz.coganchor.gateway import Gateway
 from hmz.coganchor.homes import Home, Virtual, merged, merger
 from hmz.coganchor.launch import popen, run, signalled, spawnable
 from hmz.coganchor.machines import AnchoredConfig
@@ -189,7 +189,6 @@ __all__ = [
     "Failed",
     "Fence",
     "Gate",
-    "Gateway",
     "Home",
     "Hook",
     "Hooks",
@@ -226,10 +225,10 @@ __all__ = [
     "backends",
     "elsewhere",
     "ended",
-    "gateway",
     "identifying",
     "inside",
     "label",
+    "litellm_params",
     "loaded",
     "mapping",
     "merged",

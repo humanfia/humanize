@@ -373,8 +373,6 @@ Access via `Hmz().accounts`. Every member asks this machine's daemon, starting i
 | `asked(cli, provider="")` | `str` | Timestamp of the last model query, or `""`. |
 | `stale(cli, provider="")` | `bool` | True if never queried or queried over seven days ago. |
 | `ask(cli, provider="", seconds=None)` | tuple of `Model` | Has the daemon query the backend for its models and keep the result. Empty if the backend does not answer within `seconds`. |
-| `wants(cli)` | `str` | Command that installs the LiteLLM extra for a backend that would gain sign-in ways from it, else `""`. |
-| `GATEWAY` | `str` | `"LiteLLM"`. |
 
 A sign-in method with `terminal` set runs the backend's own sign-in, which needs a terminal: use `/settings` in `hmz` for it. See [Agents and harnesses](/reference/agents) for each CLI's sign-in methods.
 
@@ -544,7 +542,7 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `Installed` | `verse`, `id`, `version`, `commit`, `url`, `path`, `skills`, `called` |
 | `Update` | `installed`, `version` |
 | `Provider` | `cli`, `name`, `way`, `sets` (variable names, never values), `made`, `models` (model names), `asked`, `serves` |
-| `Way` | `name`, `about`, `group` (`"LiteLLM"` or `""`), `terminal`, `asks` |
+| `Way` | `name`, `about`, `terminal`, `asks` |
 | `Asked` | `env`, `about`, `secret`, `fixed` |
 | `Model` | `name`, `efforts` |
 | `Runtime` | `driver`, `name`, `config`, `workdir`, `fallback`; property `made` (the config's `made`, or `""`) |

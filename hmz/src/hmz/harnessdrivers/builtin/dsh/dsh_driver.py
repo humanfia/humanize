@@ -9,9 +9,8 @@ sessions are JSONL logs under the home it is handed, which a trace reads
 (:class:`~hmz.harnessdrivers.CanReadTraces`), a chat lists (:class:`~hmz.harnessdrivers.CanAdopt`)
 and a run's spending is tallied off (:class:`~hmz.harnessdrivers.CanTally`). Its home stays on
 this machine whatever machine its work is on, and so does the runtime its SDK starts
-(:class:`~hmz.harnessdrivers.CanMirror`). And an account of it is made by its own ways and
-those through a local LiteLLM gateway, never by variables of somebody's own
-(:class:`~hmz.harnessdrivers.CanAccount`).
+(:class:`~hmz.harnessdrivers.CanMirror`). And an account of it is made by its own ways, never
+by variables of somebody's own (:class:`~hmz.harnessdrivers.CanAccount`).
 """
 
 from __future__ import annotations
@@ -171,7 +170,7 @@ def _usable(account: Provider) -> bool:
 
 
 _ACCOUNTING = Accounting(
-    ways="routed",
+    ways="own",
     local="uses the credentials and base URL dsh saved, or environment variables",
     unaccounted="the DeepSeek harness needs an API key: add an account to save one, or "
     "set DEEPSEEK_API_KEY and open hmz again",

@@ -97,10 +97,6 @@ PROFILE = Profile(
     # Its SDK has no model-list request at all, so an endpoint that answers one is the
     # only way this backend ever says something other than the two names it ships with.
     endpoint="DEEPSEEK_BASE_URL",
-    # And the first of the gateways below is how the local LiteLLM gateway is spoken to,
-    # for an account made by any of litellm's ways: pi-ai's Chat Completions route to it,
-    # which posts `/chat/completions` under the URL as it is handed.
-    routes="openai-gateway",
     # Every gateway is somebody else's protocol, spoken by the runtime's own generic
     # adapter rather than by DeepSeek's. The stock `@deepseek-ai/dsh-llm-deepseek` does
     # post OpenAI chat completions, but in DeepSeek's dialect: put to a recording server

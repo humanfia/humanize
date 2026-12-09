@@ -4313,11 +4313,6 @@ class Kept(NamedTuple):
     listed: Mapping[str, Any]
     here: frozenset[str] = frozenset()
 
-    @property
-    def gateway(self) -> str:
-        """The heading the ways in through the local LiteLLM gateway are listed under."""
-        return str(self.listed.get("gateway") or "")
-
     def _backends(self) -> list[dict[str, Any]]:
         return cast("list[dict[str, Any]]", self.listed.get("backends") or [])
 
@@ -4358,17 +4353,6 @@ class Kept(NamedTuple):
     def way(self, cli: str, name: str) -> Way | None:
         """The way into a CLI called that, or None for one it does not offer."""
         return next((one for one in self.ways(cli) if one.name == name), None)
-
-    def wants(self, cli: str) -> str:
-        """The line that adds what a CLI's ways through the gateway need, or ""."""
-        return next(
-            (
-                str(one.get("wants") or "")
-                for one in self._backends()
-                if one.get("cli") == cli
-            ),
-            "",
-        )
 
 
 def kept(daemon: str) -> Kept:
@@ -4447,7 +4431,7 @@ def _serving(cli: str, way: str, names: Iterable[str]) -> tuple[str, ...]:
     if profile is None:
         return ()
     own = next(
-        (one for one in (*profile.ways, *backends.routed(profile)) if one.name == way),
+        (one for one in profile.ways if one.name == way),
         None,
     )
     env = (
@@ -4847,18 +4831,6 @@ _TYPED_ABOUT = t("environment variables, as NAME=VALUE, one per line")
 _ALSO = "also:"
 
 
-def _routed(way: Value) -> bool:
-    """Whether a way in, as a dropped list says it, is one through the local LiteLLM gateway.
-
-    Args:
-      way: The way, by the name it is picked by.
-
-    Returns:
-      True for one of the ways :func:`hmz.coganchor.backends.routed` makes.
-    """
-    return bool(backends.upstream(way.value))
-
-
 class Signing(Form[Signs]):
     """The one form an account is made on, corrected on, and signed in again from.
 
@@ -5103,24 +5075,6 @@ class Signing(Form[Signs]):
         if held.startswith(_ALSO):
             return (_YES, _NO)
         return ()
-
-    def dropping(self, row: str) -> Drop:
-        """The ways in, those through the local LiteLLM gateway last and under a heading.
-
-        Every way litellm has in is one more way into a CLI the gateway can speak to, which
-        is a long list of somebody else's: the CLI's own come first and alone. Where the
-        `[litellm]` extra is missing they are not offered, and the line that adds it is said
-        under the heading in their place.
-        """
-        drop = super().dropping(row)
-        if row != _BY:
-            return drop
-        heading = self._kept.gateway
-        group = [one._replace(group=heading) for one in drop.values if _routed(one)]
-        if wants := self._kept.wants(self._cli()):
-            group.append(Value("", wants, group=heading, inert=True))
-        own = [one for one in drop.values if not _routed(one)]
-        return drop._replace(values=[*own, *group])
 
     def stepped(self, held: str) -> None:
         """Lets go of what belonged to the CLI or the way in before it moved.

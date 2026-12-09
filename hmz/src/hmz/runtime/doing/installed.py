@@ -109,8 +109,8 @@ def _packaged() -> tuple[str, ...]:
 def adding(backend: str) -> str:
     """The line that adds an optional backend to this Python environment.
 
-    Said wherever something is offered that the extra would bring -- a backend in a picker,
-    or the ways into a CLI through the local LiteLLM gateway -- rather than hidden.
+    Said wherever something is offered that the extra would bring -- a backend in a picker
+    -- rather than hidden.
 
     Args:
       backend: The backend whose extra it is.

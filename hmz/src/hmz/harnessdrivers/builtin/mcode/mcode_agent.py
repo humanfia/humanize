@@ -51,11 +51,8 @@ of that interface are the interface's, with no flag of `exec` to ask for any of 
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import subprocess
-import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -80,10 +77,10 @@ from hmz.harnessdrivers.engine import (
 from hmz.model.accounts import AUTO
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterator
     from pathlib import Path
 
-    from hmz.harnessdrivers.engine import Fence, Home, Loaded
+    from hmz.harnessdrivers.engine import Fence
 
 #: What the CLI is installed as.
 _COMMAND = "mcode"
@@ -113,16 +110,8 @@ _KINDS = {
     "cache_write": "cacheWriteTokens",
 }
 
-#: What a provider added to it is asked for by, in front of the name it was added under, and
-#: the variable `mcode provider add` reads the key out of -- the gateway ways' own.
-_CUSTOM = "custom_provider:"
-_KEY = "MCODE_PROVIDER_API_KEY"
-
 #: The file in its data directory the MCP servers a person adds are read out of, every turn.
 _SERVERS = "mcp.json"
-
-#: How long `mcode provider` is given to change its configuration, which asks nobody anything.
-_CONFIGURING = 120.0
 
 #: The status a tool call is stated at once it has finished, as the CLI numbers them: `2` for
 #: one that succeeded and `3` for one that failed. The earlier ones are the call being written,
@@ -282,9 +271,6 @@ class MiniMaxCodeSession(CommandSessionBase):
         self._spent = 0
         self._costing = Usage()
         self._ran = ""
-        #: Whether the turn now running asked for its model as a provider a LiteLLM gateway
-        #: was added as, whose name is the gateway's port rather than anything of the model's.
-        self._through = False
 
     def _turn(self, prompt: str) -> tuple[list[str], str | None]:
         """Builds the `mcode exec` one turn is.
@@ -299,7 +285,6 @@ class MiniMaxCodeSession(CommandSessionBase):
         """
         self._said, self._failed, self._shaped, self._shown = [], None, None, set()
         self._spent, self._costing, self._ran = 0, Usage(), ""
-        self._through = False
         configured = self._agent.config
         taken(configured.model, self.effort, self._agent.node().name)
         argv = [
@@ -319,11 +304,7 @@ class MiniMaxCodeSession(CommandSessionBase):
             *(_GRANTED if configured.fence is not None else ()),
         ]
         if configured.model:
-            asked = configured.model
-            if isinstance(self._agent, MiniMaxCodeAgent):
-                asked = self._agent.through(asked)
-            self._through = asked != configured.model
-            argv += ["--model", asked]
+            argv += ["--model", configured.model]
         if self.effort:
             argv += ["--effort", self.effort]
         if (schema := self._shaping) is not None:
@@ -491,7 +472,7 @@ class MiniMaxCodeSession(CommandSessionBase):
         if not transcript.strip():
             raise Failed(1, [_COMMAND], "", f"{_COMMAND} said nothing at all")
         configured = self._agent.config.model
-        model = configured if self._through else self._ran or configured
+        model = self._ran or configured
         return Event(
             kind="result",
             text=said.strip(),
@@ -546,14 +527,6 @@ class MiniMaxCodeAgent(AgentBase):
     #: turn starts an agent of its own and when that one has come back.
     moments: ClassVar[frozenset[Moment]] = EVERYWHERE | SUBAGENTS
 
-    def __init__(self, config: AgentConfig, *, name: str | None = None) -> None:
-        """Initializes an agent that has added no gateway to MiniMax Code's providers yet."""
-        super().__init__(config, name=name)
-        #: The providers it adds for a LiteLLM gateway, by name, as the gateway's key and what
-        #: follows `mcode provider add` for each, and what guards them: see :meth:`through`.
-        self._added: dict[str, tuple[str, tuple[str, ...]]] = {}
-        self._adding = threading.Lock()
-
     def _serves(self, config: AgentConfig) -> None:
         """Refuses a config this backend cannot express, this account's catalogue too.
 
@@ -562,146 +535,10 @@ class MiniMaxCodeAgent(AgentBase):
 
         Raises:
           Unserved: For what the base class refuses, for a rung the catalogue this account
-            last gave says the model has not got, and for no model at all under an account a
-            LiteLLM gateway holds -- which MiniMax Code would run its own default for.
+            last gave says the model has not got.
         """
         super()._serves(config)
         taken(config.model, config.effort, config.provider)
-        if not config.model and config.provider:
-            from hmz.harnessdrivers.engine import providers
-
-            if providers.routed(providers.find(self.backend, config.provider)):
-                raise Unserved(
-                    f"{_COMMAND}: the {config.provider} account goes through a LiteLLM "
-                    "gateway, which runs the model a turn names; name one"
-                )
-
-    def through(self, model: str) -> str:
-        """What a turn asks MiniMax Code for `model` by, which through a gateway is a provider.
-
-        MiniMax Code reads no variable for where a model is: an endpoint is a provider added
-        to its `config.yaml`, which `mcode provider add` writes -- the gateway ways' own
-        command. So a LiteLLM gateway is added as one for every turn asking for a model
-        through it: with that one model, which is what a provider runs, and without `--use`,
-        which would spend a turn of the model testing it and make it the account's default.
-        Under a name of its own -- the gateway's port, and a digest of its key and the model
-        -- so that nothing already there is ever replaced.
-
-        Added to the copy of `config.yaml` in the virtual home the turn is started in
-        (:meth:`homed`), never to the account's own: it goes with that home, the key the
-        gateway's own beside it -- a key to a port of loopback, good while the gateway is.
-
-        Args:
-          model: The model, as the gateway names it.
-
-        Returns:
-          The model as MiniMax Code asks for it: `model` itself for an account no gateway
-          holds, and `custom_provider:hmz-PORT-DIGEST/model` for one that is.
-        """
-        held = self.gateway
-        if held is None:
-            return model
-        digest = hashlib.sha256(f"{held.key}\n{model}".encode()).hexdigest()[:8]
-        named = f"hmz-{held.port}-{digest}"
-        said = self.environment()
-        with self._adding:
-            self._added[named] = (
-                held.key,
-                (
-                    "--name",
-                    named,
-                    "--base-url",
-                    said.get("MCODE_GATEWAY_URL", held.url),
-                    "--api-format",
-                    said.get("MCODE_GATEWAY_FORMAT", "openai-completions"),
-                    "--model",
-                    model,
-                    "--api-key-env",
-                    _KEY,
-                ),
-            )
-        return f"{_CUSTOM}{named}/{model}"
-
-    def homed(
-        self,
-        skills: Iterable[Loaded] | None = None,
-        merges: Iterable[tuple[str, str]] = (),
-    ) -> Home | None:
-        """The virtual home a turn starts in, with every gateway provider added to its copy.
-
-        As every CLI's (:meth:`AgentBase.homed`), and then each provider :meth:`through` has
-        named added to the copy of `config.yaml` in it -- so that what `mcode provider add`
-        writes goes with the home rather than into the account's own.
-
-        Args:
-          skills: The flow's skills the turn is to carry, or None for every one.
-          merges: What its session merges into it besides.
-
-        Returns:
-          The home, or None for a turn started somewhere it is not built.
-
-        Raises:
-          subprocess.CalledProcessError: If MiniMax Code would not add one.
-          OSError: If it could not be built.
-        """
-        home = super().homed(skills, merges)
-        if home is None:
-            return None
-        # Only the gateway's up now: one gone from its port is a provider nothing answers.
-        held = self.gateway
-        with self._adding:
-            added = [
-                one
-                for one in self._added.values()
-                if held is not None and one[0] == held.key
-            ]
-        try:
-            for key, args in added:
-                self._configures(home, "add", *args, key=key)
-        except BaseException:
-            home.drop()
-            raise
-        return home
-
-    def _configures(self, home: Home, *args: str, key: str = "") -> None:
-        """Runs one `mcode provider` in a virtual home of this agent's.
-
-        Without anything the account hushes -- but not inside the fence nor under the
-        gateway's variables, neither of which a change to the home's copy of `config.yaml`
-        needs.
-
-        Args:
-          home: The virtual home whose `config.yaml` it changes.
-          args: What follows `mcode provider`.
-          key: The key `add` reads out of :data:`_KEY`.
-
-        Raises:
-          subprocess.CalledProcessError: If it fails, or does not finish in time.
-        """
-        from hmz.harnessdrivers.engine import elsewhere
-
-        hushed = self.hushed()
-        env = home.environ(
-            {name: value for name, value in os.environ.items() if name not in hushed}
-        )
-        if key:
-            env[_KEY] = key
-        argv = [elsewhere(_COMMAND) or _COMMAND, "provider", *args]
-        try:
-            done = subprocess.run(
-                argv,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=_CONFIGURING,
-                check=False,
-                env=env,
-            )
-        except subprocess.TimeoutExpired as late:
-            said = f"{_COMMAND} provider did not finish in {_CONFIGURING:g}s"
-            raise Failed(1, argv, "", said) from late
-        if done.returncode != 0:
-            raise Failed(done.returncode, argv, done.stdout, done.stderr)
 
     def _fences(self, config: AgentConfig) -> None:
         """Refuses a fence as the base class does, and every one that cuts the network.

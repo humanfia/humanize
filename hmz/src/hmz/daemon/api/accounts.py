@@ -6,9 +6,7 @@ by and the names of the variables it sets -- never a value, since it is drawn wh
 read it. A way in that runs the backend's own sign-in needs a terminal, which this daemon has
 not got: `accounts.login` makes the account and hands back the command that signs it in, for
 the client to run on its own -- the one answer that carries what an account sets, since that
-command is run with it. The ways in through the local LiteLLM gateway are handed under a group
-of their own, and where the `[litellm]` extra is missing a CLI that could have them is handed
-the line that adds it instead.
+command is run with it.
 """
 
 from __future__ import annotations
@@ -56,7 +54,6 @@ def listed(hmz: Any) -> dict[str, Any]:
         and (one := accounts.find(profile.name, LOCAL)) is not None
     ]
     return {
-        "gateway": accounts.GATEWAY,
         "accounts": [
             _account(accounts, one)
             for one in sorted(
@@ -66,10 +63,7 @@ def listed(hmz: Any) -> dict[str, Any]:
         "backends": [
             {
                 "cli": profile.name,
-                "ways": [
-                    _way(one, accounts.GATEWAY) for one in accounts.ways(profile.name)
-                ],
-                "wants": accounts.wants(profile.name),
+                "ways": [_way(one) for one in accounts.ways(profile.name)],
             }
             for profile in hmz.backends()
         ],
@@ -89,13 +83,10 @@ def _account(accounts: Any, one: Provider) -> dict[str, Any]:
     }
 
 
-def _way(way: Way, gateway: str) -> dict[str, Any]:
-    from hmz.coganchor.backends import upstream
-
+def _way(way: Way) -> dict[str, Any]:
     return {
         "name": way.name,
         "about": way.about,
-        "group": gateway if upstream(way.name) else "",
         "terminal": bool(way.argv),
         "asks": [
             {

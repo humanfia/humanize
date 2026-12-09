@@ -401,11 +401,6 @@
    "text": "print each account as `HARNESS@ACCOUNT` with jq"
   },
   {
-   "wants": "the JSON field `gateway` (string) that `hmz accounts list --json` prints: name of the local gateway some ways of signing in go through",
-   "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
-   "text": "name of the local gateway some ways of signing in go through"
-  },
-  {
    "wants": "the JSON field `accounts` (list) that `hmz accounts list --json` prints: every account, the machine's own sign-in listed with an empty name",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "every account, the machine's own sign-in listed with an empty name"
@@ -491,11 +486,6 @@
    "text": "name of the harness"
   },
   {
-   "wants": "the JSON field `backends[].wants` (string) that `hmz accounts ways --json` prints: the command that installs what its gateway sign-in methods need, or empty",
-   "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
-   "text": "the command that installs what its gateway sign-in methods need, or empty"
-  },
-  {
    "wants": "the JSON field `backends[].ways` (list) that `hmz accounts ways --json` prints: its sign-in methods",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "its sign-in methods"
@@ -509,11 +499,6 @@
    "wants": "the JSON field `backends[].ways[].about` (string) that `hmz accounts ways --json` prints: what the sign-in method is",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "what the sign-in method is"
-  },
-  {
-   "wants": "the JSON field `backends[].ways[].group` (string) that `hmz accounts ways --json` prints: the gateway it goes through, or empty",
-   "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
-   "text": "the gateway it goes through, or empty"
   },
   {
    "wants": "the JSON field `backends[].ways[].terminal` (boolean) that `hmz accounts ways --json` prints: whether it needs a terminal and so cannot be used by `hmz accounts add`",

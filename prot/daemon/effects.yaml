@@ -105,7 +105,6 @@ network:
     - git+{settings:backup}  # each backup target
     - ssh://{settings:runtimes}:*  # ssh runtimes and targets, docker ssh endpoints, swarm nodes
     - docker+{settings:runtimes}  # tcp://{host}:{port}, ssh://..., a context, a Unix socket
-    - http://127.0.0.1:*  # the LiteLLM gateway the daemon starts
     - stun:stun.l.google.com:19302
     - stun:stun1.l.google.com:19302
     - stun:stun.cloudflare.com:3478
@@ -139,7 +138,6 @@ network:
     - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock
     - tcp://{settings:listen}  # TLS-PSK, only while a named secret exists
     - udp://*:*  # p2p: ICE, DTLS, SCTP, only while a named secret exists
-    - tcp://127.0.0.1:*  # the LiteLLM gateway
     - unix://${TMPDIR}/hmz.*/hook.sock
     - unix://${TMPDIR}/hmz.*/tools.sock
     - unix://${TMPDIR}/hmz.*/said.sock
@@ -179,13 +177,6 @@ env:
     - HUMANIZE_AICHAN_LINK
     - "{account:variables}"  # set from the account; every other of its kind removed
     - "{harness:home-var}"  # each harness's home variable, as its driver's profile names it, pointed at a virtual home
-    - NO_PROXY
-    - no_proxy
-    - DEEPSEEK_API_KEY  # a variable of litellm's ways in, which a way through the gateway sets
-    - LITELLM_LOCAL_MODEL_COST_MAP  # on the LiteLLM gateway
-    - DATABASE_URL  # removed, on the LiteLLM gateway
-    - LITELLM_MASTER_KEY  # removed
-    - CONFIG_FILE_PATH  # removed
     - GIT_TERMINAL_PROMPT
     - GIT_SSH_COMMAND
     - GIT_OPTIONAL_LOCKS
@@ -211,7 +202,7 @@ subprocess:
   exec:
     - ${SHELL}  # -ilc, once, by `hmz daemon serve`
     - /bin/sh
-    - "{python}"  # the daemon itself and its flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json), `-m litellm.proxy.proxy_cli`
+    - "{python}"  # the daemon itself and its flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json)
     - coganchor
     - "{harness:program}"  # each harness's CLI, as its driver's profile names it (prot/harnessdriver/effects.yaml names each built-in one's): started for a turn by the engine, and asked its version
     - env

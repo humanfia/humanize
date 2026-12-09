@@ -95,7 +95,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
     from websockets.sync.client import ClientConnection
 
-    from hmz.harnessdrivers.engine import Fence, Gateway, Home, Loaded, Virtual
+    from hmz.harnessdrivers.engine import Fence, Home, Loaded, Virtual
 
 #: What to say when the websocket client a session is told about its own turn over is not
 #: in this Python environment. Kimi Code is an extra rather than part of every install, so
@@ -119,9 +119,6 @@ _EXTRA = (
 #: would leave this loop reading banner lines that never match until the agent was collected.
 #: Verified against 0.42.0 by starting both.
 _LISTENING = re.compile(r"^Kimi server: (\S+)/#token=(\S+)$")
-
-#: The model the provider a daemon builds out of `KIMI_MODEL_*` is made with.
-_MODEL_NAME = "KIMI_MODEL_NAME"
 
 #: What `kimi web --log-level` takes, and the one of them this driver cannot be run at. The
 #: level is the daemon's own logging, which nothing here reads -- what it decides for us is
@@ -2167,9 +2164,7 @@ class KimiCodeCLIAgent(AgentBase):
         #: on running turns inside the walls the old one was put up with -- the fence is put
         #: around the daemon once, where it starts, and every session of the agent is a
         #: session of that one process. With the flow's command lines on its PATH from
-        #: where the shelf was. And, for an account a local LiteLLM gateway holds, pointed at
-        #: which gateway and naming which model (see :meth:`environment`): one started again
-        #: is at another port under another key. And the flow's skills its virtual home was
+        #: where the shelf was. And the flow's skills its virtual home was
         #: built carrying: one carrying others is started again in a home carrying those. And
         #: the flow's own tools its `mcp.json` names, which Kimi reads as a session opens: one
         #: offered others, or served from another socket, is started again naming those.
@@ -2177,8 +2172,6 @@ class KimiCodeCLIAgent(AgentBase):
             tuple[
                 str,
                 Fence | None,
-                str,
-                Gateway | None,
                 str,
                 tuple[str, ...],
                 tuple[object, ...],
@@ -2203,19 +2196,11 @@ class KimiCodeCLIAgent(AgentBase):
         started, so a hook hung after that gets nothing from this backend for as long as the
         agent lives. A backend that is a process a turn asks it again every turn.
 
-        And, for an account a local LiteLLM gateway holds, the model the daemon's one provider
-        is made with: the account's way of saying it is asked of the person rather than
-        answered by the gateway, and what it is to be is the model this agent runs, which the
-        gateway sends on to whatever is behind it.
-
         Returns:
           The provider's own variables, and the preload beside them for an agent something is
           listening to.
         """
-        held = dict(super().environment())
-        if self.gateway is not None:
-            held[_MODEL_NAME] = self.config.model
-        return preloaded(self, held)
+        return preloaded(self, dict(super().environment()))
 
     def natively(self, fence: Fence) -> Fence:
         """None of the fence, which Kimi has no way of holding itself to; plus its port.
@@ -2259,7 +2244,6 @@ class KimiCodeCLIAgent(AgentBase):
                 self.node().name,
                 self.config.fence,
                 self.shelf.where(),
-                *self._through(),
                 tuple(one.name for one in self.loaded),
                 self._offered(),
             ):
@@ -2299,7 +2283,6 @@ class KimiCodeCLIAgent(AgentBase):
                 # into, and a server that believes it is already elsewhere is one nothing ever
                 # starts again.
                 account, pathed = self.node().name, self.shelf.where()
-                through = self._through()
                 lodged = tuple(one.name for one in self.loaded)
                 # Read once, and what the home is built naming: a session offering others on
                 # another thread in between would otherwise be a daemon recorded as naming
@@ -2335,7 +2318,7 @@ class KimiCodeCLIAgent(AgentBase):
                     raise
                 finally:
                     self._listening, self._naming = None, None
-                self._server_as = (account, fence, pathed, *through, lodged, offered)
+                self._server_as = (account, fence, pathed, lodged, offered)
                 # Held by the finalizer alone, which is what takes the daemon down: when the
                 # agent is collected, and at exit for one held to the end.
                 weakref.finalize(self, self._server.stop)
@@ -2373,11 +2356,6 @@ class KimiCodeCLIAgent(AgentBase):
         """What the flow's callbacks are for the daemon: their names, and where they are."""
         names = self.toolbox.names()
         return (names, self.toolbox.address()) if names else ()
-
-    def _through(self) -> tuple[Gateway | None, str]:
-        """The gateway a daemon is pointed at and the model it names, or neither."""
-        through = self.gateway
-        return through, self.config.model if through is not None else ""
 
     def stop(self) -> None:
         """Takes no further turn, and takes down the server the turn under way is waiting on."""

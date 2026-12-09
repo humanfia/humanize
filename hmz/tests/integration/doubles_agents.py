@@ -30,15 +30,12 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import psutil
 
-from tests.homes import rehome
-
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
     import pytest
 
-    from hmz.model.accounts import Provider
 
 #: Environment variables every call records, beside whatever a test adds.
 WATCHED = ("HMZ_TEST_INHERITED",)
@@ -205,38 +202,6 @@ def chatted(base, key, model, said):
     return "".join((choice.get("delta") or {}).get("content") or ""
                    for one in events for choice in one.get("choices") or [])
 """
-
-
-def routing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cli: str, endpoint: Endpoint
-) -> None:
-    """Makes `gw` an account of `cli`'s a local LiteLLM gateway holds, on `endpoint`.
-
-    Made by litellm's way for an OpenAI-compatible gateway, in a Humanize home of the test's
-    own; the key it holds is in the environment as something else besides. Credential paths
-    answered by another are the supervisor's, tested where it is written: an account that is
-    variables alone is what is under test here.
-    """
-    from hmz.coganchor import providers
-
-    def unswapped(self: Provider) -> tuple[tuple[str, str], ...]:
-        del self
-        return ()
-
-    rehome(monkeypatch, tmp_path / "hmz")
-    monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
-    monkeypatch.setattr("hmz.coganchor.providers.swaps", unswapped)
-    monkeypatch.setattr("hmz.coganchor.providers.store.swaps", unswapped)
-    providers.add(
-        cli,
-        "gw",
-        way="litellm-openai-gateway",
-        env={
-            "LITELLM_GATEWAY_URL": endpoint.url,
-            "LITELLM_GATEWAY_KEY": "upstream-secret",
-            "LITELLM_GATEWAY_API": "openai",
-        },
-    )
 
 
 #: How DeepSeek Harness opens the snapshot of its own runtime it puts after a user's prompt.

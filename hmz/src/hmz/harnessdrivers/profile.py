@@ -400,12 +400,6 @@ class Profile:
         account points it at instead. Read off each CLI's own bundle rather than off its
         documentation. Empty for a backend nothing is written down about, which such a flow
         then lets reach nothing at all.
-      routes: Which of its own ways the local LiteLLM gateway is spoken to it through -- the
-        way that points this CLI at somebody's endpoint, which the gateway then is. Every way
-        litellm has in is a way in for a backend that names one: :func:`routed` makes them,
-        and a turn under one of them is this CLI speaking its own protocol to a gateway on
-        loopback that speaks the account's onward. Empty for a backend nobody has said which
-        of its ways that is, which is offered none of them.
       launchers: The files of a project's own this CLI reads that can make it start a
         program -- its hooks, the MCP servers it spawns, the helpers it asks -- searched for
         in the directory it works in and every one above it up to the workspace. Empty for a
@@ -456,7 +450,6 @@ class Profile:
     journal: tuple[str, ...] = ()
     installs: str = ""
     hosts: tuple[str, ...] = ()
-    routes: str = ""
     launchers: tuple[Launcher, ...] = ()
     formerly: tuple[tuple[str, str], ...] = ()
 

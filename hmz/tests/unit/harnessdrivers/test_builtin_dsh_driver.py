@@ -72,7 +72,6 @@ def test_its_models_are_the_official_adapters_whatever_it_runs() -> None:
 
     assert said.advisory == MODELS == ("deepseek-v4-flash", "deepseek-v4-pro")
     assert [one.name for one in said.read(PROFILE, run)] == list(MODELS)
-    assert not said.unladdered
 
 
 def test_its_sessions_are_listed_by_the_directory_their_log_is_in() -> None:
@@ -161,8 +160,7 @@ def test_it_is_its_sdk_and_no_program(
     assert asked == [tmp_path]
 
 
-def test_an_account_of_it_is_made_its_own_ways_and_the_gateways() -> None:
+def test_an_account_of_it_is_made_by_its_own_ways_alone() -> None:
     said = DshDriver().accounting()
 
-    assert said.ways == "routed"
-    assert not said.versioned
+    assert said.ways == "own"

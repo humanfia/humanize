@@ -30,7 +30,7 @@ names, and what each is for, are:
   CLI said of it, the whole ladder where it said nothing); and `strict` (a JSON Schema held
   closed with every property required, as a strict structured output takes it).
 - Its home and the machine it works on: `Home`, `Virtual`, `merged`, `merger`, `Fence`,
-  `inside`, `natives`, `AnchorConfig`, `AnchoredConfig`, `Gateway`.
+  `inside`, `natives`, `AnchorConfig`, `AnchoredConfig`.
 - The flow's own tools and skills: `Toolbox`, `serve`, `ReflectiveTool`, `ReflectiveCommand`,
   `Loaded`, `Skill` (one skill a CLI would load, what `CanListSkills.skills` answers),
   `SKILLS` (the directory of skills every CLI's home and project hold) and `shortened_skill`
@@ -38,7 +38,9 @@ names, and what each is for, are:
 - A trace's sessions, what `CanReadTraces.collect` answers: `Session`, `Action`, `label`,
   `mapping`, `records`, `summarize`, `text_of`, `title_of`, `truncate`, `wanted`; and `wire`,
   a module reading protobuf by field number, for a log kept with no schema to read it against.
-- Whole modules: `backends`, `gateway`, `models`, `prices`, `providers`, `settings`.
+- Whole modules: `backends`, `litellm_params` (a litellm account as litellm's own model string
+  and parameters: `prefix`, `spelled`, `credentials`), `models`, `prices`, `providers`,
+  `settings`.
 """
 
 from typing import Any
@@ -76,7 +78,6 @@ __all__ = [
     "Failed",
     "Fence",
     "Gate",
-    "Gateway",
     "Home",
     "Hook",
     "Hooks",
@@ -113,10 +114,10 @@ __all__ = [
     "backends",
     "elsewhere",
     "ended",
-    "gateway",
     "identifying",
     "inside",
     "label",
+    "litellm_params",
     "loaded",
     "mapping",
     "merged",

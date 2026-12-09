@@ -57,7 +57,7 @@ from hmz.harnessdrivers.engine import (
     Unrecoverable,
     Usage,
     Watchdog,
-    gateway,
+    litellm_params,
     say,
     serve,
 )
@@ -109,7 +109,7 @@ class LiteLLMAgentConfig(AgentConfig):
     The model is a litellm model string, its provider in front -- `openai/gpt-5`,
     `anthropic/claude-sonnet-4-5`, `bedrock/...` -- which is how litellm knows where to send it.
     Under an account a bare id is the account's provider's, as
-    :func:`hmz.harnessdrivers.engine.gateway.spelled` says: `gpt-5` under an OpenAI key is
+    :func:`hmz.harnessdrivers.engine.litellm_params.spelled` says: `gpt-5` under an OpenAI key is
     `openai/gpt-5`, and under a gateway account it is sent in the protocol the account named.
     """
 
@@ -457,8 +457,8 @@ class LiteLLMSession(SessionBase):
         return event
 
     def _model(self) -> str:
-        """The litellm model string this turn is sent to, as :func:`gateway.spelled` says."""
-        return gateway.spelled(self._agent.config.model, self._agent.provider)
+        """The litellm model string this turn is sent to, as :func:`litellm_params.spelled` says."""
+        return litellm_params.spelled(self._agent.config.model, self._agent.provider)
 
     def _credentials(self) -> dict[str, str]:
         """What the account this turn runs under is, as litellm's own parameters.
@@ -472,7 +472,7 @@ class LiteLLMSession(SessionBase):
         """
         provider = self._agent.provider
         try:
-            return gateway.credentials(provider)
+            return litellm_params.credentials(provider)
         except ValueError as why:
             named = provider.name if provider is not None else ""
             raise Failed(1, ["litellm", named], output="", stderr=str(why)) from why

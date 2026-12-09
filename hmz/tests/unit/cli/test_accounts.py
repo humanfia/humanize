@@ -33,7 +33,7 @@ def _ask(env: str, about: str, *, secret: bool, fixed: str = "") -> mock.Mock:
 
 
 def _way(name: str, about: str, *asks: mock.Mock, terminal: bool = False) -> mock.Mock:
-    way = mock.Mock(about=about, group="", terminal=terminal, asks=asks)
+    way = mock.Mock(about=about, terminal=terminal, asks=asks)
     way.name = name
     return way
 
@@ -60,13 +60,11 @@ def accounts(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
             _ask("CLOUD_ML_REGION", "the region", secret=False, fixed="us-east5"),
         ),
     }
-    backend = mock.Mock(cli="claude", wants="", ways=tuple(ways.values()))
+    backend = mock.Mock(cli="claude", ways=tuple(ways.values()))
     backend.way.side_effect = ways.get
-    other = mock.Mock(cli="codex", wants="", ways=())
+    other = mock.Mock(cli="codex", ways=())
     held = {("claude", "work"): work, ("claude", ""): local}
-    listing = mock.Mock(
-        gateway="LiteLLM", accounts=(work, local), backends=(backend, other)
-    )
+    listing = mock.Mock(accounts=(work, local), backends=(backend, other))
 
     def account(cli: str, name: str) -> mock.Mock | None:
         return held.get((cli, name))
@@ -90,7 +88,6 @@ def accounts(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
 
 
 DOCUMENT = {
-    "gateway": "LiteLLM",
     "accounts": [
         {
             "cli": "claude",
@@ -150,7 +147,6 @@ def test_the_ways_in_are_listed_with_what_each_asks(
     assert said["backends"][0]["ways"][1] == {
         "name": "key",
         "about": "an Anthropic API key, from the console",
-        "group": "",
         "terminal": False,
         "asks": [
             {

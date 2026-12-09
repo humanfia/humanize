@@ -291,7 +291,7 @@ Every directory Humanize makes for one process alone in the temporary directory 
 | The temporary directory of one sandboxed agent process. | When the agent ends |
 | The configuration home one CLI process runs with in place of its own: copies of the CLI's configuration files, and links to the rest of its real home. | When that process exits |
 | The sockets one CLI process reaches Humanize through. Under `/tmp` when the path would be too long for a socket. | When the agent or session ends |
-| The configuration of one `dsh` process, of one LiteLLM gateway process (with its account's credentials, mode `0600`), or the homes of turns run on another machine. | When the agent or session ends |
+| The configuration of one `dsh` process, or the homes of turns run on another machine. | When the agent or session ends |
 | Sessions a flow stored in its state, for an epic with no resume journal. | When the epic ends |
 | A copy of a file of an environment while your editor has it open from the terminal interface. | When the editor closes |
 | The pages of faces the terminal interface opened in your browser. | Never |

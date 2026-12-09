@@ -144,14 +144,14 @@ with `isinstance`; a harness whose driver is not one does not do that:
 
 | Protocol | Method | Record | What it says |
 | --- | --- | --- | --- |
-| `CanListModels` | `listing()` | `Listing(read, advisory=(), unladdered=False)` | How the CLI is asked which models it runs: `read(profile, run)`, `run(*argv)` running a command of it under the account asked for. `advisory` is offered before it has been asked. |
+| `CanListModels` | `listing()` | `Listing(read, advisory=())` | How the CLI is asked which models it runs: `read(profile, run)`, `run(*argv)` running a command of it under the account asked for. `advisory` is offered before it has been asked. |
 | `CanReadTraces` | `collect(home, workspace, sessions, window)` | a list of `Session` | Its session logs read into a trace: `home` the CLI's home, `workspace` the one wanted or `None`, `sessions` the `<harness>:<id>` keys wanted or `None`, `window` the epoch seconds a record falls within. |
 | `CanAdopt` | `adoption()` | `Adoption(logs, ident, placed, stored, carried, package)` | Where it keeps the sessions a person had of it, for a chat to list and carry one on: the globs of its logs (taking `{plain}` and `{quoted}`, the workspace spelled as it spells a directory), what reads an id off a log's path, or the database its sessions are rows of. |
 | `CanTally` | `tallying()` | `Tallying(kinds, spent, written, everywhere=False, hour=None)` | How a run's spending is read off its log as it is written: what each kind of token is called, and what one row says was spent and when. |
 | `CanMirror` | `mirroring()` | `Mirroring(state_paths, programs=None, launched=())` | What of the CLI stays on this machine when its work is on another: its state directories, the programs of its runtime, the other programs that are it. |
 | `CanHarnessFlows` | `flowing()` | `Flowing(configure=None, reasonless=False, unoffered=None)` | How a flow's session sets it up: the config fields to change for the hooks hung on it, whether a refusal reaches it with no reason, and why a fence keeps a turn from the flow's tools. |
 | `CanInstall` | `installing()` | `Installing(modules, missing, requirement, programless, ready)` | What says it is installed beyond its program on `PATH`: modules of this Python, the line that adds them, and whether it starts no program at all. |
-| `CanAccount` | `accounting()` | `Accounting(ways="any", versioned=False, local="", unaccounted="", usable=None)` | Which ways an account of it is made by, whether it is pointed at a local gateway with `/v1`, what its account nobody made is, what is said where it has none a turn runs under, and which accounts a turn of it runs under. |
+| `CanAccount` | `accounting()` | `Accounting(ways="any", local="", unaccounted="", usable=None)` | Which ways an account of it is made by (`own` for its own alone, `any` for those and variables of your own), what its account nobody made is, what is said where it has none a turn runs under, and which accounts a turn of it runs under. |
 | `CanListSkills` | `skills(where)` | a list of `Skill` | The skills it would load working in `where`, for a CLI that finds them its own way rather than by its profile's `skills`, `config`, `shared` and `works` globs. |
 
 A driver answers the same record every time it is asked. Every field of each is documented on
