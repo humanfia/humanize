@@ -264,8 +264,8 @@ class Flowing:
       configure: What a session's config is changed by for the hooks hung on it, as
         `configure(config, hung)` -- `hung` the :class:`hmz.flows.HookKind` values among
         `PRE_TOOL_USE`, `PERMISSION_REQUEST` and `ASK_USER` hung on its agent -- answering
-        the fields to replace: what `settled` did for a config of the CLI's own class, with
-        Codex's approvals and `harnessing.prompting`. None for nothing.
+        the fields to replace: Codex's approval policy and asking feature, say, or whether
+        Claude Code or Kimi Code is started so that it asks. None for nothing.
       reasonless: Whether a refusal of a permission request reaches the CLI with no reason,
         which is then put into the turn instead: a member of `_REASONLESS`.
       unoffered: Why a turn under a fence may not be offered the flow's own tools, as

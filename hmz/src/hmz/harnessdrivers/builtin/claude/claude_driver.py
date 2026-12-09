@@ -154,7 +154,9 @@ def _configured(config: AgentConfig, hung: frozenset[str]) -> Mapping[str, Any]:
       `asks` for a config of Claude Code's own class, and nothing for any other: a stand-in
       for it has no such field to set.
     """
-    if not isinstance(config, ClaudeCodeAgentConfig):
+    # By its field rather than its class: a config made before the driver was loaded afresh
+    # is of the class it was then.
+    if not hasattr(config, "asks"):
         return {}
     return {"asks": _PERMISSION_REQUEST in hung}
 

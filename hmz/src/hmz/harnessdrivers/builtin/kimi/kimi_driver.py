@@ -406,7 +406,9 @@ def _configure(config: AgentConfig, hung: frozenset[str]) -> Mapping[str, Any]:
       `asks`: True while a PERMISSION_REQUEST or an ASK_USER hook is hung. Nothing for a
       config that is not Kimi Code's own, which has no `asks` to set.
     """
-    if not isinstance(config, KimiCodeCLIAgentConfig):
+    # By its field rather than its class: a config made before the driver was loaded afresh
+    # is of the class it was then.
+    if not hasattr(config, "asks"):
         return {}
     return {"asks": not _ASKS.isdisjoint(hung)}
 
