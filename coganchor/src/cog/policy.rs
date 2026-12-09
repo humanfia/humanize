@@ -1,4 +1,4 @@
-//! What a redirect answers a path with, shared by the cog and the cred tracer. Port of
+//! What a redirect answers a path with, shared by the cog's router and its callers. Port of
 //! `answered`, `head` and `parents` in `hmz.coganchor.policy`. [Unit 8]
 //!
 //! A path an agent names may be answered with another one: the credentials of the provider a

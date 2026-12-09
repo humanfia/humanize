@@ -10,6 +10,9 @@
 //! The loop waits on two things at once -- child state changes and finished remote work --
 //! with `SIGCHLD` made pollable through a self-pipe its handler writes to, beside the wake
 //! pipe every [`crate::cog::execproxy::Completion`] is announced on.
+//!
+//! A plain cog runs it with no target at all ([`Supervisor::here`]): no mirror, no handshake,
+//! every command the agent starts run here, and nothing answered but its redirects.
 
 use std::collections::HashMap;
 use std::ffi::{CString, OsStr, OsString};
@@ -71,9 +74,10 @@ pub struct Options {
 /// One supervised agent.
 pub struct Supervisor {
     launch: Launch,
-    client: Arc<RemoteClient>,
+    /// The target and the mirror of it; `None` for an agent supervised for its redirects alone.
+    client: Option<Arc<RemoteClient>>,
     router: Arc<Router>,
-    shadow: Arc<ShadowTree>,
+    shadow: Option<Arc<ShadowTree>>,
     net: Option<NetProxy>,
     options: Options,
 }
@@ -89,10 +93,23 @@ impl Supervisor {
     ) -> Supervisor {
         Supervisor {
             launch,
-            client,
+            client: Some(client),
             router,
-            shadow,
+            shadow: Some(shadow),
             net,
+            options,
+        }
+    }
+
+    /// An agent supervised on this machine alone, for the paths `router` redirects: every
+    /// path is this machine's and every program it runs runs here.
+    pub fn here(launch: Launch, router: Arc<Router>, options: Options) -> Supervisor {
+        Supervisor {
+            launch,
+            client: None,
+            router,
+            shadow: None,
+            net: None,
             options,
         }
     }
@@ -320,6 +337,18 @@ extern "C" fn on_signal(_: libc::c_int) {
     }
 }
 
+/// The agent's pid, for [`pass_on`]; 0 while there is none.
+static AGENT: AtomicI32 = AtomicI32::new(0);
+
+/// Passes a signal meant for this process on to the agent it stands for.
+extern "C" fn pass_on(signal: libc::c_int) {
+    let pid = AGENT.load(Ordering::SeqCst);
+    if pid > 0 {
+        // SAFETY: kill(2) is async-signal-safe.
+        unsafe { libc::kill(pid, signal) };
+    }
+}
+
 /// A non-blocking, close-on-exec pipe.
 fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     nix::unistd::pipe2(nix::fcntl::OFlag::O_NONBLOCK | nix::fcntl::OFlag::O_CLOEXEC)
@@ -345,9 +374,9 @@ fn tolerate(what: &str, pid: i32, done: io::Result<()>) {
 /// A supervised agent, from fork to its end.
 struct Running {
     launch: Launch,
-    client: Arc<RemoteClient>,
+    client: Option<Arc<RemoteClient>>,
     router: Arc<Router>,
-    shadow: Arc<ShadowTree>,
+    shadow: Option<Arc<ShadowTree>>,
     net: Option<NetProxy>,
     options: Options,
     dispatcher: Dispatcher,
@@ -379,8 +408,12 @@ impl Running {
             router: sup.router,
             shadow: sup.shadow,
             net: sup.net,
+            // A staged copy is read where the walls let the agent read: in its scratch.
+            dispatcher: match &sup.options.walls {
+                Some(walls) => Dispatcher::staging_under(walls.tmp.clone()),
+                None => Dispatcher::new(),
+            },
             options: sup.options,
-            dispatcher: Dispatcher::new(),
             tracees: HashMap::new(),
             done,
             completions,
@@ -404,11 +437,26 @@ impl Running {
             let was = unsafe { sigaction(signal, &action) }.map_err(io::Error::from)?;
             running.handlers.push((signal, was));
         }
+        if running.client.is_none() {
+            // Supervised here alone, this process stands for the agent: what would end it is
+            // passed on, and the agent served until it has ended.
+            let passing = SigAction::new(
+                SigHandler::Handler(pass_on),
+                SaFlags::SA_RESTART,
+                SigSet::empty(),
+            );
+            for signal in [Signal::SIGTERM, Signal::SIGQUIT, Signal::SIGHUP] {
+                // SAFETY: the handler only loads an atomic and calls kill(2).
+                let was = unsafe { sigaction(signal, &passing) }.map_err(io::Error::from)?;
+                running.handlers.push((signal, was));
+            }
+        }
         Ok(running)
     }
 
     fn run(&mut self) -> io::Result<()> {
         self.root = self.fork_tracee()?;
+        AGENT.store(self.root, Ordering::SeqCst);
         if let Some(started) = &self.options.started {
             started.store(self.root, Ordering::SeqCst);
         }
@@ -442,8 +490,10 @@ impl Running {
     /// Starts the client, checks the target can fence what it runs where that is asked, and
     /// sets the agent's trace options.
     fn handshake(&mut self) -> io::Result<()> {
-        let info = self
-            .client
+        let Some(client) = &self.client else {
+            return ptrace::set_cog_options(Pid::from_raw(self.root));
+        };
+        let info = client
             .start()
             // Its words kept: an anchor that did not prove the token says so, not just
             // "connection refused".
@@ -471,16 +521,20 @@ impl Running {
 
     /// Pushes anything written after the last remote command.
     fn flush_final(&self) {
+        let Some(shadow) = &self.shadow else {
+            return;
+        };
         if self.root == 0 {
             return;
         }
-        if let Err(error) = self.shadow.flush() {
+        if let Err(error) = shadow.flush() {
             tracing::error!("could not push final changes to the target: {error}");
         }
     }
 
     fn teardown(&mut self) {
         SIGNAL_FD.store(-1, Ordering::Relaxed);
+        AGENT.store(0, Ordering::SeqCst);
         for (signal, was) in self.handlers.drain(..) {
             // SAFETY: putting back what was there.
             let _ = unsafe { sigaction(signal, &was) };
@@ -490,6 +544,7 @@ impl Running {
         self.listener = None;
         // Dropping a proxy abandons its command.
         self.tracees.clear();
+        self.dispatcher.close();
     }
 
     // ------------------------------------------------------------------ start
@@ -722,8 +777,8 @@ impl Running {
         let outcome = {
             let session = LiveSession {
                 router: &self.router,
-                shadow: &self.shadow,
-                client: &self.client,
+                shadow: self.shadow.as_deref(),
+                client: self.client.as_deref(),
                 net: self.net.as_ref(),
                 writes: self.options.writes,
             };
@@ -737,6 +792,8 @@ impl Running {
                     t.exec_count
                 });
                 match (ask.named, ask.resolved) {
+                    // With no target, every program is this machine's.
+                    _ if self.client.is_none() => Verdict::Allow,
                     (Some(named), Some(resolved)) => {
                         if self.is_agent_launch(pid, count, &resolved) {
                             tracing::debug!("pid {pid}: running {resolved} on this machine");
@@ -877,6 +934,9 @@ impl Running {
         argv_addr: u64,
         envp_addr: u64,
     ) -> Verdict {
+        let (Some(client), Some(shadow)) = (self.client.clone(), self.shadow.clone()) else {
+            return Verdict::Allow;
+        };
         let target = Pid::from_raw(pid);
         let strings = |addr: u64| -> io::Result<Vec<OsString>> {
             if addr == 0 {
@@ -894,7 +954,7 @@ impl Running {
                 };
             }
         };
-        if let Err(error) = self.shadow.flush() {
+        if let Err(error) = shadow.flush() {
             tracing::warn!("could not push local changes before exec: {error}");
         }
         let stdio = (|| -> io::Result<_> {
@@ -933,7 +993,7 @@ impl Running {
             fence: self.options.fence.clone(),
         };
         let proxy = ExecProxy::start(
-            self.client.clone(),
+            client,
             target,
             request,
             fds,
@@ -988,7 +1048,9 @@ impl Running {
         }
         let parked = tracee.parked;
         // Anything the command did on the target invalidates the mirror.
-        self.shadow.invalidate();
+        if let Some(shadow) = &self.shadow {
+            shadow.invalidate();
+        }
         let (status, signal) = release_status(done.ending);
         // Only a parked stand-in can be handed a signal; one left at its execve exits.
         let signal = signal.filter(|_| parked);
@@ -1159,11 +1221,12 @@ impl Memory for LiveMemory {
     }
 }
 
-/// The real session.
+/// The real session: with no mirror and no target where the agent is supervised here alone,
+/// which then asks neither anything, every path being this machine's.
 struct LiveSession<'a> {
     router: &'a Router,
-    shadow: &'a ShadowTree,
-    client: &'a RemoteClient,
+    shadow: Option<&'a ShadowTree>,
+    client: Option<&'a RemoteClient>,
     net: Option<&'a NetProxy>,
     writes: bool,
 }
@@ -1186,8 +1249,8 @@ impl Session for LiveSession<'_> {
     fn canonical(&self, path: &str) -> String {
         self.router.canonical(path)
     }
-    fn swap(&self, path: &str) -> Option<String> {
-        self.router.swap(path)
+    fn swap(&self, path: &str) -> Option<(String, bool)> {
+        self.router.answer(path)
     }
     fn remote(&self, path: &str) -> Option<String> {
         match self.router.place(path) {
@@ -1208,28 +1271,41 @@ impl Session for LiveSession<'_> {
         self.writes
     }
     fn ensure_path(&self, path: &str) -> Result<(), RemoteError> {
-        self.shadow.ensure_path(&local(path))
+        self.shadow
+            .map_or(Ok(()), |shadow| shadow.ensure_path(&local(path)))
     }
     fn ensure_directory(&self, path: &str) -> Result<(), RemoteError> {
-        self.shadow.ensure_directory(&local(path))
+        self.shadow
+            .map_or(Ok(()), |shadow| shadow.ensure_directory(&local(path)))
     }
     fn ensure_content(&self, path: &str) -> Result<(), RemoteError> {
-        self.shadow.ensure_content(&local(path))
+        self.shadow
+            .map_or(Ok(()), |shadow| shadow.ensure_content(&local(path)))
     }
     fn note_write(&self, path: &str) {
-        self.shadow.note_write(&local(path));
+        if let Some(shadow) = self.shadow {
+            shadow.note_write(&local(path));
+        }
     }
     fn note_removed(&self, path: &str) {
-        self.shadow.note_removed(&local(path));
+        if let Some(shadow) = self.shadow {
+            shadow.note_removed(&local(path));
+        }
     }
     fn note_renamed(&self, from: &str, to: &str) {
-        self.shadow.note_renamed(&local(from), &local(to));
+        if let Some(shadow) = self.shadow {
+            shadow.note_renamed(&local(from), &local(to));
+        }
     }
     fn flush(&self) -> Result<(), RemoteError> {
-        self.shadow.flush()
+        self.shadow.map_or(Ok(()), ShadowTree::flush)
     }
     fn call(&self, op: Op, request: Meta) -> Result<Meta, RemoteError> {
-        self.client.call(op, request)
+        match self.client {
+            Some(client) => client.call(op, request),
+            // Never asked: no path is the mirror's without one.
+            None => Err(RemoteError::errno(libc::EIO)),
+        }
     }
     fn redirect(
         &self,

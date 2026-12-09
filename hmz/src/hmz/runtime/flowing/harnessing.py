@@ -27,7 +27,7 @@ workdir, the temporary directories and that minimum may be written, and nothing 
 
 A CLI that can enforce part of the fence itself is told to by its driver
 (:meth:`~hmz.coganchor.agents.AgentBase.natively`), and the rest is put around it from outside
-by ``coganchor internal fence``: Landlock for the paths and TCP, a seccomp filter for every other
+by the plain cog it runs under: Landlock for the paths and TCP, a seccomp filter for every other
 kind of socket, and a proxy on loopback that is the one way out. Nothing is ever run wider
 than the permission: a session whose fence neither its CLI nor this machine can hold -- no
 Landlock, a kernel too old to cut the network, a carve-out its sandbox cannot draw, work that

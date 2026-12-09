@@ -386,7 +386,7 @@
           "$ref": "#/components/errors/Conflict"
         }
       ],
-      "description": "Runs `argv` on this machine in `cwd`, with `env` as its whole environment where given and the controller's otherwise, `input` on standard input, under `cred` and `fence` where given. Answers `exit_code`, or `signal` where a signal ended it. A program still running after `timeout` seconds is killed with its process group and answered with `signal` 9. More than 8388608 bytes on either output is refused with 413 and the program killed. A program that cannot be started is 409 with its errno."
+      "description": "Runs `argv` on this machine in `cwd`, with `env` as its whole environment where given and the controller's otherwise, `input` on standard input. Given `cred` or `fence`, it runs under a plain cog (`coganchor cog --plain`, coganchor.1) holding it to `fence` and answering the paths of `cred`, `cred.map` as the cog's `--map` and `cred.keep` as its `--redirect`, which exits 126 where the fence cannot be put up and 1 where the paths cannot be answered (off Linux on x86-64 or aarch64, or where the kernel lets nothing trace the program); given neither, the program runs itself. Everything the program started that still runs when it ends is killed then. Answers `exit_code`, or `signal` where a signal ended it. A program still running after `timeout` seconds is killed with its process group and answered with `signal` 9. More than 8388608 bytes on either output is refused with 413 and the program killed. A program that cannot be started is 409 with its errno."
     },
     {
       "name": "turns.start",
@@ -522,7 +522,7 @@
           "$ref": "#/components/errors/Unavailable"
         }
       ],
-      "description": "Runs `argv` once and answers when it runs. With a non-empty `cog`, the program runs beside a cog started on the harness machine `cog.harness` names, after its edge to the target is up; without, on this machine. `cwd`, `env`, `cred` and `fence` are as `procs.run`. With `tty` the program runs on a terminal of `winsize` [rows, cols]. Output comes as `turns.output` in the order written and, last, `turns.exited`. A cog that cannot start, or a target that cannot be reached, is 503; a program that cannot be started is 409 with its errno."
+      "description": "Runs `argv` once and answers when it runs. With a non-empty `cog`, the program runs beside a cog started on the harness machine `cog.harness` names, after its edge to the target is up, and `fence` and `cred` are that cog's own: `fence.policy` its `--fence` (`fence.sandbox` unused but refused with 400 where it is `bwrap`), refused with -32602 where `cog` holds `fence` too, and `cred` as for `procs.run`, refused with 400 where the harness is another machine; without, on this machine, and `cwd`, `env`, `cred` and `fence` are as `procs.run`. With `tty` the program runs on a terminal of `winsize` [rows, cols]. Output comes as `turns.output` in the order written and, last, `turns.exited`. A cog that cannot start, or a target that cannot be reached, is 503; a program that cannot be started is 409 with its errno."
     },
     {
       "name": "turns.stdin",
@@ -2914,7 +2914,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "Run the program with every access to the absolute path `from` of a `[from, to]` pair, or to anything beneath it, answered from `to` (Linux only). In a `keep` pair's `from`, `*` matches any run of characters within one name. Paths are resolved as the kernel would before matching. A matched access that cannot be answered fails with EIO, never falling through to the original. A write always reaches `to`; a `keep` path is never answered from a copy. A rename or link across file systems caused by the answering does not fail with EXDEV."
+        "description": "Run the program with every access to the absolute path `from` of a `[from, to]` pair, or to anything beneath it, answered from `to` (Linux only). In a `keep` pair's `from`, `*` matches any run of characters within one name. Paths are resolved as the kernel would before matching. A matched access that cannot be answered fails with EIO, never falling through to the original. A write always reaches `to`; a `keep` path is never answered from a copy. A rename or link across file systems caused by the answering does not fail with EXDEV. Nothing the program started outlives it."
       },
       "Stat": {
         "type": "object",

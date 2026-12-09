@@ -4840,7 +4840,7 @@ class AgentBase(ABC):
         driver enforces that part where it builds its command line and settings -- reading
         :meth:`fenced`, which is the fence with everything the agent itself needs added, or
         ``self.config.fence`` where those additions do not matter to it -- and returns here
-        what it did not enforce. :meth:`spawned` puts ``coganchor internal fence`` around the CLI to
+        what it did not enforce. :meth:`spawned` has the plain cog it runs the CLI under
         hold that rest, and nothing at all where the rest is
         :attr:`~hmz.coganchor.fence.Fence.open`. The default enforces nothing and returns
         `fence` as given, so every CLI is fenced from outside until its driver says otherwise.

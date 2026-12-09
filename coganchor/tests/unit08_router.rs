@@ -217,6 +217,28 @@ fn a_redirect_answers_by_the_entry_that_says_most() {
 }
 
 #[test]
+fn the_entry_that_says_most_about_a_path_wins_across_maps_and_keeps() {
+    let router = router(
+        RouterConfig {
+            maps: p(&[("/h/.claude", "/p/creds")]),
+            redirects: p(&[("/h/.claude/projects", "/s/projects")]),
+            ..Default::default()
+        },
+        "",
+    );
+    assert_eq!(
+        router.answer("/h/.claude/projects/a.jsonl"),
+        Some(("/s/projects/a.jsonl".into(), true))
+    );
+    assert_eq!(
+        router.answer("/h/.claude/.credentials.json"),
+        Some(("/p/creds/.credentials.json".into(), false))
+    );
+    assert_eq!(router.answer("/nowhere"), None);
+    assert_eq!(router.maps(), p(&[("/h/.claude", "/p/creds")]).as_slice());
+}
+
+#[test]
 fn a_target_not_yet_reached_is_no_mac() {
     let router = Router::new(RouterConfig {
         layouts: layouts(&[("/m", Some("/w"))]),

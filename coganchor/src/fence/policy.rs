@@ -1083,7 +1083,7 @@ fn developer() -> Vec<String> {
 }
 
 /// Where this program is, read inside every fence (`_ours`): coganchor runs inside the
-/// fences it draws, as `internal cred` around a CLI or as a fence nested in one. Python
+/// fences it draws, as a plain cog supervising a CLI or as a fence nested in one. Python
 /// granted its interpreter and the `hmz` package; this program is one file, and the directory
 /// it was installed in.
 fn ours() -> Vec<String> {

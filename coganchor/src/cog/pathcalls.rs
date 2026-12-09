@@ -1,8 +1,8 @@
 //! The syscalls that name a path, and where each keeps them. Port of
 //! `hmz.coganchor.pathcalls`. [Unit 8]
 //!
-//! One table, read by both tracers that answer a path with another: the cog's supervisor and
-//! the cred tracer. What each then does with a call is its own business; what is here is only
+//! One table, read by the cog's supervisor, whether it answers a mirror or a credential. What
+//! it then does with a call is its own business; what is here is only
 //! what the manual pages say -- which calls name a path, in which argument, against which
 //! descriptor, and which of them only look a path up or make something at it.
 //!

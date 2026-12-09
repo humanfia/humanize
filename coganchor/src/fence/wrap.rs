@@ -1,5 +1,7 @@
-//! `coganchor internal fence`: running a program inside a fence and waiting for it. Port of
-//! `hmz.coganchor.fence.wrap`. [Unit 4; the macOS branch calls [`crate::fence::seatbelt`]]
+//! Running a program inside a fence and waiting for it ([`run`]): what a plain cog holds a
+//! turn's program in ([`crate::cog::plain`]), and `coganchor internal fence`, what the anchor
+//! holds a command a fenced agent runs on it in. Port of `hmz.coganchor.fence.wrap`. [Unit 4;
+//! the macOS branch calls [`crate::fence::seatbelt`]]
 //!
 //! Exits 126 (`hmz internal fence: <why>`) where the fence cannot be put up, 127 where the
 //! program cannot be run, and otherwise with the program's own status.
@@ -390,7 +392,7 @@ impl Drop for Serving {
 
 /// Runs a program inside a fence and waits for it: its status, or why the fence could not be
 /// put up.
-fn run(fence: &Fence, argv: &[OsString], asked: Sandbox) -> Result<i32, String> {
+pub fn run(fence: &Fence, argv: &[OsString], asked: Sandbox) -> Result<i32, String> {
     if let Some(why) = unable_with(!fence.online, "program", asked) {
         return Err(why);
     }

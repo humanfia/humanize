@@ -16,7 +16,7 @@ command. [Set up a checkout](/maintainer/setup) and [the checks](/maintainer/che
 | `prot/` | The contract: every interface Humanize offers, each in the standard spec of its kind, and every effect each unit has on the outside, in `effects.yaml`; nothing about how it is built. Code follows it; a file of `prot/` changes only when a maintainer asked for it |
 | `hmz/` | The Python package `hmz`, with its own `pyproject.toml`: its source in `hmz/src/hmz/` -- the command line, the terminal interface, the web page's server, the daemon, the flow API, the SDK, nothing of which runs on a target -- and its tests in `hmz/tests/` (`unit/`, `integration/`: [where a test goes](/maintainer/tests)). `hmz/README.md` and `hmz/LICENSE` are copies of the root's, which a pre-commit hook keeps |
 | `web/` | The web page, the package `@hmz/web`: its files in `web/static/`, which `hmz web` serves and the desktop app carries, their tests in `web/tests/`, and the build of its third-party code in `web/vendor/`. A release copies `web/static/` into the wheel, where `hmz.page` finds it; a checkout serves it where it is |
-| `coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; it also holds the fence and the credential helper ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `hmz/src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
+| `coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; its plain cog, `coganchor cog --plain`, holds a turn with no target inside its fence and answers its credentials ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `hmz/src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `Cargo.toml` | The Cargo workspace of `coganchor/` and `desktop/src-tauri/`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor`, `desktop` for the app |
 | `docs/` | The documentation site |
@@ -77,19 +77,22 @@ A node is `coganchor cog` or `coganchor anchor`, shipped to its machine once per
 its digest under `~/.cache/hmz`, or a container's `/tmp/hmz`) and reached by the controller,
 which tells it, per control channel, its role, its exports and the secret of every edge it is to
 open. The controller schedules them: a cog beside each agent, an anchor beside each
-environment. A cog is started for its turn and ends with it. An anchor is shared and
-persistent: one per machine and user, listening on `anchor.sock` in that machine's machine
-directory, held apart from whatever started it and ending once no control channel has been open
-to it for ten minutes. The controller runs `coganchor attach anchor` down the road for each
-channel it opens (an `anchors.open`, a `targets.check`, a turn's target), which starts the
+environment. A cog is started for its turn and ends with it. Every turn is a cog's: one with no
+target is a plain cog (`coganchor cog --plain`) on the controller's own machine, which puts the
+fence up around its program itself and, on Linux, answers its credentials with its own ptrace
+supervisor; `procs.run` runs under one too. A cog with a target walls its agent in the same way,
+and its anchor fences each command run there with `coganchor internal fence`. An anchor is
+shared and persistent: one per machine and user, listening on `anchor.sock` in that machine's
+machine directory, held apart from whatever started it and ending once no control channel has
+been open to it for ten minutes. The controller runs `coganchor attach anchor` down the road for
+each channel it opens (an `anchors.open`, a `targets.check`, a turn's target), which starts the
 anchor where none of the same build runs (one of another build is told to drain: it serves the
 channels it has to their end and gives up the socket) and splices its standard input and output
 to the socket. Each channel has its own exports, commands, tunnels and edges, and ends with the
 session that opened it; the anchor does not. The controller keeps these channels in a pool of
 its own, by machine and user. A `slurm://` job, whose steps' processes end with the step, gets
-an anchor per channel instead, and a `tcp://` target is an anchor already listening there. The fence and the
-credential helper run inside a cog's turn, as options of `turns.start`, or as `procs.run` on
-the controller's own machine. An edge that closes while its turn runs is brought up again by the next
+an anchor per channel instead, and a `tcp://` target is an anchor already listening there. An
+edge that closes while its turn runs is brought up again by the next
 way in that order, never an earlier one, and the turn ends once none is left.
 
 ## The layers of `hmz/src/hmz`

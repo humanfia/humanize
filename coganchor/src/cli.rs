@@ -1,5 +1,5 @@
 //! The command line: `coganchor cog | anchor | controller | attach anchor | internal {fence,
-//! cred, able, tools, cli}`.
+//! able, tools, cli}`.
 //!
 //! `cog` takes every option `hmz internal anchor` takes, with the same defaults; `anchor` is `hmz internal anchor serve`.
 //! `hmz` keeps those older spellings as aliases that run this program.
@@ -44,8 +44,6 @@ pub enum Mode {
 pub enum Internal {
     /// Run a program held to what its flow permits.
     Fence(FenceArgs),
-    /// Run a program with credentials from an account.
-    Cred(CredArgs),
     /// Say what this machine can fence, as `{"fs": bool, "net": bool}`; with --policy, also
     /// why it cannot hold what that fence carves out of its grants, as `"unheld"`.
     Able(AbleArgs),
@@ -102,9 +100,13 @@ pub struct CogArgs {
     /// A program that runs on this machine; repeatable.
     #[arg(long = "local-exec", value_name = "PATH")]
     pub local_execs: Vec<String>,
-    /// Answer absolute path FROM with TO; repeatable.
+    /// Answer absolute path FROM with TO, never from a copy; FROM may hold a glob; repeatable.
     #[arg(long = "redirect", value_name = "FROM=TO")]
     pub redirects: Vec<String>,
+    /// Answer absolute path FROM with TO, a read of it from a copy of TO: a credential;
+    /// repeatable, and a directory includes everything in it.
+    #[arg(long = "map", value_name = "FROM=TO")]
+    pub maps: Vec<String>,
     /// Where the agent starts (default: the workspace).
     #[arg(long, value_name = "PATH")]
     pub chdir: Option<String>,
@@ -144,11 +146,23 @@ pub struct CogArgs {
     /// The fence the agent is held to, as JSON.
     #[arg(long, value_name = "JSON")]
     pub fence: Option<String>,
+    /// What puts the fence of a plain cog up on Linux: auto, landlock or bwrap.
+    #[arg(long, requires = "plain", value_name = "BACKEND")]
+    pub sandbox: Option<String>,
+    /// Run PROGRAM here as it is: no target, no mirror and no control channel; held only by
+    /// --fence, --sandbox, --map and --redirect.
+    #[arg(long, conflicts_with = "control")]
+    pub plain: bool,
     /// A directory put first on the agent's PATH, on the machine it runs on; repeatable.
     #[arg(long = "path", value_name = "DIR")]
     pub paths: Vec<String>,
     /// The control channel the controller drives this node over: `stdio`.
-    #[arg(long, required = true, value_name = "CHANNEL", value_parser = ["stdio"])]
+    #[arg(
+        long,
+        required_unless_present = "plain",
+        value_name = "CHANNEL",
+        value_parser = ["stdio"]
+    )]
     pub control: Option<String>,
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
@@ -248,25 +262,6 @@ pub struct FenceArgs {
     /// What puts the fence up on Linux: auto, landlock or bwrap.
     #[arg(long, value_name = "BACKEND")]
     pub sandbox: Option<String>,
-    /// The program to run and its arguments, after --. Not required here: an empty one is
-    /// refused by the command itself, with the usage line `hmz internal ...` has always printed.
-    #[arg(
-        trailing_var_arg = true,
-        allow_hyphen_values = true,
-        value_name = "COMMAND"
-    )]
-    pub command: Vec<OsString>,
-}
-
-/// `coganchor internal cred`: the options of `hmz internal cred`.
-#[derive(Clone, Debug, Args)]
-pub struct CredArgs {
-    /// Map absolute path FROM to TO; repeatable, and a directory includes everything in it.
-    #[arg(long = "map", value_name = "FROM=TO")]
-    pub maps: Vec<String>,
-    /// As --map, but never by copying; FROM may hold a glob; repeatable.
-    #[arg(long = "keep", value_name = "FROM=TO")]
-    pub keeps: Vec<String>,
     /// The program to run and its arguments, after --. Not required here: an empty one is
     /// refused by the command itself, with the usage line `hmz internal ...` has always printed.
     #[arg(

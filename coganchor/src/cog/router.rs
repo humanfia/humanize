@@ -10,7 +10,9 @@
 //!   matched, mirrored or created.
 //! * **Programs.** Everything the agent spawns runs on the target, except the agent's own
 //!   runtime, listed in `local_programs`.
-//! * **Redirects.** A path may be answered with another ([`Router::swap`]).
+//! * **Redirects.** A path may be answered with another ([`Router::answer`]): kept, always
+//!   with the file itself (a session's), or mapped, where a read may be answered with a copy
+//!   (a credential's, [`crate::cog::swaps`]).
 
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -95,8 +97,10 @@ pub struct RouterConfig {
     pub local_paths: Vec<String>,
     /// Programs that run on this machine: the agent's own, `--local-exec`s.
     pub local_programs: Vec<String>,
-    /// `--redirect FROM=TO`, absolute.
+    /// `--redirect FROM=TO`, absolute: kept, never answered with a copy.
     pub redirects: Vec<(String, String)>,
+    /// `--map FROM=TO`, absolute: mapped, a read of which may be answered with a copy.
+    pub maps: Vec<(String, String)>,
 }
 
 /// Where a path lands.
@@ -121,6 +125,8 @@ pub struct Router {
     local_programs: Vec<String>,
     /// Longest named path first, so a path under two takes the one that says most.
     redirects: Vec<(String, String)>,
+    /// The same, for what is mapped.
+    maps: Vec<(String, String)>,
     /// What the target said it is at the handshake; unset until then.
     platform: OnceLock<String>,
     /// What [`Router::settles`] came to once the platform was known; never the answer of
@@ -154,12 +160,16 @@ impl Router {
             .iter()
             .map(|(name, root)| (normalise(name), normalise(root)))
             .collect();
-        let mut redirects: Vec<(String, String)> = config
-            .redirects
-            .iter()
-            .map(|(named, instead)| (normalise(named), normalise(instead)))
-            .collect();
-        redirects.sort_by_key(|(named, _)| std::cmp::Reverse(named.chars().count()));
+        let table = |pairs: &[(String, String)]| {
+            let mut held: Vec<(String, String)> = pairs
+                .iter()
+                .map(|(named, instead)| (normalise(named), normalise(instead)))
+                .collect();
+            held.sort_by_key(|(named, _)| std::cmp::Reverse(named.chars().count()));
+            held
+        };
+        let redirects = table(&config.redirects);
+        let maps = table(&config.maps);
         // A hole written as the workspace's own path is a hole in the mirror that path now
         // reaches, and a program kept here is the program in the mirror, for the same reason.
         let mut local_paths = config.local_paths.clone();
@@ -172,6 +182,7 @@ impl Router {
             local_paths,
             local_programs,
             redirects,
+            maps,
             platform: OnceLock::new(),
             settled: OnceLock::new(),
         }
@@ -217,9 +228,14 @@ impl Router {
         &self.local_programs
     }
 
-    /// The redirects, normalised, longest named path first.
+    /// The kept redirects, normalised, longest named path first.
     pub fn redirects(&self) -> &[(String, String)] {
         &self.redirects
+    }
+
+    /// The mapped redirects, normalised, longest named path first.
+    pub fn maps(&self) -> &[(String, String)] {
+        &self.maps
     }
 
     /// The one spelling of an absolute, normalised path that routing compares
@@ -327,10 +343,30 @@ impl Router {
         }
     }
 
-    /// The path a `--redirect` answers `path` with, if any: by the entry that says most
-    /// about it ([`policy::answered`]).
+    /// The path a `--redirect` or a `--map` answers `path` with, if any: by the entry that
+    /// says most about it ([`Router::answer`]).
     pub fn swap(&self, path: &str) -> Option<String> {
-        policy::answered(&self.redirects, path)
+        self.answer(path).map(|(found, _)| found)
+    }
+
+    /// What `path` is answered with and whether it is kept, or `None` for a path that is its
+    /// own (`Swaps.answer`): the longest entry that answers it across both tables, each entry
+    /// read by [`policy::answered`].
+    pub fn answer(&self, path: &str) -> Option<(String, bool)> {
+        let mut best: Option<(usize, String, bool)> = None;
+        for (held, kept) in [(&self.maps, false), (&self.redirects, true)] {
+            for entry in held {
+                let long = entry.0.chars().count();
+                if best.as_ref().is_some_and(|(most, ..)| long <= *most) {
+                    break;
+                }
+                if let Some(found) = policy::answered(std::slice::from_ref(entry), path) {
+                    best = Some((long, found, kept));
+                    break;
+                }
+            }
+        }
+        best.map(|(_, found, kept)| (found, kept))
     }
 
     /// `text` with every mirror path rewritten to the target's (for argv and env sent there).

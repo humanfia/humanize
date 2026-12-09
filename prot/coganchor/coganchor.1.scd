@@ -8,6 +8,8 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 *coganchor* [*--no-ssh-reuse*] *cog* *--control* stdio [_option_...] [*--*] _program_ [_arg_...]
 
+*coganchor* [*--no-ssh-reuse*] *cog* *--plain* [*--fence* _json_] [*--sandbox* _backend_] [*--map* _from_*=*_to_]... [*--redirect* _from_*=*_to_]... [*--log-level* _level_] [*--*] _program_ [_arg_...]
+
 *coganchor* [*--no-ssh-reuse*] *anchor* *--control* stdio|tcp:[_host_:]_port_ [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
 
 *coganchor* [*--no-ssh-reuse*] *anchor* *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
@@ -115,6 +117,23 @@ starting itself and is not an interface.
 	Linux on x86-64 or aarch64* otherwise. A cog writes only JSON-RPC lines
 	to standard output and exits 0 when its control channel ends, leaving no
 	program it started running.
+
+	Under *--plain* a cog is no node: it runs _program_ on this machine at
+	once, with this process's descriptors, working directory and environment,
+	no target, no mirror and no control channel, and exits with the program's
+	status. Given no *--fence*, *--map* or *--redirect* it replaces itself
+	with _program_. Given *--fence*, the program runs inside that fence, put
+	up by this process on any machine whose *fence.able* (_openrpc.json_) allows it
+	(Landlock, or bubblewrap, on Linux; Seatbelt on macOS), its scratch as
+	*TMPDIR*, *TMP* and *TEMP* and, where the fence cuts the network, a
+	loopback proxy passing only the fence's hosts as every client's proxy.
+	Given *--map* or *--redirect*, every path the program and everything it
+	starts name that one of them answers is replaced by its answer before the
+	call runs, and a call whose path cannot be replaced fails with EIO; this
+	needs Linux on x86-64 or aarch64 and a kernel that lets the cog trace the
+	program, and fails before the program runs with *coganchor cog: nothing
+	could supervise it:* _why_ and status 1 otherwise. Whatever the program
+	started that still runs when the program ends is killed then.
 
 Every failure that ends a mode with status 1 writes *hmz:* _reason_ and a line
 feed to standard error. Log lines go to standard error as _YYYY-MM-DD
@@ -224,7 +243,27 @@ controller's *turns.start*.
 	Repeatable. A program run on the harness machine.
 
 *--redirect* _from_*=*_to_
-	Repeatable; both absolute. Answer _from_ with _to_.
+	Repeatable; both absolute. Answer _from_, and every path below it, with
+	_to_ and the same path below it; _from_ MAY hold *\** within a name. The
+	longest _from_ of every *--redirect* and *--map* that answers a path
+	wins.
+
+*--map* _from_*=*_to_
+	Repeatable; both absolute. As *--redirect*, except that a call that only
+	looks _to_ up or opens it to read MAY be answered from a private copy of
+	it no more than 1 second older than _to_, and a call that could change
+	it reaches _to_ itself; what such a call writes is read back from then
+	on. Directories, links, files over 1 MiB and names ending in *.lock* are
+	never copied.
+
+*--plain*
+	Run _program_ here as it is (see *cog* above); takes only *--fence*,
+	*--sandbox*, *--map*, *--redirect* and *--log-level*, and no
+	*--control*. Any other cog option is a usage error.
+
+*--sandbox* auto|landlock|bwrap
+	Under *--plain*, on Linux: what puts the fence up, as *fence.able*
+	chooses it. Default *auto*.
 
 *--chdir* _path_
 	Where the agent starts, as the target names it. Default the workspace.
@@ -306,10 +345,18 @@ controller's *turns.start*.
 *2*
 	A usage error, its reason written to standard error.
 
+*126*
+	*cog --plain*: the fence could not be put up; *coganchor cog:* _why_ is
+	written to standard error and the program never ran.
+
+*127*
+	*cog --plain*: the program could not be run.
+
 *130*
 	*cog* was interrupted from the keyboard.
 
-# ENVIRONMENT
+_status_
+	# ENVIRONMENT
 
 No option and no secret is read from an environment variable. The variables
 *coganchor* reads and sets are those of _effects.yaml_.

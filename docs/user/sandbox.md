@@ -15,7 +15,7 @@ Agents never ask for approval. Instead, the sandbox enforces the agent's [permis
 
 Every agent with a restricted permission runs inside a fence in both chats and flows. Only **Full access** with the network on, and no path rule that takes anything back, runs without a fence.
 
-- The fence holds the agent CLI and its entire process tree, including any scripts the agent writes and runs.
+- The fence holds the agent CLI and its entire process tree, including any scripts the agent writes and runs. The cog that starts the CLI puts it up and stays outside it, serving the one proxy out where the network is cut. When the CLI runs as a named account on Linux, the same cog also answers its credential paths, and whatever the CLI left running when it exits, even in a session of its own, ends with the turn.
 - Each path is held to what the permission allows: write, read, or nothing.
 - The agent can always read files needed to start programs (system programs, libraries, certificates). It can always write its own settings and sign-in, its sessions, devices, and its own scratch directory (`TMPDIR`).
 - When the permission lets the agent write its workdir, it can also write `/tmp` and `/var/tmp`.

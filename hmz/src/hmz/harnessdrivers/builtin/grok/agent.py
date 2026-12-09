@@ -1462,7 +1462,7 @@ def _called(said: dict[str, Any]) -> str:
 
 
 def _fenced(agent: AgentBase, config: AgentConfig) -> bool:
-    """Whether an agent at this config is put inside ``coganchor internal fence`` as it is spawned.
+    """Whether an agent at this config is fenced by the plain cog it is spawned under.
 
     Args:
       agent: The agent, which says what of a fence its CLI holds itself.
