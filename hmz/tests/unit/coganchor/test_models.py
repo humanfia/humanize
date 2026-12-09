@@ -417,32 +417,6 @@ def test_ask_grok_reads_the_marked_lines(backend: Callable[..., Ran]) -> None:
     assert [one.name for one in models.ask("grok")] == ["grok-5", "grok-5-mini"]
 
 
-def test_ask_cursor_offers_the_rungs_its_list_spells(
-    backend: Callable[..., Ran],
-) -> None:
-    backend(
-        "Available models\n"
-        "\n"
-        "\x1b[1mauto\x1b[0m - Auto (current)\n"
-        "gpt-5.2 - GPT-5.2\n"
-        "gpt-5.2-low - GPT-5.2 Low\n"
-        "gpt-5.2-xhigh - GPT-5.2 Extra High\n"
-        "gpt-5-low-fast - GPT-5 Low Fast\n"
-        "gpt-5-extra-high (default)\n"
-        "composer-2.5\n"
-        "Tip: use --model to choose one\n"
-    )
-    assert models.ask("cursor-agent") == (
-        Model("auto", ()),
-        Model("gpt-5.2", ("xhigh", "low")),
-        Model("gpt-5.2-low", ("low",)),
-        Model("gpt-5.2-xhigh", ("xhigh",)),
-        Model("gpt-5-low-fast", ("low",)),
-        Model("gpt-5-extra-high", ("extra-high",)),
-        Model("composer-2.5", ()),
-    )
-
-
 @pytest.mark.parametrize("cli", ["opencode", "mimo"])
 def test_ask_opencode_and_mimo_read_provider_ids(
     backend: Callable[..., Ran], cli: str

@@ -40,7 +40,6 @@ from .config import (
     Unserved,
     anchored,
 )
-from .cursor import CursorAgent, CursorAgentConfig, CursorSession
 from .dsh import DshAgent, DshAgentConfig, DshSession
 from .event import (
     KINDS,
@@ -79,7 +78,6 @@ from .tools import Toolbox
 #: have to know that `codex` is a `CodexAgent` for itself.
 DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "agy": (AntigravityCLIAgent, AntigravityCLIAgentConfig),
-    "cursor-agent": (CursorAgent, CursorAgentConfig),
     "dsh": (DshAgent, DshAgentConfig),
     "grok": (GrokBuildAgent, GrokBuildAgentConfig),
     "litellm": (LiteLLMAgent, LiteLLMAgentConfig),
@@ -150,9 +148,6 @@ __all__ = [
     "Board",
     "Budget",
     "CommandSessionBase",
-    "CursorAgent",
-    "CursorAgentConfig",
-    "CursorSession",
     "DshAgent",
     "DshAgentConfig",
     "DshSession",
