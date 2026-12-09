@@ -31,6 +31,7 @@ filesystem:
     - /etc/devin/system.json  # used by hmz's built-in devin driver: the same, elsewhere
     - ${XDG_CONFIG_HOME}/devin/**  # used by hmz's built-in devin driver: its config and user skills
     - ${HOME}/.config/devin/**  # used by hmz's built-in devin driver: the same, where XDG_CONFIG_HOME is unset
+    - ${DEVIN_SESSIONS_DIR}/**  # used by hmz's built-in devin driver: its session store where moved, sessions.db and sessions/, read for a trace and a chat's list
     - /Library/Managed Preferences/com.anthropic.claudecode.plist  # used by hmz's built-in claude driver: the managed settings Claude Code runs under, read and never written
     - /Library/Managed Preferences/${USER}/com.anthropic.claudecode.plist  # used by hmz's built-in claude driver: the same, the user's
     - /Library/Application Support/ClaudeCode/**  # used by hmz's built-in claude driver: managed-settings.json, its drop-ins and managed-mcp.json
