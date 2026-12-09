@@ -15,7 +15,12 @@ from hmz import data
 from hmz.coganchor import harnessed
 from hmz.runtime import harnessdriving
 from hmz.runtime.backending import site
-from hmz.runtime.flowing.manifest import HarnessDriverManifest, ManifestError, loads
+from hmz.runtime.flowing.manifest import (
+    HarnessDriverManifest,
+    ManifestError,
+    Ref,
+    loads,
+)
 from hmz.runtime.harnessdriving import (
     RECORD,
     described,
@@ -219,6 +224,55 @@ def test_a_driver_is_installed_from_a_path_and_removed(
     assert remove("toy") is True
     assert found().find("toy") is None
     assert remove("toy") is False
+
+
+def _ref(at: Path, of: str, url: str) -> Path:
+    at.mkdir(parents=True, exist_ok=True)
+    (at / "hmz.toml").write_text(
+        f'format = "0"\ntype = "ref"\n\n[ref]\nof = "{of}"\nurl = "{url}"\n'
+    )
+    return at
+
+
+def test_a_ref_to_a_driver_is_read_by_what_it_stands_for() -> None:
+    said = loads(
+        'format = "0"\ntype = "ref"\n[ref]\nof = "harness-driver"\nurl = "../x"\n'
+    )
+    assert isinstance(said, Ref)
+    assert said.of == "harness-driver"
+
+
+def test_a_ref_to_a_driver_is_followed_once_when_installed(
+    home: Path, tmp_path: Path
+) -> None:
+    del home
+    _package(tmp_path / "elsewhere" / "toy", "toy")
+    ref = _ref(tmp_path / "pointer", "harness-driver", "../elsewhere/toy")
+
+    got = install(str(ref))
+    assert got.id == "toy"
+    assert found().find("toy") is not None
+
+
+def test_a_ref_to_anything_else_is_no_driver(home: Path, tmp_path: Path) -> None:
+    del home
+    ref = _ref(tmp_path / "pointer", "flow", "../elsewhere/flow")
+    with pytest.raises(ValueError, match="ref to a flow"):
+        install(str(ref))
+
+
+def test_a_ref_reaching_what_it_does_not_say_is_refused(
+    home: Path, tmp_path: Path
+) -> None:
+    del home
+    other = tmp_path / "elsewhere" / "flowish"
+    other.mkdir(parents=True)
+    (other / "hmz.toml").write_text(
+        'format = "0"\ntype = "flowverse"\nname = "v"\nflows = "flows"\n'
+    )
+    ref = _ref(tmp_path / "pointer", "harness-driver", "../elsewhere/flowish")
+    with pytest.raises(ValueError, match="not the harness-driver"):
+        install(str(ref))
 
 
 def test_a_flowverse_driver_is_not_installed(home: Path) -> None:

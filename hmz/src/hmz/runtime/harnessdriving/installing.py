@@ -72,7 +72,9 @@ def install(said: str) -> Package:
             reached = followed(found.of, read(at), ref.url)
         except ManifestError as why:
             raise ValueError(f"{said}: {why}") from None
-        if not isinstance(reached, HarnessDriverManifest):  # pragma: no cover -- _read says
+        if not isinstance(
+            reached, HarnessDriverManifest
+        ):  # pragma: no cover -- _read says
             raise ValueError(f"{said} holds no harness driver")  # noqa: TRY004
         found = reached
     held = found
@@ -97,7 +99,9 @@ def _read(at: Path, shown: str) -> HarnessDriverManifest | Ref:
     except ManifestError as why:
         raise ValueError(f"{shown} holds no harness: {why}") from None
     if isinstance(held, Ref) and held.of != "harness-driver":
-        raise ValueError(f"{shown} holds no harness: its hmz.toml is a ref to a {held.of}")
+        raise ValueError(
+            f"{shown} holds no harness: its hmz.toml is a ref to a {held.of}"
+        )
     if not isinstance(held, HarnessDriverManifest | Ref):
         raise ValueError(f"{shown} holds no harness: its hmz.toml is a {held.type}")  # noqa: TRY004
     return held
