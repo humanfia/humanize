@@ -33,10 +33,6 @@ PROFILES: tuple[AgentProfile, ...] = (
         name="dsh",
         state_paths=("~/.dsh",),
     ),
-    AgentProfile(
-        name="grok",
-        state_paths=("~/.grok",),
-    ),
     # litellm is a model called from this process rather than a program, and keeps nothing
     # but the conversations Humanize writes for it.
     AgentProfile(

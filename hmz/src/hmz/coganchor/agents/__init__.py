@@ -46,7 +46,6 @@ from .event import (
     Unrecoverable,
     Usage,
 )
-from .grok import GrokBuildAgent, GrokBuildAgentConfig, GrokBuildSession
 from .hooks import (
     EVERYWHERE,
     SUBAGENTS,
@@ -72,7 +71,6 @@ from .tools import Toolbox
 #: have to know that `codex` is a `CodexAgent` for itself.
 DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "dsh": (DshAgent, DshAgentConfig),
-    "grok": (GrokBuildAgent, GrokBuildAgentConfig),
     "litellm": (LiteLLMAgent, LiteLLMAgentConfig),
     "omp": (OhMyPiAgent, OhMyPiAgentConfig),
     "pi": (PiAgent, PiAgentConfig),
@@ -143,9 +141,6 @@ __all__ = [
     "Event",
     "Failed",
     "Gate",
-    "GrokBuildAgent",
-    "GrokBuildAgentConfig",
-    "GrokBuildSession",
     "Hook",
     "Hooks",
     "HumanAgent",

@@ -4,7 +4,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from hmz.runtime.tracing.readers import grok
+from hmz.harnessdrivers.builtin.grok import reader as grok
 from tests.unit.runtime.tracing.logs import ALL, jsonl
 
 T0 = 1_767_225_600

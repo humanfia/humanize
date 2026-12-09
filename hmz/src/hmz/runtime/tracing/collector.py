@@ -15,7 +15,6 @@ from hmz.coganchor import backends
 from . import chrome
 from .readers import (
     dsh,
-    grok,
     litellm,
     omp,
     pi,
@@ -31,7 +30,6 @@ if TYPE_CHECKING:
 #: backends are gone through, is :mod:`hmz.coganchor.backends`.
 _READERS = {
     "dsh": dsh.collect,
-    "grok": grok.collect,
     "litellm": litellm.collect,
     "omp": omp.collect,
     "pi": pi.collect,

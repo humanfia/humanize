@@ -1,0 +1,18 @@
+# Grok Build: held open over the Agent Client Protocol it serves, one process a conversation,
+# and run as `grok -p` for a turn only that command can take.
+format = "0"
+type = "harness-driver"
+id = "grok"
+name = "Grok Build"
+description = "xAI's coding agent CLI, held open over ACP for each conversation."
+
+[driver]
+object = "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver"
+# `grokbuild` among them because that is what the class driving it is called, and an agent
+# names its backend by its own class name.
+aliases = ["grok-build", "grokbuild"]
+# What hmz.flows' GrokBuildAgent declares: a fork's first turn has no ACP equivalent where the
+# flow's own tools are offered, so a fork is cut in place.
+agent-mixins = ["fork-in-place"]
+reflective = ["cli", "mcp"]
+environment = true

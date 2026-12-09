@@ -1,15 +1,15 @@
-"""Collector for Grok Build session updates.
+"""Grok Build's session logs, read into a trace.
 
 What `updates.jsonl` holds is the protocol's own notification stream, written down. Every line
 is one `session/update` -- `method`, `params.sessionId`, `params.update` -- exactly as the
 Agent Client Protocol sends it to a client, with Grok Build's own additions carried on
-`_x.ai/session/update` beside it and a `params._meta` bolted onto each. That is the same
-stream :mod:`hmz.coganchor.agents.grok` reads to drive a turn, which is why the record kinds
-here are the kinds its `_told` already names, and why the two transports read alike: `grok
-agent … stdio` is handed these notifications and `grok --output-format streaming-json` prints
-them flattened, and both write this file for the session they are taking a turn in. Checked
-against `grok 1.0.24 (68e414c661e3)`, on a held-open turn and a one-shot turn of the same
-conversation.
+`_x.ai/session/update` beside it and a `params._meta` bolted onto each. That is the same stream
+:mod:`hmz.harnessdrivers.builtin.grok.agent` reads to drive a turn, which is why the record
+kinds here are the kinds its `_told` already names, and why the two transports read alike:
+`grok agent … stdio` is handed these notifications and `grok --output-format streaming-json`
+prints them flattened, and both write this file for the session they are taking a turn in.
+Checked against `grok 1.0.24 (68e414c661e3)`, on a held-open turn and a one-shot turn of the
+same conversation.
 
 Written down is not the same as streamed, in two ways that matter. The words arrive live a
 fragment at a time and land here whole -- across 1500 logs on this machine no two
@@ -27,7 +27,7 @@ import pathlib
 import urllib.parse
 from typing import Any, cast
 
-from hmz.runtime.tracing.session import (
+from hmz.harnessdrivers.engine import (
     Action,
     Session,
     label,

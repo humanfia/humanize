@@ -24,7 +24,7 @@ use serde_json::Value;
 pub const NAMES: [&str; 5] = [
     "hmz.harnessdrivers.builtin.agy.agy_agent:_agents",
     "hmz.harnessdrivers.builtin.codex.agent:_ruled",
-    "hmz.coganchor.agents.grok:_entered",
+    "hmz.harnessdrivers.builtin.grok.agent:_entered",
     "hmz.coganchor.agents.pi:_declare",
     "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged",
 ];
@@ -41,7 +41,7 @@ pub fn merge(name: &str, home: &Path, said: &Value) -> io::Result<()> {
     match name {
         "hmz.harnessdrivers.builtin.agy.agy_agent:_agents" => agy::agents(home),
         "hmz.harnessdrivers.builtin.codex.agent:_ruled" => codex::ruled(home, said),
-        "hmz.coganchor.agents.grok:_entered" => grok::entered(home, said),
+        "hmz.harnessdrivers.builtin.grok.agent:_entered" => grok::entered(home, said),
         "hmz.coganchor.agents.pi:_declare" => pi::declare(home, said),
         "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged" => qwen::merged(home, said),
         _ => Err(io::Error::new(

@@ -406,17 +406,6 @@ def test_ask_agy_reads_the_effort_off_the_name(backend: Callable[..., Ran]) -> N
     )
 
 
-def test_ask_grok_reads_the_marked_lines(backend: Callable[..., Ran]) -> None:
-    backend(
-        "Signed in with an API key.\n"
-        "Default model: grok-5\n"
-        "* grok-5 (default)\n"
-        "- grok-5-mini\n"
-        "- \n"
-    )
-    assert [one.name for one in models.ask("grok")] == ["grok-5", "grok-5-mini"]
-
-
 @pytest.mark.parametrize("cli", ["opencode", "mimo"])
 def test_ask_opencode_and_mimo_read_provider_ids(
     backend: Callable[..., Ran], cli: str

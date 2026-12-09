@@ -1,5 +1,5 @@
 //! Grok Build's merger: one `[model.*]` entry into the virtual home's copy of `config.toml`.
-//! Port of `hmz.coganchor.agents.grok._entered`.
+//! Port of `hmz.harnessdrivers.builtin.grok.agent._entered`.
 //!
 //! Python edits the file with `tomlkit`, which keeps everything of the user's -- comments,
 //! order, spacing -- and adds the entry where it puts a new table. No crate here does that

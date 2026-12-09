@@ -726,35 +726,6 @@ def _omp(profile: Profile, run: Callable[..., str]) -> list[Model]:
     return found
 
 
-def _grok(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """Grok Build's catalogue, which it prints as a list with the default marked.
-
-    A banner about how it is signed in, then the default, then one model a line behind a
-    marker: a star for the one it would use and a dash for the rest. It fetches the live
-    catalogue to answer, so what comes back is what this account may actually name.
-
-    Args:
-      profile: Grok Build's own.
-      run: What puts the question.
-
-    Returns:
-      One per model it offers, at its own reasoning levels -- which it says of itself rather
-      than of each model, so a level a model does not advertise is refused when it is asked
-      for rather than left out here.
-    """
-    found: list[Model] = []
-    for line in run(["models"]).splitlines():
-        said = line.strip()
-        # The lines about a model are the only marked ones; the banner and the default are
-        # sentences, and a sentence is not a model.
-        if not said.startswith(("* ", "- ")):
-            continue
-        name = said[2:].removesuffix(" (default)").strip()
-        if name:
-            found.append(Model(name, profile.efforts, profile.swarms))
-    return found
-
-
 def _loaded(said: str) -> dict[str, Any]:
     """One JSON object out of what a backend printed.
 
@@ -862,7 +833,6 @@ def _write(at: Path, models: list[Model]) -> None:
 #: a model of, and there would be nothing to offer at the prompt.
 _READING: dict[str, Callable[[Profile, Callable[..., str]], list[Model]]] = {
     "dsh": _dsh,
-    "grok": _grok,
     "litellm": _litellm,
     "pi": _pi,
     "omp": _omp,

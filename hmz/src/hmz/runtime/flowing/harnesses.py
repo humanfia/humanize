@@ -1676,7 +1676,8 @@ class HarnessSession:
 
         Raises:
           BudgetExceeded: For a turn whose limits are already spent.
-          HarnessUnrecoverable: For a grok turn the flow's own callbacks cannot be offered in.
+          HarnessUnrecoverable: For a turn the flow's own callbacks cannot be offered in, as
+            the harness's driver says.
         """
         _refuse_spent(request.limits)
         fence = self._agent.config.fence
@@ -1685,21 +1686,6 @@ class HarnessSession:
             why = said.unoffered(fence) if said.unoffered and self._tools else None
             if why is not None:
                 raise HarnessUnrecoverable(f"{self._driver.harness}: {why}")
-        elif (
-            self._driver.harness is HarnessKind.GROK
-            and self._tools
-            and fence is not None
-            and not fence.writes
-        ):
-            # Grok Build takes the flow's tools only over the conversation it holds open, and
-            # holds open only a fence that writes somewhere: one that writes nothing is an
-            # allowlist of tools, which only `grok -p` carries, and `grok -p` takes no MCP
-            # server. Refused here, before the turn, so that whether the flow's tools reach
-            # grok turns on the fence alone.
-            raise HarnessUnrecoverable(
-                f"{self._driver.harness}: a turn whose fence writes nothing cannot be "
-                "offered the flow's own callbacks"
-            )
         goal = (
             request.prompt.startswith(_GOAL)
             and GoalCommandAgentMixin in self._driver.capabilities

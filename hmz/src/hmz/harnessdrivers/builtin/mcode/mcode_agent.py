@@ -75,6 +75,7 @@ from hmz.harnessdrivers.engine import (
     merged,
     merger,
     models,
+    strict,
 )
 from hmz.model.accounts import AUTO
 
@@ -328,8 +329,6 @@ class MiniMaxCodeSession(CommandSessionBase):
         if (schema := self._shaping) is not None:
             # Held closed and with every property required, as the strict structured output
             # it asks its models for has to be.
-            from hmz.harnessdrivers.engine import strict
-
             argv += [
                 "--output-schema",
                 json.dumps(strict(schema.model_json_schema())),
