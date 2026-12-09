@@ -1,17 +1,17 @@
 //! A node's control channel.
 //!
 //! The controller speaks JSON-RPC 2.0 to the node, one object a line, as its client; the node
-//! answers calls and sends notifications, and never calls. `coganchor cog|anchor --control
-//! stdio` serves one channel on standard input and output, a carrier the controller trusts;
+//! answers calls and sends notifications, and never calls. `coganchor anchor --control stdio`
+//! serves one channel on standard input and output, a carrier the controller trusts;
 //! `coganchor anchor --control tcp:…` serves one per TCP connection, inside TLS-PSK under the
-//! secret of its first line ([`serve_tcp`]), and `coganchor anchor --listen unix:…` one per
-//! connection to its Unix-domain socket (`crate::anchor::daemon`): both through [`Many`], each
+//! secret of its first line ([`serve_tcp`]), and `coganchor anchor|cog --listen unix:…` one per
+//! connection to its Unix-domain socket ([`crate::node::daemon`]): all through [`Many`], each
 //! channel with operations, edges and exports of its own.
 //!
 //! This module serves `node.hello`, `node.configure`, `link.listen`, `link.dial`,
 //! `link.signal`, `link.splice` and `link.close`, and sends `node.status` and `link.signal`.
-//! The operations an anchor serves on its channel (`fs.*`, `exec.*`, `tunnel.*`) and the turn a
-//! cog runs (`turn.*`) go to the [`Ops`] the node is started with.
+//! The operations an anchor serves on its channel (`fs.*`, `exec.*`, `tunnel.*`) and the turns
+//! a cog runs (`turn.*`, `state.*`) go to the [`Ops`] of the channel.
 
 use std::collections::HashMap;
 use std::io;
@@ -39,7 +39,7 @@ use crate::node::edges::{
 use crate::node::relay;
 
 /// The node protocol.
-pub const PROTOCOL: &str = "1.2.0";
+pub const PROTOCOL: &str = "1.3.0";
 
 /// The longest line read.
 const MAX_LINE: usize = 32 * 1024 * 1024;
@@ -176,13 +176,17 @@ pub(crate) fn runtime(threads: bool) -> io::Result<tokio::runtime::Runtime> {
 /// Makes the operations of one more control channel.
 pub type Fresh = Arc<dyn Fn() -> Arc<dyn Ops> + Send + Sync>;
 
+/// Makes the operations of one more control channel and its wiring, from the node's wiring:
+/// what a channel whose edges are delivered to its own operations is made with.
+pub type Wired = Arc<dyn Fn(&Wiring) -> (Arc<dyn Ops>, Wiring) + Send + Sync>;
+
 /// A node serving many control channels at once, each with operations ([`Fresh`]), edges and
 /// exports of its own, and counting those still open.
 #[derive(Clone)]
 pub struct Many {
     start: Start,
     wiring: Wiring,
-    fresh: Fresh,
+    fresh: Wired,
     open: Arc<tokio::sync::watch::Sender<usize>>,
     /// The operations of every channel made, while they last.
     made: Arc<Mutex<Vec<std::sync::Weak<dyn Ops>>>>,
@@ -199,6 +203,15 @@ impl Drop for Open {
 
 impl Many {
     pub fn new(start: Start, wiring: Wiring, fresh: Fresh) -> Many {
+        Many::wired(
+            start,
+            wiring,
+            Arc::new(move |wiring: &Wiring| (fresh(), wiring.clone())),
+        )
+    }
+
+    /// A node each of whose channels is wired by `fresh` as it is made.
+    pub fn wired(start: Start, wiring: Wiring, fresh: Wired) -> Many {
         Many {
             start,
             wiring,
@@ -236,17 +249,57 @@ impl Many {
         self.open.send_modify(|open| *open += 1);
         let open = Open(Arc::clone(&self.open));
         let mut start = self.start.clone();
-        let ops = (self.fresh)();
+        let (ops, wiring) = (self.fresh)(&self.wiring);
         {
             let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
             made.retain(|ops| ops.strong_count() > 0);
             made.push(Arc::downgrade(&ops));
         }
         start.ops = Some(ops);
-        let wiring = self.wiring.clone();
         async move {
             let _open = open;
             serve(start, wiring, reader, writer).await;
+        }
+    }
+
+    /// [`Many::serve`] a connection whose first line says what it is: a control channel's is
+    /// its `node.hello` call, served on as the channel's first; anything else -- no line within
+    /// 30 seconds, one too long, or one that is no such call -- closes the connection.
+    pub fn serve_greeted<R, W>(
+        &self,
+        reader: R,
+        writer: W,
+    ) -> impl Future<Output = ()> + Send + 'static + use<R, W>
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
+        use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
+        // Counted as open from now on, as a channel is, while its first line is waited for.
+        self.open.send_modify(|open| *open += 1);
+        let open = Open(Arc::clone(&self.open));
+        let many = self.clone();
+        async move {
+            let mut reader = tokio::io::BufReader::new(reader);
+            let mut first = Vec::new();
+            // A connection that says nothing for a while is no channel, and holds nothing open.
+            let read = timeout(
+                HANDSHAKE,
+                (&mut reader)
+                    .take(MAX_LINE as u64 + 1)
+                    .read_until(b'\n', &mut first),
+            )
+            .await;
+            let hello = matches!(read, Ok(Ok(_)))
+                && first.ends_with(b"\n")
+                && serde_json::from_slice::<Value>(&first)
+                    .is_ok_and(|said| said.get("method") == Some(&Value::from("node.hello")));
+            if !hello {
+                return;
+            }
+            let channel = many.serve(std::io::Cursor::new(first).chain(reader), writer);
+            drop(open);
+            channel.await;
         }
     }
 }
@@ -497,7 +550,7 @@ impl Node {
             Role::Anchor => ["fs.", "exec.", "tunnel."]
                 .iter()
                 .any(|prefix| method.starts_with(prefix)),
-            Role::Cog => method.starts_with("turn.") || method == "state.pull",
+            Role::Cog => method.starts_with("turn.") || method.starts_with("state."),
             Role::Relay => false,
         }
     }

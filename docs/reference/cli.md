@@ -73,7 +73,7 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | `2` | Usage error, or a refusal before start. `exec` and `chat` write `hmz exec: error: <reason>` or `hmz chat: error: <reason>`. |
 | `3` | A [declared command](#declared-commands) could not reach the daemon, or got no answer in time. |
 | `126` | `coganchor internal fence` could not put the fence up. |
-| `127` | `coganchor cog --native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
+| `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
 | `129` | `exec` or `chat` ended on SIGHUP. |
 | `130` | `exec` or `chat` ended on SIGINT, or a [declared command](#declared-commands), or `daemon connect --stdio` was interrupted with Ctrl+C. |
 | `143` | `exec` or `chat` ended on SIGTERM. |
@@ -5910,29 +5910,28 @@ Run `hmz internal COMMAND --help` for full options.
 
 ### coganchor
 
-An agent turn, a fence and a turn run as an account are the bundled `coganchor` binary's, never a line of `hmz`. The daemon side reaches `coganchor controller` over a Unix socket, and the controller starts everything else: `coganchor cog` beside the agent, `coganchor anchor` on the machine its work lands on. Every turn is a cog's: a turn with no target runs under `coganchor cog --plain`, which holds the program inside its fence and answers its credentials itself, and is the program itself where nothing holds it. `coganchor internal fence` stays for the anchor, which fences each command a fenced agent runs on its machine. No option takes its default from an environment variable. Every mode also takes `--no-ssh-reuse`, before or after the mode, which runs every `ssh` on a connection of its own; Humanize passes it when the setting `ssh_reuse` is `false`.
+An agent turn, a fence and a turn run as an account are the bundled `coganchor` binary's, never a line of `hmz`. The daemon side reaches `coganchor controller` over a Unix socket, and the controller starts everything else: `coganchor cog` on the machine the agent runs on, `coganchor anchor` on the machine its work lands on. Every turn is a turn of its machine's shared cog, which runs every turn of every session at once: a turn with no target runs its program on this machine, held inside its own fence and answered its own credentials by the cog. A program `procs.run` runs inside a fence runs under `coganchor cog --plain`, a plain cog of its own. `coganchor internal fence` stays for the anchor, which fences each command a fenced agent runs on its machine. No option takes its default from an environment variable. Every mode also takes `--no-ssh-reuse`, before or after the mode, which runs every `ssh` on a connection of its own; Humanize passes it when the setting `ssh_reuse` is `false`.
 
 | `coganchor ...` | What it does | Exit |
 | --- | --- | --- |
-| `cog` | Runs an agent turn whose work lands on another machine. | The program's own. `1` on a connection error. `130` if interrupted. |
+| `cog --listen unix:PATH --record PATH` | This user's shared cog of the machine: runs the agent turns the controller gives it, each inside its own fence and with its own credentials. | `0` once listening apart from its starter. `1` if another cog holds the record. |
 | `cog --plain` | Runs a program on this machine inside its fence, with credentials from an account. | The program's own. `1` where credentials are asked for off Linux, where nothing can supervise it. `126` if the fence fails. `127` if the program cannot be started. |
 | `internal fence` | Runs a program restricted by its flow's policy. | The program's own. `126` if the fence fails. `127` if the program cannot be started. |
 
-Beside these, the daemon, its hosts and a flow's runtime start `coganchor controller --socket PATH --record PATH` on this machine, the first of them to need it: one per user, held apart from whatever started it, ending once nothing has used it for ten minutes. It listens on that Unix-domain socket only, and is never reached from another machine; it starts every cog and anchor, on this machine or another, and carries what they do between them. It reaches an anchor by running `coganchor attach anchor` on the anchor's machine, which starts `coganchor anchor --listen unix:PATH --record PATH` there where none of the same build runs: one per user and machine, shared by every session and controller, held apart from whatever started it and ending once no session has used it for ten minutes.
+Beside these, the daemon, its hosts and a flow's runtime start `coganchor controller --socket PATH --record PATH` on this machine, the first of them to need it: one per user, held apart from whatever started it, ending once nothing has used it for ten minutes. It listens on that Unix-domain socket only, and is never reached from another machine; it starts every cog and anchor, on this machine or another, and carries what they do between them. It reaches an anchor by running `coganchor attach anchor` on the anchor's machine, which starts `coganchor anchor --listen unix:PATH --record PATH` there where none of the same build runs: one per user and machine, shared by every session and controller, held apart from whatever started it and ending once no session has used it for ten minutes. It reaches a cog the same way, by running `coganchor attach cog` on the machine the agent runs on, which starts `coganchor cog --listen unix:PATH --record PATH` there.
 
 `coganchor --version` prints `coganchor <version>`. `coganchor internal able [--policy JSON|@PATH] [--sandbox BACKEND]` prints what this machine can fence, as `{"fs": bool, "net": bool}`; with `--policy`, an `"unheld"` key says why it cannot hold what that policy carves out. `coganchor internal tools` and `coganchor internal cli` are `hmz internal tools` and `hmz internal cli` for a machine without Humanize: an agent's CLI on another machine runs them to reach the flow's tools and command lines.
 
 ### cog options
 
-The options of `coganchor cog`, which the controller's `turns.start` also takes as its `cog` object, each keyed by its name without the leading `--`. The `cog` object also takes `token`, the secret of a `tcp://` target, which the controller reaches it with.
+`coganchor cog` itself takes `--listen unix:PATH`, `--record PATH` and `--idle SECONDS` (default 600) as the shared cog, or `--plain` with `--fence`, `--sandbox`, `--map` and `--redirect` and a program, and `--log-level`. The options below are those of each turn the shared cog runs, which the controller's `turns.start` takes as its `cog` object, each keyed by its name without the leading `--`, and hands the cog for the turn. The `cog` object also takes `token`, the secret of a `tcp://` target, which the controller reaches it with.
 
 | Option | Value | What it does |
 | --- | --- | --- |
-| `--control` | `stdio` | The control channel the controller drives the cog over. Required but under `--plain`; the controller gives it, never the `cog` object. |
-| `--plain` | | Runs the program on this machine as it is, with no target, mirror or control channel. Takes only `--fence`, `--sandbox`, `--map`, `--redirect` and `--log-level`. The controller gives it, never the `cog` object. |
+| `--plain` | | Runs the program on this machine as it is, with no target or mirror. Takes only `--fence`, `--sandbox`, `--map` and `--redirect`. The controller gives it, never the `cog` object. |
 | `--target` | `URL` | Where the work lands. Default `local`. |
-| `--harness` | `WHERE` | Where the harness runs: `local`, `same` (the target), or a target URL. The controller puts it there. |
-| `--workspace` | `PATH` | The project directory on the target. Default: this directory. |
+| `--harness` | `WHERE` | Where the harness runs: `local`, `same` (the target), or a target URL. The controller runs the turn on that machine's cog. |
+| `--workspace` | `PATH` | The project directory on the target. Default: the turn's directory. |
 | `--remote-path` | `PATH` | The directory standing in for the target's copy of the workspace. |
 | `--shadow` | `PATH` | The mirror directory on the harness's machine. |
 | `--local-path` | `PATH` | A path that stays on this machine. Repeatable. |
@@ -5952,10 +5951,8 @@ The options of `coganchor cog`, which the controller's `turns.start` also takes 
 | `--home` | `JSON` | The CLI's virtual home. |
 | `--installs` | `LINE` | The shell command to install CLI dependencies on the target. |
 | `--fence` | `JSON` | The fence policy applied to the agent. |
-| `--sandbox` | `auto`, `landlock` or `bwrap` | Under `--plain`, the Linux sandbox backend. |
+| `--sandbox` | `auto`, `landlock` or `bwrap` | Under `--plain`, the Linux sandbox backend. The controller gives it, never the `cog` object. |
 | `--path` | `DIR` | A directory put first on the agent's `PATH`, on the machine the agent runs on. Repeatable. |
-| `--check` | | Queries the target identity and exits. |
-| `--log-level` | `debug`, `info`, `warning`, `error` | Default `warning`. |
 
 `--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `exec://NAME?argv=WORD&...`, `tcp://HOST:PORT` or `local[:DIR]`. See [Target spellings](/reference/environments#target-spellings).
 

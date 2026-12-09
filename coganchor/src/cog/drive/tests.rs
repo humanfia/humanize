@@ -1000,7 +1000,7 @@ fn a_turn_given_up_on_from_the_keyboard_is_tidied_and_exits_130() {
             _ => exits(0),
         },
     });
-    let signals = Signals::quiet();
+    let signals = Signals::handed();
     let watched = Watched {
         remote: &fake,
         signals: &signals,
@@ -1044,7 +1044,7 @@ fn a_turn_given_up_on_from_the_keyboard_is_tidied_and_exits_130() {
 #[test]
 fn a_short_command_given_up_on_is_given_up_on_at_once() {
     let fake = Fake::new(|_, _| Reply::default());
-    let signals = Signals::quiet();
+    let signals = Signals::handed();
     let watched = Watched {
         remote: &fake,
         signals: &signals,

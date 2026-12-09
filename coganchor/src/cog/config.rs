@@ -81,7 +81,7 @@ impl AnchorConfig {
         // `os.path.abspath(self.workspace or os.getcwd())`: this directory only where needed.
         let workspace = match given(&args.workspace) {
             Some(workspace) => abspath(workspace),
-            None => std::env::current_dir().map(|cwd| normpath(&cwd.to_string_lossy())),
+            None => crate::fence::seat::current_dir().map(|cwd| normpath(&cwd.to_string_lossy())),
         }
         .map_err(|why| Refusal::Failed(os_said(&why, None)))?;
         let config = AnchorConfig {
@@ -287,7 +287,7 @@ pub fn abspath(path: &str) -> io::Result<String> {
     if path.starts_with('/') {
         return Ok(normpath(path));
     }
-    let cwd = std::env::current_dir()?;
+    let cwd = crate::fence::seat::current_dir()?;
     Ok(abspath_from(path, &cwd.to_string_lossy()))
 }
 
@@ -692,7 +692,7 @@ mod tests {
             #[command(flatten)]
             cog: CogArgs,
         }
-        let mut line = vec!["cog", "--control", "stdio"];
+        let mut line = vec!["cog"];
         line.extend_from_slice(argv);
         Line::try_parse_from(line).unwrap().cog
     }

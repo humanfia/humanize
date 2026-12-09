@@ -2,8 +2,8 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "coganchor node control channel",
-    "version": "1.2.0",
-    "description": "The control channel between the `coganchor controller` (client) and one cog, anchor or relay (server). `info.version` is the node protocol. Carriers: the standard input and output of `coganchor cog --control stdio`, `coganchor anchor --control stdio` or `coganchor attach anchor` (trusted; lines carried directly; `attach anchor` carries them unread to and from a connection to the Unix-domain socket of `coganchor anchor --listen unix:...`, the user's shared anchor of the machine), or a TCP connection to `coganchor anchor --control tcp:...` carried inside TLS 1.3 PSK under the anchor's secret, the controller as TLS client. An anchor serving many channels (`--control tcp:` or `--listen unix:`) keeps each channel's role, exports, edges, commands and tunnels apart from every other's. A side that stops reading or writing closes the channel both ways; a node ends every edge, program and tunnel of a channel when it ends. Framing: every byte of the stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 with no white space between tokens, followed by a line feed. A reader accepts lines of up to 33554432 bytes; a longer line, a batch, or a line that is not JSON closes the connection. `params` is always an object (by-name). A call's `id` is a string or an integer not in use by another unanswered call of that side; every call is answered exactly once, in any order. A side ignores a notification it does not know and members of results and notifications it does not know. Bytes are carried as base64 (RFC 4648). A path is a JSON string in which a byte 0xXX that is not valid UTF-8 is the lone surrogate \\udcXX. Errors carry `code`, `message` (one sentence) and, where stated, `data`. Server-to-client notifications, which OpenRPC has no object for, are listed under the root extension `x-notifications`; a client-to-server notification is a method with `x-notification: true` and no result. Node-to-controller notifications are under `x-notifications`; the controller sends calls and `link.signal`. An unknown call is -32601 `There is no method <method>.` The `fs.*`, `exec.*` and `tunnel.*` methods are those of the controller's openrpc.json without `anchor`, with effects as node.proto states; an operating-system failure is 409 with `data.errno`. Edges between nodes: an edge is one byte stream named by an edge name and keyed by its edge secret, carried by TCP, a Unix-domain socket, a WebRTC data channel, or a hop through a relay. Every edge carries TLS 1.3 PSK under its edge secret, its client side the TLS client; a handshake not complete within 30 seconds, or a PSK identity other than the edge's, is closed. A direct edge then carries the HTTP/2 connection of node.proto; a hop carries, unread, the bytes of the edge spliced through it. A WebRTC carrier has one ordered, reliable data channel labelled `hmz` opened by the offerer (the `link.dial` side), whose binary messages of at most 16384 bytes carry the stream; a text message closes it, and a data channel not open 30 seconds after the answer is closed.",
+    "version": "1.3.0",
+    "description": "The control channel between the `coganchor controller` (client) and one cog, anchor or relay (server). `info.version` is the node protocol. Carriers: the standard input and output of `coganchor anchor --control stdio`, `coganchor attach anchor` or `coganchor attach cog` (trusted; lines carried directly; `attach anchor` and `attach cog` carry them unread to and from a connection to the Unix-domain socket of `coganchor anchor --listen unix:...` or `coganchor cog --listen unix:...`, the user's shared anchor or cog of the machine, a connection to the cog's beginning with the channel's `node.hello` call), or a TCP connection to `coganchor anchor --control tcp:...` carried inside TLS 1.3 PSK under the anchor's secret, the controller as TLS client. An anchor serving many channels (`--control tcp:` or `--listen unix:`) keeps each channel's role, exports, edges, commands and tunnels apart from every other's; the shared cog keeps each channel's edges, state and turns apart from every other's, and runs the turns of every channel at once. A side that stops reading or writing closes the channel both ways; a node ends every edge, program and tunnel of a channel when it ends. Framing: every byte of the stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 with no white space between tokens, followed by a line feed. A reader accepts lines of up to 33554432 bytes; a longer line, a batch, or a line that is not JSON closes the connection. `params` is always an object (by-name). A call's `id` is a string or an integer not in use by another unanswered call of that side; every call is answered exactly once, in any order. A side ignores a notification it does not know and members of results and notifications it does not know. Bytes are carried as base64 (RFC 4648). A path is a JSON string in which a byte 0xXX that is not valid UTF-8 is the lone surrogate \\udcXX. Errors carry `code`, `message` (one sentence) and, where stated, `data`. Server-to-client notifications, which OpenRPC has no object for, are listed under the root extension `x-notifications`; a client-to-server notification is a method with `x-notification: true` and no result. Node-to-controller notifications are under `x-notifications`; the controller sends calls and `link.signal`. An unknown call is -32601 `There is no method <method>.` The `fs.*`, `exec.*` and `tunnel.*` methods are those of the controller's openrpc.json without `anchor`, with effects as node.proto states; an operating-system failure is 409 with `data.errno`. Edges between nodes: an edge is one byte stream named by an edge name and keyed by its edge secret, carried by TCP, a Unix-domain socket, a WebRTC data channel, or a hop through a relay. Every edge carries TLS 1.3 PSK under its edge secret, its client side the TLS client; a handshake not complete within 30 seconds, or a PSK identity other than the edge's, is closed. A direct edge then carries the HTTP/2 connection of node.proto; a hop carries, unread, the bytes of the edge spliced through it. A WebRTC carrier has one ordered, reliable data channel labelled `hmz` opened by the offerer (the `link.dial` side), whose binary messages of at most 16384 bytes carry the stream; a text message closes it, and a data channel not open 30 seconds after the answer is closed.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -47,7 +47,7 @@
     {
       "name": "node.configure",
       "summary": "Set the node's role, exports, edge secrets and ICE servers.",
-      "description": "The second call; any other call before `node.hello` and `node.configure` is -32600 `The controller says node.hello and node.configure first.` MAY be called again at any time: `role` MUST be the first one given, else 409 `A node keeps its role.`; `exports` replaces the exports; `edge_secrets` is merged, a null value forgetting that edge's secret. A cog's role is `cog` alone. `exports` given to an anchor started with `--export` is 403 `This anchor serves the exports it was started with.` `target_edge` (cog only) names the edge to the cog's target.",
+      "description": "The second call; any other call before `node.hello` and `node.configure` is -32600 `The controller says node.hello and node.configure first.` MAY be called again at any time: `role` MUST be the first one given, else 409 `A node keeps its role.`; `exports` replaces the exports; `edge_secrets` is merged, a null value forgetting that edge's secret. A cog's role is `cog` alone. `exports` given to an anchor started with `--export` is 403 `This anchor serves the exports it was started with.` `target_edge` (cog only) names the edge to the target of the channel's turns that name none of their own.",
       "params": [
         {
           "name": "role",
@@ -416,9 +416,59 @@
     },
     {
       "name": "turn.start",
-      "summary": "On a cog, run its program, once.",
-      "description": "Answered once the program has started, on a terminal of `winsize` (default [24, 80]) where `tty`, on pipes otherwise; the program never shares the control channel. Output comes as `turn.output` in the order written and, last, `turn.exited`. A second call is 409 `This cog has already started its turn.`; a call before the target edge is up is 503 `The target edge is not up.`",
+      "summary": "On a cog, run a turn: its program, once.",
+      "description": "Runs `argv` once as the turn `turn` of this channel, under `options`, with `env` (where given; the cog's own environment otherwise) as its whole environment and, for a plain turn, in `cwd` (where given); a relative path among `options` is taken against `cwd`. A plain turn runs its program on the cog's machine; any other runs it against the edge `target_edge` names, or the channel's `target_edge` (`node.configure`) where it names none. Answered once the program has been forked on the cog's machine, with its `pid`; with `{}` once the turn has ended without one, or at once for a turn whose program runs on its target (`native`). On a terminal of `winsize` (default [24, 80]) where `tty`, on pipes otherwise; the program never shares the control channel. Output comes as `turn.output` in the order written and, last, `turn.exited`, both naming `turn`. Any number of turns of any number of channels run at once, each a name of its channel's own while it runs: one running already is 409 `There is a turn <turn> already.` Options the cog refuses are -32602 or 400 with why; a turn with a target before its edge is up is 503 `The target edge is not up.`; a plain program held to nothing that cannot be started is 409 with `data.errno`, and is no turn; a channel that has ended is 503.",
       "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
+        {
+          "name": "options",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnOptions"
+          }
+        },
+        {
+          "name": "argv",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "name": "target_edge",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        },
+        {
+          "name": "env",
+          "required": false,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
         {
           "name": "tty",
           "required": false,
@@ -435,9 +485,15 @@
         }
       ],
       "result": {
-        "name": "ok",
+        "name": "started",
         "schema": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "pid": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         }
       },
       "errors": [
@@ -455,14 +511,24 @@
         },
         {
           "$ref": "#/components/errors/Unavailable"
+        },
+        {
+          "$ref": "#/components/errors/BadRequest"
         }
       ],
       "paramStructure": "by-name"
     },
     {
       "name": "turn.stdin",
-      "summary": "Write to the program's standard input; `eof` then closes it. Answered `{}` whether or not it runs.",
+      "summary": "Write to the standard input of the program of `turn`; `eof` then closes it. Answered `{}` whether or not it runs.",
       "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
         {
           "name": "data",
           "required": true,
@@ -499,8 +565,15 @@
     },
     {
       "name": "turn.signal",
-      "summary": "Send `sig` to the program. Answered `{}` whether or not it runs.",
+      "summary": "Send `sig` to the program of `turn` (its process group, for a plain turn's), or, where it runs on the target, to the turn: the first of each while it runs goes on to it, and a second `SIGINT` or `SIGTERM`, or one before it runs, gives the turn up. Answered `{}` whether or not it runs.",
       "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
         {
           "name": "sig",
           "required": true,
@@ -530,8 +603,15 @@
     },
     {
       "name": "turn.resize",
-      "summary": "Set the window of the program's terminal. Answered `{}` whether or not it runs.",
+      "summary": "Set the window of the terminal of `turn`. Answered `{}` whether or not it runs.",
       "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
         {
           "name": "rows",
           "required": true,
@@ -567,15 +647,57 @@
       "paramStructure": "by-name"
     },
     {
+      "name": "state.offer",
+      "summary": "On a cog, serve the state directories of a turn of `options` on every edge of this channel whose server side the cog is.",
+      "description": "From then on an edge of this channel whose server side the cog is serves, by S3, each state directory of a turn of `options` (`coganchor(1)`, `--native`) as bucket `e<index>`, beside the cog's `Node`; options naming none serve none. Answered `{}`.",
+      "params": [
+        {
+          "name": "options",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnOptions"
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/BadRequest"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
       "name": "state.pull",
-      "summary": "On a cog the client side of `edge`, whose server side is a cog: copy every file that cog serves its state in into the same state directories here.",
-      "description": "Every key `ListObjectsV2` lists in each bucket `e<index>` the server side serves (`coganchor(1)`, `--native`) is fetched by `GetObject` and landed, as `PutObject` lands a file, at the path the key names below the directory of the same index on this cog's machine, with the mode and modification time the server gave it. Answered `{files}`, the number of files copied. An `edge` that is not up is 503 `The edge <edge> is not up.`; a bucket of an index this cog has no directory of, and a key with an empty or `..` segment, are 409 with `data.errno`.",
+      "summary": "On a cog the client side of `edge`, whose server side is a cog: copy every file that cog serves its state in into the state directories here of a turn of `options`.",
+      "description": "Every key `ListObjectsV2` lists in each bucket `e<index>` the server side serves (`coganchor(1)`, `--native`) is fetched by `GetObject` and landed, as `PutObject` lands a file, at the path the key names below the state directory of the same index of a turn of `options` (`coganchor(1)`, `--native`) on this cog's machine, with the mode and modification time the server gave it. Answered `{files}`, the number of files copied. An `edge` that is not up is 503 `The edge <edge> is not up.`; a bucket of an index this cog has no directory of, and a key with an empty or `..` segment, are 409 with `data.errno`.",
       "params": [
         {
           "name": "edge",
           "required": true,
           "schema": {
             "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "options",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnOptions"
           }
         }
       ],
@@ -2079,6 +2201,13 @@
       "summary": "Bytes the cog's program wrote, in the order written.",
       "params": [
         {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
+        {
           "name": "stream",
           "required": true,
           "schema": {
@@ -2096,8 +2225,15 @@
     },
     {
       "name": "turn.exited",
-      "summary": "The cog's program ended, with `exit_code` or `signal`; sent last, after all its output.",
+      "summary": "The program of the turn `turn` ended, with `exit_code` or `signal`; sent last, after all its output.",
       "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
         {
           "name": "exit_code",
           "required": false,
@@ -2461,6 +2597,18 @@
             "description": "(An anchor.) The digest of its build: what names the `coganchor-<digest>` a controller shipped, or, for a build not shipped, the digest of its path, size and modification time."
           }
         }
+      },
+      "TurnName": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A turn's name, its channel's own while the turn runs."
+      },
+      "TurnOptions": {
+        "type": "object",
+        "description": "A turn's options: each key a turn option of `coganchor(1)` without its leading `--`, `_` read as `-`. A text or a number is `--key=value`, `true` is `--key`, `false` and `null` are left out, an array repeats the option once per item (a pair `[A, B]` as `A=B`), and an object is its JSON. A key that is no turn option is -32602 `<method> takes options.<key> as a cog option.`, or the reason a command line of them would be refused.",
+        "propertyNames": {
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        }
       }
     },
     "errors": {
@@ -2515,6 +2663,10 @@
       "Unavailable": {
         "code": 503,
         "message": "<target> cannot be reached from here."
+      },
+      "BadRequest": {
+        "code": 400,
+        "message": "Refused as asked: what was asked cannot be run as it is."
       }
     }
   }

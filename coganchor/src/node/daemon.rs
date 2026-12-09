@@ -1,26 +1,28 @@
-//! `coganchor anchor --listen unix:PATH --record PATH [--idle SECONDS]`: this user's anchor on
-//! this machine, shared by every controller that reaches it and held apart from its starter.
+//! A shared node held apart from its starter: `coganchor anchor --listen unix:PATH` and
+//! `coganchor cog --listen unix:PATH`, each with `--record PATH [--idle SECONDS]`, this user's
+//! anchor or cog on this machine, shared by every controller that reaches it.
 //!
 //! As `coganchor controller` does, the starter takes the record's lock -- so that another
-//! anchor holding it is the starter's to report -- then forks twice and waits on a pipe for
-//! the grandchild, the anchor, in a session of its own, to write its record (with the digest of
+//! node holding it is the starter's to report -- then forks twice and waits on a pipe for
+//! the grandchild, the node, in a session of its own, to write its record (with the digest of
 //! its build, [`crate::transport::ship::own`]), bind the socket, point its standard output and
 //! error at its log (the record's path with `.log` for its extension) and say
 //! `listening <pid>`, which the starter prints before it exits 0.
 //!
 //! Each connection to the socket from a process of this user is one control channel, served
 //! as `--control tcp:` serves each of its connections ([`Many`]): operations, exports and edges
-//! of its own, ended with it. With no channel open for `--idle` seconds the anchor stops
-//! listening; told `SIGUSR1` (an `attach anchor` of another build wants the socket) it drains.
+//! of its own, ended with it. With no channel open for `--idle` seconds the node stops
+//! listening; told `SIGUSR1` (an `attach` of another build wants the socket) it drains.
 //! Either way it removes the socket, gives up its lock, and exits 0 once its last channel has
 //! ended. `SIGTERM` or `SIGINT` ends every channel and exits 0 at once; `SIGHUP` is ignored.
+//!
+//! What the node serves, its [`Hosted`], is made in the grandchild before any thread starts.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::FutureExt as _;
@@ -29,108 +31,68 @@ use nix::unistd::{ForkResult, fork, setsid};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::Instant;
 
-use crate::anchor::listen::{anchor_about, anchor_wiring, fresh_ops, given_exports};
-use crate::anchor::{ExportTable, server};
-use crate::cli::AnchorArgs;
 use crate::exit;
-use crate::node::control::{Many, PROTOCOL, Start};
-use crate::node::edges::{self, Role};
+use crate::node::control::{Many, PROTOCOL};
 
-/// How often the anchor's files are touched, so that no cleaner of temporary files takes them.
+/// How often the node's files are touched, so that no cleaner of temporary files takes them.
 const TOUCHING: Duration = Duration::from_secs(3600);
 
-/// What the starter of a held process borrows from `crate::detach`, in one place: the lock of
-/// a record, binding a socket nobody else may reach, and the like.
-mod held {
-    use std::fs::File;
-    use std::io;
-    use std::os::fd::{AsFd, OwnedFd};
-    use std::os::unix::net::UnixListener;
-    use std::path::{Path, PathBuf};
+/// How often orphans handed to a node that collects them are collected.
+const REAPING: Duration = Duration::from_secs(1);
 
-    use nix::fcntl::Flock;
+/// How long the commands, tunnels and turns of every channel are given to go once ended.
+const ENDING: Duration = Duration::from_millis(500);
 
-    pub fn locked(record: &Path) -> Result<Flock<File>, String> {
-        crate::detach::locked(record)
-    }
-
-    pub fn bound(socket: &Path) -> Result<UnixListener, String> {
-        crate::detach::bound(socket)
-    }
-
-    pub fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
-        crate::detach::pipe(false)
-    }
-
-    pub fn lock_of(record: &Path) -> PathBuf {
-        crate::detach::lock_of(record)
-    }
-
-    pub fn absolute(path: &Path) -> PathBuf {
-        crate::detach::absolute(path)
-    }
-
-    pub fn now() -> f64 {
-        crate::detach::now()
-    }
-
-    pub fn touch(path: &Path) {
-        crate::detach::touch(path);
-    }
-
-    pub fn peer_uid(stream: &impl AsFd) -> Option<u32> {
-        crate::detach::peer_uid(stream)
-    }
+/// What a shared node serves, made in the node once it is alone: its channels, and how they
+/// are all ended at once.
+pub struct Hosted {
+    pub many: Many,
+    /// Ends the work of every channel, as `SIGTERM` or `SIGINT` asks.
+    pub stop: Box<dyn Fn(&Many) + Send + Sync>,
+    /// Whether the orphans handed to this process are collected as it goes: a cog's, the
+    /// subreaper of what its turns started.
+    pub reaps: bool,
+    /// Whether a connection's first line says what it is (a cog's): a control channel's is its
+    /// `node.hello` call, and a connection whose first line is anything else is closed.
+    pub greeted: bool,
 }
 
-/// Runs `coganchor anchor --listen unix:PATH`.
-pub fn main(args: &AnchorArgs, listen: &str) -> i32 {
-    let Some(socket) = listen
+/// The socket `--listen unix:PATH` names, absolute; `Err` with the exit status otherwise.
+pub fn socket_of(listen: &str) -> Result<PathBuf, i32> {
+    match listen
         .strip_prefix("unix:")
         .filter(|path| path.starts_with('/'))
-    else {
-        crate::log::say(format!(
-            "malformed --listen {}; expected unix:<absolute path>",
-            crate::anchor::exports::py_repr(listen)
-        ));
-        return exit::USAGE;
-    };
-    let idle = match Duration::try_from_secs_f64(args.idle) {
-        Ok(idle) if !idle.is_zero() => idle,
-        _ => {
-            eprintln!("hmz: --idle must be a positive number of seconds");
-            return exit::USAGE;
+    {
+        Some(socket) => Ok(crate::detach::absolute(Path::new(socket))),
+        None => {
+            crate::log::say(format!(
+                "malformed --listen {}; expected unix:<absolute path>",
+                crate::anchor::exports::py_repr(listen)
+            ));
+            Err(exit::USAGE)
         }
-    };
-    let Some(record) = &args.record else {
-        // clap holds --listen to a --record.
-        return exit::USAGE;
-    };
-    let exports = match given_exports(args) {
-        Ok(exports) => exports,
-        Err(status) => return status,
-    };
-    let anchor = Anchor {
-        socket: held::absolute(Path::new(socket)),
-        record: held::absolute(record),
-        idle,
-        exports,
-    };
-    match anchor.start() {
-        Ok(status) => status,
-        Err(why) => exit::failed(why),
     }
 }
 
-/// What one shared anchor holds.
-struct Anchor {
-    socket: PathBuf,
-    record: PathBuf,
-    idle: Duration,
-    exports: Option<Arc<ExportTable>>,
+/// `--idle`, which must be a positive number of seconds; `Err` with the exit status otherwise.
+pub fn idle_of(idle: f64) -> Result<Duration, i32> {
+    match Duration::try_from_secs_f64(idle) {
+        Ok(idle) if !idle.is_zero() => Ok(idle),
+        _ => {
+            eprintln!("hmz: --idle must be a positive number of seconds");
+            Err(exit::USAGE)
+        }
+    }
 }
 
-/// Why the anchor stops listening.
+/// One shared node, as its command line names it.
+pub struct Daemon {
+    pub socket: PathBuf,
+    pub record: PathBuf,
+    pub idle: Duration,
+}
+
+/// Why the node stops listening.
 enum Why {
     /// No channel has been open for `--idle` seconds.
     Idle,
@@ -140,17 +102,26 @@ enum Why {
     Stop,
 }
 
-impl Anchor {
-    /// The starter's part: lock, detach, and wait to hear that the anchor listens.
-    fn start(self) -> Result<i32, String> {
-        let lock = held::locked(&self.record)?;
-        let (said, telling) = held::pipe().map_err(|e| e.to_string())?;
+impl Daemon {
+    /// Runs the node, `host` making what it serves once it is alone: the starter's part (lock,
+    /// detach, and wait to hear that the node listens) and then, apart, the node's.
+    pub fn run(self, host: impl FnOnce() -> Result<Hosted, String>) -> i32 {
+        match self.start(host) {
+            Ok(status) => status,
+            Err(why) => exit::failed(why),
+        }
+    }
+
+    fn start(self, host: impl FnOnce() -> Result<Hosted, String>) -> Result<i32, String> {
+        let record = crate::detach::absolute(&self.record);
+        let lock = crate::detach::locked(&record)?;
+        let (said, telling) = crate::detach::pipe(false).map_err(|e| e.to_string())?;
         // SAFETY: nothing here has started a thread; the child forks again and the grandchild
         // starts its runtime only once it is alone.
         match unsafe { fork() }.map_err(|e| format!("cannot fork: {e}"))? {
             ForkResult::Parent { child } => {
                 drop(telling);
-                // Not dropped: unlocking here would unlock the anchor's copy too.
+                // Not dropped: unlocking here would unlock the node's copy too.
                 std::mem::forget(lock);
                 let _ = nix::sys::wait::waitpid(child, None);
                 let mut heard = String::new();
@@ -160,7 +131,7 @@ impl Anchor {
                         println!("listening {}", pid.trim());
                         Ok(0)
                     }
-                    // The anchor has said why on standard error itself.
+                    // The node has said why on standard error itself.
                     None => Ok(exit::FAILED),
                 }
             }
@@ -172,7 +143,8 @@ impl Anchor {
                     Ok(ForkResult::Child) => {}
                     _ => unsafe { libc::_exit(0) },
                 }
-                let status = match self.serve(lock, telling) {
+                let daemon = Daemon { record, ..self };
+                let status = match daemon.serve(host, lock, telling) {
                     Ok(status) => status,
                     Err(why) => exit::failed(why),
                 };
@@ -186,23 +158,20 @@ impl Anchor {
         self.record.with_extension("log")
     }
 
-    /// The anchor's part, from the grandchild: record, bind, log, serve until idle, drained or
+    /// The node's part, from the grandchild: record, bind, log, serve until idle, drained or
     /// stopped.
-    fn serve(self, lock: Flock<File>, telling: OwnedFd) -> Result<i32, String> {
+    fn serve(
+        self,
+        host: impl FnOnce() -> Result<Hosted, String>,
+        lock: Flock<File>,
+        telling: OwnedFd,
+    ) -> Result<i32, String> {
         let digest = crate::transport::ship::own()
             .map_err(|e| format!("cannot tell which build this is: {e}"))?;
-        // Asked now, while this is the only thread (see `server::fences`).
-        let able = server::fences();
-        let start = Start {
-            kind: Role::Anchor,
-            exports: self.exports.clone(),
-            about: anchor_about(),
-            ops: None,
-        };
-        let many = Many::new(start, anchor_wiring(able), Arc::new(fresh_ops));
+        let hosted = host()?;
         let runtime = crate::node::control::runtime(true)
             .map_err(|e| format!("cannot start the runtime: {e}"))?;
-        let status = runtime.block_on(self.listen(many, &digest, lock, telling))?;
+        let status = runtime.block_on(self.listen(&hosted, &digest, lock, telling))?;
         // Whatever blocking calls are still out are given up rather than waited on.
         runtime.shutdown_background();
         Ok(status)
@@ -210,7 +179,7 @@ impl Anchor {
 
     async fn listen(
         &self,
-        many: Many,
+        hosted: &Hosted,
         digest: &str,
         lock: Flock<File>,
         telling: OwnedFd,
@@ -225,7 +194,7 @@ impl Anchor {
         // Caught and never read: ignored, without children inheriting it ignored.
         let _hangup = caught(SignalKind::hangup())?;
         write_record(&self.record, &self.socket, digest)?;
-        let listener = held::bound(&self.socket)?;
+        let listener = crate::detach::bound(&self.socket)?;
         let ours = Bound::of(&self.socket);
         let listener = tokio::net::UnixListener::from_std(listener)
             .map_err(|e| format!("cannot listen on {}: {e}", self.socket.display()))?;
@@ -237,9 +206,11 @@ impl Anchor {
         let _ = writeln!(told, "listening {}", std::process::id());
         drop(told);
 
+        let many = &hosted.many;
         let mut open = many.open();
         let mut since = Some(Instant::now());
         let mut touched = Instant::now();
+        let mut reaped = Instant::now();
         let why = loop {
             // An idle time too long to add is never reached.
             let deadline = since.and_then(|since| since.checked_add(self.idle));
@@ -247,7 +218,7 @@ impl Anchor {
             tokio::select! {
                 accepted = listener.accept() => match accepted {
                     Ok((stream, _)) => {
-                        if admit(&many, stream) {
+                        if admit(hosted, stream) {
                             since = None;
                         }
                     }
@@ -265,9 +236,14 @@ impl Anchor {
                 _ = drain.recv() => break Why::Drain,
                 _ = term.recv() => break Why::Stop,
                 _ = interrupt.recv() => break Why::Stop,
+                () = tokio::time::sleep_until(reaped + REAPING), if hosted.reaps => {
+                    reap_orphans();
+                    reaped = Instant::now();
+                }
                 () = tokio::time::sleep_until(touched + TOUCHING) => {
-                    for path in [&self.socket, &self.record, &held::lock_of(&self.record)] {
-                        held::touch(path);
+                    let lock = crate::detach::lock_of(&self.record);
+                    for path in [&self.socket, &self.record, &lock] {
+                        crate::detach::touch(path);
                     }
                     touched = Instant::now();
                 }
@@ -275,15 +251,15 @@ impl Anchor {
         };
         if matches!(why, Why::Stop) {
             ours.remove();
-            return Ok(stopped(&many).await);
+            return Ok(stopped(hosted).await);
         }
         // No connection is made any more; one already waiting is still served.
         ours.remove();
         while let Some(Ok((stream, _))) = listener.accept().now_or_never() {
-            admit(&many, stream);
+            admit(hosted, stream);
         }
         drop(listener);
-        // Another anchor may start now; the record and the socket's path are its own.
+        // Another node may start now; the record and the socket's path are its own.
         drop(lock);
         loop {
             if *open.borrow_and_update() == 0 {
@@ -295,15 +271,19 @@ impl Anchor {
                         return Ok(0);
                     }
                 }
-                _ = term.recv() => return Ok(stopped(&many).await),
-                _ = interrupt.recv() => return Ok(stopped(&many).await),
+                () = tokio::time::sleep_until(reaped + REAPING), if hosted.reaps => {
+                    reap_orphans();
+                    reaped = Instant::now();
+                }
+                _ = term.recv() => return Ok(stopped(hosted).await),
+                _ = interrupt.recv() => return Ok(stopped(hosted).await),
             }
         }
     }
 }
 
-/// The socket this anchor bound, by device and inode: what it removes is its own, never the
-/// one another anchor bound at the same path since.
+/// The socket this node bound, by device and inode: what it removes is its own, never the one
+/// another node bound at the same path since.
 struct Bound {
     path: PathBuf,
     id: Option<(u64, u64)>,
@@ -332,31 +312,56 @@ impl Bound {
 
 /// Serves a connection as a control channel of its own, unless its peer is another user;
 /// whether it does.
-fn admit(many: &Many, stream: tokio::net::UnixStream) -> bool {
-    if held::peer_uid(&stream) != Some(nix::unistd::getuid().as_raw()) {
+fn admit(hosted: &Hosted, stream: tokio::net::UnixStream) -> bool {
+    if crate::detach::peer_uid(&stream) != Some(nix::unistd::getuid().as_raw()) {
         tracing::warn!("closed a connection from another user");
         return false;
     }
     let (reader, writer) = stream.into_split();
-    tokio::spawn(many.serve(reader, writer));
+    if hosted.greeted {
+        tokio::spawn(hosted.many.serve_greeted(reader, writer));
+    } else {
+        tokio::spawn(hosted.many.serve(reader, writer));
+    }
     true
 }
 
-/// How long the commands and tunnels of every channel are given to go once ended.
-const ENDING: Duration = Duration::from_millis(500);
-
-/// Ends every channel's work, its commands and tunnels among it, and says the status to exit
-/// with.
-async fn stopped(many: &Many) -> i32 {
-    many.end_all();
-    server::close_all();
-    edges::release_all_sockets();
+/// Ends every channel's work, its commands, tunnels and turns among it, and says the status
+/// to exit with.
+async fn stopped(hosted: &Hosted) -> i32 {
+    (hosted.stop)(&hosted.many);
+    crate::node::edges::release_all_sockets();
     tokio::time::sleep(ENDING).await;
     0
 }
 
+/// Collects every orphan that has ended and was handed to this process: the children of the
+/// main thread, which is the one this runs on and the one Linux hands orphans to. A child of
+/// any other thread -- a turn's program, which its own thread waits for -- is never touched.
+#[cfg(target_os = "linux")]
+fn reap_orphans() {
+    loop {
+        let mut status = 0;
+        // SAFETY: `status` is a valid out-pointer.
+        let got = unsafe {
+            libc::waitpid(
+                -1,
+                &mut status,
+                libc::WNOHANG | libc::__WALL | libc::__WNOTHREAD,
+            )
+        };
+        if got <= 0 {
+            return;
+        }
+    }
+}
+
+/// Elsewhere no process is handed another's orphans.
+#[cfg(not(target_os = "linux"))]
+fn reap_orphans() {}
+
 /// Points descriptor 0 at `/dev/null` and descriptors 1 and 2 at `log`, mode 0600, appended
-/// to (or at `/dev/null` where it cannot be): a drained anchor may still be writing to it.
+/// to (or at `/dev/null` where it cannot be): a drained node may still be writing to it.
 fn detach_streams(log: &Path) {
     let Ok(null) = File::options().read(true).write(true).open("/dev/null") else {
         return;
@@ -375,12 +380,12 @@ fn detach_streams(log: &Path) {
     }
 }
 
-/// Writes the anchor record by atomic replacement, mode 0600.
+/// Writes the node's record by atomic replacement, mode 0600.
 fn write_record(path: &Path, socket: &Path, digest: &str) -> Result<(), String> {
     let pid = std::process::id();
     let said = serde_json::json!({
         "pid": pid,
-        "started": held::now(),
+        "started": crate::detach::now(),
         "socket": socket.to_string_lossy(),
         "version": concat!("coganchor ", env!("CARGO_PKG_VERSION")),
         "protocol": PROTOCOL,

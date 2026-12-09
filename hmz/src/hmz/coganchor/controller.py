@@ -1270,10 +1270,10 @@ class _Running:
 
 
 class Turn(_Running):
-    """An agent's command the controller runs under a cog (`turns.start`).
+    """An agent's command the controller runs as a turn of a cog (`turns.start`).
 
-    `pid` is the process the controller started for it on this machine -- the program, or its
-    cog -- where it started one here.
+    `pid` is its program's process where the cog of this machine forked it here: a child of
+    that cog, which every turn of this machine shares, and never of the controller.
     """
 
     _METHODS = "turns"
@@ -1287,8 +1287,8 @@ _here: weakref.WeakSet[Turn] = weakref.WeakSet()
 def running_here() -> list[int]:
     """The processes of this process's turns that run on this machine and have not ended.
 
-    The controller starts them, so they are its children and not this process's: what wants
-    the programs this process started (a profile of a run) asks here for these.
+    This machine's cog starts them, so they are its children and not this process's: what
+    wants the programs this process started (a profile of a run) asks here for these.
     """
     return [
         turn.pid

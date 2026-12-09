@@ -16,7 +16,7 @@ command. [Set up a checkout](/maintainer/setup) and [the checks](/maintainer/che
 | `prot/` | The contract: every interface Humanize offers, each in the standard spec of its kind, and every effect each unit has on the outside, in `effects.yaml`; nothing about how it is built. Code follows it; a file of `prot/` changes only when a maintainer asked for it |
 | `hmz/` | The Python package `hmz`, with its own `pyproject.toml`: its source in `hmz/src/hmz/` -- the command line, the terminal interface, the web page's server, the daemon, the flow API, the SDK, nothing of which runs on a target -- and its tests in `hmz/tests/` (`unit/`, `integration/`: [where a test goes](/maintainer/tests)). `hmz/README.md` and `hmz/LICENSE` are copies of the root's, which a pre-commit hook keeps |
 | `web/` | The web page, the package `@hmz/web`: its files in `web/static/`, which `hmz web` serves and the desktop app carries, their tests in `web/tests/`, and the build of its third-party code in `web/vendor/`. A release copies `web/static/` into the wheel, where `hmz.page` finds it; a checkout serves it where it is |
-| `coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; its plain cog, `coganchor cog --plain`, holds a turn with no target inside its fence and answers its credentials ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `hmz/src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
+| `coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; both shared, one per machine and user. The cog runs every turn of its machine at once, each held inside its own fence and answered its own credentials; a turn with no target is a plain one, and `procs.run` runs under a plain cog of its own, `coganchor cog --plain` ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `hmz/src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `Cargo.toml` | The Cargo workspace of `coganchor/` and `desktop/src-tauri/`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor`, `desktop` for the app |
 | `docs/` | The documentation site |
@@ -70,30 +70,42 @@ once no client and no node has needed it for ten minutes.
 | Link | Between | Carried over | Speaks |
 | --- | --- | --- | --- |
 | client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`) |
-| control | the controller and each node it reaches | the standard input and output of the cog, or of `coganchor attach anchor` spliced to the shared anchor's socket, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | JSON-RPC 2.0, one message a line (`node.*`, `link.*`) |
+| control | the controller and each node it reaches | the standard input and output of `coganchor attach cog` or `coganchor attach anchor`, spliced to the shared cog's or anchor's socket, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | JSON-RPC 2.0, one message a line (`node.*`, `link.*`, `turn.*`, `state.*`) |
 | edge | two nodes: a cog and an anchor, two anchors, two cogs | direct TCP under TLS 1.3 with a pre-shared key, else a WebRTC data channel whose offer and answer the controller relays, else a relay node splicing two carriers, the TLS still end to end | HTTP/2: gRPC (`coganchor.v1`) for metadata, commands and tunnels; S3 for file content |
 
 A node is `coganchor cog` or `coganchor anchor`, shipped to its machine once per build (named by
 its digest under `~/.cache/hmz`, or a container's `/tmp/hmz`) and reached by the controller,
 which tells it, per control channel, its role, its exports and the secret of every edge it is to
-open. The controller schedules them: a cog beside each agent, an anchor beside each
-environment. A cog is started for its turn and ends with it. Every turn is a cog's: one with no
-target is a plain cog (`coganchor cog --plain`) on the controller's own machine, which puts the
-fence up around its program itself and, on Linux, answers its credentials with its own ptrace
-supervisor; `procs.run` runs under one too. A cog with a target walls its agent in the same way,
-and its anchor fences each command run there with `coganchor internal fence`. An anchor is
-shared and persistent: one per machine and user, listening on `anchor.sock` in that machine's
-machine directory, held apart from whatever started it and ending once no control channel has
-been open to it for ten minutes. The controller runs `coganchor attach anchor` down the road for
-each channel it opens (an `anchors.open`, a `targets.check`, a turn's target), which starts the
-anchor where none of the same build runs (one of another build is told to drain: it serves the
-channels it has to their end and gives up the socket) and splices its standard input and output
-to the socket. Each channel has its own exports, commands, tunnels and edges, and ends with the
-session that opened it; the anchor does not. The controller keeps these channels in a pool of
-its own, by machine and user. A `slurm://` job, whose steps' processes end with the step, gets
-an anchor per channel instead, and a `tcp://` target is an anchor already listening there. An
-edge that closes while its turn runs is brought up again by the next
-way in that order, never an earlier one, and the turn ends once none is left.
+open. The controller schedules them: a cog on each harness machine, an anchor beside each
+environment. Both are shared and persistent: one per machine and user, listening on `cog.sock`
+and `anchor.sock` in that machine's machine directory, held apart from whatever started them and
+ending once no control channel has been open to them for ten minutes (`coganchor::node::daemon`,
+which the two share). The controller runs `coganchor attach cog` or `coganchor attach anchor`
+down the road for each channel it opens (a turn, an `anchors.open`, a `targets.check`, a turn's
+target), which starts the node where none of the same build runs (one of another build is told
+to drain: it serves the channels it has to their end and gives up the socket) and splices its
+standard input and output to the socket. Each channel has its own exports, commands, tunnels,
+turns and edges, and ends with the session that opened it; the node does not. The controller
+keeps these channels in a pool of its own, by node, machine and user.
+
+Every turn is a turn of its harness machine's cog, on a channel of its own: `turn.start` hands
+the cog the turn's options (those of `coganchor cog`, as JSON) and its program, and the cog runs
+it on a thread of its own beside every other turn it runs. A turn with no target is a plain one
+on the controller's own machine: the cog forks its program in a process group of its own, puts
+the fence up around it (Landlock and the socket filter, or bubblewrap, on Linux; Seatbelt on a
+Mac) and, on Linux, answers its credentials with a ptrace supervisor. A turn with a target walls
+its agent in the same way, its supervisor answering the paths in its workspace from the target,
+and its anchor fences each command run there with `coganchor internal fence`. Each supervised
+turn is traced by its own thread, which forks the agent and waits for its own tracees alone
+(`__WNOTHREAD`); one `SIGCHLD` handler wakes every supervisor, and the cog, the subreaper of its
+turns, collects what they leave behind on its main thread. Mirrored and credential-answering
+turns need Linux; on a Mac the cog runs plain and Seatbelt turns. `procs.run` and the
+supervision inside a bubblewrap wall still run under a plain cog of their own, `coganchor cog
+--plain`, a process that stands for its program. A `slurm://` job, whose steps' processes end
+with the step, gets an anchor per channel instead, and a `tcp://` target is an anchor already
+listening there. An edge that closes while its turn runs is brought up again by the next way in
+that order, never an earlier one, and the turn ends once none is left. A turn's target edge is
+its own: one edge per turn, even where two turns of one cog reach the same anchor.
 
 ## The layers of `hmz/src/hmz`
 

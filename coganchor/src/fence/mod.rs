@@ -20,6 +20,7 @@ pub mod netfilter;
 pub mod policy;
 pub mod proxy;
 pub mod relay;
+pub mod seat;
 pub mod seatbelt;
 pub mod wrap;
 

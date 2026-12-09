@@ -386,7 +386,7 @@
           "$ref": "#/components/errors/Conflict"
         }
       ],
-      "description": "Runs `argv` on this machine in `cwd`, with `env` as its whole environment where given and the controller's otherwise, `input` on standard input. Given `cred` or `fence`, it runs under a plain cog (`coganchor cog --plain`, coganchor.1) holding it to `fence` and answering the paths of `cred`, `cred.map` as the cog's `--map` and `cred.keep` as its `--redirect`, which exits 126 where the fence cannot be put up and 1 where the paths cannot be answered (off Linux on x86-64 or aarch64, or where the kernel lets nothing trace the program); given neither, the program runs itself. Everything the program started that still runs when it ends is killed then. Answers `exit_code`, or `signal` where a signal ended it. A program still running after `timeout` seconds is killed with its process group and answered with `signal` 9. More than 8388608 bytes on either output is refused with 413 and the program killed. A program that cannot be started is 409 with its errno."
+      "description": "Runs `argv` on this machine in `cwd`, with `env` as its whole environment where given and the controller's otherwise, `input` on standard input. Given `cred` or `fence`, it runs under a plain cog of its own (`coganchor cog --plain`, coganchor.1) holding it to `fence` and answering the paths of `cred`, `cred.map` as the cog's `--map` and `cred.keep` as its `--redirect`, which exits 126 where the fence cannot be put up and 1 where the paths cannot be answered (off Linux on x86-64 or aarch64, or where the kernel lets nothing trace the program); given neither, the program runs itself. Everything the program started that still runs when it ends is killed then. Answers `exit_code`, or `signal` where a signal ended it. A program still running after `timeout` seconds is killed with its process group and answered with `signal` 9. More than 8388608 bytes on either output is refused with 413 and the program killed. A program that cannot be started is 409 with its errno."
     },
     {
       "name": "turns.start",
@@ -415,7 +415,7 @@
               ]
             }
           },
-          "description": "The options of `coganchor cog` (coganchor.1) but `--control` and `--log-level`, without their leading `--`: a string value, `true` for a flag, an array for a repeatable option; plus `token`, the secret of a `tcp://` `target`, never given to the cog."
+          "description": "The turn options of `coganchor cog` (coganchor.1) but `plain` and `sandbox`, without their leading `--`: a string value, `true` for a flag, an array for a repeatable option; plus `harness`, the machine whose shared cog runs the turn, and `token`, the secret of a `tcp://` `target`, never given to the cog."
         },
         {
           "name": "argv",
@@ -484,7 +484,7 @@
             },
             "pid": {
               "type": "integer",
-              "description": "The process id of the program, or of its cog, where that runs on this machine."
+              "description": "The process id of the program, where the cog forked it on this machine."
             }
           },
           "additionalProperties": true
@@ -522,7 +522,7 @@
           "$ref": "#/components/errors/Unavailable"
         }
       ],
-      "description": "Runs `argv` once and answers when it runs. With a non-empty `cog`, the program runs beside a cog started on the harness machine `cog.harness` names, after its edge to the target is up, and `fence` and `cred` are that cog's own: `fence.policy` its `--fence` (`fence.sandbox` unused but refused with 400 where it is `bwrap`), refused with -32602 where `cog` holds `fence` too, and `cred` as for `procs.run`, refused with 400 where the harness is another machine; without, on this machine, and `cwd`, `env`, `cred` and `fence` are as `procs.run`. With `tty` the program runs on a terminal of `winsize` [rows, cols]. Output comes as `turns.output` in the order written and, last, `turns.exited`. A cog that cannot start, or a target that cannot be reached, is 503; a program that cannot be started is 409 with its errno."
+      "description": "Runs `argv` once and answers when it runs, as a turn of the user's shared cog of its harness machine (coganchor.1, `cog --listen`), reached through `coganchor attach cog` on a control channel of the turn's own; the cog runs every other turn beside it, and stopping the turn, or closing its session, ends the turn and not the cog. With a non-empty `cog`, the harness machine is the one `cog.harness` names, and the program runs once the edge from that cog to the target is up, `fence` and `cred` being the turn's own: `fence.policy` its `fence` option (`fence.sandbox` unused but refused with 400 where it is `bwrap`), refused with -32602 where `cog` holds `fence` too, and `cred` as for `procs.run`, refused with 400 where the harness is another machine. Without, the turn is a plain one on this machine's cog, and `cred` and `fence` are as `procs.run`. A turn whose harness is this machine runs with `env` as its whole environment and in `cwd`, or with the controller's own where not given. With `tty` the program runs on a terminal of `winsize` [rows, cols]. Output comes as `turns.output` in the order written and, last, `turns.exited`. A cog that cannot start, or a target that cannot be reached, is 503; a program that cannot be started is 409 with its errno."
     },
     {
       "name": "turns.stdin",
@@ -2556,7 +2556,7 @@
           "$ref": "#/components/errors/Unavailable"
         }
       ],
-      "description": "Starts two cogs with the turn's own options and program, one on the turn's harness machine and one on `to_harness`, runs the program on neither, brings up an edge between them and copies the state the first serves (`coganchor(1)`, `--native`) to the second, then ends both. Answered `{files}`, the number of files copied; a turn that ran without a cog is `{files: 0}`. A turn that still runs is 409 `The turn <turn> still runs.`"
+      "description": "Asks the shared cog of the turn's harness machine and that of `to_harness`, each over a control channel of its own, for the state directories of a turn of the turn's own options, runs no program, brings up an edge between them and copies the state the first serves (`coganchor(1)`, `--native`) to the second, then ends both channels. Answered `{files}`, the number of files copied; a turn that ran without a cog's options is `{files: 0}`. A turn that still runs is 409 `The turn <turn> still runs.`"
     }
   ],
   "x-notifications": [

@@ -1,8 +1,10 @@
-//! The command line: `coganchor cog | anchor | controller | attach anchor | internal {fence,
-//! able, tools, cli}`.
+//! The command line: `coganchor cog | anchor | controller | attach {anchor, cog} | internal
+//! {fence, able, tools, cli}`.
 //!
-//! `cog` takes every option `hmz internal anchor` takes, with the same defaults; `anchor` is `hmz internal anchor serve`.
-//! `hmz` keeps those older spellings as aliases that run this program.
+//! `cog` is the user's shared cog of a machine (`--listen`), or one program run here as it is
+//! (`--plain`); the options of each of its turns ([`CogArgs`]) are every option `hmz internal
+//! anchor` took, with the same defaults, given over its control channel. `anchor` is `hmz
+//! internal anchor serve`.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -24,8 +26,9 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 #[allow(clippy::large_enum_variant)] // parsed once, at start-up
 pub enum Mode {
-    /// Beside the agent, on its harness machine: run PROGRAM with its work landing on the target.
-    Cog(CogArgs),
+    /// Beside the agent, on its harness machine: run each turn's program with its work landing
+    /// on the target.
+    Cog(CogMode),
     /// On the machine the work lands on: carry out what a cog asks for.
     Anchor(AnchorArgs),
     /// Apart from whatever starts it: serve the controller API on SOCKET, to this user alone.
@@ -75,7 +78,52 @@ pub struct CliArgs {
     pub words: Vec<OsString>,
 }
 
-/// `coganchor cog`: the options of `hmz internal anchor`.
+/// `coganchor cog`: this user's shared cog of this machine (`--listen`), or one program run
+/// here as it is (`--plain`).
+#[derive(Clone, Debug, Args)]
+#[command(group(clap::ArgGroup::new("how").required(true).args(["listen", "plain"])))]
+pub struct CogMode {
+    /// Apart from whatever starts it: serve a control channel on every connection to the
+    /// Unix-domain socket PATH, to this user alone, until idle.
+    #[arg(long, value_name = "unix:PATH", requires = "record")]
+    pub listen: Option<String>,
+    /// (--listen) The JSON record of the cog; `<PATH>.lock` is its lock.
+    #[arg(long, value_name = "PATH", requires = "listen")]
+    pub record: Option<PathBuf>,
+    /// (--listen) How long the cog stays with no control channel before it ends.
+    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
+    pub idle: f64,
+    /// Run PROGRAM here as it is: no target, no mirror and no control channel; held only by
+    /// --fence, --sandbox, --map and --redirect.
+    #[arg(long)]
+    pub plain: bool,
+    /// (--plain) The fence the program is held to, as JSON.
+    #[arg(long, value_name = "JSON", requires = "plain")]
+    pub fence: Option<String>,
+    /// (--plain) What puts the fence up on Linux: auto, landlock or bwrap.
+    #[arg(long, value_name = "BACKEND", requires = "plain")]
+    pub sandbox: Option<String>,
+    /// (--plain) Answer absolute path FROM with TO, a read of it from a copy of TO; repeatable.
+    #[arg(long = "map", value_name = "FROM=TO", requires = "plain")]
+    pub maps: Vec<String>,
+    /// (--plain) Answer absolute path FROM with TO, never from a copy; repeatable.
+    #[arg(long = "redirect", value_name = "FROM=TO", requires = "plain")]
+    pub redirects: Vec<String>,
+    /// One of debug, info, warning, error (default: warning).
+    #[arg(long, value_parser = crate::log::LEVELS)]
+    pub log_level: Option<String>,
+    /// (--plain) The program to run and its arguments.
+    #[arg(
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+        value_name = "PROGRAM",
+        conflicts_with = "listen"
+    )]
+    pub command: Vec<OsString>,
+}
+
+/// The options of one turn of a cog, those of `hmz internal anchor`: what the JSON object
+/// `options` of the control channel's `turn.start` says ([`crate::cog::options`]).
 #[derive(Clone, Debug, Default, Args)]
 pub struct CogArgs {
     /// Where the work lands: ssh://[USER@]HOST[:PORT], docker://CONTAINER[@ENDPOINT],
@@ -146,27 +194,16 @@ pub struct CogArgs {
     /// The fence the agent is held to, as JSON.
     #[arg(long, value_name = "JSON")]
     pub fence: Option<String>,
-    /// What puts the fence of a plain cog up on Linux: auto, landlock or bwrap.
+    /// What puts the fence of a plain turn up on Linux: auto, landlock or bwrap.
     #[arg(long, requires = "plain", value_name = "BACKEND")]
     pub sandbox: Option<String>,
-    /// Run PROGRAM here as it is: no target, no mirror and no control channel; held only by
-    /// --fence, --sandbox, --map and --redirect.
-    #[arg(long, conflicts_with = "control")]
+    /// Run PROGRAM here as it is: no target and no mirror; held only by --fence, --sandbox,
+    /// --map and --redirect.
+    #[arg(long)]
     pub plain: bool,
     /// A directory put first on the agent's PATH, on the machine it runs on; repeatable.
     #[arg(long = "path", value_name = "DIR")]
     pub paths: Vec<String>,
-    /// The control channel the controller drives this node over: `stdio`.
-    #[arg(
-        long,
-        required_unless_present = "plain",
-        value_name = "CHANNEL",
-        value_parser = ["stdio"]
-    )]
-    pub control: Option<String>,
-    /// One of debug, info, warning, error (default: warning).
-    #[arg(long, value_parser = crate::log::LEVELS)]
-    pub log_level: Option<String>,
     /// The agent to run and its arguments.
     #[arg(
         trailing_var_arg = true,
@@ -208,12 +245,14 @@ pub struct AnchorArgs {
 pub enum Attach {
     /// This user's anchor on this machine, listening on `anchor.sock` in the machine directory.
     Anchor(AttachArgs),
+    /// This user's cog on this machine, listening on `cog.sock` in the machine directory.
+    Cog(AttachArgs),
 }
 
-/// `coganchor attach anchor`.
+/// `coganchor attach anchor` and `coganchor attach cog`.
 #[derive(Clone, Debug, Args)]
 pub struct AttachArgs {
-    /// How long an anchor started here stays with no control channel before it ends.
+    /// How long a node started here stays with no control channel before it ends.
     #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
     pub idle: f64,
     /// One of debug, info, warning, error (default: warning).

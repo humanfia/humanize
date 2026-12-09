@@ -153,7 +153,9 @@ impl Walls {
 
     /// The variables the agent is started with inside the walls (`TMPDIR`, proxy variables).
     pub fn environ(&self) -> Vec<(String, String)> {
-        self.overrides(|name| std::env::var(name).ok())
+        self.overrides(|name| {
+            crate::fence::seat::var_os(name).and_then(|one| one.into_string().ok())
+        })
     }
 
     /// `given`, with [`Walls::environ`] said over it as `wrap.environ` says it.
@@ -232,8 +234,9 @@ pub fn told(fence: &Fence) -> io::Result<Value> {
 
 /// `~/...` under this process's `$HOME`.
 fn expanduser(path: &str) -> String {
-    match (path.strip_prefix("~/"), std::env::var("HOME")) {
-        (Some(rest), Ok(home)) => format!("{}/{rest}", home.trim_end_matches('/')),
+    let home = crate::fence::seat::var_os("HOME").and_then(|one| one.into_string().ok());
+    match (path.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => format!("{}/{rest}", home.trim_end_matches('/')),
         _ => path.to_owned(),
     }
 }

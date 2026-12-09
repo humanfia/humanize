@@ -1,0 +1,471 @@
+//! `coganchor attach cog`: one cog per machine and user, shared by every channel attached to
+//! it, running the turns of every channel side by side, each with walls of its own; ending
+//! once idle; drained for another build; a connection that is no control channel closed.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
+use serde_json::{Value, json};
+
+const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
+
+/// How long a turn is given to say what a test waits for.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// A machine directory of a test's own: `hmz` under the `XDG_RUNTIME_DIR` it is given.
+struct Machine {
+    _dir: tempfile::TempDir,
+    runtime: PathBuf,
+}
+
+impl Machine {
+    fn new() -> Machine {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = std::fs::canonicalize(dir.path()).unwrap();
+        Machine { _dir: dir, runtime }
+    }
+
+    fn hmz(&self) -> PathBuf {
+        self.runtime.join("hmz")
+    }
+
+    fn record(&self) -> Value {
+        serde_json::from_slice(&std::fs::read(self.hmz().join("cog.json")).unwrap()).unwrap()
+    }
+
+    /// `attach cog` run as `program`, a control channel to the shared cog, greeted and
+    /// configured.
+    fn attach(&self, program: &Path, idle: &str) -> Channel {
+        let mut child = Command::new(program)
+            .args(["attach", "cog", "--idle", idle])
+            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut channel = Channel {
+            child,
+            stdin,
+            stdout,
+            next: 1,
+            heard: Vec::new(),
+            hello: Value::Null,
+        };
+        channel.hello = channel.ok(
+            "node.hello",
+            json!({"protocol": coganchor::node::control::PROTOCOL}),
+        );
+        channel.ok("node.configure", json!({"role": "cog"}));
+        channel
+    }
+}
+
+impl Drop for Machine {
+    fn drop(&mut self) {
+        // Whatever cog a test leaves is stopped with it.
+        if let Ok(raw) = std::fs::read(self.hmz().join("cog.json"))
+            && let Ok(said) = serde_json::from_slice::<Value>(&raw)
+            && let Some(pid) = said["pid"].as_i64()
+        {
+            let _ = nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(pid as i32),
+                nix::sys::signal::Signal::SIGTERM,
+            );
+        }
+    }
+}
+
+/// One control channel, through `attach cog`.
+struct Channel {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    stdout: BufReader<ChildStdout>,
+    next: u64,
+    /// Notifications read while waiting for something else.
+    heard: Vec<Value>,
+    /// What `node.hello` answered.
+    hello: Value,
+}
+
+impl Channel {
+    fn read(&mut self) -> Value {
+        let mut said = String::new();
+        assert!(self.stdout.read_line(&mut said).unwrap() > 0, "closed");
+        serde_json::from_str(&said).unwrap()
+    }
+
+    fn call(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next;
+        self.next += 1;
+        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        let stdin = self.stdin.as_mut().unwrap();
+        stdin.write_all(format!("{line}\n").as_bytes()).unwrap();
+        stdin.flush().unwrap();
+        loop {
+            let said = self.read();
+            if said.get("id") == Some(&json!(id)) {
+                return said;
+            }
+            self.heard.push(said);
+        }
+    }
+
+    fn ok(&mut self, method: &str, params: Value) -> Value {
+        let said = self.call(method, params);
+        assert!(said.get("error").is_none(), "{method}: {said}");
+        said["result"].clone()
+    }
+
+    /// Starts the plain turn `turn` of `argv` under `options` besides `plain`.
+    fn plain(&mut self, turn: &str, argv: &[&str], options: Value) -> Value {
+        let mut options = options;
+        options["plain"] = Value::Bool(true);
+        self.ok(
+            "turn.start",
+            json!({
+                "turn": turn,
+                "options": options,
+                "argv": argv,
+                "env": {"PATH": "/usr/bin:/bin"},
+            }),
+        )
+    }
+
+    /// What the turn `turn` wrote to its standard output, and how it ended, with what it wrote
+    /// to its standard error as `stderr` beside.
+    fn ended(&mut self, turn: &str) -> (String, Value) {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let mut at = 0;
+        let began = Instant::now();
+        loop {
+            while at < self.heard.len() {
+                let said = self.heard[at].clone();
+                at += 1;
+                if said["params"]["turn"] != turn {
+                    continue;
+                }
+                match said["method"].as_str() {
+                    Some("turn.output") => {
+                        let data = base64::engine::general_purpose::STANDARD
+                            .decode(said["params"]["data"].as_str().unwrap())
+                            .unwrap();
+                        if said["params"]["stream"] == 1 {
+                            out.extend(data);
+                        } else {
+                            err.extend(data);
+                        }
+                    }
+                    Some("turn.exited") => {
+                        let mut exited = said["params"].clone();
+                        exited["stderr"] = Value::from(String::from_utf8_lossy(&err));
+                        return (String::from_utf8_lossy(&out).into_owned(), exited);
+                    }
+                    _ => {}
+                }
+            }
+            assert!(began.elapsed() < PATIENCE, "the turn {turn} did not end");
+            let said = self.read();
+            self.heard.push(said);
+        }
+    }
+
+    /// Ends the channel and waits for `attach` to go.
+    fn close(mut self) {
+        drop(self.stdin.take());
+        let began = Instant::now();
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(began.elapsed() < Duration::from_secs(20), "attach stayed");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+fn alive(pid: i64) -> bool {
+    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid as i32), None).is_ok()
+}
+
+fn gone_within(pid: i64, limit: Duration) -> bool {
+    let began = Instant::now();
+    while alive(pid) {
+        if began.elapsed() > limit {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    true
+}
+
+#[test]
+fn channels_share_one_cog_whose_turns_run_side_by_side() {
+    let machine = Machine::new();
+    let mut a = machine.attach(Path::new(BIN), "600");
+    let mut b = machine.attach(Path::new(BIN), "600");
+    assert_eq!(a.hello["pid"], b.hello["pid"], "one cog");
+    assert_eq!(a.hello["role"], "cog");
+    let record = machine.record();
+    assert_eq!(record["pid"], a.hello["pid"]);
+    assert_eq!(record["digest"], a.hello["digest"]);
+    assert_eq!(record["protocol"], coganchor::node::control::PROTOCOL);
+    assert!(machine.hmz().join("cog.sock").exists());
+
+    // Two turns of one channel and one of another, all running at once.
+    let long = a.plain("long", &["sh", "-c", "echo up; sleep 60"], json!({}));
+    let pid = long["pid"].as_i64().expect("a pid");
+    assert!(alive(pid));
+    let read = a.plain(
+        "read",
+        &["sh", "-c", "read x; echo got $x; exit 3"],
+        json!({}),
+    );
+    assert!(read["pid"].as_i64().is_some());
+    let other = b.plain("one", &["sh", "-c", "echo $PATH"], json!({}));
+    assert!(other["pid"].as_i64().is_some());
+    // A turn's name is its channel's own: one running is not started again.
+    let again = a.call(
+        "turn.start",
+        json!({"turn": "long", "argv": ["true"], "options": {"plain": true}}),
+    );
+    assert_eq!(again["error"]["code"], 409, "{again}");
+    let (out, exited) = b.ended("one");
+    assert_eq!(out, "/usr/bin:/bin\n");
+    assert_eq!(exited["exit_code"], 0);
+
+    a.ok(
+        "turn.stdin",
+        json!({"turn": "read", "data": base64::engine::general_purpose::STANDARD.encode(b"it\n")}),
+    );
+    let (out, exited) = a.ended("read");
+    assert_eq!(out, "got it\n");
+    assert_eq!(exited["exit_code"], 3);
+
+    // One killed while the other runs.
+    let tail = b.plain("tail", &["sh", "-c", "sleep 1; echo still"], json!({}));
+    assert!(tail["pid"].as_i64().is_some());
+    a.ok("turn.signal", json!({"turn": "long", "sig": 9}));
+    let (out, exited) = a.ended("long");
+    assert_eq!(out, "up\n");
+    assert_eq!(exited["signal"], 9, "{exited}");
+    assert!(gone_within(pid, Duration::from_secs(5)));
+    let (out, exited) = b.ended("tail");
+    assert_eq!(out, "still\n");
+    assert_eq!(exited["exit_code"], 0);
+    // What an ended turn is sent is answered all the same.
+    a.ok("turn.signal", json!({"turn": "long", "sig": 15}));
+
+    // A program that cannot be started is refused with its errno, and is no turn.
+    let missing = a.call(
+        "turn.start",
+        json!({"turn": "x", "argv": ["/no/such/program"], "options": {"plain": true}}),
+    );
+    assert_eq!(missing["error"]["code"], 409, "{missing}");
+    assert_eq!(missing["error"]["data"]["errno"], libc::ENOENT);
+
+    // A channel ending ends its turns, and neither the cog nor another channel's.
+    let left = a.plain("left", &["sleep", "60"], json!({}));
+    let left = left["pid"].as_i64().unwrap();
+    let kept = b.plain("kept", &["sh", "-c", "sleep 2; echo kept"], json!({}));
+    assert!(kept["pid"].as_i64().is_some());
+    a.close();
+    assert!(
+        gone_within(left, Duration::from_secs(5)),
+        "the turn outlived its channel"
+    );
+    let (out, _) = b.ended("kept");
+    assert_eq!(out, "kept\n");
+    let cog = b.hello["pid"].as_i64().unwrap();
+    b.close();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(alive(cog), "a cog outlives its channels until idle");
+    let c = machine.attach(Path::new(BIN), "600");
+    assert_eq!(c.hello["pid"], cog);
+    c.close();
+}
+
+#[test]
+fn turns_on_a_terminal_and_with_a_directory_of_their_own() {
+    let machine = Machine::new();
+    let dir = tempfile::tempdir().unwrap();
+    let real = std::fs::canonicalize(dir.path()).unwrap();
+    let mut a = machine.attach(Path::new(BIN), "600");
+    a.ok(
+        "turn.start",
+        json!({
+            "turn": "t",
+            "options": {"plain": true},
+            "argv": ["sh", "-c", "stty size; pwd -P; echo $X"],
+            "cwd": real,
+            "env": {"X": "y", "PATH": "/usr/bin:/bin"},
+            "tty": true,
+            "winsize": [33, 77],
+        }),
+    );
+    let (out, exited) = a.ended("t");
+    assert!(out.contains("33 77"), "{out}");
+    assert!(out.contains(&format!("{}\r\ny", real.display())), "{out}");
+    assert_eq!(exited["exit_code"], 0);
+    a.close();
+}
+
+#[test]
+fn turns_held_to_different_fences_run_side_by_side() {
+    #[cfg(target_os = "linux")]
+    if coganchor::fence::landlock::abi() < 1 {
+        eprintln!("skipped: no Landlock");
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if !coganchor::fence::seatbelt::available() {
+        eprintln!("skipped: sandbox-exec cannot run here");
+        return;
+    }
+    let machine = Machine::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let (x, y) = (root.join("x"), root.join("y"));
+    std::fs::create_dir(&x).unwrap();
+    std::fs::create_dir(&y).unwrap();
+    let fence = |write: &Path| {
+        json!({
+            "read": ["/"], "write": [write], "online": true,
+            "hosts": [], "tmp": "", "drawn": [], "listen": [],
+        })
+    };
+    let mut a = machine.attach(Path::new(BIN), "600");
+    let try_both = |name: &str| {
+        format!(
+            "sleep 1; touch {x}/{name} && echo x; touch {y}/{name} && echo y; true",
+            x = x.display(),
+            y = y.display()
+        )
+    };
+    let in_x = try_both("a");
+    let in_y = try_both("b");
+    let unheld = try_both("c");
+    a.plain("x", &["sh", "-c", &in_x], json!({"fence": fence(&x)}));
+    a.plain("y", &["sh", "-c", &in_y], json!({"fence": fence(&y)}));
+    a.plain("none", &["sh", "-c", &unheld], json!({}));
+    let (out, exited) = a.ended("x");
+    assert_eq!(out, "x\n", "{exited}");
+    assert_eq!(a.ended("y").0, "y\n");
+    assert_eq!(a.ended("none").0, "x\ny\n");
+    assert!(x.join("a").exists() && !y.join("a").exists());
+    assert!(y.join("b").exists() && !x.join("b").exists());
+    a.close();
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn supervised_turns_answer_paths_of_their_own_side_by_side() {
+    let machine = Machine::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let (one, two) = (root.join("one"), root.join("two"));
+    std::fs::write(&one, b"first\n").unwrap();
+    std::fs::write(&two, b"second\n").unwrap();
+    let asked = root.join("asked");
+    let mut a = machine.attach(Path::new(BIN), "600");
+    let mut b = machine.attach(Path::new(BIN), "600");
+    let reading = format!("cat {}; sleep 60", asked.display());
+    let started = a.call(
+        "turn.start",
+        json!({
+            "turn": "long",
+            "options": {
+                "plain": true,
+                "redirect": [format!("{}={}", asked.display(), one.display())],
+            },
+            "argv": ["sh", "-c", reading],
+            "env": {"PATH": "/usr/bin:/bin"},
+        }),
+    );
+    if let Some(error) = started.get("error") {
+        panic!("{error}");
+    }
+    let shortly = format!("sleep 1; cat {}", asked.display());
+    b.plain(
+        "short",
+        &["sh", "-c", &shortly],
+        json!({"redirect": [format!("{}={}", asked.display(), two.display())]}),
+    );
+    let (out, exited) = b.ended("short");
+    assert_eq!(out, "second\n", "{exited}");
+    assert_eq!(exited["exit_code"], 0);
+    a.ok("turn.signal", json!({"turn": "long", "sig": 9}));
+    let (out, exited) = a.ended("long");
+    assert_eq!(out, "first\n");
+    assert!(
+        exited["exit_code"] == 137 || exited["signal"] == 9,
+        "{exited}"
+    );
+    a.close();
+    b.close();
+}
+
+#[test]
+fn an_idle_cog_ends() {
+    let machine = Machine::new();
+    let a = machine.attach(Path::new(BIN), "1");
+    let pid = a.hello["pid"].as_i64().unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(alive(pid), "not idle while a channel is open");
+    a.close();
+    assert!(gone_within(pid, Duration::from_secs(20)), "still running");
+    assert!(!machine.hmz().join("cog.sock").exists());
+}
+
+#[test]
+fn a_cog_of_another_build_is_drained_and_replaced() {
+    let machine = Machine::new();
+    let shelf = tempfile::tempdir().unwrap();
+    let other = shelf.path().join("coganchor");
+    std::fs::copy(BIN, &other).unwrap();
+
+    let mut old = machine.attach(&other, "600");
+    let running = old.plain("t", &["sh", "-c", "sleep 2; echo done"], json!({}));
+    assert!(running["pid"].as_i64().is_some());
+    let mut new = machine.attach(Path::new(BIN), "600");
+    assert_ne!(old.hello["pid"], new.hello["pid"]);
+    assert_ne!(old.hello["digest"], new.hello["digest"]);
+    assert_eq!(machine.record()["pid"], new.hello["pid"]);
+
+    // The drained one runs the turn it has to its end, and then goes.
+    let (out, _) = old.ended("t");
+    assert_eq!(out, "done\n");
+    let old_pid = old.hello["pid"].as_i64().unwrap();
+    old.close();
+    assert!(
+        gone_within(old_pid, Duration::from_secs(20)),
+        "drained one stayed"
+    );
+    new.plain("u", &["true"], json!({}));
+    assert_eq!(new.ended("u").1["exit_code"], 0);
+    new.close();
+}
+
+#[test]
+fn a_connection_that_is_no_control_channel_is_closed() {
+    let machine = Machine::new();
+    let a = machine.attach(Path::new(BIN), "600");
+    let mut stranger = UnixStream::connect(machine.hmz().join("cog.sock")).unwrap();
+    stranger
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stranger
+        .write_all(b"{\"hello\": \"something else\"}\n")
+        .unwrap();
+    let mut said = String::new();
+    let read = BufReader::new(&stranger).read_line(&mut said).unwrap();
+    assert_eq!(read, 0, "{said}");
+    a.close();
+}

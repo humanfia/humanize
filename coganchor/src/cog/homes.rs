@@ -234,7 +234,10 @@ fn user_home(environ: &HashMap<String, String>) -> String {
     if let Some(home) = environ.get("HOME").filter(|one| !one.is_empty()) {
         return home.clone();
     }
-    if let Some(home) = std::env::var("HOME").ok().filter(|one| !one.is_empty()) {
+    if let Some(home) = crate::fence::seat::var_os("HOME")
+        .and_then(|one| one.into_string().ok())
+        .filter(|one| !one.is_empty())
+    {
         return home;
     }
     nix::unistd::User::from_uid(nix::unistd::getuid())
@@ -305,7 +308,8 @@ pub fn build(virtual_home: &Virtual) -> io::Result<Home> {
 
 /// This process's environment, as Python's `os.environ` holds it (what is not UTF-8 left out).
 fn environment() -> HashMap<String, String> {
-    std::env::vars_os()
+    crate::fence::seat::vars_os()
+        .into_iter()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
         .collect()
 }

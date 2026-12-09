@@ -1,23 +1,24 @@
-//! Running a cog: a node of role `cog` the controller drives over its standard input and
-//! output, whose one turn [`turn`] runs end to end; or, `--plain`, a program run here as it
-//! is ([`crate::cog::plain`]).
+//! Running a cog: this user's shared cog of this machine (`--listen`), a node many controllers
+//! drive at once, each turn of each control channel run by [`crate::cog::turn`] on a thread of
+//! its own; or, `--plain`, a program run here as it is ([`crate::cog::plain`]).
 //!
-//! `--native` hands over to [`drive`]; otherwise: build the virtual home, resolve the agent and
-//! its state paths, prepare the mirror, and run the agent under the supervisor inside the lent
-//! credentials, walled where a fence is asked for, its work answered over the target edge.
-//! A turn's status is the agent's own; 127 where the native CLI is missing; 130 on ^C.
+//! A turn with a target: `--native` hands over to [`drive`]; otherwise build the virtual home,
+//! resolve the agent and its state paths, prepare the mirror, and run the agent under the
+//! supervisor inside the lent credentials, walled where a fence is asked for, its work
+//! answered over the target edge. A turn's status is the agent's own; 127 where the native CLI
+//! is missing; 130 where it was given up on.
 //!
 //! [`drive`]: crate::cog::drive
 
 use std::io;
-use std::os::fd::RawFd;
 use std::sync::Arc;
-use std::sync::atomic::AtomicI32;
 
-use crate::cli::CogArgs;
+use crate::cli::CogMode;
 use crate::client::RemoteClient;
-use crate::cog::config::{AnchorConfig, Refusal, os_said};
+use crate::cog::config::{AnchorConfig, os_said};
+use crate::cog::drive::Signals;
 use crate::exit;
+use crate::fence::seat::Seat;
 
 /// What a copy of the workspace that could not be made is said as (`UNMIRRORED`), which is
 /// also what a turn that failed for one is known by (`hmz.coganchor.backends.SIGNS`).
@@ -27,51 +28,82 @@ pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 pub const UNSUPERVISABLE: &str = "a mirrored session needs Linux on x86-64 or aarch64";
 
 /// Runs `coganchor cog`.
-pub fn main(args: CogArgs) -> i32 {
-    crate::log::init(args.log_level.as_deref(), "warning");
-    if args.plain {
-        return crate::cog::plain::main(&args);
+pub fn main(mode: CogMode) -> i32 {
+    crate::log::init(mode.log_level.as_deref(), "warning");
+    match &mode.listen {
+        Some(listen) => shared(&mode, listen),
+        None => crate::cog::plain::main(&mode),
     }
-    if args.command.is_empty() {
-        return usage("no agent given; try `coganchor cog --control stdio claude`");
-    }
-    // Settings no turn could run under are refused as the node starts.
-    match AnchorConfig::settle(&args) {
-        Ok(_) => {}
-        Err(Refusal::Usage(said)) => return usage(&said),
-        Err(Refusal::Failed(said)) => return exit::failed(said),
-    }
-    control(args)
 }
 
-/// `coganchor cog --control stdio`: a node the controller drives, its one turn run by
-/// [`crate::cog::turn::CogOps`] over the target edge. One runtime thread, the fewest a
-/// supervisor forked from it can inherit.
-fn control(args: CogArgs) -> i32 {
-    use crate::node::control::{Ops, Start};
+/// `coganchor cog --listen unix:PATH`: the user's shared cog of this machine.
+fn shared(mode: &CogMode, listen: &str) -> i32 {
+    use crate::node::control::{Many, Start};
+    use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
     use crate::node::edges::{Role, Wiring};
     use crate::node::wiring;
-    let channel = match crate::anchor::listen::stdio_fds() {
-        Ok(channel) => channel,
-        Err(error) => return exit::failed(error),
+
+    let socket = match socket_of(listen) {
+        Ok(socket) => socket,
+        Err(status) => return status,
     };
-    let state = match crate::cog::turn::state_dirs(&args) {
-        Ok(state) => state,
-        Err(said) => return usage(&said),
+    let idle = match idle_of(mode.idle) {
+        Ok(idle) => idle,
+        Err(status) => return status,
     };
-    let ops: Arc<dyn Ops> = Arc::new(crate::cog::turn::CogOps::new(args));
-    let start = Start {
-        kind: Role::Cog,
-        exports: None,
-        about: crate::node::control::about(),
-        ops: Some(ops),
+    let Some(record) = mode.record.clone() else {
+        // clap holds --listen to a --record.
+        return exit::USAGE;
     };
-    let wiring = Wiring {
-        psk: wiring::psk(),
-        p2p: Some(wiring::p2p()),
-        deliver: Arc::new(move |edge| crate::cog::turn::deliver(edge, state.clone())),
+    let daemon = Daemon {
+        socket,
+        record,
+        idle,
     };
-    crate::node::control::main(start, wiring, channel, false)
+    daemon.run(|| {
+        // The subreaper of everything its turns start, which it collects as it goes: a daemon
+        // a turn's program forked off is still one the cog may take a descriptor of, as Yama
+        // asks, and never a zombie of nobody's.
+        #[cfg(target_os = "linux")]
+        // SAFETY: prctl with integer arguments.
+        if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } != 0 {
+            return Err(format!(
+                "cannot collect what its turns leave behind: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        let start = Start {
+            kind: Role::Cog,
+            exports: None,
+            about: crate::anchor::listen::anchor_about(),
+            ops: None,
+        };
+        let wiring = Wiring {
+            psk: wiring::psk(),
+            p2p: Some(wiring::p2p()),
+            // Never called: each channel's edges are delivered to its own operations.
+            deliver: Arc::new(|_| Box::pin(async {})),
+        };
+        let wired = Arc::new(|wiring: &Wiring| {
+            let channel = crate::cog::turn::CogOps::new();
+            let deliver = {
+                let channel = Arc::clone(&channel);
+                Arc::new(move |edge| channel.deliver(edge))
+            };
+            let ops: Arc<dyn crate::node::control::Ops> = Arc::new(channel);
+            let wiring = Wiring {
+                deliver,
+                ..wiring.clone()
+            };
+            (ops, wiring)
+        });
+        Ok(Hosted {
+            many: Many::wired(start, wiring, wired),
+            stop: Box::new(Many::end_all),
+            reaps: true,
+            greeted: true,
+        })
+    })
 }
 
 /// Writes `error: <said>` and usage to standard error, as argparse's `parser.error` does, and
@@ -95,30 +127,33 @@ pub(crate) fn usage(said: &str) -> i32 {
 #[error("interrupted")]
 pub struct Interrupted;
 
-/// The program's streams, and where its pid is told once it runs.
-pub struct Stdio {
-    /// Its standard input, output and error.
-    pub fds: [RawFd; 3],
-    /// Whether those are a terminal.
-    pub terminal: bool,
-    pub started: Arc<AtomicI32>,
-}
-
-/// Runs the turn: the agent, against the target `client` reaches, returning its own status.
+/// Runs a turn with a target: the agent, against the target `client` reaches, in `seat`, sent
+/// `signals`; returns its own status.
 pub fn turn(
     config: &AnchorConfig,
     client: Arc<RemoteClient>,
-    stdio: &Stdio,
+    seat: &Seat,
+    signals: &Signals,
 ) -> anyhow::Result<i32> {
+    let stdio = seat
+        .stdio
+        .ok_or_else(|| anyhow::anyhow!("a turn runs on streams of its own"))?;
     // Answered before a mirror is so much as looked at: driving the CLI on the target needs
     // no ptrace and no shadow.
     let ran = if config.native {
-        crate::cog::drive::drive(config, &config.command, &client, stdio.fds)
+        crate::cog::drive::drive(
+            config,
+            &config.command,
+            &client,
+            stdio,
+            &seat.environ(),
+            signals,
+        )
     } else if config.elsewhere().map_err(anyhow::Error::msg)? {
         // The controller starts a harness on another machine there, as a cog of its own.
         anyhow::bail!("the harness must be local here: the controller places a harness elsewhere")
     } else {
-        supervise(config, client, stdio)
+        supervise(config, client, seat)
     };
     match ran {
         Err(why) if is_interrupted(&why) => Ok(exit::INTERRUPTED),
@@ -139,7 +174,7 @@ fn is_interrupted(why: &anyhow::Error) -> bool {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 )))]
-fn supervise(_: &AnchorConfig, _: Arc<RemoteClient>, _: &Stdio) -> anyhow::Result<i32> {
+fn supervise(_: &AnchorConfig, _: Arc<RemoteClient>, _: &Seat) -> anyhow::Result<i32> {
     anyhow::bail!(UNSUPERVISABLE)
 }
 
@@ -149,15 +184,11 @@ fn supervise(_: &AnchorConfig, _: Arc<RemoteClient>, _: &Stdio) -> anyhow::Resul
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-fn supervise(
-    config: &AnchorConfig,
-    client: Arc<RemoteClient>,
-    stdio: &Stdio,
-) -> anyhow::Result<i32> {
+fn supervise(config: &AnchorConfig, client: Arc<RemoteClient>, seat: &Seat) -> anyhow::Result<i32> {
     use crate::cog::homes;
 
     let home = config.home.as_ref().map(homes::build).transpose()?;
-    let ran = supervised::supervised(config, home.as_ref(), client, stdio);
+    let ran = supervised::supervised(config, home.as_ref(), client, seat);
     if let Some(home) = home
         && let Err(why) = home.drop_home()
     {
@@ -180,7 +211,7 @@ mod supervised {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
-    use super::{Stdio, UNMIRRORED, os_said};
+    use super::{UNMIRRORED, os_said};
     use crate::client::RemoteClient;
     use crate::cog::config::{AnchorConfig, abspath};
     use crate::cog::homes::Home;
@@ -192,6 +223,7 @@ mod supervised {
     use crate::cog::statepaths;
     use crate::cog::supervisor::{Launch, Options, Supervisor};
     use crate::cog::walls::{Walls, overlay};
+    use crate::fence::seat::Seat;
     use crate::proto::path_within;
 
     /// `_supervised` (anchor.py:599-750): the agent here, supervised.
@@ -199,7 +231,7 @@ mod supervised {
         config: &AnchorConfig,
         home: Option<&Home>,
         client: Arc<RemoteClient>,
-        stdio: &Stdio,
+        seat: &Seat,
     ) -> anyhow::Result<i32> {
         let workspace = config.workspace.as_str();
         // Named on the command line right after the CLI's own name, for one no variable moves.
@@ -296,7 +328,7 @@ mod supervised {
             &shadow_root,
             &started_in,
             &[redirects, maps].concat(),
-            stdio,
+            seat,
         )
     }
 
@@ -311,7 +343,7 @@ mod supervised {
         shadow_root: &str,
         started_in: &str,
         redirects: &[(String, String)],
-        stdio: &Stdio,
+        seat: &Seat,
     ) -> anyhow::Result<i32> {
         let net = if config.net_remote {
             Some(NetProxy::new(client.clone(), &config.net_allow)?)
@@ -322,7 +354,7 @@ mod supervised {
         // started in: the `chdir` happens in the forked child, before anything may talk to the
         // target. So it is made here and left empty, for the agent's first look to fill in.
         std::fs::create_dir_all(started_in)?;
-        let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+        let mut env: Vec<(OsString, OsString)> = seat.environ();
         if let Some(home) = home {
             for (name, value) in home.environ() {
                 overlay(&mut env, name, value);
@@ -360,11 +392,12 @@ mod supervised {
             argv: agent.argv.clone(),
             env,
             cwd: PathBuf::from(started_in),
-            stdio: Some(stdio.fds),
-            terminal: stdio.terminal,
+            stdio: seat.stdio,
+            terminal: seat.terminal,
         };
         let options = Options {
-            started: Some(Arc::clone(&stdio.started)),
+            started: seat.started.clone(),
+            alone: false,
             private: config.private.clone(),
             writes: walls.as_ref().is_none_or(|walls| walls.writes),
             fence: walls.as_ref().map(|walls| walls.told.clone()),

@@ -43,7 +43,8 @@ use crate::fence::Fence;
 use crate::proto::{Meta, RemoteError, hello_fences, json};
 
 use local::{join, joined, normpath};
-use remote::{Interrupted, Io, Remote, SETTLING, Signals, Watched, drives, exchanged, ran};
+pub use remote::Signals;
+use remote::{Interrupted, Io, Remote, SETTLING, Watched, drives, exchanged, ran};
 use scripts::{BACK, FIND_PROGRAM, MAKE_SESSION, PACK, PATH_OF, READ_BACK, SCRIPT, SWEEP, Spec};
 use scripts::{WRITE_PRIVATELY, WRITE_WHOLE, sh};
 
@@ -61,13 +62,16 @@ const TILDE: &str = "~/";
 struct NotInstalled(String);
 
 /// Runs `command` natively on the target `client` reaches, its streams `stdio` (standard
-/// input, output and error), returning its status (127 where it is not installed there,
-/// having said so; 130 where it was given up on from the keyboard).
+/// input, output and error), on top of the target's own environment `env`, the turn's
+/// `signals` sent on to it; returns its status (127 where it is not installed there, having
+/// said so; 130 where it was given up on).
 pub fn drive(
     config: &AnchorConfig,
     command: &[OsString],
     client: &RemoteClient,
     stdio: [std::os::fd::RawFd; 3],
+    env: &[(OsString, OsString)],
+    signals: &Signals,
 ) -> anyhow::Result<i32> {
     let started_in = settled(config, command)?;
     // A sign-in that refreshes itself is held for the whole turn before anything is reached:
@@ -81,8 +85,6 @@ pub fn drive(
             true,
         )?)
     };
-    // Taken before the target is reached: a `^C` from here on gives the turn up tidied.
-    let signals = Signals::taken()?;
     let copied = |fd: std::os::fd::RawFd| -> std::io::Result<std::fs::File> {
         // SAFETY: the descriptor is the caller's, open for the turn's length; it is copied.
         let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
@@ -97,14 +99,14 @@ pub fn drive(
     driven(
         &Watched {
             remote: client,
-            signals: &signals,
+            signals,
         },
         config,
         command,
         &started_in,
         &config.target.describe(),
         &refreshing,
-        environ(),
+        environ(env),
         &home(),
         &mut io,
     )
@@ -123,10 +125,10 @@ fn settled(config: &AnchorConfig, command: &[OsString]) -> anyhow::Result<String
     Ok(started_in)
 }
 
-/// This process's environment, which the CLI runs with on top of the target's own.
-fn environ() -> Meta {
-    std::env::vars_os()
-        .map(|(name, value)| (json::from_os(&name), Value::from(json::from_os(&value))))
+/// The turn's environment, which the CLI runs with on top of the target's own.
+fn environ(env: &[(OsString, OsString)]) -> Meta {
+    env.iter()
+        .map(|(name, value)| (json::from_os(name), Value::from(json::from_os(value))))
         .collect()
 }
 

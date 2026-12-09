@@ -17,10 +17,10 @@ filesystem:
     - ${XDG_STATE_HOME}/hmz/shadows/*.json
     - ${XDG_STATE_HOME}/hmz/shadows/*.journal
     - ${XDG_STATE_HOME}/hmz/shadows/*.live
-    - "{arg:record}"  # the controller's or `anchor --listen`'s record, and <record>.lock
+    - "{arg:record}"  # the controller's, `anchor --listen`'s or `cog --listen`'s record, and <record>.lock
     - "{arg:record}.lock"
     - "{arg:record}.*.tmp"  # a record written aside, then renamed over it
-    - "{arg:record-stem}.log"  # `anchor --listen`'s log: the record with `.log` for its extension
+    - "{arg:record-stem}.log"  # `anchor --listen`'s or `cog --listen`'s log: the record with `.log` for its extension
     - ${XDG_RUNTIME_DIR}/hmz/anchor.json  # the shared anchor's record, lock and log, as `attach anchor` names them
     - ${XDG_RUNTIME_DIR}/hmz/anchor.json.lock
     - ${XDG_RUNTIME_DIR}/hmz/anchor.json.*.tmp
@@ -29,6 +29,14 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/anchor.json.lock
     - ${TMPDIR}/hmz-{uid}/anchor.json.*.tmp
     - ${TMPDIR}/hmz-{uid}/anchor.log
+    - ${XDG_RUNTIME_DIR}/hmz/cog.json  # the shared cog's record, lock and log, as `attach cog` names them
+    - ${XDG_RUNTIME_DIR}/hmz/cog.json.lock
+    - ${XDG_RUNTIME_DIR}/hmz/cog.json.*.tmp
+    - ${XDG_RUNTIME_DIR}/hmz/cog.log
+    - ${TMPDIR}/hmz-{uid}/cog.json
+    - ${TMPDIR}/hmz-{uid}/cog.json.lock
+    - ${TMPDIR}/hmz-{uid}/cog.json.*.tmp
+    - ${TMPDIR}/hmz-{uid}/cog.log
     - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/ssh
     - ${TMPDIR}/hmz-{uid}/docker-ssh/*/ssh
     - ${XDG_CACHE_HOME}/hmz/coganchor-*  # on a target, through its carrier program
@@ -50,6 +58,8 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/edge-*.sock
     - ${XDG_RUNTIME_DIR}/hmz/anchor.sock  # the shared anchor's, mode 0600
     - ${TMPDIR}/hmz-{uid}/anchor.sock
+    - ${XDG_RUNTIME_DIR}/hmz/cog.sock  # the shared cog's, mode 0600
+    - ${TMPDIR}/hmz-{uid}/cog.sock
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
@@ -67,7 +77,7 @@ filesystem:
     - "{fence:tmp}/"  # mode 0700
     - ${HOME}/**/  # missing directories of ~ a fence permits writing, mode 0700
     - "{arg:socket}"
-    - "{arg:listen}"  # `anchor --listen unix:PATH`, mode 0600
+    - "{arg:listen}"  # `anchor --listen unix:PATH` or `cog --listen unix:PATH`, mode 0600
     - "{file}.hmz-fetch"
     - "{file}.hmz-*.tmp"
   delete:
@@ -93,6 +103,8 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/edge-*.sock
     - ${XDG_RUNTIME_DIR}/hmz/anchor.sock  # as the shared anchor stops listening, or replaced by the next
     - ${TMPDIR}/hmz-{uid}/anchor.sock
+    - ${XDG_RUNTIME_DIR}/hmz/cog.sock  # as the shared cog stops listening, or replaced by the next
+    - ${TMPDIR}/hmz-{uid}/cog.sock
     - "{arg:record}.*.tmp"
     - "{file}.hmz-*.tmp"
     - "{client:exports}/**"  # an anchor's `fs.*`
@@ -111,12 +123,14 @@ network:
     - http://127.0.0.1:*  # the fence's proxy, as a fenced program reaches it
   listen:
     - unix://{arg:socket}  # the controller's
-    - tcp://127.0.0.1:*  # `anchor --control tcp:…`, TLS-PSK; the fence's HTTP proxy; a cog under `--net remote`
+    - tcp://127.0.0.1:*  # `anchor --control tcp:…`, TLS-PSK; the fence's HTTP proxy; a turn under `--net remote`
     - tcp://*:*  # `link.listen`, one port per edge, TLS-PSK
     - unix://${XDG_RUNTIME_DIR}/hmz/edge-*.sock
     - unix://${TMPDIR}/hmz-{uid}/edge-*.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/anchor.sock  # `anchor --listen`, the user's shared anchor of a machine
     - unix://${TMPDIR}/hmz-{uid}/anchor.sock
+    - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock  # `cog --listen`, the user's shared cog of a machine
+    - unix://${TMPDIR}/hmz-{uid}/cog.sock
     - unix://{arg:listen}
     - udp://*:*  # a p2p carrier's ICE host candidates
     - unix://{fence:relay}/out-*.sock  # a fence under bubblewrap that cuts the network
@@ -175,7 +189,7 @@ env:
     - HUMANIZE
     - HUMANIZE_TARGET
     - HUMANIZE_WORKSPACE
-    - "{client:env}"  # a client's `env`, on the program of `turns.start`, `procs.run` or `exec.start`
+    - "{client:env}"  # a client's `env`, on the program of `turns.start` (`turn.start`), `procs.run` or `exec.start`
     - "{arg:home-variable}"  # the variable `--home` names, on an agent with a virtual home
     - DOCKER_HOST  # removed, for an endpoint other than `local`
     - DOCKER_CONTEXT
@@ -185,7 +199,7 @@ env:
 
 subprocess:
   exec:
-    - "{client:argv}"  # a cog's, an anchor's, `procs.run`'s or `turns.start`'s program
+    - "{client:argv}"  # a turn's (`turn.start`), an anchor's, `procs.run`'s or `turns.start`'s program
     - "{arg:program}"  # `internal fence` and `cog --plain`
     - coganchor
     - /usr/bin/sandbox-exec
@@ -201,11 +215,15 @@ subprocess:
     - unix://{arg:socket}
     - unix://{client:local}  # the controller, splicing a connection `tunnel.listen` accepted
     - unix://{arg:at}  # `internal tools` and `internal cli`, reaching a flow
-    - stdio:{ssh,docker,container,srun,exec}  # `coganchor cog --control stdio`, `attach anchor` (or `anchor --control stdio`) on a target
+    - stdio:{ssh,docker,container,srun,exec}  # `attach cog`, `attach anchor` (or `anchor --control stdio`) on a machine
+    - stdio:coganchor  # `attach cog` and `attach anchor` on this machine, and what they read from the node they start
     - unix://${XDG_RUNTIME_DIR}/hmz/anchor.sock  # `attach anchor`, splicing its standard input and output to the shared anchor
     - unix://${TMPDIR}/hmz-{uid}/anchor.sock
-    - stdio:coganchor  # `attach anchor` reads `listening <pid>` and why it failed from the `anchor --listen` it starts
-    - signal:SIGUSR1  # `attach anchor`, to the pid of anchor.json: an anchor of another build, told to drain
+    - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock  # `attach cog`, splicing its standard input and output to the shared cog
+    - unix://${TMPDIR}/hmz-{uid}/cog.sock
+    - signal:SIGUSR1  # `attach anchor` and `attach cog`, to the pid of anchor.json or cog.json: a node of another build, told to drain
+    - signal:{client:sig}  # `turn.signal`, to a turn's program or its process group
+    - signal:SIGKILL  # to a turn's program and its process group as its channel ends, and what a plain turn left behind in its group
     - fd:{info-fd}  # bubblewrap's --info-fd
 
 system:
@@ -214,6 +232,6 @@ system:
   hardware: []
 
 observability:
-  stdout: false  # stdout is a control channel, or the controller's or shared anchor's `listening <pid>`
+  stdout: false  # stdout is a control channel, or the controller's, shared anchor's or shared cog's `listening <pid>`
   stderr: true
   endpoints: []
