@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from hmz.runtime.tracing.readers import dsh
+from hmz.harnessdrivers.builtin.dsh import traces as dsh
 from tests.unit.runtime.tracing.logs import ALL, jsonl
 
 T0 = 1_767_225_600

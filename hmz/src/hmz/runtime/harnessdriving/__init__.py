@@ -27,7 +27,7 @@ from .installing import RECORD, Installed, install, remove
 from .known import described, found, of
 from .known import forget as _unfound
 from .loaded import forget as _unloaded
-from .loaded import loaded
+from .loaded import loaded, site_of
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -53,6 +53,7 @@ __all__ = [
     "named",
     "of",
     "remove",
+    "site_of",
     "user",
 ]
 

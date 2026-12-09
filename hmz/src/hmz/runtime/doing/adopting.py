@@ -137,8 +137,6 @@ _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
     # A wire per agent of a session, of which the session's own is its `main` agent's.
     "kimi": (("sessions/*/session_*/agents/main/wire.jsonl",), _wired),
     "mcode": (("v2/sessions/*/*/*/*-session_*/messages.jsonl",), _encoded),
-    # A log per format generation, and only uncompressed, which is all its reader reads.
-    "dsh": (("sessions/*/*/session.v*.jsonl",), _within),
 }
 
 #: The harnesses a session of whose own is carried on in a chat: exactly those that keep a
@@ -150,7 +148,7 @@ CARRIED = ("claude", "codex", "grok", "pi", "omp", "qwen")
 HARNESSES = (*_LAID, "opencode", "mimo", "agy")
 
 #: What is installed of a harness that is a package of this Python and no program.
-_PACKAGES = {"dsh": "deepseek_harness"}
+_PACKAGES: dict[str, str] = {}
 
 #: Each file as it was last read, by its path: when it and its write-ahead log were written
 #: and their sizes, and what was read of it. A file that has not changed is not opened again.

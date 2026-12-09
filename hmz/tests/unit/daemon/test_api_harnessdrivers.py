@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 
 import hmz.coganchor.backends
-import hmz.runtime.envdriving
 import hmz.runtime.harnessdriving
 from hmz.daemon.api import harnessdrivers
 from hmz.rpc import Code, RpcError
@@ -63,10 +62,10 @@ def found(monkeypatch: pytest.MonkeyPatch) -> list[Found]:
     held = [Found()]
     monkeypatch.setattr(hmz.runtime.harnessdriving, "harnesses", lambda: held[-1])
 
-    def site(_one: object, _under: str = "backends") -> Path:
+    def site_of(_one: object) -> Path:
         return Path("/c/site")
 
-    monkeypatch.setattr(hmz.runtime.envdriving, "site", site)
+    monkeypatch.setattr(hmz.runtime.harnessdriving, "site_of", site_of)
 
     def loaded(one: Package) -> object:
         if one.id == "broken":

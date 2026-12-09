@@ -179,7 +179,9 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   driver ships hides a module hmz imports. `uv` must be on the daemon's `PATH`.
   `hmz harness-drivers install` installs them, and so does the first turn of a driver found in
   a workspace; until then, asking what the driver is refuses it rather than installing
-  anything.
+  anything. A driver of hmz's own has no site: its `dependencies` are the extra of hmz named
+  after it -- DeepSeek Harness's are `hmz[dsh]` -- installed with hmz, and what is missing of
+  them is said where the harness is offered, with the line that adds them.
 - A driver is loaded once per content of its `hmz.toml`: edit it and the next ask loads it
   again, its modules imported afresh.
 - A driver that will not load -- a module that will not import, an object that is no driver,

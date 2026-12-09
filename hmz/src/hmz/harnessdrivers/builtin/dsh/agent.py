@@ -11,6 +11,7 @@ read a `/`, `!` or `@` -- those would be its terminal interface's, which this dr
 from __future__ import annotations
 
 import contextlib
+import functools
 import importlib
 import io
 import json
@@ -31,22 +32,31 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol, Self, cast
 
 import yaml
 
-from hmz.coganchor import backends
-from hmz.coganchor.launch import spawnable
+from hmz.harnessdrivers.engine import (
+    AgentBase,
+    AgentConfig,
+    Event,
+    Failed,
+    Saying,
+    SessionBase,
+    Unrecoverable,
+    Usage,
+    Watchdog,
+    backends,
+    runs_elsewhere,
+    say,
+    skill_configuration,
+    spawnable,
+)
 
-from .base import AgentBase, SessionBase
-from .config import AgentConfig
-from .dsh_skills import configuration as skill_configuration
-from .event import Event, Failed, Saying, Unrecoverable, Usage, say
-from .watchdog import Watchdog
+from .profile import PROFILE, SDK
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.fence import Fence
-    from hmz.coganchor.gateway import Gateway
+    from hmz.harnessdrivers.engine import Fence, Gateway
     from hmz.model.accounts import Provider
 
 __all__ = ["DshAgent", "DshAgentConfig", "DshSession", "native_ready"]
@@ -137,7 +147,7 @@ _COMPACTION = ("compaction-basic", "command-compact")
 #:
 #: `web` is the seam a provider registers into and the tool calls; `web-search-deepseek` is
 #: the search provider, which reuses `DEEPSEEK_API_KEY` against DeepSeek's own
-#: Anthropic-shaped endpoint (`DEEPSEEK_SEARCH_BASE_URL`, which is why `backends.py` lists it
+#: Anthropic-shaped endpoint (`DEEPSEEK_SEARCH_BASE_URL`, which is why `profile.py` lists it
 #: among this backend's ambient variables); `web-fetch-http` is the fetch provider; and
 #: `tool-web` is what puts `web_search` and `web_fetch` in front of the model.
 _WEB = ("web", "web-search-deepseek", "web-fetch-http", "tool-web")
@@ -232,7 +242,7 @@ _GATEWAY_API_ENV = "DSH_GATEWAY_API"
 #: route a turn under it runs on and the wire protocol that route is told, written as the
 #: `!!js` expression the runtime evaluates for it -- None for a route that already knows its
 #: own. None of them is the stock DeepSeek adapter, which speaks
-#: DeepSeek's own dialect of chat completions (see the dsh profile in `backends.py` for what
+#: DeepSeek's own dialect of chat completions (see the dsh profile in `profile.py` for what
 #: it sends): pi-ai is the harness's generic client, and its hand-declared routes take
 #: exactly `openai-completions`, `openai-responses` and `anthropic-messages`. So:
 #:
@@ -252,28 +262,34 @@ _GATEWAYS: dict[str, tuple[str, str | None]] = {
     "gemini-gateway": ("google", None),
 }
 
-#: Which ways in an account a turn runs under may have been made by: all of dsh's own, read
-#: off its profile rather than written down again here. Every way `backends.py` declares for
-#: this backend asks for `DEEPSEEK_API_KEY` -- the key on its own, or a gateway's URL and the
-#: key that endpoint takes -- so every one of them can authenticate a turn, and a way it does
-#: not declare is an account made for something else: variables of somebody's own, or a login
-#: belonging to a CLI this is not. Derived rather than listed so that a way added to the
-#: profile is one a turn accepts without this file being touched. And every way through a
-#: local LiteLLM gateway besides, whose key is the gateway's rather than the account's.
-_WAYS = frozenset(
-    way.name
-    for one in backends.PROFILES
-    if one.name == "dsh"
-    for way in (*one.ways, *backends.routed(one))
-)
+
+@functools.cache
+def _ways() -> frozenset[str]:
+    """Which ways in an account a turn runs under may have been made by.
+
+    All of dsh's own, read off its profile rather than written down again here. Every way
+    `profile.py` declares for this backend asks for `DEEPSEEK_API_KEY` -- the key on its own,
+    or a gateway's URL and the key that endpoint takes -- so every one of them can
+    authenticate a turn, and a way it does not declare is an account made for something
+    else: variables of somebody's own, or a login belonging to a CLI this is not. Derived
+    rather than listed so that a way added to the profile is one a turn accepts without this
+    file being touched. And every way through a local LiteLLM gateway besides, whose key is
+    the gateway's rather than the account's.
+
+    Read when a turn first asks rather than when this module is imported: the ways through
+    the gateway are litellm's, and asking after litellm's profile asks every harness driver,
+    this one among them, which is still being loaded while its module is imported.
+    """
+    return frozenset(way.name for way in (*PROFILE.ways, *backends.routed(PROFILE)))
+
 
 #: Which of those ways a turn through the gateway runs on, as the route it is pointed at.
-_ROUTES = next(one.routes for one in backends.PROFILES if one.name == "dsh")
+_ROUTES = PROFILE.routes
 _REF = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _EXTRA = (
     "DeepSeek Harness is not installed in this Python environment, where it is the [dsh] "
     "extra rather than part of every install: uv sync --extra dsh from a checkout, or pip "
-    f"install '{backends.DSH_SDK}' 'python-dotenv>=1.2.3'"
+    f"install '{SDK}' 'python-dotenv>=1.2.3'"
 )
 _KEY_REQUIRED = (
     "DeepSeek Harness signs in with a key rather than a login and needs a DeepSeek API "
@@ -679,7 +695,7 @@ class DshSession(SessionBase):
         if provider is None:
             return
         key = provider.env.get(_API_KEY_ENV, "")
-        if provider.way not in _WAYS:
+        if provider.way not in _ways():
             # Said apart from a missing key, because the account may well hold one: an
             # account made by `gateway`, which these ways were once one of, is not carried
             # over to whichever of them it meant, and the way is what to make again.
@@ -934,14 +950,10 @@ class DshSession(SessionBase):
           agent the flow gave any. Each None where it is not so, and both for a runtime on
           another machine, where no path of this one's is: it runs as that machine's runs.
         """
-        from hmz.coganchor.anchor import elsewhere
-        from hmz.coganchor.backends import named
-
         anchor = self._agent.anchor
-        if anchor is not None and (anchor.native or elsewhere(anchor)):
+        if anchor is not None and (anchor.native or runs_elsewhere(anchor)):
             return None, None
-        profile = named("dsh")
-        assert profile is not None  # noqa: S101 -- dsh's own profile
+        profile = PROFILE
         try:
             environment = self._agent._environ()
         except ValueError:

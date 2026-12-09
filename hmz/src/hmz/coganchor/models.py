@@ -91,20 +91,16 @@ _LISTED = "list"
 #: What opencode and mimocode write after a model to say how much it holds.
 _ABOUT = " — "
 
-#: The advisory catalogue shipped by the official DeepSeek adapter. Its preview SDK has no
-#: model-list request, so where the account names no endpoint this is both what asking it
-#: answers and what a first prompt offers before there is a cache to read.
-_DSH_MODELS = ("deepseek-v4-flash", "deepseek-v4-pro")
-
-#: The same for Qwen Code, which has no command that lists what it runs: it is a client of an
-#: OpenAI-compatible endpoint, so the catalogue belongs to the account rather than to the CLI.
+#: The advisory catalogue of Qwen Code, which has no command that lists what it runs: it is
+#: a client of an OpenAI-compatible endpoint, so the catalogue belongs to the account rather
+#: than to the CLI.
 #: These are what it ships pointed at, for an account that names no endpoint of its own; one
 #: that does is answered by that endpoint, which is where its catalogue was all along.
 _QWEN_MODELS = ("qwen3-coder-plus", "qwen3-coder-flash")
 
 #: The backends whose catalogue is written down here rather than asked for, which is what a
-#: prompt offers before either has been asked.
-_ADVISORY = {"dsh": _DSH_MODELS, "qwen": _QWEN_MODELS}
+#: prompt offers before one has been asked. A harness driver's is its `Listing.advisory`.
+_ADVISORY = {"qwen": _QWEN_MODELS}
 
 #: MiniMax's own models as MiniMax Code 0.5.9's table has them, each with the rungs it takes.
 #: `mcode provider list` lists what has been added to it and nothing of its own -- the two
@@ -763,24 +759,6 @@ def _kimi(profile: Profile, run: Callable[..., str]) -> list[Model]:
     ]
 
 
-def _dsh(profile: Profile, _run: Callable[..., str]) -> list[Model]:
-    """The advisory catalogue shipped by the official DeepSeek Harness adapter.
-
-    The rc6 Python SDK has no model-list request. These are the two defaults its bundled
-    `@deepseek-ai/dsh-llm-deepseek` composition publishes; that adapter also accepts an
-    uncatalogued DeepSeek model id when one is named explicitly. An account that sets
-    `DEEPSEEK_BASE_URL` is answered by that endpoint instead and never reaches this.
-
-    Args:
-      profile: DeepSeek Harness's own.
-      _run: Unused because its SDK protocol exposes no catalogue method.
-
-    Returns:
-      The official adapter's advisory models, in its own order.
-    """
-    return [Model(name, profile.efforts, profile.swarms) for name in _ADVISORY["dsh"]]
-
-
 #: The providers litellm's own catalogue is read for: the ones its ways in give an account of.
 _LITELLM_PROVIDERS = frozenset(
     {
@@ -1263,7 +1241,6 @@ _READING: dict[str, Callable[[Profile, Callable[..., str]], list[Model]]] = {
     "claude": _claude,
     "codex": _codex,
     "cursor-agent": _cursor,
-    "dsh": _dsh,
     "grok": _grok,
     "kimi": _kimi,
     "litellm": _litellm,

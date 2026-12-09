@@ -14,7 +14,9 @@ agent (:class:`Moment`, :class:`Occasion`, :class:`Verdict` ...), the helpers th
 program as a turn of this run starts one (:func:`popen`, :func:`run`), a CLI's home built for
 one run (:func:`merged`, :func:`merger`), the preload that watches a Node CLI from inside
 (:func:`preloaded`), the flow's own tools served to a CLI (:class:`Toolbox`, :func:`serve`),
-and the session readers a trace is built of (:class:`Session`, :class:`Action`, ...).
+DeepSeek Harness's own skill provider as its user configured it, which the listing of its
+skills reads too (:func:`skill_configuration`), and the session readers a trace is built
+of (:class:`Session`, :class:`Action`, ...).
 
 Everything here is the very object Humanize's own drivers use, re-exported: a package
 importing it from here rather than from `hmz.coganchor` keeps working when the engine's
@@ -83,6 +85,9 @@ from hmz.coganchor.agents.config import (
     Unfenced,
     Unserved,
     anchored,
+)
+from hmz.coganchor.agents.dsh_skills import (
+    configuration as skill_configuration,  # dsh's stock skill provider, as it is configured
 )
 from hmz.coganchor.agents.event import (
     KINDS,
@@ -230,6 +235,7 @@ __all__ = [
     "serve",
     "settings",
     "signalled",
+    "skill_configuration",
     "snapshot",
     "spawnable",
     "summarize",

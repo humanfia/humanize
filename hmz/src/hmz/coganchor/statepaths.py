@@ -54,10 +54,6 @@ PROFILES: tuple[AgentProfile, ...] = (
         state_paths=("~/.cursor", "~/.local/share/cursor-agent"),
     ),
     AgentProfile(
-        name="dsh",
-        state_paths=("~/.dsh",),
-    ),
-    AgentProfile(
         name="grok",
         state_paths=("~/.grok",),
     ),
@@ -165,10 +161,6 @@ def profile_for(name: str) -> AgentProfile:
     packaged = _mirrored(basename)
     if packaged is not None:
         return AgentProfile(name=packaged[0], state_paths=packaged[1].state_paths)
-    # The Python SDK launches this bundled executable directly rather than through the
-    # `dsh` CLI, but it owns the same durable session state.
-    if basename.startswith("dsh-jsonrpc-agent-"):
-        return _BY_NAME["dsh"]
     return _BY_NAME.get(basename, AgentProfile(name=basename))
 
 

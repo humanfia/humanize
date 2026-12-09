@@ -62,12 +62,6 @@ _KINDS: dict[str, tuple[tuple[str, str], ...]] = {
         ("cache_read", "cache_read_input_tokens"),
         ("cache_write", "cache_creation_input_tokens"),
     ),
-    "dsh": (
-        ("input", "inputTokens"),
-        ("output", "outputTokens"),
-        ("cache_read", "cacheReadTokens"),
-        ("cache_write", "cacheWriteTokens"),
-    ),
     "codex": (
         ("input", "input_tokens"),
         ("output", "output_tokens"),
@@ -240,20 +234,6 @@ def _spent(
             # request where a row names no message.
             str(message.get("id") or row.get("requestId") or "") or None,
         )
-    if backend == "dsh":
-        if row.get("type") != "assistant/message":
-            return None, 0, {}, None
-        data: dict[str, Any] = row.get("data") or {}
-        message = data.get("message") or {}
-        source: dict[str, Any] = message.get("source") or {}
-        usage = data.get("usage") or {}
-        broken = _kinds(backend, usage)
-        return (
-            str(source.get("model") or "") or None,
-            int(sum(broken.values())),
-            broken,
-            None,
-        )
     if backend in ("mcode", "litellm"):
         # One record per message of the conversation, and an answer carries what the request
         # it came back on cost, under pi's names -- the cache beside the input, not inside it
@@ -333,8 +313,6 @@ def _written(backend: str, row: dict[str, Any]) -> float | None:
     """
     if (packaged := _tallying(backend)) is not None:
         return packaged.written(row)
-    if backend == "dsh":
-        return _moment(row.get("time"))
     if backend in ("mcode", "litellm"):
         said: dict[str, Any] = row.get("message") or {}
         return _moment(said.get("timestamp") or row.get("timestamp"))
