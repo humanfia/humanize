@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING
 
 from hmz.coganchor.backends import (
     DSH_SDK,
-    LITELLM_SDK,
     named,
     profiles,
     program,
@@ -45,7 +44,6 @@ __all__ = ["adding", "installable", "installed", "ready_to_open"]
 _EXTRAS = {
     "dsh": ("deepseek_harness", "dotenv"),
     "kimi": ("websockets",),
-    "litellm": ("litellm",),
 }
 
 #: What each backend behind an extra is missing when it is missing, and the packages of that
@@ -57,7 +55,6 @@ _LINES = {
         "Kimi Code is installed, but the websockets package is not",
         "'websockets>=15,<18'",
     ),
-    "litellm": ("litellm is not installed", f"'{LITELLM_SDK}'"),
 }
 
 
@@ -177,10 +174,10 @@ def _has_extra(backend: str) -> bool:
 
 def _is_here(backend: str) -> bool:
     """Whether the program a backend's turns are taken by is on this machine."""
-    # dsh is driven through its SDK rather than its CLI, and litellm is a model called from
-    # this process, so for neither is there a program to look for.
+    # dsh is driven through its SDK rather than its CLI, so there is no program to look for;
+    # nor for a harness driver that starts none, as litellm, a model called from this process.
     said = _installing(backend)
-    if said.programless if said is not None else backend in ("dsh", "litellm"):
+    if said.programless if said is not None else backend == "dsh":
         return True
     # A CLI somebody added is started by the command they gave rather than by its own name.
     if (added := speaking().get(backend)) is not None:
@@ -212,8 +209,6 @@ def ready_to_open(backend: str, where: Path) -> bool:
     said = _installing(backend)
     if said is not None:
         return said.ready(where) if said.ready is not None else True
-    if backend == "litellm":
-        return False
     if backend != "dsh":
         return True
 

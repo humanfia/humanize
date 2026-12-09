@@ -69,7 +69,6 @@ from .hooks import (
 )
 from .human import HumanAgent, HumanSession
 from .kimi import KimiCodeCLIAgent, KimiCodeCLIAgentConfig, KimiCodeCLISession
-from .litellm import LiteLLMAgent, LiteLLMAgentConfig, LiteLLMSession
 from .mimo import MimoCodeAgent, MimoCodeAgentConfig, MimoCodeSession
 from .minimax import MiniMaxCodeAgent, MiniMaxCodeAgentConfig, MiniMaxCodeSession
 from .omp import OhMyPiAgent, OhMyPiAgentConfig, OhMyPiSession
@@ -91,7 +90,6 @@ DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "dsh": (DshAgent, DshAgentConfig),
     "grok": (GrokBuildAgent, GrokBuildAgentConfig),
     "kimi": (KimiCodeCLIAgent, KimiCodeCLIAgentConfig),
-    "litellm": (LiteLLMAgent, LiteLLMAgentConfig),
     "mcode": (MiniMaxCodeAgent, MiniMaxCodeAgentConfig),
     "mimo": (MimoCodeAgent, MimoCodeAgentConfig),
     "omp": (OhMyPiAgent, OhMyPiAgentConfig),
@@ -190,9 +188,6 @@ __all__ = [
     "KimiCodeCLIAgentConfig",
     "KimiCodeCLISession",
     "Ledger",
-    "LiteLLMAgent",
-    "LiteLLMAgentConfig",
-    "LiteLLMSession",
     "McpServer",
     "Meter",
     "MimoCodeAgent",

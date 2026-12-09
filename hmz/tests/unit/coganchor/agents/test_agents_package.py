@@ -18,7 +18,7 @@ from hmz.coganchor.agents import (
 from hmz.model.accounts import SWARM
 
 
-def test_every_driven_backend_is_a_known_cli_or_litellm() -> None:
+def test_every_driven_backend_is_a_known_cli() -> None:
     assert set(DRIVEN) == {
         "agy",
         "claude",
@@ -27,7 +27,6 @@ def test_every_driven_backend_is_a_known_cli_or_litellm() -> None:
         "dsh",
         "grok",
         "kimi",
-        "litellm",
         "mcode",
         "mimo",
         "omp",

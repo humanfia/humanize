@@ -14,18 +14,21 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import providers
-from hmz.coganchor.agents import (
-    Failed,
+from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
+    LOCAL_MAP,
     LiteLLMAgent,
     LiteLLMAgentConfig,
     LiteLLMSession,
+)
+from hmz.harnessdrivers.engine import (
+    Failed,
+    Fence,
+    ReflectiveCommand,
+    ReflectiveTool,
     SessionBase,
     Unrecoverable,
+    providers,
 )
-from hmz.coganchor.agents.litellm import LOCAL_MAP
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
-from hmz.coganchor.fence import Fence
 from hmz.model.accounts import Provider
 from tests.unit.coganchor.agents.doubles_core import Run
 

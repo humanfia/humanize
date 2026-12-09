@@ -94,8 +94,6 @@ def ways(cli: str) -> tuple[Way, ...]:
     ways = (
         packaged.accounting().ways
         if packaged is not None
-        else "own"
-        if profile.name == "litellm"
         else "routed"
         if profile.name == "dsh"
         else "any"
@@ -616,12 +614,13 @@ def routed(provider: Provider | None) -> bool:
 
     Returns:
       Whether it was made by one of the ways :func:`hmz.coganchor.backends.routed` makes, for
-      a backend other than litellm itself.
+      a backend other than one made by its own ways alone, as litellm is
+      (:func:`hmz.coganchor.backends.owned`).
     """
     return (
         provider is not None
-        and provider.cli != "litellm"
         and bool(backends.upstream(provider.way))
+        and not backends.owned(provider.cli)
     )
 
 

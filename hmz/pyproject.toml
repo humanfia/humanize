@@ -118,7 +118,8 @@ kimi = [
 # of it. So: every requirement of `litellm[proxy]` 1.105 but `rich` and `inquirerpy`, which are
 # that client's alone, and `websockets`, which only its realtime endpoints import and which the
 # `kimi` extra already brings at a release `litellm[proxy]` holds below. Move these together
-# with the `litellm` they were read off, and with `LITELLM_SDK` in `coganchor/backends.py`.
+# with the `litellm` they were read off, and with `LITELLM_SDK` in
+# `harnessdrivers/builtin/litellm/litellm_agent.py`, litellm's harness driver.
 litellm = [
     "litellm>=1.105",
     "apscheduler>=3.11.2,<4",

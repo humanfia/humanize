@@ -52,7 +52,7 @@ __all__ = [
     "ALIKE",
     "DSH_SDK",
     "FAULTS",
-    "LITELLM_SDK",
+    "LITELLM_WAYS",
     "ORDER",
     "PROFILES",
     "ROUTED",
@@ -72,6 +72,7 @@ __all__ = [
     "installing",
     "journalled",
     "named",
+    "owned",
     "profiles",
     "program",
     "reachable",
@@ -398,13 +399,117 @@ _MCODE = ("max", "xhigh", "high", "medium", "low")
 #: account was offered.
 _CURSOR = ("max", "xhigh", "extra-high", "high", "medium", "low", "minimal", "none")
 
-#: What litellm passes on as a reasoning effort, hardest first: its `reasoning_effort`, which it
-#: translates into each provider's own wording and leaves off for a model that takes none.
-_LITELLM = ("high", "medium", "low", "minimal", "none")
-
-#: The litellm the `[litellm]` extra installs, written the way somebody installing it by hand
-#: has to write it. It MUST be kept in step with `hmz/pyproject.toml`, the copy that binds.
-LITELLM_SDK = "litellm>=1.105"
+#: The ways litellm has in: its own key for each vendor it speaks, a gateway apiece for the
+#: two protocols it speaks to somebody else's endpoint, and the clouds. They are the ways an
+#: account of the `litellm` harness is made by, and -- each as a way through the local
+#: LiteLLM gateway, which is litellm's own proxy -- the ways into every backend that names
+#: :attr:`Profile.routes` (:func:`routed`). Written here rather than in the harness's driver
+#: because the gateway is this layer's, and every backend's ways are made of them.
+LITELLM_WAYS: tuple[Way, ...] = (
+    *(
+        Way(
+            name=f"{vendor}-key",
+            about=about,
+            asks=(Asked(env=env, about="the API key", secret=True),),
+        )
+        for vendor, env, about in (
+            (
+                "openai",
+                "OPENAI_API_KEY",
+                "an OpenAI API key, from the platform",
+            ),
+            (
+                "anthropic",
+                "ANTHROPIC_API_KEY",
+                "an Anthropic API key, from the console",
+            ),
+            (
+                "gemini",
+                "GEMINI_API_KEY",
+                "a Gemini API key, from Google AI Studio",
+            ),
+            ("xai", "XAI_API_KEY", "an xAI API key, from the console"),
+            ("openrouter", "OPENROUTER_API_KEY", "an OpenRouter API key"),
+            (
+                "deepseek",
+                "DEEPSEEK_API_KEY",
+                "a DeepSeek API key, from the platform",
+            ),
+            ("groq", "GROQ_API_KEY", "a Groq API key, from the console"),
+            (
+                "mistral",
+                "MISTRAL_API_KEY",
+                "a Mistral API key, from La Plateforme",
+            ),
+        )
+    ),
+    # A gateway apiece for the two protocols litellm speaks to somebody else's
+    # endpoint: the URL and the key, and the protocol said by the way. A turn names
+    # the id the gateway serves, and the driver puts the protocol in front of it.
+    Way(
+        name="openai-gateway",
+        about=(
+            "an endpoint speaking OpenAI's API -- a proxy, a router, another vendor"
+        ),
+        asks=(
+            Asked(env="LITELLM_GATEWAY_URL", about="where it is, as a URL"),
+            Asked(env="LITELLM_GATEWAY_KEY", about="the key it takes", secret=True),
+        ),
+        sets=(("LITELLM_GATEWAY_API", "openai"),),
+    ),
+    Way(
+        name="anthropic-gateway",
+        about=(
+            "an endpoint speaking Anthropic's Messages API -- a proxy, a router, "
+            "another vendor"
+        ),
+        asks=(
+            Asked(env="LITELLM_GATEWAY_URL", about="where it is, as a URL"),
+            Asked(env="LITELLM_GATEWAY_KEY", about="the key it takes", secret=True),
+        ),
+        sets=(("LITELLM_GATEWAY_API", "anthropic"),),
+    ),
+    # The clouds, each as the parameters litellm's provider for it takes: a turn
+    # names `bedrock/...`, `vertex_ai/...` or `azure/...`. The cloud's own sign-in --
+    # the AWS profile, gcloud's application default credentials -- is wherever that
+    # cloud's tools keep it.
+    Way(
+        name="bedrock",
+        about="models on Amazon Bedrock, under an AWS account of yours",
+        asks=(
+            Asked(env="AWS_PROFILE", about="the AWS profile to run as"),
+            Asked(env="AWS_REGION_NAME", about="the region", fixed="us-east-1"),
+        ),
+    ),
+    Way(
+        name="vertex",
+        about="models on Vertex AI, under a Google Cloud project of yours",
+        asks=(
+            Asked(env="VERTEXAI_PROJECT", about="the project id"),
+            Asked(
+                env="VERTEXAI_LOCATION",
+                about="the location",
+                fixed="us-central1",
+            ),
+        ),
+    ),
+    Way(
+        name="azure",
+        about="OpenAI's models on an Azure OpenAI resource of yours",
+        asks=(
+            Asked(
+                env="AZURE_API_BASE",
+                about="the resource, as a URL: https://<resource>.openai.azure.com",
+            ),
+            Asked(env="AZURE_API_KEY", about="the API key", secret=True),
+            Asked(
+                env="AZURE_API_VERSION",
+                about="the API version",
+                fixed="2024-10-21",
+            ),
+        ),
+    ),
+)
 
 #: Every backend Humanize drives, as each of them reported itself. Codex says which efforts
 #: each of its models takes and they differ, so they are written down as it gave them.
@@ -3661,160 +3766,6 @@ PROFILES = (
             ),
         ),
     ),
-    Profile(
-        name="litellm",
-        # Not a CLI: a model called from this process through litellm, chat completions over
-        # the conversation so far, with no tool but the flow's, no filesystem and no hook of
-        # the model's own. So nothing here is about a program -- there is none to find, start,
-        # put down or fence -- and everything is about the account and the conversation.
-        aliases=("litellm",),
-        installs=f"pip install '{LITELLM_SDK}'",
-        # The vendors' own APIs its key ways reach. A gateway's or a cloud's is wherever the
-        # account says, and a turn is never fenced anyway: it runs nothing to put one around.
-        hosts=(
-            "api.openai.com",
-            "api.anthropic.com",
-            "generativelanguage.googleapis.com",
-            "api.x.ai",
-            "openrouter.ai",
-            "api.deepseek.com",
-            "api.groq.com",
-            "api.mistral.ai",
-        ),
-        # A home of Humanize's own rather than a CLI's, for the conversations of an agent no
-        # run drives: under the state Humanize keeps beside every agent's own, since a run
-        # keeps its own under the run. State rather than cache: a conversation deleted is one
-        # that can no longer be resumed.
-        home_var="XDG_STATE_HOME",
-        home_in="hmz/litellm",
-        home_dir=".local/state/hmz/litellm",
-        # Where releases up to 0.3.0 kept these conversations: under the cache.
-        formerly=((".cache/humanize/litellm", "litellm"),),
-        # One file a conversation, a JSON line a message, with what each answer spent on its
-        # line -- which is where the tally and the trace read it.
-        logs=("sessions/{ident}.jsonl",),
-        sessions=("sessions",),
-        told=True,
-        efforts=_LITELLM,
-        # A fork is the conversation's file copied under a new id, which any conversation
-        # can be.
-        forks=True,
-        # The one variable a gateway account is pointed by, which is what its catalogue is
-        # asked of.
-        endpoint="LITELLM_GATEWAY_URL",
-        # Each of these is passed on the call rather than set in the environment: a turn is
-        # a call in this process, whose environment is every turn's. With no account at all,
-        # litellm reads the variables it always reads -- `OPENAI_API_KEY` and the rest.
-        ways=(
-            *(
-                Way(
-                    name=f"{vendor}-key",
-                    about=about,
-                    asks=(Asked(env=env, about="the API key", secret=True),),
-                )
-                for vendor, env, about in (
-                    (
-                        "openai",
-                        "OPENAI_API_KEY",
-                        "an OpenAI API key, from the platform",
-                    ),
-                    (
-                        "anthropic",
-                        "ANTHROPIC_API_KEY",
-                        "an Anthropic API key, from the console",
-                    ),
-                    (
-                        "gemini",
-                        "GEMINI_API_KEY",
-                        "a Gemini API key, from Google AI Studio",
-                    ),
-                    ("xai", "XAI_API_KEY", "an xAI API key, from the console"),
-                    ("openrouter", "OPENROUTER_API_KEY", "an OpenRouter API key"),
-                    (
-                        "deepseek",
-                        "DEEPSEEK_API_KEY",
-                        "a DeepSeek API key, from the platform",
-                    ),
-                    ("groq", "GROQ_API_KEY", "a Groq API key, from the console"),
-                    (
-                        "mistral",
-                        "MISTRAL_API_KEY",
-                        "a Mistral API key, from La Plateforme",
-                    ),
-                )
-            ),
-            # A gateway apiece for the two protocols litellm speaks to somebody else's
-            # endpoint: the URL and the key, and the protocol said by the way. A turn names
-            # the id the gateway serves, and the driver puts the protocol in front of it.
-            Way(
-                name="openai-gateway",
-                about=(
-                    "an endpoint speaking OpenAI's API -- a proxy, a router, another vendor"
-                ),
-                asks=(
-                    Asked(env="LITELLM_GATEWAY_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="LITELLM_GATEWAY_KEY", about="the key it takes", secret=True
-                    ),
-                ),
-                sets=(("LITELLM_GATEWAY_API", "openai"),),
-            ),
-            Way(
-                name="anthropic-gateway",
-                about=(
-                    "an endpoint speaking Anthropic's Messages API -- a proxy, a router, "
-                    "another vendor"
-                ),
-                asks=(
-                    Asked(env="LITELLM_GATEWAY_URL", about="where it is, as a URL"),
-                    Asked(
-                        env="LITELLM_GATEWAY_KEY", about="the key it takes", secret=True
-                    ),
-                ),
-                sets=(("LITELLM_GATEWAY_API", "anthropic"),),
-            ),
-            # The clouds, each as the parameters litellm's provider for it takes: a turn
-            # names `bedrock/...`, `vertex_ai/...` or `azure/...`. The cloud's own sign-in --
-            # the AWS profile, gcloud's application default credentials -- is wherever that
-            # cloud's tools keep it.
-            Way(
-                name="bedrock",
-                about="models on Amazon Bedrock, under an AWS account of yours",
-                asks=(
-                    Asked(env="AWS_PROFILE", about="the AWS profile to run as"),
-                    Asked(env="AWS_REGION_NAME", about="the region", fixed="us-east-1"),
-                ),
-            ),
-            Way(
-                name="vertex",
-                about="models on Vertex AI, under a Google Cloud project of yours",
-                asks=(
-                    Asked(env="VERTEXAI_PROJECT", about="the project id"),
-                    Asked(
-                        env="VERTEXAI_LOCATION",
-                        about="the location",
-                        fixed="us-central1",
-                    ),
-                ),
-            ),
-            Way(
-                name="azure",
-                about="OpenAI's models on an Azure OpenAI resource of yours",
-                asks=(
-                    Asked(
-                        env="AZURE_API_BASE",
-                        about="the resource, as a URL: https://<resource>.openai.azure.com",
-                    ),
-                    Asked(env="AZURE_API_KEY", about="the API key", secret=True),
-                    Asked(
-                        env="AZURE_API_VERSION",
-                        about="the API version",
-                        fixed="2024-10-21",
-                    ),
-                ),
-            ),
-        ),
-    ),
 )
 
 
@@ -4304,7 +4255,6 @@ def routed(profile: Profile) -> tuple[Way, ...]:
     """
     if not profile.routes:
         return ()
-    held = next(one for one in harnesses() if one.name == "litellm")
     return tuple(
         Way(
             name=f"{ROUTED}{way.name}",
@@ -4312,8 +4262,28 @@ def routed(profile: Profile) -> tuple[Way, ...]:
             asks=way.asks,
             sets=way.sets,
         )
-        for way in held.ways
+        for way in LITELLM_WAYS
     )
+
+
+def owned(cli: str) -> bool:
+    """Whether an account of a backend is made by its own ways alone, as litellm's is.
+
+    A backend whose driver says so (:class:`~hmz.coganchor.harnessed.Accounting`, `own`) is
+    handed its account on the call rather than an environment, and its ways are litellm's
+    own: an account of it never goes through a local gateway, and its way names the litellm
+    way it is as it stands.
+
+    Args:
+      cli: The backend, by any name it answers to.
+
+    Returns:
+      Whether it is such a backend.
+    """
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(cli, harnessed.CanAccount)
+    return packaged is not None and packaged.accounting().ways == "own"
 
 
 def upstream(way: str) -> str:

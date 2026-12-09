@@ -367,7 +367,9 @@ an epic is going. A driver of the workspace's or hmz's own is not installed, and
 
 hmz's own drivers live in
 [`hmz/src/hmz/harnessdrivers/builtin/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin),
-one directory per harness. A harness hmz still drives itself has its driver in
+one directory per harness. One needing packages of this Python, as `litellm` needs litellm,
+takes them from hmz's extra of its name (`hmz[litellm]`) and lists no `dependencies`: those
+would be installed into a cache of the driver's own. A harness hmz still drives itself has its driver in
 `hmz/src/hmz/coganchor/agents/` and its facts in hmz's tables; `hmz harness-drivers list`
 shows it as `legacy`.
 

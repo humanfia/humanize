@@ -39,7 +39,6 @@ PRODUCTS: Mapping[str, str] = {
     "dsh": "DeepSeek Harness",
     "grok": "Grok Build",
     "kimi": "Kimi Code",
-    "litellm": "LiteLLM",
     "mcode": "MiniMax Code",
     "mimo": "MiMo Code",
     "omp": "Oh My Pi",
@@ -47,10 +46,6 @@ PRODUCTS: Mapping[str, str] = {
     "pi": "Pi",
     "qwen": "Qwen Code",
 }
-
-#: The driver that starts no program: a model called from the daemon's own process, which
-#: takes the flow's tools as functions alone and whose turns work in no environment.
-_NOWHERE = "litellm"
 
 #: The cache directory a package's dependencies are installed under.
 _UNDER = "harnessdrivers"
@@ -121,7 +116,6 @@ def _legacy(profile: Profile) -> dict[str, Any]:
         served = HARNESS_CAPABILITIES[HarnessKind(profile.name)]
     except (KeyError, ValueError):
         served = frozenset[type]()
-    nowhere = profile.name == _NOWHERE
     return {
         "id": profile.name,
         "name": PRODUCTS.get(profile.name, profile.name),
@@ -132,8 +126,8 @@ def _legacy(profile: Profile) -> dict[str, Any]:
         "object": "",
         "aliases": [one for one in profile.aliases if one != profile.name],
         "agent_mixins": sorted(_mixin(one) for one in served),
-        "reflective": ["mcp"] if nowhere else ["cli", "mcp"],
-        "environment": not nowhere,
+        "reflective": ["cli", "mcp"],
+        "environment": True,
         "dependencies": [],
         "requires_python": "",
         "url": "",
