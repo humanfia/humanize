@@ -31,13 +31,7 @@ __all__ = ["METHODS", "PRODUCTS", "described", "listed"]
 
 #: The product each of Humanize's own harness drivers that is not a package yet drives, whose
 #: `hmz.toml` would say it as `name`: what the interfaces call a harness, by its id.
-PRODUCTS: Mapping[str, str] = {
-    "litellm": "LiteLLM",
-}
-
-#: The driver that starts no program: a model called from the daemon's own process, which
-#: takes the flow's tools as functions alone and whose turns work in no environment.
-_NOWHERE = "litellm"
+PRODUCTS: Mapping[str, str] = {}
 
 
 def _loads(one: Package) -> str:
@@ -105,7 +99,6 @@ def _legacy(profile: Profile) -> dict[str, Any]:
         served = HARNESS_CAPABILITIES[HarnessKind(profile.name)]
     except (KeyError, ValueError):
         served = frozenset[type]()
-    nowhere = profile.name == _NOWHERE
     return {
         "id": profile.name,
         "name": PRODUCTS.get(profile.name, profile.name),
@@ -116,8 +109,8 @@ def _legacy(profile: Profile) -> dict[str, Any]:
         "object": "",
         "aliases": [one for one in profile.aliases if one != profile.name],
         "agent_mixins": sorted(_mixin(one) for one in served),
-        "reflective": ["mcp"] if nowhere else ["cli", "mcp"],
-        "environment": not nowhere,
+        "reflective": ["cli", "mcp"],
+        "environment": True,
         "dependencies": [],
         "requires_python": "",
         "url": "",

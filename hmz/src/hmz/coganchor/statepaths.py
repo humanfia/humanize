@@ -28,14 +28,7 @@ class AgentProfile:
     state_paths: tuple[str, ...] = ()
 
 
-PROFILES: tuple[AgentProfile, ...] = (
-    # litellm is a model called from this process rather than a program, and keeps nothing
-    # but the conversations Humanize writes for it.
-    AgentProfile(
-        name="litellm",
-        state_paths=("~/.local/state/hmz/litellm",),
-    ),
-)
+PROFILES: tuple[AgentProfile, ...] = ()
 
 _BY_NAME = {profile.name: profile for profile in PROFILES}
 

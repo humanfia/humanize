@@ -185,7 +185,7 @@ _DRAIN: Final = 30.0
 
 #: The harnesses driven as a package of this Python rather than as a program, by the module
 #: that says the package is installed.
-_PACKAGES: Final = {"litellm": "litellm"}
+_PACKAGES: Final[dict[str, str]] = {}
 
 #: The CLIs whose answer to a permission request carries no reason, which a refusal's reason
 #: is steered into the turn for instead.

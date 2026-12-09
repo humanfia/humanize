@@ -6,10 +6,11 @@ what came back. Which is what a flow wants where the work is the model's judgeme
 an agent's hands -- a reviewer that reads what it is shown, a classifier, a judge -- and it costs
 one request rather than a CLI starting up.
 
-The one tool a model here may have is a flow's own (:meth:`SessionBase.offers`), offered as a
-function the completion may call. A completion that calls some has each run here, in this
-process, and is sent again with what they answered, until one comes back calling none -- which
-is the turn's answer. A command line of the flow's is refused: there is no shell to run one in.
+The one tool a model here may have is a flow's own
+(:meth:`~hmz.harnessdrivers.engine.SessionBase.offers`), offered as a function the completion
+may call. A completion that calls some has each run here, in this process, and is sent again
+with what they answered, until one comes back calling none -- which is the turn's answer.
+A command line of the flow's is refused: there is no shell to run one in.
 
 The conversation is a file of Humanize's own, one JSON line per message under the directory
 this agent keeps its sessions in, so a turn after the first is the file read back and the
@@ -45,13 +46,21 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Protocol, cast
 
-from hmz.coganchor import backends, gateway
-
-from .base import _IN_SHAPE, AgentBase, SessionBase
-from .config import AgentConfig
-from .event import Event, Failed, Saying, Unrecoverable, Usage, say
-from .tools import serve
-from .watchdog import Watchdog
+from hmz.harnessdrivers.engine import (
+    IN_SHAPE,
+    AgentBase,
+    AgentConfig,
+    Event,
+    Failed,
+    Saying,
+    SessionBase,
+    Unrecoverable,
+    Usage,
+    Watchdog,
+    gateway,
+    say,
+    serve,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -59,15 +68,18 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.faking import ReflectiveTool
-    from hmz.coganchor.fence import Fence
+    from hmz.harnessdrivers.engine import Fence, ReflectiveTool
 
-__all__ = ["LiteLLMAgent", "LiteLLMAgentConfig", "LiteLLMSession"]
+__all__ = ["LITELLM_SDK", "LiteLLMAgent", "LiteLLMAgentConfig", "LiteLLMSession"]
+
+#: The litellm the `[litellm]` extra installs, written the way somebody installing it by hand
+#: has to write it. It MUST be kept in step with `hmz/pyproject.toml`, the copy that binds.
+LITELLM_SDK = "litellm>=1.105"
 
 _EXTRA = (
     "litellm is not installed in this Python environment, where it is the [litellm] extra "
     "rather than part of every install: uv sync --extra litellm from a checkout, or pip "
-    f"install '{backends.LITELLM_SDK}'"
+    f"install '{LITELLM_SDK}'"
 )
 
 #: How long the endpoint may say nothing, in seconds, before the turn is given up on.
@@ -97,8 +109,8 @@ class LiteLLMAgentConfig(AgentConfig):
     The model is a litellm model string, its provider in front -- `openai/gpt-5`,
     `anthropic/claude-sonnet-4-5`, `bedrock/...` -- which is how litellm knows where to send it.
     Under an account a bare id is the account's provider's, as
-    :func:`hmz.coganchor.gateway.spelled` says: `gpt-5` under an OpenAI key is `openai/gpt-5`,
-    and under a gateway account it is sent in the protocol the account named.
+    :func:`hmz.harnessdrivers.engine.gateway.spelled` says: `gpt-5` under an OpenAI key is
+    `openai/gpt-5`, and under a gateway account it is sent in the protocol the account named.
     """
 
 
@@ -375,7 +387,7 @@ class LiteLLMSession(SessionBase):
         shape = json.dumps(schema.model_json_schema(), indent=2)
         return {
             **asked,
-            "content": f"{asked['content']}{_IN_SHAPE.format(schema=shape)}",
+            "content": f"{asked['content']}{IN_SHAPE.format(schema=shape)}",
         }
 
     def _answered(self, module: _LiteLLM, call: dict[str, object]) -> Iterator[object]:
@@ -806,9 +818,10 @@ def _answering(
 ) -> dict[str, object]:
     """Runs one tool the model called, here, and says what it answered as the model reads it.
 
-    Served as every backend's call of a flow's tool is (:func:`tools.serve`), in this process
-    and on the thread taking the turn: there is no CLI between the model and the flow, so
-    there is no bridge either, and the tool runs wherever the flow does. A call the tool
+    Served as every backend's call of a flow's tool is
+    (:func:`~hmz.harnessdrivers.engine.serve`), in this process and on the thread taking the
+    turn: there is no CLI between the model and the flow, so there is no bridge either, and
+    the tool runs wherever the flow does. A call the tool
     refuses, or one that names no tool, is answered to the model as what went wrong, for it
     to call again: a flow must not end because a model called one of its tools wrongly.
     """

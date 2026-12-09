@@ -58,17 +58,12 @@ from .hooks import (
     Verdict,
 )
 from .human import HumanAgent, HumanSession
-from .litellm import LiteLLMAgent, LiteLLMAgentConfig, LiteLLMSession
 from .tools import Toolbox
 
-#: What each coding agent CLI is driven by here, under the name a command line calls it --
-#: and litellm, which is a model called from this process rather than a CLI.
-#: One table rather than one apiece: whoever reads an `-a` builds an agent from it, and
-#: whoever offers the backends at a prompt asks what each of them can do, and neither should
-#: have to know that `codex` is a `CodexAgent` for itself.
-DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
-    "litellm": (LiteLLMAgent, LiteLLMAgentConfig),
-}
+#: What each coding agent CLI is driven by here, under the name a command line calls it, for
+#: a harness no harness driver answers. Every harness Humanize ships is a driver of its own
+#: now (:mod:`hmz.harnessdrivers.builtin`), so none is written down here.
+DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {}
 
 
 def driver(backend: str) -> tuple[type[AgentBase], type[AgentConfig]]:
@@ -139,9 +134,6 @@ __all__ = [
     "Hung",
     "Item",
     "Ledger",
-    "LiteLLMAgent",
-    "LiteLLMAgentConfig",
-    "LiteLLMSession",
     "McpServer",
     "Meter",
     "Moment",

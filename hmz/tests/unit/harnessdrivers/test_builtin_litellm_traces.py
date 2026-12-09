@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from hmz.runtime.tracing.readers import litellm
+from hmz.harnessdrivers.builtin.litellm import litellm_traces as litellm
 from tests.unit.runtime.tracing.logs import ALL, jsonl
 
 T0 = 1_767_225_600

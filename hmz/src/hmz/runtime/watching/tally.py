@@ -53,14 +53,7 @@ _EVERY = 1.0
 #: What each backend's log calls each kind of token. A kind is named the same thing wherever
 #: it is counted, so that one flow reading two backends reads one word for one thing -- and
 #: so that the prices, which are per kind, can be put against any of them.
-_KINDS: dict[str, tuple[tuple[str, str], ...]] = {
-    "litellm": (
-        ("input", "input"),
-        ("output", "output"),
-        ("cache_read", "cache_read"),
-        ("cache_write", "cache_write"),
-    ),
-}
+_KINDS: dict[str, tuple[tuple[str, str], ...]] = {}
 
 
 #: Where the cache writes a row says went to a cache kept for an hour are counted beside the
@@ -191,17 +184,6 @@ def _spent(
     """
     if (packaged := _tallying(backend)) is not None:
         return packaged.spent(row)
-    if backend == "litellm":
-        # One record per message of the conversation, written by Humanize in pi's shape: an
-        # answer carries what the request it came back on cost, under pi's names -- the cache
-        # beside the input, not inside it -- and the model that answered, which already
-        # carries the provider in front and is what it is counted against.
-        said: dict[str, Any] = row.get("message") or {}
-        if said.get("role") != "assistant":
-            return None, 0, {}, None
-        broken = _kinds(backend, said.get("usage") or {})
-        answering = f"{said.get('provider') or ''}/{said.get('model') or ''}".strip("/")
-        return answering or None, int(sum(broken.values())), broken, None
     return None, 0, {}, None
 
 
@@ -251,9 +233,6 @@ def _written(backend: str, row: dict[str, Any]) -> float | None:
     """
     if (packaged := _tallying(backend)) is not None:
         return packaged.written(row)
-    if backend == "litellm":
-        said: dict[str, Any] = row.get("message") or {}
-        return _moment(said.get("timestamp") or row.get("timestamp"))
     envelope: dict[str, Any] = row.get("envelope") or {}
     return _moment(row.get("timestamp") or envelope.get("timestamp"))
 

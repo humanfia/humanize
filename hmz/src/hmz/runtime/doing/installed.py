@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hmz.coganchor.backends import (
-    LITELLM_SDK,
     named,
     profiles,
     program,
@@ -41,16 +40,12 @@ __all__ = ["adding", "installable", "installed", "ready_to_open"]
 #: half an extra is a backend that starts and then stops somewhere further in. A backend
 #: named here without its extra is offered with the line that adds it rather than hidden,
 #: because somebody who has the CLI and not the package is owed the difference.
-_EXTRAS = {
-    "litellm": ("litellm",),
-}
+_EXTRAS: dict[str, tuple[str, ...]] = {}
 
 #: What each backend behind an extra is missing when it is missing, and the packages of that
 #: extra: the line for a Humanize installed from a repository or a checkout, which an index
 #: has no `hmz[...]` of.
-_LINES = {
-    "litellm": ("litellm is not installed", f"'{LITELLM_SDK}'"),
-}
+_LINES: dict[str, tuple[str, str]] = {}
 
 
 def installed(accounts: Accounts) -> dict[str, tuple[Model, ...]]:
@@ -169,10 +164,10 @@ def _has_extra(backend: str) -> bool:
 
 def _is_here(backend: str) -> bool:
     """Whether the program a backend's turns are taken by is on this machine."""
-    # litellm is a model called from this process, and a harness driver may say it starts no
-    # program either, so for neither is there a program to look for.
+    # A harness driver may say it starts no program -- litellm's, a model called from this
+    # process, does -- and then there is no program to look for.
     said = _installing(backend)
-    if said.programless if said is not None else backend == "litellm":
+    if said is not None and said.programless:
         return True
     # A CLI somebody added is started by the command they gave rather than by its own name.
     if (added := speaking().get(backend)) is not None:
@@ -203,6 +198,4 @@ def ready_to_open(backend: str, where: Path) -> bool:
       falls back to doing work with.
     """
     said = _installing(backend)
-    if said is not None:
-        return said.ready(where) if said.ready is not None else True
-    return backend != "litellm"
+    return said is None or said.ready is None or said.ready(where)

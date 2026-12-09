@@ -373,11 +373,13 @@ hmz's own drivers live in
 one directory per harness. `acp` is the protocol itself, the harness every CLI added by hand
 is driven as: its agent is the engine's `AcpAgent`, whose pieces (`ACP_*`, `acp_bridged`) are
 what a driver of a CLI speaking the protocol under its own name builds on, as Grok Build's
-(`grok/`) does. A harness hmz still drives itself has its driver in
-`hmz/src/hmz/coganchor/agents/` and its facts in hmz's tables; `hmz harness-drivers list`
-shows it as `legacy`.
+(`grok/`) does. One needing packages of this Python, as `dsh` and `litellm` do, takes them from
+hmz's extra of its id (`hmz[dsh]`, `hmz[litellm]`), installed with hmz, rather than from a
+cache of its own. Every harness hmz ships is a driver here. A harness hmz drove itself had its
+driver in `hmz/src/hmz/coganchor/agents/` and its facts in hmz's tables, and
+`hmz harness-drivers list` shows one as `legacy`; none is left.
 
-Moving one of those into a driver is adding its directory under `builtin/` -- the profile out
+Moving one of those into a driver was adding its directory under `builtin/` -- the profile out
 of `coganchor/backends.py`, the agent and config out of `coganchor/agents/`, and each table's
 entry as the record of the capability that replaces it -- and deleting every entry it had in
 the tables. The test `test_no_harness_is_both_a_builtin_driver_and_a_legacy_entry`

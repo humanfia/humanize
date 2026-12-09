@@ -137,7 +137,7 @@ ignore = [
 "hmz/src/hmz/coganchor/agents/base.py" = ["SLF001"]
 "hmz/src/hmz/harnessdrivers/builtin/codex/agent.py" = ["SLF001"]
 "hmz/src/hmz/harnessdrivers/builtin/kimi/kimi_agent.py" = ["SLF001"]
-"hmz/src/hmz/coganchor/agents/litellm.py" = ["SLF001"]
+"hmz/src/hmz/harnessdrivers/builtin/litellm/litellm_agent.py" = ["SLF001"]
 # And a watchdog and the session it is watching: it reads what the turn is riding and puts
 # that transport down, which is the session's own inside rather than anybody else's.
 "hmz/src/hmz/coganchor/agents/watchdog.py" = ["SLF001"]
