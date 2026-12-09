@@ -77,6 +77,7 @@ __all__ = [
     "CursorAgent",
     "DeepSeekHarnessAgent",
     "Deriving",
+    "DevinAgent",
     "Diff",
     "DockerEnv",
     "DockerEnvPool",
@@ -657,6 +658,7 @@ class HarnessKind(str, metaclass=_Harnesses):
     OMP: ClassVar[HarnessKind]
     AGY: ClassVar[HarnessKind]
     DSH: ClassVar[HarnessKind]
+    DEVIN: ClassVar[HarnessKind]
     LITELLM: ClassVar[HarnessKind]
     ACP: ClassVar[HarnessKind]
 
@@ -884,6 +886,9 @@ class AntigravityAgent(HarnessAgent, Protocol):
 
 class DeepSeekHarnessAgent(HarnessAgent, GoalCommandAgentMixin, Protocol):
     driver: ClassVar[str] = "dsh"
+
+class DevinAgent(HarnessAgent, Protocol):
+    driver: ClassVar[str] = "devin"
 
 class LiteLLMAgent(HarnessAgent, ForkAgentMixin, Protocol):
     """Takes no `env` or `harness_runtime`, and no `cli`-mode tools.

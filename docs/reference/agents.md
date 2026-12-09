@@ -74,6 +74,7 @@ Every harness is a harness driver: each below is one of Humanize's own, a packag
 | `mimo` | MiMo Code | `mimocode`, `mimo-code` | `MiMoCodeAgent` | `npm i -g @mimo-ai/cli` |
 | `cursor-agent` | Cursor CLI | `cursor-cli` | `CursorAgent` | `curl https://cursor.com/install -fsS \| bash` |
 | `mcode` | MiniMax Code | `minimax`, `minimax-code` | `MiniMaxCodeAgent` | `npm i -g @minimax-ai/code` |
+| `devin` | Devin CLI | `devin-cli` | `DevinAgent` | `curl -fsSL https://cli.devin.ai/install.sh \| bash` |
 | `litellm` | LiteLLM |  | `LiteLLMAgent` | `pip install 'litellm>=1.105'` |
 | any name | A CLI added over ACP | | `AcpAgent` | Added by its command. See [Gateways, LiteLLM and custom CLIs](/user/gateways). |
 
@@ -102,6 +103,7 @@ Three mixins name sets often needed together, and declaring one declares its par
 | `mimo` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
 | `cursor-agent` | `mcp`, `cli` |  |  |  |  | yes | yes |  |  |  |
 | `mcode` | `mcp`, `cli` |  |  |  |  | yes | yes |  |  |  |
+| `devin` | `mcp`, `cli` |  |  |  |  |  |  |  |  |  |
 | `litellm` | `mcp` |  |  |  |  |  |  |  | anywhere |  |
 | ACP CLI | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
 
@@ -122,6 +124,7 @@ Three mixins name sets often needed together, and declaring one declares its par
 | `mimo` | yes | yes | no | no | 900 s |
 | `cursor-agent` | no | no | no | no | 900 s |
 | `mcode` | no | no | no | no | 900 s |
+| `devin` | no | no | no | no | 900 s |
 | `litellm` | no | yes | no | no | 900 s |
 | ACP CLI | no | yes | no | no | 900 s |
 
@@ -148,6 +151,7 @@ Rungs are listed hardest first, using each harness's own names. Each model suppo
 | `mimo` | `xhigh`, `high`, `medium`, `low`, `minimal` |
 | `cursor-agent` | `max`, `xhigh`, `extra-high`, `high`, `medium`, `low`, `minimal`, `none` |
 | `mcode` | `max`, `xhigh`, `high`, `medium`, `low` |
+| `devin` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `none` |
 | `litellm` | `high`, `medium`, `low`, `minimal`, `none` |
 | ACP CLI | `as configured`; any word is accepted and none is sent |
 
@@ -364,6 +368,14 @@ One shared sign-in way applies across harnesses:
 | `key` | a MiniMax API key, from the platform | `mcode provider set-minimax-key` | `MCODE_PROVIDER_API_KEY`, `MAVIS_REGION` |
 | `openai-gateway` | an endpoint speaking OpenAI's API: a proxy, a router, another vendor | `mcode provider add --name gateway --base-url {MCODE_GATEWAY_URL} --api-format {MCODE_GATEWAY_FORMAT} --model {MCODE_GATEWAY_MODEL} --api-key-env MCODE_PROVIDER_API_KEY --use` | `MCODE_GATEWAY_URL`, `MCODE_PROVIDER_API_KEY`, `MCODE_GATEWAY_MODEL`, `MCODE_GATEWAY_FORMAT` |
 | `anthropic-gateway` | an endpoint speaking Anthropic's Messages API: a proxy, a router, another vendor | `mcode provider add --name gateway --base-url {MCODE_GATEWAY_URL} --api-format anthropic-messages --model {MCODE_GATEWAY_MODEL} --api-key-env MCODE_PROVIDER_API_KEY --use` | `MCODE_GATEWAY_URL`, `MCODE_PROVIDER_API_KEY`, `MCODE_GATEWAY_MODEL` |
+
+### devin
+
+| Way | What it is | Runs | Asks for |
+| --- | --- | --- | --- |
+| `login` | sign in to a Devin or Windsurf account, in a browser | `devin auth login` |  |
+| `token` | sign in by pasting a token, on a machine with no browser | `devin auth login --force-manual-token-flow` |  |
+| `key` | a Devin or Windsurf API key, read directly by devin acp |  | `WINDSURF_API_KEY` |
 
 ### litellm
 

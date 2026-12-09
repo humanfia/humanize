@@ -42,6 +42,7 @@ def test_a_bundle_fingerprint_must_be_a_pattern() -> None:
         ("grokbuild", "grok"),
         ("minimax-code", "mcode"),
         ("cursor-cli", "cursor-agent"),
+        ("devin-cli", "devin"),
     ],
 )
 def test_named_by_any_alias(said: str, name: str) -> None:

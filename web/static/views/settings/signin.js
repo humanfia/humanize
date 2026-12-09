@@ -124,6 +124,9 @@ const SAID = new Map([
   ['a MiniMax API key, from the platform', t('a MiniMax API key, from the platform')],
   ['where the key is from: en, for platform.minimax.io, or cn, for platform.minimaxi.com', t('where the key is from: en, for platform.minimax.io, or cn, for platform.minimaxi.com')],
   ['which of its APIs it speaks: openai-completions, for chat completions, or openai-responses, for responses', t('which of its APIs it speaks: openai-completions, for chat completions, or openai-responses, for responses')],
+  ['sign in to a Devin or Windsurf account, in a browser', t('sign in to a Devin or Windsurf account, in a browser')],
+  ['sign in by pasting a token, on a machine with no browser', t('sign in by pasting a token, on a machine with no browser')],
+  ['a Devin or Windsurf API key, read directly by devin acp', t('a Devin or Windsurf API key, read directly by devin acp')],
 ])
 
 /**

@@ -133,6 +133,7 @@ Each CLI writes its own credential files when running under the account:
 | `opencode`, `mimo` | `home/auth.json`, `home/mcp-auth.json` |
 | `cursor-agent` | `home/cli-config.json`, `config/cursor/auth.json`, `user/.cursor/auth.json` |
 | `mcode` | `home/config.yaml`, `home/auth` |
+| `devin` | `home/credentials.toml` |
 | `dsh`, `omp`, `qwen`, `litellm` | None |
 
 Removing the account deletes its directory.

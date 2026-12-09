@@ -121,6 +121,7 @@ Each harness has its own role type and supports specific mixins. The first colum
 | `agy` | `AntigravityAgent` | | | | | | | ✓ |
 | `cursor-agent` | `CursorAgent` | | | | | ✓ | | ✓ |
 | `mcode` | `MiniMaxCodeAgent` | | | | | ✓ | | ✓ |
+| `devin` | `DevinAgent` | | | | | | | ✓ |
 | `litellm` | `LiteLLMAgent` | | | | | | | ✓ |
 | `acp` | `AcpAgent` | | | | | | | ✓ |
 

@@ -42,6 +42,7 @@ CHEAPEST: dict[HarnessKind, str] = {
     HarnessKind.OMP: "deepseek/deepseek-v4-flash:low",
     HarnessKind.AGY: "gemini-3.8-flash-low:low",
     HarnessKind.DSH: "deepseek-v4-flash:off",
+    HarnessKind.DEVIN: "swe-2-1:low",
 }
 
 #: Why a harness cannot take this task at all, whatever is installed.
