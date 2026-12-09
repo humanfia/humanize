@@ -2,7 +2,8 @@
 
 The daemon is started by its first client (:func:`hmz.reach.local.start`) as a fresh interpreter
 running :mod:`hmz.daemon.detached`, in a session of its own and in the environment of that
-client; a host is started apart by its `coganchor host` instead (:mod:`hmz.daemon.hosts`).
+client; each host's flow runner is started apart by the daemon in the same way, and dials the
+daemon back (:mod:`hmz.daemon.hosts`).
 
 A daemon `hmz daemon serve` runs without a terminal, as the service `hmz daemon install` writes
 does, is handed a bare environment by its service manager, which misses the CLIs and keys a

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Humanize daemon session
-  version: 4.0.0
+  version: 4.1.0
   description: |
     The session transport of an hmz daemon, from the daemon's side. Every hmz interface is a
     client of a daemon over one session: a carrier (L0), TLS-PSK on an untrusted carrier (L1),
@@ -228,7 +228,7 @@ components:
       description: |
         The first call of a session is `session.hello` (otherwise -32600 `A client says
         session.hello first.`; a second one -32600 `This session has already said hello.`). It
-        takes `protocol` (SemVer; the protocol this document defines is 4.0.0),
+        takes `protocol` (SemVer; the protocol this document defines is 4.1.0),
         `client {name, kind}` and, optionally, `newest` (see openrpc.json). The daemon admits
         the same major version with a minor version no greater than its own, and refuses every
         other with 426, `data {protocol}`, the message being `` held for frontends by a newer

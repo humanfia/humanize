@@ -10,7 +10,7 @@ import { race, routeKind, trusted } from './routes.js'
 import { WRITES } from './writes.js'
 
 /** The protocol version this client speaks. */
-export const PROTOCOL = '4.0.0'
+export const PROTOCOL = '4.1.0'
 
 /**
  * How long a carrier and its `session.hello` may take, but while hmz is asked about or installed.

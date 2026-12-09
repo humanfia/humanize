@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
     from hmz.daemon.hosts import Hosted, Subscription
     from hmz.daemon.routing import Router
+    from hmz.daemon.sessions import Session
     from hmz.rpc import Call, Handler
 
 __all__ = ["ENV", "EPIC", "families", "methods"]
@@ -94,6 +95,12 @@ _NO_TERMINALS = (
 
 #: Why a session over a listener manages no secret.
 _SECRETS_TRUSTED = "Secrets are managed over a trusted route."
+
+#: What a flow runner says it is in `session.hello`.
+RUNNER = "runner"
+
+#: Why a session that is no runner's on this daemon's socket is refused `runners.hello`.
+_RUNNERS_LOCAL = "Only a runner on this daemon's own socket says hello as a runner."
 
 
 #: The states of a host whose chat is going.
@@ -206,6 +213,8 @@ class _Methods:
             raise _refused(403, "This link is Ai-chan's.")
         if session.reach is None and kind == KIND:
             raise _refused(403, "Only Ai-chan says hello as ai-chan.")
+        if kind == RUNNER and not _local(session):
+            raise _refused(403, _RUNNERS_LOCAL)
         if session.reach is not None:
             name = f"Ai-chan#{session.reach.id}"
         session.name, session.kind = name, kind
@@ -217,6 +226,25 @@ class _Methods:
             "newer": _newer(learning=call.params.get("newest") is True),
             "device": session.device,
         }
+
+    def runners_hello(self, call: Call) -> dict[str, Any]:
+        """Takes the session on as the link of the runner that said it.
+
+        Raises:
+          RpcError: 403 off a session that is not a runner's on this daemon's socket; 409 where
+            another runner holds that workspace and slot here already, or the runner speaks
+            another protocol.
+        """
+        from hmz.rpc import PROTOCOL
+
+        session = self._router.session(call)
+        if session.kind != RUNNER or not _local(session):
+            raise _refused(403, _RUNNERS_LOCAL)
+        said = str(call.params["protocol"])
+        if said.split(".", maxsplit=1)[0] != PROTOCOL.split(".")[0]:
+            raise _refused(409, f"This daemon speaks protocol {PROTOCOL}, not {said}.")
+        self._router.runs(call)
+        return {}
 
     def _secrets(self, call: Call, change: str) -> Any:
         """Generates, rotates or revokes the secret a call names, off a trusted session alone.
@@ -722,6 +750,7 @@ class _Methods:
             "hosts.status": self.hosts_status,
             "hosts.detach": self.hosts_detach,
             "hosts.stop": self.hosts_stop,
+            "runners.hello": self.runners_hello,
             "epic.attach": self.attach,
             **{f"epic.{do}": self.epic(do) for do in EPIC},
             **{f"env.{do}": self.env(f"env.{do}") for do in ENV},
@@ -737,6 +766,11 @@ class _Methods:
             "chat.delete": self.chat_delete,
             "chat.agent": self.chat_agent,
         }
+
+
+def _local(session: Session) -> bool:
+    """Whether a session came in on this daemon's own socket, which only its user reaches."""
+    return session.trusted and session.reach is None and session.device == "local"
 
 
 def methods(router: Router, families: Mapping[str, Handler]) -> dict[str, Handler]:

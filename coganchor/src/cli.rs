@@ -1,4 +1,4 @@
-//! The command line: `coganchor cog | anchor | host | controller | internal {fence, cred,
+//! The command line: `coganchor cog | anchor | controller | internal {fence, cred,
 //! able, tools, cli}`.
 //!
 //! `cog` takes every option `hmz internal anchor` takes, with the same defaults; `anchor` is `hmz internal anchor serve`.
@@ -28,8 +28,6 @@ pub enum Mode {
     Cog(CogArgs),
     /// On the machine the work lands on: carry out what a cog asks for.
     Anchor(AnchorArgs),
-    /// Apart from whatever starts it: run PROGRAM, handing it every connection to SOCKET.
-    Host(HostArgs),
     /// Apart from whatever starts it: serve the controller API on SOCKET, to this user alone.
     Controller(ControllerArgs),
     /// Programs coganchor and Humanize start for themselves.
@@ -174,30 +172,6 @@ pub struct AnchorArgs {
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
-}
-
-/// `coganchor host`: a program held apart from its starter, reached through a socket.
-#[derive(Clone, Debug, Args)]
-pub struct HostArgs {
-    /// The Unix-domain socket every connection to the program is made on.
-    #[arg(long, value_name = "PATH")]
-    pub socket: PathBuf,
-    /// The JSON record of the host; `<PATH>.lock` is its lock.
-    #[arg(long, value_name = "PATH")]
-    pub record: PathBuf,
-    /// How long a stopped program is given before it is killed.
-    #[arg(long, default_value_t = 20.0, value_name = "SECONDS")]
-    pub stop_wait: f64,
-    /// One of debug, info, warning, error (default: warning).
-    #[arg(long, value_parser = crate::log::LEVELS)]
-    pub log_level: Option<String>,
-    /// The program to run and its arguments, after --.
-    #[arg(
-        trailing_var_arg = true,
-        allow_hyphen_values = true,
-        value_name = "COMMAND"
-    )]
-    pub command: Vec<OsString>,
 }
 
 /// `coganchor controller`: the one way the daemon side reaches cogs and anchors.

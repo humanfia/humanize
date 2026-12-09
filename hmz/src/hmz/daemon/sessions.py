@@ -219,6 +219,8 @@ class Session:
       subs: Its epic subscriptions, by `sub`.
       notices: The notices subscriptions it opened, by `sub`.
       reach: The reach of the Ai-chan conversation whose scoped link it came over, or None.
+      runner: The host whose runner the session is, once it said `runners.hello`, or None:
+        from then on, what comes over it is the runner's link, which no method serves.
     """
 
     def __init__(
@@ -239,6 +241,7 @@ class Session:
         self.subs: dict[str, Any] = {}
         self.notices: set[str] = set()
         self.reach = reach
+        self.runner: Any = None
         self._count = 0
 
     @property

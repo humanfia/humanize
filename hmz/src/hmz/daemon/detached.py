@@ -1,27 +1,26 @@
-"""This machine's daemon as :func:`hmz.reach.local.start` starts it, or one host's worker.
+"""This machine's daemon as :func:`hmz.reach.local.start` starts it, or one flow runner.
 
 Run as `python -Pm hmz.daemon.detached <telling> daemon`, `telling` the descriptor to say it is
-listening on; or, under a `coganchor host` of its own, as `... worker <workspace> <slot>`, which
-finds the pair its connections are handed over on as descriptor 3, or, where it is the settle
-run of a worker that died, is told how that one ended by `--settle=<status>` after them. Never
-imported: it is a process's first frame.
+listening on; or, as the daemon starts one, as `... runner <workspace> <slot> <telling>`, which
+takes the record of that workspace and slot, says on `telling` that it runs, and dials the
+daemon's socket (:mod:`hmz.daemon.carrying`). Either forks once more first, so that it leads no
+session and is nobody's child. Never imported: it is a process's first frame.
 """
 
 from __future__ import annotations
 
 import contextlib
+import fcntl
+import json
 import os
 import signal
 import sys
 import threading
+import time
 
 #: How long a host process that is done is given to finish backing its epics up before it
 #: goes: within what a stop waits for it, so that a stop is never taken for one that failed.
 BACKING = 15.0
-
-
-#: The descriptor `coganchor host` hands a worker its end of the pair on.
-_PAIR = 3
 
 
 class _Terminated(BaseException):
@@ -40,9 +39,7 @@ def _hosts_in(workspace: str, slot: str) -> None:
       workspace: The workspace.
       slot: Which of the workspace's hosts.
     """
-    import socket
-
-    from hmz.daemon.carrying import Printed, handed, keeps, serves
+    from hmz.daemon.carrying import Printed, keeps, serves
     from hmz.runtime import Holding, Host
 
     os.chdir(workspace)
@@ -72,8 +69,7 @@ def _hosts_in(workspace: str, slot: str) -> None:
 
     with contextlib.suppress(OSError, ValueError):
         signal.signal(signal.SIGTERM, closes)
-    pair = socket.socket(fileno=_PAIR)
-    serves(held, workspace, handed(pair), slot=slot)
+    serves(held, workspace, slot=slot)
     # A backup of the last epic still going is let finish, for so long: nothing waits on it.
     hmz.backups.wait(BACKING)
 
@@ -82,33 +78,76 @@ def _reaches_coganchor_as(kind: str) -> None:
     """Says what this process is to this machine's `coganchor controller`.
 
     The controller is started as this process first needs it, and is left running as this
-    process goes: the host workers it serves outlive the daemon.
+    process goes: the runners it serves outlive the daemon. A runner says it is a `worker`,
+    which is what the controller calls one.
     """
     from hmz.coganchor import controller
 
-    controller.acting_as("worker" if kind == "worker" else "daemon")
+    controller.acting_as("worker" if kind == "runner" else "daemon")
 
 
-def _works(workspace: str, slot: str, told: list[str]) -> None:
-    """A host's worker, or its settle run, from the line it was started with, until it goes."""
+def _records(record: str, said: dict[str, object]) -> None:
+    """Writes a runner's record whole, as `prot/daemon/schemas/runner-record.schema.json` says."""
+    from pathlib import Path
+
+    from hmz.atomic import writes
+
+    with contextlib.suppress(OSError):
+        writes(Path(record), json.dumps(said) + "\n", mode=0o600)
+
+
+def _runs(workspace: str, slot: str, telling: int) -> None:
+    """A flow runner, from the line it was started with, until it goes.
+
+    It holds the lock of its record for as long as it runs, which is what says it runs; one
+    that finds another holding it says so and goes, that one being the runner. Its record says
+    `ended`, and its status, as it goes; one that dies says nothing, which the daemon reads as
+    its having died.
+    """
+    from hmz import where
+
     status = 0
+    record = ""
+    said: dict[str, object] = {}
     try:
         with contextlib.suppress(OSError, ValueError):
             signal.signal(signal.SIGHUP, signal.SIG_IGN)
-        _reaches_coganchor_as("worker")
-        settle = next((one.removeprefix("--settle=") for one in told), "")
-        if settle:
-            from hmz.daemon.carrying import settles
-
-            settles(workspace, slot, int(settle))
-        else:
-            _hosts_in(workspace, slot)
-    except BaseException:  # noqa: BLE001 -- the last frame of a process nobody reads
+        where.hosts(where.at())
+        record = str(where.hosted(where.at(), workspace, slot))
+        # Never handed down: a CLI it starts that outlived it must not hold its record.
+        lock = os.open(f"{record}.lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            pid = where.recorded(where.hosted(where.at(), workspace, slot)).get("pid")
+            os.write(telling, f"{record} is held by pid {pid or '?'}\n".encode())
+            record = ""
+            return
+        said = {
+            "pid": os.getpid(),
+            "started": time.time(),
+            "workspace": workspace,
+            "slot": slot,
+            "state": "running",
+            "status": None,
+        }
+        _records(record, said)
+        os.write(telling, f"running {os.getpid()}\n".encode())
+        os.close(telling)
+        telling = -1
+        _reaches_coganchor_as("runner")
+        _hosts_in(workspace, slot)
+    except BaseException as why:  # noqa: BLE001 -- the last frame of a process nobody reads
         status = 1
+        if telling >= 0:
+            with contextlib.suppress(OSError):
+                os.write(telling, f"the runner could not start: {why}\n".encode())
         from hmz.daemon.carrying import logged
 
         logged("these runs could not be held apart from the daemon")
     finally:
+        if record and said:
+            _records(record, {**said, "state": "ended", "status": status})
         with contextlib.suppress(Exception):
             sys.stdout.flush()
             sys.stderr.flush()
@@ -117,12 +156,16 @@ def _works(workspace: str, slot: str, told: list[str]) -> None:
 
 def _main(argv: list[str]) -> None:
     """The process, from the line it was started with, until it goes."""
-    if argv[0] == "worker":
-        _works(argv[1], argv[2], argv[3:])
     # Started leading a session of its own; a fork of it -- while it has no thread but this
     # one -- leads none, and so can never take a controlling terminal again.
     if os.fork() != 0:
         os._exit(0)
+    if argv[0] == "runner":
+        # The leader of a process group of its own, which every CLI it starts is in: what
+        # the daemon signals to end it by force.
+        with contextlib.suppress(OSError):
+            os.setpgid(0, 0)
+        _runs(argv[1], argv[2], int(argv[3]))
     telling = int(argv[0])
     # The daemon's log, kept to put back where a host's failure is written down.
     log = os.dup(2)

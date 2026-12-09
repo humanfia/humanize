@@ -27,7 +27,7 @@ def test_an_older_client_is_told_a_newer_humanize_reads_it() -> None:
     assert refused.value.data == {"protocol": PROTOCOL}
 
 
-@pytest.mark.parametrize("theirs", ["4.1.0", "5.0.0"])
+@pytest.mark.parametrize("theirs", ["4.2.0", "5.0.0"])
 def test_a_newer_client_is_told_to_stop_the_older_daemon(theirs: str) -> None:
     with pytest.raises(RpcError) as refused:
         admit(theirs, pid=4242)
