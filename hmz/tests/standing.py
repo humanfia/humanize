@@ -1,9 +1,9 @@
 """A run that reaches nothing outside its own process: what every unit test starts from.
 
 Each of these replaces what would reach out of the process -- a build of `coganchor`, asking it
-whether this machine can fence, a controller holding a turn, an env driver's host -- with a
-stand-in. `hmz/tests/unit/conftest.py` applies every one to every unit test; an integration
-test of a harness driver's agent run against stand-in processes applies them itself
+whether this machine can fence, a controller holding a turn, an env driver imported and made
+-- with a stand-in. `hmz/tests/unit/conftest.py` applies every one to every unit test; an
+integration test of a harness driver's agent run against stand-in processes applies them itself
 (:func:`offline`), so that it reads the same command lines and drives the same fakes.
 """
 
@@ -25,8 +25,8 @@ if TYPE_CHECKING:
 __all__ = [
     "coganchor",
     "coganchor_stand_in",
+    "drivers_are_not_loaded",
     "fences_hold",
-    "hosts_are_not_started",
     "offline",
     "turns_are_processes",
 ]
@@ -102,21 +102,19 @@ def turns_are_processes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(controller, "shared", lambda: standing)
 
 
-def hosts_are_not_started(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An env driver's host that is never started, opening every machine as this one.
+def drivers_are_not_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An env driver that is never loaded, opening every machine as this one.
 
-    Opening is asking the driver's host, a process of its own, which a unit test does not
-    start; and every run opens its own workspace, a machine of the `local` driver. So the
-    host a test is handed answers as that driver does -- this machine, in the directory
-    asked, nothing brought up -- and a test about another driver says for itself what its
-    host answers.
+    Opening is asking the driver, imported into this process from a package of its own,
+    which a unit test of another package does not load; and every run opens its own
+    workspace, a machine of the `local` driver. So the host a test is handed answers as that
+    driver does -- this machine, in the directory asked, nothing brought up -- and a test
+    about another driver says for itself what its host answers.
     """
     from hmz.envdrivers import Check, Sandbox
     from hmz.runtime.envdriving import hosting
 
     class Here:
-        replaced = False
-
         def __init__(self, driver: Any) -> None:
             self.driver = driver
 
@@ -252,4 +250,4 @@ def offline(stand_in: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     coganchor(stand_in)
     fences_hold(monkeypatch)
     turns_are_processes(monkeypatch)
-    hosts_are_not_started(monkeypatch)
+    drivers_are_not_loaded(monkeypatch)

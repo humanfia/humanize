@@ -18,7 +18,7 @@ runtime (:mod:`hmz.envdrivers.sharing`): what its running containers already hol
 their labels, what the role asks is checked against what is left, and the container that takes
 it is running -- labelled with what it took -- before the next run is let ask. A run that died
 without taking its containers down leaves them labelled with its host and its process -- the
-one that started this driver's host -- and the next run to ask the runtime takes down any whose
+hmz process this driver is imported into -- and the next run to ask the runtime takes down any whose
 process is gone (:meth:`DockerDriver.sweep`, and again before it counts what is held). A daemon
 that stops answering is given up on rather than waited for, as a daemon that cannot be
 reached; a container it goes on to make after all is looked for by its name, and taken down
@@ -600,18 +600,19 @@ def _removed(endpoint: Endpoint, name: str, *, mine: bool) -> None:
                 stdin=subprocess.DEVNULL,
                 timeout=_ASKING,
                 check=False,
+                # In a session of its own: an interrupt typed at a terminal the process
+                # opening environments runs in must not end the cleanup it is doing.
+                start_new_session=True,
             )
 
 
 def _opener() -> str:
     """The process a container is labelled as brought up by: the one that opened it.
 
-    The process of Humanize's this driver's host was started by -- the daemon, a run --
-    which works in the container for as long as it lives, rather than the host itself: a
-    host that died and was started again leaves the containers its opener still works in
-    labelled with a process that is still there, so no sweep takes them for a dead run's.
+    The process of Humanize's this driver is imported into -- the daemon, a run -- which
+    works in the container for as long as it lives.
     """
-    return str(os.getppid())
+    return str(os.getpid())
 
 
 def _held(endpoint: Endpoint, where: str, provider: str) -> list[sharing.Allocation]:
@@ -874,6 +875,9 @@ def _taken_down(endpoint: Endpoint, name: str) -> None:
             stdin=subprocess.DEVNULL,
             timeout=_ASKING,
             check=False,
+            # In a session of its own: an interrupt typed at a terminal the process opening
+            # environments runs in must not end the cleanup it is doing.
+            start_new_session=True,
         )
 
 

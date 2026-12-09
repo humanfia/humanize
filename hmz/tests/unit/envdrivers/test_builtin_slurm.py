@@ -206,8 +206,8 @@ async def test_a_job_is_submitted_with_its_share_labelled_and_reached_where_it_r
         "worker",
         str(os.getuid()),
     )
-    # The process the host opens machines for: the host's parent, here this test's.
-    assert (labels[HOST], labels[PID]) == (socket.gethostname(), str(os.getppid()))
+    # The process machines are opened for: the one the driver is imported into, this test's.
+    assert (labels[HOST], labels[PID]) == (socket.gethostname(), str(os.getpid()))
     assert made["name"].startswith("humanize-c-worker-")
     assert labels[NAME] == "hmz-c-worker-1"
     assert (box.target, box.workdir) == ("slurm://77", "/srv/x")

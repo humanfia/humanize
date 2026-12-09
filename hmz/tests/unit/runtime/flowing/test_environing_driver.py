@@ -1,4 +1,4 @@
-"""A machine an env driver package opens, with the host it is called through stood in for."""
+"""A machine an env driver package opens, with the driver it is called on stood in for."""
 
 from __future__ import annotations
 
@@ -18,13 +18,12 @@ if TYPE_CHECKING:
 
 
 class _Host:
-    """A driver's host: every machine opened is `box`, read back as the pipe would."""
+    """A driver's host: every machine opened is `box`, read back from what it set alone."""
 
     def __init__(self, box: Sandbox) -> None:
         self.box = Sandbox.model_validate(
             box.model_dump(mode="json", exclude_unset=True)
         )
-        self.replaced = False
         self.opened: list[OpenRequest] = []
         self.closed: list[Sandbox] = []
 

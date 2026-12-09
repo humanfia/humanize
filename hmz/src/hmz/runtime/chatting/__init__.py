@@ -628,7 +628,7 @@ class Chat:
                 if callable(watch):
                     watch(listener)
             if spec.role is not None or not env:
-                # Off the loop: opening it waits on its driver's host.
+                # Off the loop: opening it waits on its driver.
                 local = await asyncio.to_thread(
                     local_env,
                     spec.role.workdir if spec.role else Path(workdir or workspace),
@@ -1772,7 +1772,7 @@ async def _env_at(env: str) -> EnvDriver:
         (spec,) = parse_envs([f"workspace={env}"])
     except ValueError as why:
         raise EnvUnavailable(str(why)) from why
-    # Off the loop: opening a directory here waits on its driver's host.
+    # Off the loop: opening a directory here waits on its driver.
     local = await asyncio.to_thread(open_env, spec)
     try:
         await probe(local)

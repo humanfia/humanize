@@ -5,7 +5,7 @@ name = "This machine"
 description = "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace."
 
 [driver]
-object = "local_driver:LocalDriver"
+object = "hmz.envdrivers.builtin.local.local_driver:LocalDriver"
 env-mixins = ["cpu", "memory", "gpu", "image"]
 pool = "none"
 here-default = true
