@@ -20,8 +20,6 @@ from hmz.coganchor import nous
 from hmz.coganchor.agents import (
     AgentBase,
     Budget,
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
     Event,
     Failed,
     Moment,
@@ -34,6 +32,10 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers.builtin.claude.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+)
 from hmz.model.nous import Graph, Node, Nous
 from tests.homes import setting
 from tests.integration.doubles_agents import (

@@ -13,13 +13,13 @@ import os
 import shlex
 import stat
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import AcpAgentConfig, ClaudeCodeAgentConfig
+from hmz.coganchor.agents import AcpAgentConfig
 from hmz.coganchor.agents.allowance import Allowance, Ledger
 from hmz.coganchor.agents.base import (
     KEEPING,
@@ -1712,9 +1712,14 @@ def test_the_transport_base_classes_are_abstract() -> None:
         Stream(agent)  # pyright: ignore[reportAbstractUsage]
 
 
+@dataclass(frozen=True, slots=True)
+class _OwnConfig(AgentConfig):
+    """A config of a harness's own class, as every driven harness's is."""
+
+
 def test_identifying_names_the_cli_only_for_the_protocol_class() -> None:
     assert identifying(AcpAgentConfig, "mycli") == {"cli": "mycli"}
-    assert identifying(ClaudeCodeAgentConfig, "claude") == {}
+    assert identifying(_OwnConfig, "claude") == {}
     assert identifying(AgentConfig, "x") == {}
 
 

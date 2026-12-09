@@ -18,13 +18,15 @@ from pydantic import BaseModel, Field
 
 from hmz.coganchor.agents import (
     AgentBase,
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
     CursorAgent,
     CursorAgentConfig,
     ReflectiveCommand,
     ReflectiveTool,
     SessionBase,
+)
+from hmz.harnessdrivers.builtin.claude.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
 )
 from tests.integration.doubles_agents import standins
 

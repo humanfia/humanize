@@ -33,7 +33,6 @@ __all__ = ["METHODS", "PRODUCTS", "described", "listed"]
 #: `hmz.toml` would say it as `name`: what the interfaces call a harness, by its id.
 PRODUCTS: Mapping[str, str] = {
     "agy": "Antigravity",
-    "claude": "Claude Code",
     "codex": "Codex",
     "cursor-agent": "Cursor CLI",
     "dsh": "DeepSeek Harness",

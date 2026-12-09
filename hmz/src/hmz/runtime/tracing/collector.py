@@ -15,7 +15,6 @@ from hmz.coganchor import backends
 from . import chrome
 from .readers import (
     agy,
-    claude,
     codex,
     dsh,
     grok,
@@ -39,7 +38,6 @@ if TYPE_CHECKING:
 #: backends are gone through, is :mod:`hmz.coganchor.backends`.
 _READERS = {
     "agy": agy.collect,
-    "claude": claude.collect,
     "codex": codex.collect,
     "dsh": dsh.collect,
     "grok": grok.collect,

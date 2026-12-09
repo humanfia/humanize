@@ -14,12 +14,14 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor.agents import (
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
     KimiCodeCLIAgentConfig,
     Question,
 )
 from hmz.flows import HarnessKind, HookKind, Permission
+from hmz.harnessdrivers.builtin.claude.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+)
 from hmz.runtime.flowing.harnesses import settled
 from tests.integration.doubles_agents import Standins, standins
 

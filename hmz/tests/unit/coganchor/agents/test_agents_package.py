@@ -11,8 +11,6 @@ from hmz.coganchor.agents import (
     AcpAgentConfig,
     AgentBase,
     AgentConfig,
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
     driver,
 )
 from hmz.model.accounts import SWARM
@@ -21,7 +19,6 @@ from hmz.model.accounts import SWARM
 def test_every_driven_backend_is_a_known_cli_or_litellm() -> None:
     assert set(DRIVEN) == {
         "agy",
-        "claude",
         "codex",
         "cursor-agent",
         "dsh",
@@ -53,10 +50,6 @@ def test_a_driven_backend_is_one_written_down_and_driven_by_its_entry(
     assert profile is not None
     assert profile.name == name
     assert driver(name) == DRIVEN[name]
-
-
-def test_driver_of_claude() -> None:
-    assert driver("claude") == (ClaudeCodeAgent, ClaudeCodeAgentConfig)
 
 
 def test_driver_of_an_added_cli_is_the_protocol(

@@ -125,7 +125,6 @@ def _encoded(path: Path) -> str:
 #: under its home, taking `{plain}` and `{quoted}` -- the workspace as that harness names a
 #: directory after it -- and what reads a session's id off its log's path.
 _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
-    "claude": (("projects/{plain}/*.jsonl",), _stemmed),
     "codex": (
         ("sessions/**/rollout-*.jsonl", "archived_sessions/**/rollout-*.jsonl"),
         _rolled,
@@ -143,7 +142,7 @@ _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
 
 #: The harnesses a session of whose own is carried on in a chat: exactly those that keep a
 #: session as files of its own, name them by its id, and carry one on from a copy of them.
-CARRIED = ("claude", "codex", "grok", "pi", "omp", "qwen")
+CARRIED = ("codex", "grok", "pi", "omp", "qwen")
 
 #: The harnesses whose own sessions are listed, and so can be read: those that keep a
 #: session as a log, and those that keep every session as rows of one database.

@@ -1,4 +1,9 @@
-"""Claude Code: one ``claude --print`` held open, spoken to in JSON a line at a time."""
+"""Claude Code: one ``claude --print`` held open, spoken to in JSON a line at a time.
+
+The agent and the session of Humanize's own harness driver of Claude Code
+(:mod:`hmz.harnessdrivers.builtin.claude.claude_driver`), written with the engine every harness
+driver is written with (:mod:`hmz.harnessdrivers.engine`).
+"""
 
 from __future__ import annotations
 
@@ -16,21 +21,34 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.coganchor import prices
-
-from .base import DRAIN_SECONDS, AgentBase, StreamSessionBase
-from .config import AgentConfig, Unserved
-from .event import Event, Failed, Question, Usage
-from .hooks import EVERYWHERE, SUBAGENTS, WAITING, Moment, about, answers, arriving
-from .native import NativeCommand
-from .watchdog import Watchdog
+from hmz.harnessdrivers.engine import (
+    DRAIN_SECONDS,
+    EVERYWHERE,
+    SUBAGENTS,
+    WAITING,
+    AgentBase,
+    AgentConfig,
+    Event,
+    Failed,
+    Moment,
+    NativeCommand,
+    Question,
+    StreamSessionBase,
+    Unserved,
+    Usage,
+    Watchdog,
+    about,
+    answers,
+    arriving,
+    prices,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.fence import Fence
+    from hmz.harnessdrivers.engine import Fence
 
 #: The tool Claude reaches for when it wants a person rather than a file. Its input is a list
 #: of questions and its answer is that same input with the answers written into it, which is
@@ -1348,7 +1366,7 @@ class ClaudeCodeSession(StreamSessionBase):
             or re.fullmatch(re.escape(asked) + r"(-\d{8})?(\[1m\])?", running)
         ):
             return ""
-        from hmz.coganchor import models
+        from hmz.harnessdrivers.engine import models
 
         try:
             held = {
@@ -2196,7 +2214,7 @@ class ClaudeCodeSession(StreamSessionBase):
         import filecmp
 
         from hmz import atomic
-        from hmz.coganchor.anchor import elsewhere
+        from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
 
         anchor = self._agent.anchor
         if anchor is not None and (anchor.native or elsewhere(anchor)):

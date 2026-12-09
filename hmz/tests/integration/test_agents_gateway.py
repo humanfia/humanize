@@ -19,8 +19,11 @@ import psutil
 import pytest
 
 from hmz.coganchor import providers
-from hmz.coganchor.agents import ClaudeCodeAgent, ClaudeCodeAgentConfig
 from hmz.coganchor.gateway import Gateway, gatewayable
+from hmz.harnessdrivers.builtin.claude.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+)
 from hmz.model.accounts import Provider
 from tests.homes import rehome
 from tests.integration.doubles_agents import Endpoint, children, serving, standins

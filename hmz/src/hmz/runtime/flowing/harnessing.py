@@ -148,23 +148,21 @@ def approvals(harness: HarnessKind, hung: frozenset[HookKind]) -> str:
 def prompting(harness: HarnessKind, hung: frozenset[HookKind]) -> bool:
     """Whether a session's CLI is started so that it asks, for the hooks hung.
 
-    Claude's `bypassPermissions` asks nothing, so a PERMISSION_REQUEST hook would never be
-    reached at it: while one is hung, it runs at `manual` instead. Kimi's `auto` asks nothing
-    either and denies the agent's questions outright, so while a PERMISSION_REQUEST or an
-    ASK_USER hook is hung it runs at `yolo`. Humanize answers every request yes unless the
-    hook says no. Read off the hooks the flow hung and nothing else: the flow's own hooks on
-    every agent it drives are what reach those hooks, not a reason to ask.
+    Kimi's `auto` asks nothing and denies the agent's questions outright, so while a
+    PERMISSION_REQUEST or an ASK_USER hook is hung it runs at `yolo`. Humanize answers every
+    request yes unless the hook says no. Read off the hooks the flow hung and nothing else:
+    the flow's own hooks on every agent it drives are what reach those hooks, not a reason to
+    ask.
 
     Args:
       harness: The CLI.
       hung: The hooks hung on the agent now.
 
     Returns:
-      True for Claude Code while a PERMISSION_REQUEST hook is hung, and for Kimi Code while a
-      PERMISSION_REQUEST or an ASK_USER hook is.
+      True for Kimi Code while a PERMISSION_REQUEST or an ASK_USER hook is hung. Claude
+      Code's driver says the same of itself while a PERMISSION_REQUEST hook is, as what its
+      config is changed by (:class:`hmz.harnessdrivers.Flowing`).
     """
-    if harness is HarnessKind.CLAUDE:
-        return HookKind.PERMISSION_REQUEST in hung
     if harness is HarnessKind.KIMI:
         return not _KIMI_ASKS.isdisjoint(hung)
     return False

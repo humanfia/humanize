@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from hmz.runtime.tracing.readers import claude
+from hmz.harnessdrivers.builtin.claude import claude_traces as claude
 from tests.unit.runtime.tracing.logs import ALL, jsonl
 
 T0 = 1_767_225_600  # 2026-01-01T00:00:00Z
