@@ -241,10 +241,7 @@ fn answered(plain: &Plain) -> i32 {
     let walls = match plain.fence.as_ref().map(Walls::ready).transpose() {
         Ok(walls) => walls,
         Err(why) => {
-            eprintln!(
-                "coganchor cog: {}",
-                crate::fence::policy::spelled(&why)
-            );
+            eprintln!("coganchor cog: {}", crate::fence::policy::spelled(&why));
             return exit::UNFENCED;
         }
     };

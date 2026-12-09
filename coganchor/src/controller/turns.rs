@@ -491,7 +491,9 @@ fn fenced(p: &Params, plain: bool) -> Result<Vec<String>, Fault> {
         None | Some(Value::Null) => {}
         Some(Value::String(sandbox)) if plain => written.push(format!("--sandbox={sandbox}")),
         Some(Value::String(sandbox)) if sandbox == "bwrap" => {
-            return Err(Fault::refused("A cog walls its agent with Landlock, never with bwrap."));
+            return Err(Fault::refused(
+                "A cog walls its agent with Landlock, never with bwrap.",
+            ));
         }
         Some(Value::String(_)) => {}
         Some(_) => return Err(wrong()),
@@ -557,7 +559,9 @@ async fn start_cog(
     // it answers. A cog's fence is said once.
     let fence = fenced(p, false)?;
     if !fence.is_empty() && cog.contains_key("fence") {
-        return Err(Fault::params("turns.start takes a cog's fence once: in cog or beside it."));
+        return Err(Fault::params(
+            "turns.start takes a cog's fence once: in cog or beside it.",
+        ));
     }
     options.written.extend(fence);
     if let Some(cred) = p.opt_object("cred")? {
