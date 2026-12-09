@@ -12,3 +12,4 @@ object = "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver"
 agent-mixins = ["fork-in-place"]
 reflective = ["cli", "mcp"]
 environment = true
+order = 100

@@ -538,14 +538,13 @@ class HarnessDrivers:
     archive whose root `hmz.toml` says `type = "harness-driver"`, found in
     `.hmz/harnessdrivers` of the workspace (`local`), the user harness drivers (`user`),
     those installed out of a flowverse (`flowverse`) and those shipped in hmz (`builtin`); a
-    name is answered by the nearest. Each of hmz's own drivers no package answers is listed
-    after them with origin `legacy`. Every member raises `OSError` where the daemon cannot be
+    name is answered by the nearest. Every member raises `OSError` where the daemon cannot be
     reached or started.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
     def all(self) -> list[HarnessDriverPackage]:
-        """Every driver: the package each id is answered by, by id, then the legacy ones."""
+        """Every driver: the package each id is answered by, by id."""
 
     def find(self, id: str) -> HarnessDriverPackage | None:  # noqa: A002
         """The driver `id` -- its id or any alias -- is answered by, or `None` for none."""
@@ -1004,8 +1003,7 @@ class HarnessDriverInstall:
 class HarnessDriverPackage:
     """One harness driver.
 
-    `name` is the product it drives; `origin` is `local`, `user`, `flowverse`, `builtin` or
-    `legacy` (one of hmz's own not yet a package, whose `at`, `object` and `site` are `""`);
+    `name` is the product it drives; `origin` is `local`, `user`, `flowverse` or `builtin`;
     `verse` is its flowverse or `""`; `at` its directory or archive and `site` the directory
     its dependencies are installed in, `""` for none, both on the daemon's machine; `object`
     is `<module>:<attr>`; `aliases` every other name `-a` may call it; `agent_mixins` the

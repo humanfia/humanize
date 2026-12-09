@@ -10,3 +10,4 @@ object = "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver"
 agent-mixins = ["fork-in-place", "steering", "ask-user-hook"]
 reflective = ["cli", "mcp"]
 environment = true
+order = 70

@@ -58,6 +58,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, cast, overload
 import pydantic
 
 from hmz.flows import (
+    REFLECTIVE_MODES,
     AskUserHookAgentMixin,
     AskUserHookParams,
     BashEnvMixin,
@@ -676,12 +677,17 @@ class AgentView:
                     "no filesystem, so its turns work in no environment; run it with "
                     "env=None"
                 )
-            if self._driver.harness is HarnessKind.LITELLM and (
-                self._grant.clis or self._grant.tools
-            ):
+            # A harness working nowhere is a harness driver's, which says what it takes.
+            takes = REFLECTIVE_MODES[self._driver.harness]
+            if self._grant.clis and "cli" not in takes:
                 raise UnsupportedOperation(
-                    f"{self._role}: litellm is a model called directly, with no shell or "
-                    "tools, so it takes none of the role's reflective tools"
+                    f"{self._role}: {self._driver.harness} is a model called directly, "
+                    "with no shell, so it takes none of the role's command lines"
+                )
+            if self._grant.tools and "mcp" not in takes:
+                raise UnsupportedOperation(
+                    f"{self._role}: {self._driver.harness} takes none of the role's "
+                    "mcp-mode tools"
                 )
         placement = self._harnessed(taken, self._placement(env), harness_runtime)
         command = prompt.lstrip()

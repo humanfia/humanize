@@ -19,3 +19,4 @@ agent-mixins = ["goal-command"]
 reflective = ["cli", "mcp"]
 # Its SDK starts a runtime of its own, a program, which works where its turns are placed.
 environment = true
+order = 40

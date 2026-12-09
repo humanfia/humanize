@@ -183,17 +183,9 @@ _RECUT: Final = 1.0
 #: How long a cancelled turn is waited for to end before `CancelledError` leaves it.
 _DRAIN: Final = 30.0
 
-#: The harnesses driven as a package of this Python rather than as a program, by the module
-#: that says the package is installed.
-_PACKAGES: Final[dict[str, str]] = {}
-
-#: The CLIs whose answer to a permission request carries no reason, which a refusal's reason
-#: is steered into the turn for instead.
-_REASONLESS: Final = frozenset[HarnessKind]()
-
 
 def _flowing(harness: str) -> Flowing | None:
-    """How a harness driver sets a flow's session up, or None for one the tables here answer."""
+    """How a harness driver sets a flow's session up, or None for one setting nothing up."""
     from hmz.coganchor import harnessed
 
     packaged = harnessed.capable(harness, harnessed.CanHarnessFlows)
@@ -203,22 +195,24 @@ def _flowing(harness: str) -> Flowing | None:
 def _package(harness: str) -> str | None:
     """The module that says a harness of no program is installed, or None for a program.
 
-    :data:`_PACKAGES`, or its
-    driver's first module where it starts no program.
+    Its driver's first module, where its driver says it starts no program.
     """
     from hmz.coganchor import harnessed
 
     packaged = harnessed.capable(harness, harnessed.CanInstall)
     if packaged is None:
-        return _PACKAGES.get(harness)
+        return None
     said = packaged.installing()
     return said.modules[0] if said.programless and said.modules else None
 
 
 def _reasonless(harness: str) -> bool:
-    """Whether a harness's refusals carry no reason: :data:`_REASONLESS`, or its driver's."""
+    """Whether a harness's answer to a permission request carries no reason, as its driver says.
+
+    A refusal's reason is then steered into the turn instead.
+    """
     said = _flowing(harness)
-    return said.reasonless if said is not None else harness in _REASONLESS
+    return said is not None and said.reasonless
 
 
 #: What asks an environment's machine whether a CLI is there, by its name and then by the
@@ -638,9 +632,9 @@ class FlowHarness:
 
         from hmz.coganchor import backends
 
-        # DeepSeek Harness and litellm are packages rather than programs: what each installs
-        # is a module of this Python, and no program on any PATH. Looked for as a program,
-        # neither was ever here, and every agent of them was refused.
+        # A harness whose driver starts no program is a package rather than a program: what
+        # it installs is a module of this Python, and no program on any PATH. Looked for as
+        # a program, it would never be here, and every agent of it would be refused.
         package = _package(self._named())
         if (
             importlib.util.find_spec(package) is None

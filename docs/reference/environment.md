@@ -86,7 +86,7 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 
 ## Harness homes
 
-Humanize reads each harness's home variable to find its sessions, state, and credentials. When set, the home is the variable's value plus any listed subdirectory. When unset, Humanize uses the default.
+Humanize reads each harness's home variable to find its sessions, state, and credentials. When set, the home is the variable's value plus any listed subdirectory. When unset, Humanize uses the default. Each is its harness driver's profile (`home_var`, `home_in`, `home_dir`), in the driver's package under `hmz/src/hmz/harnessdrivers/builtin/<harness>/`; a [harness driver](/builder/harness-drivers) of your own names its own.
 
 | Harness | Variable | Subdirectory | Default |
 | --- | --- | --- | --- |

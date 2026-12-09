@@ -2,235 +2,29 @@
 
 from __future__ import annotations
 
-import io
-import subprocess
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import binary, controller, fence
-from tests.homes import setting
+from tests import standing
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
 
 @pytest.fixture(scope="session")
 def _coganchor_stand_in(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """An empty file standing in for a build of `coganchor`, made once for the session."""
-    stand_in = tmp_path_factory.mktemp("coganchor") / "coganchor"
-    stand_in.write_text("")
-    return stand_in
+    return standing.coganchor_stand_in(tmp_path_factory)
 
 
 @pytest.fixture(autouse=True)
-def _coganchor(_coganchor_stand_in: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`HUMANIZE_COGANCHOR` naming the stand-in, whatever is built or not.
+def _offline(_coganchor_stand_in: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A unit test reaches nothing outside its own process: :func:`tests.standing.offline`.
 
-    The command lines a unit test reads name `coganchor` by its path, and a unit test runs
-    nothing: it must not depend on whether this checkout has a build of the crate, or where
-    one is. A test about finding the build says for itself what the variable names.
+    No build of `coganchor` it depends on, no asking it whether this machine can fence -- a
+    test about a machine that cannot says so itself -- no controller reached, its turns
+    spawned through whatever is where `subprocess.Popen` was by then, and no env driver host
+    started, every machine opened as this one.
     """
-    setting(binary.VARIABLE, value=str(_coganchor_stand_in))
-
-
-@pytest.fixture(autouse=True)
-def _fences_hold(monkeypatch: pytest.MonkeyPatch) -> None:
-    """This machine able to fence the filesystem and the network, carve-outs and all.
-
-    Asking is running `coganchor internal able`, which a unit test does not do; a test about a
-    machine that cannot fence says so itself.
-    """
-
-    def able(sandbox: str = "auto") -> tuple[bool, bool]:
-        del sandbox
-        return True, True
-
-    monkeypatch.setattr(fence, "able", able)
-
-    def held(_: fence.Fence) -> str | None:
-        return None
-
-    monkeypatch.setattr(fence, "unheld", held)
-
-
-@pytest.fixture(autouse=True)
-def _turns_are_processes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A coganchor controller that is never reached, its turns started as `subprocess.Popen`.
-
-    A unit test reaches no controller: `controller.shared()` is one stand-in for the test, a
-    session every call on which but `session.hello` fails, whose methods a test replaces for
-    itself. A turn it was asked for is spawned through whatever is where `subprocess.Popen` was
-    by then -- with `launch` naming what the controller was to hold it under -- and read back
-    in bytes, as the controller hands a turn back.
-    """
-    standing = controller.Controller(lambda _told: _Nowhere(), kind="cli")
-
-    def turn(cog: dict[str, Any] | None, argv: list[str], **asked: Any) -> _Turned:
-        launch = {
-            "cog": cog or None,
-            "cred": asked.get("cred"),
-            "fence": asked.get("fence"),
-        }
-        popen: Any = subprocess.Popen
-        return _Turned(
-            popen(
-                argv,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=asked.get("env"),
-                cwd=asked.get("cwd"),
-                launch=launch,
-            )
-        )
-
-    monkeypatch.setattr(standing, "start_turn", turn)
-    monkeypatch.setattr(controller, "shared", lambda: standing)
-
-
-@pytest.fixture(autouse=True)
-def _hosts_are_not_started(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An env driver's host that is never started, opening every machine as this one.
-
-    Opening is asking the driver's host, a process of its own, which a unit test does not
-    start; and every run opens its own workspace, a machine of the `local` driver. So the
-    host a test is handed answers as that driver does -- this machine, in the directory
-    asked, nothing brought up -- and a test about another driver says for itself what its
-    host answers.
-    """
-    from hmz.envdrivers import Check, Sandbox
-    from hmz.runtime.envdriving import hosting
-
-    class Here:
-        replaced = False
-
-        def __init__(self, driver: Any) -> None:
-            self.driver = driver
-
-        async def can(self) -> frozenset[str]:
-            return frozenset()
-
-        async def open(self, config: Any, req: Any) -> Sandbox:
-            del config
-            return Sandbox(
-                handle=req.name, target="local", workdir=req.workdir, managed=False
-            )
-
-        async def close(self, box: Any) -> None:
-            del box
-
-        async def check(self, config: Any) -> Check:
-            del config
-            return Check(ok=True)
-
-        def stop(self) -> None:
-            pass
-
-    monkeypatch.setattr(hosting, "hosted", Here)
-
-
-class _Nowhere:
-    """A session to a controller that says hello and answers nothing else."""
-
-    closed = False
-
-    def call(
-        self,
-        method: str,
-        params: dict[str, Any] | None = None,
-        *,
-        timeout: float | None = None,
-    ) -> Any:
-        del params, timeout
-        if method == "session.hello":
-            return {"version": "coganchor 0", "protocol": controller.PROTOCOL, "pid": 0}
-        raise ConnectionRefusedError(f"a unit test reaches no controller ({method})")
-
-    def closing(self, told: Any) -> None:
-        del told
-
-    def close(self) -> None:
-        return
-
-
-class _Out(io.RawIOBase):
-    """A stand-in's stream of text lines, read as bytes."""
-
-    def __init__(self, stream: Any) -> None:
-        self._stream = stream
-        self._lines: Iterator[str] | None = None
-        self._held = b""
-
-    def readable(self) -> bool:
-        return True
-
-    def readinto(self, buffer: Any) -> int:
-        if not self._held and self._stream is not None:
-            if self._lines is None:
-                self._lines = iter(self._stream)
-            self._held = next(self._lines, "").encode()
-        taken, self._held = self._held[: len(buffer)], self._held[len(buffer) :]
-        buffer[: len(taken)] = taken
-        return len(taken)
-
-    def close(self) -> None:
-        if not self.closed and self._stream is not None:
-            self._stream.close()
-        super().close()
-
-
-class _In(io.RawIOBase):
-    """A stand-in's stdin of text, written as bytes."""
-
-    def __init__(self, stream: Any) -> None:
-        self._stream = stream
-
-    def writable(self) -> bool:
-        return True
-
-    def write(self, data: Any) -> int:
-        self._stream.write(bytes(data).decode())
-        return len(data)
-
-    def close(self) -> None:
-        if not self.closed:
-            self._stream.close()
-        super().close()
-
-
-class _Turned:
-    """A stand-in process, as the controller hands a turn back: in bytes, as `Popen` is."""
-
-    def __init__(self, proc: Any) -> None:
-        self.proc = proc
-        self.pid: int | None = getattr(proc, "pid", None)
-        self.stdout: Any = io.BufferedReader(_Out(proc.stdout))
-        self.stderr: Any = io.BufferedReader(_Out(getattr(proc, "stderr", None)))
-        self.stdin: Any = (
-            io.BufferedWriter(_In(proc.stdin)) if proc.stdin is not None else None
-        )
-
-    @property
-    def returncode(self) -> int | None:
-        return self.proc.returncode
-
-    def poll(self) -> int | None:
-        return self.proc.poll()
-
-    def wait(self, timeout: float | None = None) -> int:
-        return self.proc.wait(timeout)
-
-    def send_signal(self, sig: int) -> None:
-        sending = getattr(self.proc, "send_signal", None)
-        if sending is not None:
-            sending(sig)
-        else:
-            self.proc.kill()
-
-    def terminate(self) -> None:
-        self.proc.terminate()
-
-    def kill(self) -> None:
-        self.proc.kill()
+    standing.offline(_coganchor_stand_in, monkeypatch)

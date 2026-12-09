@@ -24,6 +24,7 @@ from hmz.harnessdrivers.builtin.grok.agent import (
     GrokBuildSession,
 )
 from hmz.model.accounts import Provider
+from tests import standing
 from tests.unit.coganchor.agents.doubles_u5 import (
     configured,
     heard,
@@ -38,6 +39,19 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.coganchor.agents.event import Event
+
+
+@pytest.fixture(autouse=True)
+def _alone(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Driven against stand-in processes alone, as a unit test is (`tests.standing`).
+
+    Named to come before this module's other autouse fixtures, which pytest runs in the
+    order of their names: they set up on top of it, as they did under the unit conftest.
+    """
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+
 
 _GATEWAY = ("GROK_GATEWAY_API_BACKEND", "GROK_XAI_API_BASE_URL", "XAI_API_KEY")
 

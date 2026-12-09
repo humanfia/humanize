@@ -49,6 +49,7 @@ def of(package: Package) -> Described:
         environment=said.driver.environment,
         origin=package.origin,
         at=package.at,
+        order=said.driver.order,
     )
 
 

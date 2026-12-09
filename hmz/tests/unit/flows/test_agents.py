@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import operator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -54,6 +54,9 @@ from hmz.flows import (
     deny,
     read_only,
 )
+
+if TYPE_CHECKING:
+    from unittest import mock
 
 NONE, READ, WRITE = Access.NONE, Access.READ, Access.WRITE
 
@@ -430,7 +433,12 @@ def test_every_harness_has_a_protocol() -> None:
     assert set(HARNESS_AGENTS) == set(HarnessKind)
 
 
-def test_every_harness_takes_mcp_tools_and_all_but_litellm_take_cli_ones() -> None:
+def test_each_harness_takes_the_modes_its_driver_says(engine: mock.Mock) -> None:
+    def harness(kind: str) -> tuple[frozenset[type], frozenset[str]]:
+        return frozenset(), frozenset({"mcp"} if kind == "litellm" else {"cli", "mcp"})
+
+    engine.harness = harness
+
     assert set(REFLECTIVE_MODES) == set(HarnessKind)
     assert REFLECTIVE_MODES[HarnessKind.LITELLM] == frozenset({"mcp"})
     assert all(
@@ -438,6 +446,19 @@ def test_every_harness_takes_mcp_tools_and_all_but_litellm_take_cli_ones() -> No
         for kind, modes in REFLECTIVE_MODES.items()
         if kind is not HarnessKind.LITELLM
     )
+
+
+def test_a_harness_no_driver_answers_takes_no_modes(engine: mock.Mock) -> None:
+    def harness(kind: str) -> None:
+        del kind
+
+    engine.harness = harness
+
+    with pytest.raises(KeyError):
+        REFLECTIVE_MODES[HarnessKind.KIMI]
+
+
+def test_the_modes_cannot_be_changed() -> None:
     with pytest.raises(TypeError):
         REFLECTIVE_MODES[HarnessKind.KIMI] = frozenset()  # pyright: ignore[reportIndexIssue]
 

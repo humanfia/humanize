@@ -147,8 +147,8 @@ file beyond its own stays in its layer. The test also holds that:
   `HarnessDriver` interface and its `Can*` capabilities, and a `Registry` it only declares;
   `runtime.harnessdriving`, which finds drivers by reading `hmz.toml` files, registers itself
   there when it is imported, and the first ask before anything imported it imports it by name,
-  `DEFAULT` in `coganchor/harnessed.py`. Every table of a harness in `coganchor` and `runtime`
-  asks that seam first and reads its own entry only for a harness no driver answers.
+  `DEFAULT` in `coganchor/harnessed.py`. Everything `coganchor` and `runtime` need of a
+  harness they ask that seam; nothing in them names a harness of Humanize's own.
   `harnessdrivers` hands the interface to a driver's author with the engine, and nothing below
   it names `harnessdrivers` but its `profile`.
 - **Importing `hmz.flows` loads nothing else of Humanize** but `hmz.coganchor.faking` and
@@ -178,7 +178,9 @@ the words `hmz` and the docs use.
 | how an environment's machine is reached: directly here, or over an anchor | `runtime/flowing/here.py`, `runtime/flowing/environing_ssh.py` (the anchor transport, whichever driver opened the machine); an ssh host as a runtime names it, `envdrivers/builtin/ssh/`; an env driver's lifecycle, `runtime/flowing/environing_driver.py`; this machine as a driver, `envdrivers/builtin/local/` |
 | how an env driver is run and called | `envdrivers/host.py`, `envdrivers/bridge.py`, and the caller's end, `runtime/envdriving/hosting.py` |
 | the `hmz exec` line: a flag, a refusal | `runtime/runner.py` |
-| a chat: what a typed line means, how its turns go | `runtime/chatting/`; what a CLI takes natively is its driver's `natives()`, in `coganchor/agents/` or its package under `harnessdrivers/builtin/` |
+| a chat: what a typed line means, how its turns go | `runtime/chatting/`; what a CLI takes natively is its driver's `natives()`, in its package under `harnessdrivers/builtin/` |
+| one coding agent CLI of Humanize's own: its profile, agent, sessions, logs, models, accounts | its harness driver, `harnessdrivers/builtin/<harness>/` |
+| what every harness driver is written against | `harnessdrivers/` and `coganchor/harnessed.py`; finding and loading drivers, `runtime/harnessdriving/` |
 | what a run writes down | `runtime/epic.py`; what an epic reads back as, `model/epics.py` |
 | who is outside a run: claims, away, questions, lines said to agents, asides | `runtime/doing/hosting.py` |
 | what a frontend does in a run's environments: files, terminals, git | `runtime/doing/desk.py`, `runtime/doing/gitdesk.py` |
@@ -192,30 +194,39 @@ the words `hmz` and the docs use.
 
 ## Adding a backend
 
-A backend is one coding agent CLI Humanize drives. A CLI that speaks the Agent Client Protocol
-needs no code: it is added from the Accounts page of the settings. Otherwise, in this order:
+A backend is one coding agent CLI Humanize drives, and every one is a harness driver
+([Harness drivers](/builder/harness-drivers)). A CLI that speaks the Agent Client Protocol
+needs no code: it is added from the Accounts page of the settings. A driver of somebody else's
+needs no change to hmz: it is installed with `hmz harness-drivers install`. One shipped with hmz
+is such a package under `harnessdrivers/builtin/<pkg>/`, `<pkg>` its id with `-` written `_`,
+found as `builtin`:
 
-1. **Describe it, in `coganchor/`.** A `Profile` in `backends.py`, added to `PROFILES`. A
-   driver in `agents/<name>.py`, subclassing `CommandSessionBase` when a turn is one run of a
-   command or `StreamSessionBase` when it is one long-lived process. A row of `DRIVEN` in
-   `agents/__init__.py`. A function in `_READING` in `models.py` that asks which models it
-   runs. An `AgentProfile` in `statepaths.py`.
-2. **Offer it to flows.** A `HarnessKind`, a protocol carrying exactly the mixins the CLI
-   serves, and a row of `HARNESS_AGENTS`, in `flows/agents.py`; export the protocol from
-   `flows/__init__.py`.
-3. **Read it back.** A trace reader in `runtime/tracing/readers/<name>.py` and its row in
-   `runtime/tracing/collector.py`. A row of `_KINDS` and a branch of `_spent` in
-   `runtime/watching/tally.py`.
-4. **Name it on the page**: a row in `web/static/names.js`.
-5. **Test it.** Unit tests of the driver in `hmz/tests/unit/coganchor/` with the CLI's process
-   mocked. A fake of the CLI, its flags read off the real `--help`, and
-   `hmz/tests/integration/test_agents_<name>.py` driving it. Its cheapest model in `CHEAPEST` in
-   `e2e/test_harness_task.py`.
-6. **Say so** in the docs pages that list the backends. Where `prot/` lists them too,
-   propose the change.
+1. **The package.** Its `hmz.toml` -- id, product name, aliases, `agent-mixins`, `reflective`,
+   `environment`, and an `order` in tens among the others -- and `<pkg>_driver.py`, whose
+   object has a `Profile`, an agent subclassing `CommandSessionBase` when a turn is one run of
+   a command or `StreamSessionBase` when it is one long-lived process, and its config. Then
+   each capability it has, each one method answering a record: `CanListModels` to ask which
+   models it runs, `CanReadTraces` to read its logs into a trace, `CanTally` to count what a
+   run spends as it goes, `CanAdopt`, `CanMirror`, `CanHarnessFlows`, `CanInstall`,
+   `CanAccount`, `CanListSkills`. It imports `hmz.harnessdrivers`, `hmz.harnessdrivers.engine`
+   and `hmz.model`, and nothing else of hmz's. What it needs of this Python is hmz's extra of
+   its id, `hmz[<id>]` in `hmz/pyproject.toml`.
+2. **Offer it to flows.** A constant of `HarnessKind` in `model/kinds.py`, and a protocol
+   carrying exactly the mixins its `agent-mixins` names and a row of `HARNESS_AGENTS`, in
+   `flows/agents.py`; export the protocol from `flows/__init__.py` and state both in
+   `prot/flow/`. `hmz/tests/integration/test_agents_harness_driver.py` holds the two to the
+   driver.
+3. **Declare what it does.** Every file, variable, program and host it touches, in
+   `prot/harnessdriver/effects.yaml`, each line saying it is used by hmz's built-in `<id>`
+   driver.
+4. **Test it.** Unit tests of what it does alone in `hmz/tests/unit/harnessdrivers/`, other
+   hmz packages mocked. A fake of the CLI, its flags read off the real `--help`, and
+   `hmz/tests/integration/test_agents_<name>.py` driving it. Its cheapest model in `CHEAPEST`
+   in `e2e/test_harness_task.py`.
+5. **Say so** in the docs pages that list the backends.
 
 ```sh
-uv run pytest hmz/tests/unit/coganchor hmz/tests/unit/flows hmz/tests/unit/runtime \
+uv run pytest hmz/tests/unit/harnessdrivers hmz/tests/integration/test_agents_harness_driver.py \
     hmz/tests/integration/test_agents_<name>.py hmz/tests/integration/test_core_layering.py
 uv run pytest -n0 e2e/test_harness_task.py -k <name>   # real tokens
 ```

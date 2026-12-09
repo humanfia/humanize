@@ -4,16 +4,19 @@
 # its dependencies are installed into, under ${XDG_CACHE_HOME}/hmz/harnessdrivers/; {harness:home}
 # a harness's real home, where its variable moves it or else its default under ${HOME}, or a copy
 # of it laid out as it; {workspace} the directory a session works in, {workspace:above} each
-# directory above it, and {agy:entry} a path an entry of agy's skills.json or plugins.json names.
-# These are the effects of hmz.harnessdrivers itself: the interface a harness driver implements
-# and the engine re-exports it is written with, loaded into the process that drives the CLI --
-# the daemon's (prot/daemon/effects.yaml), which finds, installs and loads drivers. What a
-# driver installed from elsewhere does -- the CLI it starts, the files it reads -- is that
-# driver's, and is in no manifest of hmz's. What the engine it is written with does when a
-# driver calls it -- starting a CLI, its home, its hooks -- is the engine's, stated in
-# prot/daemon/effects.yaml and prot/coganchor/effects.yaml. hmz's own harnesses are driven by
-# that engine until each becomes a driver under hmz/src/hmz/harnessdrivers/builtin/, when what
-# it does is declared here, each line annotated with the driver using it.
+# directory above it, {agy:entry} a path an entry of agy's skills.json or plugins.json names,
+# {opencode:env} each {env:<name>} opencode's configuration names, {dsh:runtime} the runtime the
+# DeepSeek Harness SDK bundles, {settings:acp} the command of a CLI added by hand, and
+# {account:provider} the endpoint a litellm account names.
+# These are the effects of hmz.harnessdrivers: the interface a harness driver implements, the
+# engine re-exports it is written with, and every harness hmz ships, each a built-in harness
+# driver under hmz/src/hmz/harnessdrivers/builtin/<id>/ -- each line of theirs annotated with the
+# drivers using it. All are loaded into the process that drives the CLI: the daemon's
+# (prot/daemon/effects.yaml), which finds, installs and loads drivers. What a driver installed
+# from elsewhere does -- the CLI it starts, the files it reads -- is that driver's, and is in no
+# manifest of hmz's. What the engine does whichever driver calls it -- starting a CLI, its home,
+# its hooks, an account's variables -- is the engine's, stated in prot/daemon/effects.yaml and
+# prot/coganchor/effects.yaml.
 version: 1
 unit: harnessdriver
 
@@ -22,10 +25,20 @@ filesystem:
     - "{driver:root}/hmz.toml"  # [driver] object, and the stamp a driver is reloaded by
     - "{driver:root}/**"  # the driver's modules, imported
     - "{driver:site}/**"  # what it depends on, imported, and the .pth files there
+    - "{harness:home}/**"  # used by hmz's built-in drivers, each its own home, read for a trace, a chat's list, its models and its sessions: claude ~/.claude and ~/.claude.json, codex ~/.codex, dsh ~/.dsh, grok ~/.grok, kimi ~/.kimi-code, pi ~/.pi/agent, omp ~/.omp/agent, qwen ~/.qwen, opencode ~/.local/share/opencode, mimo ~/.local/share/mimocode, cursor-agent ~/.cursor, mcode ~/.minimax, agy ~/.gemini/antigravity-cli (its conversations, their summaries and the workspaces they were opened in, read-only)
+    - /Library/Managed Preferences/com.anthropic.claudecode.plist  # used by hmz's built-in claude driver: the managed settings Claude Code runs under, read and never written
+    - /Library/Managed Preferences/${USER}/com.anthropic.claudecode.plist  # used by hmz's built-in claude driver: the same, the user's
+    - /Library/Application Support/ClaudeCode/**  # used by hmz's built-in claude driver: managed-settings.json, its drop-ins and managed-mcp.json
+    - /etc/claude-code/**  # used by hmz's built-in claude driver: the same, elsewhere
+    - /Library/Application Support/QwenCode/**  # used by hmz's built-in qwen driver: the system settings and defaults Qwen Code runs under
+    - C:\ProgramData\qwen-code\**  # used by hmz's built-in qwen driver: the same, on Windows
+    - /etc/qwen-code/**  # used by hmz's built-in qwen driver: the same, elsewhere
+    - ${QWEN_CODE_SYSTEM_SETTINGS_PATH}  # used by hmz's built-in qwen driver: where its variable moves the system settings
+    - ${QWEN_CODE_SYSTEM_DEFAULTS_PATH}  # used by hmz's built-in qwen driver: the same, of the system defaults
+    - ${QWEN_CODE_TRUSTED_FOLDERS_PATH}  # used by hmz's built-in qwen driver: the user's trusted folders
     - /Library/Application Support/Antigravity/admin_settings.json  # used by hmz's built-in agy driver: the managed admin settings agy runs under, read and never written
     - ${PROGRAMDATA}/Antigravity/admin_settings.json  # used by hmz's built-in agy driver: the same, on Windows
     - /etc/antigravity/admin_settings.json  # used by hmz's built-in agy driver: the same, elsewhere
-    - "{harness:home}/**"  # used by hmz's built-in agy driver: ~/.gemini/antigravity-cli, its conversations, their summaries and the workspaces they were opened in, read-only for a trace and a chat's list
     - ${HOME}/.gemini/**  # used by hmz's built-in agy driver: its config, AGENTS.md and GEMINI.md, fingerprinted so that a change restarts the process held open
     - "{workspace}/**"  # used by hmz's built-in agy driver: the same of the workspace's: .agents/, .agent/, AGENTS.md, GEMINI.md
     - "{workspace:above}/.agents/**"  # used by hmz's built-in agy driver: the same, of each directory above it
@@ -34,6 +47,10 @@ filesystem:
     - "{workspace:above}/GEMINI.md"
     - "{workspace:above}/.git"  # used by hmz's built-in agy driver: whether it is the repository, which entries are relative to
     - "{agy:entry}"  # used by hmz's built-in agy driver: fingerprinted, as the files above
+    - "{workspace:above}/.dsh/skills/**"  # used by hmz's built-in dsh driver: the skills it would load, listed where its runtime finds them: the project's, from the nearest directory holding a .git
+    - "{workspace:above}/.agents/skills/**"  # used by hmz's built-in dsh driver: the same
+    - ${DSH_AGENTS_HOME}/skills/**  # used by hmz's built-in dsh driver: the same, the user's, ~/.agents by default
+    - ${DSH_BUNDLED_SKILL_DIR}/**  # used by hmz's built-in dsh driver: the same, bundled
   write:
     - ${TMPDIR}/hmz.*/**  # used by hmz's built-in agy driver: Humanize's agents, written into the agents/ of the virtual home a process of agy starts in
   create:
@@ -42,19 +59,109 @@ filesystem:
   tmpdir: true  # used by hmz's built-in agy driver: ~hmz.* per agent and per session, the plugin carrying the flow's callbacks, removed with it
 
 network:
-  outbound: []
+  outbound:
+    - https://{account:provider}:443  # used by hmz's built-in litellm driver: a turn, a completion called from this process
   listen: []
 
 env:
   read:
     - PROGRAMDATA  # used by hmz's built-in agy driver: where Windows keeps its admin settings
-    - HOME  # used by hmz's built-in agy driver: where ~/.gemini is
+    - HOME  # used by hmz's built-in drivers: where each default home is, and agy's ~/.gemini
     - TMPDIR  # used by hmz's built-in agy driver: where its ~hmz.* directories are made
-  write: []
+    - USER  # used by hmz's built-in claude driver: whose managed preferences
+    - LOGNAME  # used by hmz's built-in claude driver: the same, where USER is unset
+    - CLAUDE_CONFIG_DIR  # used by hmz's built-in claude driver: where its home is moved
+    - CODEX_HOME  # used by hmz's built-in codex driver: the same
+    - CURSOR_CONFIG_DIR  # used by hmz's built-in cursor-agent driver: the same
+    - DSH_HOME  # used by hmz's built-in dsh driver: the same, and where its skills are
+    - DSH_AGENTS_HOME  # used by hmz's built-in dsh driver: where the user's shared skills are
+    - DSH_BUNDLED_SKILL_DIR  # used by hmz's built-in dsh driver: where its bundled skills are
+    - GROK_HOME  # used by hmz's built-in grok driver: the same
+    - KIMI_CODE_HOME  # used by hmz's built-in kimi driver: the same
+    - MINIMAX_DATA_DIR  # used by hmz's built-in mcode driver: the same
+    - PI_CODING_AGENT_DIR  # used by hmz's built-in pi and omp drivers: the same
+    - QWEN_HOME  # used by hmz's built-in qwen driver: the same
+    - XDG_DATA_HOME  # used by hmz's built-in opencode and mimo drivers: the same
+    - OPENCODE_CONFIG  # used by hmz's built-in opencode driver: the configuration it is started with
+    - OPENCODE_CONFIG_CONTENT  # used by hmz's built-in opencode driver: the same, inline, merged over
+    - "{opencode:env}"  # used by hmz's built-in opencode driver: each variable its configuration names
+    - GROK_GATEWAY_API_BACKEND  # used by hmz's built-in grok driver: which API a gateway account speaks
+    - GROK_XAI_API_BASE_URL  # used by hmz's built-in grok driver: where it is
+    - NODE_COMPILE_CACHE  # used by hmz's built-in qwen and pi drivers: kept, where set, rather than one per virtual home
+    - QWEN_CODE_SYSTEM_SETTINGS_PATH  # used by hmz's built-in qwen driver: where its system settings are moved
+    - QWEN_CODE_SYSTEM_DEFAULTS_PATH  # used by hmz's built-in qwen driver: the same, of its system defaults
+    - QWEN_CODE_TRUSTED_FOLDERS_PATH  # used by hmz's built-in qwen driver: the same, of its trusted folders
+  write:
+    - CLAUDE_CONFIG_DIR  # used by hmz's built-in claude driver: pointed at a virtual home
+    - CLAUDE_SECURESTORAGE_CONFIG_DIR  # used by hmz's built-in claude driver: its credentials kept where the real home is
+    - CODEX_HOME  # used by hmz's built-in codex driver: pointed at a virtual home
+    - CURSOR_CONFIG_DIR  # used by hmz's built-in cursor-agent driver: the same
+    - DSH_HOME  # used by hmz's built-in dsh driver: the same
+    - GROK_HOME  # used by hmz's built-in grok driver: the same
+    - KIMI_CODE_HOME  # used by hmz's built-in kimi driver: the same
+    - PI_CODING_AGENT_DIR  # used by hmz's built-in pi and omp drivers: the same
+    - QWEN_HOME  # used by hmz's built-in qwen driver: the same
+    - XDG_DATA_HOME  # used by hmz's built-in opencode and mimo drivers: the same
+    - CLAUDE_CODE_DISABLE_AUTO_MEMORY  # used by hmz's built-in claude driver
+    - CLAUDE_CODE_DISABLE_BACKGROUND_TASKS  # used by hmz's built-in claude driver
+    - CLAUDE_CODE_NO_MODEL_FALLBACK  # used by hmz's built-in claude driver
+    - CLAUDE_CODE_USE_GATEWAY  # used by hmz's built-in claude driver: a way through a gateway
+    - ANTHROPIC_BASE_URL  # used by hmz's built-in claude, qwen, opencode and mimo drivers: a way's endpoint
+    - ANTHROPIC_DEFAULT_HAIKU_MODEL  # used by hmz's built-in claude driver: every model it would pick, the one asked for
+    - ANTHROPIC_DEFAULT_SONNET_MODEL  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_DEFAULT_OPUS_MODEL  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_SMALL_FAST_MODEL  # used by hmz's built-in claude driver: the same
+    - CODEX_PROVIDER_URL  # used by hmz's built-in codex driver: a way through a gateway
+    - CODEX_PROVIDER_KEY  # used by hmz's built-in codex driver: the same
+    - OPENCODE_PERMISSION  # used by hmz's built-in opencode driver: what a turn is allowed
+    - OPENCODE_CONFIG_CONTENT  # used by hmz's built-in opencode driver: the flow's tools and a gateway, merged over its configuration
+    - OPENCODE_GATEWAY_URL  # used by hmz's built-in opencode driver: a way through a gateway
+    - OPENCODE_GATEWAY_KEY  # used by hmz's built-in opencode driver: the same
+    - OPENCODE_GATEWAY_MODEL  # used by hmz's built-in opencode driver: the same
+    - OPENCODE_GATEWAY_NPM  # used by hmz's built-in opencode driver: the same
+    - MIMOCODE_PERMISSION  # used by hmz's built-in mimo driver: what a turn is allowed
+    - MIMOCODE_CONFIG_CONTENT  # used by hmz's built-in mimo driver: the flow's tools and a gateway, merged over its configuration
+    - MIMOCODE_DISABLE_CLAUDE_CODE  # used by hmz's built-in mimo driver
+    - MIMO_GATEWAY_URL  # used by hmz's built-in mimo driver: a way through a gateway
+    - MIMO_GATEWAY_KEY  # used by hmz's built-in mimo driver: the same
+    - MIMO_GATEWAY_MODEL  # used by hmz's built-in mimo driver: the same
+    - MIMO_GATEWAY_API  # used by hmz's built-in mimo driver: the same
+    - NODE_COMPILE_CACHE  # used by hmz's built-in qwen and pi drivers
+    - NODE_OPTIONS  # used by hmz's built-in kimi, qwen, pi, omp and mimo drivers: the preload, for a Node CLI
+    - PI_GATEWAY_URL  # used by hmz's built-in pi driver: a way through a gateway
+    - PI_GATEWAY_KEY  # used by hmz's built-in pi driver: the same
+    - PI_GATEWAY_MODEL  # used by hmz's built-in pi driver: the same
+    - PI_GATEWAY_API  # used by hmz's built-in pi driver: the same
+    - AGY_LLM_GATEWAY_URL  # used by hmz's built-in agy driver: a way through a gateway
+    - AGY_LLM_GATEWAY_API_KEY  # used by hmz's built-in agy driver: the same
+    - AGY_LLM_GATEWAY_MODELS  # used by hmz's built-in agy driver: the same
+    - MCODE_GATEWAY_URL  # used by hmz's built-in mcode driver: a way through a gateway
+    - MCODE_GATEWAY_MODEL  # used by hmz's built-in mcode driver: the same
+    - MCODE_GATEWAY_FORMAT  # used by hmz's built-in mcode driver: the same
+    - MCODE_PROVIDER_API_KEY  # used by hmz's built-in mcode driver: the same
+    - DSH_PERMISSION_MODE  # used by hmz's built-in dsh driver: what a turn is allowed
+    - DEEPSEEK_API_KEY  # used by hmz's built-in dsh driver, and a way of the opencode, mimo, pi and omp drivers
+    - DEEPSEEK_BASE_URL  # used by hmz's built-in dsh driver: a way's endpoint
+    - DSH_GATEWAY_API  # used by hmz's built-in dsh driver: a way through a gateway
+    - PKG_NATIVE_CACHE_PATH  # used by hmz's built-in dsh driver: where its SDK unpacks the runtime it bundles
+    - LITELLM_LOCAL_MODEL_COST_MAP  # used by hmz's built-in litellm driver: litellm's own price table, never fetched
 
 subprocess:
   exec:
+    - claude  # used by hmz's built-in claude driver: the CLI, held open over --print and stream-json
+    - codex  # used by hmz's built-in codex driver: the CLI
+    - cursor-agent  # used by hmz's built-in cursor-agent driver: the CLI
+    - kimi  # used by hmz's built-in kimi driver: the CLI
+    - opencode  # used by hmz's built-in opencode driver: the CLI, a turn and `opencode debug`
+    - mimo  # used by hmz's built-in mimo driver: the CLI
+    - omp  # used by hmz's built-in omp driver: the CLI
+    - pi  # used by hmz's built-in pi driver: the CLI
+    - mcode  # used by hmz's built-in mcode driver: the CLI
+    - grok  # used by hmz's built-in grok driver: the CLI
+    - qwen  # used by hmz's built-in qwen driver: the CLI
     - agy  # used by hmz's built-in agy driver: the CLI, held open on --input-format stream-json or run once with --print, and `agy models`
+    - "{dsh:runtime}"  # used by hmz's built-in dsh driver: the runtime the DeepSeek Harness SDK bundles
+    - "{settings:acp}"  # used by hmz's built-in acp driver: a CLI added by hand, its command verbatim
   ipc: []
 
 system:

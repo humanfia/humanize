@@ -1,33 +1,12 @@
-// The one table the page names a harness, a model and an effort by: a harness and a model as its
-// vendor writes it, where its id is what `-a`
-// spells -- `claude` is `Claude Code`, `claude-fable-5-2` is `Fable 5.2` -- and an effort by the
-// page's own word for it, said in the page's language as every text of the page is: `xhigh` is
-// `Extra high`. An id the table does not hold is said as it is written. Nothing here is drawn
-// and nothing but the page's languages is imported, so that every part of the page says the
-// same name and the table is tested alone.
+// The one place the page names a harness, a model and an effort by: a harness as its harness
+// driver's `hmz.toml` names the product, which the daemon says (`harnessdrivers.list`), where its
+// id is what `-a` spells -- `claude` is `Claude Code`; a model as its vendor writes it --
+// `claude-fable-5-2` is `Fable 5.2`; and an effort by the page's own word for it, said in the
+// page's language as every text of the page is: `xhigh` is `Extra high`. An id nothing names is
+// said as it is written. Nothing here is drawn and nothing but the page's languages is imported,
+// so that every part of the page says the same name and the names are tested alone.
 
 import { t } from './i18n.js'
-
-/** Every harness Humanize drives, by the name its vendor gives the product. */
-export const HARNESSES = {
-  agy: 'Antigravity',
-  claude: 'Claude Code',
-  codex: 'Codex',
-  'cursor-agent': 'Cursor CLI',
-  dsh: 'DeepSeek Harness',
-  grok: 'Grok Build',
-  kimi: 'Kimi Code',
-  litellm: 'LiteLLM',
-  mcode: 'MiniMax Code',
-  mimo: 'MiMo Code',
-  omp: 'Oh My Pi',
-  opencode: 'OpenCode',
-  pi: 'Pi',
-  qwen: 'Qwen Code',
-}
-
-/** The other ids a harness is asked for by (`aliases`, hmz/src/hmz/coganchor/backends.py). */
-const ALIASES = { antigravity: 'agy', 'claude-code': 'claude', 'cursor-cli': 'cursor-agent' }
 
 /** Every rung of every harness's ladder, in the page's language; `xhigh` and Cursor's `extra-high` are one name. `Ultracode` is a product's name, kept as written. */
 export const EFFORTS = {
@@ -108,11 +87,9 @@ export function learnHarnesses(harnesses) {
   }
 }
 
-/** A harness by its vendor's name for it: `claude` is `Claude Code`; what the daemon said first, then the table; one unknown, as written. */
+/** A harness by its vendor's name for it, as the daemon said: `claude` is `Claude Code`; one it has not named, as written. */
 export function harnessName(id) {
-  if (learned.has(id)) return learned.get(id)
-  const known = Object.hasOwn(ALIASES, id) ? ALIASES[id] : id
-  return Object.hasOwn(HARNESSES, known) ? HARNESSES[known] : id || ''
+  return learned.has(id) ? learned.get(id) : id || ''
 }
 
 /** The region and the vendor a cloud writes before a model it serves: `us.anthropic.`, `anthropic.`. */

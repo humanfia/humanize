@@ -54,7 +54,7 @@ from .collecting import RoleCollection
 from .engine import registered
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
 
     from hmz.coganchor.faking import ReflectiveTool
 
@@ -1059,18 +1059,22 @@ class AcpAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
 
 
 class _Harnessed[V](Mapping[HarnessKind, V]):
-    """A table of every harness: Humanize's own as written, any other as its driver says.
+    """A table of every harness, as its driver says: what is written here, else asked.
 
-    Iterating it, and its length, are Humanize's own harnesses alone; looking up any other
-    harness's id asks the engine what that harness driver's `hmz.toml` says, and a harness no
-    driver answers is a `KeyError` as in any table.
+    Iterating it, and its length, are Humanize's own harnesses alone; looking up a harness
+    not written here asks the engine what that harness driver's `hmz.toml` says, and a
+    harness no driver answers is a `KeyError` as in any table.
     """
 
     def __init__(
-        self, own: Mapping[HarnessKind, V], made: Callable[[HarnessKind], V | None]
+        self,
+        own: Mapping[HarnessKind, V],
+        made: Callable[[HarnessKind], V | None],
+        every: Iterable[HarnessKind] = (),
     ) -> None:
         self._own = MappingProxyType(dict(own))
         self._made = made
+        self._every = tuple(every) or tuple(self._own)
 
     def __getitem__(self, kind: HarnessKind | str) -> V:
         held = self._own.get(cast("HarnessKind", kind))
@@ -1086,13 +1090,13 @@ class _Harnessed[V](Mapping[HarnessKind, V]):
         return made
 
     def __iter__(self) -> Iterator[HarnessKind]:
-        return iter(self._own)
+        return iter(self._every)
 
     def __len__(self) -> int:
-        return len(self._own)
+        return len(self._every)
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}({dict(self._own)!r})"
+        return f"{type(self).__name__}({list(self._every)!r})"
 
 
 def _said(kind: HarnessKind) -> tuple[frozenset[type], frozenset[str]] | None:
@@ -1137,24 +1141,20 @@ def _protocol(kind: HarnessKind) -> type | None:
     return made
 
 
-#: The modes of :class:`~hmz.flows.ReflectiveTool` each harness takes: `mcp` everywhere, each
-#: harness being handed the flow's tools as MCP servers or, on litellm, as functions its chat
-#: completions call; and `cli` wherever there is a shell to run a program in, which is
-#: everywhere but litellm. A harness driver's are its `hmz.toml`'s `reflective`.
+#: The modes of :class:`~hmz.flows.ReflectiveTool` each harness takes, as its harness
+#: driver's `hmz.toml` says in `reflective`: `mcp` for the flow's tools handed over as MCP
+#: servers or, to a model called directly, as functions its chat completions call; `cli`
+#: wherever there is a shell to run a program in.
 REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]] = _Harnessed(
-    {
-        kind: frozenset[Literal["mcp", "cli"]](
-            ("mcp",) if kind is HarnessKind.LITELLM else ("cli", "mcp")
-        )
-        for kind in HarnessKind
-    },
-    _modes,
+    {}, _modes, HarnessKind
 )
 
 #: Each harness's own protocol, which is what a role typed as it asks for: that harness, and
 #: every mixin it serves. A CLI added by hand is known by the protocol it speaks and nothing
-#: else, so it is an `AcpAgent`. A harness driver's is a :class:`HarnessAgent` with the mixins
-#: its `hmz.toml`'s `agent-mixins` names.
+#: else, so it is an `AcpAgent`. Humanize's own are the protocols written above, whose mixins
+#: are what each built-in driver's `hmz.toml` names in `agent-mixins` -- tests hold the two
+#: to each other; any other driver's is a :class:`HarnessAgent` made with the mixins its
+#: `agent-mixins` names.
 HARNESS_AGENTS: Mapping[HarnessKind, type] = _Harnessed(
     {
         HarnessKind.CLAUDE: ClaudeCodeAgent,

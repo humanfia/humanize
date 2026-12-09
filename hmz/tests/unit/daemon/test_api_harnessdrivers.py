@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-import hmz.coganchor.backends
 import hmz.runtime.harnessdriving
 from hmz.daemon.api import harnessdrivers
 from hmz.rpc import Code, RpcError
@@ -48,10 +47,6 @@ def _package(origin: str = "user", **said: Any) -> Package:
     return Package(**(held | said))
 
 
-def _legacy(name: str) -> Any:
-    return SimpleNamespace(name=name, aliases=(name, f"{name}-cli"))
-
-
 def _call(**params: Any) -> Any:
     return SimpleNamespace(params=params)
 
@@ -73,11 +68,6 @@ def found(monkeypatch: pytest.MonkeyPatch) -> list[Found]:
         return object()
 
     monkeypatch.setattr(hmz.runtime.harnessdriving, "loaded", loaded)
-    monkeypatch.setattr(
-        hmz.coganchor.backends, "PROFILES", (_legacy("toy"), _legacy("codex"))
-    )
-    # The product a legacy harness is shown as, whichever of Humanize's own are packages now.
-    monkeypatch.setattr(harnessdrivers, "PRODUCTS", {"codex": "Codex"})
     monkeypatch.setattr("hmz.daemon.api.workspaces.going", list, raising=True)
     return held
 
@@ -89,7 +79,7 @@ def test_the_family_serves_every_method_the_document_lists_for_it() -> None:
     }
 
 
-def test_every_package_is_listed_without_credentials_then_the_legacy_ones(
+def test_every_package_is_listed_without_credentials(
     found: list[Found],
 ) -> None:
     found.append(
@@ -106,7 +96,7 @@ def test_every_package_is_listed_without_credentials_then_the_legacy_ones(
 
     said = harnessdrivers.METHODS["harnessdrivers.list"](_call())
 
-    one, codex = said["harness_drivers"]
+    (one,) = said["harness_drivers"]
     assert one == {
         "id": "toy",
         "name": "Toy Code",
@@ -133,9 +123,6 @@ def test_every_package_is_listed_without_credentials_then_the_legacy_ones(
         "loads": True,
         "error": "",
     }
-    # A package answering an id hides the legacy driver of it.
-    assert (codex["id"], codex["origin"], codex["name"]) == ("codex", "legacy", "Codex")
-    assert codex["aliases"] == ["codex-cli"]
     assert [each["origin"] for each in said["shadowed"]] == ["builtin"]
     assert said["skipped"] == [{"at": "/w/x", "why": "it is not TOML"}]
 
@@ -158,12 +145,6 @@ def test_one_driver_is_got_by_any_name_or_404(found: list[Found]) -> None:
     said = harnessdrivers.METHODS["harnessdrivers.get"](_call(id="toy-code"))
     assert said["origin"] == "user"
     assert [each["origin"] for each in said["shadowed"]] == ["builtin"]
-    legacy = harnessdrivers.METHODS["harnessdrivers.get"](_call(id="codex-cli"))
-    assert (legacy["id"], legacy["origin"], legacy["shadowed"]) == (
-        "codex",
-        "legacy",
-        [],
-    )
     with pytest.raises(RpcError) as missing:
         harnessdrivers.METHODS["harnessdrivers.get"](_call(id="nope"))
     assert missing.value.code == Code.NOT_FOUND
@@ -191,7 +172,7 @@ def test_install_and_remove_answer_what_they_did_and_the_list(
 
     assert said["said"] == "installed toy"
     assert said["touched"]["id"] == "toy"
-    assert [each["id"] for each in said["harness_drivers"]] == ["toy", "codex"]
+    assert [each["id"] for each in said["harness_drivers"]] == ["toy"]
     assert asked == ["/s/toy"]
     removed = harnessdrivers.METHODS["harnessdrivers.remove"](_call(id="toy"))
     assert (removed["said"], removed["removed"]) == ("removed toy", True)

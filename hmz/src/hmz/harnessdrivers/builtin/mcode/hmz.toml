@@ -13,3 +13,4 @@ aliases = ["minimax", "minimax-code"]
 agent-mixins = ["subagent-start-hook", "subagent-stop-hook"]
 reflective = ["cli", "mcp"]
 environment = true
+order = 130

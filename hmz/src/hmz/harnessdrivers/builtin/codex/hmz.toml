@@ -22,3 +22,4 @@ agent-mixins = [
 ]
 reflective = ["cli", "mcp"]
 environment = true
+order = 30

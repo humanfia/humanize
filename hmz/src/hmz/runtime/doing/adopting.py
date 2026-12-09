@@ -35,8 +35,6 @@ if TYPE_CHECKING:
     from hmz.coganchor.harnessed import Adoption
 
 __all__ = [
-    "CARRIED",
-    "HARNESSES",
     "Found",
     "adopt",
     "carried",
@@ -66,23 +64,6 @@ def _plain(at: str) -> str:
     """A directory as Claude Code and Qwen Code name the one they keep its sessions in."""
     return re.sub(r"[^a-zA-Z0-9]", "-", at)
 
-
-#: Each harness that keeps a session as a log of its own: the globs its logs are found by
-#: under its home, taking `{plain}` and `{quoted}` -- the workspace as that harness names a
-#: directory after it -- and what reads a session's id off its log's path.
-_LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {}
-
-#: The harnesses a session of whose own is carried on in a chat: exactly those that keep a
-#: session as files of its own, name them by its id, and carry one on from a copy of them.
-#: Every such harness's driver now says so itself.
-CARRIED: tuple[str, ...] = ()
-
-#: The harnesses whose own sessions are listed, and so can be read: those that keep a
-#: session as a log, and those that keep every session as rows of one database.
-HARNESSES = (*_LAID,)
-
-#: What is installed of a harness that is a package of this Python and no program.
-_PACKAGES: dict[str, str] = {}
 
 #: Each file as it was last read, by its path: when it and its write-ahead log were written
 #: and their sizes, and what was read of it. A file that has not changed is not opened again.
@@ -179,57 +160,34 @@ def _cached[T](path: Path, read: Callable[[], T]) -> T | None:
     return cast("T", kept[1])
 
 
-#: Where a session worked, for a harness whose log does not say: asked of its home by the
-#: session's id and its log. Every such harness's driver now says so itself.
-_PLACED: dict[str, Callable[[Path, str, Path], str]] = {}
-
-
 def _moment(seconds: float) -> str:
     return datetime.datetime.fromtimestamp(seconds, datetime.UTC).isoformat()
 
 
-#: Each harness that keeps its sessions as rows: the database they are in, under its home,
-#: and what reads every one of them out of it.
-_STORED: dict[str, tuple[str, Callable[[str, Path], list[Found]]]] = {}
-
-
 def _adoption(harness: str) -> Adoption | None:
-    """Where a harness keeps its own sessions: its driver's say first, else the tables here.
+    """Where a harness keeps its own sessions, as its driver says.
 
     Returns:
-      Its :class:`~hmz.coganchor.harnessed.Adoption`, made of :data:`_LAID`, :data:`_STORED`,
-      :data:`_PLACED`, :data:`CARRIED` and :data:`_PACKAGES` for a harness no driver answers;
-      None for one whose sessions are not listed at all.
+      Its :class:`~hmz.coganchor.harnessed.Adoption`: the globs its logs are found by under
+      its home and what reads a session's id off one, or the database its sessions are rows
+      of; None for one whose driver cannot adopt, whose sessions are not listed at all.
     """
     from hmz.coganchor import harnessed
 
     packaged = harnessed.capable(harness, harnessed.CanAdopt)
-    if packaged is not None:
-        return packaged.adoption()
-    if harness not in HARNESSES:
-        return None
-    laid = _LAID.get(harness)
-    return harnessed.Adoption(
-        logs=laid[0] if laid is not None else (),
-        ident=laid[1] if laid is not None else None,
-        placed=_PLACED.get(harness),
-        stored=_STORED.get(harness),
-        carried=harness in CARRIED,
-        package=_PACKAGES.get(harness, ""),
-    )
+    return packaged.adoption() if packaged is not None else None
 
 
 def harnesses() -> tuple[str, ...]:
-    """Every harness whose own sessions are listed: :data:`HARNESSES`, and the drivers' that can."""
+    """Every harness whose own sessions are listed: those whose drivers can adopt."""
     from hmz.coganchor import harnessed
 
     try:
         ids = list(harnessed.described())
-    except Exception:  # noqa: BLE001 -- no registry hides no harness of the table
+    except Exception:  # noqa: BLE001 -- no registry: no harness is listed
         ids = []
-    return (
-        *(one for one in HARNESSES if one not in ids),
-        *(one for one in ids if harnessed.capable(one, harnessed.CanAdopt) is not None),
+    return tuple(
+        one for one in ids if harnessed.capable(one, harnessed.CanAdopt) is not None
     )
 
 

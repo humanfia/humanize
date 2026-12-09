@@ -86,10 +86,12 @@ jobs:
               - hmz/src/hmz/flows/**
               - hmz/src/hmz/coganchor/**
               - hmz/src/hmz/harnessdrivers/**
-            # hmz/tests/unit/conftest.py is under every unit test, and under no other.
+            # hmz/tests/unit/conftest.py is under every unit test, and under no other; the
+            # stand-ins it applies are hmz/tests/standing.py's.
             unit: &unit
               - *shared
               - hmz/tests/unit/conftest.py
+              - hmz/tests/standing.py
             unit-cli: [*unit, hmz/src/hmz/cli/**, hmz/tests/unit/cli/**]
             unit-coganchor: [*unit, hmz/src/hmz/coganchor/**, hmz/tests/unit/coganchor/**]
             # The daemon's tests hold what it serves to the methods of prot/daemon/openrpc.json.
@@ -117,6 +119,13 @@ jobs:
               - *kernel
               - hmz/src/hmz/cli/**
               - hmz/tests/integration/*_agents*.py
+              # The built-in drivers' agents run against the stand-ins every unit test does,
+              # and the coganchor agents' doubles, with what those import.
+              - hmz/tests/standing.py
+              - hmz/tests/unit/coganchor/doubles_controller.py
+              - hmz/tests/unit/coganchor/agents/doubles_*.py
+              - hmz/src/hmz/envdrivers/**
+              - hmz/src/hmz/rpc/**
             integration-daemon:
               - *shared
               - *kernel

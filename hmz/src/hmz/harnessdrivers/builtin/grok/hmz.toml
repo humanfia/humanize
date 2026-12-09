@@ -16,3 +16,4 @@ aliases = ["grok-build", "grokbuild"]
 agent-mixins = ["fork-in-place"]
 reflective = ["cli", "mcp"]
 environment = true
+order = 50

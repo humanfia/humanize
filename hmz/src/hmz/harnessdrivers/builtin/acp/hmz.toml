@@ -13,3 +13,5 @@ object = "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver"
 agent-mixins = ["fork-in-place"]
 reflective = ["cli", "mcp"]
 environment = true
+# Last of Humanize's own: the protocol every CLI added by hand is driven over, being no CLI.
+order = 150

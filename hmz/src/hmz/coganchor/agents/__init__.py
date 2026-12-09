@@ -60,11 +60,6 @@ from .hooks import (
 from .human import HumanAgent, HumanSession
 from .tools import Toolbox
 
-#: What each coding agent CLI is driven by here, under the name a command line calls it, for
-#: a harness no harness driver answers. Every harness Humanize ships is a driver of its own
-#: now (:mod:`hmz.harnessdrivers.builtin`), so none is written down here.
-DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {}
-
 
 def driver(backend: str) -> tuple[type[AgentBase], type[AgentConfig]]:
     """What drives one backend, whether Humanize wrote the driver or somebody added the CLI.
@@ -73,10 +68,10 @@ def driver(backend: str) -> tuple[type[AgentBase], type[AgentConfig]]:
       backend: The backend, by the name a command line calls it.
 
     Returns:
-      The agent class and the config class to build it from: a harness driver's own where
-      one answers the name (:mod:`hmz.coganchor.harnessed`), else the driver :data:`DRIVEN`
-      names. A CLI added by hand is driven by the one class that speaks the Agent Client
-      Protocol, since the protocol is the whole of what is known about it.
+      The agent class and the config class to build it from: the harness driver's own that
+      answers the name (:mod:`hmz.coganchor.harnessed`). A CLI added by hand is driven by the
+      one class that speaks the Agent Client Protocol, since the protocol is the whole of
+      what is known about it.
 
     Raises:
       KeyError: If nothing here drives it and nobody has added it.
@@ -88,9 +83,6 @@ def driver(backend: str) -> tuple[type[AgentBase], type[AgentConfig]]:
     packaged = harnessed.driven(backend, prepare=True)
     if packaged is not None:
         return (packaged.agent, packaged.config)
-    held = DRIVEN.get(backend)
-    if held is not None:
-        return held
     if backend in backends.speaking():
         return (AcpAgent, AcpAgentConfig)
     why = backends.broken(backend)
@@ -102,7 +94,6 @@ def driver(backend: str) -> tuple[type[AgentBase], type[AgentConfig]]:
 __all__ = [
     "ANYONE",
     "CUTOFFS",
-    "DRIVEN",
     "EVERYWHERE",
     "FLOW",
     "KEEPING",

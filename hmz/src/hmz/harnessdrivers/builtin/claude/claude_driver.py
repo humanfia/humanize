@@ -1,16 +1,11 @@
 """Humanize's own harness driver of Claude Code: the object its `hmz.toml` names.
 
-Claude Code was the first harness Humanize drove, and every table that said something of one
-harness said it of `claude`; those entries are here now, each the record of one capability of
-:mod:`hmz.harnessdrivers`, holding what the table held: which models it runs
-(:mod:`.claude_models`, once `models._READING`), its transcripts read into a trace
-(:mod:`.claude_traces`, once a reader of `runtime/tracing/readers/`), the sessions a person
-had of it for a chat to carry one on (`adopting._LAID` and `CARRIED`), a run's spending read
-off its log as it is written (`tally._KINDS`, `_EVERYWHERE` and their branches), the state it
-keeps on this machine when its work is on another (`statepaths.PROFILES`), and how a flow's
-session starts it for the hooks hung on it (`harnessing.prompting`). Its profile is
-:mod:`.claude_profile`, once its entry of `backends.PROFILES`; its agent and session are
-:mod:`.claude_agent`.
+Claude Code has every capability of :mod:`hmz.harnessdrivers`, each the record of one: which
+models it runs (:mod:`.claude_models`), its transcripts read into a trace
+(:mod:`.claude_traces`), the sessions a person had of it for a chat to carry one on, a run's
+spending read off its log as it is written, the state it keeps on this machine when its work
+is on another, and how a flow's session starts it for the hooks hung on it. Its profile is
+:mod:`.claude_profile`; its agent and session are :mod:`.claude_agent`.
 """
 
 from __future__ import annotations

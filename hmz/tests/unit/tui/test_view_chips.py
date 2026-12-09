@@ -181,8 +181,8 @@ def test_a_harness_the_daemon_names_is_named_as_it_said_by_any_of_its_names(
 
     assert chips.harness_name("toy") == "Toy Code"
     assert chips.harness_name("toy-code") == "Toy Code"
-    # One the daemon said no name of keeps the one written down.
-    assert chips.harness_name("codex") == "Codex"
+    # One the daemon said no name of is called by its id.
+    assert chips.harness_name("codex") == "codex"
 
 
 def test_the_permissions_are_the_three_presets_narrowest_first() -> None:

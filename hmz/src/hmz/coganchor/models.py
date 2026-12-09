@@ -73,10 +73,6 @@ _UNDER = "models"
 _LOCAL = "_local"
 
 
-#: The backends whose catalogue is written down here rather than asked for, which is what a
-#: prompt offers before it has been asked. A harness driver's is its `Listing.advisory`.
-_ADVISORY: dict[str, tuple[str, ...]] = {}
-
 #: How long an endpoint is given to say what it serves. Short beside `WAITING`, which is a
 #: coding agent starting up: this is one request, and one that does not answer promptly is
 #: one to fall back from rather than one to wait out.
@@ -273,11 +269,6 @@ def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, 
     return tuple(found)
 
 
-#: The backends whose way of being pointed at a gateway takes no effort for any model. None of
-#: those left here: agy, the one that did, is a harness driver, whose `Listing` says so.
-_UNLADDERED: frozenset[str] = frozenset()
-
-
 def _routed(profile: Profile, held: Provider) -> list[Model]:
     """What an account a local LiteLLM gateway holds runs, which is litellm's to say.
 
@@ -292,7 +283,8 @@ def _routed(profile: Profile, held: Provider) -> list[Model]:
 
     Returns:
       The models, each at that backend's whole ladder where it reasons and at none where it
-      does not -- and at none at all for a backend of :data:`_UNLADDERED`.
+      does not -- and at none at all for a backend whose driver's `Listing` says it is
+      unladdered.
 
     Raises:
       ValueError: If the endpoint the account names would not say, or litellm is not
@@ -622,14 +614,8 @@ def _write(at: Path, models: list[Model]) -> None:
     )
 
 
-#: How each backend is asked what it runs. One entry per backend that has a way of being
-#: asked, which is every one of them: a backend nobody can ask is a backend nobody can choose
-#: a model of, and there would be nothing to offer at the prompt.
-_READING: dict[str, Callable[[Profile, Callable[..., str]], list[Model]]] = {}
-
-
 class _Asking(NamedTuple):
-    """How one backend is asked what it runs, from its package or from the tables above."""
+    """How one backend is asked what it runs, as its harness driver's `Listing` says."""
 
     read: Callable[[Profile, Callable[..., str]], list[Model]] | None
     advisory: tuple[str, ...]
@@ -637,10 +623,10 @@ class _Asking(NamedTuple):
 
 
 def _asked_how(cli: str) -> _Asking:
-    """How a backend is asked what it runs: its package's :class:`~harnessed.Listing` first.
+    """How a backend is asked what it runs: its harness driver's :class:`~harnessed.Listing`.
 
-    A harness driver that can list its models answers for itself; any other backend is
-    answered by :data:`_READING`, :data:`_ADVISORY` and :data:`_UNLADDERED`.
+    A backend whose driver cannot list its models -- or that no driver answers, as a CLI
+    added by hand -- is asked no way, offers nothing before it is and takes an effort ladder.
     """
     from hmz.coganchor import harnessed
 
@@ -648,4 +634,4 @@ def _asked_how(cli: str) -> _Asking:
     if packaged is not None:
         said = packaged.listing()
         return _Asking(said.read, said.advisory, said.unladdered)
-    return _Asking(_READING.get(cli), tuple(_ADVISORY.get(cli, ())), cli in _UNLADDERED)
+    return _Asking(None, (), unladdered=False)

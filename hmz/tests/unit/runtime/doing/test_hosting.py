@@ -2795,9 +2795,37 @@ class Copied(Agent):
         return Working(cwd=cwd or "")
 
 
+class Configuring:
+    """A harness driver setting a flow's session up as Codex's does, for the hooks hung."""
+
+    hung: list[frozenset[str]]
+
+    def __init__(self) -> None:
+        self.hung = []
+
+    def flowing(self) -> SimpleNamespace:
+        def configure(config: Hooked, hung: frozenset[str]) -> dict[str, object]:
+            self.hung.append(hung)
+            return {
+                "approvals": "",
+                "features": tuple(one for one in config.features if one[1] is False),
+            }
+
+        return SimpleNamespace(configure=configure)
+
+
 def test_an_aside_of_a_codex_agent_is_asked_nothing_whatever_hooks_its_source_has(
-    host: Host, where: Workspace
+    host: Host, where: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from hmz.coganchor import harnessed
+
+    driver = Configuring()
+
+    def capable(name: str, capability: object) -> Configuring | None:
+        del capability
+        return driver if name == "codex" else None
+
+    monkeypatch.setattr(harnessed, "capable", capable)
     alice = Told(host, "alice")
     run = _started(alice, where)
     agent = Copied(backend="codex", config=Hooked())
@@ -2816,6 +2844,7 @@ def test_an_aside_of_a_codex_agent_is_asked_nothing_whatever_hooks_its_source_ha
     assert (copy.fence.writes, copy.goals) == (False, False)
     assert copy.approvals == ""
     assert copy.features == (("shell_snapshot", False),)
+    assert driver.hung == [frozenset()]
     assert cast("Hooked", agent.config).approvals == "untrusted"
     run.released.set()
 

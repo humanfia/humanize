@@ -20,7 +20,7 @@ _MCP_JSON = Launcher(
     ".mcp.json", ("mcpServers.*.command", "mcpServers.*.headersHelper")
 )
 
-#: MiniMax Code's profile, what `backends.PROFILES` held for it.
+#: MiniMax Code's profile: what everything outside its driver needs to know of it.
 PROFILE = Profile(
     # Installed from `@minimax-ai/code` as `mcode`, which is the name `-a` takes for the
     # reason `cursor-agent` is what that one takes: the word somebody would type at a

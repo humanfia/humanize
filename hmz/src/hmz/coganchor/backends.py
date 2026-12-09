@@ -52,8 +52,6 @@ __all__ = [
     "ALIKE",
     "FAULTS",
     "LITELLM_WAYS",
-    "ORDER",
-    "PROFILES",
     "ROUTED",
     "SIGNS",
     "UNKNOWN",
@@ -428,12 +426,6 @@ LITELLM_WAYS: tuple[Way, ...] = (
     ),
 )
 
-#: The backends Humanize drives from this table rather than through a harness driver: none,
-#: every one of its own being a built-in harness driver (:mod:`hmz.harnessdrivers.builtin`),
-#: whose profile is asked first.
-PROFILES: tuple[Profile, ...] = ()
-
-
 #: Where in Humanize's settings the CLIs somebody added themselves are written down. A setting
 #: of the machine rather than of one workspace: a CLI is installed on a machine, and a flow
 #: run in the next directory along is run against the same one.
@@ -793,58 +785,36 @@ def profiles() -> tuple[Profile, ...]:
     Read each time rather than settled at import: a CLI added at the prompt is a backend from
     that moment, and a list built once would be a list that says otherwise until the next run.
 
-    And the ones that are packages (:mod:`hmz.coganchor.harnessed`), each its driver's own
-    profile: a harness moved out of :data:`PROFILES` into a package keeps its place among
-    Humanize's own, which :data:`ORDER` says, and any other package comes after them by id.
+    Every one Humanize drives is a harness driver's (:mod:`hmz.coganchor.harnessed`), its
+    profile its driver's own -- Humanize's own among them, each a built-in driver of
+    :mod:`hmz.harnessdrivers.builtin` -- in the order their `hmz.toml` files give them.
 
     Returns:
-      The built-in profiles and the packages' in that order, and then the added ones in the
-      order they were written down.
+      The drivers' profiles, as :func:`harnesses` orders them, and then the added ones in
+      the order they were written down.
     """
     return (*harnesses(), *(_speaks(name) for name in speaking()))
 
 
-#: The order Humanize's own harnesses are offered in, whether each is still a profile of
-#: :data:`PROFILES` or has become a package: the order they were written down in.
-ORDER = (
-    "claude",
-    "agy",
-    "codex",
-    "dsh",
-    "grok",
-    "kimi",
-    "pi",
-    "omp",
-    "qwen",
-    "opencode",
-    "mimo",
-    "cursor-agent",
-    "mcode",
-    "litellm",
-    # The protocol itself, which every CLI added by hand is driven over: last, being no CLI.
-    "acp",
-)
-
-
-#: What :func:`harnesses` last made, and of what: the drivers found, the registry that found
-#: them and :data:`PROFILES`, each by identity.
-_harnessed: tuple[object, object, object, tuple[Profile, ...]] | None = None
+#: What :func:`harnesses` last made, and of what: the drivers found and the registry that
+#: found them, each by identity.
+_harnessed: tuple[object, object, tuple[Profile, ...]] | None = None
 
 
 def harnesses() -> tuple[Profile, ...]:
-    """Every harness Humanize drives with a driver: :data:`PROFILES`, and every package's.
+    """Every harness Humanize drives with a harness driver: each driver's profile.
 
     A package that will not load is left out, and said once in the log: it is no harness
     anybody can run, and one broken package is no reason the others cannot be listed.
 
     Returns:
-      The profiles, Humanize's own in :data:`ORDER` and then the other packages' by id.
+      The profiles, by the `order` their `hmz.toml` files give them and then by id.
     """
     global _harnessed  # noqa: PLW0603 -- one table of the drivers a process
     from hmz.coganchor import harnessed
 
-    packaged: list[Profile] = []
-    described: Mapping[str, object]
+    packaged: list[tuple[int, Profile]] = []
+    described: Mapping[str, harnessed.Described]
     try:
         described = harnessed.described()
     except Exception:
@@ -855,33 +825,20 @@ def harnesses() -> tuple[Profile, ...]:
     # The table found is one object for as long as nothing under the places it was found in
     # changes, so a driver added, removed or edited is a table, and these profiles, anew.
     kept = _harnessed
-    if (
-        kept is not None
-        and kept[0] is described
-        and kept[1] is harnessed.registry()
-        and kept[2] is PROFILES
-    ):
-        return kept[3]
+    if kept is not None and kept[0] is described and kept[1] is harnessed.registry():
+        return kept[2]
     whole = True
-    for id_ in described:
+    for id_, said in described.items():
         held = harnessed.capable(id_, harnessed.HarnessDriver)
         if held is not None:
-            packaged.append(held.profile)
+            packaged.append((said.order, held.profile))
         else:
             whole = False  # asked again: one that will not load yet may by the next ask
-    # A driver answering a name of one of Humanize's own hides it whole: its profile and its
-    # driver are one harness's, never half of each.
-    answered = {name for one in packaged for name in one.aliases}
-    legacy = [one for one in PROFILES if answered.isdisjoint(one.aliases)]
-    placed = {name: at for at, name in enumerate(ORDER)}
     made = tuple(
-        sorted(
-            (*legacy, *packaged),
-            key=lambda one: (placed.get(one.name, len(placed)), one.name),
-        )
+        one for _, one in sorted(packaged, key=lambda each: (each[0], each[1].name))
     )
     if whole and described:
-        _harnessed = (described, harnessed.registry(), PROFILES, made)
+        _harnessed = (described, harnessed.registry(), made)
     return made
 
 

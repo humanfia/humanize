@@ -12,45 +12,10 @@ from pathlib import Path
 import pytest
 
 from hmz.coganchor import backends, settings
-from hmz.coganchor.backends import PROFILES, Profile
-from hmz.model.accounts import AUTO, SWARM, Asked, Model, Way
-
-
-def _named(profile: Profile) -> str:
-    return profile.name
-
+from hmz.coganchor.backends import Profile
+from hmz.model.accounts import AUTO, Asked, Model, Way
 
 # --- the table -------------------------------------------------------------------------------
-
-
-def test_every_backend_is_named_once_and_every_alias_names_one() -> None:
-    names = [one.name for one in PROFILES]
-    aliases = [alias for one in PROFILES for alias in one.aliases]
-    assert len(names) == len(set(names))
-    assert len(aliases) == len(set(aliases))
-
-
-@pytest.mark.parametrize("profile", PROFILES, ids=_named)
-def test_every_profile_is_well_formed(profile: Profile) -> None:
-    assert profile.name in profile.aliases
-    assert profile.home_dir
-    assert not profile.home_dir.startswith(("/", "~"))
-    assert profile.efforts
-    assert len(set(profile.efforts)) == len(profile.efforts)
-    assert set(profile.beyond) <= set(profile.efforts)
-    assert profile.silence > 0
-    assert all("{ident}" in one for one in profile.logs)
-    assert not profile.endpoint or profile.endpoint in profile.accounts()
-    assert all(one.fault in backends.FAULTS for one in profile.signs)
-    for way in profile.ways:
-        assert way.name
-        assert way.about
-        assert not way.stdin or way.stdin in {one.env for one in way.asks}
-    for host in profile.hosts:
-        assert host == host.lower()
-        assert "/" not in host
-        assert "*" not in host.removeprefix("*.")
-    assert not profile.routes or profile.routes in {one.name for one in profile.ways}
 
 
 def test_a_backend_that_routes_takes_every_way_litellm_has_through_a_gateway() -> None:
@@ -83,15 +48,6 @@ def test_a_way_through_a_gateway_says_which_of_litellms_it_is(
     way: str, expected: str
 ) -> None:
     assert backends.upstream(way) == expected
-
-
-@pytest.mark.parametrize("profile", PROFILES, ids=_named)
-def test_every_profile_takes_its_own_ladder(profile: Profile) -> None:
-    for rung in profile.efforts:
-        assert profile.takes(rung)
-        if profile.swarms:
-            assert profile.takes(SWARM + rung)
-    assert not profile.takes("no-such-rung")
 
 
 @pytest.mark.parametrize("sign", backends.SIGNS, ids=lambda one: one.says)
@@ -700,7 +656,9 @@ def test_read_refuses(spec: str, why: str) -> None:
 
 def test_nothing_added_is_the_built_in_backends_alone() -> None:
     assert backends.speaking() == {}
-    assert [one.name for one in backends.profiles()] == list(backends.ORDER)
+    assert [one.name for one in backends.profiles()] == [
+        one.name for one in backends.harnesses()
+    ]
     assert backends.declared("my-agent") == ((), ())
 
 

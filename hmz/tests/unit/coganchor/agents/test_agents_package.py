@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
-from hmz.coganchor import agents, backends
+from hmz.coganchor import agents, backends, harnessed
 from hmz.coganchor.agents import (
-    DRIVEN,
     AcpAgent,
     AcpAgentConfig,
     AgentBase,
@@ -16,27 +17,31 @@ from hmz.coganchor.agents import (
 from hmz.model.accounts import SWARM
 
 
-def test_every_driven_backend_is_a_known_cli() -> None:
-    # Every harness Humanize ships is a built-in harness driver, which answers first.
-    assert set(DRIVEN) == set()
-    for name, (agent, config) in DRIVEN.items():
-        assert issubclass(agent, AgentBase), name
-        assert issubclass(config, AgentConfig), name
+@pytest.fixture(autouse=True)
+def _no_drivers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No harness driver answers anything, unless a test says one does."""
+
+    def driven(name: str, *, prepare: bool = False) -> None:
+        del name, prepare
+
+    monkeypatch.setattr(harnessed, "driven", driven)
 
 
-def test_driven_classes_are_one_apiece() -> None:
-    assert len({agent for agent, _ in DRIVEN.values()}) == len(DRIVEN)
-    assert len({config for _, config in DRIVEN.values()}) == len(DRIVEN)
-
-
-@pytest.mark.parametrize("name", sorted(DRIVEN))
-def test_a_driven_backend_is_one_written_down_and_driven_by_its_entry(
-    name: str,
+def test_a_backend_a_harness_driver_answers_is_driven_by_its_driver(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    profile = backends.named(name)
-    assert profile is not None
-    assert profile.name == name
-    assert driver(name) == DRIVEN[name]
+    asked: list[tuple[str, bool]] = []
+
+    def driven(name: str, *, prepare: bool = False) -> object:
+        asked.append((name, prepare))
+        return SimpleNamespace(agent=AgentBase, config=AgentConfig)
+
+    monkeypatch.setattr(harnessed, "driven", driven)
+    monkeypatch.setattr(backends, "speaking", lambda: {"toy": ("toy", "--acp")})
+
+    # Asked of the driver first, which installs what it depends on: a turn is about to run.
+    assert driver("toy") == (AgentBase, AgentConfig)
+    assert asked == [("toy", True)]
 
 
 def test_driver_of_an_added_cli_is_the_protocol(

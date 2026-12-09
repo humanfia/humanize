@@ -37,12 +37,26 @@ from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver import (
     CursorAgentDriver,
 )
 from hmz.model.accounts import Model
+from tests import standing
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_core import Run
 from tests.unit.coganchor.agents.doubles_u4 import Spawner, fenceable, offering
 
 if TYPE_CHECKING:
     from tests.unit.coganchor.agents.doubles_u4 import Process
+
+
+@pytest.fixture(autouse=True)
+def _alone(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Driven against stand-in processes alone, as a unit test is (`tests.standing`).
+
+    Named to come before this module's other autouse fixtures, which pytest runs in the
+    order of their names: they set up on top of it, as they did under the unit conftest.
+    """
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+
 
 #: What `cursor-agent --list-models` last said this account runs.
 _ACCOUNT = (

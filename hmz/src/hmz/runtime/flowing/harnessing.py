@@ -52,7 +52,7 @@ ask, and Humanize answers every request yes unless the hook says no -- never a m
   `hmz/harnessdrivers/builtin/claude/`).
 - Codex, a PERMISSION_REQUEST hook: the fence's sandbox, and approval policy `untrusted`, so
   every command but a known-safe read is asked about. An ASK_USER hook switches on Codex's
-  `default_mode_request_user_input` feature (:data:`ASKING_FEATURE`) instead, without which
+  `default_mode_request_user_input` feature instead, without which
   its agent cannot ask its user anything outside plan mode. Both are its harness driver's
   to say (:class:`~hmz.harnessdrivers.Flowing`), in `hmz.harnessdrivers.builtin.codex`.
 - Kimi Code, either hook: `yolo` in place of `auto`, which asks about what the CLI deems
@@ -72,7 +72,7 @@ from __future__ import annotations
 import json
 import subprocess
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
 import pydantic
 
@@ -106,7 +106,6 @@ if TYPE_CHECKING:
     from hmz.flows import HookResult, Permission
 
 __all__ = [
-    "ASKING_FEATURE",
     "FAULTS",
     "MOMENTS",
     "answer",
@@ -117,11 +116,6 @@ __all__ = [
     "searching",
     "verdict",
 ]
-
-#: The feature Codex's agent needs to ask its user anything outside plan mode: what its
-#: harness driver switches on while an ASK_USER hook is hung, and a side question's copy of
-#: the agent is started without.
-ASKING_FEATURE: Final = "default_mode_request_user_input"
 
 
 def searching(permission: Permission, *, tellable: bool) -> bool | None:

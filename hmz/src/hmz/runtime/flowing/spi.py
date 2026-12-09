@@ -215,28 +215,21 @@ def driven_harness(kind: str) -> tuple[frozenset[type], frozenset[str]] | None:
     return frozenset(AGENT_MIXINS[one] for one in said.agent_mixins), said.reflective
 
 
-#: The harnesses whose turns work nowhere: a model called from this process, with no CLI to
-#: put on a machine and no workdir for it to work in. Their sessions are opened here whatever
-#: the placement says, which is the run's own workspace -- a turn of one is given no env.
-#: litellm, the one of Humanize's own, is a harness driver now, whose `hmz.toml` says so.
-_NOWHERE: frozenset[HarnessKind] = frozenset()
-
-
 def nowhere(harness: str) -> bool:
     """Whether a harness's turns work nowhere, and are given no environment.
 
-    A harness driver's `hmz.toml` says so with `environment = false`; any other harness is
-    one of :data:`_NOWHERE`.
+    A model called from this process, say, with no CLI to put on a machine and no workdir
+    for it to work in: its sessions are opened here whatever the placement says, which is the
+    run's own workspace. Its driver's `hmz.toml` says so with `environment = false`; a CLI
+    added by hand works somewhere.
     """
     from hmz.coganchor import harnessed
 
     try:
         said = harnessed.find(harness)
-    except Exception:  # noqa: BLE001 -- no registry hides no harness of the table
+    except Exception:  # noqa: BLE001 -- no registry: no harness is known to work nowhere
         said = None
-    if said is not None:
-        return not said.environment
-    return harness in _NOWHERE
+    return said is not None and not said.environment
 
 
 def harness_of(backend: str) -> HarnessKind:
@@ -907,7 +900,8 @@ class AgentDriver(Protocol):
             :data:`~hmz.flows.REFLECTIVE_MODES` lists `mcp` for.
           clis: The role's `cli`-mode tools its every turn puts on the agent's PATH, each
             `call` -- the program's own or each command's -- a coroutine function like a
-            tool's; given only where there are any, and never to litellm.
+            tool's; given only where there are any, and only to a driver of a harness
+            :data:`~hmz.flows.REFLECTIVE_MODES` lists `cli` for.
 
         Returns:
           The session.

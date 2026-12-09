@@ -6,8 +6,8 @@ person would put one there; the CLI it drives is a stand-in on PATH. Everything 
 which harness is which -- `driver`, the profiles, the flow API's tables, the model lister --
 answers it from the driver, and nothing of Humanize's own tables names it.
 
-And the invariant every harness moved into a driver of Humanize's own relies on: no id is
-both a builtin harness driver and an entry of any legacy table.
+And what every harness of Humanize's own is held to: it is a built-in harness driver, which
+the flow API's constants and protocols for it agree with.
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import backends, harnessed, models
-from hmz.coganchor.agents import DRIVEN, driver
+from hmz.coganchor import backends, harnessed, models, statepaths
+from hmz.coganchor.agents import driver
 from hmz.flows import (
     HARNESS_AGENTS,
     REFLECTIVE_MODES,
@@ -30,8 +30,13 @@ from hmz.flows import (
     HarnessKind,
 )
 from hmz.runtime import harnessdriving
-from hmz.runtime.flowing.manifest import scan
-from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES, harness_of, nowhere
+from hmz.runtime.flowing.manifest import HarnessDriver, scan
+from hmz.runtime.flowing.spi import (
+    AGENT_MIXINS,
+    HARNESS_CAPABILITIES,
+    harness_of,
+    nowhere,
+)
 from tests.integration.doubles_agents import kinds, standins
 
 if TYPE_CHECKING:
@@ -44,6 +49,16 @@ EXAMPLE = Path(__file__).resolve().parents[3] / "e2e" / "harnessdrivers" / "echo
 
 #: Humanize's own harness drivers, one directory apiece.
 BUILTIN = Path(harnessdriving.builtin())
+
+#: What each of them says of itself, by its id.
+MANIFESTS: dict[str, HarnessDriver] = {
+    one.manifest.id: one.manifest
+    for one in scan(BUILTIN, ("harness-driver",))[0]
+    if isinstance(one.manifest, HarnessDriver)
+}
+
+#: Their ids.
+BUILTIN_IDS = sorted(MANIFESTS)
 
 #: Every module of every one of them, by its whole dotted name.
 BUILTIN_MODULES = sorted(
@@ -107,7 +122,6 @@ def test_its_profile_is_one_of_the_backends(echo: Standins) -> None:
     assert profile is not None
     assert profile.name == "echo-cli"
     assert [one.name for one in backends.profiles()][-1] == "echo-cli"
-    assert "echo-cli" not in DRIVEN
 
 
 def test_a_session_is_driven_turn_after_turn(echo: Standins) -> None:
@@ -170,54 +184,47 @@ def test_a_driver_that_will_not_load_is_said_and_left_out(
     assert backends.named("echo") is not None
 
 
-def test_no_harness_is_both_a_builtin_driver_and_a_legacy_entry() -> None:
-    """The invariant a harness moved into a driver of Humanize's own relies on.
+def test_every_constant_of_harness_kind_is_a_builtin_driver_and_each_driver_one() -> (
+    None
+):
+    """`HarnessKind`'s constants are the flow API's names for the built-in drivers, no more."""
+    assert {str(one) for one in HarnessKind} == set(BUILTIN_IDS)
+    for one in HarnessKind:
+        assert harness_of(str(one)) is one
 
-    Moving one is adding its driver under `hmz/src/hmz/harnessdrivers/builtin/` and deleting
-    every entry it had in these tables; one left behind would answer nothing, the driver
-    being asked first, and would rot there.
-    """
-    from hmz.coganchor import gateway, statepaths
-    from hmz.runtime.doing import adopting, installed
-    from hmz.runtime.flowing import harnesses, spi
-    from hmz.runtime.tracing import collector
-    from hmz.runtime.watching import tally
 
-    found, _ = scan(harnessdriving.builtin(), ("harness-driver",))
-    builtin = {name for one in found for name in getattr(one.manifest, "names", ())}
-    legacy: dict[str, set[str]] = {
-        "agents.DRIVEN": set(DRIVEN),
-        "backends.PROFILES": {
-            name for one in backends.PROFILES for name in one.aliases
-        },
-        "collector._READERS": set(vars(collector)["_READERS"]),
-        "models._READING": set(vars(models)["_READING"]),
-        "models._ADVISORY": set(vars(models)["_ADVISORY"]),
-        "models._UNLADDERED": set(vars(models)["_UNLADDERED"]),
-        "tally._KINDS": set(vars(tally)["_KINDS"]),
-        "tally._EVERYWHERE": set(vars(tally)["_EVERYWHERE"]),
-        "adopting.HARNESSES": set(adopting.HARNESSES),
-        "adopting.CARRIED": set(adopting.CARRIED),
-        "adopting._LAID": set(vars(adopting)["_LAID"]),
-        "adopting._STORED": set(vars(adopting)["_STORED"]),
-        "adopting._PLACED": set(vars(adopting)["_PLACED"]),
-        "adopting._PACKAGES": set(vars(adopting)["_PACKAGES"]),
-        "installed._EXTRAS": set(vars(installed)["_EXTRAS"]),
-        "installed._LINES": set(vars(installed)["_LINES"]),
-        "statepaths.PROFILES": {one.name for one in statepaths.PROFILES},
-        "gateway._VERSIONED_FOR": set(vars(gateway)["_VERSIONED_FOR"]),
-        "harnesses._PACKAGES": set(vars(harnesses)["_PACKAGES"]),
-        "harnesses._REASONLESS": {str(one) for one in vars(harnesses)["_REASONLESS"]},
-        "spi._NOWHERE": {str(one) for one in vars(spi)["_NOWHERE"]},
+@pytest.mark.parametrize("kind", list(HarnessKind), ids=str)
+def test_each_harness_protocol_serves_what_its_driver_says(kind: HarnessKind) -> None:
+    """A protocol of `hmz.flows` written for a built-in is its `hmz.toml`, not a second say."""
+    said = MANIFESTS[str(kind)]
+    protocol = HARNESS_AGENTS[kind]
+    assert getattr(protocol, "driver", "") == str(kind)
+    mixins = set(AGENT_MIXINS.values())
+    # A mixin named brings every mixin it is made of: `fork` is a `fork-in-place` too.
+    assert {one for one in protocol.__mro__ if one in mixins} == {
+        each
+        for one in said.driver.agent_mixins
+        for each in AGENT_MIXINS[one].__mro__
+        if each in mixins
     }
-    both = {
-        table: sorted(names & builtin)
-        for table, names in legacy.items()
-        if names & builtin
-    }
-    assert not both, (
-        f"these harnesses are builtin drivers and still in legacy tables: {both}"
-    )
+    assert REFLECTIVE_MODES[kind] == frozenset(said.driver.reflective)
+    assert nowhere(str(kind)) is not said.driver.environment
+
+
+def test_the_harnesses_are_offered_in_the_order_their_drivers_give() -> None:
+    by_order = sorted(MANIFESTS.values(), key=lambda one: (one.driver.order, one.id))
+    assert [one.name for one in backends.harnesses()] == [one.id for one in by_order]
+    assert backends.harnesses()[0].name == "claude"
+
+
+@pytest.mark.parametrize("name", BUILTIN_IDS)
+def test_what_a_builtin_keeps_on_this_machine_is_under_the_home(name: str) -> None:
+    mirrored = harnessed.capable(name, harnessed.CanMirror)
+    if mirrored is None:
+        return
+    paths = mirrored.mirroring().state_paths
+    assert all(one.startswith("~/") for one in paths)
+    assert statepaths.profile_for(name).state_paths == paths
 
 
 @pytest.mark.parametrize("example", ["hmz.toml", "echo_cli_driver.py"])
@@ -226,11 +233,9 @@ def test_the_guide_prints_the_example_as_it_runs(example: str) -> None:
     assert (EXAMPLE / example).read_text().rstrip("\n") in guide.read_text()
 
 
-def test_every_harness_humanize_ships_is_a_builtin_driver_in_its_order() -> None:
-    found, _ = scan(harnessdriving.builtin(), ("harness-driver",))
-    ids = {getattr(one.manifest, "id", "") for one in found}
-    assert ids == set(backends.ORDER)
-    assert not backends.PROFILES
+def test_every_harness_humanize_ships_is_a_builtin_driver() -> None:
+    builtin = [one for one in backends.harnesses() if one.name in MANIFESTS]
+    assert sorted(one.name for one in builtin) == BUILTIN_IDS
 
 
 @pytest.mark.parametrize("module", BUILTIN_MODULES)
@@ -272,10 +277,10 @@ def test_every_builtin_harness_is_listed_after_one_of_their_modules_is_imported_
     )
     assert said.returncode == 0, said.stderr
     assert "will not load" not in said.stderr
-    assert set(said.stdout.split()) >= set(backends.ORDER)
+    assert set(said.stdout.split()) >= set(BUILTIN_IDS)
 
 
-@pytest.mark.parametrize("name", backends.ORDER)
+@pytest.mark.parametrize("name", BUILTIN_IDS)
 def test_every_builtin_profile_is_well_formed_and_takes_its_own_ladder(
     name: str,
 ) -> None:

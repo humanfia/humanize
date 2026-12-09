@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from hmz.coganchor.fence import Fence
 from hmz.harnessdrivers import (
     CanAdopt,
     CanHarnessFlows,
@@ -15,6 +14,7 @@ from hmz.harnessdrivers import (
 )
 from hmz.harnessdrivers.builtin.grok.agent import GrokBuildAgent, GrokBuildAgentConfig
 from hmz.harnessdrivers.builtin.grok.grok_driver import PROFILE, GrokDriver
+from hmz.harnessdrivers.engine import Fence
 
 
 def test_it_is_a_harness_driver_with_every_capability_grok_had() -> None:

@@ -35,12 +35,14 @@ export async function readBackends(workspace = reading, from = '') {
   if (of !== daemon()) return read
   backends = read
   for (const one of told) one()
-  // The product names of its harnesses, which no picker waits for: one that cannot be read leaves the table's.
+  // The product names of its harnesses, which no picker waits for: one that cannot be read leaves each
+  // harness called by its id. What was drawn before they were said is drawn again by name.
   call('harnessdrivers.list', {}, { on: from || undefined }).then(
     (answer) => {
       if (of !== daemon()) return
       learnHarnesses(answer.harness_drivers)
       for (const one of told) one()
+      globalThis.window?.dispatchEvent(new CustomEvent('hmz:harnesses'))
     },
     () => {},
   )

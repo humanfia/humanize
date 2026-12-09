@@ -1,8 +1,7 @@
 """Codex's harness driver: its profile, its agent, and what else Humanize asks of it.
 
 The agent is :class:`~hmz.harnessdrivers.builtin.codex.agent.CodexAgent`, every turn on
-`codex app-server`. Beside it, each capability answers what one of Humanize's own tables
-said of Codex before it was a driver, moved here as it was:
+`codex app-server`. Beside it, each capability says one more thing Humanize does with it:
 
 - which models it runs, read off `codex debug models` (:class:`~hmz.harnessdrivers.CanListModels`);
 - its rollouts read into a trace (:class:`~hmz.harnessdrivers.CanReadTraces`);

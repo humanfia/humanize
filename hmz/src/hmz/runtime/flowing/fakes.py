@@ -76,6 +76,8 @@ from hmz.flows import (
     EnvDriverKind,
     EnvError,
     EnvFileNotFound,
+    ForkAgentMixin,
+    ForkInPlaceAgentMixin,
     HarnessKind,
     HookKind,
     OutputSchemaError,
@@ -178,20 +180,35 @@ _AGAIN = 100
 #: do: Humanize's own directory.
 _UNTOUCHED = (".hmz",)
 
-#: The harnesses whose CLI has no fork of its own, as coganchor's profiles say.
-_UNFORKED = frozenset(
-    {HarnessKind.CURSOR_AGENT, HarnessKind.MCODE, HarnessKind.AGY, HarnessKind.DSH}
-)
 
-#: The harnesses whose CLI forks into another workdir than the one it is in, as
-#: coganchor's sessions say; every other that forks does so only where it is.
-_FORKS_ELSEWHERE = frozenset(
-    {HarnessKind.CLAUDE, HarnessKind.CODEX, HarnessKind.KIMI, HarnessKind.LITELLM}
-)
+def _unforked(harness: str) -> bool:
+    """Whether a harness's CLI has no fork of its own, as its driver's mixins say.
 
-#: The harnesses whose CLI keeps a conversation as rows of a database rather than as files
-#: of its own, as coganchor's profiles say: nothing of one can be copied out to carry on.
-_IN_A_DATABASE = frozenset({HarnessKind.OPENCODE, HarnessKind.MIMO})
+    One no driver answers is taken to fork, being nothing anybody said otherwise of.
+    """
+    served = HARNESS_CAPABILITIES.get(cast("HarnessKind", harness))
+    return served is not None and ForkInPlaceAgentMixin not in served
+
+
+def _forks_elsewhere(harness: str) -> bool:
+    """Whether a harness's CLI forks into another workdir than the one it is in.
+
+    As its driver's mixins say, `ForkAgentMixin`; every other that forks does so only where
+    it is.
+    """
+    served = HARNESS_CAPABILITIES.get(cast("HarnessKind", harness))
+    return served is not None and ForkAgentMixin in served
+
+
+def _in_a_database(harness: str) -> bool:
+    """Whether a harness's CLI keeps a conversation as rows of a database, not files of its own.
+
+    As its driver's adoption says: nothing of one can be copied out to carry on.
+    """
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(str(harness), harnessed.CanAdopt)
+    return packaged is not None and packaged.adoption().stored is not None
 
 
 def _here(placement: Placement) -> bool:
@@ -503,7 +520,7 @@ class FakeSession:
             raise UnsupportedOperation(
                 f"{harness} keeps a conversation on another machine, not here"
             )
-        if harness in _IN_A_DATABASE:
+        if _in_a_database(harness):
             raise UnsupportedOperation(
                 f"{harness} keeps its conversations in a database, not as files"
             )
@@ -797,7 +814,7 @@ class FakeAgentDriver:
         self.cost = cost
         self.output_tokens = output_tokens
         self.seconds = seconds
-        self.forks = self.harness not in _UNFORKED if forks is None else forks
+        self.forks = not _unforked(self.harness) if forks is None else forks
         self.names_late = names_late
         self.sessions: list[FakeSession] = []
         self.live = 0
@@ -877,9 +894,7 @@ class FakeAgentDriver:
                 f"the session cannot be forked: {harness}: no conversation "
                 f"{carry_on.id} under {carry_on.at}"
             ) from None
-        if harness not in _FORKS_ELSEWHERE and said["workdir"] != str(
-            placement.workdir
-        ):
+        if not _forks_elsewhere(harness) and said["workdir"] != str(placement.workdir):
             raise SessionError(
                 f"the session cannot be forked: {harness} carries on conversation "
                 f"{carry_on.id} only in the workdir it was had in, {said['workdir']}"
@@ -905,7 +920,7 @@ class FakeAgentDriver:
             )
         if was.workdir == placement.workdir:
             return False
-        if self.harness not in _FORKS_ELSEWHERE or not self.forks:
+        if not _forks_elsewhere(self.harness) or not self.forks:
             raise UnsupportedOperation(
                 f"{self.harness} cannot {doing} a session into another workdir"
             )

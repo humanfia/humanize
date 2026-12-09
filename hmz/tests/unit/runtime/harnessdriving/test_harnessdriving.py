@@ -317,20 +317,99 @@ def test_what_a_driver_depends_on_is_installed_only_when_it_is_to_drive(
     assert isinstance(driven("toy"), harnessed.HarnessDriver)
 
 
-def test_a_driver_edited_is_loaded_afresh(home: Path) -> None:
-    at = _package(home / ".hmz" / "harnessdrivers" / "toy", "toy")
-    first = driven("toy")
-    (at / "toy_driver.py").write_text(
-        _MODULE.format(cls="Toy", id_="toy", aliases=("toy",)) + "\nEDITED = True\n"
-    )
+def _touched(at: Path) -> None:
+    """Says an `hmz.toml` was written again, whatever the clock's grain."""
     toml = at / "hmz.toml"
     toml.write_text(toml.read_text() + "\n")
     stamp = toml.stat()
     os.utime(toml, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000))
 
-    again = driven("toy")
-    assert again is not first
-    assert getattr(sys.modules["toy_driver"], "EDITED", False)
+
+def test_a_driver_edited_after_it_loaded_is_driven_as_it_was_until_a_restart(
+    home: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    at = _package(home / ".hmz" / "harnessdrivers" / "toy", "toy")
+    first = driven("toy")
+    made = first.agent
+    (at / "toy_driver.py").write_text(
+        _MODULE.format(cls="Toy", id_="toy", aliases=("toy",)) + "\nEDITED = True\n"
+    )
+    _touched(at)
+
+    with caplog.at_level("WARNING"):
+        again = driven("toy")
+        driven("toy")
+
+    # What was made of it keeps being of the classes it was made of.
+    assert again is first
+    assert again.agent is made
+    assert not getattr(sys.modules["toy_driver"], "EDITED", False)
+    assert [one.message for one in caplog.records].count(
+        f"the harness driver toy ({at.absolute()}) changed after it was loaded: it is "
+        "driven as it was until Humanize is restarted"
+    ) == 1
+
+
+def test_a_builtin_driver_is_never_loaded_again(
+    home: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    del home
+    at = _package(tmp_path / "builtin" / "toy", "toy")
+    first = driven("toy")
+    _touched(at)
+
+    with caplog.at_level("WARNING"):
+        assert driven("toy") is first
+    assert not caplog.records
+
+
+def test_a_driver_that_will_not_load_hides_none_of_its_id_behind_it(
+    home: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _package(tmp_path / "builtin" / "toy", "toy")
+    near = _package(home / ".hmz" / "harnessdrivers" / "toy", "toy")
+    (near / "toy_driver.py").write_text("raise RuntimeError('broken')\n")
+    assert described()["toy"].origin == "local"
+
+    with caplog.at_level("WARNING"):
+        one = driven("toy")
+        assert driven("toy") is one
+
+    assert isinstance(one, harnessed.HarnessDriver)
+    assert harnessed.capable("toy", harnessed.HarnessDriver) is one
+    # Said once, with why, and what the registry says of the id is the one driven.
+    said = [each.message for each in caplog.records]
+    assert len(said) == 1
+    assert "will not load, and builtin's of it" in said[0]
+    assert "RuntimeError: broken" in said[0]
+    assert described()["toy"].origin == "builtin"
+    assert harnessed.find("toy") == described()["toy"]
+    # The same table while nothing changes, which whatever keeps what it made of it relies on.
+    assert described() is described()
+
+
+def test_a_driver_whose_dependencies_are_not_installed_is_not_passed_over(
+    home: Path, tmp_path: Path
+) -> None:
+    _package(tmp_path / "builtin" / "toy", "toy")
+    _package(
+        home / ".hmz" / "harnessdrivers" / "toy",
+        "toy",
+        extra='dependencies = ["six"]',
+    )
+
+    with pytest.raises(OSError, match="not installed"):
+        driven("toy")
+    assert described()["toy"].origin == "local"
+
+
+def test_a_driver_that_will_not_load_with_none_behind_it_says_why(home: Path) -> None:
+    near = _package(home / ".hmz" / "harnessdrivers" / "toy", "toy")
+    (near / "toy_driver.py").write_text("raise RuntimeError('broken')\n")
+
+    with pytest.raises(ValueError, match="RuntimeError: broken"):
+        driven("toy")
+    assert described()["toy"].origin == "local"
 
 
 def test_a_driver_that_will_not_load_is_not_tried_again_until_edited(
@@ -345,3 +424,5 @@ def test_a_driver_that_will_not_load_is_not_tried_again_until_edited(
     )
     with pytest.raises(ValueError, match="RuntimeError: broken"):
         driven("toy")
+    _touched(at)
+    assert isinstance(driven("toy"), harnessed.HarnessDriver)

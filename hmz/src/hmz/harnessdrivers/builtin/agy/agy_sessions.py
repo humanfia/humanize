@@ -2,9 +2,9 @@
 
 Every conversation is a row of the summaries database Antigravity keeps under its home, beside
 its own database under `conversations/`; listing a workspace's is one query of the first,
-opened read-only, each row a :class:`~hmz.model.agents.Found`. Moved here from
-:mod:`hmz.runtime.doing.adopting`, whose `_STORED` entry it was, which still caches what this
-reads and asks it only once the database has been written.
+opened read-only, each row a :class:`~hmz.model.agents.Found`. What asks it,
+:mod:`hmz.runtime.doing.adopting`, caches what this reads and asks it again only once the
+database has been written.
 """
 
 from __future__ import annotations

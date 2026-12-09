@@ -22,6 +22,7 @@ from hmz.harnessdrivers.builtin.omp.agent import (
     OhMyPiAgentConfig,
     OhMyPiSession,
 )
+from tests import standing
 from tests.unit.coganchor.agents.doubles_u4 import fenceable
 from tests.unit.coganchor.agents.doubles_u5 import (
     configured,
@@ -35,6 +36,19 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
     from hmz.coganchor.agents.event import Event, Question
+
+
+@pytest.fixture(autouse=True)
+def _alone(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Driven against stand-in processes alone, as a unit test is (`tests.standing`).
+
+    Named to come before this module's other autouse fixtures, which pytest runs in the
+    order of their names: they set up on top of it, as they did under the unit conftest.
+    """
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+
 
 _MODEL = "deepseek/deepseek-v4-flash"
 

@@ -1,8 +1,7 @@
 """What Antigravity CLI is, as everything outside its driver needs to know it.
 
-Its entry of what was `hmz.coganchor.backends.PROFILES`, moved here whole when Antigravity
-became a harness driver of Humanize's own: the facts rather than the code, read by whoever
-drives it, reads its logs, counts what it spent or offers what it runs.
+The facts rather than the code, read by whoever drives it, reads its logs, counts what it
+spent or offers what it runs.
 """
 
 from __future__ import annotations

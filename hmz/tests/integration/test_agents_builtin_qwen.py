@@ -25,6 +25,7 @@ from hmz.harnessdrivers.builtin.qwen.qwen_agent import (
     QwenCodeSession,
 )
 from hmz.model.accounts import Provider
+from tests import standing
 from tests.unit.coganchor.agents.doubles_u4 import fenceable
 from tests.unit.coganchor.agents.doubles_u5 import (
     afar,
@@ -43,6 +44,19 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.coganchor.agents.event import Event
+
+
+@pytest.fixture(autouse=True)
+def _alone(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Driven against stand-in processes alone, as a unit test is (`tests.standing`).
+
+    Named to come before this module's other autouse fixtures, which pytest runs in the
+    order of their names: they set up on top of it, as they did under the unit conftest.
+    """
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+
 
 _SYSTEM = "QWEN_CODE_SYSTEM_SETTINGS_PATH"
 

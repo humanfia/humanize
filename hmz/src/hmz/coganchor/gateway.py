@@ -48,7 +48,9 @@ if TYPE_CHECKING:
     from hmz.model.accounts import Provider, Way
 
 __all__ = [
+    "EXTRA",
     "NEEDS",
+    "REQUIREMENT",
     "Gateway",
     "argued",
     "configured",
@@ -63,6 +65,14 @@ __all__ = [
 #: without. Looked for rather than imported, which is seconds of a picker opening spent on a
 #: library nothing is about to call.
 NEEDS = ("litellm", "apscheduler", "backoff", "fastapi", "orjson", "uvicorn", "yaml")
+
+#: The extra of Humanize's that installs them, `hmz[litellm]`.
+EXTRA = "litellm"
+
+#: What installs the first of them in a Humanize no index has the extra of, shell-quoted:
+#: the litellm the extra installs, written the way somebody installing it by hand has to. It
+#: MUST be kept in step with `hmz/pyproject.toml`, the copy that binds.
+REQUIREMENT = "'litellm>=1.105'"
 
 #: The variables a gateway account is made of, and which protocol of litellm's it speaks.
 _URL = "LITELLM_GATEWAY_URL"
@@ -115,11 +125,10 @@ _READY_AT = "/v1/models"
 #: who the CLI would be pointed at.
 _ANY = "0"
 
-#: The backends pointed at the gateway with `/v1` after it, and what that is: theirs take a
-#: base URL with the API's version in it and add only the operation, as OpenAI's SDKs do --
-#: where Anthropic's add `/v1/messages` themselves, and a CLI that adds the whole OpenAI path
-#: itself is given the bare URL by not being here.
-_VERSIONED_FOR: frozenset[str] = frozenset()
+#: What a backend whose driver says its accounting is `versioned` is pointed at the gateway
+#: with after it: its SDK takes a base URL with the API's version in it and adds only the
+#: operation, as OpenAI's SDKs do -- where Anthropic's add `/v1/messages` themselves, and a CLI
+#: that adds the whole OpenAI path itself is given the bare URL.
 _VERSIONED = "/v1"
 
 #: What asks it, past any proxy the environment names.
@@ -285,10 +294,10 @@ def spoken(profile: backends.Profile, url: str, key: str) -> dict[str, str]:
 
     Returns:
       The variables of the way :attr:`~hmz.coganchor.backends.Profile.routes` names, the one
-      that says where to go answered with the gateway -- at `/v1` for opencode, mimo and pi,
-      whose SDKs add only the operation -- and its secret with the key, what has an answer
-      that is usually right answered with that, and what the way sets. Nothing for a backend
-      that names no such way.
+      that says where to go answered with the gateway -- at `/v1` for one whose driver's
+      accounting is `versioned`, its SDK adding only the operation -- and its secret with
+      the key, what has an answer that is usually right answered with that, and what the way
+      sets. Nothing for a backend that names no such way.
     """
     way = _routes(profile)
     if way is None:
@@ -296,11 +305,7 @@ def spoken(profile: backends.Profile, url: str, key: str) -> dict[str, str]:
     from hmz.coganchor import harnessed
 
     packaged = harnessed.capable(profile.name, harnessed.CanAccount)
-    versioned = (
-        packaged.accounting().versioned
-        if packaged is not None
-        else profile.name in _VERSIONED_FOR
-    )
+    versioned = packaged is not None and packaged.accounting().versioned
     where = f"{url}{_VERSIONED}" if versioned else url
     held: dict[str, str] = {}
     for asked in way.asks:

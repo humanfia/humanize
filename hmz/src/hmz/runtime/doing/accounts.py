@@ -62,14 +62,14 @@ class Accounts:
           in or never would.
         """
         from hmz.coganchor import backends
-        from hmz.coganchor.gateway import gatewayable
+        from hmz.coganchor.gateway import EXTRA, NEEDS, REQUIREMENT, gatewayable
 
-        from .installed import adding
+        from .installed import extra
 
         profile = backends.named(cli)
         if profile is None or not backends.routed(profile) or gatewayable():
             return ""
-        return adding("litellm")
+        return extra(EXTRA, f"{NEEDS[0]} is not installed", REQUIREMENT)
 
     def way(self, cli: str, name: str) -> Way | None:
         """The way in one backend offers under a name, or None for one it does not."""

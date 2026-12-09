@@ -333,20 +333,20 @@ Access via `Hmz().harness_drivers`, or `HarnessDrivers(workspace)`. A harness dr
 coding agent CLI. A harness driver package is a directory or archive whose `hmz.toml` says
 `type = "harness-driver"` (see [harness-driver](/reference/hmz-toml#harness-driver)); a name,
 its id or an alias, is answered by the nearest of the workspace's `.hmz/harnessdrivers`, the
-user harness drivers, those installed out of a flowverse, and those shipped in hmz. Each of
-hmz's own drivers no package answers is listed after them, with origin `legacy`. Every call
+user harness drivers, those installed out of a flowverse, and those shipped in hmz, every
+harness of hmz's own among them. Every call
 asks this machine's daemon through `harnessdrivers.*`, and raises `OSError` if it cannot be
 reached; what the daemon refuses raises `Refused`.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
-| `all()` | list of `HarnessDriverPackage` | The package each id is answered by, by id, then the legacy drivers. |
+| `all()` | list of `HarnessDriverPackage` | The package each id is answered by, by id. |
 | `find(id)` | `HarnessDriverPackage` or `None` | The driver `id`, its id or an alias, is answered by. |
 | `install(source)` | `HarnessDriverPackage` | Installs a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no harness driver there, `@<verse>/<id>`, a `requires-python` excluding the daemon's Python, `uv` missing, or a failed fetch or install, and (409) while an epic runs. |
 | `remove(id)` | `bool` | Removes the user's installed copy of `id`. Raises `Refused` for one of the workspace or shipped in hmz, and (409) while an epic runs. |
 
 A `HarnessDriverPackage` has `id`, `name` (the product it drives), `description`, `origin`
-(`local`, `user`, `flowverse`, `builtin` or `legacy`), `verse`, `at`, `object`, `aliases`,
+(`local`, `user`, `flowverse` or `builtin`), `verse`, `at`, `object`, `aliases`,
 `agent_mixins`, `reflective`, `environment`, `dependencies`, `requires_python`, `url`,
 `installed` (`None`, or `version`, `commit`, `url` and `path`), `site`, `ready`, `loads`
 (whether its object imports and is a harness driver) and `error` (why not, `""` where it does).

@@ -16,7 +16,7 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*$",
-      "description": "The harness: what -a <role>=<id>/<model> names. Of two drivers found under one id, the one of the workspace (.hmz/harnessdrivers) wins over the user's, the user's over a flowverse's, and a flowverse's over hmz's own; a driver of an id wins over hmz's own harness of that id that is no driver."
+      "description": "The harness: what -a <role>=<id>/<model> names. Of two drivers found under one id, the one of the workspace (.hmz/harnessdrivers) wins over the user's, the user's over a flowverse's, and a flowverse's over hmz's own (hmz.harnessdrivers.builtin)."
     },
     "name": {
       "type": "string",
@@ -93,6 +93,12 @@
           "type": "boolean",
           "default": true,
           "description": "Whether its turns work in an environment. False for a driver that starts no program and works nowhere -- a model called from hmz's own process -- whose turns are given no env, and whose sessions are opened in the run's own workspace whatever the placement says; reflective then defaults to [\"mcp\"] and may not name cli."
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1000,
+          "description": "Where the harness is offered among the harnesses, lower first; harnesses of one order are offered by id. hmz's own give theirs in tens below 1000, so a driver giving none comes after them."
         }
       }
     }
