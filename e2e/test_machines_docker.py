@@ -22,8 +22,8 @@ from e2e.doubles_machines import (
     run,
     supervisable,
 )
-from hmz.envbackends.builtin.docker.docker_backend import IMAGE
-from hmz.envbackends.sharing import PID
+from hmz.envdrivers.builtin.docker.docker_driver import IMAGE
+from hmz.envdrivers.sharing import PID
 
 if TYPE_CHECKING:
     from pathlib import Path

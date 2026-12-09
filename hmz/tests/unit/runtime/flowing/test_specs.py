@@ -10,9 +10,9 @@ import pytest
 
 from hmz.coganchor import backends, nous
 from hmz.coganchor.machines import store
-from hmz.flows import EnvBackendKind, HarnessKind
+from hmz.flows import EnvDriverKind, HarnessKind
 from hmz.model import AgentSpecError, EnvSpecError
-from hmz.runtime.backending import Found, known
+from hmz.runtime.envdriving import Found, known
 from hmz.runtime.flowing.specs import (
     AgentSpec,
     EnvSpec,
@@ -31,32 +31,32 @@ class Saved:
         self.runtimes: dict[tuple[str, str], Any] = {}
         self.lists: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
 
-    def save(self, backend: str, name: str, workdir: str = "") -> None:
-        self.runtimes[backend, name] = SimpleNamespace(workdir=workdir)
+    def save(self, driver: str, name: str, workdir: str = "") -> None:
+        self.runtimes[driver, name] = SimpleNamespace(workdir=workdir)
 
 
 @pytest.fixture
 def saved(monkeypatch: pytest.MonkeyPatch) -> Saved:
     held = Saved()
 
-    def is_saved(backend: str, name: str) -> bool:
+    def is_saved(driver: str, name: str) -> bool:
         if name.startswith("!"):
             raise ValueError(name)
-        return (backend, name) in held.runtimes
+        return (driver, name) in held.runtimes
 
     monkeypatch.setattr(store, "saved", is_saved)
 
-    def find(backend: str, name: str) -> Any:
-        return held.runtimes.get((backend, name))
+    def find(driver: str, name: str) -> Any:
+        return held.runtimes.get((driver, name))
 
-    def fallbacks(backend: str, name: str) -> tuple[tuple[str, str], ...]:
-        return held.lists.get((backend, name), ())
+    def fallbacks(driver: str, name: str) -> tuple[tuple[str, str], ...]:
+        return held.lists.get((driver, name), ())
 
     def respelled(spec: str) -> str:
         return f"<{spec}>"
 
-    def workdir_of(backend: str, name: str) -> str:
-        found = held.runtimes.get((backend, name))
+    def workdir_of(driver: str, name: str) -> str:
+        found = held.runtimes.get((driver, name))
         return found.workdir if found is not None else ""
 
     monkeypatch.setattr(store, "find", find)
@@ -69,7 +69,7 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> Saved:
 def package(
     id_: str, *, here: bool = False, address: str | None = None
 ) -> SimpleNamespace:
-    """An env backend found as a package, as far as what it serves."""
+    """An env driver found as a package, as far as what it serves."""
     return SimpleNamespace(
         id=id_,
         manifest=SimpleNamespace(
@@ -80,17 +80,17 @@ def package(
     )
 
 
-#: The ssh backend, as its package says what it takes in brackets.
+#: The ssh driver, as its package says what it takes in brackets.
 SSH = package(
     "ssh",
     address=r"(?:[A-Za-z0-9_][A-Za-z0-9._%+-]*@)?[A-Za-z0-9_][A-Za-z0-9._-]*(?::[0-9]{1,5})?",
 )
 
 
-#: The slurm backend: a job asked of the cluster's defaults where no runtime is named.
+#: The slurm driver: a job asked of the cluster's defaults where no runtime is named.
 SLURM = package("slurm", here=True)
 
-#: Humanize's own other backends, each with a default here: this machine, docker's daemon
+#: Humanize's own other drivers, each with a default here: this machine, docker's daemon
 #: here and the swarm this machine manages.
 HERE = (
     package("local", here=True),
@@ -101,44 +101,44 @@ HERE = (
 
 @pytest.fixture(autouse=True)
 def ssh(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Humanize's own backends, the packages found."""
+    """Humanize's own drivers, the packages found."""
     found = Found((SSH, SLURM, *HERE))  # pyright: ignore[reportArgumentType]
-    monkeypatch.setattr(known, "backends", lambda: found)
+    monkeypatch.setattr(known, "drivers", lambda: found)
 
 
 @pytest.fixture
 def toys(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Two env backends found as packages: `toy`, with a default here, and `far`, without."""
+    """Two env drivers found as packages: `toy`, with a default here, and `far`, without."""
     found = Found((package("toy", here=True), package("far"), SSH, SLURM, *HERE))  # pyright: ignore[reportArgumentType]
-    monkeypatch.setattr(known, "backends", lambda: found)
+    monkeypatch.setattr(known, "drivers", lambda: found)
 
 
 # ------------------------------------------------------------------------------- -e
 
 
 @pytest.mark.parametrize(
-    ("value", "backend", "provider", "workdir"),
+    ("value", "driver", "provider", "workdir"),
     [
-        ("repo=local/tmp/x", EnvBackendKind.LOCAL, "", "/tmp/x"),
-        ("box=docker/srv/x", EnvBackendKind.DOCKER, "", "/srv/x"),
-        ("job=slurm/lustre/x", EnvBackendKind.SLURM, "", "/lustre/x"),
+        ("repo=local/tmp/x", EnvDriverKind.LOCAL, "", "/tmp/x"),
+        ("box=docker/srv/x", EnvDriverKind.DOCKER, "", "/srv/x"),
+        ("job=slurm/lustre/x", EnvDriverKind.SLURM, "", "/lustre/x"),
         (
             "far=ssh@[me@far.host:2222]/srv/x",
-            EnvBackendKind.SSH,
+            EnvDriverKind.SSH,
             "[me@far.host:2222]",
             "/srv/x",
         ),
-        ("far=ssh@[alias]/~/repo", EnvBackendKind.SSH, "[alias]", "~/repo"),
-        (" r = local/x ", EnvBackendKind.LOCAL, "", "/x"),
+        ("far=ssh@[alias]/~/repo", EnvDriverKind.SSH, "[alias]", "~/repo"),
+        (" r = local/x ", EnvDriverKind.LOCAL, "", "/x"),
     ],
 )
 def test_parse_envs_reads_places_nobody_saved(
-    saved: Saved, value: str, backend: EnvBackendKind, provider: str, workdir: str
+    saved: Saved, value: str, driver: EnvDriverKind, provider: str, workdir: str
 ) -> None:
     del saved
     (spec,) = parse_envs([value])
-    assert (spec.backend, spec.provider, spec.workdir) == (
-        backend,
+    assert (spec.driver, spec.provider, spec.workdir) == (
+        driver,
         provider,
         PurePosixPath(workdir),
     )
@@ -161,7 +161,7 @@ def test_an_env_spec_is_written_back_as_it_was_read(saved: Saved) -> None:
     del saved
     (spec,) = parse_envs(["far=ssh@[me@host]/srv/x"])
     assert str(spec) == "far=ssh@[me@host]/srv/x"
-    assert str(EnvSpec("r", EnvBackendKind.LOCAL, "", PurePosixPath("/x"))) == (
+    assert str(EnvSpec("r", EnvDriverKind.LOCAL, "", PurePosixPath("/x"))) == (
         "r=local/x"
     )
 
@@ -171,7 +171,7 @@ def test_an_env_spec_is_written_back_as_it_was_read(saved: Saved) -> None:
     [
         ("nothing", "expected"),
         ("1x=local/x", "not an identifier"),
-        ("r=cloud/x", "not a backend"),
+        ("r=cloud/x", "not a driver"),
         ("r=local@/x", "local takes no provider"),
         ("r=docker@/x", "only before a provider"),
         ("r=docker@[host]/x", "docker takes no machine nobody saved"),
@@ -194,27 +194,27 @@ def test_parse_envs_refuses(saved: Saved, value: str, says: str) -> None:
         parse_envs([value])
 
 
-def test_parse_envs_takes_any_backend_there_is(saved: Saved, toys: None) -> None:
+def test_parse_envs_takes_any_driver_there_is(saved: Saved, toys: None) -> None:
     del toys
     saved.save("far", "box", "/srv")
     here, far = parse_envs(["a=toy/x", "b=far@box"])
-    assert (here.backend, here.provider, here.workdir) == (
+    assert (here.driver, here.provider, here.workdir) == (
         "toy",
         "",
         PurePosixPath("/x"),
     )
-    assert (far.backend, far.provider, far.workdir) == (
+    assert (far.driver, far.provider, far.workdir) == (
         "far",
         "box",
         PurePosixPath("/srv"),
     )
-    assert type(here.backend) is EnvBackendKind
+    assert type(here.driver) is EnvDriverKind
 
 
 @pytest.mark.parametrize(
     ("value", "says"),
     [
-        ("r=nope/x", r"'nope' is not a backend; one of docker, far, "),
+        ("r=nope/x", r"'nope' is not a driver; one of docker, far, "),
         ("r=far/x", "far has nothing on this machine; name a runtime"),
         (
             "r=far@box/x",
@@ -226,7 +226,7 @@ def test_parse_envs_takes_any_backend_there_is(saved: Saved, toys: None) -> None
         ("r=toy@local/x", "toy on this machine names no provider"),
     ],
 )
-def test_parse_envs_refuses_what_a_backend_found_does_not_take(
+def test_parse_envs_refuses_what_a_driver_found_does_not_take(
     saved: Saved, toys: None, value: str, says: str
 ) -> None:
     del saved, toys
@@ -234,12 +234,12 @@ def test_parse_envs_refuses_what_a_backend_found_does_not_take(
         parse_envs([value])
 
 
-def test_fallbacks_skip_a_backend_there_is_none_of(saved: Saved, toys: None) -> None:
+def test_fallbacks_skip_a_driver_there_is_none_of(saved: Saved, toys: None) -> None:
     del toys
     saved.lists["docker", "box"] = (("gone", "x"), ("toy", "local"), ("far", "y"))
     saved.save("docker", "box")
     (spec,) = parse_envs(["r=docker@box/w"])
-    assert [(one.backend, one.provider) for one in fallbacks(spec)] == [
+    assert [(one.driver, one.provider) for one in fallbacks(spec)] == [
         ("toy", ""),
         ("far", "y"),
     ]
@@ -278,17 +278,17 @@ def test_fallbacks_follow_the_saved_list(saved: Saved) -> None:
         ("nonsense", "x"),
         ("ssh", "spare"),
     )
-    spec = EnvSpec("r", EnvBackendKind.SSH, "gpu", PurePosixPath("/given"))
+    spec = EnvSpec("r", EnvDriverKind.SSH, "gpu", PurePosixPath("/given"))
     assert fallbacks(spec) == [
-        EnvSpec("r", EnvBackendKind.DOCKER, "box", PurePosixPath("/box")),
-        EnvSpec("r", EnvBackendKind.DOCKER, "", PurePosixPath("/given")),
-        EnvSpec("r", EnvBackendKind.SSH, "spare", PurePosixPath("/given")),
+        EnvSpec("r", EnvDriverKind.DOCKER, "box", PurePosixPath("/box")),
+        EnvSpec("r", EnvDriverKind.DOCKER, "", PurePosixPath("/given")),
+        EnvSpec("r", EnvDriverKind.SSH, "spare", PurePosixPath("/given")),
     ]
 
 
 def test_fallbacks_are_none_for_a_place_nobody_saved(saved: Saved) -> None:
     del saved
-    spec = EnvSpec("r", EnvBackendKind.LOCAL, "", PurePosixPath("/x"))
+    spec = EnvSpec("r", EnvDriverKind.LOCAL, "", PurePosixPath("/x"))
     assert fallbacks(spec) == []
 
 

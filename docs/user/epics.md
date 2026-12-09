@@ -16,7 +16,7 @@ An epic is one run of a flow on one task. Before it starts, you set the agent fo
 | Flow | The flow to run: installed or local. See [Find and install flows](/user/flows). | Yes |
 | Task | What the flow is to do, in your own words. | Yes |
 | Agents | A [nous](/user/nous) for each agent role: harness, account, model and [effort](/user/efforts). | For each required role |
-| Environments | A place for each environment role: a backend, a [runtime](/user/runtimes) and a directory. | For each required role |
+| Environments | A place for each environment role: a driver, a [runtime](/user/runtimes) and a directory. | For each required role |
 | Params | Settings the flow declares. | Only those without a default |
 | Budget | A limit on cost, time or output tokens. See [Budgets](/user/budgets). | At least one limit |
 | Backup | [Backup targets](/user/backups) that receive the epic. | No |
@@ -43,7 +43,7 @@ The epic runs on the [daemon](/user/daemons) the app shows, named at the foot of
 
 | Section | What to do |
 | --- | --- |
-| **Environment** | Shown only when the flow has environment roles. For each environment role, set a **Backend**, a **Runtime** (when the backend is not this machine: a saved one, **Add runtime…**, or **Other host…** for SSH), and a **Directory** (on this machine, leave empty to use the starting folder). |
+| **Environment** | Shown only when the flow has environment roles. For each environment role, set a **Driver**, a **Runtime** (when the driver is not this machine: a saved one, **Add runtime…**, or **Other host…** for SSH), and a **Directory** (on this machine, leave empty to use the starting folder). |
 | **Agents** | Click a role's chip to pick a virtual nous by name, or select **Harness**, **Account**, **Model** and **Effort**. Roles that can stay empty are marked **Optional**. Hover over a role's name to see its required harness, permissions and skills. |
 | **Parameters** | Fill one field per param. Shown only when the flow has params. |
 | **Budget** | Set at least one of **Cost, $**, **Time, min** or **Output tokens**. Each limit has its own box (**Cost graceful**, **Time graceful**, **Tokens graceful**), ticked at first: ticked, the active turn may finish when the limit is reached. |
@@ -71,7 +71,7 @@ Select a row with the arrow keys and press <kbd>enter</kbd> to open it.
 | Row | What opens |
 | --- | --- |
 | An agent role | A sheet with `CLI`, `Account`, `Model`, `Effort`, and `Swarm` (if the model supports it). |
-| An environment role | A form with `Backend`, the machine when the backend is not `local` (`Host`, `Daemon`, `Docker swarm` or `Slurm cluster`), `Workdir`, and `As -e` (where you can type the spec in `hmz exec` format). |
+| An environment role | A form with `Driver`, the machine when the driver is not `local` (`Host`, `Daemon`, `Docker swarm` or `Slurm cluster`), `Workdir`, and `As -e` (where you can type the spec in `hmz exec` format). |
 | `Parameters` | A form with one row per param. The main row shows only modified values. |
 | `Budget` | `duration`, `cost`, `output_tokens`, and a `graceful_` switch for each. Type durations as `30m`, `1h30m` or `PT2H`. |
 | `Profile flow`, `Profile environment` | `On` or `Off`. |
@@ -112,7 +112,7 @@ hmz exec -f @local/review_loop \
 | --- | --- | --- |
 | `-f`, `--flow` | The flow | A name (`rlar`, `@local/review_loop`), a path starting with `.`, `/` or `~`, or `git+URL` |
 | `-a`, `--agents` | An agent role | `ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT]`, or `ROLE=NAME` for a virtual nous |
-| `-e`, `--envs` | An environment role | `ROLE=BACKEND[@RUNTIME][/WORKDIR]`, for example `repo=ssh@gpu-box/srv/shop` |
+| `-e`, `--envs` | An environment role | `ROLE=DRIVER[@RUNTIME][/WORKDIR]`, for example `repo=ssh@gpu-box/srv/shop` |
 | `-p`, `--params` | A param or budget limit | `KEY=VALUE`; `budget.cost=5`, `budget.duration=30m`, `budget.output_tokens=20000`, `budget.graceful=off` |
 | `--backup` | A backup target | A target's name (repeatable), or `none` |
 | `--profile-flow`, `--profile-environment` | Profiling | No value |

@@ -62,9 +62,9 @@ test('the virtual nous of the daemon are read beside its harnesses, and a harnes
   picked.leave()
 })
 
-test('an environment role typed as one backend is offered that backend alone', () => {
+test('an environment role typed as one driver is offered that driver alone', () => {
   const offered = { envs: ['local', 'ssh', 'docker'] }
-  const bound = envPicker({ name: 'box', backend: 'docker' }, 'local/x', offered, [])
+  const bound = envPicker({ name: 'box', driver: 'docker' }, 'local/x', offered, [])
   const free = envPicker({ name: 'any' }, '', offered, [])
   body.append(bound.node, free.node)
   const kinds = (made) => made.node.querySelector('select').kids.map((one) => one.value)

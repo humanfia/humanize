@@ -34,7 +34,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from hmz.coganchor.transport import REMOTE_STATE
-from hmz.flows import EnvBackendKind, EnvConnectionError, EnvError, EnvUnavailable
+from hmz.flows import EnvConnectionError, EnvDriverKind, EnvError, EnvUnavailable
 
 from .environing import (
     GPU_QUERY,
@@ -639,7 +639,7 @@ def _reported() -> type[OSError]:
 class SSHMachine(Machine):
     """A host reached over ssh, connected to the first time something is asked of it."""
 
-    backend = EnvBackendKind.SSH
+    driver = EnvDriverKind.SSH
 
     #: What reaches it, as an error says so.
     over = "ssh"
@@ -789,7 +789,7 @@ class SSHMachine(Machine):
         else:
             anchor = AnchorConfig(target=target, remote_path=str(workdir))
         return Placement(
-            EnvBackendKind.SSH, self.provider, workdir, AnchoredConfig(anchor=anchor)
+            EnvDriverKind.SSH, self.provider, workdir, AnchoredConfig(anchor=anchor)
         )
 
     # --- what it takes asking

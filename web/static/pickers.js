@@ -1,7 +1,7 @@
 // Choosing who fills a role and where an environment works, a step at a time, as the terminal
 // interface's flow menu chooses them: an agent is a CLI that can fill the role, the account it
 // runs as, a model that account runs and an effort that model takes; an environment is a
-// backend, the runtime of it, and a directory there. Each comes to what `-a` or `-e` spells.
+// driver, the runtime of it, and a directory there. Each comes to what `-a` or `-e` spells.
 
 import { call, daemon, hash, onDaemon } from './api.js'
 import { nousOffered, offering, parted, spelled } from './chips/agent.js'
@@ -283,38 +283,38 @@ export function agentPicker(role, kept, changed, { effort: withEffort = true } =
   return { node, value: picked.value, leave: picked.leave }
 }
 
-/** An environment as `-e` spells it, taken apart: `backend[@provider][/workdir]`. */
+/** An environment as `-e` spells it, taken apart: `driver[@provider][/workdir]`. */
 export function placed(spec) {
   const said = /^([a-z-]+)(?:@(\[[^\]]*\]|[^/]*))?(?:\/(.*))?$/.exec(spec || '')
-  if (!said) return { backend: 'local', provider: '', workdir: '' }
-  const [, backend, provider = '', workdir = ''] = said
-  return { backend, provider, workdir: workdir && !workdir.startsWith('~') ? `/${workdir}` : workdir }
+  if (!said) return { driver: 'local', provider: '', workdir: '' }
+  const [, driver, provider = '', workdir = ''] = said
+  return { driver, provider, workdir: workdir && !workdir.startsWith('~') ? `/${workdir}` : workdir }
 }
 
 /** An environment put back together as `-e` spells it. */
-export function where({ backend, provider, workdir }) {
-  if (!backend) return ''
+export function where({ driver, provider, workdir }) {
+  if (!driver) return ''
   const at = provider ? `@${provider}` : ''
   const dir = String(workdir || '').replace(/^\/+/, '')
-  return workdir ? `${backend}${at}/${dir}` : backend === 'local' ? '' : `${backend}${at}`
+  return workdir ? `${driver}${at}/${dir}` : driver === 'local' ? '' : `${driver}${at}`
 }
 
 /**
  * Where one environment works.
  *
- * @param {{name: string, backend?: string}} role The role, and the only backend that may fill it, if any.
+ * @param {{name: string, driver?: string}} role The role, and the only driver that may fill it, if any.
  * @param {string} kept Where it works now, as `-e` spells it.
- * @param {{envs: string[]}} offered The backends there are.
- * @param {{backend: string, name: string, workdir?: string}[]} runtimes The runtimes saved.
+ * @param {{envs: string[]}} offered The drivers there are.
+ * @param {{driver: string, name: string, workdir?: string}[]} runtimes The runtimes saved.
  * @param {{folder?: string}} [how] The folder the epic is started in, which a directory on this
  *   machine left blank comes to: said in that field while nothing is typed in it.
  */
 export function envPicker(role, kept, offered, runtimes, { folder = '' } = {}) {
   const chosen = placed(kept)
-  // A role typed as one backend's own is offered that backend alone.
-  const kinds = role.backend ? [role.backend] : offered.envs
-  if (role.backend && chosen.backend !== role.backend) Object.assign(chosen, { backend: role.backend, provider: '' })
-  const backend = h('select', { 'aria-label': t('Backend for {role}', { role: role.name }), 'data-hmz': 'pick-backend' })
+  // A role typed as one driver's own is offered that driver alone.
+  const kinds = role.driver ? [role.driver] : offered.envs
+  if (role.driver && chosen.driver !== role.driver) Object.assign(chosen, { driver: role.driver, provider: '' })
+  const driver = h('select', { 'aria-label': t('Driver for {role}', { role: role.name }), 'data-hmz': 'pick-driver' })
   const machine = h('select', { 'aria-label': t('Runtime for {role}', { role: role.name }), 'data-hmz': 'pick-runtime' })
   const host = h('input', { type: 'text', placeholder: 'user@host', 'aria-label': t('Host for {role}', { role: role.name }), hidden: true })
   // A directory on this machine is browsed for; one on another machine is written.
@@ -323,22 +323,22 @@ export function envPicker(role, kept, offered, runtimes, { folder = '' } = {}) {
   const there = h('input', { type: 'text', value: chosen.workdir, placeholder: '/srv/project', 'aria-label': t('Directory for {role} there', { role: role.name }), 'data-hmz': 'pick-dir-there' })
   there.addEventListener('input', () => (chosen.workdir = there.value.trim()))
   const dir = h('span', { class: 'dir-holder' }, here.node, there)
-  const node = h('div', { class: 'picker', 'data-hmz': 'env-picker' }, field(t('Backend'), backend), field(t('Runtime'), machine, host), h('div', { class: 'field' }, h('span', { class: 'label' }, t('Directory')), dir))
+  const node = h('div', { class: 'picker', 'data-hmz': 'env-picker' }, field(t('Driver'), driver), field(t('Runtime'), machine, host), h('div', { class: 'field' }, h('span', { class: 'label' }, t('Directory')), dir))
 
   function draw() {
-    fill(backend, kinds.map((one) => h('option', { value: one, selected: one === chosen.backend }, kindSaid(one)[0])))
-    const mine = runtimes.filter((one) => one.backend === chosen.backend)
-    const local = chosen.backend === 'local'
+    fill(driver, kinds.map((one) => h('option', { value: one, selected: one === chosen.driver }, kindSaid(one)[0])))
+    const mine = runtimes.filter((one) => one.driver === chosen.driver)
+    const local = chosen.driver === 'local'
     machine.closest('.field').hidden = local
     const typedHost = chosen.provider.startsWith('[')
     fill(
       machine,
       mine.map((one) => h('option', { value: one.name, selected: one.name === chosen.provider }, one.name)),
-      chosen.backend === 'ssh' ? h('option', { value: '[', selected: typedHost }, t('Other host…')) : null,
-      chosen.backend !== 'ssh' ? h('option', { value: '', selected: !chosen.provider }, t('This machine')) : null,
+      chosen.driver === 'ssh' ? h('option', { value: '[', selected: typedHost }, t('Other host…')) : null,
+      chosen.driver !== 'ssh' ? h('option', { value: '', selected: !chosen.provider }, t('This machine')) : null,
       h('option', { value: '+' }, t('Add runtime…')),
     )
-    if (!chosen.provider && mine.length && chosen.backend === 'ssh') chosen.provider = mine[0].name
+    if (!chosen.provider && mine.length && chosen.driver === 'ssh') chosen.provider = mine[0].name
     host.hidden = !typedHost
     host.value = typedHost ? chosen.provider.slice(1, -1) : ''
     const saved = mine.find((one) => one.name === chosen.provider)
@@ -347,8 +347,8 @@ export function envPicker(role, kept, offered, runtimes, { folder = '' } = {}) {
     there.placeholder = saved && saved.workdir ? saved.workdir : '/srv/project'
   }
 
-  backend.addEventListener('change', () => {
-    Object.assign(chosen, { backend: backend.value, provider: '' })
+  driver.addEventListener('change', () => {
+    Object.assign(chosen, { driver: driver.value, provider: '' })
     draw()
   })
   machine.addEventListener('change', () => {

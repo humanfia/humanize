@@ -1026,9 +1026,9 @@
    "text": "list the environments of a chat"
   },
   {
-   "wants": "what `hmz env list` prints as text: one line per environment: id, chain, backend, working directory, what it serves, and `closed` or `unavailable` where it is; keep the backticks",
+   "wants": "what `hmz env list` prints as text: one line per environment: id, chain, driver, working directory, what it serves, and `closed` or `unavailable` where it is; keep the backticks",
    "where": "sentence in the Output section of --help",
-   "text": "One line per environment: id, chain, backend, working directory, what it serves, and `closed` or `unavailable` where it is."
+   "text": "One line per environment: id, chain, driver, working directory, what it serves, and `closed` or `unavailable` where it is."
   },
   {
    "wants": "field `workspace`: the folder of the host that was asked, as the daemon names it",
@@ -1071,7 +1071,7 @@
    "text": "the number of the epic it belongs to"
   },
   {
-   "wants": "field `envs[].backend`: its kind, such as `local`, `docker` or `ssh`; keep the backticks",
+   "wants": "field `envs[].driver`: its kind, such as `local`, `docker` or `ssh`; keep the backticks",
    "where": "description of one field of the JSON output, lower case start, no full stop",
    "text": "its kind, such as `local`, `docker` or `ssh`"
   },

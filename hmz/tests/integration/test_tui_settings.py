@@ -17,7 +17,7 @@ from hmz.tui.pick import (
     Agent,
     Catalogue,
     Clis,
-    EnvBackends,
+    EnvDrivers,
     Hosts,
     Installing,
     Runtiming,
@@ -382,12 +382,12 @@ else:
 """
 
 
-async def adds(pilot: Pilot[None], backend: str) -> Runtiming:
-    """Opens the form a runtime of a backend is added on, from the runtimes page."""
+async def adds(pilot: Pilot[None], driver: str) -> Runtiming:
+    """Opens the form a runtime of a driver is added on, from the runtimes page."""
     await into_settings(pilot, "runtimes")
     await pilot.click("#act-add")
     await on(pilot, Dropdown)
-    await onto(pilot, backend, "OptionList")
+    await onto(pilot, driver, "OptionList")
     await pilot.press("enter")
     return await on(pilot, Runtiming)
 
@@ -431,7 +431,7 @@ async def test_a_docker_runtime_is_written_as_its_hand_written_form_wrote_it(
         form = await adds(pilot, "docker")
         await shows(pilot, "New runtime · Docker", "Endpoint", "Detect")
         assert rows(app)[:2] == ["endpoint", "name"]
-        # What the backend keeps for rare needs is folded away under one row, until asked.
+        # What the driver keeps for rare needs is folded away under one row, until asked.
         assert "exec_user" not in rows(app)
         await picks(pilot, "\x1eadvanced", "on")
         await shows(pilot, "Running container")
@@ -483,13 +483,13 @@ async def test_a_docker_runtime_is_written_as_its_hand_written_form_wrote_it(
     }
 
 
-#: A backend of the workspace's own, which no form here was written for: a field of each kind.
+#: A driver of the workspace's own, which no form here was written for: a field of each kind.
 _TOY = '''
 from typing import Literal
 
 from pydantic import Field
 
-from hmz.envbackends import Check, Config, Resources, hints
+from hmz.envdrivers import Check, Config, Resources, hints
 
 
 class ToyConfig(Config):
@@ -536,17 +536,17 @@ class Toy:
 
 
 def _toy(workspace: Path) -> None:
-    at = workspace / ".hmz" / "backends" / "toy"
+    at = workspace / ".hmz" / "envdrivers" / "toy"
     at.mkdir(parents=True)
     (at / "hmz.toml").write_text(
         'format = "0"\ntype = "env-driver"\nid = "toy"\nname = "Toy"\n'
         'description = "A toy machine."\n\n'
-        '[driver]\nobject = "toy_backend:Toy"\nenv-mixins = ["cpu", "memory"]\n'
+        '[driver]\nobject = "toy_driver:Toy"\nenv-mixins = ["cpu", "memory"]\n'
     )
-    (at / "toy_backend.py").write_text(_TOY)
+    (at / "toy_driver.py").write_text(_TOY)
 
 
-async def test_a_backend_nobody_wrote_a_form_for_gets_one_from_its_schema(
+async def test_a_driver_nobody_wrote_a_form_for_gets_one_from_its_schema(
     workspace: Path, tmp_path: Path
 ) -> None:
     _toy(workspace)
@@ -577,7 +577,7 @@ async def test_a_backend_nobody_wrote_a_form_for_gets_one_from_its_schema(
             "fallback",
         ]
 
-        # Required: what the backend's Config says of it, said on the form.
+        # Required: what the driver's Config says of it, said on the form.
         await pilot.click("#act-done")
         await shows(pilot, "endpoint")
         assert app.screen is form
@@ -622,7 +622,7 @@ async def test_hosts_of_an_ssh_config_are_imported_and_one_by_hand_is_left(
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await into_settings(pilot, "runtimes")
-        # There once the daemon has said a backend discovers, which it says off the loop.
+        # There once the daemon has said a driver discovers, which it says off the loop.
         await until(pilot, lambda: bool(app.screen.query("#act-imports")), "Import")
         await pilot.click("#act-imports")
         await shows(pilot, "Import · SSH")
@@ -648,30 +648,30 @@ async def test_hosts_of_an_ssh_config_are_imported_and_one_by_hand_is_left(
     assert saved["ssh"]["alpha"]["made"] == "imported"
 
 
-async def test_an_env_backend_is_installed_and_removed_from_its_page(
+async def test_an_env_driver_is_installed_and_removed_from_its_page(
     workspace: Path, tmp_path: Path
 ) -> None:
     package = tmp_path / "toy"
     package.mkdir()
     (package / "hmz.toml").write_text(
         'format = "0"\ntype = "env-driver"\nid = "toy"\nname = "Toy"\n\n'
-        '[driver]\nobject = "toy_backend:Toy"\nenv-mixins = ["cpu", "memory"]\n'
+        '[driver]\nobject = "toy_driver:Toy"\nenv-mixins = ["cpu", "memory"]\n'
         'pool = "compute"\n'
     )
-    (package / "toy_backend.py").write_text(_TOY)
+    (package / "toy_driver.py").write_text(_TOY)
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await into_settings(pilot, "runtimes")
-        await pilot.click("#act-backends")
-        await on(pilot, EnvBackends)
-        await shows(pilot, "Env backends", "docker", "builtin · Docker ·")
+        await pilot.click("#act-drivers")
+        await on(pilot, EnvDrivers)
+        await shows(pilot, "Env drivers", "docker", "builtin · Docker ·")
 
         await pilot.click("#act-add")
         await on(pilot, Installing)
         await onto(pilot, "source")
         await pilot.press(*str(package), "enter")
         await pilot.click("#act-done")
-        await on(pilot, EnvBackends)
+        await on(pilot, EnvDrivers)
         await shows(
             pilot,
             "installed toy",
@@ -680,7 +680,7 @@ async def test_an_env_backend_is_installed_and_removed_from_its_page(
 
         await opens(pilot, "toy")
         await opens(pilot, "remove")
-        await on(pilot, EnvBackends)
+        await on(pilot, EnvDrivers)
         await shows(pilot, "removed toy")
         assert "toy" not in rows(app)
 
@@ -725,16 +725,16 @@ async def test_usage_says_what_the_epics_spent_by_day_and_by_flow(
         await shows(pilot, f"◉ {RUNS}")
 
 
-async def test_a_role_is_placed_on_a_runtime_of_a_backend_added_on_the_way(
+async def test_a_role_is_placed_on_a_runtime_of_a_driver_added_on_the_way(
     workspace: Path,
 ) -> None:
-    from hmz.tui.pick import LOCAL_DAEMON, Placing, read_backends, read_machines
+    from hmz.tui.pick import LOCAL_DAEMON, Placing, read_drivers, read_machines
 
     _toy(workspace)
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await opened(pilot)
-        described = await read_backends(LOCAL_DAEMON)
+        described = await read_drivers(LOCAL_DAEMON)
         saved = await read_machines(LOCAL_DAEMON)
         placed: list[str | None] = []
         app.push_screen(
@@ -743,8 +743,8 @@ async def test_a_role_is_placed_on_a_runtime_of_a_backend_added_on_the_way(
         )
         await on(pilot, Placing)
 
-        # Every backend a runtime may be written for, this machine first.
-        await opens(pilot, "backend")
+        # Every driver a runtime may be written for, this machine first.
+        await opens(pilot, "driver")
         dropped = await on(pilot, Dropdown)
         kinds = [str(one.id) for one in dropped.query_one(OptionList).options]
         assert kinds[0] == "=local"

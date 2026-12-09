@@ -3,7 +3,7 @@
 Each unit's `prot/<unit>/effects.yaml` lists the environment variables that unit reads and sets,
 and the destinations it connects to. Read here against the sources of each program hmz ships --
 `hmz` (the daemon, the command line, the terminal interface, `hmz web`, the flow API, the
-SDK and the env backend API), `coganchor` and the desktop application: a `HUMANIZE_*`, `HMZ_*`
+SDK and the env driver API), `coganchor` and the desktop application: a `HUMANIZE_*`, `HMZ_*`
 or `COGANCHOR_*` name a program's code spells is one its units' `env` lists, and one an `env`
 lists is one some code spells; a host an `http://` or `https://` literal of the code names is
 one its units' `network` lists, but for the few written down here, each with why nothing
@@ -33,7 +33,7 @@ PROGRAMS = {
         "web",
         "flow",
         "sdk",
-        "envbackend",
+        "envdriver",
     ),
     # The page `hmz web` serves, a unit of its own beside the package.
     ROOT / "web" / "static": ("web",),

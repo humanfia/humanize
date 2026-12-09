@@ -10,10 +10,10 @@ import pytest
 
 from hmz.cli import main, tree
 from hmz.sdk import Refused
-from hmz.sdk.families.runtimes import Backend, Checked, Discovered, Listed, Runtime
+from hmz.sdk.families.runtimes import Checked, Discovered, Driver, Listed, Runtime
 from hmz.words import t
 
-#: The schema of each backend's `Config`, as `runtimes.backends` answers it.
+#: The schema of each driver's `Config`, as `runtimes.drivers` answers it.
 SCHEMAS: dict[str, dict[str, Any]] = {
     "ssh": {
         "properties": {
@@ -36,9 +36,9 @@ SCHEMAS: dict[str, dict[str, Any]] = {
 }
 
 
-def _backend(id_: str) -> Backend:
+def _driver(id_: str) -> Driver:
     said = {"id": id_, "name": id_.title(), "source": "builtin"}
-    return Backend(
+    return Driver(
         id_,
         id_.title(),
         f"A {id_} machine.",
@@ -64,7 +64,7 @@ BOX = Runtime(
 
 def _one(runtime: Runtime) -> dict[str, Any]:
     return {
-        "backend": runtime.backend,
+        "driver": runtime.driver,
         "name": runtime.name,
         "config": runtime.config,
         "workdir": runtime.workdir,
@@ -79,7 +79,7 @@ def runtimes(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     monkeypatch.setattr(tree, "reach", mock.Mock(return_value=client))
     client.runtimes.list.return_value = _listed(BOX)
     client.runtimes.set.return_value = _listed(BOX)
-    client.runtimes.backends.return_value = (_backend("ssh"), _backend("docker"))
+    client.runtimes.drivers.return_value = (_driver("ssh"), _driver("docker"))
     return client.runtimes
 
 
@@ -97,18 +97,18 @@ def test_the_runtimes_are_listed_under_this_machine(
     del runtimes
 
 
-def test_the_backends_are_listed_as_the_daemon_finds_them(
+def test_the_drivers_are_listed_as_the_daemon_finds_them(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["runtimes", "backends"]) == 0
+    assert main(["runtimes", "drivers"]) == 0
     assert capsys.readouterr().out == (
         f"ssh     builtin  A ssh machine.     {t('discovers')}\n"
         "docker  builtin  A docker machine.\n"
     )
 
-    assert main(["runtimes", "backends", "--json"]) == 0
+    assert main(["runtimes", "drivers", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
-        "backends": [_backend("ssh").said, _backend("docker").said]
+        "env_drivers": [_driver("ssh").said, _driver("docker").said]
     }
     del runtimes
 
@@ -124,7 +124,7 @@ def test_a_runtime_is_shown_as_the_lines_add_takes(
 
     assert main(["runtimes", "show", "docker", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
-        "backend": "docker",
+        "driver": "docker",
         "name": None,
         "fields": {
             "endpoint": "local",
@@ -150,7 +150,7 @@ def test_showing_what_is_not_there_is_refused(
     assert json.loads(capsys.readouterr().out) == {
         "error": {
             "code": 400,
-            "message": "vm is not a runtime backend; the backends are ssh, docker.",
+            "message": "vm is not a runtime driver; the drivers are ssh, docker.",
         }
     }
     del runtimes
@@ -219,11 +219,11 @@ def test_many_values_are_given_as_json_or_cleared(runtimes: mock.Mock) -> None:
     )
 
 
-def test_a_runtime_of_a_backend_there_is_none_of_is_refused(
+def test_a_runtime_of_a_driver_there_is_none_of_is_refused(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["runtimes", "add", "vm", "x", "a=b"]) == 1
-    assert "vm is not a runtime backend" in capsys.readouterr().err
+    assert "vm is not a runtime driver" in capsys.readouterr().err
     runtimes.set.assert_not_called()
 
 
@@ -324,7 +324,7 @@ FOUND = (
 )
 
 
-def test_what_a_backend_finds_is_listed(
+def test_what_a_driver_finds_is_listed(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     runtimes.discover.return_value = FOUND
@@ -426,7 +426,7 @@ def test_importing_what_was_not_found_is_refused(
 
     assert main(["runtimes", "import", "ssh", "far", "--json"]) == 1
     assert json.loads(capsys.readouterr().out) == {
-        "error": {"code": 400, "message": "The ssh backend found no far."}
+        "error": {"code": 400, "message": "The ssh driver found no far."}
     }
     runtimes.set.assert_not_called()
 

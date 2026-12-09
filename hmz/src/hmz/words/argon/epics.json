@@ -41,9 +41,9 @@
    "text": "what an agent role runs, as `<harness>[@<account>]/<model>[:<effort>]` or a nous name"
   },
   {
-   "wants": "the `-e, --envs ROLE=SPEC` argument of `hmz epic start`: where an environment role is, as `<backend>[@<runtime>][/<directory>]` -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "the `-e, --envs ROLE=SPEC` argument of `hmz epic start`: where an environment role is, as `<driver>[@<runtime>][/<directory>]` -- keep every `{name}` in braces and everything in backticks exactly",
    "where": "argument description, lower case start, no full stop",
-   "text": "where an environment role is, as `<backend>[@<runtime>][/<directory>]`"
+   "text": "where an environment role is, as `<driver>[@<runtime>][/<directory>]`"
   },
   {
    "wants": "the `-p, --params KEY=VALUE` argument of `hmz epic start`: a param of the flow, or a limit of the budget as `budget.cost=5`, `budget.duration=30m` or `budget.output_tokens=200k` -- keep every `{name}` in braces and everything in backticks exactly",

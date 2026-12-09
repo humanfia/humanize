@@ -60,7 +60,7 @@ class EnvRole:
       gpu_memory: The least memory of each GPU, in bytes; 0 for none.
       capabilities: The environment mixins it asks for, by class name, sorted.
       image: What a container for it is started from; "" for the provider's.
-      backend: The only backend that may fill it, "" for any.
+      driver: The only driver that may fill it, "" for any.
       pool: Whether it is a pool, whose environments the flow acquires as it goes.
     """
 
@@ -71,7 +71,7 @@ class EnvRole:
     memory: int = 0
     gpu: int = 0
     image: str = ""
-    backend: str = ""
+    driver: str = ""
     pool: bool = False
     gpu_memory: int = 0
     capabilities: tuple[str, ...] = ()
@@ -142,7 +142,7 @@ class Declaration:
                     int(one.get("memory") or 0),
                     int(one.get("gpu") or 0),
                     str(one.get("image") or ""),
-                    str(one.get("backend") or ""),
+                    str(one.get("driver") or ""),
                     bool(one.get("pool")),
                     int(one.get("gpu_memory") or 0),
                     tuple(str(each) for each in one.get("capabilities") or ()),

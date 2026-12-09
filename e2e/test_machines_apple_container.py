@@ -23,8 +23,8 @@ from e2e.doubles_machines import (
     run,
     supervisable,
 )
-from hmz.envbackends.builtin.apple_container import IMAGE
-from hmz.envbackends.sharing import HOST, PROVIDER
+from hmz.envdrivers.builtin.apple_container import IMAGE
+from hmz.envdrivers.sharing import HOST, PROVIDER
 
 if TYPE_CHECKING:
     from pathlib import Path

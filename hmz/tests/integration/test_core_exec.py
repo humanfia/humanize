@@ -1,6 +1,6 @@
 """`hmz exec`, run as a program, driving the stand-in `claude` on the local workspace.
 
-    hmz exec -f FLOW -a ROLE=CLI/MODEL[:EFFORT] [-e ROLE=BACKEND[/WORKDIR]] [-p KEY=VALUE]
+    hmz exec -f FLOW -a ROLE=CLI/MODEL[:EFFORT] [-e ROLE=DRIVER[/WORKDIR]] [-p KEY=VALUE]
              [--json] TASK
 
 Each run here is a real `python -m hmz exec`: the line read, the flow found and loaded, the

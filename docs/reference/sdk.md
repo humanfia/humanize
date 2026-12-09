@@ -25,7 +25,7 @@ For a walkthrough, read [The Python SDK](/builder/sdk) or [Drive Humanize from P
 | `Flowverses` | class | Flow sources and installed flows. `Hmz().verses`. |
 | `Accounts` | class | Accounts that agents run as. `Hmz().accounts`. |
 | `Runtimes` | class | Saved runtimes. `Hmz().runtimes`. |
-| `EnvBackends` | class | Env backends and installing them. `Hmz().env_backends`. |
+| `EnvDrivers` | class | Env drivers and installing them. `Hmz().env_drivers`. |
 | `NousBook` | class | Every nous. `Hmz().nous`. |
 | `Epics` | class | Past and running epics in a workspace. `Hmz().epics`. |
 | `fakes` | module | In-memory drivers and `run_fake`. |
@@ -55,7 +55,7 @@ class Hmz:
 | `verses` | `Flowverses` | [Flowverses](#flowverses). Same object as `flows.verses`. |
 | `accounts` | `Accounts` | [Accounts](#accounts). |
 | `runtimes` | `Runtimes` | [Runtimes](#runtimes). |
-| `env_backends` | `EnvBackends` | [EnvBackends](#envbackends). |
+| `env_drivers` | `EnvDrivers` | [EnvDrivers](#envdrivers). |
 | `nous` | `NousBook` | [NousBook](#nousbook). |
 | `epics` | `Epics` | [Epics](#epics) of this workspace. |
 | `backups` | `Backups` | [Backup targets](#backups). Internal type. |
@@ -304,23 +304,23 @@ Access via `Hmz().verses`. Pass flow names as offered: `<id>` for `official`, or
 | `plain(url)` | `str` | URL with credentials stripped. |
 | `whence(one, nowhere="-")` | `str` | Sanitized source URL, or for `local` and `user` where their flows are, safe to display. |
 
-## EnvBackends {#envbackends}
+## EnvDrivers {#envdrivers}
 
-Access via `Hmz().env_backends`, or `EnvBackends(workspace)`. An env backend is a directory or
+Access via `Hmz().env_drivers`, or `EnvDrivers(workspace)`. An env driver is a directory or
 archive whose `hmz.toml` says `type = "env-driver"` (see
 [env-driver](/reference/hmz-toml#env-driver)); an id is answered by the nearest of the
-workspace's `.hmz/backends`, the user backends, those installed out of a flowverse, and those
-shipped in hmz. Every call asks this machine's daemon through `backends.*`, and raises `OSError`
+workspace's `.hmz/envdrivers`, the user's env drivers, those installed out of a flowverse, and those
+shipped in hmz. Every call asks this machine's daemon through `envdrivers.*`, and raises `OSError`
 if it cannot be reached; what the daemon refuses raises `Refused`.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
-| `all()` | list of `EnvBackend` | The backend each id is answered by, by id. |
-| `find(id)` | `EnvBackend` or `None` | The backend `id` is answered by. |
-| `install(source, version="")` | `EnvBackend` | Installs `@<verse>/<id>` out of a fetched flowverse at `version` (`""` for the default), or a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no env backend there, a `version` with a source that is no flowverse's, a `requires-python` excluding the daemon's Python, `uv` missing, or a failed fetch or install, and (409) while an epic runs. |
+| `all()` | list of `EnvDriverRecord` | The driver each id is answered by, by id. |
+| `find(id)` | `EnvDriverRecord` or `None` | The driver `id` is answered by. |
+| `install(source, version="")` | `EnvDriverRecord` | Installs `@<verse>/<id>` out of a fetched flowverse at `version` (`""` for the default), or a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no env driver there, a `version` with a source that is no flowverse's, a `requires-python` excluding the daemon's Python, `uv` missing, or a failed fetch or install, and (409) while an epic runs. |
 | `remove(id)` | `bool` | Removes the nearest installed copy of `id`, or `@<verse>/<id>`'s. Raises `Refused` for one of the workspace or shipped in hmz, and (409) while an epic runs. |
 
-An `EnvBackend` has `id`, `name`, `description`, `origin` (`local`, `user`, `flowverse` or
+An `EnvDriverRecord` has `id`, `name`, `description`, `origin` (`local`, `user`, `flowverse` or
 `builtin`), `verse`, `at`, `object`, `env_mixins`, `pool`, `here_default`, `dependencies`,
 `requires_python`, `url`, `installed` (`None`, or `version`, `commit`, `url` and `path`), `site`
 (where its dependencies are installed, `""` for none) and `ready`.
@@ -354,20 +354,20 @@ A sign-in method with `terminal` set runs the backend's own sign-in, which needs
 
 ## Runtimes {#runtimes}
 
-Access via `Hmz().runtimes`. Every member asks this machine's daemon, starting it if none runs: what a backend finds and every runtime reached are the daemon machine's. `backend` is the id of any env backend but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the backend's own `Config` checks, and its `workdir` and `fallback`. See [Environments and runtimes](/reference/environments) for runtime fields.
+Access via `Hmz().runtimes`. Every member asks this machine's daemon, starting it if none runs: what a driver finds and every runtime reached are the daemon machine's. `driver` is the id of any env driver but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the driver's own `Config` checks, and its `workdir` and `fallback`. See [Environments and runtimes](/reference/environments) for runtime fields.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
-| `kinds()` | list of `str` | Environment backends as spelled in `-e`, with `local` first. |
-| `backends()` | list of `RuntimeBackend` | The backends a runtime may be saved for, each with the JSON Schema of its `Config`. |
-| `all(backend="")` | list of `Runtime` | Saved runtimes, sorted by backend then name. |
-| `find(backend, name)` | `Runtime` or `None` | Looks up one runtime. |
-| `new(backend, name, config=None, *, workdir="", fallback=())` | `Runtime` | Constructs a runtime without saving; fields of `config` not given take the `Config`'s defaults. Raises `ValueError` for a backend no runtime may be saved for, or a field its schema has not got. The backend checks values when the runtime is saved or checked. |
+| `kinds()` | list of `str` | Environment drivers as spelled in `-e`, with `local` first. |
+| `drivers()` | list of `RuntimeDriver` | The drivers a runtime may be saved for, each with the JSON Schema of its `Config`. |
+| `all(driver="")` | list of `Runtime` | Saved runtimes, sorted by driver then name. |
+| `find(driver, name)` | `Runtime` or `None` | Looks up one runtime. |
+| `new(driver, name, config=None, *, workdir="", fallback=())` | `Runtime` | Constructs a runtime without saving; fields of `config` not given take the `Config`'s defaults. Raises `ValueError` for a driver no runtime may be saved for, or a field its schema has not got. The driver checks values when the runtime is saved or checked. |
 | `add(runtime)` | `Runtime` | Saves a new runtime. Raises `Refused` (code 409) if the name is taken, (code 400) for an invalid value, with the `Config`'s message. |
 | `write(runtime)` | `Runtime` | Saves a runtime, overwriting any existing entry with the same name. |
-| `remove(backend, name)` | `bool` | Deletes a runtime and returns whether it existed. |
-| `discover(backend, source=None)` | list of `Discovered` | The runtimes a backend finds set up on the daemon's machine, such as the hosts of the SSH config for `ssh` (`source` another config file). Save one with `add(new(backend, found.name, found.config))`. Raises `OSError` if the backend cannot look. |
-| `check(runtime, seconds=30.0)` | `Checked` | Has the daemon check the runtime as given, saved or not, through its backend. Reports a runtime that does not answer, or is invalid, as unreached rather than raising. |
+| `remove(driver, name)` | `bool` | Deletes a runtime and returns whether it existed. |
+| `discover(driver, source=None)` | list of `Discovered` | The runtimes a driver finds set up on the daemon's machine, such as the hosts of the SSH config for `ssh` (`source` another config file). Save one with `add(new(driver, found.name, found.config))`. Raises `OSError` if the driver cannot look. |
+| `check(runtime, seconds=30.0)` | `Checked` | Has the daemon check the runtime as given, saved or not, through its driver. Reports a runtime that does not answer, or is invalid, as unreached rather than raising. |
 
 ## NousBook {#nousbook}
 
@@ -464,7 +464,7 @@ FakeAgentDriver(harness=HarnessKind.CLAUDE, *, reply=None, model="fake", effort=
                 provider="", capabilities=None, cost=0.0, output_tokens=1, seconds=0.0,
                 forks=None, names_late=False, name=None)
 
-FakeEnvDriver(files=None, *, workdir="/work", backend=EnvBackendKind.LOCAL, provider="",
+FakeEnvDriver(files=None, *, workdir="/work", driver=EnvDriverKind.LOCAL, provider="",
               capabilities=None, cpu_count=8, memory=64 * 2**30, gpu_count=0, gpu_memory=0,
               run=None, refs=("HEAD", "main"), repo=True)
 
@@ -504,12 +504,12 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | --- | --- |
 | `Line` | `flow`, `task`, `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `resume`, `as_json`, `backup` |
 | `AgentSpec` | `role`, `harness`, `provider`, `model`, `effort`, `cli`, `nous` |
-| `EnvSpec` | `role`, `backend`, `provider`, `workdir` |
+| `EnvSpec` | `role`, `driver`, `provider`, `workdir` |
 | `Opened` | `key` (`<agent>/<n>`), `role`, `agent`, `cli`, `model`, `person`, `env`, `harness` |
 | `Offer` | `whose`, `name`, `about` |
 | `Declared` | `name`, `ref`, `description`, `resumable`, `resumes`, `agents` (`DeclaredAgent`), `envs` (`DeclaredEnv`, pools included), `params` (a JSON Schema), `remembered` |
 | `DeclaredAgent` | `name`, `required`, `auto`, `harness`, `permission`, `skills`, `clis` |
-| `DeclaredEnv` | `name`, `required`, `auto`, `cpu`, `memory`, `gpu`, `image`, `pool`, `max_cpu`, `total_cpu`, `max_memory`, `total_memory`, `max_gpu`, `total_gpu`, `max_gpu_memory`, `backend` |
+| `DeclaredEnv` | `name`, `required`, `auto`, `cpu`, `memory`, `gpu`, `image`, `pool`, `max_cpu`, `total_cpu`, `max_memory`, `total_memory`, `max_gpu`, `total_gpu`, `max_gpu_memory`, `driver` |
 | `LiveCall` | `ref`, `name`, `depth`, `since` (the daemon's monotonic seconds), `id`, `parent`, `task`, `resumable` |
 | `Flowverse` | `name`, `url`, `fetched`, `fixed`, `error` (why it lists nothing, `""` for none) |
 | `Index` | `verse`, `flows` (`Listed`), `skipped`, `error`; method `find(id)` |
@@ -521,8 +521,8 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `Way` | `name`, `about`, `group` (`"LiteLLM"` or `""`), `terminal`, `asks` |
 | `Asked` | `env`, `about`, `secret`, `fixed` |
 | `Model` | `name`, `efforts` |
-| `Runtime` | `backend`, `name`, `config`, `workdir`, `fallback`; property `made` (the config's `made`, or `""`) |
-| `RuntimeBackend` | `id`, `name`, `description`, `source`, `schema`, `discovers`, `said` |
+| `Runtime` | `driver`, `name`, `config`, `workdir`, `fallback`; property `made` (the config's `made`, or `""`) |
+| `RuntimeDriver` | `id`, `name`, `description`, `source`, `schema`, `discovers`, `said` |
 | `Discovered` | `name`, `config`, `saved` |
 | `Checked` | `reached`, `said`, `home`, `cpus`, `memory`, `gpus`, `usable`, `gpu_memory`, `runtimes`, `version`, `short`, `nodes` |
 | `Nous` | `name`, `tries`, `policy`, `timeout`, `graph`, `then`; property `virtual` |

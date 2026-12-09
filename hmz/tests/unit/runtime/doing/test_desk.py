@@ -120,7 +120,7 @@ class FakePty:
 class Plain:
     """A driver with no files to browse and no terminal: reading, writing and exec alone."""
 
-    backend = "local"
+    driver = "local"
     provider = ""
     available = True
     cpu_count = 4
@@ -391,7 +391,7 @@ def test_the_envs_a_run_holds_are_listed_as_they_come_and_go(
         "chain": "repo",
         "parent": None,
         "run": 1,
-        "backend": "local",
+        "driver": "local",
         "provider": "",
         "workdir": "/work",
         "available": True,
@@ -1176,7 +1176,7 @@ def test_an_env_without_git_is_refused_it(
 
 @dataclass(frozen=True)
 class Placement:
-    backend: str = "local"
+    driver: str = "local"
     provider: str = ""
     workdir: PurePosixPath = field(default_factory=lambda: PurePosixPath("/work"))
     machine: None = None

@@ -135,7 +135,7 @@ hmz chat say 20261121T034814.744Z-299560 "And how is it tested?"
 | `hmz chat start MESSAGE` | Start a chat in the current folder. |
 | `-a AGENT` | Set the agent as `CLI[@PROVIDER]/MODEL[:EFFORT]`. Defaults to the folder's remembered agent. Add `--remember` to remember this one. |
 | `--worktree` | Start the chat in a new git worktree of the folder. |
-| `-e ENV` | Set the working environment as `BACKEND[@RUNTIME][/DIRECTORY]`. |
+| `-e ENV` | Set the working environment as `DRIVER[@RUNTIME][/DIRECTORY]`. |
 | `--no-folder` | Start the chat in no folder. |
 | `hmz chat say CHAT MESSAGE` | Send the next message to the chat with this id. |
 | `hmz chat stop CHAT` | Stop the turn the chat is taking. |

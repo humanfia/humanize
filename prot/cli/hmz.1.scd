@@ -27,8 +27,8 @@ starting the daemon where none runs. It starts no epic.
 
 Where the first argument is a command, every later argument, *-h* and *--help*
 included, is handed to that command unchanged. Any other first argument is a
-usage error. _COMMAND_ is one of: *accounts*, *ai*, *backends*, *backup*,
-*btw*, *chat*, *daemon*, *daemons*, *env*, *epic*, *exec*, *flows*,
+usage error. _COMMAND_ is one of: *accounts*, *ai*, *backup*, *btw*,
+*chat*, *daemon*, *daemons*, *env*, *env-drivers*, *epic*, *exec*, *flows*,
 *flowverses*, *help*, *hosts*, *internal*, *notices*, *nous*, *runs*,
 *runtimes*, *settings*, *skills*, *update*, *web*, *workspaces*. Each has its page *hmz-*_COMMAND_(1),
 except *internal*, which Humanize runs itself and which is no interface.
@@ -52,7 +52,7 @@ except *internal*, which Humanize runs itself and which is no interface.
 
 ## Declared commands
 
-*accounts*, *ai*, *backends*, *backup*, *btw*, *chat*, *daemons*, *env*,
+*accounts*, *ai*, *backup*, *btw*, *chat*, *daemons*, *env*, *env-drivers*,
 *epic*, *flows*, *flowverses*, *help*, *hosts*, *notices*, *nous*, *runs*,
 *runtimes*, *settings*, *skills*, *workspaces* and *daemon secrets*, with every command
 under them, are declared commands. For each:

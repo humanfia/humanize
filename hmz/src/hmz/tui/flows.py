@@ -87,7 +87,7 @@ from .pick import (
     iffy,
     params_model,
     params_of,
-    read_backends,
+    read_drivers,
     read_machines,
     setting,
     settled,
@@ -2107,7 +2107,7 @@ class Flows(Drafts[Chosen]):
 
     @work
     async def _placing(self, role: str) -> None:
-        """Asks where one environment role is -- backend, machine, directory -- and holds it.
+        """Asks where one environment role is -- driver, machine, directory -- and holds it.
 
         Args:
           role: The environment role.
@@ -2118,7 +2118,7 @@ class Flows(Drafts[Chosen]):
         declared = self._declared
         bound = next(
             (
-                str(one.backend or "")
+                str(one.driver or "")
                 for one in (declared.envs if declared is not None else ())
                 if one.name == role
             ),
@@ -2126,7 +2126,7 @@ class Flows(Drafts[Chosen]):
         )
         try:
             saved = await read_machines(self._shelf.daemon)
-            described = await read_backends(self._shelf.daemon)
+            described = await read_drivers(self._shelf.daemon)
             said = await self._shown(
                 Placing(
                     role,

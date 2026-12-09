@@ -1,7 +1,7 @@
 """This machine, reached directly: the transport of every environment worked in here.
 
-What an env backend's machine is where its sandbox's target is `local`
-(:class:`~.environing_backend.BackendMachine`) -- the `local` backend's always, and so a run's
+What an env driver's machine is where its sandbox's target is `local`
+(:class:`~.environing_driver.DriverMachine`) -- the `local` driver's always, and so a run's
 own workspace: no coganchor in between, and nothing reached over a pipe.
 
 Commands are the event loop's own subprocesses, each in a process group of its own so that
@@ -29,7 +29,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from hmz import state
-from hmz.flows import EnvBackendKind, EnvError, EnvUnavailable, TempCloneBusy
+from hmz.flows import EnvDriverKind, EnvError, EnvUnavailable, TempCloneBusy
 
 from .environing import (
     GPU_QUERY,
@@ -581,11 +581,11 @@ class Here(Machine):
 
     What a machine reached directly does -- commands, terminals, files, holds -- and what
     this machine has, called `local` and putting an agent working on it here: what
-    :class:`~.environing_backend.BackendMachine` hands its work to where a backend's sandbox
-    is this machine, as the `local` backend's always is.
+    :class:`~.environing_driver.DriverMachine` hands its work to where a driver's sandbox
+    is this machine, as the `local` driver's always is.
     """
 
-    backend = EnvBackendKind.LOCAL
+    driver = EnvDriverKind.LOCAL
     provider = ""
     identity = "local"
 
@@ -607,7 +607,7 @@ class Here(Machine):
         return _local(self._home(workdir)).is_dir()
 
     def placement(self, workdir: PurePosixPath) -> Placement:
-        return Placement(EnvBackendKind.LOCAL, "", workdir, None)
+        return Placement(EnvDriverKind.LOCAL, "", workdir, None)
 
     def has(self, tool: str) -> bool:
         """Whether a program is on this process's PATH, looked for the first time it is.

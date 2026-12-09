@@ -11,7 +11,7 @@ A runtime is a saved machine, container daemon, or cluster. Name a saved runtime
 
 ## Runtime types
 
-| Kind | Backend | What an environment on it gets |
+| Kind | Driver | What an environment on it gets |
 | --- | --- | --- |
 | SSH host | `ssh` | A directory on a host that `ssh` reaches. Files and commands run there. Humanize copies its helper program to the host automatically. |
 | Docker container | `docker` | A dedicated container on a Docker daemon, started for the run and removed after. The work directory on the daemon's host is mounted at the same path so files persist. |
@@ -24,21 +24,21 @@ Humanize stores runtimes under `runtimes` in `~/.config/hmz/settings.toml`. Chan
 
 ## In the app
 
-Open **Settings** and select **Runtimes**. **This machine** is first, marked **Built in**, and cannot be edited or removed. Saved runtimes appear below it with their backend, name, the settings they set apart from their backend's defaults, and work directory.
+Open **Settings** and select **Runtimes**. **This machine** is first, marked **Built in**, and cannot be edited or removed. Saved runtimes appear below it with their driver, name, the settings they set apart from their driver's defaults, and work directory.
 
 ### Add a runtime
 
-1. Under **New runtime**, pick a **Backend** and type a **Name**. Start the name with a letter or digit, followed by letters, digits, `.`, `_`, or `-`.
-2. Fill in the backend fields.
+1. Under **New runtime**, pick a **Driver** and type a **Name**. Start the name with a letter or digit, followed by letters, digits, `.`, `_`, or `-`.
+2. Fill in the driver fields.
 3. Click **Add**.
 
-![The New runtime form with the backend Docker container, the name shared-box and the container shop-dev](/shots/user-runtimes-docker.svg)
+![The New runtime form with the driver Docker container, the name shared-box and the container shop-dev](/shots/user-runtimes-docker.svg)
 
 *A Docker runtime that uses a running container.*
 
-The form is drawn from the backend itself: each field its [env backend](/builder/env-backends) declares, in its order and under its label, so a backend you installed gets a form the same way the built-in ones do. A yes-or-no field is a checkbox, a field of fixed choices a list, a list of values a row each, a name-to-value table a pair a row, a path a field with a folder button, and a secret a masked field that is never shown again: leave it empty when you edit the runtime to keep it. A memory field takes GiB, or a size with its unit, such as `512 MiB`. If the backend refuses a value, it says why under that field.
+The form is drawn from the driver itself: each field its [env driver](/builder/env-drivers) declares, in its order and under its label, so a driver you installed gets a form the same way the built-in ones do. A yes-or-no field is a checkbox, a field of fixed choices a list, a list of values a row each, a name-to-value table a pair a row, a path a field with a folder button, and a secret a masked field that is never shown again: leave it empty when you edit the runtime to keep it. A memory field takes GiB, or a size with its unit, such as `512 MiB`. If the driver refuses a value, it says why under that field.
 
-| Backend | Fields |
+| Driver | Fields |
 | --- | --- |
 | **SSH host** | **Host**, **User**, **Port**, **Identity file**, **Jump host**, **Options**, **Alias** (a host in your SSH config), **SSH config** (an alternate config file) |
 | **Docker container** | **Endpoint**, **TLS directory**, **Image**, **OCI runtime**, **Run arguments**, **Name prefix**, **CPUs**, **Memory**, **GPUs**, **GPU memory**, **Max containers**. For a running container: **Running container**, **Exec user**, **Exec variables**, **Exec wrapper** |
@@ -46,7 +46,7 @@ The form is drawn from the backend itself: each field its [env backend](/builder
 | **Apple container** | **Image**, **Run arguments**, **CPUs**, **Memory**, **Max containers** |
 | **Slurm cluster** | **Partition**, **Account**, **Quality of service**, **Time limit**, **Constraint**, **CPUs**, **Memory**, **Max jobs**, **Max wait (s)**, **Python**, **sbatch arguments**, **Via** |
 
-Every backend also includes **Workdir** and **Falls back to**, under **Where it works**. Every field is optional, except an SSH host requires either a **Host** or an **Alias**. See [Environments and runtimes](/reference/environments) for all field meanings and defaults.
+Every driver also includes **Workdir** and **Falls back to**, under **Where it works**. Every field is optional, except an SSH host requires either a **Host** or an **Alias**. See [Environments and runtimes](/reference/environments) for all field meanings and defaults.
 
 Key fields control how the runtime behaves:
 
@@ -57,50 +57,50 @@ Key fields control how the runtime behaves:
 - **Running container** targets a running container. When set, leave **Image**, **OCI runtime**, **Run arguments**, **Name prefix**, the resource fields, and **Max containers** empty. **Workdir** then refers to a path inside that container.
 - **Via** on a Slurm runtime is `srun` or `tcp`; it is accepted and no longer used, since the coganchor controller picks how it reaches the job node. **Max wait (s)** sets how many seconds a job waits in the queue before cancellation.
 
-### Find runtimes a backend already knows
+### Find runtimes a driver already knows
 
-Some backends find the runtimes already set up on the daemon's machine; SSH finds the hosts of your SSH config. Under **Find runtimes**, pick the **Backend**, optionally type **Where it looks** (for SSH, another config file on the daemon's machine), and click **Find**. Tick the ones to add and click **Add picked**, or click **Edit first** to open one on the form. An SSH host becomes a runtime named after its `Host` entry and keeps its alias so `ssh` still uses your config. Saved ones are greyed out and marked `saved`. Wildcard patterns such as `Host *` are skipped.
+Some drivers find the runtimes already set up on the daemon's machine; SSH finds the hosts of your SSH config. Under **Find runtimes**, pick the **Driver**, optionally type **Where it looks** (for SSH, another config file on the daemon's machine), and click **Find**. Tick the ones to add and click **Add picked**, or click **Edit first** to open one on the form. An SSH host becomes a runtime named after its `Host` entry and keeps its alias so `ssh` still uses your config. Saved ones are greyed out and marked `saved`. Wildcard patterns such as `Host *` are skipped.
 
 ![Read SSH config lists three hosts; build-1 is ticked and imported, and appears in the list of runtimes](/shots/user-runtimes-import.svg)
 
 ### Check, edit and remove
 
-Click **Check** to query a runtime without running work on it. The **Resources** column displays what its backend found, the same for every backend: its CPUs, memory, GPUs (and how many of them answer), the memory of each GPU, nodes, container runtimes, version and home directory, or `not asked` before you check. If the runtime has fewer resources than configured, `short of:` lists what is missing. If it is unreachable, the column shows the error.
+Click **Check** to query a runtime without running work on it. The **Resources** column displays what its driver found, the same for every driver: its CPUs, memory, GPUs (and how many of them answer), the memory of each GPU, nodes, container runtimes, version and home directory, or `not asked` before you check. If the runtime has fewer resources than configured, `short of:` lists what is missing. If it is unreachable, the column shows the error.
 
 ![Check is clicked on each runtime in turn, and each row shows what the runtime has](/shots/user-runtimes-check.svg)
 
-Click **Edit** to open the runtime in the form. You cannot change **Backend** or **Name**. Click **Save** to keep your changes, or **Add a new one** to go back to an empty form. Click **Remove** and confirm to delete the runtime.
+Click **Edit** to open the runtime in the form. You cannot change **Driver** or **Name**. Click **Save** to keep your changes, or **Add a new one** to go back to an empty form. Click **Remove** and confirm to delete the runtime.
 
 ![The end of the form of the SSH host gpu-box: Workdir ~/shop, Falls back to ssh:build-1](/shots/user-runtimes-form.svg)
 
 Click **Batch apply** to copy the runtimes on this page to other daemons. See [Settings](/user/settings).
 
-### Env backends
+### Env drivers
 
-The **Env backends** page of Settings lists every env backend the daemon has: its name and id, where it was found (**Built in**, **Installed**, out of a **Flowverse**, or the **Workspace**'s own `.hmz/backends`), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env backend**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an `https://` archive, or `@<verse>/<id>` out of a flowverse, with an optional **Version** -- and click **Install**. Click **Remove** on an installed one to remove it; a built-in one, or a workspace's, has none. `hmz backends` does the same from the command line; see [Env backends](/builder/env-backends) to write one.
+The **Env drivers** page of Settings lists every env driver the daemon has: its name and id, where it was found (**Built in**, **Installed**, out of a **Flowverse**, or the **Workspace**'s own `.hmz/envdrivers`), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env driver**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an `https://` archive, or `@<verse>/<id>` out of a flowverse, with an optional **Version** -- and click **Install**. Click **Remove** on an installed one to remove it; a built-in one, or a workspace's, has none. `hmz env-drivers` does the same from the command line; see [Env drivers](/builder/env-drivers) to write one.
 
 ### Browse server directories
 
-In a new chat's environment chip, pick a runtime saved without a **Workdir**, or pick **Choose directory…**, to get a directory prompt. Type a path, or click the folder button to browse the server, then click **Choose** and **Use this directory**. Directory browsing works only on SSH runtimes; type the path for other backends. See [Environments](/user/environments) for details on setting a chat's working location.
+In a new chat's environment chip, pick a runtime saved without a **Workdir**, or pick **Choose directory…**, to get a directory prompt. Type a path, or click the folder button to browse the server, then click **Choose** and **Use this directory**. Directory browsing works only on SSH runtimes; type the path for other drivers. See [Environments](/user/environments) for details on setting a chat's working location.
 
 ![The environment chip of a new chat asks for a directory on gpu-box, and the browser above it lists the server's folders](/shots/user-runtimes-browse.svg)
 
 ## In the terminal
 
-Run `/settings runtimes` (or `/settings environments`) to list saved runtimes grouped by backend.
+Run `/settings runtimes` (or `/settings environments`) to list saved runtimes grouped by driver.
 
 - Press <kbd>enter</kbd> on a runtime to `Edit`, `Check`, or **Remove** it.
-- Select **Add runtime…** to pick a backend and fill out its form. Humanize checks the runtime as soon as you save it.
-- Select **Import** to save what a backend finds set up already, such as the hosts of your SSH config. Leave **Source** blank for where the backend looks by default, or name another file, such as another SSH config.
-- Select **Env backends** to list the backends a runtime can be saved for, install one from a folder, an archive, `git+<url>` or `@<flowverse>/<id>`, or remove one you installed.
+- Select **Add runtime…** to pick a driver and fill out its form. Humanize checks the runtime as soon as you save it.
+- Select **Import** to save what a driver finds set up already, such as the hosts of your SSH config. Leave **Source** blank for where the driver looks by default, or name another file, such as another SSH config.
+- Select **Env drivers** to list the drivers a runtime can be saved for, install one from a folder, an archive, `git+<url>` or `@<flowverse>/<id>`, or remove one you installed.
 
-Every backend's form is drawn from the fields its `Config` declares, so an env backend you install gets one too. The backend checks what you type when you save it; if it refuses, the form says why and stays open.
+Every driver's form is drawn from the fields its `Config` declares, so an env driver you install gets one too. The driver checks what you type when you save it; if it refuses, the form says why and stays open.
 
 The page lists, saves, checks and imports the runtimes of the daemon that `/settings` manages, which is this machine's unless you choose another. **Import** looks on that daemon's machine, and a file you name in **Source** is a file on that machine.
 
 ![The terminal's Runtimes page lists two ssh hosts and a docker daemon; enter on gpu-box offers Edit, Check and Remove](/shots/user-runtimes-tui.svg)
 
-On the form of a backend whose runtimes have CPUs, memory or GPUs to limit, such as Docker, a Docker swarm, an Apple container or Slurm, press <kbd>tab</kbd> and choose **Detect** to ask the runtime, as typed so far, what it has. Humanize fills in `CPUs`, `Memory` and `GPUs` where the form has them, and you can type over them before **Done**.
+On the form of a driver whose runtimes have CPUs, memory or GPUs to limit, such as Docker, a Docker swarm, an Apple container or Slurm, press <kbd>tab</kbd> and choose **Detect** to ask the runtime, as typed so far, what it has. Humanize fills in `CPUs`, `Memory` and `GPUs` where the form has them, and you can type over them before **Done**.
 
 ![On the form of the docker runtime sandbox, tab reaches Detect; enter fills CPUs with 8 and the form says detected 8 CPUs, 16G; filled in](/shots/user-runtimes-detect.svg)
 
@@ -108,7 +108,7 @@ In the form, enter a comma-separated list in `Falls back to`, such as `ssh:build
 
 ## From the command line
 
-Pass the runtime name after `@` in `-e`. Use `ROLE=BACKEND[@RUNTIME][/WORKDIR]` with `hmz exec` and `BACKEND[@RUNTIME][/DIRECTORY]` with `hmz chat`. The first command below assigns the `box` role of a flow to `gpu-box`; the second starts a chat on it.
+Pass the runtime name after `@` in `-e`. Use `ROLE=DRIVER[@RUNTIME][/WORKDIR]` with `hmz exec` and `DRIVER[@RUNTIME][/DIRECTORY]` with `hmz chat`. The first command below assigns the `box` role of a flow to `gpu-box`; the second starts a chat on it.
 
 ```sh
 hmz exec -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box -p budget.output_tokens=20000 "Add a discount code to checkout"
@@ -131,7 +131,7 @@ You can omit the directory only when the runtime has a saved **Workdir**. In the
 `hmz runtimes` does what the Runtimes page does. Every command takes `--json` and `--daemon NAME`; run any of them with `--help` for its fields and examples.
 
 ```sh
-hmz runtimes backends
+hmz runtimes drivers
 hmz runtimes discover ssh
 hmz runtimes import ssh gpu-box
 hmz runtimes add docker sandbox endpoint=ssh:gpu-box image=ubuntu:24.04
@@ -144,40 +144,40 @@ hmz runtimes remove docker sandbox
 | Command | What it does |
 | --- | --- |
 | `hmz runtimes list` | Lists this machine and every saved runtime. |
-| `hmz runtimes backends` | Lists the env backends a runtime can be saved for, built in or installed, with the schema of each one's fields. |
-| `hmz runtimes show BACKEND [NAME]` | Prints a runtime's fields as `field=value`, or, without `NAME`, every field the backend takes with its default. |
-| `hmz runtimes add BACKEND NAME [FIELD=VALUE...]` | Adds a runtime of any backend. The backend checks its fields and refuses one it does not take, saying why. With `--replace`, changes a saved one and keeps the fields you do not set. |
-| `hmz runtimes check BACKEND NAME` | Has the runtime's backend check it and prints what it has. Exits with status 4 if it did not answer. |
-| `hmz runtimes discover BACKEND [--source PATH]` | Lists the runtimes a backend finds set up already, such as the hosts of your SSH config. |
-| `hmz runtimes import BACKEND [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
-| `hmz runtimes remove BACKEND NAME` | Removes a runtime. |
+| `hmz runtimes drivers` | Lists the env drivers a runtime can be saved for, built in or installed, with the schema of each one's fields. |
+| `hmz runtimes show DRIVER [NAME]` | Prints a runtime's fields as `field=value`, or, without `NAME`, every field the driver takes with its default. |
+| `hmz runtimes add DRIVER NAME [FIELD=VALUE...]` | Adds a runtime of any driver. The driver checks its fields and refuses one it does not take, saying why. With `--replace`, changes a saved one and keeps the fields you do not set. |
+| `hmz runtimes check DRIVER NAME` | Has the runtime's driver check it and prints what it has. Exits with status 4 if it did not answer. |
+| `hmz runtimes discover DRIVER [--source PATH]` | Lists the runtimes a driver finds set up already, such as the hosts of your SSH config. |
+| `hmz runtimes import DRIVER [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
+| `hmz runtimes remove DRIVER NAME` | Removes a runtime. |
 
-Each value is read by the type the backend's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](/reference/cli#hmz-runtimes).
+Each value is read by the type the driver's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](/reference/cli#hmz-runtimes).
 
-### Env backends
+### Env drivers
 
-Each backend, such as `docker` or `ssh`, is an env backend package: a folder whose `hmz.toml`
-says `type = "env-driver"`. Humanize ships its own (`hmz backends list` shows `ssh` as
+Each driver, such as `docker` or `ssh`, is an env driver package: a folder whose `hmz.toml`
+says `type = "env-driver"`. Humanize ships its own (`hmz env-drivers list` shows `ssh` as
 `builtin`; it also reads the hosts `hmz runtimes discover ssh` lists from your SSH config, and checks
 an SSH host), and you can add others, such as one for a cloud sandbox service:
 
 ```sh
-hmz backends list
-hmz backends install ./e2b-backend
-hmz backends install @team/e2b
-hmz backends remove e2b
+hmz env-drivers list
+hmz env-drivers install ./e2b-driver
+hmz env-drivers install @team/e2b
+hmz env-drivers remove e2b
 ```
 
-`hmz backends list` shows Humanize's own as `builtin`; `docker` is one of them. A backend in
-your project's `.hmz/backends/` hides one of the same id that you installed, which hides one
-from a flowverse, which hides Humanize's own. `hmz backends install` also installs the
-Python packages the backend depends on, with `uv`. See
+`hmz env-drivers list` shows Humanize's own as `builtin`; `docker` is one of them. A driver in
+your project's `.hmz/envdrivers/` hides one of the same id that you installed, which hides one
+from a flowverse, which hides Humanize's own. `hmz env-drivers install` also installs the
+Python packages the driver depends on, with `uv`. See
 [env-driver](/reference/hmz-toml#env-driver) and the
-[CLI reference](/reference/cli#hmz-backends).
+[CLI reference](/reference/cli#hmz-env-drivers).
 
 ## Fall back to another runtime
 
-List backup runtimes in **Falls back to** using `BACKEND:NAME` entries such as `ssh:build-1`. Humanize tries the list in order if the primary runtime is unreachable, lacks the work directory, hits its container, task, or job limit, lacks requested role resources, or exceeds **Max wait** in Slurm.
+List backup runtimes in **Falls back to** using `DRIVER:NAME` entries such as `ssh:build-1`. Humanize tries the list in order if the primary runtime is unreachable, lacks the work directory, hits its container, task, or job limit, lacks requested role resources, or exceeds **Max wait** in Slurm.
 
 The run output shows which runtime took the work:
 
@@ -235,6 +235,6 @@ Find Apple container IDs with `container list --all` and your `humanize-…` Slu
 - Apple containers do not support GPUs and refuse roles that request one.
 - On a Mac, the CLI cannot run on this machine for work on a runtime, because its local copy of the project needs Linux: install the CLI on the runtime. For an Apple container, use an image with the CLI installed.
 - Every container, swarm task and Apple container Humanize starts gets the `SYS_PTRACE` capability, so that a fence can cut the network inside it. See [The sandbox](/user/sandbox).
-- In the app, **Falls back to** edits the list a row at a time: **Add** offers every other saved runtime of any backend as `BACKEND:NAME`, and each row has **Move down** and **Remove**. To name a runtime that is not saved yet, use the terminal's `falls back to` row or `settings.toml`.
+- In the app, **Falls back to** edits the list a row at a time: **Add** offers every other saved runtime of any driver as `DRIVER:NAME`, and each row has **Move down** and **Remove**. To name a runtime that is not saved yet, use the terminal's `falls back to` row or `settings.toml`.
 - Runtimes with invalid `settings.toml` entries are hidden from lists and rejected by `-e`.
 - For a full walkthrough, see [Run the work on a server or in a container](/tutorials/work-on-a-server).

@@ -210,7 +210,7 @@ def far(world: World, monkeypatch: pytest.MonkeyPatch) -> Fakes:
 def _saved(world: World) -> None:
     """Saves both runtimes as the page's steps leave them."""
     world.imports(_HOST)
-    world.call("runtimes.set", backend="docker", name=_DOCKER, config={"image": _IMAGE})
+    world.call("runtimes.set", driver="docker", name=_DOCKER, config={"image": _IMAGE})
 
 
 def _heard(session: Session, sub: str, kind: str) -> int:
@@ -374,7 +374,7 @@ def test_a_docker_daemon_is_saved_as_a_runtime(world: World, far: Fakes) -> None
         _box(page)
         go(page, "/settings/runtimes")
         expect(page.locator("[data-hmz=runtime]")).to_have_count(1)
-        page.locator("#runtime-backend").select_option("docker")
+        page.locator("#runtime-driver").select_option("docker")
         page.locator("#runtime-name").fill(_DOCKER)
         page.locator("#runtime-image").fill(_IMAGE)
         _top(page, "[data-hmz=write-runtime]")
@@ -400,7 +400,7 @@ def test_a_flow_with_a_role_for_another_machine_is_started_there(
         go(page, "/new?flow=%40local%2Fon_box")
         row = page.locator("[data-hmz=env][data-role=box]")
         expect(row).to_be_visible()
-        row.locator("[data-hmz=pick-backend]").select_option("ssh")
+        row.locator("[data-hmz=pick-driver]").select_option("ssh")
         expect(row.locator("[data-hmz=pick-runtime]")).to_have_value(_HOST)
         row.locator("[data-hmz=pick-dir-there]").fill(_THERE)
         expect(page.get_by_text("Asking…")).to_have_count(0)

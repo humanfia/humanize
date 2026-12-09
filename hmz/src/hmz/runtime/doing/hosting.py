@@ -396,7 +396,7 @@ def _placed(where: Placement | None) -> dict[str, Any] | None:
         return None
     return {
         "role": where.env,
-        "kind": str(where.backend),
+        "kind": str(where.driver),
         "target": where.provider,
         "workdir": str(where.workdir),
         "anchored": where.machine is not None,
@@ -408,7 +408,7 @@ def _works_at(where: Placement, driver: Any) -> bool:
     try:
         return (
             str(where.workdir) == str(driver.workdir)
-            and str(where.backend) == str(driver.backend)
+            and str(where.driver) == str(driver.driver)
             and where.provider == driver.provider
         )
     except Exception:  # noqa: BLE001 -- a driver that cannot say where it is is nowhere

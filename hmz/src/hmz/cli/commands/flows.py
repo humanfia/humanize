@@ -279,7 +279,7 @@ def _shown(flow: Declared) -> list[str]:
             envs.append([role.name + t(" (the folder the epic runs in)")])
             continue
         asks = {
-            "backend": role.backend,
+            "driver": role.driver,
             "cpu": role.cpu,
             "memory": role.memory,
             "gpu": role.gpu,
@@ -547,9 +547,9 @@ _DECLARED = (
     Field("envs[].gpu", "number|null", "how many GPUs the role asks for, or null"),
     Field("envs[].image", "string|null", "the image the role asks for, or null"),
     Field(
-        "envs[].backend",
+        "envs[].driver",
         "string",
-        "the only backend that can fill the role, or empty for any",
+        "the only env driver that can fill the role, or empty for any",
     ),
     Field(
         "envs[].pool",
@@ -729,7 +729,7 @@ COMMANDS = (
                 "each written as `-a ROLE=` takes it: `HARNESS/MODEL` for "
                 "this machine's own sign-in, `HARNESS@ACCOUNT/MODEL` for an "
                 "account; an effort goes after the model as `:EFFORT`. Also "
-                "lists the harnesses not installed and the backends an "
+                "lists the harnesses not installed and the env drivers an "
                 "environment can be put on.",
                 examples=(
                     Example(
@@ -745,7 +745,7 @@ COMMANDS = (
                 prints="Under Installed, one line per harness, account and model, "
                 "written as `-a` takes it, then the efforts the model takes; "
                 "under Not installed, the same for harnesses that can be "
-                "installed; under environments, the backends `-e` takes.",
+                "installed; under environments, the env drivers `-e` takes.",
                 output=(
                     Field("clis", "object", "the installed harnesses, by name"),
                     Field(
@@ -792,7 +792,7 @@ COMMANDS = (
                     Field(
                         "envs",
                         "list",
-                        "the backends an environment can be put on, as `-e` writes "
+                        "the env drivers an environment can be put on, as `-e` writes "
                         "each",
                     ),
                 ),

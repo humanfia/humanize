@@ -2,9 +2,9 @@
 
 :class:`Runtimes` is what `Hmz().runtimes` is: every member a call of `runtimes.*` or
 `flows.backends`, or what can be worked out from what they answered. A runtime is the same
-record whatever its env backend -- its config, which that backend's `Config` checks, and its
-workdir and fallback list -- and what a backend's runtime may hold is that backend's schema,
-`runtimes.backends`. What a backend finds, the hosts reached and the machines asked are the
+record whatever its env driver -- its config, which that driver's `Config` checks, and its
+workdir and fallback list -- and what a driver's runtime may hold is that driver's schema,
+`runtimes.drivers`. What a driver finds, the hosts reached and the machines asked are the
 daemon's machine's, by the daemon, never the calling process's own.
 """
 
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hmz.model import Refused
 
-from .families.runtimes import Backend, Discovered, Runtime
+from .families.runtimes import Discovered, Driver, Runtime
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -28,7 +28,7 @@ __all__ = ["Checked", "Runtimes"]
 #: The code a daemon says a runtime it has not got with.
 _MISSING = 404
 
-#: The code a daemon says a backend that could not look with.
+#: The code a daemon says a driver that could not look with.
 _UNREACHABLE = 503
 
 
@@ -46,14 +46,14 @@ class Checked:
     Attributes:
       reached: Whether it answered at all.
       said: What its check said -- why it is not usable, or what it found.
-      home: Where the login's home is, where the backend says.
+      home: Where the login's home is, where the driver says.
       cpus: How many CPUs it has.
       memory: How many bytes of memory.
       gpus: Its GPUs, by device id.
       usable: Those of `gpus` that answer, where that could be asked; else None.
       gpu_memory: The bytes the smallest of those GPUs has, or 0.
       runtimes: What a machine may be run under -- a docker daemon's OCI runtimes.
-      version: The version of what answered, as its backend says it.
+      version: The version of what answered, as its driver says it.
       short: What it was written down as handing out and has not got.
       nodes: The hosts that may take a machine: a swarm's or a Slurm partition's nodes.
     """
@@ -80,33 +80,33 @@ class Runtimes:
             return client.runtimes.list()
 
     def kinds(self) -> list[str]:
-        """Every backend an environment can be put on, as `-e` spells each, `local` first."""
+        """Every driver an environment can be put on, as `-e` spells each, `local` first."""
         with _local() as client:
             return list(client.flows.backends().envs)
 
-    def backends(self) -> list[Backend]:
-        """Every env backend a runtime may be written down for, and its `Config`'s schema."""
+    def drivers(self) -> list[Driver]:
+        """Every env driver a runtime may be written down for, and its `Config`'s schema."""
         with _local() as client:
-            return list(client.runtimes.backends())
+            return list(client.runtimes.drivers())
 
-    def all(self, backend: str = "") -> list[Runtime]:
-        """Every runtime, or one backend's, by backend and then by name."""
+    def all(self, driver: str = "") -> list[Runtime]:
+        """Every runtime, or one driver's, by driver and then by name."""
         return sorted(
             (
                 one
                 for one in self._listed().runtimes
-                if not backend or one.backend == backend
+                if not driver or one.driver == driver
             ),
-            key=lambda one: (one.backend, one.name),
+            key=lambda one: (one.driver, one.name),
         )
 
-    def find(self, backend: str, name: str) -> Runtime | None:
-        """The runtime of that backend under that name, or None."""
-        return _found(self._listed(), backend, name)
+    def find(self, driver: str, name: str) -> Runtime | None:
+        """The runtime of that driver under that name, or None."""
+        return _found(self._listed(), driver, name)
 
     def new(
         self,
-        backend: str,
+        driver: str,
         name: str,
         config: Mapping[str, Any] | None = None,
         *,
@@ -116,22 +116,22 @@ class Runtimes:
         """One runtime, written nowhere.
 
         Args:
-          backend: The env backend it is of, by id.
+          driver: The env driver it is of, by id.
           name: What it is to be called.
-          config: Its settings as its backend's `Config` reads them; one left out is as the
+          config: Its settings as its driver's `Config` reads them; one left out is as the
             `Config` defaults it.
           workdir: Where an environment naming it with no workdir works.
-          fallback: The runtimes it falls back to, each `<backend>:<name>`.
+          fallback: The runtimes it falls back to, each `<driver>:<name>`.
 
         Raises:
-          ValueError: For a backend no runtime may be written down for, or a field its
+          ValueError: For a driver no runtime may be written down for, or a field its
             `Config`'s schema has not got. A value is checked by the daemon, when it is
             saved or checked.
         """
-        described = {one.id: one for one in self.backends()}
-        if (one := described.get(backend)) is None:
+        described = {one.id: one for one in self.drivers()}
+        if (one := described.get(driver)) is None:
             raise ValueError(
-                f"{backend!r} is not a runtime backend: {', '.join(described)}"
+                f"{driver!r} is not a runtime driver: {', '.join(described)}"
             )
         given = dict(config or {})
         known: object = (one.schema or {}).get("properties")
@@ -142,8 +142,8 @@ class Runtimes:
                 - {"name"}
             )
         ):
-            raise ValueError(f"A {backend} runtime has no {', '.join(unknown)}.")
-        return Runtime(backend, name, given, workdir, tuple(fallback))
+            raise ValueError(f"A {driver} runtime has no {', '.join(unknown)}.")
+        return Runtime(driver, name, given, workdir, tuple(fallback))
 
     def add(self, runtime: Runtime) -> Runtime:
         """Has the daemon write a new runtime down.
@@ -164,48 +164,48 @@ class Runtimes:
     def _set(self, runtime: Runtime, *, replace: bool) -> Runtime:
         with _local() as client:
             listed = client.runtimes.set(
-                runtime.backend,
+                runtime.driver,
                 runtime.name,
                 runtime.config,
                 workdir=runtime.workdir,
                 fallback=runtime.fallback,
                 replace=replace,
             )
-        found = _found(listed, runtime.backend, runtime.name)
+        found = _found(listed, runtime.driver, runtime.name)
         if found is None:
             raise Refused(
-                f"The daemon lists no {runtime.backend} runtime called {runtime.name} "
+                f"The daemon lists no {runtime.driver} runtime called {runtime.name} "
                 "after writing it."
             )
         return found
 
-    def remove(self, backend: str, name: str) -> bool:
+    def remove(self, driver: str, name: str) -> bool:
         """Has the daemon take a runtime away; whether there was one."""
         try:
             with _local() as client:
-                client.runtimes.remove(backend, name)
+                client.runtimes.remove(driver, name)
         except Refused as why:
             if why.code == _MISSING:
                 return False
             raise
         return True
 
-    def discover(self, backend: str, source: str | None = None) -> list[Discovered]:
-        """The runtimes a backend finds set up on the daemon's machine, as it would save them.
+    def discover(self, driver: str, source: str | None = None) -> list[Discovered]:
+        """The runtimes a driver finds set up on the daemon's machine, as it would save them.
 
         Saving one is :meth:`add` of :meth:`new` with its name and config.
 
         Args:
-          backend: The backend, by id.
+          driver: The driver, by id.
           source: Where it is to look, as it reads it -- for ssh, an ssh config file on the
             daemon's machine -- or None for where it looks by default.
 
         Raises:
-          OSError: If the backend cannot be found or started, or failed looking.
+          OSError: If the driver cannot be found or started, or failed looking.
         """
         try:
             with _local() as client:
-                return list(client.runtimes.discover(backend, source))
+                return list(client.runtimes.discover(driver, source))
         except Refused as why:
             if why.code == _UNREACHABLE:
                 raise OSError(str(why)) from why
@@ -230,7 +230,7 @@ class Runtimes:
         try:
             with _local() as client:
                 said = client.runtimes.check(
-                    runtime.backend,
+                    runtime.driver,
                     runtime.name,
                     runtime.config,
                     workdir=runtime.workdir,
@@ -258,8 +258,8 @@ class Runtimes:
         )
 
 
-def _found(listed: Listed, backend: str, name: str) -> Runtime | None:
+def _found(listed: Listed, driver: str, name: str) -> Runtime | None:
     return next(
-        (one for one in listed.runtimes if (one.backend, one.name) == (backend, name)),
+        (one for one in listed.runtimes if (one.driver, one.name) == (driver, name)),
         None,
     )

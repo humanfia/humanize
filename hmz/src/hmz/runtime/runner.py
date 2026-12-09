@@ -152,7 +152,7 @@ def read_line(argv: list[str]) -> Line:
         action="append",
         default=[],
         metavar="ROLE=SPEC[,...]",
-        help="where an environment role works: ROLE=BACKEND[@PROVIDER][/WORKDIR], "
+        help="where an environment role works: ROLE=DRIVER[@PROVIDER][/WORKDIR], "
         "PROVIDER a saved runtime or, for ssh only, a host in brackets "
         "(ssh@[me@box:22]/srv); none, except for ssh, is this machine",
     )
@@ -459,7 +459,7 @@ class Runner:
                         raise Refused(
                             f"{named}: {name!r} is a pool, and is given where its "
                             "environments are brought up, as "
-                            "-e ROLE=BACKEND[@PROVIDER]/WORKDIR"
+                            "-e ROLE=DRIVER[@PROVIDER]/WORKDIR"
                         )
                     if name in drivers:
                         raise Refused(f"{named}: duplicate environment role {name!r}")
@@ -494,17 +494,17 @@ class Runner:
                 )
             except SpecError as why:
                 raise Refused(str(why)) from why
-            if role.backend is not None and said.backend != role.backend:
+            if role.driver is not None and said.driver != role.driver:
                 raise Refused(
-                    f"{named}: {name!r} is typed as {role.backend}'s own, and cannot be "
-                    f"given a {said.backend} environment"
+                    f"{named}: {name!r} is typed as {role.driver}'s own, and cannot be "
+                    f"given a {said.driver} environment"
                 )
             drivers[name] = said
             if isinstance(said, EnvSpec):
                 specs[name] = str(said).partition("=")[2]
             else:
                 # As `-e` spells one, which a run picked up is given again.
-                specs[name] = spelled(said.backend, said.provider, said.workdir)
+                specs[name] = spelled(said.driver, said.provider, said.workdir)
         if missing := [
             one.name
             for one in (*self._declared.envs, *self._declared.pools)
@@ -514,7 +514,7 @@ class Runner:
         ]:
             raise Refused(
                 f"{named} needs an environment for {_roles(missing)}; specify "
-                "each with -e ROLE=BACKEND[@PROVIDER]/WORKDIR"
+                "each with -e ROLE=DRIVER[@PROVIDER]/WORKDIR"
             )
         return drivers, specs
 
@@ -783,7 +783,7 @@ class Runner:
             finally:
                 given_up.set()
             await self._settled(noticed)
-            # Off the loop: opening the workspace waits on its backend's host.
+            # Off the loop: opening the workspace waits on its driver's host.
             local = self._local or await asyncio.to_thread(local_env, self._workspace)
         except BaseException as why:
             # Stopped, or refused, before the run began: what it was given goes either way.

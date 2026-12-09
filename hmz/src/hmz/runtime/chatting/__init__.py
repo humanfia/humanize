@@ -628,7 +628,7 @@ class Chat:
                 if callable(watch):
                     watch(listener)
             if spec.role is not None or not env:
-                # Off the loop: opening it waits on its backend's host.
+                # Off the loop: opening it waits on its driver's host.
                 local = await asyncio.to_thread(
                     local_env,
                     spec.role.workdir if spec.role else Path(workdir or workspace),
@@ -779,7 +779,7 @@ class HeldWorkspace:
 
         self.loop = loop
         where = local.placement()
-        chain = f"{where.backend}@{where.provider}{where.workdir}"
+        chain = f"{where.driver}@{where.provider}{where.workdir}"
         self._held = (HeldEnv("workspace", chain, None, local, frozenset()),)
 
     def held_envs(self) -> tuple[HeldEnv, ...]:
@@ -1740,7 +1740,7 @@ def env_spec(said: object) -> str:
     """An env a chat is put in, checked as `-e` reads one, and spelled as it writes it.
 
     Args:
-      said: `<backend>[@<provider>][/<workdir>]`.
+      said: `<driver>[@<provider>][/<workdir>]`.
 
     Returns:
       It, as `-e` spells it after `<role>=`.
@@ -1751,7 +1751,7 @@ def env_spec(said: object) -> str:
     from hmz.runtime.flowing.specs import parse_envs
 
     if not isinstance(said, str) or not said.strip():
-        raise ValueError("env is <backend>[@<runtime>][/<directory>]")
+        raise ValueError("env is <driver>[@<runtime>][/<directory>]")
     (spec,) = parse_envs([f"workspace={said.strip()}"])
     return str(spec).partition("=")[2]
 
@@ -1771,7 +1771,7 @@ async def _env_at(env: str) -> EnvDriver:
         (spec,) = parse_envs([f"workspace={env}"])
     except ValueError as why:
         raise EnvUnavailable(str(why)) from why
-    # Off the loop: opening a directory here waits on its backend's host.
+    # Off the loop: opening a directory here waits on its driver's host.
     local = await asyncio.to_thread(open_env, spec)
     try:
         await probe(local)
@@ -1787,7 +1787,7 @@ def _spelt(local: EnvDriver) -> str:
     from hmz.runtime.flowing.specs import spelled
 
     where = local.placement()
-    return spelled(str(where.backend), where.provider, where.workdir)
+    return spelled(str(where.driver), where.provider, where.workdir)
 
 
 def _priced() -> None:

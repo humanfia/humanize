@@ -302,16 +302,16 @@ When the file is read, Humanize fixes two kinds of mistakes in it and logs each 
 
 ## `runtimes`
 
-Saved machines under `runtimes.<backend>.<name>`. `<backend>` is the id of any env backend but `local`: Humanize's own `ssh`, `docker`, `swarm`, `apple-container` and `slurm`, or one installed as a package. Every backend's runtimes are the same table: the fields of the backend's own `Config`, plus Humanize's `workdir` and `fallback`. The backend's `Config` checks its fields, through the host the backend runs in, when a runtime is written, checked or used. `hmz runtimes backends` and the daemon's `runtimes.backends` give each backend's fields as a JSON Schema. A backend's runtimes are kept, never used, while it is not installed. `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. An entry that is not a table, or whose `workdir` or `fallback` is invalid, is ignored. The fields `harness` and `affinity`, which earlier releases saved, are ignored if present and dropped on the next write. See [Runtimes: servers, containers and clusters](/user/runtimes) and [Environments and runtimes](/reference/environments).
+Saved machines under `runtimes.<driver>.<name>`. `<driver>` is the id of any env driver but `local`: Humanize's own `ssh`, `docker`, `swarm`, `apple-container` and `slurm`, or one installed as a package. Every driver's runtimes are the same table: the fields of the driver's own `Config`, plus Humanize's `workdir` and `fallback`. The driver's `Config` checks its fields, through the host the driver runs in, when a runtime is written, checked or used. `hmz runtimes drivers` and the daemon's `runtimes.drivers` give each driver's fields as a JSON Schema. A driver's runtimes are kept, never used, while it is not installed. `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. An entry that is not a table, or whose `workdir` or `fallback` is invalid, is ignored. The fields `harness` and `affinity`, which earlier releases saved, are ignored if present and dropped on the next write. See [Runtimes: servers, containers and clusters](/user/runtimes) and [Environments and runtimes](/reference/environments).
 
 Every runtime has these fields:
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `workdir` | string | `""` | Default working directory when the environment spec omits one: empty, `~`, absolute path, or starting with `~/`. |
-| `fallback` | list of strings | `[]` | Runtimes tried in order if this runtime cannot host an environment, each as `<backend>:<name>`, `<backend>` any env backend's id; one of a backend not installed is skipped. |
+| `fallback` | list of strings | `[]` | Runtimes tried in order if this runtime cannot host an environment, each as `<driver>:<name>`, `<driver>` any env driver's id; one of a driver not installed is skipped. |
 
-The rest are the backend's. Humanize's own backends take the fields below, and also keep `made`: `typed`, or `imported` for SSH runtimes read from an SSH config. Limit fields (`cpus`, `memory`, and every `max_` field) default to `0` (no limit). `memory` and `gpu_memory` are in bytes.
+The rest are the driver's. Humanize's own drivers take the fields below, and also keep `made`: `typed`, or `imported` for SSH runtimes read from an SSH config. Limit fields (`cpus`, `memory`, and every `max_` field) default to `0` (no limit). `memory` and `gpu_memory` are in bytes.
 
 ### `ssh`
 

@@ -78,8 +78,8 @@ function = "__init__:tested"
 | --- | --- |
 | `LocalEnv` | Humanize, with the workspace the run started in. You cannot set it with `-e`. |
 | `Env` | The user running the flow. It can be on this machine, an ssh host, a container or a Slurm job. |
-| `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv` | The user running the flow, on that backend only. See [Environments](/reference/environments#backend-typed-roles). |
-| A `BackendEnv` subclass setting `backend = "<id>"` | The user running the flow, on the env backend installed under that id only. |
+| `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv` | The user running the flow, on that driver only. See [Environments](/reference/environments#driver-typed-roles). |
+| A `DriverEnv` subclass setting `driver = "<id>"` | The user running the flow, on the env driver installed under that id only. |
 | `Env \| None = None` (or `NotRequired[...]`) | The user running the flow, or nobody. Reads as `None` when omitted. |
 
 `with package:` makes the agents' turns work in `package`. Mixins apply only to methods the flow calls directly. An agent does not need mixins to work in an environment.
@@ -193,9 +193,9 @@ The person running the flow sets the location for each `Env` role. `LocalEnv` ro
 
 ### In the app
 
-On the **New epic** page, find **Environment** in the **Flow setup** panel and set the **Backend** and **Directory** for each `Env` role. A backend other than this machine also has a **Runtime** to pick.
+On the **New epic** page, find **Environment** in the **Flow setup** panel and set the **Driver** and **Directory** for each `Env` role. A driver other than this machine also has a **Runtime** to pick.
 
-![The Environment section of the New epic page for the tested flow: the folder shop, then a row for the reports role with Backend set to This machine and Directory ~/reports](/shots/builder-environments-form.svg)
+![The Environment section of the New epic page for the tested flow: the folder shop, then a row for the reports role with Driver set to This machine and Directory ~/reports](/shots/builder-environments-form.svg)
 
 While the epic runs, open the **Epic** panel and click **Open its 3 environments** under **Environments** (the number is how many the epic holds). The Environments view lists each environment by role. Directories created with `derive_subdir` appear nested under their parent environment.
 
@@ -211,14 +211,14 @@ In `hmz`, run `/flow tested`. The configuration sheet shows one row per agent ro
 
 ### From the command line
 
-Pass `-e ROLE=BACKEND[@PROVIDER][/WORKDIR]` to `hmz exec` for each `Env` role. If you omit a required role, the run fails before starting.
+Pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz exec` for each `Env` role. If you omit a required role, the run fails before starting.
 
 ```sh
 hmz exec -f tested -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
-![hmz exec refuses the run: tested needs an environment for 'reports'; specify each with -e ROLE=BACKEND[@PROVIDER]/WORKDIR](/shots/builder-environments-refused.svg)
+![hmz exec refuses the run: tested needs an environment for 'reports'; specify each with -e ROLE=DRIVER[@PROVIDER]/WORKDIR](/shots/builder-environments-refused.svg)
 
 Provide the `reports` directory to run the flow:
 
@@ -241,7 +241,7 @@ Pass the same role strings to `Hmz().run(...)`: `envs={"reports": "local/~/repor
 
 Humanize connects to every environment and verifies it before calling the flow function. The first failed check stops the run.
 
-1. Every required `Env` role is filled, no `LocalEnv` role is set by the user, and every role typed as one backend's own is given that backend.
+1. Every required `Env` role is filled, no `LocalEnv` role is set by the user, and every role typed as one driver's own is given that driver.
 2. Each machine is reachable and its workdir exists. Otherwise, Humanize raises `EnvConnectionError` or `EnvUnavailable`.
 3. Each machine supports every mixin its role declares. `BashEnvMixin` requires `bash` on the machine's PATH. `GitEnvMixin` and `GitWorktreeEnvMixin` require `git`. The other mixins on this page are always supported; hardware mixins are checked against the machine too, see [Machines and moving sessions](/builder/machines).
 

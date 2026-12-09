@@ -10,8 +10,8 @@ import pytest
 from hmz.model import machines
 from hmz.model.machines import (
     APPLE_CONTAINER,
-    BACKENDS,
     DOCKER,
+    DRIVERS,
     IMPORTED,
     SLURM,
     SSH,
@@ -30,13 +30,13 @@ from hmz.model.machines import (
 # ------------------------------------------------------------------------ the record
 
 
-def test_a_runtime_of_any_backend_keeps_its_config_as_written() -> None:
+def test_a_runtime_of_any_driver_keeps_its_config_as_written() -> None:
     made = new(
         "e2b", "sb", template="base", workdir="/w", fallback=["docker:box"], made=TYPED
     )
 
     assert made == Runtime(
-        backend="e2b",
+        driver="e2b",
         name="sb",
         config={"template": "base", "made": TYPED},
         workdir="/w",
@@ -45,7 +45,7 @@ def test_a_runtime_of_any_backend_keeps_its_config_as_written() -> None:
     assert made.made == TYPED
     assert made.settings() == {"template": "base", "made": TYPED, "name": "sb"}
     assert made.held() == {
-        "backend": "e2b",
+        "driver": "e2b",
         "name": "sb",
         "config": {"template": "base", "made": TYPED},
         "workdir": "/w",
@@ -77,39 +77,39 @@ def test_where_a_harness_ran_as_an_earlier_release_wrote_it_is_read_past(
     assert new(SSH, "gpu", host="h", **harness).config == {"host": "h"}
 
 
-def test_a_field_called_harness_is_another_backends_own() -> None:
+def test_a_field_called_harness_is_another_drivers_own() -> None:
     assert new("toy", "t", harness="x").config == {"harness": "x"}
 
 
 @pytest.mark.parametrize(
-    ("backend", "name", "fields", "why"),
+    ("driver", "name", "fields", "why"),
     [
-        ("E2B", "sb", {}, "not an env backend id"),
+        ("E2B", "sb", {}, "not an env driver id"),
         ("local", "sb", {}, "local has no runtimes"),
         ("e2b", "sb", {"fallback": ["local:x"]}, "names local, which has no runtimes"),
         ("e2b", "-sb", {}, "invalid runtime name"),
         ("e2b", "sb", {"fallback": "docker:box"}, "fallback cannot be"),
         ("e2b", "sb", {"fallback": ["e2b:sb"]}, "cannot fall back to itself"),
-        ("e2b", "sb", {"fallback": ["No_Id:box"]}, "must be <backend>:<name>"),
+        ("e2b", "sb", {"fallback": ["No_Id:box"]}, "must be <driver>:<name>"),
         ("e2b", "sb", {"fallback": ["a:b", "a:b"]}, "named twice"),
         ("e2b", "sb", {"workdir": 3}, "workdir cannot be"),
         ("e2b", "sb", {"workdir": "relative"}, "must be absolute or under ~/"),
     ],
 )
 def test_what_no_runtime_is_is_refused(
-    backend: str, name: str, fields: dict[str, Any], why: str
+    driver: str, name: str, fields: dict[str, Any], why: str
 ) -> None:
     with pytest.raises(ValueError, match=why):
-        new(backend, name, **fields)
+        new(driver, name, **fields)
 
 
-@pytest.mark.parametrize("key", ["backend", "name", "workdir", "fallback"])
+@pytest.mark.parametrize("key", ["driver", "name", "workdir", "fallback"])
 def test_what_is_humanizes_own_is_no_field_of_a_config(key: str) -> None:
     with pytest.raises(ValueError, match="is no field of its config"):
-        Runtime(backend="e2b", name="sb", config={key: "x"})
+        Runtime(driver="e2b", name="sb", config={key: "x"})
 
 
-def test_a_runtime_may_fall_back_to_any_backends_runtime() -> None:
+def test_a_runtime_may_fall_back_to_any_drivers_runtime() -> None:
     made = new(SSH, "x", host="h", fallback=["e2b:sandbox", "docker:box"])
 
     assert made.fallback == ("e2b:sandbox", "docker:box")
@@ -146,8 +146,8 @@ def test_a_runtime_says_the_file_it_is_kept_in_once_something_keeps_them() -> No
         machines.keeps(was)
 
 
-def test_the_backends_an_old_spelling_may_name_are_humanizes_own() -> None:
-    assert BACKENDS == (SSH, DOCKER, SWARM, APPLE_CONTAINER, SLURM)
+def test_the_drivers_an_old_spelling_may_name_are_humanizes_own() -> None:
+    assert DRIVERS == (SSH, DOCKER, SWARM, APPLE_CONTAINER, SLURM)
 
 
 # ------------------------------------------------------------------- what is checked

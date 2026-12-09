@@ -379,7 +379,7 @@ def test_a_read_only_ai_chan_reaches_no_runtime_nobody_saved(
 
     # Described rather than saved, a runtime runs what it says: an ssh option, an image.
     described = {
-        "backend": "ssh",
+        "driver": "ssh",
         "name": "probe",
         "config": {"host": "h", "options": {"ProxyCommand": "touch /nowhere"}},
     }
@@ -389,7 +389,7 @@ def test_a_read_only_ai_chan_reaches_no_runtime_nobody_saved(
     )
     # One saved is asked for by its name, which reads.
     with pytest.raises(RpcError) as none:
-        ai.call("runtimes.check", {"backend": "ssh", "name": "probe"}, timeout=30)
+        ai.call("runtimes.check", {"driver": "ssh", "name": "probe"}, timeout=30)
     assert none.value.code == 404, none.value.message
     ai.close()
     user.close()

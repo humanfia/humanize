@@ -61,7 +61,7 @@ class AgentSpecError(SpecError):
 
 
 class EnvSpecError(SpecError):
-    """An `-e` that is not `<role>=<backend>[@<provider>][/<workdir>]`."""
+    """An `-e` that is not `<role>=<driver>[@<provider>][/<workdir>]`."""
 
 
 class ParamSpecError(SpecError):

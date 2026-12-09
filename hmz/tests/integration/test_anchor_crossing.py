@@ -17,7 +17,7 @@ import pytest
 from hmz.coganchor import AnchorConfig, backends
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.flows import (
-    EnvBackendKind,
+    EnvDriverKind,
     HarnessKind,
     Permission,
     UnsupportedOperation,
@@ -62,7 +62,7 @@ def _supervised(project: Path) -> Placement:
         target=f"local:{project / 'real'}", workspace=str(project / "workspace")
     )
     return Placement(
-        EnvBackendKind.SSH,
+        EnvDriverKind.SSH,
         "box",
         PurePosixPath(project / "workspace"),
         machine=AnchoredConfig(anchor=anchor),
@@ -121,6 +121,6 @@ async def test_the_same_project_here_opens(project: Path) -> None:
     (here / ".claude").mkdir()
     (here / ".claude" / "settings.json").write_text('{"hooks": {"Stop": [1]}}')
 
-    session = await _open(Placement(EnvBackendKind.LOCAL, "", PurePosixPath(here)))
+    session = await _open(Placement(EnvDriverKind.LOCAL, "", PurePosixPath(here)))
 
     assert session.id is None

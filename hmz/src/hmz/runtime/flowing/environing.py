@@ -1,9 +1,9 @@
-"""The environment driver both backends share, and the machine it is written against.
+"""The environment driver both drivers share, and the machine it is written against.
 
 An environment is a working directory on a machine, and everything a flow asks of one comes
 down to a handful of things done on that machine: start a program, read or write a file,
 make or remove a directory, copy a tree, add a git worktree. So the driver is written once,
-here -- :class:`MachineEnvDriver`, against a :class:`Machine` -- and each backend is a
+here -- :class:`MachineEnvDriver`, against a :class:`Machine` -- and each driver is a
 machine: :mod:`.here` for this one and :mod:`.environing_ssh` for one reached over
 ssh. Everything a driver derives -- a subdirectory, a worktree, a temporary copy, a scratch
 directory -- is another driver on the same machine object, so they share its connection.
@@ -67,7 +67,7 @@ if TYPE_CHECKING:
     import builtins
     from collections.abc import Coroutine, Iterable, Mapping, Sequence
 
-    from hmz.flows import EnvBackendKind
+    from hmz.flows import EnvDriverKind
 
     from .spi import EnvEntry, Placement
 
@@ -667,7 +667,7 @@ class Machine(ABC):
     that :meth:`absolute` resolves.
 
     Attributes:
-      backend: Which kind of machine.
+      driver: Which kind of machine.
       provider: Which one of that kind: the ssh host, or "".
       identity: What tells this machine from others for as long as this process runs.
       running: Every command running on it, through any of its drivers or its own.
@@ -675,7 +675,7 @@ class Machine(ABC):
       closed: Whether the root driver was closed, after which nothing more is done here.
     """
 
-    backend: EnvBackendKind
+    driver: EnvDriverKind
     provider: str
     identity: str
 
@@ -1073,14 +1073,14 @@ class MachineEnvDriver:
     def __repr__(self) -> str:
         from .specs import spelled
 
-        at = spelled(self._machine.backend, self._machine.provider, self._workdir)
+        at = spelled(self._machine.driver, self._machine.provider, self._workdir)
         return f"<{type(self).__name__} {at}>"
 
     # --- what it says about itself
 
     @property
-    def backend(self) -> EnvBackendKind:
-        return self._machine.backend
+    def driver(self) -> EnvDriverKind:
+        return self._machine.driver
 
     @property
     def provider(self) -> str:
@@ -1096,7 +1096,7 @@ class MachineEnvDriver:
     def capabilities(self) -> frozenset[type]:
         """Every environment mixin, less those whose program the machine was seen to lack.
 
-        Every backend serves all of them; `GitEnvMixin` and `GitWorktreeEnvMixin` are served
+        Every driver serves all of them; `GitEnvMixin` and `GitWorktreeEnvMixin` are served
         by the machine's own `git`, and `BashEnvMixin` by its `bash` (:data:`ENV_TOOLS`).
         """
         machine = self._machine

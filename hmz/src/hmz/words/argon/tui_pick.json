@@ -1619,27 +1619,27 @@
   },
   {
    "wants": "a machine reached over ssh",
-   "where": "quiet line beside a kind of runtime on the row an environment's backend is picked on, lower-case start, no full stop",
+   "where": "quiet line beside a kind of runtime on the row an environment's driver is picked on, lower-case start, no full stop",
    "text": "a machine reached over ssh"
   },
   {
    "wants": "a container on a docker daemon",
-   "where": "quiet line beside a kind of runtime on the row an environment's backend is picked on, lower-case start, no full stop",
+   "where": "quiet line beside a kind of runtime on the row an environment's driver is picked on, lower-case start, no full stop",
    "text": "a container on a docker daemon"
   },
   {
    "wants": "a container on whichever node of a docker swarm has room",
-   "where": "quiet line beside a kind of runtime on the row an environment's backend is picked on, lower-case start, no full stop",
+   "where": "quiet line beside a kind of runtime on the row an environment's driver is picked on, lower-case start, no full stop",
    "text": "a container on whichever node of a docker swarm has room"
   },
   {
    "wants": "an Apple container on this Mac",
-   "where": "quiet line beside a kind of runtime on the row an environment's backend is picked on, lower-case start, no full stop",
+   "where": "quiet line beside a kind of runtime on the row an environment's driver is picked on, lower-case start, no full stop",
    "text": "an Apple container on this Mac"
   },
   {
    "wants": "a job on whichever node of a Slurm partition has room",
-   "where": "quiet line beside a kind of runtime on the row an environment's backend is picked on, lower-case start, no full stop",
+   "where": "quiet line beside a kind of runtime on the row an environment's driver is picked on, lower-case start, no full stop",
    "text": "a job on whichever node of a Slurm partition has room"
   },
   {
@@ -1660,11 +1660,11 @@
    "text": "pick a saved host, or add one"
   },
   {
-   "wants": "none named: {backend} on this machine, or pick a saved one",
+   "wants": "none named: {driver} on this machine, or pick a saved one",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "none named: {backend} on this machine, or pick a saved one",
-   "zh-Hans": "未指定：使用本机的 {backend}，或选择已保存的运行时",
-   "zh-Hant": "未指定：使用本機的 {backend}，或選擇已儲存的執行環境"
+   "text": "none named: {driver} on this machine, or pick a saved one",
+   "zh-Hans": "未指定：使用本机的 {driver}，或选择已保存的运行时",
+   "zh-Hant": "未指定：使用本機的 {driver}，或選擇已儲存的執行環境"
   },
   {
    "wants": "blank for the working directory saved with the runtime: {saved}",
@@ -2462,42 +2462,42 @@
    "zh-Hant": "SSH 設定檔中的主機"
   },
   {
-   "wants": "what the runtimes page of /settings is: machines environments run on, each a runtime of an env backend, named by -e and /flow; a change takes effect at once",
+   "wants": "what the runtimes page of /settings is: machines environments run on, each a runtime of an env driver, named by -e and /flow; a change takes effect at once",
    "where": "a sentence or two under the title of a sheet in the terminal interface, up to 40 words",
-   "text": "Machines flow environments run on, each a runtime of an env backend with what it may hand out, named as flow environments by -e and /flow. A change takes effect at once.",
-   "zh-Hans": "流程环境运行所在的机器，每台都是某个环境后端的运行时，附带它可分配的资源；-e 和 /flow 按名称引用。更改立即生效。",
-   "zh-Hant": "流程環境執行所在的機器，每台都是某個環境後端的執行環境，附帶它可分配的資源；-e 和 /flow 依名稱引用。變更立即生效。"
+   "text": "Machines flow environments run on, each a runtime of an env driver with what it may hand out, named as flow environments by -e and /flow. A change takes effect at once.",
+   "zh-Hans": "流程环境运行所在的机器，每台都是某个环境驱动的运行时，附带它可分配的资源；-e 和 /flow 按名称引用。更改立即生效。",
+   "zh-Hant": "流程環境執行所在的機器，每台都是某個環境驅動的執行環境，附帶它可分配的資源；-e 和 /flow 依名稱引用。變更立即生效。"
   },
   {
-   "wants": "what a runtime's row says when nothing of it is set: its backend's defaults",
+   "wants": "what a runtime's row says when nothing of it is set: its driver's defaults",
    "where": "part of a line about a runtime, joined to others with a middle dot, lower-case start, no full stop",
-   "text": "as its backend sets one up where nothing is said",
-   "zh-Hans": "未设置任何项，按后端默认值",
-   "zh-Hant": "未設定任何項目，依後端預設值"
+   "text": "as its driver sets one up where nothing is said",
+   "zh-Hans": "未设置任何项，按驱动默认值",
+   "zh-Hant": "未設定任何項目，依驅動預設值"
   },
   {
-   "wants": "what answering the form that installs an env backend does",
+   "wants": "what answering the form that installs an env driver does",
    "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
-   "text": "installs the env backend, and what it depends on",
-   "zh-Hans": "安装该环境后端及其依赖",
-   "zh-Hant": "安裝該環境後端及其相依套件"
+   "text": "installs the env driver, and what it depends on",
+   "zh-Hans": "安装该环境驱动及其依赖",
+   "zh-Hant": "安裝該環境驅動及其相依套件"
   },
   {
-   "wants": "button that opens the form installing an env backend: Install…",
+   "wants": "button that opens the form installing an env driver: Install…",
    "where": "button label, sentence case, a word or two, ending in an ellipsis",
    "text": "Install…",
    "zh-Hans": "安装…",
    "zh-Hant": "安裝…"
   },
   {
-   "wants": "what the list of env backends is, and that enter on one installed removes it",
+   "wants": "what the list of env drivers is, and that enter on one installed removes it",
    "where": "a sentence or two under the title of a sheet in the terminal interface, up to 40 words",
    "text": "Packages Humanize puts environments on machines with. Enter on one installed removes it.",
    "zh-Hans": "Humanize 用来把环境放到机器上的软件包。在已安装的项上按 Enter 可将其移除。",
    "zh-Hant": "Humanize 用來把環境放到機器上的套件。在已安裝的項目上按 Enter 可將其移除。"
   },
   {
-   "wants": "a backend looked for runtimes and found none",
+   "wants": "a driver looked for runtimes and found none",
    "where": "one line under a list or a form in the terminal interface, sentence with full stop",
    "text": "Nothing found.",
    "zh-Hans": "未找到任何内容。",
@@ -2526,25 +2526,25 @@
    "zh-Hant": "匯入 {n} 個執行環境"
   },
   {
-   "wants": "what the import form is: runtimes the backend finds on the daemon's machine, each saved under its name, the place found never written",
+   "wants": "what the import form is: runtimes the driver finds on the daemon's machine, each saved under its name, the place found never written",
    "where": "a sentence or two under the title of a sheet in the terminal interface, up to 40 words",
-   "text": "Runtimes the backend finds set up on the daemon's machine. Each is saved under its name; where it was found is never written.",
-   "zh-Hans": "后端在守护进程所在机器上找到的已配置运行时。每个都以其名称保存；找到它们的位置不会被写入。",
-   "zh-Hant": "後端在守護程序所在機器上找到的已設定執行環境。每個都以其名稱儲存；找到它們的位置不會被寫入。"
+   "text": "Runtimes the driver finds set up on the daemon's machine. Each is saved under its name; where it was found is never written.",
+   "zh-Hans": "驱动在守护进程所在机器上找到的已配置运行时。每个都以其名称保存；找到它们的位置不会被写入。",
+   "zh-Hant": "驅動在守護程序所在機器上找到的已設定執行環境。每個都以其名稱儲存；找到它們的位置不會被寫入。"
   },
   {
-   "wants": "title of the form that installs an env backend",
+   "wants": "title of the form that installs an env driver",
    "where": "sheet title in the terminal interface, sentence case, no full stop",
-   "text": "Install an env backend",
-   "zh-Hans": "安装环境后端",
-   "zh-Hant": "安裝環境後端"
+   "text": "Install an env driver",
+   "zh-Hans": "安装环境驱动",
+   "zh-Hant": "安裝環境驅動"
   },
   {
-   "wants": "what installing an env backend is: a package Humanize puts environments on machines with; runtimes of it are added on the Runtimes page",
+   "wants": "what installing an env driver is: a package Humanize puts environments on machines with; runtimes of it are added on the Runtimes page",
    "where": "a sentence or two under the title of a sheet in the terminal interface, up to 40 words",
-   "text": "An env backend is a package Humanize puts environments on machines with. Runtimes of it are added on the Runtimes page.",
-   "zh-Hans": "环境后端是 Humanize 用来把环境放到机器上的软件包。它的运行时在“运行时”页面添加。",
-   "zh-Hant": "環境後端是 Humanize 用來把環境放到機器上的套件。它的執行環境在「執行環境」頁面新增。"
+   "text": "An env driver is a package Humanize puts environments on machines with. Runtimes of it are added on the Runtimes page.",
+   "zh-Hans": "环境驱动是 Humanize 用来把环境放到机器上的软件包。它的运行时在“运行时”页面添加。",
+   "zh-Hant": "環境驅動是 Humanize 用來把環境放到機器上的套件。它的執行環境在「執行環境」頁面新增。"
   },
   {
    "wants": "refusal of a pair not written KEY=VALUE: {said} is not KEY=VALUE (keep the placeholder)",
@@ -2561,11 +2561,11 @@
    "zh-Hant": "來源"
   },
   {
-   "wants": "hint of the row where a backend looks for runtimes: blank for its default place",
+   "wants": "hint of the row where a driver looks for runtimes: blank for its default place",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "where the backend looks; blank for where it looks by default",
-   "zh-Hans": "后端查找的位置；留空则使用默认位置",
-   "zh-Hant": "後端尋找的位置；留空則使用預設位置"
+   "text": "where the driver looks; blank for where it looks by default",
+   "zh-Hans": "驱动查找的位置；留空则使用默认位置",
+   "zh-Hant": "驅動尋找的位置；留空則使用預設位置"
   },
   {
    "wants": "refusal of an import with nothing ticked",
@@ -2582,7 +2582,7 @@
    "zh-Hant": "詢問執行環境擁有的資源，並與可分配的資源對照"
   },
   {
-   "wants": "hint of the row an env backend is installed from: a directory or archive, git+<url>, an https:// archive or @<flowverse>/<id> (keep those as written)",
+   "wants": "hint of the row an env driver is installed from: a directory or archive, git+<url>, an https:// archive or @<flowverse>/<id> (keep those as written)",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
    "text": "a directory or archive, git+<url>, an https:// archive, or @<flowverse>/<id>",
    "zh-Hans": "目录或压缩包、git+<url>、https:// 压缩包，或 @<flowverse>/<id>",
@@ -2599,22 +2599,22 @@
    "wants": "hint of the version row: for one a flowverse lists, blank for its default",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
    "text": "for one a flowverse lists; blank for its default",
-   "zh-Hans": "用于 flowverse 列出的后端；留空则使用其默认版本",
-   "zh-Hant": "用於 flowverse 列出的後端；留空則使用其預設版本"
+   "zh-Hans": "用于 flowverse 列出的驱动；留空则使用其默认版本",
+   "zh-Hant": "用於 flowverse 列出的驅動；留空則使用其預設版本"
   },
   {
    "wants": "what the button that adds a runtime does",
    "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
-   "text": "adds a runtime of any env backend",
-   "zh-Hans": "添加任意环境后端的运行时",
-   "zh-Hant": "新增任意環境後端的執行環境"
+   "text": "adds a runtime of any env driver",
+   "zh-Hans": "添加任意环境驱动的运行时",
+   "zh-Hant": "新增任意環境驅動的執行環境"
   },
   {
-   "wants": "what the button that opens the env backends does",
+   "wants": "what the button that opens the env drivers does",
    "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
-   "text": "lists, installs and removes env backends",
-   "zh-Hans": "列出、安装和移除环境后端",
-   "zh-Hant": "列出、安裝和移除環境後端"
+   "text": "lists, installs and removes env drivers",
+   "zh-Hans": "列出、安装和移除环境驱动",
+   "zh-Hant": "列出、安裝和移除環境驅動"
   },
   {
    "wants": "after an import: open one of them to check it",
@@ -2626,9 +2626,9 @@
   {
    "wants": "what the button naming a machine nobody saved does",
    "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
-   "text": "names a machine nobody saved, as the backend reaches one",
-   "zh-Hans": "指定一台未保存的机器，按后端的方式连接",
-   "zh-Hant": "指定一台未儲存的機器，依後端的方式連線"
+   "text": "names a machine nobody saved, as the driver reaches one",
+   "zh-Hans": "指定一台未保存的机器，按驱动的方式连接",
+   "zh-Hant": "指定一台未儲存的機器，依驅動的方式連線"
   },
   {
    "wants": "refusal: {name} is no runtime Humanize can save (keep the placeholder)",
@@ -2652,7 +2652,7 @@
    "zh-Hant": "未儲存的機器：依填寫的內容連線"
   },
   {
-   "wants": "what an env backend's machine mixins are called on its line: Mixins",
+   "wants": "what an env driver's machine mixins are called on its line: Mixins",
    "where": "label of a row of a form, as the page writes a field's name: sentence case, a word or two, no full stop",
    "text": "Mixins",
    "zh-Hans": "混入",
@@ -2661,9 +2661,9 @@
   {
    "wants": "what the import button does",
    "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
-   "text": "imports the runtimes a backend finds set up on its machine",
-   "zh-Hans": "导入后端在其机器上找到的已配置运行时",
-   "zh-Hant": "匯入後端在其機器上找到的已設定執行環境"
+   "text": "imports the runtimes a driver finds set up on its machine",
+   "zh-Hans": "导入驱动在其机器上找到的已配置运行时",
+   "zh-Hant": "匯入驅動在其機器上找到的已設定執行環境"
   },
   {
    "wants": "hint of the runtime row of an environment role with nothing picked",
@@ -2673,25 +2673,25 @@
    "zh-Hant": "選擇已儲存的執行環境，或新增一個"
   },
   {
-   "wants": "what removing an env backend does",
+   "wants": "what removing an env driver does",
    "where": "what a button does, said when it is pointed at, lower-case start, no full stop",
-   "text": "removes this env backend at once",
-   "zh-Hans": "立即移除此环境后端",
-   "zh-Hant": "立即移除此環境後端"
+   "text": "removes this env driver at once",
+   "zh-Hans": "立即移除此环境驱动",
+   "zh-Hant": "立即移除此環境驅動"
   },
   {
-   "wants": "the row of a runtime's form that unfolds the fields a backend keeps for rare needs: Advanced",
+   "wants": "the row of a runtime's form that unfolds the fields a driver keeps for rare needs: Advanced",
    "where": "label of a row of a form, as the page writes a field's name: sentence case, a word or two, no full stop",
    "text": "Advanced",
    "zh-Hans": "高级",
    "zh-Hant": "進階"
   },
   {
-   "wants": "hint of the Advanced row: the fields a backend keeps for rare needs, shown once any is set",
+   "wants": "hint of the Advanced row: the fields a driver keeps for rare needs, shown once any is set",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "the fields a backend keeps for rare needs; shown once any is set",
-   "zh-Hans": "后端为少见需求保留的字段；只要有一项已设置就会显示",
-   "zh-Hant": "後端為少見需求保留的欄位；只要有一項已設定就會顯示"
+   "text": "the fields a driver keeps for rare needs; shown once any is set",
+   "zh-Hans": "驱动为少见需求保留的字段；只要有一项已设置就会显示",
+   "zh-Hant": "驅動為少見需求保留的欄位；只要有一項已設定就會顯示"
   }
  ],
  "model": "gcp/google/gemini-4-argon"

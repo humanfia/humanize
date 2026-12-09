@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from hmz.runtime.flowing.spi import Ask
     from hmz.sdk import faking as fakes
     from hmz.sdk.accounts import Accounts
-    from hmz.sdk.backends import EnvBackends
+    from hmz.sdk.envdrivers import EnvDrivers
     from hmz.sdk.epics import Epics
     from hmz.sdk.flows import Flows, Flowverses
     from hmz.sdk.nous import NousBook
@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 __all__ = [
     "Accounts",
     "Ask",
-    "EnvBackends",
+    "EnvDrivers",
     "Epics",
     "Flows",
     "Flowverses",
@@ -64,7 +64,7 @@ __all__ = [
 _WRITTEN = {
     "Accounts": "hmz.sdk.accounts",
     "Ask": "hmz.runtime.flowing.spi",
-    "EnvBackends": "hmz.sdk.backends",
+    "EnvDrivers": "hmz.sdk.envdrivers",
     "Epics": "hmz.sdk.epics",
     "Flows": "hmz.sdk.flows",
     "Flowverses": "hmz.sdk.flows",

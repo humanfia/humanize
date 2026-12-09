@@ -1366,7 +1366,7 @@ class Envs(_Listing):
 
 
 def about(env: Mapping[str, Any]) -> str:
-    """What one environment is, in a line: backend, provider, workdir, facts, and closed."""
+    """What one environment is, in a line: driver, provider, workdir, facts, and closed."""
     facts = cast("dict[str, Any]", env.get("facts") or {})
     sized = [
         t(what, n=facts[key], size=facts[key])
@@ -1380,7 +1380,7 @@ def about(env: Mapping[str, Any]) -> str:
     return _DOT.join(
         str(one)
         for one in (
-            env.get("backend"),
+            env.get("driver"),
             env.get("provider"),
             env.get("workdir"),
             *sized,

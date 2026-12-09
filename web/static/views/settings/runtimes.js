@@ -1,8 +1,8 @@
-// The runtimes: a machine of any env backend -- an ssh host, a docker daemon, a Slurm cluster,
-// or one of a backend installed since -- written down under a name an `-e` names. Each can be
+// The runtimes: a machine of any env driver -- an ssh host, a docker daemon, a Slurm cluster,
+// or one of a driver installed since -- written down under a name an `-e` names. Each can be
 // asked what it has, the way a run reaching it asks; a new one is written on a form drawn from
-// its backend's config, as `runtimes.backends` gives its JSON Schema, whichever backend it is;
-// and a backend that finds runtimes set up on the daemon's machine -- ssh, in the hosts an ssh
+// its driver's config, as `runtimes.drivers` gives its JSON Schema, whichever driver it is;
+// and a driver that finds runtimes set up on the daemon's machine -- ssh, in the hosts an ssh
 // config names -- is asked for them, each brought in as it found it. Over them all, always, the
 // daemon's own machine: where work runs that names no runtime, which nothing here changes or
 // removes.
@@ -29,12 +29,12 @@ export function draw(holder, query, parts, scope) {
   fill(holder, listing, writing, discovering)
   /** What `runtimes.list` answered last. */
   let data = null
-  /** Every backend a runtime may be written for, as `runtimes.backends` answered, by id. */
-  let backends = new Map()
+  /** Every driver a runtime may be written for, as `runtimes.drivers` answered, by id. */
+  let drivers = new Map()
   /** The runtime the form edits, as `runtimes.list` holds it, or null for a new one. */
   let editing = null
   const checked = {}
-  /** A workspace the page is of, whose `.hmz/backends` are searched too. */
+  /** A workspace the page is of, whose `.hmz/envdrivers` are searched too. */
   const within = scope.workspace ? { workspace: scope.workspace } : {}
 
   const shown = (answer) => {
@@ -43,22 +43,22 @@ export function draw(holder, query, parts, scope) {
     drawWriting()
   }
 
-  /** A backend's fields, as its form draws them: none for one that could not say. */
-  const fieldsFor = (backend) => fieldsOf(backends.get(backend)?.schema || null)
+  /** A driver's fields, as its form draws them: none for one that could not say. */
+  const fieldsFor = (driver) => fieldsOf(drivers.get(driver)?.schema || null)
 
   function drawListing() {
     const rows = data.runtimes.map((one) => {
-      const key = `${one.backend}:${one.name}`
+      const key = `${one.driver}:${one.name}`
       const config = one.config || {}
-      const said = summary(config, fieldsFor(one.backend))
-      // How it was made, where its backend keeps that: as its config says, else as its schema defaults.
-      const made = config.made || backends.get(one.backend)?.schema?.properties?.made?.default || ''
+      const said = summary(config, fieldsFor(one.driver))
+      // How it was made, where its driver keeps that: as its config says, else as its schema defaults.
+      const made = config.made || drivers.get(one.driver)?.schema?.properties?.made?.default || ''
       return h(
         'tr',
-        { 'data-hmz': 'runtime', 'data-backend': one.backend, 'data-name': one.name },
-        h('td', { title: one.backend }, h('span', { class: 'row' }, icon(kindSaid(one.backend)[1]), kindSaid(one.backend)[0])),
+        { 'data-hmz': 'runtime', 'data-driver': one.driver, 'data-name': one.name },
+        h('td', { title: one.driver }, h('span', { class: 'row' }, icon(kindSaid(one.driver)[1]), kindSaid(one.driver)[0])),
         h('td', {}, h('b', {}, one.name), made ? h('div', { class: 'dim' }, MADE[made] || made) : null),
-        h('td', { class: 'mono', 'data-label': t('Settings') }, said.length ? said.join(' · ') : h('span', { class: 'dim' }, t('as its backend defaults')), one.workdir ? h('div', { class: 'dim' }, one.workdir) : null),
+        h('td', { class: 'mono', 'data-label': t('Settings') }, said.length ? said.join(' · ') : h('span', { class: 'dim' }, t('as its driver defaults')), one.workdir ? h('div', { class: 'dim' }, one.workdir) : null),
         h('td', { 'data-label': t('Resources') }, checked[key] ? checkSaid(checked[key]) : h('span', { class: 'dim' }, t('not asked'))),
         h(
           'td',
@@ -69,13 +69,13 @@ export function draw(holder, query, parts, scope) {
             acting(
               t('Check'),
               async () => {
-                checked[key] = await scope.call('runtimes.check', { backend: one.backend, name: one.name, ...within })
+                checked[key] = await scope.call('runtimes.check', { driver: one.driver, name: one.name, ...within })
                 drawListing()
               },
               { kind: 'btn small quiet', busy: t('Asking…') },
             ),
             h('button', { class: 'btn small quiet', type: 'button', onclick: () => edit(one) }, t('Edit')),
-            confirming({ label: t('Remove'), ask: t('Remove {name}?', { name: one.name }), yes: t('Remove'), small: true, act: async () => shown(await scope.call('runtimes.remove', { backend: one.backend, name: one.name })) }),
+            confirming({ label: t('Remove'), ask: t('Remove {name}?', { name: one.name }), yes: t('Remove'), small: true, act: async () => shown(await scope.call('runtimes.remove', { driver: one.driver, name: one.name })) }),
           ),
         ),
       )
@@ -83,13 +83,13 @@ export function draw(holder, query, parts, scope) {
     fill(
       listing,
       // Each runtime written over the one of its name there, or added; none there taken away.
-      h('header', {}, h('h2', {}, t('Runtimes')), scope.batch(() => data.runtimes.filter((one) => one.config).map(({ backend, name, config, workdir, fallback }) => ['runtimes.set', { backend, name, config, workdir, fallback, replace: true }]))),
+      h('header', {}, h('h2', {}, t('Runtimes')), scope.batch(() => data.runtimes.filter((one) => one.config).map(({ driver, name, config, workdir, fallback }) => ['runtimes.set', { driver, name, config, workdir, fallback, replace: true }]))),
       own(data.local, scope.name),
       rows.length
-        ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('Backend')), h('th', {}, t('Name')), h('th', {}, t('Settings')), h('th', {}, t('Resources')), h('th', {}, ''))), h('tbody', {}, rows)))
+        ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('Driver')), h('th', {}, t('Name')), h('th', {}, t('Settings')), h('th', {}, t('Resources')), h('th', {}, ''))), h('tbody', {}, rows)))
         : empty(
             t('No other runtime yet.'),
-            t(' Add a machine of any env backend -- an ssh host, a docker daemon, a cluster -- and an environment can be put on it.'),
+            t(' Add a machine of any env driver -- an ssh host, a docker daemon, a cluster -- and an environment can be put on it.'),
             h('button', { class: 'btn primary', type: 'button', 'data-hmz': 'runtime-add', onclick: () => edit(null) }, t('Add runtime')),
           ),
     )
@@ -104,39 +104,39 @@ export function draw(holder, query, parts, scope) {
   }
 
   /**
-   * The form a runtime is written on: its backend and its name, then its backend's own fields
+   * The form a runtime is written on: its driver and its name, then its driver's own fields
    * as its schema says them, then Humanize's own -- where it works and what it falls back to.
-   * What its backend refuses is said under the field it is of.
+   * What its driver refuses is said under the field it is of.
    *
-   * @param {object|null} [start] What a new one starts from instead of its backend's defaults:
-   *   `{backend, name, config}`, as a backend found it.
+   * @param {object|null} [start] What a new one starts from instead of its driver's defaults:
+   *   `{driver, name, config}`, as a driver found it.
    */
   function drawWriting(start = null) {
     const was = editing || start
-    const usable = [...backends.values()].filter((one) => one.schema)
-    const first = was ? was.backend : usable[0]?.id || ''
-    const backend = h(
+    const usable = [...drivers.values()].filter((one) => one.schema)
+    const first = was ? was.driver : usable[0]?.id || ''
+    const driver = h(
       'select',
-      { id: 'runtime-backend', disabled: Boolean(editing) },
-      [...backends.values()].map((one) => h('option', { value: one.id, selected: one.id === first, disabled: !one.schema && one.id !== first }, one.schema ? kindSaid(one.id)[0] : t('{name} (cannot be asked)', { name: kindSaid(one.id)[0] }))),
-      // One saved of a backend that is gone since: edited all the same, its fields unknown.
-      first && !backends.has(first) ? h('option', { value: first, selected: true }, t('{name} (not found)', { name: first })) : null,
+      { id: 'runtime-driver', disabled: Boolean(editing) },
+      [...drivers.values()].map((one) => h('option', { value: one.id, selected: one.id === first, disabled: !one.schema && one.id !== first }, one.schema ? kindSaid(one.id)[0] : t('{name} (cannot be asked)', { name: kindSaid(one.id)[0] }))),
+      // One saved of a driver that is gone since: edited all the same, its fields unknown.
+      first && !drivers.has(first) ? h('option', { value: first, selected: true }, t('{name} (not found)', { name: first })) : null,
     )
     const name = h('input', { type: 'text', id: 'runtime-name', value: was ? was.name : '', placeholder: 'gpu-box', required: true, disabled: Boolean(editing), autocomplete: 'off' })
-    const about = h('p', { class: 'dim', 'data-hmz': 'runtime-backend-about' })
+    const about = h('p', { class: 'dim', 'data-hmz': 'runtime-driver-about' })
     const fields = h('div', { class: 'grid', 'data-hmz': 'runtime-fields' })
     /** Each field's input, by key: what reads it, and where what is wrong with it is said. */
     let inputs = {}
     let drawnFor = []
     const workdir = h('input', { type: 'text', id: 'runtime-workdir', value: was ? was.workdir || '' : '', placeholder: '~/work', autocomplete: 'off' })
     const workdirSaid = h('span', { class: 'hint bad', 'data-hmz': 'field-error', role: 'status' })
-    const fallback = listEditor((was && was.fallback) || [], { id: 'runtime-fallback', options: () => fallbacks(data.runtimes, backend.value, name.value.trim()), none: t('No other runtime') })
+    const fallback = listEditor((was && was.fallback) || [], { id: 'runtime-fallback', options: () => fallbacks(data.runtimes, driver.value, name.value.trim()), none: t('No other runtime') })
     const drawFields = () => {
-      const chosen = backends.get(backend.value)
+      const chosen = drivers.get(driver.value)
       fill(about, chosen ? [chosen.description || '', chosen.error ? h('span', { class: 'bad' }, ` ${chosen.error}`) : null] : null)
-      drawnFor = fieldsFor(backend.value)
-      // Edited, or brought in as a backend found it: what it holds; else the backend's defaults.
-      const config = was && was.backend === backend.value ? was.config || {} : null
+      drawnFor = fieldsFor(driver.value)
+      // Edited, or brought in as a driver found it: what it holds; else the driver's defaults.
+      const config = was && was.driver === driver.value ? was.config || {} : null
       inputs = {}
       fill(
         fields,
@@ -155,7 +155,7 @@ export function draw(holder, query, parts, scope) {
         }),
       )
     }
-    backend.addEventListener('change', drawFields)
+    driver.addEventListener('change', drawFields)
     /** Says what is wrong with each field, by key, under it; what is of no field, by the button. */
     const wrongs = (said) => {
       for (const [key, input] of Object.entries(inputs)) input.wrong.textContent = said[key] || ''
@@ -167,7 +167,7 @@ export function draw(holder, query, parts, scope) {
       h(
         'form',
         { class: 'form', onsubmit: (event) => event.preventDefault() },
-        h('div', { class: 'row' }, h('div', { class: 'field' }, h('label', { for: 'runtime-backend' }, t('Backend')), backend), h('div', { class: 'field' }, h('label', { for: 'runtime-name' }, t('Name')), name)),
+        h('div', { class: 'row' }, h('div', { class: 'field' }, h('label', { for: 'runtime-driver' }, t('Driver')), driver), h('div', { class: 'field' }, h('label', { for: 'runtime-name' }, t('Name')), name)),
         about,
         fields,
         h('h3', { class: 'settings-group' }, t('Where it works')),
@@ -185,12 +185,12 @@ export function draw(holder, query, parts, scope) {
             async () => {
               wrongs({})
               const raw = Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.read()]))
-              // What the runtime edited holds, or what a backend found it holding: kept where the form shows none of it.
-              const held = (was && was.backend === backend.value && was.config) || {}
-              const schema = backends.get(backend.value)?.schema
+              // What the runtime edited holds, or what a driver found it holding: kept where the form shows none of it.
+              const held = (was && was.driver === driver.value && was.config) || {}
+              const schema = drivers.get(driver.value)?.schema
               let config
               try {
-                // A backend that cannot say what its fields are has its runtime written back as it was.
+                // A driver that cannot say what its fields are has its runtime written back as it was.
                 config = schema ? { ...kept(schema, held), ...configOf(drawnFor, raw, held) } : { ...held }
               } catch (error) {
                 if (!(error instanceof FieldError)) throw error
@@ -198,7 +198,7 @@ export function draw(holder, query, parts, scope) {
                 throw new Error(t('A field is not what it takes.'))
               }
               try {
-                const answer = await scope.call('runtimes.set', { backend: backend.value, name: name.value.trim(), config, workdir: workdir.value.trim(), fallback: fallback.read(), replace: Boolean(editing), ...within })
+                const answer = await scope.call('runtimes.set', { driver: driver.value, name: name.value.trim(), config, workdir: workdir.value.trim(), fallback: fallback.read(), replace: Boolean(editing), ...within })
                 editing = null
                 shown(answer)
               } catch (error) {
@@ -218,21 +218,21 @@ export function draw(holder, query, parts, scope) {
   }
 
   /**
-   * Asking a backend that finds runtimes for those it finds, from where it looks by default or
+   * Asking a driver that finds runtimes for those it finds, from where it looks by default or
    * where it is told: each it found ticked and brought in as it found it, or opened on the form
-   * to be changed first. Offered for every backend that says it finds any.
+   * to be changed first. Offered for every driver that says it finds any.
    */
   function drawDiscovering() {
-    const finders = [...backends.values()].filter((one) => one.discovers)
+    const finders = [...drivers.values()].filter((one) => one.discovers)
     if (!finders.length) return fill(discovering)
-    const backend = h('select', { id: 'discover-backend', 'aria-label': t('Backend') }, finders.map((one) => h('option', { value: one.id }, kindSaid(one.id)[0])))
+    const driver = h('select', { id: 'discover-driver', 'aria-label': t('Driver') }, finders.map((one) => h('option', { value: one.id }, kindSaid(one.id)[0])))
     const source = pathPicker({ value: '', files: true, label: t('Where it looks'), id: 'discover-source', from: scope.name, placeholder: t('Where it looks by default') })
     const found = h('div', { 'data-hmz': 'discovered', 'aria-live': 'polite' })
     const find = acting(
       t('Find'),
       async () => {
-        const from = backend.value
-        const answer = await scope.call('runtimes.discover', { backend: from, ...(source.value() ? { source: source.value() } : {}), ...within })
+        const from = driver.value
+        const answer = await scope.call('runtimes.discover', { driver: from, ...(source.value() ? { source: source.value() } : {}), ...within })
         drawFound(from, answer.found || [])
       },
       { kind: 'btn', busy: t('Looking…') },
@@ -269,7 +269,7 @@ export function draw(holder, query, parts, scope) {
                     let refused = null
                     for (const one of picked) {
                       try {
-                        shown(await scope.call('runtimes.set', { backend: from, name: one.name, config: one.config, ...within }))
+                        shown(await scope.call('runtimes.set', { driver: from, name: one.name, config: one.config, ...within }))
                         added.push(one)
                       } catch (error) {
                         refused ||= new Error(`${one.name}: ${error.message}`)
@@ -287,22 +287,22 @@ export function draw(holder, query, parts, scope) {
     }
     const openFound = (from, one) => {
       editing = null
-      drawWriting({ backend: from, name: one.name, config: one.config, workdir: '', fallback: [] })
+      drawWriting({ driver: from, name: one.name, config: one.config, workdir: '', fallback: [] })
       writing.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
     fill(
       discovering,
       h('h2', {}, t('Find runtimes')),
-      h('p', { class: 'dim' }, t('Some backends find the runtimes already set up on the daemon’s machine, as SSH finds the hosts of an SSH config.')),
-      h('div', { class: 'row' }, h('div', { class: 'field' }, h('label', { for: 'discover-backend' }, t('Backend')), backend), h('div', { class: 'field' }, h('label', { for: 'discover-source' }, t('Where it looks')), source.node), find),
+      h('p', { class: 'dim' }, t('Some drivers find the runtimes already set up on the daemon’s machine, as SSH finds the hosts of an SSH config.')),
+      h('div', { class: 'row' }, h('div', { class: 'field' }, h('label', { for: 'discover-driver' }, t('Driver')), driver), h('div', { class: 'field' }, h('label', { for: 'discover-source' }, t('Where it looks')), source.node), find),
       found,
     )
   }
 
-  Promise.all([scope.call('runtimes.list'), scope.call('runtimes.backends', within)])
+  Promise.all([scope.call('runtimes.list'), scope.call('runtimes.drivers', within)])
     .then(([answer, described]) => {
-      backends = new Map(described.backends.map((one) => [one.id, one]))
-      learnKinds(described.backends)
+      drivers = new Map(described.env_drivers.map((one) => [one.id, one]))
+      learnKinds(described.env_drivers)
       shown(answer)
       drawDiscovering()
     })
@@ -310,7 +310,7 @@ export function draw(holder, query, parts, scope) {
 }
 
 /**
- * What a runtime's config holds that only its backend writes -- `made`, say -- which no field of
+ * What a runtime's config holds that only its driver writes -- `made`, say -- which no field of
  * the form shows and the form keeps as it was.
  */
 const kept = (schema, config) => Object.fromEntries(Object.entries(config || {}).filter(([key]) => key !== 'name' && schema.properties?.[key]?.readOnly))
@@ -342,7 +342,7 @@ function own(local, daemon) {
 }
 
 /**
- * What a runtime said when it was asked what it has, the same for every backend: what its check
+ * What a runtime said when it was asked what it has, the same for every driver: what its check
  * found -- its CPUs, memory, GPUs and how many of them are free, nodes, container runtimes,
  * version, home -- and what it is short of; or why it could not be reached.
  */

@@ -437,7 +437,7 @@ WORKTREE: Final = "worktree"
 #: What picking this computer answers with.
 LOCAL: Final = "local"
 
-#: Each backend by what the page calls a runtime of it.
+#: Each driver by what the page calls a runtime of it.
 _KINDS: Final = {
     "ssh": "SSH host",
     "docker": "Docker container",
@@ -462,8 +462,8 @@ def env_said(env: str, *, worktree: bool = False) -> str:
     """
     if worktree:
         return t("New worktree")
-    backend, _, rest = env.partition("/")
-    if backend in ("", LOCAL):
+    driver, _, rest = env.partition("/")
+    if driver in ("", LOCAL):
         there = _last(rest)
         return (
             t("{name}, {dir}", name=t("This computer"), dir=there)
@@ -475,8 +475,8 @@ def env_said(env: str, *, worktree: bool = False) -> str:
 
 def _machine(env: str) -> str:
     """The machine an env is on, without the directory there: `This computer`, `ssh@box`."""
-    backend = env.partition("/")[0]
-    return t("This computer") if backend in ("", LOCAL) else backend
+    driver = env.partition("/")[0]
+    return t("This computer") if driver in ("", LOCAL) else driver
 
 
 def envs_offered(
@@ -503,13 +503,13 @@ def envs_offered(
             )
         )
     for one in runtimes:
-        backend, name = str(one.get("backend") or ""), str(one.get("name") or "")
-        if not backend:
+        driver, name = str(one.get("driver") or ""), str(one.get("name") or "")
+        if not driver:
             continue
-        kind = t(_KINDS[backend]) if backend in _KINDS else backend
+        kind = t(_KINDS[driver]) if driver in _KINDS else driver
         offered.append(
             Value(
-                f"{backend}@{name}" if name else backend,
+                f"{driver}@{name}" if name else driver,
                 name or kind,
                 kind if name else "",
                 t("Runtimes"),
@@ -648,8 +648,8 @@ async def place_picked(
         except Exception:  # noqa: BLE001 -- unread, whatever went wrong
             under = True  # unread, the daemon says so itself as the chat starts
         why = "" if under else t("This folder is not a git repository")
-    backend = current.env.partition("/")[0]
-    now = WORKTREE if current.worktree else backend or LOCAL
+    driver = current.env.partition("/")[0]
+    now = WORKTREE if current.worktree else driver or LOCAL
     values = envs_offered(
         cast("list[dict[str, Any]]", said.get("runtimes") or []), folder, worktree=why
     )

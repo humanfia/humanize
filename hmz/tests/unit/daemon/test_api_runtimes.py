@@ -14,7 +14,7 @@ from hmz.rpc import RpcError
 
 @dataclass(frozen=True)
 class _Runtime:
-    backend: str
+    driver: str
     name: str
     config: dict[str, Any] = field(default_factory=dict[str, Any])
     workdir: str = ""
@@ -22,7 +22,7 @@ class _Runtime:
 
     def held(self) -> dict[str, Any]:
         return {
-            "backend": self.backend,
+            "driver": self.driver,
             "name": self.name,
             "config": self.config,
             "workdir": self.workdir,
@@ -51,7 +51,7 @@ class _Found:
 
 
 class _Runtimes:
-    """Runtimes whose backends take only `port`, a number, in a config."""
+    """Runtimes whose drivers take only `port`, a number, in a config."""
 
     def __init__(self, *, readable: bool = True) -> None:
         self.held: dict[tuple[str, str], _Runtime] = {}
@@ -60,7 +60,7 @@ class _Runtimes:
 
     def new(
         self,
-        backend: str,
+        driver: str,
         name: str,
         config: dict[str, Any],
         *,
@@ -68,33 +68,33 @@ class _Runtimes:
         fallback: list[str] | tuple[str, ...] = (),
     ) -> _Runtime:
         if unknown := sorted(set(config) - {"port"}):
-            raise ValueError(f"{backend} has no field {', '.join(unknown)}")
-        return _Runtime(backend, name, dict(config), workdir, tuple(fallback))
+            raise ValueError(f"{driver} has no field {', '.join(unknown)}")
+        return _Runtime(driver, name, dict(config), workdir, tuple(fallback))
 
     def add(self, one: _Runtime) -> None:
-        if (one.backend, one.name) in self.held:
-            raise ValueError(f"There is a {one.backend} runtime called {one.name}.")
-        self.held[one.backend, one.name] = one
+        if (one.driver, one.name) in self.held:
+            raise ValueError(f"There is a {one.driver} runtime called {one.name}.")
+        self.held[one.driver, one.name] = one
 
     def write(self, one: _Runtime) -> None:
-        self.held[one.backend, one.name] = one
+        self.held[one.driver, one.name] = one
 
-    def find(self, backend: str, name: str) -> _Runtime | None:
-        return self.held.get((backend, name))
+    def find(self, driver: str, name: str) -> _Runtime | None:
+        return self.held.get((driver, name))
 
-    def remove(self, backend: str, name: str) -> None:
-        del self.held[backend, name]
+    def remove(self, driver: str, name: str) -> None:
+        del self.held[driver, name]
 
-    def all(self, backend: str = "") -> list[_Runtime]:
-        return [one for one in self.held.values() if backend in {"", one.backend}]
+    def all(self, driver: str = "") -> list[_Runtime]:
+        return [one for one in self.held.values() if driver in {"", one.driver}]
 
-    def backends(self) -> list[_Described]:
+    def drivers(self) -> list[_Described]:
         return [_Described("docker", ("cpu", "gpu"), {"type": "object"})]
 
     def check(self, one: _Runtime) -> _Host:
         return _Host(one.name, "reached")
 
-    def discover(self, backend: str, source: str | None = None) -> list[_Found]:
+    def discover(self, driver: str, source: str | None = None) -> list[_Found]:
         if not self.readable:
             raise OSError("no such file")
         self.config = source
@@ -120,7 +120,7 @@ def test_a_runtime_is_written_checked_and_removed() -> None:
     )
     assert said["runtimes"] == [
         {
-            "backend": "ssh",
+            "driver": "ssh",
             "name": "gpu",
             "config": {"port": 22},
             "workdir": "/srv",
@@ -168,8 +168,8 @@ def test_the_daemons_own_machine_is_always_listed_and_never_a_runtime() -> None:
     [
         ([], "", [], "Say config as an object."),
         ({}, 1, [], "Say workdir as text."),
-        ({}, "", "docker:box", "Say fallback as a list of <backend>:<name>."),
-        ({}, "", [1], "Say fallback as a list of <backend>:<name>."),
+        ({}, "", "docker:box", "Say fallback as a list of <driver>:<name>."),
+        ({}, "", [1], "Say fallback as a list of <driver>:<name>."),
         ({"nope": 1}, "", [], "ssh has no field nope"),
     ],
 )
@@ -191,17 +191,17 @@ def test_what_writing_a_runtime_is_refused(
     )
 
 
-def test_every_backend_is_described_with_its_schema() -> None:
-    said = runtimes.backends(_hmz())
+def test_every_driver_is_described_with_its_schema() -> None:
+    said = runtimes.drivers(_hmz())
 
     assert said == {
-        "backends": [
+        "env_drivers": [
             {"id": "docker", "env_mixins": ["cpu", "gpu"], "schema": {"type": "object"}}
         ]
     }
 
 
-def test_what_a_backend_finds_is_said_and_whether_it_is_saved() -> None:
+def test_what_a_driver_finds_is_said_and_whether_it_is_saved() -> None:
     hmz = _hmz()
 
     assert runtimes.discover(hmz, "ssh", "/etc/ssh/other") == {
@@ -218,7 +218,7 @@ def test_what_a_backend_finds_is_said_and_whether_it_is_saved() -> None:
 def test_every_method_is_served() -> None:
     assert set(runtimes.METHODS) == {
         "runtimes.list",
-        "runtimes.backends",
+        "runtimes.drivers",
         "runtimes.set",
         "runtimes.remove",
         "runtimes.check",

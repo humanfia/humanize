@@ -109,8 +109,8 @@ class EnvRole:
     max_gpu: Any = None
     total_gpu: Any = None
     max_gpu_memory: Any = None
-    backend: str = ""
-    """The only backend that may fill it, "" for any."""
+    driver: str = ""
+    """The only env driver that may fill it, "" for any."""
 
 
 @dataclass(frozen=True)
@@ -181,7 +181,7 @@ class Backends:
     installable: dict[str, tuple[Model, ...]]
     """Each harness that could be installed, and what it runs."""
     envs: tuple[str, ...]
-    """Every backend an environment can be put on, as `-e` spells each."""
+    """Every env driver an environment can be put on, as `-e` spells each."""
     answer: dict[str, Any]
     """Everything the daemon answered."""
 
@@ -236,7 +236,7 @@ def _declared(said: Mapping[str, Any]) -> Declared:
                 one.get("max_gpu"),
                 one.get("total_gpu"),
                 one.get("max_gpu_memory"),
-                one.get("backend") or "",
+                one.get("driver") or "",
             )
             for one in said["envs"]
         ),

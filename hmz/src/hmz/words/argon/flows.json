@@ -246,9 +246,9 @@
    "text": "the image the role asks for, or null"
   },
   {
-   "wants": "JSON field envs[].backend: the only backend that can fill the role, or empty for any",
+   "wants": "JSON field envs[].driver: the only env driver that can fill the role, or empty for any",
    "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the only backend that can fill the role, or empty for any"
+   "text": "the only env driver that can fill the role, or empty for any"
   },
   {
    "wants": "JSON field envs[].pool: whether the role is a pool the flow acquires environments from as it goes",
@@ -306,14 +306,14 @@
    "text": "list the installed harnesses with their accounts and models"
   },
   {
-   "wants": "paragraph for `hmz flows backends`: lists what can fill an agent role on the daemon's machine, each written as `-a ROLE=` takes it: `HARNESS/MODEL` for this machine's own sign-in, `HARNESS@ACCOUNT/MODEL` for an account; an effort goes after the model as `:EFFORT`. Also lists the harnesses not installed and the backends an environment can be put on. Keep everything in backticks exactly",
+   "wants": "paragraph for `hmz flows backends`: lists what can fill an agent role on the daemon's machine, each written as `-a ROLE=` takes it: `HARNESS/MODEL` for this machine's own sign-in, `HARNESS@ACCOUNT/MODEL` for an account; an effort goes after the model as `:EFFORT`. Also lists the harnesses not installed and the env drivers an environment can be put on. Keep everything in backticks exactly",
    "where": "paragraph of --help, 3 sentences at most; may exceed 30 words",
-   "text": "Lists what can fill an agent role on the daemon's machine, each written as `-a ROLE=` takes it: `HARNESS/MODEL` for this machine's own sign-in, `HARNESS@ACCOUNT/MODEL` for an account; an effort goes after the model as `:EFFORT`. Also lists the harnesses not installed and the backends an environment can be put on."
+   "text": "Lists what can fill an agent role on the daemon's machine, each written as `-a ROLE=` takes it: `HARNESS/MODEL` for this machine's own sign-in, `HARNESS@ACCOUNT/MODEL` for an account; an effort goes after the model as `:EFFORT`. Also lists the harnesses not installed and the env drivers an environment can be put on."
   },
   {
-   "wants": "what `hmz flows backends` prints as text: under Installed, one line per harness, account and model, written as `-a` takes it, then the efforts the model takes; under Not installed, the same for harnesses that can be installed; under environments, the backends `-e` takes (keep the backticks; Installed, Not installed and environments are the headings printed)",
+   "wants": "what `hmz flows backends` prints as text: under Installed, one line per harness, account and model, written as `-a` takes it, then the efforts the model takes; under Not installed, the same for harnesses that can be installed; under environments, the env drivers `-e` takes (keep the backticks; Installed, Not installed and environments are the headings printed)",
    "where": "sentence in the Output section of --help",
-   "text": "Under Installed, one line per harness, account and model, written as `-a` takes it, then the efforts the model takes; under Not installed, the same for harnesses that can be installed; under environments, the backends `-e` takes."
+   "text": "Under Installed, one line per harness, account and model, written as `-a` takes it, then the efforts the model takes; under Not installed, the same for harnesses that can be installed; under environments, the env drivers `-e` takes."
   },
   {
    "wants": "example: list every harness, account and model that can fill an agent role",
@@ -366,9 +366,9 @@
    "text": "every harness hmz drives, by name, to what is missing for it and the command that adds it"
   },
   {
-   "wants": "JSON field envs: the backends an environment can be put on, as `-e` writes each (keep the backticks)",
+   "wants": "JSON field envs: the env drivers an environment can be put on, as `-e` writes each (keep the backticks)",
    "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the backends an environment can be put on, as `-e` writes each"
+   "text": "the env drivers an environment can be put on, as `-e` writes each"
   },
   {
    "wants": "summary of `hmz flows check FLOW`: check that an epic of a flow would start, without starting it",

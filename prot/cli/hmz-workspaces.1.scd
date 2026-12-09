@@ -46,7 +46,7 @@ the current directory. With *--env*, the _PATH_ of *browse* is sent as written.
 	*browse*: list hidden entries as well.
 
 *--env* _ENV_
-	*browse*: the env whose machine is browsed, _BACKEND_[*@*_PROVIDER_] as
+	*browse*: the env whose machine is browsed, _DRIVER_[*@*_PROVIDER_] as
 	*-e* of *hmz exec*(1) writes it.
 
 *--json*, *--daemon* _NAME_, *--no-color*

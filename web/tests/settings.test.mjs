@@ -36,7 +36,7 @@ test('Settings has two groups, App and Daemon, and no page of a workspace', () =
     ['accounts', 'daemon'],
     ['nous', 'daemon'],
     ['runtimes', 'daemon'],
-    ['backends', 'daemon'],
+    ['env-drivers', 'daemon'],
     ['backup', 'daemon'],
     ['usage', 'daemon'],
   ])
@@ -91,13 +91,13 @@ test('a new epic and a new chat name no daemon and offer none', () => {
   }
 })
 
-test('a runtime falls back to any other, each offered as the `<backend>:<name>` the daemon takes', () => {
+test('a runtime falls back to any other, each offered as the `<driver>:<name>` the daemon takes', () => {
   const runtimes = [
-    { backend: 'ssh', name: 'gpu' },
-    { backend: 'ssh', name: 'spare' },
-    { backend: 'docker', name: 'gpu' },
+    { driver: 'ssh', name: 'gpu' },
+    { driver: 'ssh', name: 'spare' },
+    { driver: 'docker', name: 'gpu' },
   ]
-  // Another backend's is offered, one of the same name there too; itself never.
+  // Another driver's is offered, one of the same name there too; itself never.
   assert.deepEqual(fallbacks(runtimes, 'ssh', 'gpu'), ['ssh:spare', 'docker:gpu'])
   // One not yet named is none of those saved.
   assert.deepEqual(fallbacks(runtimes, 'ssh', ''), ['ssh:gpu', 'ssh:spare', 'docker:gpu'])
@@ -106,8 +106,8 @@ test('a runtime falls back to any other, each offered as the `<backend>:<name>` 
 
 
 /**
- * A backend's config as pydantic's `model_json_schema()` writes it, with the hints of
- * `hmz.envbackends.hints` beside its fields: every kind of field the form draws.
+ * A driver's config as pydantic's `model_json_schema()` writes it, with the hints of
+ * `hmz.envdrivers.hints` beside its fields: every kind of field the form draws.
  */
 const TOY = {
   title: 'ToyConfig',
@@ -137,7 +137,7 @@ const TOY = {
   },
 }
 
-test('a backend’s form is drawn from its config’s schema: each field by its type and hints, in their order', () => {
+test('a driver’s form is drawn from its config’s schema: each field by its type and hints, in their order', () => {
   const fields = fieldsOf(TOY)
   const drawn = (key) => fields.find((one) => one.key === key)
   // Ordered by `order`, one without after those with, as declared; neither its name, nor what
@@ -163,7 +163,7 @@ test('a backend’s form is drawn from its config’s schema: each field by its 
   assert.equal(drawn('key').directory, false)
   assert.equal(drawn('tls_dir').directory, true)
   assert.equal(drawn('ratio').optional, true)
-  // None for a backend whose host could not say.
+  // None for a driver whose host could not say.
   assert.deepEqual(fieldsOf(null), [])
 })
 
@@ -229,7 +229,7 @@ test('a size is written in GiB, or with a unit of its own, and kept in bytes', (
   for (const bytes of [16 * GIB, 100 * 2 ** 20, 1000]) assert.equal(bytesRead(bytesSaid(bytes)), bytes)
 })
 
-test('what a backend’s Config refused is said under each field it is of, and the rest by the button', () => {
+test('what a driver’s Config refused is said under each field it is of, and the rest by the button', () => {
   const message = [
     'the runtime box cannot be read: 2 validation errors for ToyConfig',
     'slots',
@@ -248,7 +248,7 @@ test('what a backend’s Config refused is said under each field it is of, and t
   assert.deepEqual(fieldErrors(elsewhere, ['host']), { fields: {}, rest: elsewhere })
 })
 
-test('a runtime’s row says the fields it sets apart from its backend’s defaults, a secret never', () => {
+test('a runtime’s row says the fields it sets apart from its driver’s defaults, a secret never', () => {
   const fields = fieldsOf(TOY)
   assert.deepEqual(summary({ host: 'box', token: 'x', slots: 2, on: true, memory: 8 * GIB, made: 'typed' }, fields), ['Host box', 'Memory 8 GiB'])
   assert.deepEqual(summary({ tags: ['a', 'b'], env: { A: '1' }, speed: 'fast' }, fields), ['Speed fast', 'Tags a b', 'Env A=1'])

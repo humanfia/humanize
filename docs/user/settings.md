@@ -27,7 +27,7 @@ Settings pages fall into two groups, **App** and **Daemon**. What one folder kee
 | Daemon | **Accounts** | Credentials agents run as | [Accounts](/user/accounts) |
 | Daemon | **Nous** | Who takes a turn, and where it goes once it fails | [Nous](/user/nous) |
 | Daemon | **Runtimes** | Machines environments run on | [Runtimes](/user/runtimes) |
-| Daemon | **Env backends** | What a runtime and an environment may be of | [Runtimes](/user/runtimes#env-backends) |
+| Daemon | **Env drivers** | What a runtime and an environment may be of | [Runtimes](/user/runtimes#env-drivers) |
 | Daemon | **Backup** | Git repositories epics go to | [Back up to git](/user/backups) |
 | Daemon | **Usage** | What everything on the daemon spent, by day and flow | [Cost and usage](/user/usage) |
 

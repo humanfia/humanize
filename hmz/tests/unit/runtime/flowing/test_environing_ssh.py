@@ -13,9 +13,9 @@ import pytest
 from hmz.coganchor import AnchorConfig
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.flows import (
-    EnvBackendKind,
     EnvCommandTimeout,
     EnvConnectionError,
+    EnvDriverKind,
     EnvError,
     EnvFileNotFound,
     EnvPermissionDenied,
@@ -103,7 +103,7 @@ def test_the_probe_asks_for_everything_facts_are_read_from() -> None:
 def test_an_ssh_destination_names_a_machine_without_reaching_it(host: str) -> None:
     machine = SSHMachine(host)
 
-    assert (machine.backend, machine.provider) == (EnvBackendKind.SSH, host)
+    assert (machine.driver, machine.provider) == (EnvDriverKind.SSH, host)
     assert machine.target == f"ssh://{host}"
     assert machine.identity == f"ssh:{host}"
     assert machine.resources(gpus=True) == Resources()
@@ -131,8 +131,8 @@ def test_an_agent_is_anchored_at_the_host_in_the_workdir(
 ) -> None:
     placement = SSHMachine("box").placement(PurePosixPath(workdir))
 
-    assert (placement.backend, placement.provider, placement.workdir) == (
-        EnvBackendKind.SSH,
+    assert (placement.driver, placement.provider, placement.workdir) == (
+        EnvDriverKind.SSH,
         "box",
         PurePosixPath(workdir),
     )

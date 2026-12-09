@@ -40,7 +40,7 @@ hmz exec \
 | --- | --- |
 | `-f` | The flow: the directory `ralph_loop` of the repository `humanfia/flows`, at its tag `ralph_loop-v0.2.0`. It repeats the task with one agent until the budget runs out. Find more flows in the [catalogue](https://humanfia.ai/flows/). |
 | `-a` | The agent assignment for each role, as `ROLE=CLI/MODEL:EFFORT`. This flow has one role, `agent`. |
-| `-e` | The environment for each role, as `ROLE=BACKEND[@PROVIDER][/WORKDIR]`. Omit it here; the flow works in the current directory. |
+| `-e` | The environment for each role, as `ROLE=DRIVER[@PROVIDER][/WORKDIR]`. Omit it here; the flow works in the current directory. |
 | `"$@"` | Extra options passed to the script, such as the budget, `--json`, and `--backup`. |
 
 ## 3. Test the script locally

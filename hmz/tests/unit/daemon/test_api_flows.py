@@ -15,7 +15,7 @@ import pytest
 from pydantic import BaseModel, Field
 
 from hmz.daemon.api import flows, flowverses, notices, paths, workspaces
-from hmz.flows import EnvBackendKind
+from hmz.flows import EnvDriverKind
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
@@ -450,7 +450,7 @@ def test_a_flows_params_carry_a_title_only_where_the_flow_wrote_one(
     assert "title" not in fields["focus"]
 
 
-def test_an_environment_role_says_the_one_backend_that_can_fill_it(
+def test_an_environment_role_says_the_one_driver_that_can_fill_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class Params(BaseModel):
@@ -463,7 +463,7 @@ def test_an_environment_role_says_the_one_backend_that_can_fill_it(
         def __getattr__(self, _: str) -> Callable[[str], None]:
             return lambda _flow: None
 
-    def env(name: str, backend: EnvBackendKind | None) -> object:
+    def env(name: str, driver: EnvDriverKind | None) -> object:
         return SimpleNamespace(
             name=name,
             required=True,
@@ -474,7 +474,7 @@ def test_an_environment_role_says_the_one_backend_that_can_fill_it(
             gpu_memory=0,
             capabilities=frozenset(),
             image="",
-            backend=backend,
+            driver=driver,
         )
 
     def declared(_: str) -> object:
@@ -483,7 +483,7 @@ def test_an_environment_role_says_the_one_backend_that_can_fill_it(
             description="",
             resumable=False,
             agents=[],
-            envs=[env("box", EnvBackendKind.DOCKER), env("any", None)],
+            envs=[env("box", EnvDriverKind.DOCKER), env("any", None)],
             pools=[],
             params=Params,
         )
@@ -502,7 +502,7 @@ def test_an_environment_role_says_the_one_backend_that_can_fill_it(
 
     envs = flows.offered(hmz, "mine")["envs"]
 
-    assert [one["backend"] for one in envs] == ["docker", ""]
+    assert [one["driver"] for one in envs] == ["docker", ""]
 
 
 @pytest.mark.parametrize(

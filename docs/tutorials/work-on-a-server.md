@@ -79,12 +79,12 @@ Otherwise, Humanize runs its own CLI on your machine with your sign-in, and the 
 ## 5. Add a Docker container
 
 1. In **Settings**, **Runtimes**, go to **New runtime**.
-2. Set **Backend** to **Docker container** and **Name** to `sandbox`.
+2. Set **Driver** to **Docker container** and **Name** to `sandbox`.
 3. Leave **Endpoint** as `local` to use the Docker daemon on your machine.
 4. Set **Image** to an image that includes your coding agent's CLI, such as `shop-dev:latest`. Leaving **Image** empty defaults to `python:3.12-slim`.
 5. Click **Add**, then click **Check** on the new row.
 
-![The New runtime form with Backend set to Docker container, Name sandbox and Image shop-dev:latest](/shots/tutorials-work-on-a-server-docker.svg)
+![The New runtime form with Driver set to Docker container, Name sandbox and Image shop-dev:latest](/shots/tutorials-work-on-a-server-docker.svg)
 
 ![The Runtimes list with both rows checked: gpu-box answers 18 cpu, sandbox answers 8 cpu, 16 GiB and the Docker version](/shots/tutorials-work-on-a-server-runtimes.svg)
 
@@ -149,7 +149,7 @@ function = "__init__:on_box"
 ```
 
 2. Click **New epic** and pick `@local/on_box`.
-3. On the `box` row, set **Backend** to **SSH host**, **Runtime** to `gpu-box`, and **Directory** to `~/shop`.
+3. On the `box` row, set **Driver** to **SSH host**, **Runtime** to `gpu-box`, and **Directory** to `~/shop`.
 4. Set a budget, type the task, and send it.
 
 ![The New epic form for @local/on_box: the box row is set to SSH host, gpu-box and ~/shop](/shots/tutorials-work-on-a-server-epic.svg)

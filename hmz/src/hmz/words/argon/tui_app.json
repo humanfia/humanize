@@ -611,7 +611,7 @@
    "text": "{agent}'s harness runs on its environment's machine"
   },
   {
-   "wants": "where an agent's harness runs: {agent}'s harness runs on {where}, the machine it was carried to, spelled `<backend>[@<provider>]` such as `docker` or `ssh@box`",
+   "wants": "where an agent's harness runs: {agent}'s harness runs on {where}, the machine it was carried to, spelled `<driver>[@<provider>]` such as `docker` or `ssh@box`",
    "where": "quiet (dim) notice in the transcript of the terminal interface; one short sentence, sentence case, no full stop",
    "text": "{agent}'s harness runs on {where}"
   },

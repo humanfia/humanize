@@ -1,4 +1,4 @@
-"""The machines environments are put on: the store, each backend's host, and what one has."""
+"""The machines environments are put on: the store, each driver's host, and what one has."""
 
 from __future__ import annotations
 
@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from hmz.coganchor.machines import store
-from hmz.envbackends import Check
-from hmz.envbackends import Resources as Has
+from hmz.envdrivers import Check
+from hmz.envdrivers import Resources as Has
 from hmz.flows import EnvUnavailable
 from hmz.model import machines
 from hmz.runtime import Runtimes
-from hmz.runtime.backending import finding, hosting
 from hmz.runtime.doing.runtimes import Checked, Described, Discovered, checked
+from hmz.runtime.envdriving import finding, hosting
 
 if TYPE_CHECKING:
     from tests.unit.runtime.doubles_u12 import Stands
@@ -50,12 +50,12 @@ def test_each_question_about_the_store_is_asked_of_it(
     assert asked.calls == [(forwarded, {})]
 
 
-# ------------------------------------------------------------------ a backend's host
+# ------------------------------------------------------------------ a driver's host
 
 
 @dataclass
 class Host:
-    """A backend's host, as this process calls it."""
+    """A driver's host, as this process calls it."""
 
     said: Check | BaseException = field(default_factory=lambda: Check(ok=True))
     read: dict[str, Any] | BaseException = field(default_factory=dict[str, Any])
@@ -106,7 +106,7 @@ def host(monkeypatch: pytest.MonkeyPatch) -> Host:
 # ------------------------------------------------------------------ making one
 
 
-def test_a_runtime_is_its_config_as_given_once_its_backend_reads_it(
+def test_a_runtime_is_its_config_as_given_once_its_driver_reads_it(
     host: Host,
 ) -> None:
     # What the Config dumps -- defaults, fields spelt otherwise, secrets masked -- is not kept.
@@ -117,7 +117,7 @@ def test_a_runtime_is_its_config_as_given_once_its_backend_reads_it(
     )
 
     assert made == machines.Runtime(
-        backend="docker",
+        driver="docker",
         name="box",
         config={"cpus": 2},
         workdir="/srv",
@@ -127,25 +127,25 @@ def test_a_runtime_is_its_config_as_given_once_its_backend_reads_it(
 
 
 @pytest.mark.parametrize(
-    ("backend", "config", "workdir", "says"),
+    ("driver", "config", "workdir", "says"),
     [
         ("docker", {"workdir": "/x"}, "", "say workdir beside the config"),
         ("docker", {"name": "x"}, "", "say name beside the config"),
         ("docker", {}, "relative", "must be absolute"),
         ("local", {}, "", "local has no runtimes"),
-        ("nowhere", {}, "", "there is no env backend nowhere"),
+        ("nowhere", {}, "", "there is no env driver nowhere"),
     ],
 )
-def test_what_is_no_runtime_is_refused_before_its_backend_is_asked(
-    host: Host, backend: str, config: dict[str, Any], workdir: str, says: str
+def test_what_is_no_runtime_is_refused_before_its_driver_is_asked(
+    host: Host, driver: str, config: dict[str, Any], workdir: str, says: str
 ) -> None:
     with pytest.raises(ValueError, match=says):
-        Runtimes().new(backend, "box", config, workdir=workdir)
+        Runtimes().new(driver, "box", config, workdir=workdir)
 
     assert host.asked == []
 
 
-def test_a_config_its_backend_does_not_take_is_refused_in_its_words(
+def test_a_config_its_driver_does_not_take_is_refused_in_its_words(
     host: Host,
 ) -> None:
     host.read = EnvUnavailable("the runtime box cannot be read: cpus is not a number")
@@ -154,7 +154,7 @@ def test_a_config_its_backend_does_not_take_is_refused_in_its_words(
         Runtimes().new("docker", "box", {"cpus": "many"})
 
 
-# ------------------------------------------------------------------ the backends
+# ------------------------------------------------------------------ the drivers
 
 
 def _package(id_: str, *, address: str | None = None) -> Any:
@@ -163,7 +163,7 @@ def _package(id_: str, *, address: str | None = None) -> Any:
         origin="builtin",
         manifest=SimpleNamespace(
             name=id_.title(),
-            description=f"the {id_} backend",
+            description=f"the {id_} driver",
             driver=SimpleNamespace(
                 env_mixins=("cpu", "memory"),
                 pool="compute",
@@ -174,22 +174,22 @@ def _package(id_: str, *, address: str | None = None) -> Any:
     )
 
 
-def test_every_backend_but_local_is_described_with_its_schema(
+def test_every_driver_but_local_is_described_with_its_schema(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     packages = [_package("ssh", address=r"\S+"), _package("local"), _package("toy")]
     monkeypatch.setattr(
-        finding, "backends", lambda: SimpleNamespace(backends=tuple(packages))
+        finding, "drivers", lambda: SimpleNamespace(drivers=tuple(packages))
     )
     host.does = frozenset()
 
-    said = Runtimes().backends()
+    said = Runtimes().drivers()
 
     assert [one.id for one in said] == ["ssh", "toy"]
     assert said[1] == Described(
         id="toy",
         name="Toy",
-        description="the toy backend",
+        description="the toy driver",
         source="builtin",
         env_mixins=("cpu", "memory"),
         pool="compute",
@@ -201,11 +201,11 @@ def test_every_backend_but_local_is_described_with_its_schema(
     assert said[0].addresses
 
 
-def test_a_backend_whose_host_cannot_start_is_described_saying_why(
+def test_a_driver_whose_host_cannot_start_is_described_saying_why(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        finding, "backends", lambda: SimpleNamespace(backends=(_package("toy"),))
+        finding, "drivers", lambda: SimpleNamespace(drivers=(_package("toy"),))
     )
 
     def hosted(found: object) -> Host:
@@ -213,7 +213,7 @@ def test_a_backend_whose_host_cannot_start_is_described_saying_why(
 
     monkeypatch.setattr(hosting, "hosted", hosted)
 
-    (said,) = Runtimes().backends()
+    (said,) = Runtimes().drivers()
 
     assert (said.schema, said.discovers, said.error) == (
         None,
@@ -222,10 +222,10 @@ def test_a_backend_whose_host_cannot_start_is_described_saying_why(
     )
 
 
-# ------------------------------------------------------------------ what a backend finds
+# ------------------------------------------------------------------ what a driver finds
 
 
-def test_what_a_backend_finds_is_said_by_name_and_whether_saved(
+def test_what_a_driver_finds_is_said_by_name_and_whether_saved(
     host: Host, stand: Stands
 ) -> None:
     host.found = [
@@ -239,20 +239,20 @@ def test_what_a_backend_finds_is_said_by_name_and_whether_saved(
     assert host.asked == [("discover", "/cfg")]
 
 
-def test_a_backend_that_does_not_discover_finds_nothing(host: Host) -> None:
+def test_a_driver_that_does_not_discover_finds_nothing(host: Host) -> None:
     host.does = frozenset()
 
     assert Runtimes().discover("toy") == []
     assert host.asked == []
 
 
-def test_a_backend_there_is_none_of_cannot_look(host: Host) -> None:
+def test_a_driver_there_is_none_of_cannot_look(host: Host) -> None:
     del host
-    with pytest.raises(OSError, match="no env backend nowhere"):
+    with pytest.raises(OSError, match="no env driver nowhere"):
         Runtimes().discover("nowhere")
 
 
-def test_importing_writes_what_the_backend_discovers(host: Host, stand: Stands) -> None:
+def test_importing_writes_what_the_driver_discovers(host: Host, stand: Stands) -> None:
     host.found = [{"name": "a", "alias": "a"}]
     imported = stand(store, "imports")
 
@@ -266,10 +266,10 @@ def test_importing_writes_what_the_backend_discovers(host: Host, stand: Stands) 
 # ------------------------------------------------------------------ asking one
 
 
-def test_a_runtime_is_checked_by_its_backend_with_its_config(host: Host) -> None:
+def test_a_runtime_is_checked_by_its_driver_with_its_config(host: Host) -> None:
     host.said = Check(ok=True, message="0.5", resources=Has(cpu_count=10, memory=64))
     runtime = machines.Runtime(
-        backend="apple-container",
+        driver="apple-container",
         name="mac",
         config={"cpus": 4},
         workdir="/w",
@@ -279,39 +279,39 @@ def test_a_runtime_is_checked_by_its_backend_with_its_config(host: Host) -> None
     assert Runtimes().check(runtime) == Checked(
         reached=True, said="0.5", cpus=10.0, memory=64
     )
-    # Its settings as the backend's Config reads them: none of what is Humanize's own.
+    # Its settings as the driver's Config reads them: none of what is Humanize's own.
     assert host.asked == [("check", {"cpus": 4, "name": "mac"})]
 
 
 @pytest.mark.parametrize(
     ("raised", "says"),
     [
-        (EnvUnavailable("the env backend ssh ended"), "the env backend ssh ended"),
+        (EnvUnavailable("the env driver ssh ended"), "the env driver ssh ended"),
         (TimeoutError(), "it did not answer within 5s"),
     ],
 )
-def test_a_backend_that_cannot_be_asked_says_why(
+def test_a_driver_that_cannot_be_asked_says_why(
     host: Host, raised: BaseException, says: str
 ) -> None:
     host.said = raised
-    runtime = machines.Runtime(backend="ssh", name="gpu")
+    runtime = machines.Runtime(driver="ssh", name="gpu")
 
     assert Runtimes().check(runtime, 5.0) == Checked(reached=False, said=says)
 
 
-def test_a_backend_there_is_none_of_is_said_unreached(host: Host) -> None:
+def test_a_driver_there_is_none_of_is_said_unreached(host: Host) -> None:
     del host
-    runtime = machines.Runtime(backend="nowhere", name="gpu")
+    runtime = machines.Runtime(driver="nowhere", name="gpu")
 
     assert Runtimes().check(runtime) == Checked(
-        reached=False, said="there is no env backend nowhere"
+        reached=False, said="there is no env driver nowhere"
     )
 
 
 # ------------------------------------------------------------------ what a check says
 
 
-def test_what_else_a_backend_found_is_what_its_details_say() -> None:
+def test_what_else_a_driver_found_is_what_its_details_say() -> None:
     said = Check(
         ok=True,
         message="docker 29.1",

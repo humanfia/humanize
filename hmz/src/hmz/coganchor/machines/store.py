@@ -1,17 +1,17 @@
 """The runtimes: the machines a flow's environments may be put on, written down under names.
 
 A runtime is one machine something can be put on, named by what somebody called it rather than
-by how it is reached, of one env backend: an ssh host, a docker daemon, a docker swarm, this
-Mac's Apple containers, the Slurm cluster this machine submits to, or a machine of any backend
+by how it is reached, of one env driver: an ssh host, a docker daemon, a docker swarm, this
+Mac's Apple containers, the Slurm cluster this machine submits to, or a machine of any driver
 found as a package. A flow's environment is put on one when an `-e` names it, and moved down
 the runtimes it falls back to where it cannot be held there. One entry per runtime, under
-`runtimes: <backend>: <name>:` in Humanize's settings, beside everything else `/settings` sets:
-its backend's config, as that backend's `Config` reads it, with Humanize's own `workdir` and
-`fallback` beside it -- the same table for every backend.
+`runtimes: <driver>: <name>:` in Humanize's settings, beside everything else `/settings` sets:
+its driver's config, as that driver's `Config` reads it, with Humanize's own `workdir` and
+`fallback` beside it -- the same table for every driver.
 
 Nothing here reaches a machine, nor reads a config: what a runtime is is
-:mod:`hmz.model.machines`'s, what its config may be is its backend's `Config`'s, and what one
-is when it is asked is :mod:`hmz.runtime.doing.runtimes`'s, which asks the backend; this is
+:mod:`hmz.model.machines`'s, what its config may be is its driver's `Config`'s, and what one
+is when it is asked is :mod:`hmz.runtime.doing.runtimes`'s, which asks the driver; this is
 only the answer to "which ones are there, and what is in each".
 """
 
@@ -23,9 +23,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor import settings
 from hmz.model import machines
-from hmz.model.kinds import ENV_BACKEND_ID
+from hmz.model.kinds import ENV_DRIVER_ID
 from hmz.model.machines import (
-    BACKENDS,
+    DRIVERS,
     IMPORTED,
     NAMED,
     SSH,
@@ -57,10 +57,10 @@ __all__ = [
     "write",
 ]
 
-#: Where in Humanize's settings the runtimes are written down, by backend and then by name.
+#: Where in Humanize's settings the runtimes are written down, by driver and then by name.
 _HELD = "runtimes"
 
-#: The one backend no runtime is for: the machine hmz runs on.
+#: The one driver no runtime is for: the machine hmz runs on.
 _LOCAL = "local"
 
 #: An ssh_config keyword, as `-o` takes one.
@@ -134,9 +134,9 @@ def daemon_of(endpoint: str, tls_dir: str = "") -> Endpoint:
 def _ssh(runtime: Runtime) -> tuple[str, int, tuple[tuple[str, str], ...]]:
     """How `ssh` reaches a saved ssh runtime, as its config says: the login, port, options.
 
-    Read off the config as the ssh backend keeps it -- `host`, `user`, `port`,
+    Read off the config as the ssh driver keeps it -- `host`, `user`, `port`,
     `identity_file`, `proxy_jump`, `options`, `alias`, `config` -- since a docker daemon's or
-    a swarm node's host is reached as that runtime says, and the backend checked it so when it
+    a swarm node's host is reached as that runtime says, and the driver checked it so when it
     was written.
 
     Returns:
@@ -173,7 +173,7 @@ def _ssh(runtime: Runtime) -> tuple[str, int, tuple[tuple[str, str], ...]]:
             options.append((str(key), str(value)))
     login = f"{user}@{destination}" if user else destination
     port = port if isinstance(port, int) and not isinstance(port, bool) else 0
-    # What `ssh` would read as a flag is no destination: refused as the ssh backend refuses it.
+    # What `ssh` would read as a flag is no destination: refused as the ssh driver refuses it.
     docker_endpoint(f"ssh://{login}{f':{port}' if port else ''}")
     return login, port, tuple(options)
 
@@ -181,42 +181,40 @@ def _ssh(runtime: Runtime) -> tuple[str, int, tuple[tuple[str, str], ...]]:
 # ---------------------------------------------------------------------------- the store
 
 
-def saved(backend: str, name: str) -> bool:
-    """Whether a runtime of a backend is written down under a name, whether or not it reads.
+def saved(driver: str, name: str) -> bool:
+    """Whether a runtime of a driver is written down under a name, whether or not it reads.
 
     Args:
-      backend: An env backend's id.
+      driver: An env driver's id.
       name: What the runtime is called.
 
     Raises:
-      ValueError: If the backend is no env backend's id, or the name is not one a runtime
+      ValueError: If the driver is no env driver's id, or the name is not one a runtime
         may have -- which is what asks it of a name before it is made.
     """
-    if not ENV_BACKEND_ID.match(backend):
-        raise ValueError(f"{backend!r} is not an env backend's id")
-    return named(name) in _of(settings.read(), backend)
+    if not ENV_DRIVER_ID.match(driver):
+        raise ValueError(f"{driver!r} is not an env driver's id")
+    return named(name) in _of(settings.read(), driver)
 
 
-def _of(held: dict[str, Any], backend: str) -> dict[str, Any]:
-    """The runtimes of one backend in one reading of the settings, by name."""
+def _of(held: dict[str, Any], driver: str) -> dict[str, Any]:
+    """The runtimes of one driver in one reading of the settings, by name."""
     kept = held.get(_HELD)
-    found = (
-        cast("dict[str, Any]", kept).get(backend) if isinstance(kept, dict) else None
-    )
+    found = cast("dict[str, Any]", kept).get(driver) if isinstance(kept, dict) else None
     return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
 
 
-def runtimes(backend: str = "") -> list[Runtime]:
-    """Every runtime there is, or every one of a backend.
+def runtimes(driver: str = "") -> list[Runtime]:
+    """Every runtime there is, or every one of a driver.
 
-    Whether or not a backend of that id is found now: a runtime of one taken away is still
+    Whether or not a driver of that id is found now: a runtime of one taken away is still
     written down, and listed, and an environment put on it is refused saying why.
 
     Args:
-      backend: The one backend whose runtimes are wanted, or "" for every one.
+      driver: The one driver whose runtimes are wanted, or "" for every one.
 
     Returns:
-      One apiece, by backend and then by name. An entry that is not a table, or under a name
+      One apiece, by driver and then by name. An entry that is not a table, or under a name
       no runtime could be made under, is not one and is left out.
     """
     kept = settings.read()
@@ -224,11 +222,11 @@ def runtimes(backend: str = "") -> list[Runtime]:
     kinds = sorted(
         str(one)
         for one in (cast("dict[Any, Any]", held) if isinstance(held, dict) else {})
-        if ENV_BACKEND_ID.match(str(one)) and str(one) != _LOCAL
+        if ENV_DRIVER_ID.match(str(one)) and str(one) != _LOCAL
     )
     found: list[Runtime] = []
     for kind in kinds:
-        if backend and kind != backend:
+        if driver and kind != driver:
             continue
         found.extend(
             one
@@ -241,17 +239,17 @@ def runtimes(backend: str = "") -> list[Runtime]:
     return found
 
 
-def find(backend: str, name: str) -> Runtime | None:
-    """The runtime of a backend called this, or None -- for a name none could have too."""
-    if not ENV_BACKEND_ID.match(backend) or backend == _LOCAL or not NAMED.match(name):
+def find(driver: str, name: str) -> Runtime | None:
+    """The runtime of a driver called this, or None -- for a name none could have too."""
+    if not ENV_DRIVER_ID.match(driver) or driver == _LOCAL or not NAMED.match(name):
         return None
-    return _read(backend, name, _of(settings.read(), backend).get(name))
+    return _read(driver, name, _of(settings.read(), driver).get(name))
 
 
-def _read(backend: str, name: str, said: object) -> Runtime | None:
+def _read(driver: str, name: str, said: object) -> Runtime | None:
     """One runtime read back, or None where nothing readable is there.
 
-    The backend and the name are where it is kept, whatever the entry says: the place is the
+    The driver and the name are where it is kept, whatever the entry says: the place is the
     answer, and the entry only describes it.
     """
     if not isinstance(said, dict):
@@ -259,22 +257,22 @@ def _read(backend: str, name: str, said: object) -> Runtime | None:
     fields = {
         str(key): value
         for key, value in cast("dict[Any, Any]", said).items()
-        if key not in ("backend", "name")
+        if key not in ("driver", "name")
     }
     try:
-        return new(backend, name, **fields)
+        return new(driver, name, **fields)
     except ValueError:
         return None
 
 
-def workdir_of(backend: str, name: str) -> str:
+def workdir_of(driver: str, name: str) -> str:
     """The workdir a runtime was written down with; "" for none."""
-    found = find(backend, name)
+    found = find(driver, name)
     return found.workdir if found is not None else ""
 
 
-def fallbacks(backend: str, name: str) -> tuple[tuple[str, str], ...]:
-    """What the runtime of a backend called this falls back to, each as `(backend, name)`.
+def fallbacks(driver: str, name: str) -> tuple[tuple[str, str], ...]:
+    """What the runtime of a driver called this falls back to, each as `(driver, name)`.
 
     Its own list and nothing further: a runtime fallen back to is not walked on down its own,
     which is what keeps a chain from going round in a circle, or on to somewhere nobody who
@@ -284,7 +282,7 @@ def fallbacks(backend: str, name: str) -> tuple[tuple[str, str], ...]:
       The runtimes, in the order they are to be tried; none for a runtime with no list, or
       none under that name.
     """
-    found = find(backend, name)
+    found = find(driver, name)
     if found is None:
         return ()
     return tuple(
@@ -324,39 +322,39 @@ def respelled(spec: str) -> str:
     cut = min((at for at in (said.find("@"), said.find("/")) if at >= 0), default=-1)
     if cut < 0 or said[cut] != "@":
         return spec  # no provider, which is no `@` to have been read the old way
-    backend = said[:cut].strip()
+    driver = said[:cut].strip()
     provider, slash, workdir = said[cut + 1 :].partition("/")
     provider, at = provider.strip(), slash + workdir
-    if backend == _LOCAL and not provider and at:
-        return f"{backend}{at}"
-    if backend not in BACKENDS or not provider or provider.startswith("["):
+    if driver == _LOCAL and not provider and at:
+        return f"{driver}{at}"
+    if driver not in DRIVERS or not provider or provider.startswith("["):
         return spec
     try:
-        if saved(backend, provider):
+        if saved(driver, provider):
             return spec
     except ValueError:
         pass  # a name no runtime may have, which a destination like `me@box` is
-    if backend == SSH:
-        return f"{backend}@[{provider}]{at}"
-    return f"{backend}{at}" if provider == "local" else spec
+    if driver == SSH:
+        return f"{driver}@[{provider}]{at}"
+    return f"{driver}{at}" if provider == "local" else spec
 
 
 def add(runtime: Runtime) -> Runtime:
     """Writes a new runtime down.
 
     Raises:
-      ValueError: If there is one of that backend under that name already.
+      ValueError: If there is one of that driver under that name already.
       OSError: If it cannot be written.
     """
-    if find(runtime.backend, runtime.name) is not None:
-        raise ValueError(f"{runtime.backend} runtime {runtime.name!r} already exists")
+    if find(runtime.driver, runtime.name) is not None:
+        raise ValueError(f"{runtime.driver} runtime {runtime.name!r} already exists")
     return write(runtime)
 
 
 def write(runtime: Runtime) -> Runtime:
     """Writes a runtime down, whole, over whatever was under its name.
 
-    As it is held: its config is its backend's, which its backend's `Config` checked before it
+    As it is held: its config is its driver's, which its driver's `Config` checked before it
     came here, and is written as it is.
 
     Returns:
@@ -365,31 +363,31 @@ def write(runtime: Runtime) -> Runtime:
     Raises:
       OSError: If it cannot be written.
     """
-    saved(runtime.backend, runtime.name)  # which refuses a name no runtime may have
+    saved(runtime.driver, runtime.name)  # which refuses a name no runtime may have
     entry = runtime.entry()
 
     def change(held: dict[str, Any]) -> None:
-        _making(_making(held, _HELD), runtime.backend)[runtime.name] = entry
+        _making(_making(held, _HELD), runtime.driver)[runtime.name] = entry
 
     settings.changes(change)
     return runtime
 
 
-def remove(backend: str, name: str) -> bool:
+def remove(driver: str, name: str) -> bool:
     """Takes a runtime away.
 
     Returns:
       Whether there was one to take away.
 
     Raises:
-      ValueError: If the backend or the name is not one there could be.
+      ValueError: If the driver or the name is not one there could be.
     """
-    if not saved(backend, name):
+    if not saved(driver, name):
         return False
     found: list[bool] = []
 
     def change(held: dict[str, Any]) -> None:
-        kept = _of(held, backend)
+        kept = _of(held, driver)
         found.append(name in kept)
         kept.pop(name, None)
 
@@ -404,23 +402,23 @@ def _making(held: dict[str, Any], key: str) -> dict[str, Any]:
     return cast("dict[str, Any]", held[key])
 
 
-# ------------------------------------------------------------------- what a backend found
+# ------------------------------------------------------------------- what a driver found
 
 
 def imports(
-    backend: str,
+    driver: str,
     found: Iterable[Mapping[str, Any]],
     names: Iterable[str] | None = None,
     *,
     update: bool = False,
 ) -> list[Runtime]:
-    """Writes a runtime down for each one a backend's `discover` found.
+    """Writes a runtime down for each one a driver's `discover` found.
 
-    Each is as the backend's `discover` says to save it, under the name it gives -- and,
-    where it says one, known as well by an `alias`, as the ssh backend says a host's `Host`.
+    Each is as the driver's `discover` says to save it, under the name it gives -- and,
+    where it says one, known as well by an `alias`, as the ssh driver says a host's `Host`.
 
     Args:
-      backend: The backend that found them.
+      driver: The driver that found them.
       found: What it found, each its settings: `name` among them, the rest its config --
         Humanize's own `workdir` and `fallback`, were it to say them, left out.
       names: The ones to import, each by its name or its alias, or None for every one.
@@ -455,14 +453,14 @@ def imports(
         else list(names)
     )
     if missing := [one for one in wanted if one not in offered]:
-        raise ValueError(f"{backend} found no {', '.join(missing)}")
+        raise ValueError(f"{driver} found no {', '.join(missing)}")
     # Every one made before any is written, so that one refused writes none of them.
     making: list[Runtime] = []
     seen: dict[str, str] = {}
     for key in wanted:
         said = offered[key]
         name = str(said.get("name") or "")
-        already = find(backend, name) if name else None
+        already = find(driver, name) if name else None
         # A runtime somebody typed in is theirs, and an import does not write over it; nor
         # does a second one that would be called what the first one already is.
         if not name or name in seen:
@@ -481,11 +479,11 @@ def imports(
         config = {
             str(field): value
             for field, value in said.items()
-            if field not in ("backend", "name", "workdir", "fallback")
+            if field not in ("driver", "name", "workdir", "fallback")
         }
         try:
             runtime = new(
-                backend,
+                driver,
                 name,
                 **config,
                 workdir=already.workdir if already is not None else "",
@@ -494,6 +492,6 @@ def imports(
         except ValueError:
             if names is not None:
                 raise
-            continue  # one the backend found and a runtime cannot hold, left where it is
+            continue  # one the driver found and a runtime cannot hold, left where it is
         making.append(runtime)
     return [write(runtime) for runtime in making]

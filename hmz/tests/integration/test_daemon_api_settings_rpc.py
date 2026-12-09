@@ -333,38 +333,38 @@ def test_nous_and_runtimes_are_written_into_the_settings_file(
 
     assert _call(client, "runtimes.list")["runtimes"] == []
     made = _call(
-        client, "runtimes.set", backend="ssh", name="gpu", config={"host": "gpu.lab"}
+        client, "runtimes.set", driver="ssh", name="gpu", config={"host": "gpu.lab"}
     )
     assert made["runtimes"][0]["config"]["host"] == "gpu.lab"
-    # Written as it was given, which the ssh backend's Config read.
+    # Written as it was given, which the ssh driver's Config read.
     assert made["runtimes"][0]["config"] == {"host": "gpu.lab"}
     assert _file()["runtimes"]["ssh"]["gpu"]["host"] == "gpu.lab"
     _refused(
-        client, 400, "runtimes.set", backend="ssh", name="gpu", config={"name": "x"}
+        client, 400, "runtimes.set", driver="ssh", name="gpu", config={"name": "x"}
     )
     _refused(
-        client, 409, "runtimes.set", backend="ssh", name="gpu", config={"host": "h"}
+        client, 409, "runtimes.set", driver="ssh", name="gpu", config={"host": "h"}
     )
-    # What the backend's Config does not take is refused in its own words.
+    # What the driver's Config does not take is refused in its own words.
     _refused(
-        client, 400, "runtimes.set", backend="ssh", name="bad", config={"port": "x"}
+        client, 400, "runtimes.set", driver="ssh", name="bad", config={"port": "x"}
     )
-    _refused(client, 400, "runtimes.set", backend="nope", name="x", config={})
+    _refused(client, 400, "runtimes.set", driver="nope", name="x", config={})
     described = {
-        one["id"]: one for one in _call(client, "runtimes.backends")["backends"]
+        one["id"]: one for one in _call(client, "runtimes.drivers")["env_drivers"]
     }
     assert {"ssh", "docker", "swarm", "apple-container", "slurm"} <= set(described)
     assert "local" not in described
     assert described["ssh"]["discovers"] is True
     assert described["ssh"]["source"] == "builtin"
     assert "host" in described["ssh"]["schema"]["properties"]
-    # Section 7.5.7 of daemon/daemon.md: a fallback is `<backend>:<name>`, of any backend, and a
+    # Section 7.5.7 of daemon/daemon.md: a fallback is `<driver>:<name>`, of any driver, and a
     # bare name is refused.
     _refused(
         client,
         400,
         "runtimes.set",
-        backend="ssh",
+        driver="ssh",
         name="spare",
         config={"host": "spare.lab"},
         fallback=["gpu"],
@@ -372,7 +372,7 @@ def test_nous_and_runtimes_are_written_into_the_settings_file(
     fell = _call(
         client,
         "runtimes.set",
-        backend="ssh",
+        driver="ssh",
         name="spare",
         config={"host": "spare.lab"},
         workdir="/srv/x",
@@ -382,10 +382,10 @@ def test_nous_and_runtimes_are_written_into_the_settings_file(
     assert spare["fallback"] == ["ssh:gpu", "docker:box"]
     assert spare["workdir"] == "/srv/x"
     assert _file()["runtimes"]["ssh"]["spare"]["workdir"] == "/srv/x"
-    _call(client, "runtimes.remove", backend="ssh", name="spare")
-    _refused(client, 404, "runtimes.check", backend="ssh", name="nowhere")
-    assert _call(client, "runtimes.remove", backend="ssh", name="gpu")["runtimes"] == []
-    _refused(client, 404, "runtimes.remove", backend="ssh", name="gpu")
+    _call(client, "runtimes.remove", driver="ssh", name="spare")
+    _refused(client, 404, "runtimes.check", driver="ssh", name="nowhere")
+    assert _call(client, "runtimes.remove", driver="ssh", name="gpu")["runtimes"] == []
+    _refused(client, 404, "runtimes.remove", driver="ssh", name="gpu")
 
 
 def test_whether_epics_are_listed_machine_wide_is_the_machines_to_remember(
@@ -415,7 +415,7 @@ def test_a_runtime_described_and_not_saved_is_checked_and_left_unsaved(
     said = _call(
         client,
         "runtimes.check",
-        backend="docker",
+        driver="docker",
         name="probe",
         config={"endpoint": f"unix://{tmp_path / 'nobody.sock'}"},
     )
@@ -428,7 +428,7 @@ def test_a_runtime_described_and_not_saved_is_checked_and_left_unsaved(
             client,
             400,
             "runtimes.check",
-            backend="docker",
+            driver="docker",
             name="probe",
             config=described,
         )
@@ -440,7 +440,7 @@ def test_the_hosts_of_an_ssh_config_named_are_discovered_and_saved(
     config = tmp_path / "ssh_config"
     config.write_text("Host alpha\n  HostName alpha.lab\n  Port 2200\nHost beta\n")
 
-    found = _call(client, "runtimes.discover", backend="ssh", source=str(config))
+    found = _call(client, "runtimes.discover", driver="ssh", source=str(config))
 
     assert [(one["name"], one["saved"]) for one in found["found"]] == [
         ("alpha", False),
@@ -448,13 +448,13 @@ def test_the_hosts_of_an_ssh_config_named_are_discovered_and_saved(
     ]
     alpha = found["found"][0]
     made = _call(
-        client, "runtimes.set", backend="ssh", name="alpha", config=alpha["config"]
+        client, "runtimes.set", driver="ssh", name="alpha", config=alpha["config"]
     )
     assert [
         (one["name"], one["config"]["alias"], one["config"]["config"])
         for one in made["runtimes"]
     ] == [("alpha", "alpha", str(config.resolve()))]
-    found = _call(client, "runtimes.discover", backend="ssh", source=str(config))
+    found = _call(client, "runtimes.discover", driver="ssh", source=str(config))
     assert [one["saved"] for one in found["found"]] == [True, False]
     for gone in ("runtimes.hosts", "runtimes.import"):
         _refused(client, -32601, gone)

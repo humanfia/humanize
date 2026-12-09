@@ -79,13 +79,13 @@ Humanize connects to the new environment and verifies the agent's CLI before mov
 
 On the **New epic** page, the **Folder** chip under the message box picks the starting folder. The **Environment** group of the **Flow setup** panel holds one row for each environment role declared by the flow, and is hidden when the flow declares none. The role for the epic's starting folder has no row.
 
-![The Environment group of a new epic: the Folder row, and a row for the role box with Backend SSH host, Runtime gpu-box and Directory ~/shop](/shots/user-environments-epic.svg)
+![The Environment group of a new epic: the Folder row, and a row for the role box with Driver SSH host, Runtime gpu-box and Directory ~/shop](/shots/user-environments-epic.svg)
 
 | Field | What to pick |
 | --- | --- |
-| **Backend** | The machine type: **This machine**, **SSH host**, **Docker container**, **Docker swarm**, **Apple container**, or **Slurm cluster**. |
-| **Runtime** | A saved runtime of that type. For SSH, pick **Other host…** to type a `user@host`. For the other types, **This machine** uses the one on this machine with no saved runtime. **Add runtime…** opens settings. The **This machine** backend has no runtime. |
-| **Directory** | Where the role works. With the **This machine** backend, you can browse, and leaving it blank uses the folder. With any other backend, type the path, or leave it blank to use the runtime's saved directory. |
+| **Driver** | The machine type: **This machine**, **SSH host**, **Docker container**, **Docker swarm**, **Apple container**, or **Slurm cluster**. |
+| **Runtime** | A saved runtime of that type. For SSH, pick **Other host…** to type a `user@host`. For the other types, **This machine** uses the one on this machine with no saved runtime. **Add runtime…** opens settings. The **This machine** driver has no runtime. |
+| **Directory** | Where the role works. With the **This machine** driver, you can browse, and leaving it blank uses the folder. With any other driver, type the path, or leave it blank to use the runtime's saved directory. |
 
 Each row displays the role's requirements, such as CPUs, memory, GPUs, or a container image. Humanize remembers your choices for that folder and flow. Before the flow starts, Humanize connects to every environment and verifies the requirements; if any check fails, the epic does not run. See [Start an epic](/user/epics) for the rest of the form.
 
@@ -101,13 +101,13 @@ To set environments for an epic:
 
 1. Type `/flow` and pick a flow.
 2. Press <kbd>enter</kbd> on an environment role.
-3. Fill in the backend, machine, and working directory.
+3. Fill in the driver, machine, and working directory.
 
 The bottom row shows the equivalent `-e` flag syntax. You can also type a full spec in the bottom row to fill the fields above it.
 
-![The terminal form Runtime for box: Backend ssh, Runtime gpu-box, Workdir ~/shop, and the last row reading ssh@gpu-box](/shots/user-environments-terminal-role.svg)
+![The terminal form Runtime for box: Driver ssh, Runtime gpu-box, Workdir ~/shop, and the last row reading ssh@gpu-box](/shots/user-environments-terminal-role.svg)
 
-Press <kbd>enter</kbd> on the runtime row to list that backend's saved runtimes. The backends are this machine and every one a runtime can be saved for, an installed one among them. Choose **Add runtime** to save a new runtime to `/settings` and select it. For `ssh`, choose **Other host…** to enter an unsaved `[user@]host[:port]` or ssh config alias for this role only.
+Press <kbd>enter</kbd> on the runtime row to list that driver's saved runtimes. The drivers are this machine and every one a runtime can be saved for, an installed one among them. Choose **Add runtime** to save a new runtime to `/settings` and select it. For `ssh`, choose **Other host…** to enter an unsaved `[user@]host[:port]` or ssh config alias for this role only.
 
 ![The terminal list Choose SSH: the saved host gpu-box, and the buttons Add runtime, Other host… and Search](/shots/user-environments-terminal-host.svg)
 
@@ -118,7 +118,7 @@ Press <kbd>enter</kbd> on the runtime row to list that backend's saved runtimes.
 | Command | What it does |
 | --- | --- |
 | `hmz chat start --worktree` | Starts the chat in a new git worktree of the current directory. Refused outside a git repository. |
-| `hmz chat start -e ENV` | Starts the chat in the specified environment, formatted as `BACKEND[@RUNTIME][/DIRECTORY]`. |
+| `hmz chat start -e ENV` | Starts the chat in the specified environment, formatted as `DRIVER[@RUNTIME][/DIRECTORY]`. |
 | `hmz chat move CHAT ENV` | Moves the chat to the specified environment, between turns. |
 
 ```sh
@@ -137,7 +137,7 @@ Pass the chat ID and the new environment to move a chat:
 hmz chat move 20261117T100000.000Z-ab12cd ssh@gpu-box/srv/repo
 ```
 
-For flows, pass `-e ROLE=BACKEND[@PROVIDER][/WORKDIR]` to `hmz exec` for each environment role, either as separate flags or comma-separated.
+For flows, pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz exec` for each environment role, either as separate flags or comma-separated.
 
 ```sh
 hmz exec -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/~/shop -p budget.duration=30m "Add a discount code to checkout"
@@ -152,28 +152,28 @@ hmz exec -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/
 | `ssh@[me@far.host:2222]/srv/x` | An unsaved SSH host, enclosed in brackets. |
 | `docker/srv/x` | A container on this machine's Docker daemon. |
 
-The backend is named by its id: Humanize's own `local`, `ssh`, `docker`, `swarm`,
-`apple-container` and `slurm`, or any other one installed. `hmz backends list` lists them. See
+The driver is named by its id: Humanize's own `local`, `ssh`, `docker`, `swarm`,
+`apple-container` and `slurm`, or any other one installed. `hmz env-drivers list` lists them. See
 [Environments and runtimes](/reference/environments) for the complete grammar.
 
-### Use a backend somebody else wrote
+### Use a driver somebody else wrote
 
-A backend for another kind of machine -- a cloud sandbox, a cluster's own scheduler -- is a
+A driver for another kind of machine -- a cloud sandbox, a cluster's own scheduler -- is a
 folder or archive you install, the way you install a flow:
 
 ```sh
-hmz backends install git+https://github.com/alex/sandbox-backend
-hmz backends install @team/sandbox
+hmz env-drivers install git+https://github.com/alex/sandbox-driver
+hmz env-drivers install @team/sandbox
 ```
 
 The first installs one from its repository, the second one your team's flowverse lists. It
-installs the Python packages the backend needs with `uv`. Then save a runtime for it, if it
+installs the Python packages the driver needs with `uv`. Then save a runtime for it, if it
 needs one, as `[runtimes.<id>.<name>]` in your [settings file](/user/settings) with the keys
 its documentation names, and name it on `-e` like any other:
-`-e box=sandbox@small/~/work`. A backend of the same id as one of Humanize's replaces it, and
-one in your project's `.hmz/backends/` replaces any you installed. `hmz backends remove ID`
-takes one away. A backend runs code on your machine with your rights: install only one you
-trust. To write one, see [Env backends](/builder/env-backends).
+`-e box=sandbox@small/~/work`. A driver of the same id as one of Humanize's replaces it, and
+one in your project's `.hmz/envdrivers/` replaces any you installed. `hmz env-drivers remove ID`
+takes one away. A driver runs code on your machine with your rights: install only one you
+trust. To write one, see [Env drivers](/builder/env-drivers).
 
 `hmz env list` lists the environments of the chat or epic going in the current directory, and the other `hmz env` commands work in one: files, git and a terminal. See [Files, changes and terminal](/user/environment-panels#from-the-command-line).
 
@@ -184,5 +184,5 @@ trust. To write one, see [Env backends](/builder/env-backends).
 - Most agent CLIs cannot transfer conversation state across machines. With those, moving a chat to another machine starts a new conversation and says why.
 - Ai-chan conversations are fixed to their starting environment and cannot move.
 - The terminal interface (`hmz`) cannot create worktree chats or move chats. Use the app, `hmz chat start --worktree` or `hmz chat move`.
-- The `local` backend takes no runtime name. The `ssh` backend always requires one.
+- The `local` driver takes no runtime name. The `ssh` driver always requires one.
 - You cannot override an epic's starting folder role with `-e`.

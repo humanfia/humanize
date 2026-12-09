@@ -83,7 +83,7 @@ class Session(NamedTuple):
         :func:`hmz.runtime.epic.where` reads as the directory of links an epic written before
         sessions were kept holds.
       harness: Where its harness ran, for a session whose work was on another machine:
-        `local` here, `env` natively on that machine, and `<backend>[@<provider>]` on the
+        `local` here, `env` natively on that machine, and `<driver>[@<provider>]` on the
         machine it was carried to. "" for a session that worked here, where there was nowhere
         else for it to be.
     """

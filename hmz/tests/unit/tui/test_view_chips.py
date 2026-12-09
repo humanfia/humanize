@@ -60,7 +60,7 @@ class Daemon:
         self.answers: dict[str, Any] = {
             "flows.backends": {"clis": CLIS},
             "runs.usage": {"whole": {"money": "$1.50", "tokens": "9,000", "runs": 2}},
-            "runtimes.list": {"runtimes": [{"backend": "ssh", "name": "box"}]},
+            "runtimes.list": {"runtimes": [{"driver": "ssh", "name": "box"}]},
             "paths.list": {"at": "~", "whole": "/home/me", "up": "", "entries": []},
             **answers,
         }
@@ -227,7 +227,7 @@ def test_where_a_chat_works_is_said_and_offered_as_the_page_does() -> None:
     assert chips.env_said("", worktree=True) == "New worktree"
     assert chips.env_said("ssh@box/srv") == "ssh@box/srv"
 
-    runtimes = [{"backend": "ssh", "name": "box"}, {"backend": "docker", "name": ""}]
+    runtimes = [{"driver": "ssh", "name": "box"}, {"driver": "docker", "name": ""}]
     fresh = chips.envs_offered(runtimes, "/w/project", worktree="")
     assert [(one.value, one.label, one.group) for one in fresh] == [
         ("local", "This computer", ""),
