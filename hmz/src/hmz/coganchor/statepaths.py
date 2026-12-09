@@ -72,10 +72,6 @@ PROFILES: tuple[AgentProfile, ...] = (
         state_paths=("~/.local/state/hmz/litellm",),
     ),
     AgentProfile(
-        name="qwen",
-        state_paths=("~/.qwen",),
-    ),
-    AgentProfile(
         name="pi",
         state_paths=("~/.pi",),
     ),

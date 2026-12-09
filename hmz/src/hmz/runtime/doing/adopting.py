@@ -128,7 +128,6 @@ _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
     "grok": (("sessions/{quoted}/*/updates.jsonl",), _within),
     "pi": (("sessions/*/*.jsonl",), _dated),
     "omp": (("sessions/*/*.jsonl",), _dated),
-    "qwen": (("projects/{plain}/chats/*.jsonl",), _stemmed),
     # A wire per agent of a session, of which the session's own is its `main` agent's.
     "kimi": (("sessions/*/session_*/agents/main/wire.jsonl",), _wired),
     # A log per format generation, and only uncompressed, which is all its reader reads.
@@ -137,7 +136,7 @@ _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
 
 #: The harnesses a session of whose own is carried on in a chat: exactly those that keep a
 #: session as files of its own, name them by its id, and carry one on from a copy of them.
-CARRIED = ("claude", "codex", "grok", "pi", "omp", "qwen")
+CARRIED = ("claude", "codex", "grok", "pi", "omp")
 
 #: The harnesses whose own sessions are listed, and so can be read: those that keep a
 #: session as a log, and those that keep every session as rows of one database.

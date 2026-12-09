@@ -1,4 +1,4 @@
-"""Collector for Qwen Code chat logs.
+"""Qwen Code's chat logs, read into a trace: what its driver's `collect` answers.
 
 One `chats/<id>.jsonl` per session, under a directory per workspace named after it
 the way Claude Code names one -- every character that is not a letter or a digit
@@ -32,7 +32,7 @@ import datetime
 import re
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.runtime.tracing.session import (
+from hmz.harnessdrivers.engine import (
     Action,
     Session,
     label,
