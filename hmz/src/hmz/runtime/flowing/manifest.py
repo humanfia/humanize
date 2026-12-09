@@ -163,6 +163,10 @@ _UNREADABLE = (
 _LITTER = "__MACOSX"
 
 
+#: The `@` that ends a repository's path and starts its ref: one that does not start a part.
+_AT = re.compile(r"(?<!/)@")
+
+
 class ManifestError(ValueError):
     """An `hmz.toml`, or what holds one, that cannot be read; the message says why, in a line."""
 
@@ -234,10 +238,16 @@ def _git(said: str) -> Source:
     split = urlsplit(url)
     if split.scheme not in _GIT or not (split.netloc or split.scheme == "file"):
         raise ValueError(f"{said!r}: {url!r} is not a URL git can fetch")
-    # A ref is told by an `@` in the last part of the path, so one before it is the path's.
-    head, slash, last = split.path.rpartition("/")
-    name, at, ref = last.partition("@")
-    path = f"{head}{slash}{name}" if at else split.path
+    # The first `@` inside a part of the path ends the repository, so a ref after it may hold
+    # a `/`, as a branch `feat/x` does; an `@` that starts a part, as `@scope` does, is the
+    # path's.
+    found = _AT.search(split.path)
+    at = found is not None
+    path, ref = (
+        (split.path[: found.start()], split.path[found.end() :])
+        if found
+        else (split.path, "")
+    )
     if not path.strip("/"):
         raise ValueError(f"{said!r} names no repository")
     if at and not ref:

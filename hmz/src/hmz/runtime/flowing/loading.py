@@ -104,6 +104,9 @@ _SCHEMES = frozenset({"https", "http", "ssh", "file", "git"})
 #: A commit, written out in full.
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
 
+#: The `@` that ends a repository's path and starts its rev: one that does not start a part.
+_AT = re.compile(r"(?<!/)@")
+
 #: The module an entry point names for the flow's own `__init__.py`.
 _OWN = "__init__"
 
@@ -186,9 +189,15 @@ def _vcs(said: str) -> Ref:
     split_ = urlsplit(url)
     if split_.scheme not in _SCHEMES or not (split_.netloc or split_.scheme == "file"):
         raise FlowRefError(f"{said!r}: {url!r} is not a URL git can fetch")
-    path, at, rev = split_.path.rpartition("@")
-    if not at:
-        path, rev = split_.path, ""
+    # The first `@` inside a part of the path ends the repository, so a rev after it may hold
+    # a `/`, as a branch `feat/x` does; an `@` that starts a part, as `@scope` does, is the
+    # path's.
+    found = _AT.search(split_.path)
+    path, rev = (
+        (split_.path[: found.start()], split_.path[found.end() :])
+        if found
+        else (split_.path, "")
+    )
     if not path.strip("/"):
         raise FlowRefError(f"{said!r}: {url!r} names no repository")
     where = where.strip("/")
