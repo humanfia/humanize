@@ -81,10 +81,7 @@ impl Called {
             }
             return Ok(None);
         };
-        if let Some(name) = clis
-            .iter()
-            .find(|name| !crate::cog::callbacks::plain(name))
-        {
+        if let Some(name) = clis.iter().find(|name| !crate::cog::callbacks::plain(name)) {
             return Err(Fault::params(format!(
                 "turns.start takes clis as file names: not {name:?}."
             )));

@@ -345,7 +345,10 @@ impl CogOps {
                 .iter()
                 .find(|name| !crate::cog::callbacks::plain(name))
             {
-                return Err(refuse(400, format!("{name:?} is no name of a command line.")));
+                return Err(refuse(
+                    400,
+                    format!("{name:?} is no name of a command line."),
+                ));
             }
             let call = context
                 .call
@@ -358,9 +361,7 @@ impl CogOps {
             let given = if args.native {
                 crate::cog::callbacks::give(&name, call, &asked, None)
             } else {
-                let mut given_env = env
-                    .take()
-                    .unwrap_or_else(|| std::env::vars_os().collect());
+                let mut given_env = env.take().unwrap_or_else(|| std::env::vars_os().collect());
                 let given = crate::cog::callbacks::give(&name, call, &asked, Some(&mut given_env));
                 env = Some(given_env);
                 given

@@ -299,8 +299,7 @@ fn turn(
             );
             if let Some(variable) = &relayed.preload {
                 let before = environ.get(variable).and_then(Value::as_str).unwrap_or("");
-                let after =
-                    crate::cog::callbacks::preloading(Path::new(&relay.dir), before);
+                let after = crate::cog::callbacks::preloading(Path::new(&relay.dir), before);
                 environ.insert(variable.clone(), Value::from(after));
             }
             paths.insert(0, relay.dir.clone());

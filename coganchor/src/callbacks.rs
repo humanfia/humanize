@@ -141,7 +141,9 @@ pub fn relay(args: &RelayArgs) -> i32 {
     };
     let out = Arc::new(Mutex::new(std::io::stdout()));
     let said = |out: &Arc<Mutex<std::io::Stdout>>, bytes: &[u8]| {
-        let mut out = out.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut out = out
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         out.write_all(bytes).and_then(|()| out.flush()).is_ok()
     };
     if !said(&out, format!("{}\n", dir.path().display()).as_bytes()) {
@@ -153,7 +155,9 @@ pub fn relay(args: &RelayArgs) -> i32 {
         std::thread::spawn(move || {
             for (id, stream) in (1u32..).zip(listening.incoming()) {
                 let Ok(stream) = stream else { continue };
-                let Ok(reading) = stream.try_clone() else { continue };
+                let Ok(reading) = stream.try_clone() else {
+                    continue;
+                };
                 held.lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .insert(id, writer(stream));
@@ -177,7 +181,9 @@ pub fn relay(args: &RelayArgs) -> i32 {
             break;
         };
         for frame in taken {
-            let mut held = held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut held = held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             match frame {
                 Frame::Data(id, data) => {
                     if let Some(writes) = held.get(&id) {
@@ -331,7 +337,11 @@ fn parent(pid: u32) -> Option<u32> {
 
 #[cfg(target_os = "macos")]
 fn environ_of(pid: u32) -> Option<Vec<u8>> {
-    let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, i32::try_from(pid).ok()?];
+    let mut name = [
+        libc::CTL_KERN,
+        libc::KERN_PROCARGS2,
+        i32::try_from(pid).ok()?,
+    ];
     let mut size: libc::size_t = 0;
     // SAFETY: asked for the size alone first, then into a buffer of that size.
     let got = unsafe {
@@ -391,7 +401,10 @@ mod tests {
 
     #[test]
     fn the_endpoint_is_split_at_its_first_colon() {
-        assert_eq!(endpoint("ab12:/tmp/x:y.sock"), Some(("ab12", "/tmp/x:y.sock")));
+        assert_eq!(
+            endpoint("ab12:/tmp/x:y.sock"),
+            Some(("ab12", "/tmp/x:y.sock"))
+        );
         assert_eq!(endpoint(":/tmp/cog.sock"), None);
         assert_eq!(endpoint("ab12:relative"), None);
         assert_eq!(endpoint("ab12"), None);

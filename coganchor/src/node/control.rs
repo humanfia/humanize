@@ -621,9 +621,9 @@ impl Node {
                 }
                 calls.insert(id, told);
             }
-            let _ = node.out.send(
-                json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
-            );
+            let _ = node
+                .out
+                .send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
             drop(node);
             Box::pin(async move { answer.await.unwrap_or_else(|_| gone()) })
         })

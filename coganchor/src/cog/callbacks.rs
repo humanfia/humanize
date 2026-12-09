@@ -288,11 +288,13 @@ fn set(env: &mut Vec<(OsString, OsString)>, name: &str, value: String) {
 
 /// What serves a connection to the cog's socket whose first line is `callback.hello`.
 pub fn greeter() -> Greeter {
-    Arc::new(|method: &str, said: Value, reading: Reading, writing: Writing| {
-        (method == HELLO).then(|| {
-            Box::pin(serve(said, reading, writing)) as crate::node::edges::BoxFuture<()>
-        })
-    })
+    Arc::new(
+        |method: &str, said: Value, reading: Reading, writing: Writing| {
+            (method == HELLO).then(|| {
+                Box::pin(serve(said, reading, writing)) as crate::node::edges::BoxFuture<()>
+            })
+        },
+    )
 }
 
 /// Serves one callback connection, whose first line was `said`.

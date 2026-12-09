@@ -250,6 +250,10 @@ mod tests {
         let mut frames = Frames::default();
         assert!(frames.take(&[9, 0, 0, 0, 1, 0, 0, 0, 0]).is_err());
         let mut frames = Frames::default();
-        assert!(frames.take(&[2, 0, 0, 0, 1, 0xff, 0xff, 0xff, 0xff]).is_err());
+        assert!(
+            frames
+                .take(&[2, 0, 0, 0, 1, 0xff, 0xff, 0xff, 0xff])
+                .is_err()
+        );
     }
 }

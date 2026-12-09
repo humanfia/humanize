@@ -322,7 +322,9 @@ async fn route(
                     Some(told) => {
                         let _ = told.send((method, params));
                     }
-                    None if key.starts_with("exec:") || key.starts_with("tunnel:") || key == "turn" =>
+                    None if key.starts_with("exec:")
+                        || key.starts_with("tunnel:")
+                        || key == "turn" =>
                     {
                         let early = routes.early.entry(key).or_default();
                         if early.len() < EARLY {
@@ -345,7 +347,9 @@ async fn route(
                 // other notifications go on meanwhile.
                 tokio::spawn(async move {
                     let answer = answering(asked).await.map_err(|fault| match fault.data {
-                        Some(data) => crate::net::lines::error_with(fault.code, fault.message, data),
+                        Some(data) => {
+                            crate::net::lines::error_with(fault.code, fault.message, data)
+                        }
                         None => crate::net::lines::error(fault.code, fault.message),
                     });
                     call.answer(answer);

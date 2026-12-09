@@ -755,8 +755,7 @@ fn a_native_turn_calls_back_through_its_relay_on_the_target() {
     );
     let (out, exited, called) = answering(&mut client, &turn["sub"], &flow);
     assert_eq!(
-        out,
-        "\"tix\" [\"go\"]\ntix=3\necho {\"id\":3}\nrelayed\n",
+        out, "\"tix\" [\"go\"]\ntix=3\necho {\"id\":3}\nrelayed\n",
         "{exited}"
     );
     assert_eq!(exited["exit_code"], 0, "{exited}");

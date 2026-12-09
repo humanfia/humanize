@@ -238,7 +238,10 @@ fn a_turns_callbacks_come_back_to_its_channel() {
          a {\"hook_event_name\":\"PreToolUse\"}\nhook=0\n\
          first\n"
     );
-    let kinds: Vec<&str> = called.iter().map(|one| one["kind"].as_str().unwrap()).collect();
+    let kinds: Vec<&str> = called
+        .iter()
+        .map(|one| one["kind"].as_str().unwrap())
+        .collect();
     assert_eq!(kinds, ["cli", "tools", "tools", "hook"]);
     assert!(called.iter().all(|one| one["turn"] == "one"));
     a.close();
@@ -299,7 +302,11 @@ fn a_token_no_running_turn_has_is_refused() {
 fn a_turns_directory_goes_with_it() {
     let machine = Machine::new();
     let mut a = machine.attach();
-    a.plain("one", "dirname \"$(command -v tix)\"", json!({"cli": ["tix"]}));
+    a.plain(
+        "one",
+        "dirname \"$(command -v tix)\"",
+        json!({"cli": ["tix"]}),
+    );
     let (out, exited, _) = a.ended("one", &flow("a"));
     assert_eq!(exited["exit_code"], 0, "{exited}");
     let dir = PathBuf::from(out.trim());
@@ -341,11 +348,13 @@ fn a_node_programs_preload_says_what_it_did() {
         .map(|one| serde_json::from_str(one["line"].as_str().unwrap()).unwrap())
         .collect();
     assert!(
-        said.iter().any(|one| one["did"] == "read" && one["what"] == "/etc/hosts"),
+        said.iter()
+            .any(|one| one["did"] == "read" && one["what"] == "/etc/hosts"),
         "{said:?}"
     );
     assert!(
-        said.iter().any(|one| one["did"] == "spawn" && one["what"] == "true"),
+        said.iter()
+            .any(|one| one["did"] == "spawn" && one["what"] == "true"),
         "{said:?}"
     );
     a.close();
