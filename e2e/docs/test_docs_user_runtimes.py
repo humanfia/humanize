@@ -187,14 +187,14 @@ def _saved(world: World, *, workdir: str = _THERE) -> None:
     for one in listed["runtimes"]:
         world.call(
             "runtimes.set",
-            backend="ssh",
+            driver="ssh",
             name=one["name"],
             config=one["config"],
             workdir=workdir,
             fallback=[f"ssh:{_SPARE}"] if one["name"] == _HOST else [],
             replace=True,
         )
-    world.call("runtimes.set", backend="docker", name=_DOCKER, config={"image": _IMAGE})
+    world.call("runtimes.set", driver="docker", name=_DOCKER, config={"image": _IMAGE})
 
 
 def _top(page: Page, selector: str) -> None:
@@ -251,7 +251,7 @@ def test_a_docker_runtime_is_written(world: World, far: Fakes) -> None:
     with world.page(desktop=True) as page:
         _settings(page)
         expect(page.locator("[data-hmz=runtime]")).to_have_count(3)
-        page.locator("#runtime-backend").select_option("docker")
+        page.locator("#runtime-driver").select_option("docker")
         page.locator("#runtime-name").fill("shared-box")
         page.locator("#runtime-container").fill("shop-dev")
         _top(page, "[data-hmz=write-runtime]")

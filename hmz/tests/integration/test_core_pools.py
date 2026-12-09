@@ -1,6 +1,6 @@
 """A flow's pools, run as `hmz exec` on this machine: an environment per acquire, under caps.
 
-Each run here is a real `python -m hmz exec` whose pool role `-e` puts on the `local` backend:
+Each run here is a real `python -m hmz exec` whose pool role `-e` puts on the `local` driver:
 every acquire opens that runtime's environment, hands out an empty scratch directory beside its
 workdir, and removes it again on release.
 """

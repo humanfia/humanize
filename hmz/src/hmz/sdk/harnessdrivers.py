@@ -27,7 +27,7 @@ class HarnessDrivers:
     """The harness drivers of a workspace and of this machine, as its daemon finds them.
 
     Args:
-      workspace: The workspace whose `.hmz/harness-drivers` is one of the places, or None for
+      workspace: The workspace whose `.hmz/harnessdrivers` is one of the places, or None for
         the directory being run in.
     """
 
@@ -44,7 +44,7 @@ class HarnessDrivers:
         from hmz.sdk.flows import _session  # pyright: ignore[reportPrivateUsage]
 
         with _session() as client:
-            return list(client.harnessdrivers.list(self._where()).drivers)
+            return list(client.harnessdrivers.list(self._where()).harness_drivers)
 
     def find(self, id: str) -> HarnessDriverPackage | None:  # noqa: A002 -- the protocol's
         """The driver a name is answered by, or None for one no driver answers."""

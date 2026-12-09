@@ -92,22 +92,22 @@ def _turns_are_processes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _hosts_are_not_started(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An env backend's host that is never started, opening every machine as this one.
+    """An env driver's host that is never started, opening every machine as this one.
 
-    Opening is asking the backend's host, a process of its own, which a unit test does not
-    start; and every run opens its own workspace, a machine of the `local` backend. So the
-    host a test is handed answers as that backend does -- this machine, in the directory
-    asked, nothing brought up -- and a test about another backend says for itself what its
+    Opening is asking the driver's host, a process of its own, which a unit test does not
+    start; and every run opens its own workspace, a machine of the `local` driver. So the
+    host a test is handed answers as that driver does -- this machine, in the directory
+    asked, nothing brought up -- and a test about another driver says for itself what its
     host answers.
     """
-    from hmz.envbackends import Check, Sandbox
-    from hmz.runtime.backending import hosting
+    from hmz.envdrivers import Check, Sandbox
+    from hmz.runtime.envdriving import hosting
 
     class Here:
         replaced = False
 
-        def __init__(self, backend: Any) -> None:
-            self.backend = backend
+        def __init__(self, driver: Any) -> None:
+            self.driver = driver
 
         async def can(self) -> frozenset[str]:
             return frozenset()

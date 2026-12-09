@@ -53,7 +53,7 @@ python -m hmz ...
 |  | `help` | Show the help of hmz or of one command. |
 |  | `update` | Update hmz to its newest release. |
 |  | `internal` | Internal commands used by Humanize; do not run directly. |
-| Other commands | `backends` | List, install and remove env backends. |
+| Other commands | `env-drivers` | List, install and remove env drivers. |
 |  | `harness-drivers` | List, install and remove harness drivers. |
 
 <!-- command list: end -->
@@ -157,12 +157,12 @@ See [Agents and harnesses](/reference/agents).
 ### Environment specs
 
 ```text
--e ROLE=BACKEND[@PROVIDER][/WORKDIR]
+-e ROLE=DRIVER[@PROVIDER][/WORKDIR]
 ```
 
 | Part | Rule |
 | --- | --- |
-| `BACKEND` | `local`, `ssh`, `docker`, `swarm`, `apple-container` or `slurm`. |
+| `DRIVER` | `local`, `ssh`, `docker`, `swarm`, `apple-container` or `slurm`. |
 | `@PROVIDER` | A runtime saved in settings. For `ssh` alone, a host in brackets: `ssh@[me@box:22]/srv`. `local` takes none. `ssh` requires one. Others default to this machine. |
 | `/WORKDIR` | The working directory. Optional only if the saved runtime sets one. `/~/...` is relative to the target's home directory. |
 
@@ -772,183 +772,6 @@ Prints that it was stopped.
 | --- | --- | --- |
 | `id` | `integer` | The conversation's number. |
 
-## hmz backends
-
-An env backend opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = "env-driver"`, found in this project's .hmz/backends, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install one with the Python packages it depends on, and remove one. Backends cannot be installed or removed while an epic is running.
-
-```text
-hmz backends list
-hmz backends show ID
-hmz backends install SOURCE [options]
-hmz backends remove ID [options]
-```
-
-### hmz backends list
-
-List the env backends.
-
-```text
-hmz backends list
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz backends list` | List the env backends. |
-| `hmz backends list --json \| jq -r '.skipped[].why'` | Print why each skipped env backend was skipped, with jq. |
-
-Under Env backends, one line per env backend: its id, where it was found, the version installed, and whether its dependencies still have to be installed; then the ones a nearer place hides, and what was skipped and why.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `backends` | `list` | The env backend each id is answered by. |
-| `backends[].id` | `string` | The id of the env backend, as `-e` names it. |
-| `backends[].name` | `string` | The name it is shown as. |
-| `backends[].description` | `string` | One line about it. |
-| `backends[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
-| `backends[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `backends[].at` | `string` | Its folder or archive. |
-| `backends[].object` | `string` | The object that implements it, `module:attr`. |
-| `backends[].env_mixins` | `list` | The env mixins it can grant. |
-| `backends[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
-| `backends[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
-| `backends[].dependencies` | `list` | The Python packages it depends on. |
-| `backends[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `backends[].url` | `string` | Where it is published, without credentials. |
-| `backends[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `backends[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `backends[].ready` | `boolean` | Whether its dependencies are installed. |
-| `shadowed` | `list` | The env backends a nearer place hides, as `backends`. |
-| `skipped` | `list` | What could not be taken, each `at` and `why`. |
-
-### hmz backends show
-
-Show one env backend.
-
-```text
-hmz backends show ID
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `ID` | The id of the env backend. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz backends show docker` | Show the env backend `docker`. |
-
-Prints the env backend's id, name and place, then its folder, object, env mixins, pool, dependencies, site and what it was installed from, and the ones of its id a nearer place hides.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `id` | `string` | The id of the env backend, as `-e` names it. |
-| `name` | `string` | The name it is shown as. |
-| `description` | `string` | One line about it. |
-| `origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
-| `verse` | `string` | The flowverse it was installed from, or empty. |
-| `at` | `string` | Its folder or archive. |
-| `object` | `string` | The object that implements it, `module:attr`. |
-| `env_mixins` | `list` | The env mixins it can grant. |
-| `pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
-| `here_default` | `boolean` | Whether it may open an env no `-e` names. |
-| `dependencies` | `list` | The Python packages it depends on. |
-| `requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `url` | `string` | Where it is published, without credentials. |
-| `installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `ready` | `boolean` | Whether its dependencies are installed. |
-| `shadowed` | `list` | The env backends of this id a nearer place hides. |
-
-### hmz backends install
-
-Copies the env backend into your own, or, for `@FLOWVERSE/ID`, into that flowverse's, and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running.
-
-```text
-hmz backends install SOURCE [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `SOURCE` | Where the env backend is: a folder or archive, `git+URL[@REF][#DIR]`, an https:// URL of an archive, or `@FLOWVERSE/ID`. |
-| `--version VERSION` | For `@FLOWVERSE/ID`, the version to install; the newest `v&lt;semver>` when not given. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz backends install ./e2b-backend` | Install the env backend in the folder `e2b-backend`. |
-| `hmz backends install @team/e2b --version v1.0.0` | Install version v1.0.0 of the env backend `e2b` from the flowverse `team`. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `touched` | `object` | The env backend installed, as `backends` lists it. |
-| `backends` | `list` | The env backend each id is answered by. |
-| `backends[].id` | `string` | The id of the env backend, as `-e` names it. |
-| `backends[].name` | `string` | The name it is shown as. |
-| `backends[].description` | `string` | One line about it. |
-| `backends[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
-| `backends[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `backends[].at` | `string` | Its folder or archive. |
-| `backends[].object` | `string` | The object that implements it, `module:attr`. |
-| `backends[].env_mixins` | `list` | The env mixins it can grant. |
-| `backends[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
-| `backends[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
-| `backends[].dependencies` | `list` | The Python packages it depends on. |
-| `backends[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `backends[].url` | `string` | Where it is published, without credentials. |
-| `backends[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `backends[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `backends[].ready` | `boolean` | Whether its dependencies are installed. |
-| `shadowed` | `list` | The env backends a nearer place hides, as `backends`. |
-| `skipped` | `list` | What could not be taken, each `at` and `why`. |
-
-### hmz backends remove
-
-Removes the nearest installed copy of the env backend, or with `@FLOWVERSE/ID` the one installed from that flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
-
-```text
-hmz backends remove ID [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `ID` | The installed env backend: its id, or `@FLOWVERSE/ID`. |
-| `-y, --yes` | Do it without asking first. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz backends remove e2b` | Remove the env backend `e2b` after confirming. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `removed` | `boolean` | Whether there was one to remove. |
-| `backends` | `list` | The env backend each id is answered by. |
-| `backends[].id` | `string` | The id of the env backend, as `-e` names it. |
-| `backends[].name` | `string` | The name it is shown as. |
-| `backends[].description` | `string` | One line about it. |
-| `backends[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
-| `backends[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `backends[].at` | `string` | Its folder or archive. |
-| `backends[].object` | `string` | The object that implements it, `module:attr`. |
-| `backends[].env_mixins` | `list` | The env mixins it can grant. |
-| `backends[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
-| `backends[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
-| `backends[].dependencies` | `list` | The Python packages it depends on. |
-| `backends[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `backends[].url` | `string` | Where it is published, without credentials. |
-| `backends[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `backends[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `backends[].ready` | `boolean` | Whether its dependencies are installed. |
-| `shadowed` | `list` | The env backends a nearer place hides, as `backends`. |
-| `skipped` | `list` | What could not be taken, each `at` and `why`. |
-
-| Status | Meaning |
-| --- | --- |
-| `1` | The daemon refused it, or you did not answer yes. |
-
 ## hmz backup
 
 A backup target is a git repository set in Settings > Backup. These commands upload an epic to targets, list targets and what one holds, and download from one.
@@ -1242,7 +1065,7 @@ hmz chat start MESSAGE [options]
 | --- | --- |
 | `MESSAGE` | The chat's first message; put `--` before a message that starts with a dash. |
 | `-a, --agent AGENT` | The agent to talk to, written HARNESS[@ACCOUNT]/MODEL[:EFFORT]; when not given, the agent remembered for the folder. |
-| `-e, --env ENV` | The environment the agent works in, written BACKEND[@RUNTIME][/DIRECTORY]; when not given, the folder itself. |
+| `-e, --env ENV` | The environment the agent works in, written DRIVER[@RUNTIME][/DIRECTORY]; when not given, the folder itself. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
 | `--no-folder` | Start the chat in no folder; the daemon makes a directory for this chat alone. |
 | `--worktree` | A new git worktree of the folder, which the folder itself is left out of. |
@@ -1351,7 +1174,7 @@ One line per chat: id, state, title.
 | `chats[].agent` | `string` | The chat's agent, written HARNESS[@ACCOUNT]/MODEL[:EFFORT]. |
 | `chats[].model` | `string` | The model the agent runs. |
 | `chats[].permission` | `string` | What the agent may change: `read-only`, `workspace-write` or `danger-full-access`. |
-| `chats[].env` | `string` | The environment the agent works in, written BACKEND[@RUNTIME][/DIRECTORY]. |
+| `chats[].env` | `string` | The environment the agent works in, written DRIVER[@RUNTIME][/DIRECTORY]. |
 | `chats[].workdir` | `string` | The directory the agent works in. |
 | `chats[].workspace` | `string` | The folder the chat is of, as an absolute path. |
 | `chats[].folderless` | `boolean` | Whether the chat is of no folder. |
@@ -1390,7 +1213,7 @@ One line per field, name then value; with `--trace`, what each harness session s
 | `agent` | `string` | The chat's agent, written HARNESS[@ACCOUNT]/MODEL[:EFFORT]. |
 | `model` | `string` | The model the agent runs. |
 | `permission` | `string` | What the agent may change: `read-only`, `workspace-write` or `danger-full-access`. |
-| `env` | `string` | The environment the agent works in, written BACKEND[@RUNTIME][/DIRECTORY]. |
+| `env` | `string` | The environment the agent works in, written DRIVER[@RUNTIME][/DIRECTORY]. |
 | `workdir` | `string` | The directory the agent works in. |
 | `workspace` | `string` | The folder the chat is of, as an absolute path. |
 | `folderless` | `boolean` | Whether the chat is of no folder. |
@@ -1439,7 +1262,7 @@ The chat's line, as `hmz chat list` prints it.
 | `agent` | `string` | The chat's agent, written HARNESS[@ACCOUNT]/MODEL[:EFFORT]. |
 | `model` | `string` | The model the agent runs. |
 | `permission` | `string` | What the agent may change: `read-only`, `workspace-write` or `danger-full-access`. |
-| `env` | `string` | The environment the agent works in, written BACKEND[@RUNTIME][/DIRECTORY]. |
+| `env` | `string` | The environment the agent works in, written DRIVER[@RUNTIME][/DIRECTORY]. |
 | `workdir` | `string` | The directory the agent works in. |
 | `workspace` | `string` | The folder the chat is of, as an absolute path. |
 | `folderless` | `boolean` | Whether the chat is of no folder. |
@@ -1499,7 +1322,7 @@ The chat's line, as `hmz chat list` prints it.
 | `agent` | `string` | The chat's agent, written HARNESS[@ACCOUNT]/MODEL[:EFFORT]. |
 | `model` | `string` | The model the agent runs. |
 | `permission` | `string` | What the agent may change: `read-only`, `workspace-write` or `danger-full-access`. |
-| `env` | `string` | The environment the agent works in, written BACKEND[@RUNTIME][/DIRECTORY]. |
+| `env` | `string` | The environment the agent works in, written DRIVER[@RUNTIME][/DIRECTORY]. |
 | `workdir` | `string` | The directory the agent works in. |
 | `workspace` | `string` | The folder the chat is of, as an absolute path. |
 | `folderless` | `boolean` | Whether the chat is of no folder. |
@@ -1536,7 +1359,7 @@ The chat's line, as `hmz chat list` prints it.
 | `agent` | `string` | The chat's agent, written HARNESS[@ACCOUNT]/MODEL[:EFFORT]. |
 | `model` | `string` | The model the agent runs. |
 | `permission` | `string` | What the agent may change: `read-only`, `workspace-write` or `danger-full-access`. |
-| `env` | `string` | The environment the agent works in, written BACKEND[@RUNTIME][/DIRECTORY]. |
+| `env` | `string` | The environment the agent works in, written DRIVER[@RUNTIME][/DIRECTORY]. |
 | `workdir` | `string` | The directory the agent works in. |
 | `workspace` | `string` | The folder the chat is of, as an absolute path. |
 | `folderless` | `boolean` | Whether the chat is of no folder. |
@@ -1636,7 +1459,7 @@ hmz chat move CHAT ENV
 | Argument or option | What it is |
 | --- | --- |
 | `CHAT` | The chat's id, as `hmz chat list` prints it. |
-| `ENV` | The environment to move to, written BACKEND[@RUNTIME][/DIRECTORY]. |
+| `ENV` | The environment to move to, written DRIVER[@RUNTIME][/DIRECTORY]. |
 
 | Example | What it does |
 | --- | --- |
@@ -1677,7 +1500,7 @@ The chat's line, as `hmz chat list` prints it.
 | `agent` | `string` | The chat's agent, written HARNESS[@ACCOUNT]/MODEL[:EFFORT]. |
 | `model` | `string` | The model the agent runs. |
 | `permission` | `string` | What the agent may change: `read-only`, `workspace-write` or `danger-full-access`. |
-| `env` | `string` | The environment the agent works in, written BACKEND[@RUNTIME][/DIRECTORY]. |
+| `env` | `string` | The environment the agent works in, written DRIVER[@RUNTIME][/DIRECTORY]. |
 | `workdir` | `string` | The directory the agent works in. |
 | `workspace` | `string` | The folder the chat is of, as an absolute path. |
 | `folderless` | `boolean` | Whether the chat is of no folder. |
@@ -2002,7 +1825,7 @@ hmz env list [options]
 | `hmz env list -w ~/project --json \| jq -r '.envs[].id'` | Print the ids of the environments of another folder's epic. |
 | `hmz env list --chat 20261124-fix-login` | List the environments of a chat. |
 
-One line per environment: id, chain, backend, working directory, what it serves, and `closed` or `unavailable` where it is.
+One line per environment: id, chain, driver, working directory, what it serves, and `closed` or `unavailable` where it is.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
@@ -2014,7 +1837,7 @@ One line per environment: id, chain, backend, working directory, what it serves,
 | `envs[].chain` | `string` | Its label: its role followed by each derivation that made it. |
 | `envs[].parent` | `string\|null` | The id of the environment it was derived from, or null for a root environment. |
 | `envs[].run` | `integer` | The number of the epic it belongs to. |
-| `envs[].backend` | `string` | Its kind, such as `local`, `docker` or `ssh`. |
+| `envs[].driver` | `string` | Its kind, such as `local`, `docker` or `ssh`. |
 | `envs[].provider` | `string` | The runtime it is on. |
 | `envs[].workdir` | `string` | Its working directory, on its own machine. |
 | `envs[].available` | `boolean` | Whether it can be reached at all. |
@@ -2710,6 +2533,183 @@ Prints `Closed.`.
 | --- | --- | --- |
 | `term` | `string` | The id of the terminal that was closed. |
 
+## hmz env-drivers
+
+An env driver opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = "env-driver"`, found in this project's .hmz/envdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running.
+
+```text
+hmz env-drivers list
+hmz env-drivers show ID
+hmz env-drivers install SOURCE [options]
+hmz env-drivers remove ID [options]
+```
+
+### hmz env-drivers list
+
+List the env drivers.
+
+```text
+hmz env-drivers list
+```
+
+| Example | What it does |
+| --- | --- |
+| `hmz env-drivers list` | List the env drivers. |
+| `hmz env-drivers list --json \| jq -r '.skipped[].why'` | Print why each skipped env driver was skipped, with jq. |
+
+Under Env drivers, one line per env driver: its id, where it was found, the version installed, and whether its dependencies still have to be installed; then the ones a nearer place hides, and what was skipped and why.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `env_drivers` | `list` | The env driver each id is answered by. |
+| `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
+| `env_drivers[].name` | `string` | The name it is shown as. |
+| `env_drivers[].description` | `string` | One line about it. |
+| `env_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `env_drivers[].at` | `string` | Its folder or archive. |
+| `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
+| `env_drivers[].env_mixins` | `list` | The env mixins it can grant. |
+| `env_drivers[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
+| `env_drivers[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
+| `env_drivers[].dependencies` | `list` | The Python packages it depends on. |
+| `env_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `env_drivers[].url` | `string` | Where it is published, without credentials. |
+| `env_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `env_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `env_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
+| `shadowed` | `list` | The env drivers a nearer place hides, as `env_drivers`. |
+| `skipped` | `list` | What could not be taken, each `at` and `why`. |
+
+### hmz env-drivers show
+
+Show one env driver.
+
+```text
+hmz env-drivers show ID
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `ID` | The id of the env driver. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz env-drivers show docker` | Show the env driver `docker`. |
+
+Prints the env driver's id, name and place, then its folder, object, env mixins, pool, dependencies, site and what it was installed from, and the ones of its id a nearer place hides.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `id` | `string` | The id of the env driver, as `-e` names it. |
+| `name` | `string` | The name it is shown as. |
+| `description` | `string` | One line about it. |
+| `origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `verse` | `string` | The flowverse it was installed from, or empty. |
+| `at` | `string` | Its folder or archive. |
+| `object` | `string` | The object that implements it, `module:attr`. |
+| `env_mixins` | `list` | The env mixins it can grant. |
+| `pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
+| `here_default` | `boolean` | Whether it may open an env no `-e` names. |
+| `dependencies` | `list` | The Python packages it depends on. |
+| `requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `url` | `string` | Where it is published, without credentials. |
+| `installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `ready` | `boolean` | Whether its dependencies are installed. |
+| `shadowed` | `list` | The env drivers of this id a nearer place hides. |
+
+### hmz env-drivers install
+
+Copies the env driver into your own, or, for `@FLOWVERSE/ID`, into that flowverse's, and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running.
+
+```text
+hmz env-drivers install SOURCE [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `SOURCE` | Where the env driver is: a folder or archive, `git+URL[@REF][#DIR]`, an https:// URL of an archive, or `@FLOWVERSE/ID`. |
+| `--version VERSION` | For `@FLOWVERSE/ID`, the version to install; the newest `v&lt;semver>` when not given. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz env-drivers install ./e2b-driver` | Install the env driver in the folder `e2b-driver`. |
+| `hmz env-drivers install @team/e2b --version v1.0.0` | Install version v1.0.0 of the env driver `e2b` from the flowverse `team`. |
+
+Prints what was done, in one line.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `said` | `string` | What was done, in words. |
+| `touched` | `object` | The env driver installed, as `env_drivers` lists it. |
+| `env_drivers` | `list` | The env driver each id is answered by. |
+| `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
+| `env_drivers[].name` | `string` | The name it is shown as. |
+| `env_drivers[].description` | `string` | One line about it. |
+| `env_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `env_drivers[].at` | `string` | Its folder or archive. |
+| `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
+| `env_drivers[].env_mixins` | `list` | The env mixins it can grant. |
+| `env_drivers[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
+| `env_drivers[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
+| `env_drivers[].dependencies` | `list` | The Python packages it depends on. |
+| `env_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `env_drivers[].url` | `string` | Where it is published, without credentials. |
+| `env_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `env_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `env_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
+| `shadowed` | `list` | The env drivers a nearer place hides, as `env_drivers`. |
+| `skipped` | `list` | What could not be taken, each `at` and `why`. |
+
+### hmz env-drivers remove
+
+Removes the nearest installed copy of the env driver, or with `@FLOWVERSE/ID` the one installed from that flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
+
+```text
+hmz env-drivers remove ID [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `ID` | The installed env driver: its id, or `@FLOWVERSE/ID`. |
+| `-y, --yes` | Do it without asking first. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz env-drivers remove e2b` | Remove the env driver `e2b` after confirming. |
+
+Prints what was done, in one line.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `said` | `string` | What was done, in words. |
+| `removed` | `boolean` | Whether there was one to remove. |
+| `env_drivers` | `list` | The env driver each id is answered by. |
+| `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
+| `env_drivers[].name` | `string` | The name it is shown as. |
+| `env_drivers[].description` | `string` | One line about it. |
+| `env_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `env_drivers[].at` | `string` | Its folder or archive. |
+| `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
+| `env_drivers[].env_mixins` | `list` | The env mixins it can grant. |
+| `env_drivers[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
+| `env_drivers[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
+| `env_drivers[].dependencies` | `list` | The Python packages it depends on. |
+| `env_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `env_drivers[].url` | `string` | Where it is published, without credentials. |
+| `env_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `env_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `env_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
+| `shadowed` | `list` | The env drivers a nearer place hides, as `env_drivers`. |
+| `skipped` | `list` | What could not be taken, each `at` and `why`. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | The daemon refused it, or you did not answer yes. |
+
 ## hmz epic
 
 An epic is one run of a flow, held by the daemon on a host of its workspace. These commands start one, follow it, say lines to its agents, answer its questions and stop it. Each names the epic by `--workspace` and `--slot`; without them, the epic of the current directory's own host.
@@ -2742,7 +2742,7 @@ hmz epic start FLOW [TASK] [options]
 | `FLOW` | The flow to run: an installed flow's name, a path or a ref. |
 | `TASK` | What the epic is to do. |
 | `-a, --agents ROLE=SPEC` | What an agent role runs, as `&lt;harness>[@&lt;account>]/&lt;model>[:&lt;effort>]` or a nous name. May be given more than once. |
-| `-e, --envs ROLE=SPEC` | Where an environment role is, as `&lt;backend>[@&lt;runtime>][/&lt;directory>]`. May be given more than once. |
+| `-e, --envs ROLE=SPEC` | Where an environment role is, as `&lt;driver>[@&lt;runtime>][/&lt;directory>]`. May be given more than once. |
 | `-p, --params KEY=VALUE` | A param of the flow, or a limit of the budget as `budget.cost=5`, `budget.duration=30m` or `budget.output_tokens=200k`. May be given more than once. |
 | `--resume` | Pick up the newest epic of this flow in the workspace. |
 | `--resume-from EPIC` | Pick up this epic, named as `hmz runs list` prints it. |
@@ -3196,7 +3196,7 @@ The flow's name and description, its ref, whether it is resumable, each agent ro
 | `envs[].memory` | `string\|null` | How much memory the role asks for, or null. |
 | `envs[].gpu` | `number\|null` | How many GPUs the role asks for, or null. |
 | `envs[].image` | `string\|null` | The image the role asks for, or null. |
-| `envs[].backend` | `string` | The only backend that can fill the role, or empty for any. |
+| `envs[].driver` | `string` | The only env driver that can fill the role, or empty for any. |
 | `envs[].pool` | `boolean` | Whether the role is a pool the flow acquires environments from as it goes. |
 | `envs[].max_cpu` | `number\|null` | For a pool, the most CPUs one acquire may ask for, or null. |
 | `envs[].total_cpu` | `number\|null` | For a pool, the most CPUs its environments may ask for together, or null. |
@@ -3210,7 +3210,7 @@ The flow's name and description, its ref, whether it is resumable, each agent ro
 
 ### hmz flows backends
 
-Lists what can fill an agent role on the daemon's machine, each written as `-a ROLE=` takes it: `HARNESS/MODEL` for this machine's own sign-in, `HARNESS@ACCOUNT/MODEL` for an account; an effort goes after the model as `:EFFORT`. Also lists the harnesses not installed and the backends an environment can be put on.
+Lists what can fill an agent role on the daemon's machine, each written as `-a ROLE=` takes it: `HARNESS/MODEL` for this machine's own sign-in, `HARNESS@ACCOUNT/MODEL` for an account; an effort goes after the model as `:EFFORT`. Also lists the harnesses not installed and the env drivers an environment can be put on.
 
 ```text
 hmz flows backends
@@ -3221,7 +3221,7 @@ hmz flows backends
 | `hmz flows backends` | List every harness, account and model that can fill an agent role. |
 | `hmz flows backends --json \| jq -r '.clis \| keys[]'` | Print the names of the installed harnesses, with jq. |
 
-Under Installed, one line per harness, account and model, written as `-a` takes it, then the efforts the model takes; under Not installed, the same for harnesses that can be installed; under environments, the backends `-e` takes.
+Under Installed, one line per harness, account and model, written as `-a` takes it, then the efforts the model takes; under Not installed, the same for harnesses that can be installed; under environments, the env drivers `-e` takes.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
@@ -3233,7 +3233,7 @@ Under Installed, one line per harness, account and model, written as `-a` takes 
 | `clis.&lt;harness>.ready` | `boolean` | Whether the harness may be picked to fall back on without anyone picking it. |
 | `installable` | `object` | The harnesses that can be installed, by name, each a list of models with `name` and `efforts`. |
 | `adding` | `object` | Every harness hmz drives, by name, to what is missing for it and the command that adds it. |
-| `envs` | `list` | The backends an environment can be put on, as `-e` writes each. |
+| `envs` | `list` | The env drivers an environment can be put on, as `-e` writes each. |
 
 ### hmz flows check
 
@@ -3321,7 +3321,7 @@ One line saying the set-up was saved.
 | `envs[].memory` | `string\|null` | How much memory the role asks for, or null. |
 | `envs[].gpu` | `number\|null` | How many GPUs the role asks for, or null. |
 | `envs[].image` | `string\|null` | The image the role asks for, or null. |
-| `envs[].backend` | `string` | The only backend that can fill the role, or empty for any. |
+| `envs[].driver` | `string` | The only env driver that can fill the role, or empty for any. |
 | `envs[].pool` | `boolean` | Whether the role is a pool the flow acquires environments from as it goes. |
 | `envs[].max_cpu` | `number\|null` | For a pool, the most CPUs one acquire may ask for, or null. |
 | `envs[].total_cpu` | `number\|null` | For a pool, the most CPUs its environments may ask for together, or null. |
@@ -3707,7 +3707,7 @@ Prints what was done, in one line.
 
 ## hmz harness-drivers
 
-A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = "harness-driver"`, found in this project's .hmz/harness-drivers, your own, those installed from a flowverse and Humanize's own, the nearest first; Humanize's own drivers that are not packages yet are listed as legacy. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.
+A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = "harness-driver"`, found in this project's .hmz/harnessdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first; Humanize's own drivers that are not packages yet are listed as legacy. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.
 
 ```text
 hmz harness-drivers list
@@ -3727,32 +3727,32 @@ hmz harness-drivers list
 | Example | What it does |
 | --- | --- |
 | `hmz harness-drivers list` | List the harness drivers. |
-| `hmz harness-drivers list --json \| jq -r '.drivers[].name'` | Print the product each harness driver drives, with jq. |
+| `hmz harness-drivers list --json \| jq -r '.harness_drivers[].name'` | Print the product each harness driver drives, with jq. |
 
 Under Harness drivers, one line per driver: its id, the product it drives, where it was found, the version installed, and whether it does not load or its dependencies still have to be installed; then the packages a nearer place hides, and what was skipped and why.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `drivers` | `list` | Every harness driver, the nearest package of each id first. |
-| `drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
-| `drivers[].name` | `string` | The product it drives. |
-| `drivers[].description` | `string` | One line about it. |
-| `drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package. |
-| `drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `drivers[].at` | `string` | Its folder or archive, or empty for a legacy one. |
-| `drivers[].object` | `string` | The object that implements it, `module:attr`. |
-| `drivers[].aliases` | `list` | The other names `-a` may call it by. |
-| `drivers[].agent_mixins` | `list` | The agent mixins it serves. |
-| `drivers[].reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
-| `drivers[].environment` | `boolean` | Whether its turns work in an environment. |
-| `drivers[].dependencies` | `list` | The Python packages it depends on. |
-| `drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `drivers[].url` | `string` | Where it is published, without credentials. |
-| `drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `drivers[].ready` | `boolean` | Whether its dependencies are installed. |
-| `drivers[].loads` | `boolean` | Whether its object imports and is a harness driver. |
-| `drivers[].error` | `string` | Why it does not load, or empty. |
+| `harness_drivers` | `list` | Every harness driver, the nearest package of each id first. |
+| `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
+| `harness_drivers[].name` | `string` | The product it drives. |
+| `harness_drivers[].description` | `string` | One line about it. |
+| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package. |
+| `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `harness_drivers[].at` | `string` | Its folder or archive, or empty for a legacy one. |
+| `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
+| `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
+| `harness_drivers[].agent_mixins` | `list` | The agent mixins it serves. |
+| `harness_drivers[].reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
+| `harness_drivers[].environment` | `boolean` | Whether its turns work in an environment. |
+| `harness_drivers[].dependencies` | `list` | The Python packages it depends on. |
+| `harness_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `harness_drivers[].url` | `string` | Where it is published, without credentials. |
+| `harness_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `harness_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `harness_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
+| `harness_drivers[].loads` | `boolean` | Whether its object imports and is a harness driver. |
+| `harness_drivers[].error` | `string` | Why it does not load, or empty. |
 | `shadowed` | `list` | The harness driver packages a nearer place hides. |
 | `skipped` | `list` | What could not be taken, each `at` and `why`. |
 
@@ -3819,26 +3819,26 @@ Prints what was done, in one line.
 | --- | --- | --- |
 | `said` | `string` | What was done, in words. |
 | `touched` | `object` | The harness driver installed, as `drivers` lists it. |
-| `drivers` | `list` | Every harness driver, the nearest package of each id first. |
-| `drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
-| `drivers[].name` | `string` | The product it drives. |
-| `drivers[].description` | `string` | One line about it. |
-| `drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package. |
-| `drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `drivers[].at` | `string` | Its folder or archive, or empty for a legacy one. |
-| `drivers[].object` | `string` | The object that implements it, `module:attr`. |
-| `drivers[].aliases` | `list` | The other names `-a` may call it by. |
-| `drivers[].agent_mixins` | `list` | The agent mixins it serves. |
-| `drivers[].reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
-| `drivers[].environment` | `boolean` | Whether its turns work in an environment. |
-| `drivers[].dependencies` | `list` | The Python packages it depends on. |
-| `drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `drivers[].url` | `string` | Where it is published, without credentials. |
-| `drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `drivers[].ready` | `boolean` | Whether its dependencies are installed. |
-| `drivers[].loads` | `boolean` | Whether its object imports and is a harness driver. |
-| `drivers[].error` | `string` | Why it does not load, or empty. |
+| `harness_drivers` | `list` | Every harness driver, the nearest package of each id first. |
+| `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
+| `harness_drivers[].name` | `string` | The product it drives. |
+| `harness_drivers[].description` | `string` | One line about it. |
+| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package. |
+| `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `harness_drivers[].at` | `string` | Its folder or archive, or empty for a legacy one. |
+| `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
+| `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
+| `harness_drivers[].agent_mixins` | `list` | The agent mixins it serves. |
+| `harness_drivers[].reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
+| `harness_drivers[].environment` | `boolean` | Whether its turns work in an environment. |
+| `harness_drivers[].dependencies` | `list` | The Python packages it depends on. |
+| `harness_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `harness_drivers[].url` | `string` | Where it is published, without credentials. |
+| `harness_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `harness_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `harness_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
+| `harness_drivers[].loads` | `boolean` | Whether its object imports and is a harness driver. |
+| `harness_drivers[].error` | `string` | Why it does not load, or empty. |
 | `shadowed` | `list` | The harness driver packages a nearer place hides. |
 | `skipped` | `list` | What could not be taken, each `at` and `why`. |
 
@@ -3865,26 +3865,26 @@ Prints what was done, in one line.
 | --- | --- | --- |
 | `said` | `string` | What was done, in words. |
 | `removed` | `boolean` | Whether there was one to remove. |
-| `drivers` | `list` | Every harness driver, the nearest package of each id first. |
-| `drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
-| `drivers[].name` | `string` | The product it drives. |
-| `drivers[].description` | `string` | One line about it. |
-| `drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package. |
-| `drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `drivers[].at` | `string` | Its folder or archive, or empty for a legacy one. |
-| `drivers[].object` | `string` | The object that implements it, `module:attr`. |
-| `drivers[].aliases` | `list` | The other names `-a` may call it by. |
-| `drivers[].agent_mixins` | `list` | The agent mixins it serves. |
-| `drivers[].reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
-| `drivers[].environment` | `boolean` | Whether its turns work in an environment. |
-| `drivers[].dependencies` | `list` | The Python packages it depends on. |
-| `drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `drivers[].url` | `string` | Where it is published, without credentials. |
-| `drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `drivers[].ready` | `boolean` | Whether its dependencies are installed. |
-| `drivers[].loads` | `boolean` | Whether its object imports and is a harness driver. |
-| `drivers[].error` | `string` | Why it does not load, or empty. |
+| `harness_drivers` | `list` | Every harness driver, the nearest package of each id first. |
+| `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
+| `harness_drivers[].name` | `string` | The product it drives. |
+| `harness_drivers[].description` | `string` | One line about it. |
+| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, `builtin`, or `legacy` for one of Humanize's own that is not a package. |
+| `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `harness_drivers[].at` | `string` | Its folder or archive, or empty for a legacy one. |
+| `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
+| `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
+| `harness_drivers[].agent_mixins` | `list` | The agent mixins it serves. |
+| `harness_drivers[].reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
+| `harness_drivers[].environment` | `boolean` | Whether its turns work in an environment. |
+| `harness_drivers[].dependencies` | `list` | The Python packages it depends on. |
+| `harness_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `harness_drivers[].url` | `string` | Where it is published, without credentials. |
+| `harness_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `harness_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `harness_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
+| `harness_drivers[].loads` | `boolean` | Whether its object imports and is a harness driver. |
+| `harness_drivers[].error` | `string` | Why it does not load, or empty. |
 | `shadowed` | `list` | The harness driver packages a nearer place hides. |
 | `skipped` | `list` | What could not be taken, each `at` and `why`. |
 
@@ -4690,17 +4690,17 @@ A table of flows, costliest first, a table of the days something ran, then the t
 
 ## hmz runtimes
 
-A runtime is a machine an environment runs on, other than the daemon's own, of any env backend. `-e` of `hmz exec` and `hmz chat` names it as `&lt;backend>@&lt;name>`.
+A runtime is a machine an environment runs on, other than the daemon's own, of any env driver. `-e` of `hmz exec` and `hmz chat` names it as `&lt;driver>@&lt;name>`.
 
 ```text
 hmz runtimes list
-hmz runtimes backends
-hmz runtimes show BACKEND [NAME]
-hmz runtimes add BACKEND NAME [FIELD=VALUE...] [options]
-hmz runtimes remove BACKEND NAME
-hmz runtimes check BACKEND NAME
-hmz runtimes discover BACKEND [options]
-hmz runtimes import BACKEND [NAME...] [options]
+hmz runtimes drivers
+hmz runtimes show DRIVER [NAME]
+hmz runtimes add DRIVER NAME [FIELD=VALUE...] [options]
+hmz runtimes remove DRIVER NAME
+hmz runtimes check DRIVER NAME
+hmz runtimes discover DRIVER [options]
+hmz runtimes import DRIVER [NAME...] [options]
 ```
 
 ### hmz runtimes list
@@ -4716,53 +4716,53 @@ hmz runtimes list
 | `hmz runtimes list` | List the runtimes. |
 | `hmz runtimes list --json \| jq '.runtimes[].config'` | Print the config of every runtime. |
 
-A first line for the daemon's own machine (`local` and its host name), then one line per runtime: backend, name, and how it was made.
+A first line for the daemon's own machine (`local` and its host name), then one line per runtime: driver, name, and how it was made.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `local` | `object` | The daemon's own machine, where work runs that names no runtime: host, system, machine, cpus, and memory in bytes. |
 | `runtimes` | `list` | Every runtime written down after this command, in the daemon's order. |
-| `runtimes[].backend` | `string` | The env backend the runtime is of, by id. |
+| `runtimes[].driver` | `string` | The env driver the runtime is of, by id. |
 | `runtimes[].name` | `string` | The name the runtime is written down under. |
-| `runtimes[].config` | `object` | Its settings as its backend's Config reads them; `made` among them for a backend that keeps how it was made. |
+| `runtimes[].config` | `object` | Its settings as its driver's Config reads them; `made` among them for a driver that keeps how it was made. |
 | `runtimes[].workdir` | `string` | Where an environment naming it with no directory works, or empty. |
-| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;backend>:&lt;name>`. |
+| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;driver>:&lt;name>`. |
 
-### hmz runtimes backends
+### hmz runtimes drivers
 
-Every env backend the daemon finds but `local`, built in or installed, with the JSON Schema of the config a runtime of it takes.
+Every env driver the daemon finds but `local`, built in or installed, with the JSON Schema of the config a runtime of it takes.
 
 ```text
-hmz runtimes backends
+hmz runtimes drivers
 ```
 
 | Example | What it does |
 | --- | --- |
-| `hmz runtimes backends` | List the backends. |
-| `hmz runtimes backends --json \| jq '.backends[] \| select(.id == "docker") \| .schema'` | Print the schema of a docker runtime's config. |
+| `hmz runtimes drivers` | List the drivers. |
+| `hmz runtimes drivers --json \| jq '.env_drivers[] \| select(.id == "docker") \| .schema'` | Print the schema of a docker runtime's config. |
 
-One line per backend: its id, where it was found, what it is, and `discovers` where it finds runtimes set up already.
+One line per driver: its id, where it was found, what it is, and `discovers` where it finds runtimes set up already.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `backends` | `list` | Every backend, by id. |
-| `backends[].id` | `string` | What `-e` names it by. |
-| `backends[].source` | `string` | Where it was found: builtin, local, user or flowverse. |
-| `backends[].schema` | `object\|null` | The JSON Schema of its Config, with form hints; null where its host could not say, as `error` says. |
-| `backends[].discovers` | `boolean` | Whether `hmz runtimes discover` finds runtimes of it. |
+| `env_drivers` | `list` | Every driver, by id. |
+| `env_drivers[].id` | `string` | What `-e` names it by. |
+| `env_drivers[].source` | `string` | Where it was found: builtin, local, user or flowverse. |
+| `env_drivers[].schema` | `object\|null` | The JSON Schema of its Config, with form hints; null where its host could not say, as `error` says. |
+| `env_drivers[].discovers` | `boolean` | Whether `hmz runtimes discover` finds runtimes of it. |
 
 ### hmz runtimes show
 
-Prints one runtime's fields as lines `field=value`, the form `add` takes. Without NAME, prints the fields a runtime of the backend takes, with their defaults.
+Prints one runtime's fields as lines `field=value`, the form `add` takes. Without NAME, prints the fields a runtime of the driver takes, with their defaults.
 
 ```text
-hmz runtimes show BACKEND [NAME]
+hmz runtimes show DRIVER [NAME]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `BACKEND` | The env backend the runtime is of, by id, as `hmz runtimes backends` lists them. |
-| `NAME` | The runtime to print; left out, the fields a new runtime of the backend takes. |
+| `DRIVER` | The env driver the runtime is of, by id, as `hmz runtimes drivers` lists them. |
+| `NAME` | The runtime to print; left out, the fields a new runtime of the driver takes. |
 
 | Example | What it does |
 | --- | --- |
@@ -4773,24 +4773,24 @@ One line per field, `field=value`; a list or a mapping is written as JSON.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `backend` | `string` | The env backend, by id. |
-| `name` | `string\|null` | The runtime's name, or null where only a backend was named. |
+| `driver` | `string` | The env driver, by id. |
+| `name` | `string\|null` | The runtime's name, or null where only a driver was named. |
 | `fields` | `object` | Every field of the runtime by name -- its config's, then workdir and fallback -- those it does not set at their defaults. |
 
 ### hmz runtimes add
 
-Writes a runtime down, its fields checked by its backend's config. A name already written is refused unless `--replace` is given, which keeps the fields this line does not set.
+Writes a runtime down, its fields checked by its driver's config. A name already written is refused unless `--replace` is given, which keeps the fields this line does not set.
 
 ```text
-hmz runtimes add BACKEND NAME [FIELD=VALUE...] [options]
+hmz runtimes add DRIVER NAME [FIELD=VALUE...] [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `BACKEND` | The env backend the runtime is of, by id, as `hmz runtimes backends` lists them. |
+| `DRIVER` | The env driver the runtime is of, by id, as `hmz runtimes drivers` lists them. |
 | `NAME` | The name the runtime is written down under, as `hmz runtimes list` prints it. |
-| `FIELD=VALUE` | One field of the runtime, as `hmz runtimes show BACKEND` lists them; repeat for each list item, and write `FIELD=KEY=VALUE` for each pair of a mapping. |
-| `--replace` | Change the runtime already written under this backend and name, keeping the fields this line does not set. |
+| `FIELD=VALUE` | One field of the runtime, as `hmz runtimes show DRIVER` lists them; repeat for each list item, and write `FIELD=KEY=VALUE` for each pair of a mapping. |
+| `--replace` | Change the runtime already written under this driver and name, keeping the fields this line does not set. |
 
 | Example | What it does |
 | --- | --- |
@@ -4804,11 +4804,11 @@ The one word `Saved`.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `runtimes` | `list` | Every runtime written down after this command, in the daemon's order. |
-| `runtimes[].backend` | `string` | The env backend the runtime is of, by id. |
+| `runtimes[].driver` | `string` | The env driver the runtime is of, by id. |
 | `runtimes[].name` | `string` | The name the runtime is written down under. |
-| `runtimes[].config` | `object` | Its settings as its backend's Config reads them; `made` among them for a backend that keeps how it was made. |
+| `runtimes[].config` | `object` | Its settings as its driver's Config reads them; `made` among them for a driver that keeps how it was made. |
 | `runtimes[].workdir` | `string` | Where an environment naming it with no directory works, or empty. |
-| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;backend>:&lt;name>`. |
+| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;driver>:&lt;name>`. |
 | `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
 | `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
 | `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
@@ -4824,12 +4824,12 @@ The one word `Saved`.
 Remove one runtime.
 
 ```text
-hmz runtimes remove BACKEND NAME
+hmz runtimes remove DRIVER NAME
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `BACKEND` | The env backend the runtime is of, by id, as `hmz runtimes backends` lists them. |
+| `DRIVER` | The env driver the runtime is of, by id, as `hmz runtimes drivers` lists them. |
 | `NAME` | The name the runtime is written down under, as `hmz runtimes list` prints it. |
 
 | Example | What it does |
@@ -4841,23 +4841,23 @@ The one word `Removed`.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `runtimes` | `list` | Every runtime written down after this command, in the daemon's order. |
-| `runtimes[].backend` | `string` | The env backend the runtime is of, by id. |
+| `runtimes[].driver` | `string` | The env driver the runtime is of, by id. |
 | `runtimes[].name` | `string` | The name the runtime is written down under. |
-| `runtimes[].config` | `object` | Its settings as its backend's Config reads them; `made` among them for a backend that keeps how it was made. |
+| `runtimes[].config` | `object` | Its settings as its driver's Config reads them; `made` among them for a driver that keeps how it was made. |
 | `runtimes[].workdir` | `string` | Where an environment naming it with no directory works, or empty. |
-| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;backend>:&lt;name>`. |
+| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;driver>:&lt;name>`. |
 
 ### hmz runtimes check
 
-Has the runtime's backend check it, as an environment put on it would be reached, and prints what it has: CPUs, memory, GPUs, version, and what it is short of.
+Has the runtime's driver check it, as an environment put on it would be reached, and prints what it has: CPUs, memory, GPUs, version, and what it is short of.
 
 ```text
-hmz runtimes check BACKEND NAME
+hmz runtimes check DRIVER NAME
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `BACKEND` | The env backend the runtime is of, by id, as `hmz runtimes backends` lists them. |
+| `DRIVER` | The env driver the runtime is of, by id, as `hmz runtimes drivers` lists them. |
 | `NAME` | The name the runtime is written down under, as `hmz runtimes list` prints it. |
 
 | Example | What it does |
@@ -4870,15 +4870,15 @@ One line per field of the answer: the field's name, then its value.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `reached` | `boolean` | Whether the runtime answered: usable, or able to say what it has. |
-| `said` | `string` | The line its backend's check said: why it is not usable, or what it found. |
-| `home` | `string` | The home directory of the login, where the backend says. |
+| `said` | `string` | The line its driver's check said: why it is not usable, or what it found. |
+| `home` | `string` | The home directory of the login, where the driver says. |
 | `cpus` | `number` | How many CPUs it has. |
 | `memory` | `integer` | Its memory in bytes. |
 | `gpus` | `list` | Its GPUs, by device id. |
-| `usable` | `list\|null` | The GPUs that answer, where the backend could ask; null where it could not. |
+| `usable` | `list\|null` | The GPUs that answer, where the driver could ask; null where it could not. |
 | `gpu_memory` | `integer` | The memory of its smallest GPU in bytes, or 0 where unknown. |
 | `runtimes` | `list` | What a machine may run under, as a docker daemon's OCI runtimes, the default first. |
-| `version` | `string` | The version of what answered, as its backend says it. |
+| `version` | `string` | The version of what answered, as its driver says it. |
 | `short` | `list` | What the runtime was written down as handing out that it has not got. |
 | `nodes` | `list` | The host names of a swarm's or a Slurm partition's nodes that can be given work. |
 
@@ -4888,16 +4888,16 @@ One line per field of the answer: the field's name, then its value.
 
 ### hmz runtimes discover
 
-Asks the backend for the runtimes it finds on the daemon's machine -- for ssh, the hosts of the SSH config -- each as it would be saved.
+Asks the driver for the runtimes it finds on the daemon's machine -- for ssh, the hosts of the SSH config -- each as it would be saved.
 
 ```text
-hmz runtimes discover BACKEND [options]
+hmz runtimes discover DRIVER [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `BACKEND` | The env backend the runtime is of, by id, as `hmz runtimes backends` lists them. |
-| `--source PATH` | Where the backend looks, on the daemon's machine: for ssh, an ssh config file in place of ~/.ssh/config. |
+| `DRIVER` | The env driver the runtime is of, by id, as `hmz runtimes drivers` lists them. |
+| `--source PATH` | Where the driver looks, on the daemon's machine: for ssh, an ssh config file in place of ~/.ssh/config. |
 
 | Example | What it does |
 | --- | --- |
@@ -4915,18 +4915,18 @@ One line per runtime found: its name, what it was found with, and `Saved` where 
 
 ### hmz runtimes import
 
-Save the runtimes a backend finds as runtimes.
+Save the runtimes a driver finds as runtimes.
 
 ```text
-hmz runtimes import BACKEND [NAME...] [options]
+hmz runtimes import DRIVER [NAME...] [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `BACKEND` | The env backend the runtime is of, by id, as `hmz runtimes backends` lists them. |
+| `DRIVER` | The env driver the runtime is of, by id, as `hmz runtimes drivers` lists them. |
 | `NAME` | The runtimes to import, each by its name or, for ssh, its Host, as `hmz runtimes discover` prints them; none for all. |
-| `--source PATH` | Where the backend looks, on the daemon's machine: for ssh, an ssh config file in place of ~/.ssh/config. |
-| `--update` | Write a runtime imported before again, as the backend finds it now; one typed in is left alone. |
+| `--source PATH` | Where the driver looks, on the daemon's machine: for ssh, an ssh config file in place of ~/.ssh/config. |
+| `--update` | Write a runtime imported before again, as the driver finds it now; one typed in is left alone. |
 
 | Example | What it does |
 | --- | --- |
@@ -4938,11 +4938,11 @@ The one word `Imported`.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `runtimes` | `list` | Every runtime written down after this command, in the daemon's order. |
-| `runtimes[].backend` | `string` | The env backend the runtime is of, by id. |
+| `runtimes[].driver` | `string` | The env driver the runtime is of, by id. |
 | `runtimes[].name` | `string` | The name the runtime is written down under. |
-| `runtimes[].config` | `object` | Its settings as its backend's Config reads them; `made` among them for a backend that keeps how it was made. |
+| `runtimes[].config` | `object` | Its settings as its driver's Config reads them; `made` among them for a driver that keeps how it was made. |
 | `runtimes[].workdir` | `string` | Where an environment naming it with no directory works, or empty. |
-| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;backend>:&lt;name>`. |
+| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;driver>:&lt;name>`. |
 | `daemons` | `list` | With `--daemon` given more than once, one entry per daemon in the order named, in place of the fields above. |
 | `daemons[].daemon` | `string` | The daemon, as `--daemon` named it. |
 | `daemons[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |

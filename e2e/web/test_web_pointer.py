@@ -128,9 +128,9 @@ def test_a_runtime_is_set_up_field_by_field(project: Path, engine: str) -> None:
         go(page, "/settings/runtimes")
         # Read whole -- what is saved and what the SSH config names -- before anything is typed.
         expect(
-            page.locator("[data-hmz=discover-runtimes] #discover-backend")
+            page.locator("[data-hmz=discover-runtimes] #discover-driver")
         ).to_be_visible()
-        page.locator("#runtime-backend").select_option("ssh")
+        page.locator("#runtime-driver").select_option("ssh")
         page.locator("#runtime-name").fill("box")
         page.locator("#runtime-host").fill("box.example")
         page.get_by_role("button", name="Browse for Identity file").click()

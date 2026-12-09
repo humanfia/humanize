@@ -22,7 +22,7 @@ A group of declared commands (see *hmz*(1)) on harness drivers, each driving
 one coding agent CLI, the _ID_ of *-a* _ROLE_*=*_ID_*/*_MODEL_. A harness driver
 package is a directory or archive (.zip, .tar, .tar.gz, .tgz, .tar.xz) whose
 root *hmz.toml* says *type = "harness-driver"*. Packages are found in four
-places, the nearest first: *local*, _.hmz/harness-drivers/_ of the current
+places, the nearest first: *local*, _.hmz/harnessdrivers/_ of the current
 directory; *user*, the daemon's user harness drivers; *flowverse*, those
 installed out of a flowverse; and *builtin*, those shipped in hmz. A name -- an
 _ID_ or one of a package's *aliases* -- is answered by the nearest place
@@ -85,18 +85,18 @@ None.
 
 On the daemon's machine:
 
-_WORKSPACE/.hmz/harness-drivers/_
+_WORKSPACE/.hmz/harnessdrivers/_
 	The workspace's own harness driver packages, read where they stand.
 
-_${XDG_DATA_HOME}/hmz/harness-drivers/ID/_
+_${XDG_DATA_HOME}/hmz/harnessdrivers/ID/_
 	A harness driver package *install* put there from a path or a URL, with
 	its *.installed.json*. One placed under
-	_${XDG_DATA_HOME}/hmz/harness-drivers/_ by hand is found too.
+	_${XDG_DATA_HOME}/hmz/harnessdrivers/_ by hand is found too.
 
 _${XDG_DATA_HOME}/hmz/flowverses/VERSE/harness-drivers/ID/_
 	A harness driver package placed in the flowverse _VERSE_'s directory.
 
-_${XDG_CACHE_HOME}/hmz/harness-drivers/ID/DIGEST/site/_
+_${XDG_CACHE_HOME}/hmz/harnessdrivers/ID/DIGEST/site/_
 	The Python packages a driver's *dependencies* name, by a digest of them
 	and the Python they were installed for.
 

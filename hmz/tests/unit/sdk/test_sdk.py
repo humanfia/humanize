@@ -10,7 +10,7 @@ import hmz.runtime.flowing.fakes
 import hmz.runtime.flowing.spi
 import hmz.sdk
 import hmz.sdk.accounts
-import hmz.sdk.backends
+import hmz.sdk.envdrivers
 import hmz.sdk.epics
 import hmz.sdk.flows
 import hmz.sdk.harnessdrivers
@@ -32,7 +32,7 @@ import hmz.sdk.runtimes
         ("Refused", hmz.model),
         ("Run", hmz.sdk.running),
         ("Runtimes", hmz.sdk.runtimes),
-        ("EnvBackends", hmz.sdk.backends),
+        ("EnvDrivers", hmz.sdk.envdrivers),
         ("HarnessDrivers", hmz.sdk.harnessdrivers),
     ],
 )
@@ -44,7 +44,7 @@ def test_all_is_exactly_the_thirteen_names() -> None:
     assert hmz.sdk.__all__ == [
         "Accounts",
         "Ask",
-        "EnvBackends",
+        "EnvDrivers",
         "Epics",
         "Flows",
         "Flowverses",

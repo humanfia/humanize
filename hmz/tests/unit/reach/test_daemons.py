@@ -644,7 +644,7 @@ def test_a_batch_carries_the_pages_asked_for_as_settings_calls() -> None:
         "local": {},
         "runtimes": [
             {
-                "backend": "ssh",
+                "driver": "ssh",
                 "name": "gpu",
                 "config": {"host": "g", "made": "typed"},
                 "workdir": "/w",
@@ -671,7 +671,7 @@ def test_a_batch_carries_the_pages_asked_for_as_settings_calls() -> None:
         (
             "runtimes.set",
             {
-                "backend": "ssh",
+                "driver": "ssh",
                 "name": "gpu",
                 "config": {"host": "g", "made": "typed"},
                 "workdir": "/w",

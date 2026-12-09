@@ -25,7 +25,7 @@ from hmz.flows import (
     AskUserHookAgentMixin,
     CostExceeded,
     DurationExceeded,
-    EnvBackendKind,
+    EnvDriverKind,
     HarnessDropped,
     HarnessKind,
     HarnessNotInstalled,
@@ -289,7 +289,7 @@ def _spec(harness: HarnessKind = HarnessKind.CLAUDE, model: str = "opus") -> Age
 
 
 def _placed(workdir: Path) -> Placement:
-    return Placement(EnvBackendKind.LOCAL, "", PurePosixPath(workdir))
+    return Placement(EnvDriverKind.LOCAL, "", PurePosixPath(workdir))
 
 
 class Sink:
@@ -480,7 +480,7 @@ def _driven() -> FlowHarness:
 def _on(machine: Any, harness: Harnessing = HERE) -> Placement:
     """Work in `/w/desk` on the machine `machine` reaches, its harness where `harness` asks."""
     return Placement(
-        EnvBackendKind.SSH,
+        EnvDriverKind.SSH,
         "box",
         PurePosixPath("/w/desk"),
         machine=machine,
@@ -517,7 +517,7 @@ PUT = AnchoredConfig(
 #: The flow asking for a harness carried to the machine :data:`GPU` is.
 ON_GPU = Harnessing(
     "machine",
-    on=Placement(EnvBackendKind.SSH, "gpu", PurePosixPath("/"), machine=GPU),
+    on=Placement(EnvDriverKind.SSH, "gpu", PurePosixPath("/"), machine=GPU),
 )
 
 

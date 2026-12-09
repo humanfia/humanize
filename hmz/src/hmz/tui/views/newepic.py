@@ -796,10 +796,10 @@ class NewEpic(Form[None]):
         """What an environment role's list offers: the folder, then each runtime saved."""
         values = [Value("", t("Folder"))]
         values += [
-            Value(spec, spec, group=str(one.get("backend") or ""))
+            Value(spec, spec, group=str(one.get("driver") or ""))
             for one in self._runtimes
-            if one.get("backend") and one.get("name")
-            for spec in [f"{one['backend']}@{one['name']}"]
+            if one.get("driver") and one.get("name")
+            for spec in [f"{one['driver']}@{one['name']}"]
         ]
         if now and all(one.value != now for one in values):
             values.insert(1, Value(now, now))
@@ -1368,13 +1368,13 @@ async def _picked(
         Placing,
         agents_here,
         declared_of,
-        read_backends,
+        read_drivers,
         read_machines,
     )
 
     if kind == "env":
         saved = await read_machines(LOCAL_DAEMON)
-        described = await read_backends(LOCAL_DAEMON)
+        described = await read_drivers(LOCAL_DAEMON)
         return await host.push_screen_wait(
             Placing(role, now, daemon=LOCAL_DAEMON, saved=saved, described=described)
         )

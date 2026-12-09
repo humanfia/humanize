@@ -85,7 +85,9 @@ modules share one namespace with theirs. Name your top-level module after the dr
 is already imported from somewhere else is refused rather than handed that other module.
 
 hmz's own drivers are modules of hmz: their `object` is written whole from hmz's root,
-`hmz.harnessdrivers.builtin.<id>:<Attr>`, with the id's `-` written `_`.
+`hmz.harnessdrivers.builtin.<pkg>.<pkg>_driver:<Name>Driver`, `<pkg>` being the id with its `-`
+written `_`: Claude Code's is `hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver`,
+in `claude_driver.py` beside the `hmz.toml` and an `__init__.py`.
 
 ## The interface
 
@@ -160,9 +162,9 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
 
 | Place | Where | How it gets there |
 | --- | --- | --- |
-| `local` | `.hmz/harness-drivers/` of the workspace | Put it there: it is used as it is. |
-| `user` | `~/.local/share/hmz/harness-drivers/` | `hmz harness-drivers install` of a path or URL. |
-| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harness-drivers/` | Not yet: flowverses do not list harness drivers. |
+| `local` | `.hmz/harnessdrivers/` of the workspace | Put it there: it is used as it is. |
+| `user` | `~/.local/share/hmz/harnessdrivers/` | `hmz harness-drivers install` of a path or URL. |
+| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harnessdrivers/` | Not yet: flowverses do not list harness drivers. |
 | `builtin` | Inside hmz, `hmz/harnessdrivers/builtin/` | Shipped with it. |
 
 - A name is an id or an alias. A driver naming one a nearer or earlier driver already answers
@@ -173,7 +175,7 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   rather than one of its own: an agent's sessions are threads of that process. Its top-level
   module is imported from its own directory, and that directory and the site its
   `dependencies` are installed into (with `uv pip install --target`, under
-  `~/.cache/hmz/harness-drivers/<id>/`) go last on the module path, after hmz's own: nothing a
+  `~/.cache/hmz/harnessdrivers/<id>/`) go last on the module path, after hmz's own: nothing a
   driver ships hides a module hmz imports. `uv` must be on the daemon's `PATH`.
   `hmz harness-drivers install` installs them, and so does the first turn of a driver found in
   a workspace; until then, asking what the driver is refuses it rather than installing
@@ -225,7 +227,7 @@ name = "Echo CLI"
 description = "A stand-in coding agent CLI that answers with what it was told."
 
 [driver]
-object = "echo_cli_driver:EchoCli"
+object = "echo_cli_driver:EchoCliDriver"
 aliases = ["echo"]
 # A session can be forked in place, which every CLI that resumes a session by its id can.
 agent-mixins = ["fork-in-place"]
@@ -323,7 +325,7 @@ def _models(profile: Profile, run: Callable[..., str]) -> list[Model]:
     ]
 
 
-class EchoCli:
+class EchoCliDriver:
     """The harness driver its `hmz.toml` names: the profile, the agent and its config."""
 
     profile = PROFILE
@@ -335,9 +337,9 @@ class EchoCli:
         return Listing(read=_models)
 ```
 
-Both files are in hmz's repository under `e2e/harness-drivers/echo-cli/`, and
+Both files are in hmz's repository under `e2e/harnessdrivers/echo-cli/`, and
 `hmz/tests/integration/test_agents_harness_driver.py` drives them against a stand-in `echo-cli`.
-Copy the directory into `.hmz/harness-drivers/` of a workspace, put an `echo-cli` on `PATH`, and
+Copy the directory into `.hmz/harnessdrivers/` of a workspace, put an `echo-cli` on `PATH`, and
 it is a harness:
 
 ```sh
@@ -378,5 +380,5 @@ the tables. The test `test_no_harness_is_both_a_builtin_driver_and_a_legacy_entr
 ## Next
 
 - [Agent roles](/builder/agents): declare the agents a flow drives.
-- [Env backends](/builder/env-backends): the same kind of package, for the machines environments are on.
+- [Env drivers](/builder/env-drivers): the same kind of package, for the machines environments are on.
 - [`hmz.toml`](/reference/hmz-toml#harness-driver): every key of a driver's `hmz.toml`.

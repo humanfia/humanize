@@ -1,10 +1,10 @@
 """A harness driver, loaded into this process: its object imported, checked and kept.
 
 A harness runs in the process that drives its CLI -- an agent's sessions are threads of it --
-so its driver is imported here rather than in a process of its own as an env backend's is.
+so its driver is imported here rather than in a process of its own as an env driver's is.
 Being imported into a process hmz itself runs in, it comes after hmz on the module path rather
 than before: the driver's directory, and the site what it depends on is installed into
-(:func:`hmz.runtime.backending.prepared`, under `harness-drivers/`), are added at the end of
+(:func:`hmz.runtime.envdriving.prepared`, under `harnessdrivers/`), are added at the end of
 `sys.path`, so that nothing a driver ships hides a module hmz or its dependencies import. The
 object its `hmz.toml` names under `[driver] object` is then imported, made where it is a class,
 and checked: it is a :class:`hmz.harnessdrivers.HarnessDriver`, its profile is called by the
@@ -37,8 +37,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hmz.coganchor.harnessed import HarnessDriver
-from hmz.runtime.backending.sites import prepared
-from hmz.runtime.backending.sites import site as where_installed
+from hmz.runtime.envdriving.sites import prepared
+from hmz.runtime.envdriving.sites import site as where_installed
 from hmz.runtime.flowing.manifest import FILE
 
 if TYPE_CHECKING:
@@ -84,7 +84,7 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
                 raise held[1]
             return held[1]
         said = package.manifest
-        site_at = where_installed(said, "harness-drivers")
+        site_at = where_installed(said, "harnessdrivers")
         if site_at is not None and not site_at.is_dir():
             if not prepare:
                 # Not kept: the next ask with `prepare` installs it.
@@ -92,7 +92,7 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
                     f"{said.id} depends on {', '.join(said.dependencies)}, which are not "
                     "installed: install it with hmz harness-drivers install, or drive it once"
                 )
-            prepared(said, "harness-drivers")
+            prepared(said, "harnessdrivers")
         if held is not None:
             _forget_modules(root)
         try:

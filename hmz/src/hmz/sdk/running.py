@@ -33,8 +33,8 @@ if TYPE_CHECKING:
     from hmz.runtime.flowing import AgentDriver, EnvDriver, OutworlderDriver
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.sdk.accounts import Accounts
-    from hmz.sdk.backends import EnvBackends
     from hmz.sdk.client import Client
+    from hmz.sdk.envdrivers import EnvDrivers
     from hmz.sdk.epics import Backups, Epics
     from hmz.sdk.families.epics import Frontend
     from hmz.sdk.families.flows import Backends, Model
@@ -387,11 +387,11 @@ class Hmz(Workspace):
         return Backups()
 
     @functools.cached_property
-    def env_backends(self) -> EnvBackends:
-        """The env backends of this workspace and this machine, as the daemon finds them."""
-        from hmz.sdk.backends import EnvBackends
+    def env_drivers(self) -> EnvDrivers:
+        """The env drivers of this workspace and this machine, as the daemon finds them."""
+        from hmz.sdk.envdrivers import EnvDrivers
 
-        return EnvBackends(self._workspace)
+        return EnvDrivers(self._workspace)
 
     @functools.cached_property
     def harness_drivers(self) -> HarnessDrivers:

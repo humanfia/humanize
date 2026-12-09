@@ -44,7 +44,7 @@ def written() -> dict[str, Any]:
 
 
 def ssh(name: str, **config: Any) -> Runtime:
-    """An ssh runtime, its config as the ssh backend keeps one."""
+    """An ssh runtime, its config as the ssh driver keeps one."""
     return new(SSH, name, **config)
 
 
@@ -100,7 +100,7 @@ def test_writing_keeps_every_other_setting() -> None:
     assert find(DOCKER, "box") == new(DOCKER, "box")
 
 
-def test_every_runtime_is_listed_by_backend_then_by_name() -> None:
+def test_every_runtime_is_listed_by_driver_then_by_name() -> None:
     write(new(DOCKER, "b"))
     write(new(DOCKER, "a"))
     write(ssh("z", host="h"))
@@ -108,7 +108,7 @@ def test_every_runtime_is_listed_by_backend_then_by_name() -> None:
     write(new(SLURM, "hpc"))
     write(new("e2b", "sb", template="base"))
 
-    assert [(one.backend, one.name) for one in runtimes()] == [
+    assert [(one.driver, one.name) for one in runtimes()] == [
         (APPLE_CONTAINER, "mac"),
         (DOCKER, "a"),
         (DOCKER, "b"),
@@ -119,7 +119,7 @@ def test_every_runtime_is_listed_by_backend_then_by_name() -> None:
     assert [one.name for one in runtimes(DOCKER)] == ["a", "b"]
 
 
-def test_an_entry_written_before_reads_unchanged_whatever_its_backend() -> None:
+def test_an_entry_written_before_reads_unchanged_whatever_its_driver() -> None:
     entries = {
         "ssh": {
             "gpu": {"host": "h", "port": 2222, "made": "imported", "workdir": "/w"}
@@ -198,13 +198,13 @@ def test_an_entry_that_does_not_read_is_saved_but_not_a_runtime() -> None:
     assert find("local", "x") is None
 
 
-@pytest.mark.parametrize(("backend", "name"), [("No_such", "x"), (SSH, "-x")])
+@pytest.mark.parametrize(("driver", "name"), [("No_such", "x"), (SSH, "-x")])
 def test_asking_after_a_runtime_there_could_not_be_is_refused(
-    backend: str, name: str
+    driver: str, name: str
 ) -> None:
-    with pytest.raises(ValueError, match=r"env backend's id|invalid runtime name"):
-        saved(backend, name)
-    assert find(backend, name) is None
+    with pytest.raises(ValueError, match=r"env driver's id|invalid runtime name"):
+        saved(driver, name)
+    assert find(driver, name) is None
 
 
 def test_a_runtime_taken_away_is_gone() -> None:
@@ -345,11 +345,11 @@ def test_a_saved_runtime_is_kept_as_it_was_spelled() -> None:
     assert SWARM in respelled("swarm@local/x")
 
 
-# ---------------------------------------------------------------- what a backend found
+# ---------------------------------------------------------------- what a driver found
 
 
 def offered(*aliases: str, config: str = "") -> list[dict[str, Any]]:
-    """Hosts of an ssh config, as the ssh backend's `discover` offers them."""
+    """Hosts of an ssh config, as the ssh driver's `discover` offers them."""
     import re
 
     return [
@@ -380,7 +380,7 @@ def test_only_those_asked_for_are_imported_by_name_or_alias() -> None:
     assert find(SSH, "a") is None
 
 
-def test_any_backend_found_is_imported_under_the_name_it_gave() -> None:
+def test_any_driver_found_is_imported_under_the_name_it_gave() -> None:
     (made,) = imports("toy", [{"name": "t1", "key": "v"}])
 
     assert made == new("toy", "t1", key="v")

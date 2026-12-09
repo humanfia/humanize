@@ -72,8 +72,8 @@ from hmz.flows import (
     Budget,
     CostExceeded,
     DurationExceeded,
-    EnvBackendKind,
     EnvCommandTimeout,
+    EnvDriverKind,
     EnvError,
     EnvFileNotFound,
     HarnessKind,
@@ -196,8 +196,8 @@ _IN_A_DATABASE = frozenset({HarnessKind.OPENCODE, HarnessKind.MIMO})
 
 def _here(placement: Placement) -> bool:
     """Whether a turn at `placement` works on this machine, as a fake environment says."""
-    return (placement.backend, placement.provider, placement.machine) == (
-        EnvBackendKind.LOCAL,
+    return (placement.driver, placement.provider, placement.machine) == (
+        EnvDriverKind.LOCAL,
         "",
         None,
     )
@@ -529,8 +529,8 @@ class FakeSession:
                 # Cut from the kept conversation there instead, as a real one is.
                 self.prompts = self.driver.recalled(self.carried_on, placement)
             # Nothing to carry: started afresh wherever it is to work, as a real one is.
-            moved = (was.backend, was.provider, was.machine, was.workdir) != (
-                placement.backend,
+            moved = (was.driver, was.provider, was.machine, was.workdir) != (
+                placement.driver,
                 placement.provider,
                 placement.machine,
                 placement.workdir,
@@ -895,8 +895,8 @@ class FakeAgentDriver:
         Raises:
           UnsupportedOperation: If the harness cannot carry it there.
         """
-        if (was.backend, was.provider, was.machine) != (
-            placement.backend,
+        if (was.driver, was.provider, was.machine) != (
+            placement.driver,
             placement.provider,
             placement.machine,
         ):
@@ -1041,7 +1041,7 @@ class FakeEnvDriver:
       files: What is in the workdir to start with, by path relative to it; text is written
         as UTF-8.
       workdir: Where it is on the fake machine.
-      backend: What kind of machine it says it is: any env backend's id, whether or not
+      driver: What kind of machine it says it is: any env driver's id, whether or not
         one of it is found.
       provider: Which one.
       capabilities: The mixins it serves; every one by default.
@@ -1070,7 +1070,7 @@ class FakeEnvDriver:
         files: Mapping[str, bytes | str] | None = None,
         *,
         workdir: str | PurePosixPath = "/work",
-        backend: EnvBackendKind | str = EnvBackendKind.LOCAL,
+        driver: EnvDriverKind | str = EnvDriverKind.LOCAL,
         provider: str = "",
         capabilities: Iterable[type] | None = None,
         cpu_count: int = 8,
@@ -1085,7 +1085,7 @@ class FakeEnvDriver:
         _clone: tuple[PurePosixPath, str] | None = None,
     ) -> None:
         self.workdir = PurePosixPath(workdir)
-        self.backend = EnvBackendKind(backend)
+        self.driver = EnvDriverKind(driver)
         self.provider = provider
         self.capabilities = (
             ENV_CAPABILITIES if capabilities is None else frozenset(capabilities)
@@ -1114,7 +1114,7 @@ class FakeEnvDriver:
             self._disk.variables = dict(variables or {})
 
     def __repr__(self) -> str:
-        return f"<fake env {self.backend}@{self.provider}{self.workdir}>"
+        return f"<fake env {self.driver}@{self.provider}{self.workdir}>"
 
     # ------------------------------------------------------------------ what a test reads
 
@@ -1151,7 +1151,7 @@ class FakeEnvDriver:
     # ----------------------------------------------------------------------- the driver
 
     def placement(self) -> Placement:
-        return Placement(self.backend, self.provider, self.workdir)
+        return Placement(self.driver, self.provider, self.workdir)
 
     def _at(self, path: str | PurePosixPath) -> PurePosixPath:
         return self.workdir / path
@@ -1172,7 +1172,7 @@ class FakeEnvDriver:
                     files[workdir / path.relative_to(self.workdir)] = data
         return FakeEnvDriver(
             workdir=workdir,
-            backend=self.backend,
+            driver=self.driver,
             provider=self.provider,
             capabilities=self.capabilities,
             cpu_count=self.cpu_count,

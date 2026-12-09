@@ -70,9 +70,9 @@ function hooked(item, hmz, off = '') {
 }
 
 /**
- * The icon each backend shipped with hmz is told apart by, and what it is called in the page's
- * own words. Any other backend -- one installed, or of a workspace -- is called what its
- * hmz.toml names it, as the daemon's backend list says, and drawn with `GENERIC`.
+ * The icon each driver shipped with hmz is told apart by, and what it is called in the page's
+ * own words. Any other driver -- one installed, or of a workspace -- is called what its
+ * hmz.toml names it, as the daemon's env driver list says, and drawn with `GENERIC`.
  */
 const BUILTIN = {
   local: () => [t('This machine'), 'server'],
@@ -83,31 +83,31 @@ const BUILTIN = {
   slurm: () => [t('Slurm cluster'), 'server'],
 }
 
-/** The icon of a backend the page has no icon of. */
+/** The icon of a driver the page has no icon of. */
 const GENERIC = 'server'
 
-/** Every backend the daemon shown said it has, by id: its name and where it was found. */
+/** Every driver the daemon shown said it has, by id: its name and where it was found. */
 let KINDS = new Map()
 
 /**
- * Learns the backends there are, as `backends.list` or `runtimes.backends` answers them: what
+ * Learns the drivers there are, as `envdrivers.list` or `runtimes.drivers` answers them: what
  * each is called and where it was found, which `kindSaid` says them by from then on.
  *
- * @param {{id: string, name?: string, source?: string, origin?: string}[]} backends
+ * @param {{id: string, name?: string, source?: string, origin?: string}[]} drivers
  */
-export function learnKinds(backends) {
-  KINDS = new Map((backends || []).map((one) => [one.id, { name: one.name || one.id, source: one.source || one.origin || '' }]))
+export function learnKinds(drivers) {
+  KINDS = new Map((drivers || []).map((one) => [one.id, { name: one.name || one.id, source: one.source || one.origin || '' }]))
 }
 
-// Another daemon's backends are others.
+// Another daemon's drivers are others.
 onDaemon(() => (KINDS = new Map()))
 
-/** Reads again what the daemon shown has, for the chips that name a backend: one installed since is called by its name. */
+/** Reads again what the daemon shown has, for the chips that name a driver: one installed since is called by its name. */
 function learn() {
   const of = daemon()
-  return call('backends.list').then(
+  return call('envdrivers.list').then(
     // Read of a daemon the page has since left: another's.
-    (said) => of === daemon() && learnKinds(said.backends),
+    (said) => of === daemon() && learnKinds(said.env_drivers),
     () => {},
   )
 }
@@ -117,14 +117,14 @@ function learn() {
  * and by its own icon; any other by the name the daemon's list gives it, or by its id where the
  * list does not have it, and the generic icon.
  *
- * @param {string} backend Its id.
+ * @param {string} driver Its id.
  * @returns {[string, string]}
  */
-export function kindSaid(backend) {
-  const known = KINDS.get(backend)
-  const builtin = BUILTIN[backend] && (!known || !known.source || known.source === 'builtin')
-  if (builtin) return BUILTIN[backend]()
-  return [known ? known.name : backend, BUILTIN[backend] ? BUILTIN[backend]()[1] : GENERIC]
+export function kindSaid(driver) {
+  const known = KINDS.get(driver)
+  const builtin = BUILTIN[driver] && (!known || !known.source || known.source === 'builtin')
+  if (builtin) return BUILTIN[driver]()
+  return [known ? known.name : driver, BUILTIN[driver] ? BUILTIN[driver]()[1] : GENERIC]
 }
 
 /** The last part of a directory, which is what a chip has the room to say of one. */
@@ -137,17 +137,17 @@ const same = (one, other) => String(one || '').replace(/\/+$/, '') === String(ot
  * Where a chat works, as the chip says it: its icon, its name, and the directory there where
  * that says more than the name does.
  *
- * @param {{backend: string, provider: string, workdir: string, worktree?: boolean}} now
+ * @param {{driver: string, provider: string, workdir: string, worktree?: boolean}} now
  * @param {string} home The chat's folder on the daemon's machine, '' for none.
  * @returns {{glyph: string, name: string, dir: string, tip: string}}
  */
 export function envSaid(now, home) {
   if (now.worktree) return { glyph: 'fork', name: t('New worktree'), dir: '', tip: t('A new git worktree of the folder, which the folder itself is left out of') }
-  if (now.backend === 'local') {
+  if (now.driver === 'local') {
     const elsewhere = Boolean(now.workdir) && Boolean(home) && !same(now.workdir, home)
     return { glyph: 'computer', name: t('This computer'), dir: elsewhere ? lastOf(now.workdir) : '', tip: elsewhere ? now.workdir : t('In the folder itself, on the computer hmz runs on') }
   }
-  const [kind, glyph] = kindSaid(now.backend)
+  const [kind, glyph] = kindSaid(now.driver)
   return { glyph, name: now.provider.replace(/^\[|\]$/g, '') || kind, dir: lastOf(now.workdir), tip: [kind, now.workdir].filter(Boolean).join(' · ') }
 }
 
@@ -156,11 +156,11 @@ export function envSaid(now, home) {
  * runtime, with the directory there.
  *
  * @param {object} made
- * @param {() => {backend: string, provider: string, workdir: string, worktree?: boolean}} made.now
+ * @param {() => {driver: string, provider: string, workdir: string, worktree?: boolean}} made.now
  *   Where it works now, or is to start.
  * @param {() => string} made.home The chat's folder on the daemon's machine, '' for none: where
  *   `This computer` puts it.
- * @param {(to: {backend: string, provider: string, workdir: string, worktree?: boolean}) => unknown} made.pick
+ * @param {(to: {driver: string, provider: string, workdir: string, worktree?: boolean}) => unknown} made.pick
  *   Told what is picked; what it throws, or rejects with, is said in the directory's form
  *   where that is open, and is the caller's to say otherwise.
  * @param {(error: Error) => void} [made.failed] Told what a pick made from the menu was refused
@@ -201,7 +201,7 @@ export function environmentChip({ now, home, pick, failed = () => {}, worktree =
     dir.textContent = said.dir
     dot.textContent = said.dir ? ' · ' : ''
     dot.hidden = dir.hidden = !said.dir
-    button.dataset.env = at.worktree ? 'worktree' : at.backend
+    button.dataset.env = at.worktree ? 'worktree' : at.driver
     button.dataset.tip = said.tip
     button.setAttribute('aria-label', chipNamed(t('Environment'), said.dir ? t('{name}, {dir}', { name: said.name, dir: said.dir }) : said.name))
   }
@@ -210,8 +210,8 @@ export function environmentChip({ now, home, pick, failed = () => {}, worktree =
   const problem = h('span', { class: 'hint', role: 'status' })
   const heading = h('span', { class: 'label' }, '')
   /** What the form picks a directory of: a runtime, or this computer. */
-  let target = { backend: 'local', provider: '' }
-  const field = pathPicker({ label: t('Directory'), placeholder: '~/project', env: () => (target.backend === 'local' ? '' : `${target.backend}${target.provider ? `@${target.provider}` : ''}`) })
+  let target = { driver: 'local', provider: '' }
+  const field = pathPicker({ label: t('Directory'), placeholder: '~/project', env: () => (target.driver === 'local' ? '' : `${target.driver}${target.provider ? `@${target.provider}` : ''}`) })
   field.input.dataset.hmz = 'env-dir'
   const submit = h('button', { class: 'btn small primary', type: 'submit', 'data-hmz': 'env-dir-pick' }, t('Use this directory'))
   const form = dragged(
@@ -228,9 +228,9 @@ export function environmentChip({ now, home, pick, failed = () => {}, worktree =
     button.setAttribute('aria-expanded', 'false')
   }
   function ask(to) {
-    target = { backend: to.backend, provider: to.provider }
-    const [kind] = to.backend === 'local' ? [t('This computer')] : kindSaid(to.backend)
-    heading.textContent = to.backend === 'local' ? t('Directory on this computer') : t('Directory on {name}', { name: to.provider.replace(/^\[|\]$/g, '') || kind })
+    target = { driver: to.driver, provider: to.provider }
+    const [kind] = to.driver === 'local' ? [t('This computer')] : kindSaid(to.driver)
+    heading.textContent = to.driver === 'local' ? t('Directory on this computer') : t('Directory on {name}', { name: to.provider.replace(/^\[|\]$/g, '') || kind })
     field.set(to.workdir || '')
     problem.textContent = ''
     form.hidden = false
@@ -301,30 +301,30 @@ export function environmentChip({ now, home, pick, failed = () => {}, worktree =
         item.said()
         return item
       }
-      const here = at.backend === 'local' && !at.worktree
+      const here = at.driver === 'local' && !at.worktree
       const folder = home()
       /** A new worktree: one of the places, told whether it is on offer for as long as it is drawn. */
       const tree = () => {
-        const item = hooked(place({ key: 'worktree', label: t('New worktree'), about: t('A copy under git, so the folder is left as it is'), glyph: 'fork', chosen: Boolean(at.worktree), off: worktree, act: () => take({ backend: 'local', provider: '', workdir: folder, worktree: true }) }), 'new-worktree')
+        const item = hooked(place({ key: 'worktree', label: t('New worktree'), about: t('A copy under git, so the folder is left as it is'), glyph: 'fork', chosen: Boolean(at.worktree), off: worktree, act: () => take({ driver: 'local', provider: '', workdir: folder, worktree: true }) }), 'new-worktree')
         offering = item.said
         return item
       }
       return [
         h('p', { class: 'popover-lede', 'data-hmz': 'environment-about' }, why || t('Where this chat’s commands run and its files live.')),
-        place({ key: 'local', label: t('This computer'), about: folder && !nowhere() ? t('In the folder {name}', { name: lastOf(folder) }) : t('In a directory of its own'), glyph: 'computer', chosen: here && (!folders || !at.workdir || !folder || same(at.workdir, folder)), act: () => take({ backend: 'local', provider: '', workdir: folder }) }),
+        place({ key: 'local', label: t('This computer'), about: folder && !nowhere() ? t('In the folder {name}', { name: lastOf(folder) }) : t('In a directory of its own'), glyph: 'computer', chosen: here && (!folders || !at.workdir || !folder || same(at.workdir, folder)), act: () => take({ driver: 'local', provider: '', workdir: folder }) }),
         worktree ? tree() : null,
         runtimes.length ? [h('hr'), section(t('Runtimes'))] : null,
         runtimes.map((one) => {
-          const [kind, glyph] = kindSaid(one.backend)
-          const chosen = at.backend === one.backend && at.provider === one.name
+          const [kind, glyph] = kindSaid(one.driver)
+          const chosen = at.driver === one.driver && at.provider === one.name
           return place({
-            key: `${one.backend}@${one.name}`,
+            key: `${one.driver}@${one.name}`,
             label: one.name,
             about: [kind, chosen ? at.workdir : one.workdir].filter(Boolean).join(' · '),
             glyph,
             chosen,
             // Where it was saved to work; one saved with no directory is asked for one.
-            act: () => (chosen ? null : one.workdir ? take({ backend: one.backend, provider: one.name, workdir: one.workdir }) : ask({ backend: one.backend, provider: one.name, workdir: '' })),
+            act: () => (chosen ? null : one.workdir ? take({ driver: one.driver, provider: one.name, workdir: one.workdir }) : ask({ driver: one.driver, provider: one.name, workdir: '' })),
           })
         }),
         h('hr'),
@@ -333,10 +333,10 @@ export function environmentChip({ now, home, pick, failed = () => {}, worktree =
           ? hooked(
               choice({
                 label: t('Choose directory…'),
-                about: at.backend === 'local' ? '' : at.workdir,
+                about: at.driver === 'local' ? '' : at.workdir,
                 glyph: 'folder',
                 close: why ? () => {} : close,
-                act: () => !why && ask({ backend: at.backend, provider: at.provider, workdir: at.workdir || (at.backend === 'local' ? folder : '') }),
+                act: () => !why && ask({ driver: at.driver, provider: at.provider, workdir: at.workdir || (at.driver === 'local' ? folder : '') }),
               }),
               'env-dir-choose',
               why,

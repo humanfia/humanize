@@ -34,8 +34,8 @@ key      = (ALPHA / DIGIT / "_") *(ALPHA / DIGIT / "_" / "." / "-")
 path     = ("." / "/" / "~") *VCHAR
 vcs      = "git+" url ["@" rev] ["#" subdir] [":" key]
 agent    = role "=" (harness ["@" account] "/" model [":" effort] / nous)
-env      = role "=" backend ["@" (runtime / "[" host "]")] [workdir]
-backend  = %x61-7A *(%x61-7A / DIGIT / "-")
+env      = role "=" driver ["@" (runtime / "[" host "]")] [workdir]
+driver  = %x61-7A *(%x61-7A / DIGIT / "-")
 host     = [login "@"] hostname [":" 1*5DIGIT]
 workdir  = "/" *VCHAR
 param    = key "=" value / "budget." limit "=" value
@@ -60,11 +60,11 @@ limit    = "duration" / "cost" / "output_tokens"
   text after the last *:* that is empty or letters is the effort, and an empty
   or *auto* effort is the harness's default. Without *@*_ACCOUNT_ the harness
   runs as the machine's own login. A rest with no */* names a virtual nous.
-- _backend_ is the *id* of an env backend there is: *local*, *ssh*, *docker*,
+- _driver_ is the *id* of an env driver there is: *local*, *ssh*, *docker*,
   *swarm*, *apple-container* and *slurm* are hmz's own, and any other one is
-  found as a package (see *hmz-backends*(1)); one there is none of is refused,
+  found as a package (see *hmz-env-drivers*(1)); one there is none of is refused,
   listing those there are. *local* takes no provider; *ssh* requires one. A
-  bracketed host is for *ssh* only. Without a provider, any other backend
+  bracketed host is for *ssh* only. Without a provider, any other driver
   means this machine, which only one whose package says *here-default* has
   (*docker*, *swarm*, *apple-container* and *slurm* do); any other requires
   one. _workdir_ may be omitted only where the runtime was

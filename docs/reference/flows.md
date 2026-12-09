@@ -404,8 +404,8 @@ Guides: [Environment roles](/builder/environments), [Worktrees, clones and scrat
 | `EnvCollection` | Base class for declaring environment roles, read as `AgentCollection` is. |
 | `Env` | A working directory on a machine. Also a context manager: `with env:` makes it the default environment. |
 | `LocalEnv` | An `Env` bound automatically to the run's starting workspace. Cannot be passed with `-e`. |
-| `EnvBackendKind` | An env backend's id: a `str` subclass taking any `[a-z][a-z0-9-]*`, with Humanize's own six as constants. |
-| `BackendEnv`, `BackendEnvPool[E]` | An environment or pool type bound to the backend its `backend` class attribute names. See [Backend-typed roles](/reference/environments#backend-typed-roles). |
+| `EnvDriverKind` | An env driver's id: a `str` subclass taking any `[a-z][a-z0-9-]*`, with Humanize's own six as constants. |
+| `DriverEnv`, `DriverEnvPool[E]` | An environment or pool type bound to the driver its `driver` class attribute names. See [Driver-typed roles](/reference/environments#driver-typed-roles). |
 | `Machine` | The machine an `Env` is on, without its working directory. Opaque; pass it as `harness_runtime`. |
 | `SequenceNotStr` | A sequence of strings (excluding `str` itself) used for argument lists. |
 | `current_env()` | Returns the default environment: where a turn without `env` works at this point. Raises `FlowRuntimeError` outside a flow call. |
@@ -438,9 +438,9 @@ def current_env() -> Env
 
 The default environment is that of the innermost open `with` block, or else the one the flow call inherited: the epic's workspace for the top call, or the caller's default at the moment of the call for a called flow. An inherited one has `role` `""` and grants no mixin; an environment entered with `with` keeps its own. A `litellm` agent ignores it. See [The default environment](/builder/environments#the-default-environment).
 
-`EnvBackendKind(id)` is any id an env backend package may have, whether or not one is installed, and raises `ValueError` for anything else; made of one of the ids below it is that constant itself. Iterating the class yields the six below.
+`EnvDriverKind(id)` is any id an env driver package may have, whether or not one is installed, and raises `ValueError` for anything else; made of one of the ids below it is that constant itself. Iterating the class yields the six below.
 
-| `EnvBackendKind` | Value | Machine |
+| `EnvDriverKind` | Value | Machine |
 | --- | --- | --- |
 | `LOCAL` | `local` | This machine. |
 | `SSH` | `ssh` | Remote machine over SSH. |

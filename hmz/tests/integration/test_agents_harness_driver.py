@@ -1,7 +1,7 @@
 """A harness driver found in a project, and driving its stand-in CLI as Humanize's own are driven.
 
 The driver is the worked example of `docs/builder/harness-drivers.md`,
-`e2e/harness-drivers/echo-cli/`, copied into the project's `.hmz/harness-drivers/` as a
+`e2e/harnessdrivers/echo-cli/`, copied into the project's `.hmz/harnessdrivers/` as a
 person would put one there; the CLI it drives is a stand-in on PATH. Everything that asks
 which harness is which -- `driver`, the profiles, the flow API's tables, the model lister --
 answers it from the driver, and nothing of Humanize's own tables names it.
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from tests.integration.doubles_agents import Standins
 
 #: The worked example, as the guide prints it.
-EXAMPLE = Path(__file__).resolve().parents[3] / "e2e" / "harness-drivers" / "echo-cli"
+EXAMPLE = Path(__file__).resolve().parents[3] / "e2e" / "harnessdrivers" / "echo-cli"
 
 #: The stand-in `echo-cli`: a prompt on stdin, one JSON line out.
 ECHO = r"""
@@ -57,11 +57,11 @@ out({"session": session, "answer": said.strip(), "tokens": 3})
 
 @pytest.fixture
 def echo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Standins]:
-    """The example in this project's `.hmz/harness-drivers/`, and `echo-cli` on PATH."""
+    """The example in this project's `.hmz/harnessdrivers/`, and `echo-cli` on PATH."""
     held = standins(tmp_path, monkeypatch)
     held.install("echo-cli", ECHO)
     project = tmp_path / "project"
-    shutil.copytree(EXAMPLE, project / ".hmz" / "harness-drivers" / "echo-cli")
+    shutil.copytree(EXAMPLE, project / ".hmz" / "harnessdrivers" / "echo-cli")
     monkeypatch.chdir(project)
     for name in (
         "XDG_DATA_HOME",
@@ -141,7 +141,7 @@ def test_a_driver_that_will_not_load_is_said_and_left_out(
     echo: Standins, tmp_path: Path
 ) -> None:
     del echo
-    broken = tmp_path / "project" / ".hmz" / "harness-drivers" / "broken"
+    broken = tmp_path / "project" / ".hmz" / "harnessdrivers" / "broken"
     broken.mkdir(parents=True)
     (broken / "hmz.toml").write_text(
         'format = "0"\ntype = "harness-driver"\nid = "broken"\nname = "Broken"\n'

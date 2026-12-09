@@ -1,6 +1,6 @@
 """An `exec://` target, reached through a prefix of somebody else's, by a real controller.
 
-The prefix is a script of the test's own standing in for whatever a backend would hand over --
+The prefix is a script of the test's own standing in for whatever a driver would hand over --
 a platform's own CLI, a bridge -- which runs the words it is handed on this machine under a home
 of its own. Through it the controller asks the far side what it is, ships `coganchor` into that
 home's cache, and opens an anchor whose files and commands are then reached as any other's.

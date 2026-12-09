@@ -456,13 +456,13 @@ def test_the_daemons_own_machine_is_first_of_the_runtimes_and_cannot_be_changed(
         # One written down stands under it, and it is still there.
         page.evaluate(
             "async () => (await import('/api.js')).call('runtimes.set',"
-            " {backend: 'ssh', name: 'gpu', config: {host: 'gpu.lab'}})"
+            " {driver: 'ssh', name: 'gpu', config: {host: 'gpu.lab'}})"
         )
         go(page, "/settings/general")
         go(page, "/settings/runtimes")
         expect(listing.locator("[data-hmz=runtime]")).to_have_count(1)
         expect(listing.locator(".empty")).to_have_count(0)
-        # Its backend by the name the form picks it by, and how it was made.
+        # Its driver by the name the form picks it by, and how it was made.
         expect(listing.locator("[data-hmz=runtime] td").first).to_have_text("SSH host")
         expect(listing.locator("[data-hmz=runtime]")).to_contain_text("typed")
         expect(local.locator("b")).to_have_text("This machine")
@@ -473,20 +473,20 @@ def test_the_daemons_own_machine_is_first_of_the_runtimes_and_cannot_be_changed(
         assert first == "runtime-local"
 
 
-def test_a_runtime_falls_back_to_one_picked_of_any_backend_and_is_saved(
+def test_a_runtime_falls_back_to_one_picked_of_any_driver_and_is_saved(
     project: Path, engine: str
 ) -> None:
-    """What is picked is `<backend>:<name>`, and saved."""
+    """What is picked is `<driver>:<name>`, and saved."""
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
-        for backend, name, fields in (
+        for driver, name, fields in (
             ("ssh", "gpu", "{host: 'gpu.lab'}"),
             ("ssh", "spare", "{host: 'spare.lab'}"),
             ("docker", "box", "{}"),
         ):
             page.evaluate(
                 "async () => (await import('/api.js')).call('runtimes.set',"
-                f" {{backend: '{backend}', name: '{name}', config: {fields}}})"
+                f" {{driver: '{driver}', name: '{name}', config: {fields}}})"
             )
         go(page, "/settings/runtimes")
         row = page.locator("[data-hmz=runtime]").filter(has_text="gpu.lab")
@@ -496,7 +496,7 @@ def test_a_runtime_falls_back_to_one_picked_of_any_backend_and_is_saved(
         )
         editor.get_by_role("button", name="Add").click()
         picked = editor.locator("select")
-        # Every other runtime, another backend's among them, and never itself: by backend,
+        # Every other runtime, another driver's among them, and never itself: by driver,
         # then by name, as the daemon lists them.
         expect(picked.locator("option")).to_have_text(["docker:box", "ssh:spare"])
         picked.select_option("docker:box")
@@ -513,7 +513,7 @@ def test_a_runtime_falls_back_to_one_picked_of_any_backend_and_is_saved(
         assert kept_as == ["docker:box"]
 
 
-def test_a_runtime_is_written_on_the_form_its_backends_schema_draws(
+def test_a_runtime_is_written_on_the_form_its_drivers_schema_draws(
     project: Path, engine: str, tmp_path: Path
 ) -> None:
     """Docker's fields as its Config declares them, written down as the old form wrote them."""
@@ -522,7 +522,7 @@ def test_a_runtime_is_written_on_the_form_its_backends_schema_draws(
         go(page, "/settings/runtimes")
         page.locator("[data-hmz=runtime-add]").click()
         form = page.locator("[data-hmz=write-runtime]")
-        form.locator("#runtime-backend").select_option("docker")
+        form.locator("#runtime-driver").select_option("docker")
         form.locator("#runtime-name").fill("box")
         fields = form.locator("[data-hmz=runtime-fields] [data-field]")
         # In the order its schema says, each called what its hints call it.
@@ -568,7 +568,7 @@ def test_a_runtime_is_written_on_the_form_its_backends_schema_draws(
         )
 
 
-#: A backend of the user's own, in their home's `.hmz/backends`: a field of every kind.
+#: A driver of the user's own, in their home's `.hmz/envdrivers`: a field of every kind.
 _TOY_TOML = """format = "0"
 type = "env-driver"
 id = "toy"
@@ -576,7 +576,7 @@ name = "Toy cloud"
 description = "Machines of a cloud that is not there."
 
 [driver]
-object = "toy_backend:Toy"
+object = "toy_driver:Toy"
 env-mixins = ["cpu"]
 pool = "compute"
 """
@@ -586,7 +586,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 
-from hmz.envbackends import Check, Config, EnvUnavailable, hints
+from hmz.envdrivers import Check, Config, EnvUnavailable, hints
 
 
 class ToyConfig(Config):
@@ -623,24 +623,24 @@ class Toy:
 
 
 def _toy(at: Path, id_: str = "toy") -> Path:
-    """Writes the toy backend's package, under `id_`."""
+    """Writes the toy driver's package, under `id_`."""
     at.mkdir(parents=True)
     (at / "hmz.toml").write_text(_TOY_TOML.replace('id = "toy"', f'id = "{id_}"'))
-    (at / "toy_backend.py").write_text(_TOY)
+    (at / "toy_driver.py").write_text(_TOY)
     return at
 
 
-def test_a_runtime_of_a_backend_of_the_users_own_is_written_and_checked(
+def test_a_runtime_of_a_driver_of_the_users_own_is_written_and_checked(
     project: Path, engine: str, tmp_path: Path
 ) -> None:
-    """A backend hmz never shipped: called what it calls itself, its form its Config's."""
-    _toy(tmp_path / "home" / ".hmz" / "backends" / "toy")
+    """A driver hmz never shipped: called what it calls itself, its form its Config's."""
+    _toy(tmp_path / "home" / ".hmz" / "envdrivers" / "toy")
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         go(page, "/settings/runtimes")
         form = page.locator("[data-hmz=write-runtime]")
-        form.locator("#runtime-backend").select_option(label="Toy cloud")
-        expect(form.locator("[data-hmz=runtime-backend-about]")).to_have_text(
+        form.locator("#runtime-driver").select_option(label="Toy cloud")
+        expect(form.locator("[data-hmz=runtime-driver-about]")).to_have_text(
             "Machines of a cloud that is not there."
         )
         expect(form.locator("[data-hmz=runtime-fields] label")).to_have_text(
@@ -685,10 +685,10 @@ def test_a_runtime_of_a_backend_of_the_users_own_is_written_and_checked(
         assert wire.params("runtimes.set")[-1]["config"]["token"] == "s3cret"
 
 
-def test_runtimes_a_backend_finds_are_brought_in(
+def test_runtimes_a_driver_finds_are_brought_in(
     project: Path, engine: str, tmp_path: Path
 ) -> None:
-    """The hosts of an ssh config, as the ssh backend finds them, each brought in as found."""
+    """The hosts of an ssh config, as the ssh driver finds them, each brought in as found."""
     config = tmp_path / "ssh_config"
     config.write_text(
         "Host gpu1\n  HostName gpu1.example\n  User ann\n\n"
@@ -698,7 +698,7 @@ def test_runtimes_a_backend_finds_are_brought_in(
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         go(page, "/settings/runtimes")
         finding = page.locator("[data-hmz=discover-runtimes]")
-        expect(finding.locator("#discover-backend option")).to_have_text(["SSH host"])
+        expect(finding.locator("#discover-driver option")).to_have_text(["SSH host"])
         finding.locator("#discover-source").fill(str(config))
         finding.get_by_role("button", name="Find").click()
         found = finding.locator("[data-hmz=discovered-one]")
@@ -720,26 +720,26 @@ def test_runtimes_a_backend_finds_are_brought_in(
         expect(form.locator("#runtime-alias")).to_have_value("gpu2")
 
 
-def test_env_backends_are_listed_installed_and_removed(
+def test_env_drivers_are_listed_installed_and_removed(
     project: Path, engine: str, tmp_path: Path
 ) -> None:
-    """Every backend with where it came from; one installed from a directory, then removed."""
+    """Every driver with where it came from; one installed from a directory, then removed."""
     source = _toy(tmp_path / "toy-src", "toy2")
     with served() as site, opened(site, engine=engine) as page:
-        go(page, "/settings/backends")
-        listing = page.locator("[data-hmz=backends]")
-        docker = listing.locator("[data-hmz=backend][data-id=docker]")
+        go(page, "/settings/env-drivers")
+        listing = page.locator("[data-hmz=env-drivers]")
+        docker = listing.locator("[data-hmz=env-driver][data-id=docker]")
         expect(docker).to_contain_text("Built in")
         expect(docker).to_contain_text("accelerated")
         expect(docker.get_by_role("button", name="Remove")).to_have_count(0)
-        installing = page.locator("[data-hmz=install-backend]")
-        installing.locator("#backend-source").fill(str(source))
+        installing = page.locator("[data-hmz=install-env-driver]")
+        installing.locator("#env-driver-source").fill(str(source))
         installing.get_by_role("button", name="Install").click()
-        toy = listing.locator("[data-hmz=backend][data-id=toy2]")
+        toy = listing.locator("[data-hmz=env-driver][data-id=toy2]")
         expect(toy).to_contain_text("Toy cloud")
         expect(toy).to_contain_text("Installed")
         expect(toy).to_contain_text("compute")
-        expect(toy.locator("[data-hmz=backend-error]")).to_have_count(0)
+        expect(toy.locator("[data-hmz=env-driver-error]")).to_have_count(0)
         toy.get_by_role("button", name="Remove").click()
         page.get_by_role("button", name="Remove").last.click()
         expect(toy).to_have_count(0)

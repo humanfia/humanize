@@ -6751,9 +6751,9 @@
       "x-hmz-writes": true
     },
     {
-      "name": "backends.list",
-      "summary": "Every env backend.",
-      "description": "backends (the backend each id is answered by, by id: the nearest of local, user, flowverse, builtin), shadowed (every backend a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not an env-driver, repeats an id within its place, cannot be unpacked, or whose requires-python excludes the daemon's Python. A backend is {id, name, description, origin: `local` (.hmz/backends of the workspace), `user` (backends/ of the data directory), `flowverse` (flowverses/<verse>/backends/ of the data directory) or `builtin` (shipped in hmz), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], env_mixins, pool: `accelerated`, `compute` or `none`, here_default, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/backends/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there}. A workspace, as a whole path, adds the backends of its `.hmz/backends`; none, those of `.hmz/backends` in the home directory.",
+      "name": "envdrivers.list",
+      "summary": "Every env driver.",
+      "description": "env_drivers (the driver each id is answered by, by id: the nearest of local, user, flowverse, builtin), shadowed (every driver a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not an env-driver, repeats an id within its place, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name, description, origin: `local` (.hmz/envdrivers of the workspace), `user` (envdrivers/ of the data directory), `flowverse` (flowverses/<verse>/envdrivers/ of the data directory) or `builtin` (shipped in hmz), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], env_mixins, pool: `accelerated`, `compute` or `none`, here_default, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/envdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there}. A workspace, as a whole path, adds the drivers of its `.hmz/envdrivers`; none, those of `.hmz/envdrivers` in the home directory.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6766,7 +6766,7 @@
       "result": {
         "name": "list",
         "schema": {
-          "$ref": "#/components/schemas/Backends"
+          "$ref": "#/components/schemas/EnvDrivers"
         }
       },
       "errors": [
@@ -6792,9 +6792,9 @@
       "x-hmz-writes": false
     },
     {
-      "name": "backends.get",
-      "summary": "One env backend.",
-      "description": "The backend the id is answered by, as backends.list lists it, and shadowed: every one of that id a nearer place hides. No backend of that id 404. A workspace, as a whole path, adds the backends of its `.hmz/backends`; none, those of `.hmz/backends` in the home directory.",
+      "name": "envdrivers.get",
+      "summary": "One env driver.",
+      "description": "The driver the id is answered by, as envdrivers.list lists it, and shadowed: every one of that id a nearer place hides. No driver of that id 404. A workspace, as a whole path, adds the drivers of its `.hmz/envdrivers`; none, those of `.hmz/envdrivers` in the home directory.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6881,9 +6881,9 @@
       "x-hmz-writes": false
     },
     {
-      "name": "backends.install",
-      "summary": "Install an env backend.",
-      "description": "Installs the backend source names, and what its dependencies name, in place of one installed. source `@<verse>/<id>` is one the fetched flowverse lists (version `` = the default, as flowverses.install takes it), copied into `${XDG_DATA_HOME}/hmz/flowverses/<verse>/backends/<id>/`; any other source is a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/backends/<id>/`, version then being ``. A ref to an env driver there is followed once. Each copy holds an .installed.json. Dependencies are installed by `uv pip install --target` for the daemon's Python before the copy is moved into place. Answers said, touched (the backend installed, as backends.list lists it) and what backends.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no env-driver, a version for a source that is no flowverse's, an unknown or unfetched flowverse, backend or version, a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. A workspace, as a whole path, adds the backends of its `.hmz/backends`; none, those of `.hmz/backends` in the home directory.",
+      "name": "envdrivers.install",
+      "summary": "Install an env driver.",
+      "description": "Installs the driver source names, and what its dependencies name, in place of one installed. source `@<verse>/<id>` is one the fetched flowverse lists (version `` = the default, as flowverses.install takes it), copied into `${XDG_DATA_HOME}/hmz/flowverses/<verse>/envdrivers/<id>/`; any other source is a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/envdrivers/<id>/`, version then being ``. A ref to an env driver there is followed once. Each copy holds an .installed.json. Dependencies are installed by `uv pip install --target` for the daemon's Python before the copy is moved into place. Answers said, touched (the driver installed, as envdrivers.list lists it) and what envdrivers.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no env-driver, a version for a source that is no flowverse's, an unknown or unfetched flowverse, driver or version, a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. A workspace, as a whole path, adds the drivers of its `.hmz/envdrivers`; none, those of `.hmz/envdrivers` in the home directory.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6917,7 +6917,7 @@
         "schema": {
           "allOf": [
             {
-              "$ref": "#/components/schemas/Backends"
+              "$ref": "#/components/schemas/EnvDrivers"
             },
             {
               "type": "object",
@@ -6964,9 +6964,9 @@
       "x-hmz-writes": true
     },
     {
-      "name": "backends.remove",
-      "summary": "Remove an installed env backend.",
-      "description": "Removes the nearest installed copy of the backend id names -- the user's, else a flowverse's -- or, for id `@<verse>/<id>`, the one installed out of that flowverse; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what backends.list answers. 409 while an epic is going; 400 for one that is the workspace's or built in, which is not installed. A workspace, as a whole path, adds the backends of its `.hmz/backends`; none, those of `.hmz/backends` in the home directory.",
+      "name": "envdrivers.remove",
+      "summary": "Remove an installed env driver.",
+      "description": "Removes the nearest installed copy of the driver id names -- the user's, else a flowverse's -- or, for id `@<verse>/<id>`, the one installed out of that flowverse; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what envdrivers.list answers. 409 while an epic is going; 400 for one that is the workspace's or built in, which is not installed. A workspace, as a whole path, adds the drivers of its `.hmz/envdrivers`; none, those of `.hmz/envdrivers` in the home directory.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6994,7 +6994,7 @@
         "schema": {
           "allOf": [
             {
-              "$ref": "#/components/schemas/Backends"
+              "$ref": "#/components/schemas/EnvDrivers"
             },
             {
               "type": "object",
@@ -7239,7 +7239,7 @@
     {
       "name": "harnessdrivers.list",
       "summary": "Every harness driver.",
-      "description": "drivers (the harness driver package each id is answered by, the nearest of local, user, flowverse, builtin, by id; then each of Humanize's own drivers no package answers, as legacy, in the order harnesses are listed), shadowed (every package a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not a harness-driver, repeats a name within its place or one a nearer driver answers to, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name: the product it drives, description, origin: `local` (.hmz/harness-drivers of the workspace), `user` (harness-drivers/ of the data directory), `flowverse` (flowverses/<verse>/harness-drivers/ of the data directory), `builtin` (shipped in hmz) or `legacy` (one of Humanize's own drivers not yet a package), verse: the flowverse it was installed out of or ``, at: its directory or archive (`` for a legacy one), object: `<module>:<attr>` of [driver] (`` for a legacy one), aliases: every other name `-a` may call it, agent_mixins: the agent mixins it serves as agent-mixins spells them, reflective: the modes of reflective tool it takes, `cli` and `mcp`, environment: whether its turns work in an environment, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/harness-drivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there, loads: whether its object imports and is a harness driver whose profile is called its id and answers its every name, error: why it does not load, or ``}. Listing imports each package's object, as running it would. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harness-drivers`; none, those of `.hmz/harness-drivers` in the home directory.",
+      "description": "harness_drivers (the harness driver package each id is answered by, the nearest of local, user, flowverse, builtin, by id; then each of Humanize's own drivers no package answers, as legacy, in the order harnesses are listed), shadowed (every package a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not a harness-driver, repeats a name within its place or one a nearer driver answers to, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name: the product it drives, description, origin: `local` (.hmz/harnessdrivers of the workspace), `user` (harnessdrivers/ of the data directory), `flowverse` (flowverses/<verse>/harnessdrivers/ of the data directory), `builtin` (shipped in hmz) or `legacy` (one of Humanize's own drivers not yet a package), verse: the flowverse it was installed out of or ``, at: its directory or archive (`` for a legacy one), object: `<module>:<attr>` of [driver] (`` for a legacy one), aliases: every other name `-a` may call it, agent_mixins: the agent mixins it serves as agent-mixins spells them, reflective: the modes of reflective tool it takes, `cli` and `mcp`, environment: whether its turns work in an environment, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/harnessdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there, loads: whether its object imports and is a harness driver whose profile is called its id and answers its every name, error: why it does not load, or ``}. Listing imports each package's object, as running it would. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7280,7 +7280,7 @@
     {
       "name": "harnessdrivers.get",
       "summary": "One harness driver.",
-      "description": "The driver id names -- its id or any alias -- as harnessdrivers.list lists it, and shadowed: every package of its id a nearer place hides. No driver of that name 404. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harness-drivers`; none, those of `.hmz/harness-drivers` in the home directory.",
+      "description": "The driver id names -- its id or any alias -- as harnessdrivers.list lists it, and shadowed: every package of its id a nearer place hides. No driver of that name 404. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7375,7 +7375,7 @@
     {
       "name": "harnessdrivers.install",
       "summary": "Install a harness driver package.",
-      "description": "Installs the harness driver package source names, and what its dependencies name, in place of one installed: a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/harness-drivers/<id>/` with an .installed.json. Dependencies are installed by `uv pip install --target` for the daemon's Python into `${XDG_CACHE_HOME}/hmz/harness-drivers/` before the copy is moved into place. Answers said, touched (the driver installed, as harnessdrivers.list lists it) and what harnessdrivers.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no harness-driver, `@<verse>/<id>` (flowverses list no harness drivers), a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harness-drivers`; none, those of `.hmz/harness-drivers` in the home directory.",
+      "description": "Installs the harness driver package source names, and what its dependencies name, in place of one installed: a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/harnessdrivers/<id>/` with an .installed.json. Dependencies are installed by `uv pip install --target` for the daemon's Python into `${XDG_CACHE_HOME}/hmz/harnessdrivers/` before the copy is moved into place. Answers said, touched (the driver installed, as harnessdrivers.list lists it) and what harnessdrivers.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no harness-driver, `@<verse>/<id>` (flowverses list no harness drivers), a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7452,7 +7452,7 @@
     {
       "name": "harnessdrivers.remove",
       "summary": "Remove an installed harness driver package.",
-      "description": "Removes the user's installed copy of the harness driver package id names; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what harnessdrivers.list answers. 409 while an epic is going; 400 for one that is the workspace's or built in, which is not installed. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harness-drivers`; none, those of `.hmz/harness-drivers` in the home directory.",
+      "description": "Removes the user's installed copy of the harness driver package id names; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what harnessdrivers.list answers. 409 while an epic is going; 400 for one that is the workspace's or built in, which is not installed. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8713,7 +8713,7 @@
     {
       "name": "runtimes.list",
       "summary": "Every runtime.",
-      "description": "runtimes (each backend, name, config, workdir, fallback) and local (host, system, machine, cpus, memory of the daemon's machine, never a runtime). What a runtime of each backend is made of is runtimes.backends.",
+      "description": "runtimes (each driver, name, config, workdir, fallback) and local (host, system, machine, cpus, memory of the daemon's machine, never a runtime). What a runtime of each driver is made of is runtimes.drivers.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -8745,9 +8745,9 @@
       "x-hmz-writes": false
     },
     {
-      "name": "runtimes.backends",
-      "summary": "Every env backend a runtime may be written down for.",
-      "description": "backends: every env backend found but local, by id (id, name, description, source, env_mixins, pool, here_default, schema, discovers, addresses, error), each host asked for its Config's JSON Schema; one whose host cannot be started is listed with schema null and error saying why.",
+      "name": "runtimes.drivers",
+      "summary": "Every env driver a runtime may be written down for.",
+      "description": "env_drivers: every env driver found but local, by id (id, name, description, source, env_mixins, pool, here_default, schema, discovers, addresses, error), each host asked for its Config's JSON Schema; one whose host cannot be started is listed with schema null and error saying why.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8755,21 +8755,21 @@
           "schema": {
             "$ref": "#/components/schemas/Workspace"
           },
-          "description": "The workspace whose .hmz/backends is searched beside the machine's backends, as backends.list searches it; the home directory where absent."
+          "description": "The workspace whose .hmz/envdrivers is searched beside the machine's drivers, as envdrivers.list searches it; the home directory where absent."
         }
       ],
       "result": {
-        "name": "backends",
+        "name": "env_drivers",
         "schema": {
           "type": "object",
           "required": [
-            "backends"
+            "env_drivers"
           ],
           "properties": {
-            "backends": {
+            "env_drivers": {
               "type": "array",
               "items": {
-                "$ref": "#/components/schemas/RuntimeBackend"
+                "$ref": "#/components/schemas/RuntimeDriver"
               }
             }
           }
@@ -8800,11 +8800,11 @@
     {
       "name": "runtimes.set",
       "summary": "Write a runtime.",
-      "description": "Writes the runtime: config validated by its backend's Config, workdir and fallback by Humanize; backend or name, workdir or fallback inside config, an unknown backend or an invalid runtime is 400 with the Config's own message; a name taken without replace is 409. Answers as runtimes.list.",
+      "description": "Writes the runtime: config validated by its driver's Config, workdir and fallback by Humanize; driver or name, workdir or fallback inside config, an unknown driver or an invalid runtime is 400 with the Config's own message; a name taken without replace is 409. Answers as runtimes.list.",
       "paramStructure": "by-name",
       "params": [
         {
-          "name": "backend",
+          "name": "driver",
           "required": true,
           "schema": {
             "type": "string"
@@ -8822,7 +8822,7 @@
           "schema": {
             "type": "object"
           },
-          "description": "Its settings as its backend's Config reads them, but its name; what is left out is the Config's default."
+          "description": "Its settings as its driver's Config reads them, but its name; what is left out is the Config's default."
         },
         {
           "name": "workdir",
@@ -8850,7 +8850,7 @@
           "schema": {
             "$ref": "#/components/schemas/Workspace"
           },
-          "description": "The workspace whose .hmz/backends is searched beside the machine's backends, as backends.list searches it; the home directory where absent."
+          "description": "The workspace whose .hmz/envdrivers is searched beside the machine's drivers, as envdrivers.list searches it; the home directory where absent."
         },
         {
           "name": "idem",
@@ -8900,7 +8900,7 @@
       "paramStructure": "by-name",
       "params": [
         {
-          "name": "backend",
+          "name": "driver",
           "required": true,
           "schema": {
             "type": "string"
@@ -8954,11 +8954,11 @@
     {
       "name": "runtimes.check",
       "summary": "Reach a runtime and say what it has.",
-      "description": "Reaches the runtime through its backend's check, without a password prompt; an unreachable runtime is reached false, not an error. With config, the runtime it describes (with workdir and fallback) is validated as runtimes.set validates it, reached as described and saved nowhere, which counts as x-hmz-writes for an Ai-chan reach; an invalid one is 400.",
+      "description": "Reaches the runtime through its driver's check, without a password prompt; an unreachable runtime is reached false, not an error. With config, the runtime it describes (with workdir and fallback) is validated as runtimes.set validates it, reached as described and saved nowhere, which counts as x-hmz-writes for an Ai-chan reach; an invalid one is 400.",
       "paramStructure": "by-name",
       "params": [
         {
-          "name": "backend",
+          "name": "driver",
           "required": true,
           "schema": {
             "type": "string"
@@ -8976,7 +8976,7 @@
           "schema": {
             "type": "object"
           },
-          "description": "Its settings as its backend's Config reads them, but its name; what is left out is the Config's default."
+          "description": "Its settings as its driver's Config reads them, but its name; what is left out is the Config's default."
         },
         {
           "name": "workdir",
@@ -8998,7 +8998,7 @@
           "schema": {
             "$ref": "#/components/schemas/Workspace"
           },
-          "description": "The workspace whose .hmz/backends is searched beside the machine's backends, as backends.list searches it; the home directory where absent."
+          "description": "The workspace whose .hmz/envdrivers is searched beside the machine's drivers, as envdrivers.list searches it; the home directory where absent."
         }
       ],
       "result": {
@@ -9037,12 +9037,12 @@
     },
     {
       "name": "runtimes.discover",
-      "summary": "The runtimes an env backend finds set up on the daemon's machine.",
-      "description": "found: each runtime the backend's discover found, as it says to save it (name, config, saved -- whether a runtime of that backend is saved under that name), in its order; source is where it looks, as it reads it (for ssh, an ssh config file on the daemon's machine), else its default. A backend that does not discover finds none; one that cannot be found or started, or fails looking, is 503. Saving one is runtimes.set.",
+      "summary": "The runtimes an env driver finds set up on the daemon's machine.",
+      "description": "found: each runtime the driver's discover found, as it says to save it (name, config, saved -- whether a runtime of that driver is saved under that name), in its order; source is where it looks, as it reads it (for ssh, an ssh config file on the daemon's machine), else its default. A driver that does not discover finds none; one that cannot be found or started, or fails looking, is 503. Saving one is runtimes.set.",
       "paramStructure": "by-name",
       "params": [
         {
-          "name": "backend",
+          "name": "driver",
           "required": true,
           "schema": {
             "type": "string"
@@ -9059,7 +9059,7 @@
           "schema": {
             "$ref": "#/components/schemas/Workspace"
           },
-          "description": "The workspace whose .hmz/backends is searched beside the machine's backends, as backends.list searches it; the home directory where absent."
+          "description": "The workspace whose .hmz/envdrivers is searched beside the machine's drivers, as envdrivers.list searches it; the home directory where absent."
         }
       ],
       "result": {
@@ -9902,7 +9902,7 @@
               "null"
             ]
           },
-          "description": "An env, as -e spells one after <role>=: <backend>[@<runtime>][/<directory>]. Where the chat's assistant works; with resume, where the chat is carried on."
+          "description": "An env, as -e spells one after <role>=: <driver>[@<runtime>][/<directory>]. Where the chat's assistant works; with resume, where the chat is carried on."
         },
         {
           "name": "remember",
@@ -10289,7 +10289,7 @@
           "schema": {
             "type": "string"
           },
-          "description": "An env, as -e spells one after <role>=: <backend>[@<runtime>][/<directory>]."
+          "description": "An env, as -e spells one after <role>=: <driver>[@<runtime>][/<directory>]."
         },
         {
           "name": "idem",
@@ -11597,7 +11597,7 @@
             "items": {
               "$ref": "#/components/schemas/Runtime"
             },
-            "description": "Every runtime, by backend then name."
+            "description": "Every runtime, by driver then name."
           }
         }
       },
@@ -11714,7 +11714,7 @@
           "chain",
           "parent",
           "run",
-          "backend",
+          "driver",
           "provider",
           "workdir",
           "available",
@@ -11742,7 +11742,7 @@
           "run": {
             "type": "integer"
           },
-          "backend": {
+          "driver": {
             "type": "string"
           },
           "provider": {
@@ -12146,15 +12146,15 @@
         "additionalProperties": false,
         "description": "How the terminal interface looks, kept under `tui` in settings.toml: its preset (`` where none is kept: the interface's first), which side of it is drawn (auto where none is kept), and the language its texts are said in (`` for the system's)."
       },
-      "Backends": {
+      "EnvDrivers": {
         "type": "object",
         "required": [
-          "backends",
+          "env_drivers",
           "shadowed",
           "skipped"
         ],
         "properties": {
-          "backends": {},
+          "env_drivers": {},
           "shadowed": {},
           "skipped": {}
         }
@@ -12162,30 +12162,30 @@
       "HarnessDrivers": {
         "type": "object",
         "required": [
-          "drivers",
+          "harness_drivers",
           "shadowed",
           "skipped"
         ],
         "properties": {
-          "drivers": {},
+          "harness_drivers": {},
           "shadowed": {},
           "skipped": {}
         }
       },
       "Runtime": {
         "type": "object",
-        "description": "One runtime, the same record whatever its backend: what settings.toml keeps under runtimes.<backend>.<name>, its config apart from Humanize's own workdir and fallback.",
+        "description": "One runtime, the same record whatever its driver: what settings.toml keeps under runtimes.<driver>.<name>, its config apart from Humanize's own workdir and fallback.",
         "required": [
-          "backend",
+          "driver",
           "name",
           "config",
           "workdir",
           "fallback"
         ],
         "properties": {
-          "backend": {
+          "driver": {
             "type": "string",
-            "description": "The env backend's id."
+            "description": "The env driver's id."
           },
           "name": {
             "type": "string",
@@ -12193,7 +12193,7 @@
           },
           "config": {
             "type": "object",
-            "description": "Its settings as its backend's Config reads them, but its name: validated by that Config (runtimes.backends gives its JSON Schema). A backend that keeps one says how it was made under made: typed, or imported by discover."
+            "description": "Its settings as its driver's Config reads them, but its name: validated by that Config (runtimes.drivers gives its JSON Schema). A driver that keeps one says how it was made under made: typed, or imported by discover."
           },
           "workdir": {
             "type": "string",
@@ -12204,13 +12204,13 @@
             "items": {
               "type": "string"
             },
-            "description": "The runtimes it falls back to, in order, each <backend>:<name>."
+            "description": "The runtimes it falls back to, in order, each <driver>:<name>."
           }
         }
       },
-      "RuntimeBackend": {
+      "RuntimeDriver": {
         "type": "object",
-        "description": "One env backend a runtime may be written down for: what its hmz.toml says, and the form a runtime of it is made on.",
+        "description": "One env driver a runtime may be written down for: what its hmz.toml says, and the form a runtime of it is made on.",
         "required": [
           "id",
           "name",
@@ -12289,7 +12289,7 @@
       },
       "RuntimeCheck": {
         "type": "object",
-        "description": "What a runtime's backend's check found, read the same way for every backend: reached where it is ok or said what it has; the rest from its resources and its details.",
+        "description": "What a runtime's driver's check found, read the same way for every driver: reached where it is ok or said what it has; the rest from its resources and its details.",
         "required": [
           "reached",
           "said",

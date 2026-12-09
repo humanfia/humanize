@@ -31,7 +31,7 @@ def _state(one: HarnessDriverPackage) -> str:
 
 def _lines(kept: HarnessDriversKept) -> list[str]:
     lines = [t("Harness drivers")]
-    if kept.drivers:
+    if kept.harness_drivers:
         lines.extend(
             f"  {line}"
             for line in table(
@@ -43,7 +43,7 @@ def _lines(kept: HarnessDriversKept) -> list[str]:
                         one.installed.version if one.installed is not None else "",
                         _state(one),
                     ]
-                    for one in kept.drivers
+                    for one in kept.harness_drivers
                 ]
             )
         )
@@ -177,9 +177,11 @@ def _driver(at: str) -> tuple[Field, ...]:
 #: What `harnessdrivers.list` answers, which every change answers too.
 _KEPT = (
     Field(
-        "drivers", "list", "every harness driver, the nearest package of each id first"
+        "harness_drivers",
+        "list",
+        "every harness driver, the nearest package of each id first",
     ),
-    *_driver("drivers[]"),
+    *_driver("harness_drivers[]"),
     Field("shadowed", "list", "the harness driver packages a nearer place hides"),
     Field("skipped", "list", "what could not be taken, each `at` and `why`"),
 )
@@ -191,7 +193,7 @@ COMMANDS = (
         says="A harness driver drives one coding agent CLI, the `claude` of "
         "`-a ROLE=claude/MODEL`. A harness driver package is a folder or archive "
         'whose hmz.toml says `type = "harness-driver"`, found in this project\'s '
-        ".hmz/harness-drivers, your own, those installed from a flowverse and "
+        ".hmz/harnessdrivers, your own, those installed from a flowverse and "
         "Humanize's own, the nearest first; Humanize's own drivers that are not "
         "packages yet are listed as legacy. These commands list them, show one, "
         "install a package with the Python packages it depends on, and remove one. "
@@ -203,7 +205,7 @@ COMMANDS = (
                 examples=(
                     Example("hmz harness-drivers list", "list the harness drivers"),
                     Example(
-                        "hmz harness-drivers list --json | jq -r '.drivers[].name'",
+                        "hmz harness-drivers list --json | jq -r '.harness_drivers[].name'",
                         "print the product each harness driver drives, with jq",
                     ),
                 ),

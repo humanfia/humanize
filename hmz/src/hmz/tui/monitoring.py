@@ -342,7 +342,7 @@ class Placed(NamedTuple):
       sessions: The sessions working in it, by key, in the order they opened.
       harnesses: Where each of those sessions' harness went, in the same order, as the run
         said it as the session opened: `local` for this machine, `env` for the one installed
-        on the environment's machine, the `<backend>[@<provider>]` of another environment's
+        on the environment's machine, the `<driver>[@<provider>]` of another environment's
         machine hmz carried it to, or "" for one working here with nothing between.
     """
 
@@ -414,8 +414,8 @@ def harnessed(place: Placed) -> str:
     elif where == _NATIVE:
         said = t("on the environment's machine")
     elif ":" in where.partition("@")[0]:
-        # A runtime a run of before named, `<backend>:<name>`, which is no machine this can
-        # say more of; a backend is never spelled with a colon, though a provider may be.
+        # A runtime a run of before named, `<driver>:<name>`, which is no machine this can
+        # say more of; a driver is never spelled with a colon, though a provider may be.
         return where
     else:
         said = t("on another environment's machine, through the anchor")

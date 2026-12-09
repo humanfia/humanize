@@ -2,7 +2,7 @@
 
 A harness driver package the test writes, depending on one package that a `uv` of the test's own
 installs: installed from its directory and from an archive of it, hidden by a copy in the
-project's `.hmz/harness-drivers`, an invalid one skipped with why, one that will not load said so,
+project's `.hmz/harnessdrivers`, an invalid one skipped with why, one that will not load said so,
 Humanize's own listed as legacy beside them, and removed.
 """
 
@@ -115,14 +115,14 @@ def test_a_driver_is_installed_hidden_by_the_projects_and_removed(
     touched = installed["touched"]
     assert installed["said"] == "installed toy"
     assert (touched["id"], touched["origin"]) == ("toy", "user")
-    assert touched["at"] == str(data() / "harness-drivers" / "toy")
+    assert touched["at"] == str(data() / "harnessdrivers" / "toy")
     assert touched["installed"]["url"] == str(source)
     assert touched["ready"]
     assert touched["loads"], touched["error"]
     assert (touched["aliases"], touched["agent_mixins"]) == (["toy-code"], ["fork"])
     assert (Path(touched["site"]) / "six.py").is_file()
 
-    mine = workspace / ".hmz" / "harness-drivers"
+    mine = workspace / ".hmz" / "harnessdrivers"
     _package(mine / "toy", dependencies="")
     (mine / "bad").mkdir()
     (mine / "bad" / "hmz.toml").write_text('format = "0"\ntype = "harness-driver"\n')
@@ -131,11 +131,18 @@ def test_a_driver_is_installed_hidden_by_the_projects_and_removed(
         (broken / "hmz.toml").read_text().replace(":Toy", ":Nothing")
     )
     listed = _json(capsys, "harness-drivers", "list")
-    assert _packaged(listed["drivers"]) == [("broken", "local"), ("toy", "local")]
+    assert _packaged(listed["harness_drivers"]) == [
+        ("broken", "local"),
+        ("toy", "local"),
+    ]
     # Humanize's own drivers that are not packages yet are listed after them.
-    legacy = {one["id"]: one for one in listed["drivers"] if one["origin"] == "legacy"}
+    legacy = {
+        one["id"]: one for one in listed["harness_drivers"] if one["origin"] == "legacy"
+    }
     assert legacy["claude"]["name"] == "Claude Code"
-    assert {one["id"]: one["loads"] for one in listed["drivers"]}["broken"] is False
+    assert {one["id"]: one["loads"] for one in listed["harness_drivers"]}[
+        "broken"
+    ] is False
     assert [one["origin"] for one in listed["shadowed"]] == ["user"]
     (skipped,) = listed["skipped"]
     assert skipped["at"] == str(mine / "bad")

@@ -894,7 +894,7 @@ def test_an_env_is_asked_of_the_run_going_attaching_nobody(
     run = _started(alice, where)
     assert host.env({"do": "hosts.env.list"}) == no_flow
 
-    driver = SimpleNamespace(backend="local", workdir="/w", capabilities=frozenset())
+    driver = SimpleNamespace(driver="local", workdir="/w", capabilities=frozenset())
     run.envs = SimpleNamespace(loop=None, env_roles=lambda: {"box": driver})
 
     assert host.env({"do": "hosts.env.list"}) == {

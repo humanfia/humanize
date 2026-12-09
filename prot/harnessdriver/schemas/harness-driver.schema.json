@@ -16,7 +16,7 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*$",
-      "description": "The harness: what -a <role>=<id>/<model> names. Of two drivers found under one id, the one of the workspace (.hmz/harness-drivers) wins over the user's, the user's over a flowverse's, and a flowverse's over hmz's own; a driver of an id wins over hmz's own harness of that id that is no driver."
+      "description": "The harness: what -a <role>=<id>/<model> names. Of two drivers found under one id, the one of the workspace (.hmz/harnessdrivers) wins over the user's, the user's over a flowverse's, and a flowverse's over hmz's own; a driver of an id wins over hmz's own harness of that id that is no driver."
     },
     "name": {
       "type": "string",
@@ -53,7 +53,7 @@
         "object": {
           "type": "string",
           "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
-          "description": "<module>:<attr>, the module a dotted path from the driver's root (hmz's own: from hmz's, as hmz.harnessdrivers.builtin.<id>): an hmz.harnessdrivers.HarnessDriver, or a class whose instance made with no arguments is one. Its profile's name is the id, and its aliases hold the id and every alias. A driver's top-level module is named after it, as <id>_driver, being imported into a process every driver shares."
+          "description": "<module>:<attr>, the module a dotted path from the driver's root (hmz's own: from hmz's, as hmz.harnessdrivers.builtin.<pkg>.<pkg>_driver:<Name>Driver, <pkg> the id with - written _): an hmz.harnessdrivers.HarnessDriver, or a class whose instance made with no arguments is one. Its profile's name is the id, and its aliases hold the id and every alias. A driver's top-level module is named after it, as <id>_driver, being imported into a process every driver shares."
         },
         "aliases": {
           "type": "array",

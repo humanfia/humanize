@@ -41,7 +41,7 @@ export function mount(root, { query }) {
   // Where the chat works: this computer, in the folder itself, until another is picked -- a new
   // git worktree of the folder, as a chat app's session may, not on offer with no folder, nor in
   // one known to be no git repository; or a runtime saved here, and the directory there.
-  let env = { backend: 'local', provider: '', workdir: '', worktree: false }
+  let env = { driver: 'local', provider: '', workdir: '', worktree: false }
   /** Why a worktree is not on offer, or '' where it is. */
   let unoffered = ''
   const environment = environmentChip({
@@ -215,7 +215,7 @@ export function mount(root, { query }) {
     }
     // A new chat's own host, beside every epic here; the agent is remembered for the next.
     // In a runtime, the directory picked there; one saved with its own is named alone.
-    const there = env.backend === 'local' ? '' : where(env)
+    const there = env.driver === 'local' ? '' : where(env)
     const started = await chatAsk(workspace, 'start', { agent, task, permission: permission.value(), worktree: env.worktree && !unoffered, ...(there ? { env: there } : {}), remember: !scratch, scratch }).catch((error) => {
       throw unplaced(error, workspace)
     })

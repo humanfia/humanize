@@ -65,7 +65,7 @@ TYPED = HarnessDriverPackage(
 )
 
 KEPT: dict[str, Any] = {
-    "drivers": [ONE],
+    "harness_drivers": [ONE],
     "shadowed": [ONE | {"origin": "builtin", "installed": None}],
     "skipped": [{"at": "/w/x", "why": "it is not TOML"}],
 }
@@ -81,7 +81,7 @@ def test_the_drivers_are_listed_typed(client: mock.Mock) -> None:
 
     kept = HarnessDrivers(client).list("/w")
 
-    assert kept.drivers == (TYPED,)
+    assert kept.harness_drivers == (TYPED,)
     (shadowed,) = kept.shadowed
     assert (shadowed.origin, shadowed.installed) == ("builtin", None)
     assert kept.skipped == (Skipped("/w/x", "it is not TOML"),)

@@ -72,7 +72,7 @@ async def test_a_derive_is_a_coroutine_or_a_block_that_releases() -> None:
         pending = repo.derive_scratch("s")
         assert isinstance(pending, collections.abc.Coroutine)
         pending.close()
-        driver = cast("Any", repo).driver
+        driver = cast("Any", repo).spi
         before = list(driver.scratches)
         async with repo.derive_scratch("t") as scratch:
             await scratch.write("x", b"1")

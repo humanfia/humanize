@@ -20,10 +20,10 @@ if TYPE_CHECKING:
 
     from .families.accounts import Accounts
     from .families.aichan import AiChan
-    from .families.backends import Backends
     from .families.backups import Backups
     from .families.btw import SideQuestions
     from .families.chats import Chats
+    from .families.envdrivers import EnvDrivers
     from .families.envs import Envs
     from .families.epics import Epics
     from .families.files import Files
@@ -206,11 +206,11 @@ class Client(Session):
         return Flowverses(self)
 
     @functools.cached_property
-    def backends(self) -> Backends:
-        """Env backends (`backends.*`)."""
-        from .families.backends import Backends
+    def envdrivers(self) -> EnvDrivers:
+        """Env drivers (`envdrivers.*`)."""
+        from .families.envdrivers import EnvDrivers
 
-        return Backends(self)
+        return EnvDrivers(self)
 
     @functools.cached_property
     def workspaces(self) -> Workspaces:

@@ -1,13 +1,13 @@
-"""The environment drivers: one :class:`~hmz.runtime.flowing.spi.EnvDriver` per backend.
+"""The environment drivers: one :class:`~hmz.runtime.flowing.spi.EnvDriver` per driver.
 
 :func:`open_env` makes the driver for an `-e`, and :func:`local_env` the one for the workspace
 a run was started in, which is what fills a `LocalEnv` role. Both are
-:class:`~hmz.runtime.flowing.environing.MachineEnvDriver` over a machine an env backend
-package opens (:mod:`.environing_backend`) -- this machine, a host reached with ssh, a
+:class:`~hmz.runtime.flowing.environing.MachineEnvDriver` over a machine an env driver
+package opens (:mod:`.environing_driver`) -- this machine, a host reached with ssh, a
 container of its own on a docker daemon, a docker swarm's task, an Apple container of its own
 on this Mac and the node of a Slurm job of its own among them -- and all serve every
-environment capability. Which one an `-e` gets is its backend's: the env backend package that
-id is answered by (:mod:`hmz.runtime.backending.finding`), Humanize's own among them; the run's
+environment capability. Which one an `-e` gets is its driver's: the env driver package that
+id is answered by (:mod:`hmz.runtime.envdriving.finding`), Humanize's own among them; the run's
 own workspace is always Humanize's own `local`.
 
 None touches the network: an ssh host is reached, and a container started, a swarm's service
@@ -30,14 +30,14 @@ import posixpath
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
-from hmz.flows import EnvBackendKind, EnvError, EnvUnavailable, ResourceUnmet
+from hmz.flows import EnvDriverKind, EnvError, EnvUnavailable, ResourceUnmet
 
 from .environing import MachineEnvDriver, tidy_workdir
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from hmz.runtime.backending.finding import Backend
+    from hmz.runtime.envdriving.finding import Driver
 
     from .declaring import EnvRole
     from .specs import EnvSpec
@@ -50,9 +50,9 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
     """Makes the driver for one `-e`.
 
     Connects lazily: nothing here blocks on the network, and an unreachable machine is a
-    driver whose `available` is False. An env backend package the backend's id is answered by
-    opens it, on the runtime `runtimes.<backend>.<provider>` keeps, or with its defaults for
-    none; an id no package answers is no backend. A container is started traced -- able to
+    driver whose `available` is False. An env driver package the driver's id is answered by
+    opens it, on the runtime `runtimes.<driver>.<provider>` keeps, or with its defaults for
+    none; an id no package answers is no driver. A container is started traced -- able to
     borrow the descriptors of the agents run in it -- since a harness may be put there to
     supervise them wherever a flow asks it to be.
 
@@ -60,12 +60,12 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
       spec: The environment: `local/abs/path` for a directory here; `ssh@name/abs/path` or
         `ssh@name/~/path` for one on the host a saved ssh runtime names, and
         `ssh@[user@host:port]/...` -- or an alias of the ssh config in the brackets -- on
-        one nobody saved, as any backend whose package takes an address does;
+        one nobody saved, as any driver whose package takes an address does;
         `docker@name/abs/path` for a container of its own on the daemon a saved docker
         runtime names, `docker/...` on docker's default here;
         `swarm@name/abs/path` for a task of its own on the swarm a saved swarm runtime names,
         `swarm/...` on the swarm this machine manages; or `apple-container@name/abs/path` for
-        an Apple container of its own on this Mac, as a saved runtime of that backend shares
+        an Apple container of its own on this Mac, as a saved runtime of that driver shares
         it out, `apple-container/...` with nothing saved; or `slurm@name/abs/path` for a job
         of its own on the Slurm cluster this machine submits to, as a saved Slurm runtime asks
         for one, `slurm/...` with the cluster's defaults.
@@ -78,49 +78,49 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
     Raises:
       EnvUnavailable: If the workdir is known not to exist -- which for this machine is
         looked at now -- the host is no ssh destination, no docker, swarm, Apple container,
-        Slurm or package's runtime is written down under that name, or no backend has that
+        Slurm or package's runtime is written down under that name, or no driver has that
         id.
     """
-    found = _package(str(spec.backend))
+    found = _package(str(spec.driver))
     if found is not None:
-        if found.id == EnvBackendKind.LOCAL and found.origin == "builtin":
+        if found.id == EnvDriverKind.LOCAL and found.origin == "builtin":
             # A directory here, as the run's own workspace is: one place, opened one way.
             return _here_env(Path(spec.workdir).expanduser(), found)
-        return _backend_env(spec, role, found)
+        return _driver_env(spec, role, found)
     raise EnvUnavailable(
-        f"there is no env backend {spec.backend}: install one, or put one in "
-        ".hmz/backends of the workspace"
+        f"there is no env driver {spec.driver}: install one, or put one in "
+        ".hmz/envdrivers of the workspace"
     )
 
 
-def _package(backend: str) -> Backend | None:
-    """The env backend package an id is answered by, or None for one none is.
+def _package(driver: str) -> Driver | None:
+    """The env driver package an id is answered by, or None for one none is.
 
     Raises nothing: a place that cannot be searched holds none.
     """
-    from hmz.runtime.backending.finding import named
+    from hmz.runtime.envdriving.finding import named
 
     try:
-        return named(backend)
+        return named(driver)
     except OSError:
         return None
 
 
-def _backend_env(spec: EnvSpec, role: EnvRole | None, found: Backend) -> EnvDriver:
-    """The driver for a machine an env backend package opens, on the runtime an `-e` names.
+def _driver_env(spec: EnvSpec, role: EnvRole | None, found: Driver) -> EnvDriver:
+    """The driver for a machine an env driver package opens, on the runtime an `-e` names.
 
-    A provider in brackets is a machine nobody saved a runtime for, which the backend is
-    asked to read as one (:class:`~hmz.envbackends.CanAddress`) once it is first opened.
+    A provider in brackets is a machine nobody saved a runtime for, which the driver is
+    asked to read as one (:class:`~hmz.envdrivers.CanAddress`) once it is first opened.
 
     Raises:
-      EnvUnavailable: If no runtime of that backend is written down under that name.
+      EnvUnavailable: If no runtime of that driver is written down under that name.
     """
-    from .environing_backend import BackendMachine, settings_of
+    from .environing_driver import DriverMachine, settings_of
 
     workdir = tidy_workdir(spec.workdir)
     address = spec.provider.removeprefix("[").removesuffix("]")
     if address != spec.provider:
-        machine = BackendMachine(
+        machine = DriverMachine(
             found,
             spec.provider,
             {"name": ""},
@@ -139,7 +139,7 @@ def _backend_env(spec: EnvSpec, role: EnvRole | None, found: Backend) -> EnvDriv
             )
         said = found.manifest.driver
         otherwise = (
-            f", or name none for the backend's defaults, as {found.id}/<workdir>"
+            f", or name none for the driver's defaults, as {found.id}/<workdir>"
             if said.here_default
             else ""
         )
@@ -152,20 +152,20 @@ def _backend_env(spec: EnvSpec, role: EnvRole | None, found: Backend) -> EnvDriv
             f"no {found.id} runtime is saved as {spec.provider!r}: add one as "
             f"{_kept(found.id, spec.provider)}{otherwise}{unsaved}"
         )
-    machine = BackendMachine(
+    machine = DriverMachine(
         found, spec.provider, config, workdir, role=role, named=spec.role
     )
     return MachineEnvDriver(machine, workdir)
 
 
-def _kept(backend: str, name: str) -> str:
+def _kept(driver: str, name: str) -> str:
     """Where the runtime of that name is written down, as somebody correcting it finds it."""
     from hmz.coganchor import settings
 
-    return f"runtimes.{backend}.{name} in {settings.where()}"
+    return f"runtimes.{driver}.{name} in {settings.where()}"
 
 
-def _unreadable(name: str, backend: str) -> bool:
+def _unreadable(name: str, driver: str) -> bool:
     """Whether something is written down as the runtime of that name, and cannot be read.
 
     Which is not a name to hand `ssh` instead: whatever it would reach is not what was written
@@ -174,7 +174,7 @@ def _unreadable(name: str, backend: str) -> bool:
     from hmz.coganchor.machines import store
 
     try:
-        return store.saved(backend, name)
+        return store.saved(driver, name)
     except ValueError:
         return False  # a name no runtime may have, which is a host
 
@@ -182,8 +182,8 @@ def _unreadable(name: str, backend: str) -> bool:
 def local_env(workdir: Path) -> EnvDriver:
     """Makes the driver for a directory on this machine: what fills a `LocalEnv` role.
 
-    A machine of Humanize's own `local` env backend -- never one a nearer place has under
-    that id -- opened as every backend's is, through its host, once per process started, and
+    A machine of Humanize's own `local` env driver -- never one a nearer place has under
+    that id -- opened as every driver's is, through its host, once per process started, and
     opened now, before it is handed back: what it has and whether its directory is there are
     known at once, as of this machine they always are, and everything done there is then
     done directly, through no host. Opening blocks; a caller on a loop calls it off the loop.
@@ -196,41 +196,41 @@ def local_env(workdir: Path) -> EnvDriver:
       A driver serving every environment capability.
 
     Raises:
-      EnvUnavailable: If there is no directory there, or no `local` env backend.
+      EnvUnavailable: If there is no directory there, or no `local` env driver.
     """
     return _here_env(workdir, _builtin_local())
 
 
-def _builtin_local() -> Backend | None:
-    """Humanize's own `local` backend, whatever a nearer place has under its id.
+def _builtin_local() -> Driver | None:
+    """Humanize's own `local` driver, whatever a nearer place has under its id.
 
     Never one a project, the user or a flowverse put there: a run's workspace is opened
     whether or not anything names it, and what opens it is Humanize's, as before there were
-    backends. Another `local` is what an `-e` naming it opens.
+    drivers. Another `local` is what an `-e` naming it opens.
     """
-    from hmz.runtime.backending.finding import backends
+    from hmz.runtime.envdriving.finding import drivers
 
     try:
-        found = backends()
+        found = drivers()
     except OSError:
         return None
     return next(
         (
             one
-            for one in (*found.backends, *found.shadowed)
-            if one.id == EnvBackendKind.LOCAL and one.origin == "builtin"
+            for one in (*found.drivers, *found.shadowed)
+            if one.id == EnvDriverKind.LOCAL and one.origin == "builtin"
         ),
         None,
     )
 
 
-def _here_env(workdir: Path, found: Backend | None) -> EnvDriver:
-    """The driver for a directory on this machine, opened by Humanize's `local` backend.
+def _here_env(workdir: Path, found: Driver | None) -> EnvDriver:
+    """The driver for a directory on this machine, opened by Humanize's `local` driver.
 
     Raises:
-      EnvUnavailable: If there is no directory there, or no such backend.
+      EnvUnavailable: If there is no directory there, or no such driver.
     """
-    from .environing_backend import BackendMachine, settings_of
+    from .environing_driver import DriverMachine, settings_of
 
     # Lexically, as `os.path.abspath` does: a workspace reached through a link keeps the
     # name it was given, and is one place however many `..` it was written with.
@@ -239,9 +239,9 @@ def _here_env(workdir: Path, found: Backend | None) -> EnvDriver:
         raise EnvUnavailable(f"there is no directory {at} on this machine")
     if found is None:
         raise EnvUnavailable(
-            "there is no env backend local: Humanize's own is missing from its install"
+            "there is no env driver local: Humanize's own is missing from its install"
         )
-    machine = BackendMachine(found, "", settings_of(found.id, "") or {}, at)
+    machine = DriverMachine(found, "", settings_of(found.id, "") or {}, at)
     machine.open_now()
     return MachineEnvDriver(machine, at, seen=True)
 
@@ -309,9 +309,9 @@ async def settle(
     from .specs import fallbacks
 
     onward = fallbacks(spec)
-    if role is not None and role.backend is not None:
-        # A role typed as one backend's own is never moved onto another.
-        onward = [one for one in onward if one.backend == role.backend]
+    if role is not None and role.driver is not None:
+        # A role typed as one driver's own is never moved onto another.
+        onward = [one for one in onward if one.driver == role.driver]
     refused: list[str] = []
     last: EnvError | ResourceUnmet | None = None
     for at, said in enumerate((spec, *onward)):
@@ -353,4 +353,4 @@ def _driven(driver: EnvDriver | EnvError) -> EnvDriver:
 
 def _runtime(spec: EnvSpec) -> str:
     """The runtime an environment is put on, as a fallback list names one."""
-    return f"{spec.backend}:{spec.provider}"
+    return f"{spec.driver}:{spec.provider}"

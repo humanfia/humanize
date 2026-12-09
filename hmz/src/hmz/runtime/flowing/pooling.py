@@ -243,7 +243,7 @@ class PoolView:
             raise
         run = node.run
         lease = Lease(pool, ask, root, driver, scratch, node)
-        chain = f"{root.backend}@{root.provider}{driver.workdir}"
+        chain = f"{root.driver}@{root.provider}{driver.workdir}"
         view = EnvView(driver, role.env.grant, node, role.name, chain)
         run.holds(HeldEnv(role.name, chain, None, driver, role.env.grant.capabilities))
         run.releases[id(driver)] = lease.release

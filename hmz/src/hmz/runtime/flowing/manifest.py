@@ -89,14 +89,14 @@ __all__ = [
     "FORMAT",
     "OF",
     "TYPES",
-    "Backend",
+    "Driver",
     "Entry",
-    "EnvBackend",
+    "EnvDriver",
     "Flow",
     "Flowverse",
     "Found",
-    "HarnessDriverManifest",
-    "HarnessTable",
+    "HarnessDriver",
+    "HarnessDriverTable",
     "Manifest",
     "ManifestError",
     "Of",
@@ -155,14 +155,14 @@ ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz")
 #: What a flow may be called: what a ref names it by, and the directory it is installed into.
 _ID = re.compile("[a-z][a-z0-9_-]*")
 
-#: What an env backend may be called: what `-e <backend>@<runtime>/<path>` names it by.
-_BACKEND = re.compile("[a-z][a-z0-9-]*")
+#: What an env driver may be called: what `-e <driver>@<runtime>/<path>` names it by.
+_DRIVER = re.compile("[a-z][a-z0-9-]*")
 
 #: What a harness may be called, and each name it also answers to: what `-a <role>=<id>/...`
 #: names it by.
 _HARNESS = re.compile("[a-z][a-z0-9-]*")
 
-#: What a mixin an env backend can give is called, as a role's type names it.
+#: What a mixin an env driver can give is called, as a role's type names it.
 _MIXIN = re.compile("[a-z][a-z0-9_-]*")
 
 #: The schemes a git URL may be fetched over.
@@ -464,12 +464,12 @@ class Flowverse(_Located):
         return root / self.flows
 
 
-class Backend(BaseModel):
+class Driver(BaseModel):
     """What an env driver's `[driver]` says it is and can do.
 
     Attributes:
       object: `<module>:<attr>`, the module a dotted path from the driver's root and the
-        attribute the object implementing :class:`hmz.envbackends.EnvBackend`.
+        attribute the object implementing :class:`hmz.envdrivers.EnvDriver`.
       env_mixins: The env mixins -- `image`, `gpu` -- an env of it can be granted, as
         `env-mixins` lists them.
       pool: What an env pool of it is: `accelerated` for one handing out GPUs, `compute` for
@@ -492,7 +492,7 @@ class Backend(BaseModel):
     @field_validator("object")
     @classmethod
     def _object(cls, value: str) -> str:
-        return _pointed(value, "<module>:<object>, as docker_backend:DockerBackend is")
+        return _pointed(value, "<module>:<object>, as docker_driver:DockerDriver is")
 
     @field_validator("address")
     @classmethod
@@ -524,73 +524,6 @@ class Backend(BaseModel):
     def attr(self) -> str:
         """The object's name in its module."""
         return self.object.partition(":")[2]
-
-
-class EnvBackend(_Located):
-    """An env driver.
-
-    Attributes:
-      id: What it is called by: `[a-z][a-z0-9-]*`, the driver of `-e <id>@<runtime>/...`.
-      name: What it is shown as.
-      description: One line about it.
-      url: Where it is published, or None.
-      driver: Its `[driver]`.
-      dependencies: The PEP 508 requirements installed beside it, each as written.
-      requires_python: The PEP 440 versions of Python it runs on, as `requires-python`
-        says them, or None for any.
-    """
-
-    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
-
-    type: Literal["env-driver"]
-    id: str
-    driver: Backend
-    dependencies: tuple[str, ...] = ()
-    requires_python: str | None = Field(default=None, alias="requires-python")
-
-    @field_validator("id")
-    @classmethod
-    def _id(cls, value: str) -> str:
-        if not _BACKEND.fullmatch(value):
-            raise ValueError(f"{value!r} is not an env backend id: {_BACKEND.pattern}")
-        return value
-
-    @field_validator("dependencies")
-    @classmethod
-    def _dependencies(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        from packaging.requirements import InvalidRequirement, Requirement
-
-        held: list[str] = []
-        for one in value:
-            try:
-                Requirement(one)
-            except InvalidRequirement as why:
-                raise ValueError(f"{one!r} is no PEP 508 requirement: {why}") from None
-            held.append(one.strip())
-        return tuple(held)
-
-    @field_validator("requires_python")
-    @classmethod
-    def _python(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        from packaging.specifiers import InvalidSpecifier, SpecifierSet
-
-        try:
-            SpecifierSet(value)
-        except InvalidSpecifier:
-            raise ValueError(
-                f"{value!r} is no PEP 440 version specifier, as >=3.12 is"
-            ) from None
-        return value.strip()
-
-    def runs_on(self, version: str) -> bool:
-        """Whether it runs on this version of Python, as `requires-python` says."""
-        if self.requires_python is None:
-            return True
-        from packaging.specifiers import SpecifierSet
-
-        return SpecifierSet(self.requires_python).contains(version, prereleases=True)
 
 
 class _Packaged(_Located):
@@ -639,7 +572,33 @@ class _Packaged(_Located):
         return SpecifierSet(self.requires_python).contains(version, prereleases=True)
 
 
-class HarnessTable(BaseModel):
+class EnvDriver(_Packaged):
+    """An env driver.
+
+    Attributes:
+      id: What it is called by: `[a-z][a-z0-9-]*`, the driver of `-e <id>@<runtime>/...`.
+      name: What it is shown as.
+      description: One line about it.
+      url: Where it is published, or None.
+      driver: Its `[driver]`.
+      dependencies: The PEP 508 requirements installed beside it, each as written.
+      requires_python: The PEP 440 versions of Python it runs on, as `requires-python`
+        says them, or None for any.
+    """
+
+    type: Literal["env-driver"]
+    id: str
+    driver: Driver
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, value: str) -> str:
+        if not _DRIVER.fullmatch(value):
+            raise ValueError(f"{value!r} is not an env driver id: {_DRIVER.pattern}")
+        return value
+
+
+class HarnessDriverTable(BaseModel):
     """What a harness's `[driver]` says it is and serves.
 
     Attributes:
@@ -678,7 +637,7 @@ class HarnessTable(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def _nowhere(self) -> HarnessTable:
+    def _nowhere(self) -> HarnessDriverTable:
         if not self.environment and "cli" in self.reflective:
             raise ValueError(
                 "reflective names cli, and a driver with environment = false has no shell"
@@ -732,7 +691,7 @@ class HarnessTable(BaseModel):
         return self.object.partition(":")[2]
 
 
-class HarnessDriverManifest(_Packaged):
+class HarnessDriver(_Packaged):
     """A harness: what drives one coding agent CLI.
 
     Attributes:
@@ -747,7 +706,7 @@ class HarnessDriverManifest(_Packaged):
 
     type: Literal["harness-driver"]
     id: str
-    driver: HarnessTable
+    driver: HarnessDriverTable
 
     @field_validator("id")
     @classmethod
@@ -757,7 +716,7 @@ class HarnessDriverManifest(_Packaged):
         return value
 
     @model_validator(mode="after")
-    def _named_once(self) -> HarnessDriverManifest:
+    def _named_once(self) -> HarnessDriver:
         if self.id in self.driver.aliases:
             raise ValueError(f"aliases names {self.id}, which is its id already")
         return self
@@ -815,15 +774,15 @@ class Ref(_Manifest):
 
 
 #: Everything an `hmz.toml` may say it is.
-type Said = Flow | Flowverse | EnvBackend | HarnessDriverManifest | Ref
+type Said = Flow | Flowverse | EnvDriver | HarnessDriver | Ref
 
 #: What an `hmz.toml` says, told apart by its `type`.
 Manifest = Annotated[
-    Flow | Flowverse | EnvBackend | HarnessDriverManifest | Ref,
+    Flow | Flowverse | EnvDriver | HarnessDriver | Ref,
     Field(discriminator="type"),
 ]
 
-_MANIFEST: TypeAdapter[Flow | Flowverse | EnvBackend | HarnessDriverManifest | Ref] = (
+_MANIFEST: TypeAdapter[Flow | Flowverse | EnvDriver | HarnessDriver | Ref] = (
     TypeAdapter(Manifest)
 )
 

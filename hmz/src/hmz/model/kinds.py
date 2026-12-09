@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, ClassVar
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-__all__ = ["ENV_BACKEND_ID", "HARNESS_ID", "EnvBackendKind", "HarnessKind"]
+__all__ = ["ENV_DRIVER_ID", "HARNESS_ID", "EnvDriverKind", "HarnessKind"]
 
 
 #: What a harness's id may be: what `-a <role>=<id>/...` names it by, and a harness driver's `id`.
@@ -116,25 +116,25 @@ for _name, _id in (
 del _name, _id
 
 
-#: What an env backend's id may be: what `-e <id>@<runtime>/...` and `runtimes.<id>` name it by.
-ENV_BACKEND_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
+#: What an env driver's id may be: what `-e <id>@<runtime>/...` and `runtimes.<id>` name it by.
+ENV_DRIVER_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
 
 
-class _Backends(type):
-    """`EnvBackendKind` as a class: iterating it is iterating Humanize's own backends."""
+class _Drivers(type):
+    """`EnvDriverKind` as a class: iterating it is iterating Humanize's own drivers."""
 
-    def __iter__(cls) -> Iterator[EnvBackendKind]:
+    def __iter__(cls) -> Iterator[EnvDriverKind]:
         return iter(_OWN.values())
 
     def __len__(cls) -> int:
         return len(_OWN)
 
 
-class EnvBackendKind(str, metaclass=_Backends):
-    """An env backend, by its id: where an environment's machine is, and so how it is reached.
+class EnvDriverKind(str, metaclass=_Drivers):
+    """An env driver, by its id: where an environment's machine is, and so how it is reached.
 
-    Any id an env backend package may have (:data:`ENV_BACKEND_ID`) is one, whether or not a
-    backend of that id is found: which ones are is what the runtime finds, not what is written
+    Any id an env driver package may have (:data:`ENV_DRIVER_ID`) is one, whether or not a
+    driver of that id is found: which ones are is what the runtime finds, not what is written
     here. Made of the id of one of Humanize's own, it is that one's constant -- the very
     object -- so `is` holds as it did of an enum; iterating the class is iterating those.
 
@@ -145,29 +145,29 @@ class EnvBackendKind(str, metaclass=_Backends):
     __slots__ = ()
 
     #: This machine.
-    LOCAL: ClassVar[EnvBackendKind]
+    LOCAL: ClassVar[EnvDriverKind]
     #: A machine reached over ssh, by a host name `ssh` itself resolves.
-    SSH: ClassVar[EnvBackendKind]
+    SSH: ClassVar[EnvDriverKind]
     #: A container of its own, on a docker daemon a runtime names.
-    DOCKER: ClassVar[EnvBackendKind]
+    DOCKER: ClassVar[EnvDriverKind]
     #: A container of its own, as the one task of a service on a docker swarm a runtime
     #: names, on whichever node the swarm placed it.
-    SWARM: ClassVar[EnvBackendKind]
+    SWARM: ClassVar[EnvDriverKind]
     #: A container of its own, a small Linux virtual machine Apple's `container` runs on this
     #: Mac.
-    APPLE_CONTAINER: ClassVar[EnvBackendKind]
+    APPLE_CONTAINER: ClassVar[EnvDriverKind]
     #: A job of its own on the Slurm cluster this machine submits to, as a runtime asks for
     #: one, on whichever node the cluster gave it.
-    SLURM: ClassVar[EnvBackendKind]
+    SLURM: ClassVar[EnvDriverKind]
 
-    def __new__(cls, value: object) -> EnvBackendKind:  # noqa: PYI034 -- an own one is no `cls()`
-        """The backend of an id; Humanize's own constant for one of its own."""
+    def __new__(cls, value: object) -> EnvDriverKind:  # noqa: PYI034 -- an own one is no `cls()`
+        """The driver of an id; Humanize's own constant for one of its own."""
         held = _OWN.get(value) if isinstance(value, str) else None
         if held is not None:
             return held
-        if not isinstance(value, str) or not ENV_BACKEND_ID.match(value):
+        if not isinstance(value, str) or not ENV_DRIVER_ID.match(value):
             raise ValueError(
-                f"{value!r} is not an env backend id: {ENV_BACKEND_ID.pattern[:-2]}"
+                f"{value!r} is not an env driver id: {ENV_DRIVER_ID.pattern[:-2]}"
             )
         return super().__new__(cls, value)
 
@@ -177,8 +177,8 @@ class EnvBackendKind(str, metaclass=_Backends):
         return str(self)
 
 
-#: Humanize's own backends, by id, before each is a package of its own.
-_OWN: dict[str, EnvBackendKind] = {}
+#: Humanize's own drivers, by id, before each is a package of its own.
+_OWN: dict[str, EnvDriverKind] = {}
 for _name, _id in (
     ("LOCAL", "local"),
     ("SSH", "ssh"),
@@ -187,6 +187,6 @@ for _name, _id in (
     ("APPLE_CONTAINER", "apple-container"),
     ("SLURM", "slurm"),
 ):
-    _OWN[_id] = str.__new__(EnvBackendKind, _id)
-    setattr(EnvBackendKind, _name, _OWN[_id])
+    _OWN[_id] = str.__new__(EnvDriverKind, _id)
+    setattr(EnvDriverKind, _name, _OWN[_id])
 del _name, _id

@@ -364,7 +364,7 @@ class _Env:
             "chain": self.chain,
             "parent": self.parent,
             "run": self.run,
-            "backend": str(driver.backend),
+            "driver": str(driver.driver),
             "provider": str(driver.provider),
             "workdir": str(driver.workdir),
             "available": available and self.open,

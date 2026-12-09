@@ -3,7 +3,7 @@
 # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
 # {env:...}, {flow:...}, {harness:...}, {account:...} what an env, a flow, a harness or an account names;
 # {flowverse:url} the url of a flowverse's hmz.toml or of a ref to a flowverse; {ref:url} the url of a ref
-# (`type = "ref"`) to a flow, an env driver or a harness driver; {env-backend:source} the source `backends.install` names;
+# (`type = "ref"`) to a flow, an env driver or a harness driver; {env-driver:source} the source `envdrivers.install` names;
 # {harness-driver:source} the source `harnessdrivers.install` names;
 # {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
@@ -45,11 +45,11 @@ filesystem:
     - "{ref:url}/**"  # a flow, an env driver or a harness driver, or an archive of one, a ref names by its path
     - "{import:archive}"  # a .hmzepic a client uploads
     - bin/*/coganchor  # the builds beside the package hmz.coganchor
-    - envbackends/builtin/**  # the env backends shipped in the package hmz
-    - harnessdrivers/builtin/**  # the harness driver packages shipped in the package hmz
-    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, installing an env backend's dependencies
+    - envdrivers/builtin/**  # the env drivers shipped in the package hmz
+    - harnessdrivers/builtin/**  # the harness drivers shipped in the package hmz
+    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, installing an env driver's dependencies
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`
-    - "{env-backend:source}/**"  # a directory or archive `backends.install` names by its path
+    - "{env-driver:source}/**"  # a directory or archive `envdrivers.install` names by its path
     - "{harness-driver:source}/**"  # a directory or archive `harnessdrivers.install` names by its path
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
@@ -60,8 +60,8 @@ filesystem:
     - ${TMPDIR}/hmz.*/**
     - "{workspace}/**"  # through a local env, and <workspace>/.hmz/flows/
     - ${XDG_CACHE_HOME}/hmz/archives/**  # a flow archive unpacked, by its SHA-256
-    - ${XDG_CACHE_HOME}/hmz/backends/**  # an env backend's dependencies, by `uv`, and an archive downloaded
-    - ${XDG_CACHE_HOME}/hmz/harness-drivers/**  # a harness driver package's dependencies, by `uv`
+    - ${XDG_CACHE_HOME}/hmz/envdrivers/**  # an env driver's dependencies, by `uv`, and an archive downloaded
+    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a harness driver's dependencies, by `uv`
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache, and the builds of sdists it makes there
     - "{harness:home}/{harness:kept-paths}"  # a session forked or carried on, not kept in an epic
   create:
@@ -81,9 +81,9 @@ filesystem:
   delete:
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
-    - ${XDG_CACHE_HOME}/hmz/backends/*/.*/**  # an env backend's dependencies half installed
-    - ${XDG_CACHE_HOME}/hmz/harness-drivers/*/.*/**  # a harness driver package's dependencies half installed
-    - ${XDG_CACHE_HOME}/hmz/backends/.downloads/**  # an archive half downloaded
+    - ${XDG_CACHE_HOME}/hmz/envdrivers/*/.*/**  # an env driver's dependencies half installed
+    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/*/.*/**  # a harness driver's dependencies half installed
+    - ${XDG_CACHE_HOME}/hmz/envdrivers/.downloads/**  # an archive half downloaded
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`, pruning its own cache
     - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_RUNTIME_DIR}/hmz/**
@@ -107,8 +107,8 @@ network:
     - "{flowverse:url}"  # git+<repository> (ls-remote, shallow clone, fetch) or an https:// archive, downloaded through no proxy
     - "{ref:url}"  # git+<repository> (ls-remote --tags, clone of the version installed) or an https:// archive
     - git+{flow:repository}
-    - "{env-backend:source}"  # git+<repository> (ls-remote, clone) or an https:// archive, downloaded through no proxy
-    - https://pypi.org:443/simple/**  # by `uv`, for an env backend's dependencies
+    - "{env-driver:source}"  # git+<repository> (ls-remote, clone) or an https:// archive, downloaded through no proxy
+    - https://pypi.org:443/simple/**  # by `uv`, for an env driver's dependencies
     - https://files.pythonhosted.org:443/**  # by `uv`
     - "{uv:index}"  # by `uv`: an index its own configuration names
     - git+{settings:backup}  # each backup target
@@ -289,7 +289,7 @@ subprocess:
   exec:
     - ${SHELL}  # -ilc, once, by `hmz daemon serve`
     - /bin/sh
-    - "{python}"  # the daemon itself, its workers, settle runs, `-m litellm.proxy.proxy_cli`, `-m hmz.envbackends.host` (an env backend's host, one per backend per process opening its environments)
+    - "{python}"  # the daemon itself, its workers, settle runs, `-m litellm.proxy.proxy_cli`, `-m hmz.envdrivers.host` (an env driver's host, one per driver per process opening its environments)
     - coganchor
     - claude
     - codex
@@ -312,18 +312,18 @@ subprocess:
     - sbatch
     - srun
     - squeue
-    - sinfo  # the slurm env backend's check, in its host
+    - sinfo  # the slurm env driver's check, in its host
     - "{target:argv}"  # the first word of an exec:// target's argv, a command run on it
     - scancel
     - git
     - nvidia-smi  # this machine's GPUs, where an environment here is asked for them
-    - uv  # `uv pip install --target`, for an env backend's dependencies
+    - uv  # `uv pip install --target`, for an env driver's dependencies
     - wslpath
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/hosts/*.sock
     - fd:3  # a host's worker, its end of the pair `coganchor host` hands it
-    - "stdio:{python}"  # an env backend's host: prot/envbackend/host.openrpc.json over its standard input and output
+    - "stdio:{python}"  # an env driver's host: prot/envdriver/host.openrpc.json over its standard input and output
     - signal:SIGTERM  # to a host not gone 20 s after it was closed
     - signal:SIGHUP  # ignored
 

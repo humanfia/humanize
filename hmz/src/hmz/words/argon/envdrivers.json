@@ -1,0 +1,249 @@
+{
+ "entries": [
+  {
+   "wants": "list, install and remove env drivers",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "list, install and remove env drivers"
+  },
+  {
+   "wants": "An env driver opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = \"env-driver\"`, found in this project's .hmz/envdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running.",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "An env driver opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = \"env-driver\"`, found in this project's .hmz/envdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running."
+  },
+  {
+   "wants": "list the env drivers",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "list the env drivers"
+  },
+  {
+   "wants": "Under Env drivers, one line per env driver: its id, where it was found, the version installed, and whether its dependencies still have to be installed; then the ones a nearer place hides, and what was skipped and why.",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "Under Env drivers, one line per env driver: its id, where it was found, the version installed, and whether its dependencies still have to be installed; then the ones a nearer place hides, and what was skipped and why."
+  },
+  {
+   "wants": "print why each skipped env driver was skipped, with jq",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "print why each skipped env driver was skipped, with jq"
+  },
+  {
+   "wants": "the env driver each id is answered by",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the env driver each id is answered by"
+  },
+  {
+   "wants": "the id of the env driver, as `-e` names it",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the id of the env driver, as `-e` names it"
+  },
+  {
+   "wants": "where it was found: `local`, `user`, `flowverse` or `builtin`",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "where it was found: `local`, `user`, `flowverse` or `builtin`"
+  },
+  {
+   "wants": "the flowverse it was installed from, or empty",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the flowverse it was installed from, or empty"
+  },
+  {
+   "wants": "its folder or archive",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "its folder or archive"
+  },
+  {
+   "wants": "the object that implements it, `module:attr`",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the object that implements it, `module:attr`"
+  },
+  {
+   "wants": "the env mixins it can grant",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the env mixins it can grant"
+  },
+  {
+   "wants": "the env pool it offers: `accelerated`, `compute` or `none`",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the env pool it offers: `accelerated`, `compute` or `none`"
+  },
+  {
+   "wants": "whether it may open an env no `-e` names",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "whether it may open an env no `-e` names"
+  },
+  {
+   "wants": "the Python packages it depends on",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the Python packages it depends on"
+  },
+  {
+   "wants": "the Python versions it runs on, or empty for any",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the Python versions it runs on, or empty for any"
+  },
+  {
+   "wants": "where it is published, without credentials",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "where it is published, without credentials"
+  },
+  {
+   "wants": "what it was installed from, `version`, `commit`, `url` and `path`; null for one not installed",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "what it was installed from, `version`, `commit`, `url` and `path`; null for one not installed"
+  },
+  {
+   "wants": "the folder its dependencies are installed in, or empty for none",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the folder its dependencies are installed in, or empty for none"
+  },
+  {
+   "wants": "whether its dependencies are installed",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "whether its dependencies are installed"
+  },
+  {
+   "wants": "the env drivers a nearer place hides, as `env_drivers`",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the env drivers a nearer place hides, as `env_drivers`"
+  },
+  {
+   "wants": "what could not be taken, each `at` and `why`",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "what could not be taken, each `at` and `why`"
+  },
+  {
+   "wants": "show one env driver",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "show one env driver"
+  },
+  {
+   "wants": "Prints the env driver's id, name and place, then its folder, object, env mixins, pool, dependencies, site and what it was installed from, and the ones of its id a nearer place hides.",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "Prints the env driver's id, name and place, then its folder, object, env mixins, pool, dependencies, site and what it was installed from, and the ones of its id a nearer place hides."
+  },
+  {
+   "wants": "the id of the env driver",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the id of the env driver"
+  },
+  {
+   "wants": "show the env driver `docker`",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "show the env driver `docker`"
+  },
+  {
+   "wants": "the env drivers of this id a nearer place hides",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the env drivers of this id a nearer place hides"
+  },
+  {
+   "wants": "install an env driver and what it depends on",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "install an env driver and what it depends on"
+  },
+  {
+   "wants": "Copies the env driver into your own, or, for `@FLOWVERSE/ID`, into that flowverse's, and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running.",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "Copies the env driver into your own, or, for `@FLOWVERSE/ID`, into that flowverse's, and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running."
+  },
+  {
+   "wants": "where the env driver is: a folder or archive, `git+URL[@REF][#DIR]`, an https:// URL of an archive, or `@FLOWVERSE/ID`",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "where the env driver is: a folder or archive, `git+URL[@REF][#DIR]`, an https:// URL of an archive, or `@FLOWVERSE/ID`"
+  },
+  {
+   "wants": "for `@FLOWVERSE/ID`, the version to install; the newest `v<semver>` when not given",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "for `@FLOWVERSE/ID`, the version to install; the newest `v<semver>` when not given"
+  },
+  {
+   "wants": "install the env driver in the folder `e2b-driver`",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "install the env driver in the folder `e2b-driver`"
+  },
+  {
+   "wants": "install version v1.0.0 of the env driver `e2b` from the flowverse `team`",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "install version v1.0.0 of the env driver `e2b` from the flowverse `team`"
+  },
+  {
+   "wants": "the env driver installed, as `env_drivers` lists it",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the env driver installed, as `env_drivers` lists it"
+  },
+  {
+   "wants": "remove an installed env driver",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "remove an installed env driver"
+  },
+  {
+   "wants": "Removes the nearest installed copy of the env driver, or with `@FLOWVERSE/ID` the one installed from that flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "Removes the nearest installed copy of the env driver, or with `@FLOWVERSE/ID` the one installed from that flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running."
+  },
+  {
+   "wants": "the installed env driver: its id, or `@FLOWVERSE/ID`",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "the installed env driver: its id, or `@FLOWVERSE/ID`"
+  },
+  {
+   "wants": "remove the env driver `e2b` after confirming",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "remove the env driver `e2b` after confirming"
+  },
+  {
+   "wants": "Env drivers",
+   "where": "a line `hmz env-drivers` prints",
+   "text": "Env drivers"
+  },
+  {
+   "wants": "Shadowed",
+   "where": "a line `hmz env-drivers` prints",
+   "text": "Shadowed"
+  },
+  {
+   "wants": "Object",
+   "where": "a line `hmz env-drivers` prints",
+   "text": "Object"
+  },
+  {
+   "wants": "Env mixins",
+   "where": "a line `hmz env-drivers` prints",
+   "text": "Env mixins"
+  },
+  {
+   "wants": "Pool",
+   "where": "a line `hmz env-drivers` prints",
+   "text": "Pool"
+  },
+  {
+   "wants": "Dependencies",
+   "where": "a line `hmz env-drivers` prints",
+   "text": "Dependencies"
+  },
+  {
+   "wants": "Site",
+   "where": "a line `hmz env-drivers` prints",
+   "text": "Site"
+  },
+  {
+   "wants": "No env drivers found.",
+   "where": "a line `hmz env-drivers` prints",
+   "text": "No env drivers found."
+  },
+  {
+   "wants": "{site} (not installed yet)",
+   "where": "a line `hmz env-drivers` prints",
+   "text": "{site} (not installed yet)"
+  },
+  {
+   "wants": "Dependencies not installed yet.",
+   "where": "a line `hmz env-drivers` prints",
+   "text": "Dependencies not installed yet."
+  },
+  {
+   "wants": "whether there was one to remove",
+   "where": "text of `hmz env-drivers --help`",
+   "text": "whether there was one to remove"
+  }
+ ]
+}

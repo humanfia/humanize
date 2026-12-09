@@ -44,7 +44,7 @@ def _env(ident: str, role: str, **more: Any) -> dict[str, Any]:
         "chain": chain,
         "parent": None,
         "run": int(run),
-        "backend": "docker",
+        "driver": "docker",
         "provider": "local",
         "workdir": f"/work/{chain}",
         "available": True,
@@ -64,7 +64,7 @@ _ENVS = [
         "coder",
         parent="1:coder",
         caps=["files", "shell", "git_worktree"],
-        backend="local",
+        driver="local",
     ),
     _env("1:reviewer", "reviewer", caps=["files", "shell"], declared=["shell"]),
     _env("1:old", "reviewer", open=False),
@@ -180,7 +180,7 @@ def test_the_environments_are_listed_and_each_opens_its_panels(
         # The latest run's first open env, opened on what its flow uses: Changes.
         expect(items.nth(0)).to_have_attribute("aria-selected", "true")
         head = page.locator("[data-hmz=envs-head]")
-        expect(head.locator("[data-hmz=envs-backend]")).to_have_text("docker · local")
+        expect(head.locator("[data-hmz=envs-driver]")).to_have_text("docker · local")
         expect(head.locator("[data-hmz=envs-facts]")).to_have_text(
             "8 CPUs · 16 GiB memory"
         )
@@ -389,7 +389,7 @@ def test_a_chat_opens_its_environment_beside_it(project: Path, engine: str) -> N
         _panels(page, stubbed=())
 
     workspace = _env(
-        "1:workspace", "workspace", backend="local", workdir=_FAKE, declared=[]
+        "1:workspace", "workspace", driver="local", workdir=_FAKE, declared=[]
     )
     with served() as site, opened(site, engine=engine, routed=routed) as page:
         go(page, f"/live?workspace={_FAKE}&slot={_SLOT}")

@@ -79,7 +79,7 @@ class Skipped:
 class HarnessDriversKept:
     """Every harness driver, and what the call that answered it did."""
 
-    drivers: tuple[HarnessDriverPackage, ...]
+    harness_drivers: tuple[HarnessDriverPackage, ...]
     shadowed: tuple[HarnessDriverPackage, ...]
     """Every package a nearer place hides."""
     skipped: tuple[Skipped, ...]
@@ -137,7 +137,7 @@ def package(one: Mapping[str, Any]) -> HarnessDriverPackage:
 def _kept(said: Mapping[str, Any]) -> HarnessDriversKept:
     touched = said.get("touched")
     return HarnessDriversKept(
-        tuple(package(one) for one in said["drivers"]),
+        tuple(package(one) for one in said["harness_drivers"]),
         tuple(package(one) for one in said["shadowed"]),
         tuple(Skipped(one["at"], one["why"]) for one in said["skipped"]),
         said.get("said", ""),
@@ -160,7 +160,7 @@ class HarnessDrivers(Family):
         """Every harness driver, the packages a nearer place hides, and what was skipped.
 
         Args:
-          workspace: A workspace, as a whole path, whose `.hmz/harness-drivers` counts too;
+          workspace: A workspace, as a whole path, whose `.hmz/harnessdrivers` counts too;
             None for the home directory's.
         """
         return _kept(self._call("harnessdrivers.list", workspace=workspace))
@@ -190,7 +190,7 @@ class HarnessDrivers(Family):
         Args:
           source: A directory or archive on the daemon's machine, as a whole path,
             `git+<url>[@<ref>][#<dir>]` or an archive's `https://` URL.
-          workspace: A workspace, as a whole path, whose `.hmz/harness-drivers` counts too.
+          workspace: A workspace, as a whole path, whose `.hmz/harnessdrivers` counts too.
           idem: The key this is done once under.
 
         Raises:

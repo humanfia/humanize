@@ -1,7 +1,7 @@
 # {source:name} is a value known only at run time: {driver:root} the directory holding a harness
-# driver's hmz.toml, wherever it was found (.hmz/harness-drivers, ${XDG_DATA_HOME}/hmz/harness-drivers,
-# a flowverse's harness-drivers, or hmz's own harnessdrivers/builtin), and {driver:site} the site
-# its dependencies are installed into, under ${XDG_CACHE_HOME}/hmz/harness-drivers/.
+# driver's hmz.toml, wherever it was found (.hmz/harnessdrivers, ${XDG_DATA_HOME}/hmz/harnessdrivers,
+# a flowverse's harnessdrivers, or hmz's own harnessdrivers/builtin), and {driver:site} the site
+# its dependencies are installed into, under ${XDG_CACHE_HOME}/hmz/harnessdrivers/.
 # These are the effects of hmz.harnessdrivers itself: the interface a harness driver implements
 # and the engine re-exports it is written with, loaded into the process that drives the CLI --
 # the daemon's (prot/daemon/effects.yaml), which finds, installs and loads drivers. What a

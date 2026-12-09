@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from e2e.doubles_flows import CHEAPEST, COST, MINUTES, TASK, harness
-from hmz.envbackends.builtin.docker.docker_backend import IMAGE
+from hmz.envdrivers.builtin.docker.docker_driver import IMAGE
 from hmz.flows import HarnessRefused, HarnessThrottled, ModelUnavailable
 from hmz.sdk import Hmz
 

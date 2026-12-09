@@ -10,18 +10,18 @@ from typing import Any
 import pytest
 
 import hmz.coganchor.backends
-import hmz.runtime.backending
+import hmz.runtime.envdriving
 import hmz.runtime.harnessdriving
 from hmz.daemon.api import harnessdrivers
 from hmz.rpc import Code, RpcError
-from hmz.runtime.backending import Installed
-from hmz.runtime.flowing.manifest import HarnessDriverManifest, Skipped
+from hmz.runtime.envdriving import Installed
+from hmz.runtime.flowing.manifest import HarnessDriver, Skipped
 from hmz.runtime.harnessdriving import Found, Package
 
 #: The OpenRPC document the family is served against.
 OPENRPC = Path(__file__).resolve().parents[4] / "prot" / "daemon" / "openrpc.json"
 
-TOY = HarnessDriverManifest.model_validate(
+TOY = HarnessDriver.model_validate(
     {
         "format": "0",
         "type": "harness-driver",
@@ -66,7 +66,7 @@ def found(monkeypatch: pytest.MonkeyPatch) -> list[Found]:
     def site(_one: object, _under: str = "backends") -> Path:
         return Path("/c/site")
 
-    monkeypatch.setattr(hmz.runtime.backending, "site", site)
+    monkeypatch.setattr(hmz.runtime.envdriving, "site", site)
 
     def loaded(one: Package) -> object:
         if one.id == "broken":
@@ -105,7 +105,7 @@ def test_every_package_is_listed_without_credentials_then_the_legacy_ones(
 
     said = harnessdrivers.METHODS["harnessdrivers.list"](_call())
 
-    one, codex = said["drivers"]
+    one, codex = said["harness_drivers"]
     assert one == {
         "id": "toy",
         "name": "Toy Code",
@@ -144,8 +144,11 @@ def test_a_package_that_will_not_load_says_why(found: list[Found]) -> None:
 
     said = harnessdrivers.METHODS["harnessdrivers.list"](_call())
 
-    assert said["drivers"][0]["loads"] is False
-    assert said["drivers"][0]["error"] == "ImportError: no module named broken_driver"
+    assert said["harness_drivers"][0]["loads"] is False
+    assert (
+        said["harness_drivers"][0]["error"]
+        == "ImportError: no module named broken_driver"
+    )
 
 
 def test_one_driver_is_got_by_any_name_or_404(found: list[Found]) -> None:
@@ -187,7 +190,7 @@ def test_install_and_remove_answer_what_they_did_and_the_list(
 
     assert said["said"] == "installed toy"
     assert said["touched"]["id"] == "toy"
-    assert [each["id"] for each in said["drivers"]] == ["toy", "codex"]
+    assert [each["id"] for each in said["harness_drivers"]] == ["toy", "codex"]
     assert asked == ["/s/toy"]
     removed = harnessdrivers.METHODS["harnessdrivers.remove"](_call(id="toy"))
     assert (removed["said"], removed["removed"]) == ("removed toy", True)

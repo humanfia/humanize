@@ -58,8 +58,6 @@ __all__ = [
     "AskUserHookAgentMixin",
     "AskUserHookParams",
     "AskUserHookResult",
-    "BackendEnv",
-    "BackendEnvPool",
     "BashEnvMixin",
     "Block",
     "BlockingPreToolUseHookAgentMixin",
@@ -82,13 +80,15 @@ __all__ = [
     "Diff",
     "DockerEnv",
     "DockerEnvPool",
+    "DriverEnv",
+    "DriverEnvPool",
     "DurationExceeded",
     "Env",
-    "EnvBackendKind",
     "EnvCollection",
     "EnvCommandFailed",
     "EnvCommandTimeout",
     "EnvConnectionError",
+    "EnvDriverKind",
     "EnvError",
     "EnvFileNotFound",
     "EnvPermissionDenied",
@@ -262,7 +262,7 @@ def flow(fn: Callable[..., Coroutine[Any, Any, Any]], /) -> Flow:
             `Outworlder`, a role setting `_tools`, `clis` or `_clis` (names no longer
             read), a negative or `bool` resource,
             an `image` with whitespace, a pool `E` that is `LocalEnv` or bound to
-            another backend, a role named `get`, `items`, `keys` or `values`, an
+            another driver, a role named `get`, `items`, `keys` or `values`, an
             environment and a pool role of one name, or a class attribute that no
             `hmz.flows` base declares. Where one module defines two flows of one name,
             when its flows are enumerated.
@@ -393,7 +393,7 @@ class FlowContext(Protocol):
         with the same caller, callee ref, task, agents, environments and params, and
         otherwise starts afresh. Agents are the same where harness, account, model,
         effort, permission and skills are; environments where derived the same way
-        from the same backend, provider and workdir.
+        from the same driver, provider and workdir.
         """
 
     @property
@@ -1606,14 +1606,14 @@ def current_env() -> Env:
         FlowRuntimeError: Outside every flow call.
     """
 
-class _Backends(type):
-    def __iter__(cls) -> Iterator[EnvBackendKind]:
-        """Hmz's own backends, `LOCAL` to `SLURM` in the order below."""
+class _Drivers(type):
+    def __iter__(cls) -> Iterator[EnvDriverKind]:
+        """Hmz's own drivers, `LOCAL` to `SLURM` in the order below."""
 
     def __len__(cls) -> int: ...
 
-class EnvBackendKind(str, metaclass=_Backends):
-    """An env backend's id: `[a-z][a-z0-9-]*`, whether or not a backend of it is installed.
+class EnvDriverKind(str, metaclass=_Drivers):
+    """An env driver's id: `[a-z][a-z0-9-]*`, whether or not a driver of it is installed.
 
     Made of the id of one of hmz's own, it is that one's constant below (`is` holds).
 
@@ -1621,14 +1621,14 @@ class EnvBackendKind(str, metaclass=_Backends):
         ValueError: Made of anything that is no such id.
     """
 
-    LOCAL: ClassVar[EnvBackendKind]
-    SSH: ClassVar[EnvBackendKind]
-    DOCKER: ClassVar[EnvBackendKind]
-    SWARM: ClassVar[EnvBackendKind]
-    APPLE_CONTAINER: ClassVar[EnvBackendKind]
-    SLURM: ClassVar[EnvBackendKind]
+    LOCAL: ClassVar[EnvDriverKind]
+    SSH: ClassVar[EnvDriverKind]
+    DOCKER: ClassVar[EnvDriverKind]
+    SWARM: ClassVar[EnvDriverKind]
+    APPLE_CONTAINER: ClassVar[EnvDriverKind]
+    SLURM: ClassVar[EnvDriverKind]
 
-    def __new__(cls, value: object) -> EnvBackendKind: ...  # noqa: PYI034
+    def __new__(cls, value: object) -> EnvDriverKind: ...  # noqa: PYI034
     @property
     def value(self) -> str:
         """The id, as a `str`."""
@@ -1911,18 +1911,18 @@ class AcceleratedEnvMixin(ComputeEnvMixin, GPUEnvMixin, Protocol): ...
 class ComputeEnvPoolMixin(CPUEnvPoolMixin, MemoryEnvPoolMixin, Protocol): ...
 class AcceleratedEnvPoolMixin(ComputeEnvPoolMixin, GPUEnvPoolMixin, Protocol): ...
 
-# Backend environment and pool types
+# Driver environment and pool types
 #
-# A role type whose class, or a base of it, sets `backend` to an env backend's id is bound
-# to that backend: hmz refuses another backend's environment before the epic starts, never
-# falls back to another backend, and raises `CapabilityMissing` where a caller passes one.
+# A role type whose class, or a base of it, sets `driver` to an env driver's id is bound
+# to that driver: hmz refuses another driver's environment before the epic starts, never
+# falls back to another driver, and raises `CapabilityMissing` where a caller passes one.
 # Reading the flow raises `FlowDefinitionError` where two classes of a role type set two
-# backends, where the id is of no backend installed, where an environment type declares a
+# drivers, where the id is of no driver installed, where an environment type declares a
 # machine mixin (CPUEnvMixin, MemoryEnvMixin, GPUEnvMixin, ImageEnvMixin as cpu, memory,
-# gpu, image) the backend's `env-mixins` lacks, and where a pool type is bound to a backend
+# gpu, image) the driver's `env-mixins` lacks, and where a pool type is bound to a driver
 # whose `pool` is `none`, or `compute` and the pool type derives from GPUEnvPoolMixin.
 
-class BackendEnv(
+class DriverEnv(
     Env,
     ShellEnvMixin,
     FilesEnvMixin,
@@ -1930,54 +1930,54 @@ class BackendEnv(
     ScratchDirEnvMixin,
     Protocol,
 ):
-    """Bound to the backend `backend` names, and so is every subclass; "" binds none."""
+    """Bound to the driver `driver` names, and so is every subclass; "" binds none."""
 
-    backend: ClassVar[str] = ""
+    driver: ClassVar[str] = ""
 
-class BackendEnvPool[E: BackendEnv](EnvPool[E], Protocol):
-    """Bound to the backend `backend` names, as `BackendEnv` is; "" leaves it to `E`'s."""
+class DriverEnvPool[E: DriverEnv](EnvPool[E], Protocol):
+    """Bound to the driver `driver` names, as `DriverEnv` is; "" leaves it to `E`'s."""
 
-    backend: ClassVar[str] = ""
+    driver: ClassVar[str] = ""
 
-class LocalEnv(BackendEnv, Protocol):
+class LocalEnv(DriverEnv, Protocol):
     """Filled by hmz with the epic's workspace environment, never on the command line.
 
     A caller may pass a callee nothing (the epic's) or an environment on this machine.
     """
 
-    backend: ClassVar[str] = "local"
+    driver: ClassVar[str] = "local"
 
-class SshEnv(BackendEnv, Protocol):
-    backend: ClassVar[str] = "ssh"
+class SshEnv(DriverEnv, Protocol):
+    driver: ClassVar[str] = "ssh"
 
-class DockerEnv(BackendEnv, ImageEnvMixin, Protocol):
-    backend: ClassVar[str] = "docker"
+class DockerEnv(DriverEnv, ImageEnvMixin, Protocol):
+    driver: ClassVar[str] = "docker"
 
-class SwarmEnv(BackendEnv, ImageEnvMixin, Protocol):
-    backend: ClassVar[str] = "swarm"
+class SwarmEnv(DriverEnv, ImageEnvMixin, Protocol):
+    driver: ClassVar[str] = "swarm"
 
-class AppleContainerEnv(BackendEnv, ImageEnvMixin, Protocol):
-    backend: ClassVar[str] = "apple-container"
+class AppleContainerEnv(DriverEnv, ImageEnvMixin, Protocol):
+    driver: ClassVar[str] = "apple-container"
 
-class SlurmEnv(BackendEnv, Protocol):
-    backend: ClassVar[str] = "slurm"
+class SlurmEnv(DriverEnv, Protocol):
+    driver: ClassVar[str] = "slurm"
 
-class SshEnvPool[E: SshEnv](BackendEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
-    backend: ClassVar[str] = "ssh"
+class SshEnvPool[E: SshEnv](DriverEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    driver: ClassVar[str] = "ssh"
 
-class DockerEnvPool[E: DockerEnv](BackendEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
-    backend: ClassVar[str] = "docker"
+class DockerEnvPool[E: DockerEnv](DriverEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    driver: ClassVar[str] = "docker"
 
-class SwarmEnvPool[E: SwarmEnv](BackendEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
-    backend: ClassVar[str] = "swarm"
+class SwarmEnvPool[E: SwarmEnv](DriverEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    driver: ClassVar[str] = "swarm"
 
 class AppleContainerEnvPool[E: AppleContainerEnv](
-    BackendEnvPool[E], ComputeEnvPoolMixin, Protocol
+    DriverEnvPool[E], ComputeEnvPoolMixin, Protocol
 ):
-    backend: ClassVar[str] = "apple-container"
+    driver: ClassVar[str] = "apple-container"
 
-class SlurmEnvPool[E: SlurmEnv](BackendEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
-    backend: ClassVar[str] = "slurm"
+class SlurmEnvPool[E: SlurmEnv](DriverEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+    driver: ClassVar[str] = "slurm"
 
 # Budgets and usage
 
@@ -2187,8 +2187,8 @@ class UnsupportedOperation(HarnessError):
 class EnvError(FlowException):
     """An environment failed; itself for any failure no subclass names.
 
-    The message names an environment on a saved runtime `<backend>@<runtime>`, and one
-    on a default provider `<backend>`.
+    The message names an environment on a saved runtime `<driver>@<runtime>`, and one
+    on a default provider `<driver>`.
     """
 
 class EnvCommandFailed(EnvError):

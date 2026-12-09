@@ -80,7 +80,7 @@ function = "__init__:tune"
 
 Every cap is `None` by default, which is no cap. `E` cannot be a `LocalEnv`: that is the workspace the run started in, and there is only one.
 
-`ComputeEnvPoolMixin` bundles the CPU and memory caps, and `AcceleratedEnvPoolMixin` adds the GPU caps. To bind a pool to one backend, type it as that backend's pool type, such as `class Jobs(SlurmEnvPool[Job])`: it includes the caps, and `-e jobs=` then takes `slurm` only. See [Environments](/reference/environments#backend-typed-roles).
+`ComputeEnvPoolMixin` bundles the CPU and memory caps, and `AcceleratedEnvPoolMixin` adds the GPU caps. To bind a pool to one driver, type it as that driver's pool type, such as `class Jobs(SlurmEnvPool[Job])`: it includes the caps, and `-e jobs=` then takes `slurm` only. See [Environments](/reference/environments#driver-typed-roles).
 
 ## Acquire and release
 

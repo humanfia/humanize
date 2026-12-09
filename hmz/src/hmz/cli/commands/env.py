@@ -146,7 +146,7 @@ def _described(env: Env) -> dict[str, Any]:
         "chain": env.chain,
         "parent": env.parent,
         "run": env.run,
-        "backend": env.backend,
+        "driver": env.driver,
         "provider": env.provider,
         "workdir": env.workdir,
         "available": env.available,
@@ -177,7 +177,7 @@ def _list(call: Call) -> None:
                     [
                         one.id,
                         one.chain,
-                        one.backend,
+                        one.driver,
                         one.workdir,
                         ",".join(one.caps),
                         _state(one),
@@ -1706,7 +1706,7 @@ COMMANDS = (
                     ),
                 ),
                 prints=(
-                    "One line per environment: id, chain, backend, working "
+                    "One line per environment: id, chain, driver, working "
                     "directory, what it serves, and `closed` or `unavailable` where "
                     "it is."
                 ),
@@ -1754,7 +1754,7 @@ COMMANDS = (
                         "envs[].run", "integer", "the number of the epic it belongs to"
                     ),
                     Field(
-                        "envs[].backend",
+                        "envs[].driver",
                         "string",
                         "its kind, such as `local`, `docker` or `ssh`",
                     ),

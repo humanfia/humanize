@@ -214,9 +214,7 @@ def test_a_ref_said_wrong_is_refused(text: str, why: str) -> None:
         loads(f'format = "0"\ntype = "ref"\n{text}')
 
 
-@pytest.mark.parametrize(
-    "old", ["flow-ref", "flowverse-ref", "env-backend-ref", "env-backend"]
-)
+@pytest.mark.parametrize("old", ["flow-ref", "flowverse-ref", "env-driver-ref"])
 def test_a_type_of_before_is_refused(old: str) -> None:
     with pytest.raises(ManifestError, match=f"type = '{old}'"):
         loads(f'format = "0"\ntype = "{old}"\nurl = "./x"\n')

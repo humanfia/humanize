@@ -4,10 +4,10 @@ Four places hold them, each searched as :func:`manifest.scan` searches -- every 
 holding an `hmz.toml`, and every archive holding one, is an entry -- for entries of
 `type = "harness-driver"`:
 
-1. `local`: this project's, `.hmz/harness-drivers/` in the workspace;
-2. `user`: the user's, `harness-drivers/` in Humanize's data directory, where
+1. `local`: this project's, `.hmz/harnessdrivers/` in the workspace;
+2. `user`: the user's, `harnessdrivers/` in Humanize's data directory, where
    `hmz harness-drivers install` puts one given by a path or a URL;
-3. `flowverse`: those installed out of a flowverse, `flowverses/<verse>/harness-drivers/` in the
+3. `flowverse`: those installed out of a flowverse, `flowverses/<verse>/harnessdrivers/` in the
    data directory;
 4. `builtin`: Humanize's own, `harnessdrivers/builtin/` inside the package.
 
@@ -28,10 +28,10 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from hmz import data, here
-from hmz.runtime.backending.finding import Installed, record, verses
+from hmz.runtime.envdriving.finding import Installed, record, verses
 from hmz.runtime.flowing.manifest import (
     FILE,
-    HarnessDriverManifest,
+    HarnessDriver,
     ManifestError,
     Skipped,
     opened,
@@ -77,7 +77,7 @@ class Package:
     origin: Origin
     at: Path
     root: Path
-    manifest: HarnessDriverManifest
+    manifest: HarnessDriver
     verse: str = ""
     installed: Installed | None = None
 
@@ -101,13 +101,13 @@ class Found(NamedTuple):
 
 
 def local() -> Path:
-    """This project's harnesses: `.hmz/harness-drivers/` of the workspace, as a whole path."""
-    return (here() / "harness-drivers").absolute()
+    """This project's harnesses: `.hmz/harnessdrivers/` of the workspace, as a whole path."""
+    return (here() / "harnessdrivers").absolute()
 
 
 def user() -> Path:
     """The user's harnesses, and where one given by a path or a URL is installed."""
-    return data() / "harness-drivers"
+    return data() / "harnessdrivers"
 
 
 def builtin() -> Path:
@@ -131,7 +131,7 @@ def places() -> list[tuple[Origin, Path, str]]:
         )
     except OSError:
         held = []
-    found.extend(("flowverse", one / "harness-drivers", one.name) for one in held)
+    found.extend(("flowverse", one / "harnessdrivers", one.name) for one in held)
     found.append(("builtin", builtin(), ""))
     return found
 
@@ -172,9 +172,7 @@ def harnesses() -> Found:
         skipped.extend(passed)
         for entry in found:
             said = entry.manifest
-            if not isinstance(
-                said, HarnessDriverManifest
-            ):  # pragma: no cover -- scan only
+            if not isinstance(said, HarnessDriver):  # pragma: no cover -- scan only
                 continue
             taken = next((one for one in said.names if one in seen), None)
             if taken is not None:
@@ -251,7 +249,7 @@ def installed(id_: str, verse: str = "") -> list[Path]:
     found = [] if verse else [user() / id_]
     try:
         held = sorted(
-            one / "harness-drivers" / id_
+            one / "harnessdrivers" / id_
             for one in verses().iterdir()
             if one.is_dir()
             and not one.name.startswith(".")

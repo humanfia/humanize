@@ -97,14 +97,14 @@ RUNTIMES: dict[str, Any] = {
     "local": {"host": "here"},
     "runtimes": [
         {
-            "backend": "ssh",
+            "driver": "ssh",
             "name": "box",
             "config": {"host": "h", "port": 22},
             "workdir": "/srv",
             "fallback": [],
         },
         {
-            "backend": "docker",
+            "driver": "docker",
             "name": "d",
             "config": {"endpoint": "local"},
             "workdir": "",
@@ -113,9 +113,9 @@ RUNTIMES: dict[str, Any] = {
     ],
 }
 
-#: What `runtimes.backends` answers.
+#: What `runtimes.drivers` answers.
 DESCRIBED: dict[str, Any] = {
-    "backends": [
+    "env_drivers": [
         {
             "id": one,
             "name": one,
@@ -152,7 +152,7 @@ def said() -> dict[str, Any]:
         "accounts.models": ACCOUNTS,
         "flows.backends": BACKENDS,
         "runtimes.list": RUNTIMES,
-        "runtimes.backends": DESCRIBED,
+        "runtimes.drivers": DESCRIBED,
         "runtimes.set": RUNTIMES,
         "runtimes.remove": RUNTIMES,
         "runtimes.discover": {
@@ -380,7 +380,7 @@ def test_runtimes_are_listed_built_and_saved(calls: mock.Mock) -> None:
     assert made == BOX
     assert runtimes.add(made) == BOX
     assert _asked(calls, "runtimes.set") == {
-        "backend": "ssh",
+        "driver": "ssh",
         "name": "box",
         "config": {"host": "h", "port": 22},
         "workdir": "/srv",
@@ -390,25 +390,25 @@ def test_runtimes_are_listed_built_and_saved(calls: mock.Mock) -> None:
     assert _asked(calls, "runtimes.set")["replace"] is True
 
 
-def test_the_backends_are_the_daemons(calls: mock.Mock) -> None:
-    assert [(one.id, one.discovers) for one in Runtimes().backends()] == [
+def test_the_drivers_are_the_daemons(calls: mock.Mock) -> None:
+    assert [(one.id, one.discovers) for one in Runtimes().drivers()] == [
         ("ssh", True),
         ("docker", False),
     ]
 
 
-def test_a_runtime_of_no_backend_or_field_is_not_built(calls: mock.Mock) -> None:
-    with pytest.raises(ValueError, match="not a runtime backend: ssh, docker"):
+def test_a_runtime_of_no_driver_or_field_is_not_built(calls: mock.Mock) -> None:
+    with pytest.raises(ValueError, match="not a runtime driver: ssh, docker"):
         Runtimes().new("vm", "box")
     with pytest.raises(ValueError, match="no colour"):
         Runtimes().new("ssh", "box", {"colour": "red"})
 
 
-def test_a_backend_whose_schema_is_unknown_takes_any_field(
+def test_a_driver_whose_schema_is_unknown_takes_any_field(
     calls: mock.Mock, said: dict[str, Any]
 ) -> None:
-    said["runtimes.backends"] = {
-        "backends": [{**DESCRIBED["backends"][0], "id": "toy", "schema": None}]
+    said["runtimes.drivers"] = {
+        "env_drivers": [{**DESCRIBED["env_drivers"][0], "id": "toy", "schema": None}]
     }
 
     made = Runtimes().new("toy", "t", {"anything": 1}, fallback=["ssh:box"])
@@ -424,7 +424,7 @@ def test_removing_a_runtime_says_whether_there_was_one(
     assert Runtimes().remove("ssh", "gone") is False
 
 
-def test_what_a_backend_finds_is_the_daemons(
+def test_what_a_driver_finds_is_the_daemons(
     calls: mock.Mock, said: dict[str, Any]
 ) -> None:
     runtimes = Runtimes()
@@ -432,7 +432,7 @@ def test_what_a_backend_finds_is_the_daemons(
     (found,) = runtimes.discover("ssh", "/etc/ssh_config")
     assert (found.name, found.config, found.saved) == ("box", {"alias": "box"}, True)
     assert _asked(calls, "runtimes.discover") == {
-        "backend": "ssh",
+        "driver": "ssh",
         "source": "/etc/ssh_config",
     }
 
@@ -454,7 +454,7 @@ def test_a_runtime_is_checked_as_given_and_never_raises(
     calls.call.assert_any_call(
         "runtimes.check",
         {
-            "backend": "ssh",
+            "driver": "ssh",
             "name": "box",
             "config": {"host": "h", "port": 22},
             "workdir": "/srv",

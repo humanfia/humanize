@@ -51,15 +51,15 @@ ALLOWED: dict[str, set[str]] = {
     # and the engine, and nothing else.
     "hmz.harnessdrivers.builtin": {"hmz.harnessdrivers"},
     # Which harness drivers there are, read off their `hmz.toml`, and loading one: registered
-    # with coganchor's seam, its dependencies installed as an env backend's are.
+    # with coganchor's seam, its dependencies installed as an env driver's are.
     "hmz.runtime.harnessdriving": {
         "hmz.coganchor",
-        "hmz.runtime.backending",
+        "hmz.runtime.envdriving",
         "hmz.runtime.flowing.manifest",
     },
-    # An env backend's host, called over its pipe in JSON-RPC: the backend API's models, and
-    # the flow API's errors a backend raises, raised again here.
-    "hmz.runtime": {"hmz.envbackends", "hmz.flows", "hmz.rpc"},
+    # An env driver's host, called over its pipe in JSON-RPC: the driver API's models, and
+    # the flow API's errors a driver raises, raised again here.
+    "hmz.runtime": {"hmz.envdrivers", "hmz.flows", "hmz.rpc"},
     "hmz.runtime.kept": {"hmz.coganchor.backends"},
     "hmz.runtime.settings": {
         "hmz.runtime.kept",
@@ -95,12 +95,12 @@ ALLOWED: dict[str, set[str]] = {
     },
     "hmz.runtime.flowing": {
         "hmz.coganchor",
-        # The env backend API's models, which a backend's host is called with.
-        "hmz.envbackends",
+        # The env driver API's models, which a driver's host is called with.
+        "hmz.envdrivers",
         "hmz.flows",
-        # Which env backends there are, and what each serves: their packages' `hmz.toml`;
+        # Which env drivers there are, and what each serves: their packages' `hmz.toml`;
         # and the host each runs in, which opens an `-e`'s environment.
-        "hmz.runtime.backending",
+        "hmz.runtime.envdriving",
         "hmz.runtime.epic",
         "hmz.runtime.telemetry",
     },
@@ -119,23 +119,23 @@ ALLOWED: dict[str, set[str]] = {
     # What a flow imports: nothing above it -- the engine registers itself with the flow API
     # -- and the reflective tools it hands an agent, which are coganchor's own (see FAKING).
     "hmz.flows": {"hmz.coganchor.faking"},
-    # What an env backend imports: the interface, and the flow API's errors it raises as its own.
+    # What an env driver imports: the interface, and the flow API's errors it raises as its own.
     # Its host serves it over a pipe in JSON-RPC, which `rpc` is and names nothing.
-    "hmz.envbackends": {"hmz.flows", "hmz.rpc"},
-    # Humanize's own env backends, each a package found and run as any other is: the
+    "hmz.envdrivers": {"hmz.flows", "hmz.rpc"},
+    # Humanize's own env drivers, each a package found and run as any other is: the
     # interface, and coganchor's machines, targets and roads each reaches its machines through.
-    "hmz.envbackends.builtin": {
+    "hmz.envdrivers.builtin": {
         "hmz.coganchor",
-        "hmz.envbackends",
+        "hmz.envdrivers",
         "hmz.flows",
         "hmz.rpc",
     },
     "hmz.runtime.doing": {
         "hmz.coganchor",
-        # A runtime of an env backend that is a package, checked and discovered through the
-        # host that backend runs in.
-        "hmz.envbackends",
-        "hmz.runtime.backending",
+        # A runtime of an env driver that is a package, checked and discovered through the
+        # host that driver runs in.
+        "hmz.envdrivers",
+        "hmz.runtime.envdriving",
         # The daemons a frontend may switch between, which `Hmz.daemons` and ai-chan hold.
         "hmz.reach.daemons",
         "hmz.rpc",

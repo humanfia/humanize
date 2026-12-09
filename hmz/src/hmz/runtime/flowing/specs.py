@@ -19,12 +19,12 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from hmz.model import AgentSpecError, EnvSpecError, flag_items
-from hmz.model.kinds import EnvBackendKind, HarnessKind
+from hmz.model.kinds import EnvDriverKind, HarnessKind
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from hmz.runtime.backending.known import Kind
+    from hmz.runtime.envdriving.known import Kind
 
 __all__ = [
     "AgentSpec",
@@ -77,8 +77,8 @@ class EnvSpec:
 
     Attributes:
       role: The role it fills.
-      backend: Which kind of machine.
-      provider: The runtime saved under this name for that backend; for ssh alone, a host
+      driver: Which kind of machine.
+      provider: The runtime saved under this name for that driver; for ssh alone, a host
         nobody saved, in the brackets `-e` writes one in -- `[me@gpu-box:2222]`; or "" for
         this machine: a directory here, docker's default here, the swarm this machine
         manages, this Mac's Apple containers.
@@ -88,20 +88,20 @@ class EnvSpec:
     """
 
     role: str
-    backend: EnvBackendKind
+    driver: EnvDriverKind
     provider: str
     workdir: PurePosixPath
 
     def __str__(self) -> str:
         """The spec written back as `-e` takes it."""
-        return f"{self.role}={where(self.backend, self.provider, self.workdir)}"
+        return f"{self.role}={where(self.driver, self.provider, self.workdir)}"
 
 
-#: `-e` read whole: the role, the backend, the provider after an `@` -- a name, or a host in
+#: `-e` read whole: the role, the driver, the provider after an `@` -- a name, or a host in
 #: brackets, which may hold an `@` of its own as `user@host` does --, and the workdir from the
 #: first `/` after it.
 _ENV = re.compile(
-    r"(?P<role>[^=]*)=(?P<backend>[^@/\[\]]*)"
+    r"(?P<role>[^=]*)=(?P<driver>[^@/\[\]]*)"
     r"(?:@(?P<provider>\[[^\]/]*\]|[^/]*))?(?P<at>/.*)?"
 )
 
@@ -110,17 +110,17 @@ _ENV = re.compile(
 _HERE = "local"
 
 
-def _backend(said: str, written: str, there: Mapping[str, Kind]) -> EnvBackendKind:
-    """The backend an `-e` names, which must be one there is.
+def _driver(said: str, written: str, there: Mapping[str, Kind]) -> EnvDriverKind:
+    """The driver an `-e` names, which must be one there is.
 
     Raises:
       EnvSpecError: For one there is none of, listing those there are.
     """
     named = written.strip()
     if named in there:
-        return EnvBackendKind(named)
+        return EnvDriverKind(named)
     raise EnvSpecError(
-        f"-e {said!r}: {written!r} is not a backend; one of {', '.join(there)}"
+        f"-e {said!r}: {written!r} is not a driver; one of {', '.join(there)}"
     )
 
 
@@ -181,7 +181,7 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
     """Reads every `-e`.
 
     An `@` is written only before a provider, and a provider is a runtime saved for that
-    backend: `ssh@gpu-box/home/me/repo` is a directory of the ssh host saved as `gpu-box`, and
+    driver: `ssh@gpu-box/home/me/repo` is a directory of the ssh host saved as `gpu-box`, and
     `ssh@gpu-box/~/repo` one under the home directory there; `docker@gpubox/srv/repo` one of
     the host of the docker daemon saved as `gpubox`, which hands the role a container of its
     own; `swarm@cluster/srv/repo` one of whichever node of the swarm saved as `cluster` places
@@ -191,7 +191,7 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
     at all --, `docker/srv/repo` one of docker's default here, `swarm/srv/repo` one of the
     swarm this machine manages, and `apple-container/Users/me/repo` one an Apple container
     holds with nothing saved. ssh always names one, and takes a host nobody saved in
-    brackets: `ssh@[me@gpu-box:2222]/srv/repo` -- as does any backend whose package says what
+    brackets: `ssh@[me@gpu-box:2222]/srv/repo` -- as does any driver whose package says what
     it takes there (`[driver] address`). `ssh@gpu-box`, `docker@gpubox`,
     `swarm@cluster` or `apple-container@mac` alone is the workdir that runtime was saved with.
 
@@ -208,12 +208,12 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
 
     Raises:
       EnvSpecError: For an item that is not an environment, names a runtime nobody saved or a
-        machine nobody saved for a backend that takes none, or is spelled the old way; and for a
+        machine nobody saved for a driver that takes none, or is spelled the old way; and for a
         role given twice.
     """
     specs: list[EnvSpec] = []
     roles: set[str] = set()
-    from hmz.runtime.backending.known import kinds
+    from hmz.runtime.envdriving.known import kinds
 
     there = kinds()
     for item in flag_items(values, "-e", EnvSpecError):
@@ -224,20 +224,20 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
         role = read["role"].strip()
         if not role.isidentifier():
             raise EnvSpecError(f"-e {said!r}: the role {role!r} is not an identifier")
-        backend = _backend(said, read["backend"], there)
+        driver = _driver(said, read["driver"], there)
         # Those whose package says `here-default = true` have a default here as well as
         # runtimes saved under names: `-e <id>/<path>`, naming none, is one on this machine.
-        here = there[backend].here_default
+        here = there[driver].here_default
         provider = _provider(
             said,
             role,
-            backend,
+            driver,
             read["provider"],
             read["at"],
             here=here,
-            address=there[backend].address,
+            address=there[driver].address,
         )
-        at = read["at"] or _workdir_of(backend, provider)
+        at = read["at"] or _workdir_of(driver, provider)
         if at is None:
             raise EnvSpecError(
                 f"-e {said!r}: expected {_SPELLING}; /<workdir> may be left off only "
@@ -247,69 +247,69 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
         if role in roles:
             raise EnvSpecError(f"-e: the role {role!r} is given twice")
         roles.add(role)
-        specs.append(EnvSpec(role, backend, provider, workdir))
+        specs.append(EnvSpec(role, driver, provider, workdir))
     return specs
 
 
 #: What `-e` takes, as a message says it.
-_SPELLING = "<role>=<backend>[@<provider>][/<workdir>]"
+_SPELLING = "<role>=<driver>[@<provider>][/<workdir>]"
 
 
 def _provider(
     said: str,
     role: str,
-    backend: EnvBackendKind,
+    driver: EnvDriverKind,
     written: str | None,
     at: str | None,
     *,
     here: bool,
     address: re.Pattern[str] | None = None,
 ) -> str:
-    """The provider one `-e` names, held to what its backend takes, or "" for this machine.
+    """The provider one `-e` names, held to what its driver takes, or "" for this machine.
 
     Args:
       said: The item, as it was written.
       role: Its role.
-      backend: Its backend.
+      driver: Its driver.
       written: What followed its `@`, or None for no `@`.
       at: Its workdir from the `/`, or None for none written.
-      here: Whether the backend has a default on this machine, which naming no provider is.
-      address: What the backend takes in brackets for a machine nobody saved -- as its
+      here: Whether the driver has a default on this machine, which naming no provider is.
+      address: What the driver takes in brackets for a machine nobody saved -- as its
         package's `[driver] address` says --, or None for nothing.
 
     Returns:
       A runtime's name, an address in brackets, or "".
 
     Raises:
-      EnvSpecError: For a provider its backend does not take, saying how to write it where
+      EnvSpecError: For a provider its driver does not take, saying how to write it where
         it is one spelled the old way.
     """
     provider = (written or "").strip()
     rest = at or "/<workdir>"
 
     def instead(one: str) -> str:
-        return f"write {role}={where(backend, one)}{rest}"
+        return f"write {role}={where(driver, one)}{rest}"
 
     bracketed = len(provider) > 1 and provider[0] == "[" and provider[-1] == "]"
     if not bracketed and ("[" in provider or "]" in provider):
         raise EnvSpecError(f"-e {said!r}: expected {_SPELLING}")
-    if backend is EnvBackendKind.LOCAL:
+    if driver is EnvDriverKind.LOCAL:
         if written is not None:
             raise EnvSpecError(f"-e {said!r}: local takes no provider; {instead('')}")
         return ""
     if bracketed:
         if address is None:
             raise EnvSpecError(
-                f"-e {said!r}: {backend} takes no machine nobody saved; {backend}@<name> "
-                f"names a {backend} runtime saved on the runtimes page of /settings"
+                f"-e {said!r}: {driver} takes no machine nobody saved; {driver}@<name> "
+                f"names a {driver} runtime saved on the runtimes page of /settings"
             )
         host = provider[1:-1].strip()
         if not address.fullmatch(host):
             raise EnvSpecError(
-                f"-e {said!r}: {host!r} is not an address {backend} takes in brackets"
+                f"-e {said!r}: {host!r} is not an address {driver} takes in brackets"
             )
         return f"[{host}]"
-    unsaved = f", or {backend}@[<address>]{rest} for one not saved" if address else ""
+    unsaved = f", or {driver}@[<address>]{rest} for one not saved" if address else ""
     if not provider:
         if written is not None:
             raise EnvSpecError(
@@ -317,30 +317,30 @@ def _provider(
             )
         if not here:
             raise EnvSpecError(
-                f"-e {said!r}: {backend} has nothing on this machine; name a runtime "
+                f"-e {said!r}: {driver} has nothing on this machine; name a runtime "
                 f"saved for it: {instead('<name>')}{unsaved}"
             )
         return ""
-    if _saved(backend, provider):
+    if _saved(driver, provider):
         return provider
     if address is not None and address.fullmatch(provider):
         raise EnvSpecError(
-            f"-e {said!r}: no {backend} runtime is saved as {provider!r}; "
+            f"-e {said!r}: no {driver} runtime is saved as {provider!r}; "
             f"{instead(f'[{provider}]')} for one not saved"
         )
     if provider == _HERE and here:
         raise EnvSpecError(
-            f"-e {said!r}: {backend} on this machine names no provider; {instead('')}"
+            f"-e {said!r}: {driver} on this machine names no provider; {instead('')}"
         )
-    otherwise = f", or {instead('')} for {backend} on this machine" if here else ""
+    otherwise = f", or {instead('')} for {driver} on this machine" if here else ""
     raise EnvSpecError(
-        f"-e {said!r}: no {backend} runtime is saved as {provider!r}; save one "
+        f"-e {said!r}: no {driver} runtime is saved as {provider!r}; save one "
         f"on the runtimes page of /settings{otherwise}{unsaved}"
     )
 
 
-def _saved(backend: str, name: str) -> bool:
-    """Whether a runtime of a backend is written down under a name, whether or not it reads.
+def _saved(driver: str, name: str) -> bool:
+    """Whether a runtime of a driver is written down under a name, whether or not it reads.
 
     One that cannot be read is still one: what opens it says that it cannot be, rather than
     this taking the name for a host nobody saved.
@@ -348,42 +348,42 @@ def _saved(backend: str, name: str) -> bool:
     from hmz.coganchor.machines import store
 
     try:
-        return store.saved(str(backend), name)
+        return store.saved(str(driver), name)
     except ValueError:
-        return False  # a backend nothing is saved for, or a name no runtime may have
+        return False  # a driver nothing is saved for, or a name no runtime may have
 
 
-def _workdir_of(backend: str, provider: str) -> str | None:
+def _workdir_of(driver: str, provider: str) -> str | None:
     """The workdir the saved runtime an `-e` names was written down with, as `/...`.
 
     None where it names no provider, or one with no workdir of its own.
     """
     from hmz.coganchor.machines import store
 
-    saved = store.workdir_of(str(backend), provider) if provider else ""
+    saved = store.workdir_of(str(driver), provider) if provider else ""
     if not saved:
         return None
     return saved if saved.startswith("/") else f"/{saved}"
 
 
-def where(backend: str, provider: str, workdir: str | PurePosixPath = "") -> str:
+def where(driver: str, provider: str, workdir: str | PurePosixPath = "") -> str:
     """Where an environment is, as `-e` spells it after `<role>=`.
 
     Args:
-      backend: Which kind of machine.
+      driver: Which kind of machine.
       provider: Which one: a saved runtime's name, an ssh host in brackets, or "" for this
         machine.
       workdir: The directory there -- absolute, or `~/...` --, or "" for none written.
 
     Returns:
-      `<backend>[@<provider>][/<workdir>]`.
+      `<driver>[@<provider>][/<workdir>]`.
     """
     named = f"@{provider}" if provider else ""
     at = str(workdir).lstrip("/")
-    return f"{backend}{named}/{at}" if workdir else f"{backend}{named}"
+    return f"{driver}{named}/{at}" if workdir else f"{driver}{named}"
 
 
-def spelled(backend: str, provider: str, workdir: str | PurePosixPath = "") -> str:
+def spelled(driver: str, provider: str, workdir: str | PurePosixPath = "") -> str:
     """Where a driver works, as `-e` spells it, for a message or a record to say.
 
     A machine calls itself what `-e` once did: `local` for docker's default here, the swarm
@@ -392,16 +392,16 @@ def spelled(backend: str, provider: str, workdir: str | PurePosixPath = "") -> s
     which turns on what is saved here.
 
     Args:
-      backend: Which kind of machine.
+      driver: Which kind of machine.
       provider: What the machine calls itself.
       workdir: The directory there, or "" for none.
 
     Returns:
-      `<backend>[@<provider>][/<workdir>]`.
+      `<driver>[@<provider>][/<workdir>]`.
     """
     from hmz.coganchor.machines.store import respelled
 
-    return respelled(where(backend, provider, workdir))
+    return respelled(where(driver, provider, workdir))
 
 
 def fallbacks(spec: EnvSpec) -> list[EnvSpec]:
@@ -423,16 +423,16 @@ def fallbacks(spec: EnvSpec) -> list[EnvSpec]:
       The specs to try after it, which are none where its runtime has no list.
     """
     from hmz.coganchor.machines import store
-    from hmz.runtime.backending.known import kinds
+    from hmz.runtime.envdriving.known import kinds
 
     there = kinds()
     heres = {id_ for id_, one in there.items() if one.here_default}
     onward: list[EnvSpec] = []
-    for backend, name in store.fallbacks(str(spec.backend), spec.provider):
-        if backend not in there:
-            continue  # a backend there is none of, which holds nothing
-        kind = EnvBackendKind(backend)
-        saved = store.workdir_of(backend, name)
+    for driver, name in store.fallbacks(str(spec.driver), spec.provider):
+        if driver not in there:
+            continue  # a driver there is none of, which holds nothing
+        kind = EnvDriverKind(driver)
+        saved = store.workdir_of(driver, name)
         here = kind in heres and name == _HERE and not _saved(kind, name)
         onward.append(
             EnvSpec(

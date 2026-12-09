@@ -1,15 +1,15 @@
 """Installing a harness driver, what it depends on, and removing one.
 
 A harness driver given by a path, a `git+` URL or an archive's `https://` URL is copied into
-the user's, `harness-drivers/<id>/` of Humanize's data directory, carrying a record of what it
-was installed from, `.installed.json` -- as an env backend is (:mod:`hmz.runtime.backending`),
+the user's, `harnessdrivers/<id>/` of Humanize's data directory, carrying a record of what it
+was installed from, `.installed.json` -- as an env driver is (:mod:`hmz.runtime.envdriving`),
 by the same copy-and-rename, so what is there and what it says it is arrive together. A `ref`
 of `of = "harness-driver"` given is followed, once, to the driver it names, which has to be
 one. Flowverses do not list harness drivers yet, so `@<verse>/<id>` is refused.
 
 What a driver's `dependencies` name is installed by `uv pip install --target` into
-`harness-drivers/<id>/<digest>/site/` of the cache directory
-(:func:`hmz.runtime.backending.prepared`), where :mod:`.loaded` puts it last on the module
+`harnessdrivers/<id>/<digest>/site/` of the cache directory
+(:func:`hmz.runtime.envdriving.prepared`), where :mod:`.loaded` puts it last on the module
 path.
 
 Nothing here imports a harness driver.
@@ -22,11 +22,11 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from hmz.runtime.backending.finding import RECORD, Installed
-from hmz.runtime.backending.installing import got, put
-from hmz.runtime.backending.sites import prepared
+from hmz.runtime.envdriving.finding import RECORD, Installed
+from hmz.runtime.envdriving.installing import got, put
+from hmz.runtime.envdriving.sites import prepared
 from hmz.runtime.flowing.manifest import (
-    HarnessDriverManifest,
+    HarnessDriver,
     ManifestError,
     Ref,
     followed,
@@ -72,9 +72,7 @@ def install(said: str) -> Package:
             reached = followed(found.of, read(at), ref.url)
         except ManifestError as why:
             raise ValueError(f"{said}: {why}") from None
-        if not isinstance(
-            reached, HarnessDriverManifest
-        ):  # pragma: no cover -- _read says
+        if not isinstance(reached, HarnessDriver):  # pragma: no cover -- _read says
             raise ValueError(f"{said} holds no harness driver")  # noqa: TRY004
         found = reached
     held = found
@@ -84,7 +82,7 @@ def install(said: str) -> Package:
             f"{held.id} runs on Python {held.requires_python}, and Humanize runs on "
             f"{python}"
         )
-    prepared(held, "harness-drivers")
+    prepared(held, "harnessdrivers")
     kept = Installed(id=held.id, commit=commit, url=said)
     put(user(), held.id, kept, at)
     unfound()
@@ -92,7 +90,7 @@ def install(said: str) -> Package:
     return Package(held.id, "user", there, there, held, "", kept)
 
 
-def _read(at: Path, shown: str) -> HarnessDriverManifest | Ref:
+def _read(at: Path, shown: str) -> HarnessDriver | Ref:
     """What the `hmz.toml` of a directory says: a harness driver, or a ref to one; else refused."""
     try:
         held = read(at)
@@ -102,7 +100,7 @@ def _read(at: Path, shown: str) -> HarnessDriverManifest | Ref:
         raise ValueError(
             f"{shown} holds no harness: its hmz.toml is a ref to a {held.of}"
         )
-    if not isinstance(held, HarnessDriverManifest | Ref):
+    if not isinstance(held, HarnessDriver | Ref):
         raise ValueError(f"{shown} holds no harness: its hmz.toml is a {held.type}")  # noqa: TRY004
     return held
 

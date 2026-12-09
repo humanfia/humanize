@@ -21,7 +21,7 @@ Pass the flow, a budget, and the task. The task is a single argument; place it a
 | --- | --- | --- |
 | `-f FLOW` | The flow: an installed name (`goal`, `@local/FLOW`), a path starting with `.`, `/` or `~`, or `git+URL#subdir`. `hmz exec` never installs a flow. | [Find and install flows](/user/flows) |
 | `-a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT]` | What each agent role runs. `ROLE=NAME` assigns a virtual nous. | [Start an epic](/user/epics) |
-| `-e ROLE=BACKEND[@RUNTIME][/WORKDIR]` | Where each environment role the flow declares works. A required role left out refuses the run. The flow's own workspace is always the current directory and takes no `-e`. | [Environments](/user/environments) |
+| `-e ROLE=DRIVER[@RUNTIME][/WORKDIR]` | Where each environment role the flow declares works. A required role left out refuses the run. The flow's own workspace is always the current directory and takes no `-e`. | [Environments](/user/environments) |
 | `-p KEY=VALUE` | A flow param. | [Start an epic](/user/epics) |
 | `-p budget.duration=`, `-p budget.cost=`, `-p budget.output_tokens=`, `-p budget.graceful=` | What the run may spend. At least one limit is required. | [Budgets](/user/budgets) |
 | `--resume` | Pick up the newest run of this flow here instead of starting over. | [Resume a run](/user/resuming) |
@@ -71,7 +71,7 @@ hmz chat say --json "$id" "And how is it tested?" | jq -r .answer
 | `--events` | Print each record of the turn as one JSON object per line, then that document. |
 | `--detach` | Return as soon as the message is sent, and print the chat's id. |
 | `--worktree` (`start`) | Start the chat in a new git worktree of this directory. |
-| `-e BACKEND[@RUNTIME][/DIRECTORY]` (`start`) | Where the agent works. Move a chat later with `hmz chat move`. |
+| `-e DRIVER[@RUNTIME][/DIRECTORY]` (`start`) | Where the agent works. Move a chat later with `hmz chat move`. |
 | `--permission` (`start`) | What the agent may change: `read-only`, `workspace-write` or `danger-full-access`. |
 
 Run `hmz chat COMMAND --help` for every argument, example, JSON field and exit status of one command.

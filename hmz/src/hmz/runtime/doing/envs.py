@@ -91,7 +91,7 @@ def browsed(env: str, at: str) -> tuple[str, list[tuple[str, bool]]] | None:
         for a directory that is not there; 409 for a runtime whose directories cannot be
         listed from here, and for a host that cannot be reached.
     """
-    from hmz.flows import EnvBackendKind, EnvFileNotFound, FlowException
+    from hmz.flows import EnvDriverKind, EnvFileNotFound, FlowException
     from hmz.model import SpecError
     from hmz.runtime.flowing import open_env
     from hmz.runtime.flowing.specs import parse_envs
@@ -101,7 +101,7 @@ def browsed(env: str, at: str) -> tuple[str, list[tuple[str, bool]]] | None:
         (spec,) = parse_envs([f"workspace={env or 'local'}/{said.lstrip('/')}"])
     except SpecError as why:
         raise EnvRefusal(400, str(why)) from why
-    if spec.backend is not EnvBackendKind.SSH:
+    if spec.driver is not EnvDriverKind.SSH:
         if spec.provider:
             raise EnvRefusal(
                 409,
@@ -152,7 +152,7 @@ def listed(envs: Mapping[str, EnvDriver]) -> list[dict[str, Any]]:
     return [
         {
             "name": name,
-            "kind": str(driver.backend),
+            "kind": str(driver.driver),
             "workdir": str(driver.workdir),
             "can": _can(driver),
         }
@@ -191,7 +191,7 @@ async def _inside(driver: EnvDriver, env: str, path: str) -> str:
     if not _under(whole, workdir):
         raise outside
     relative = posixpath.relpath(whole, workdir)
-    if str(driver.backend) == "local":
+    if str(driver.driver) == "local":
         found = os.path.realpath(whole)  # noqa: ASYNC240 -- a moment's look at this machine
         if not _under(found, os.path.realpath(workdir)):  # noqa: ASYNC240 -- likewise
             raise outside

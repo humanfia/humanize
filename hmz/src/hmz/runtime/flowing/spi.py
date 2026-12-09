@@ -75,7 +75,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents.native import NativeCommand
     from hmz.coganchor.machines import MachineConfig
     from hmz.flows import (
-        EnvBackendKind,
+        EnvDriverKind,
         HookResult,
         Permission,
         ReflectiveTool,
@@ -324,7 +324,7 @@ class Placement:
     """Where an agent's turn works, which is the one thing an env tells an agent driver.
 
     Attributes:
-      backend: Which kind of machine.
+      driver: Which kind of machine.
       provider: Which one of that kind: the ssh host, or "" for this machine.
       workdir: The directory on it the turn works in; `~/...` is under the home of
         whoever ssh logs in as.
@@ -337,7 +337,7 @@ class Placement:
       harness: Where the session's harness runs, as the turn's flow asked.
     """
 
-    backend: EnvBackendKind
+    driver: EnvDriverKind
     provider: str
     workdir: PurePosixPath
     machine: MachineConfig | None = None
@@ -935,7 +935,7 @@ class EnvDriver(Protocol):
     """
 
     @property
-    def backend(self) -> EnvBackendKind: ...
+    def driver(self) -> EnvDriverKind: ...
 
     @property
     def provider(self) -> str:

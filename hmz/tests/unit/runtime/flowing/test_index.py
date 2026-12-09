@@ -459,11 +459,11 @@ def test_a_ref_is_listed_by_its_of_and_checked_when_installed(theirs: Path) -> N
     listed = index(THEIRS)
     # Listed by what `of` says, nothing fetched: one a flow, the other an env driver.
     assert [(one.id, one.kind) for one in listed.flows] == [("chained", "ref")]
-    assert [(one.id, one.kind) for one in listed.backends] == [("real", "ref")]
+    assert [(one.id, one.kind) for one in listed.drivers] == [("real", "ref")]
     with pytest.raises(ValueError, match="a ref is followed once, never on to another"):
         install(THEIRS, "chained")
     with pytest.raises(ValueError, match="is a flow, not the env-driver its ref says"):
-        fetched(THEIRS, "real", backend=True)
+        fetched(THEIRS, "real", driver=True)
     assert installed() == []
 
 

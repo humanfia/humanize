@@ -752,7 +752,7 @@ class FlowHarness:
     def refusal[E: Exception](self, placement: Placement, why: E) -> E:
         """`why`, in the words a harness that cannot run where the flow asked is refused in."""
         return type(why)(
-            f"{spelled(placement.backend, placement.provider)}: {self._named()}'s "
+            f"{spelled(placement.driver, placement.provider)}: {self._named()}'s "
             f"harness cannot run where harness_runtime ({_choice(placement)}) says: {why}"
         )
 
@@ -824,7 +824,7 @@ class FlowHarness:
         # Built and let go: a fence is drawn around this machine's paths, and a role held to
         # one cannot have its harness on a machine of its own.
         self._made_as(dataclasses.replace(config, machine=put))
-        carried(there.anchor.target, spelled(on.backend, on.provider))
+        carried(there.anchor.target, spelled(on.driver, on.provider))
         return put
 
     async def _native_on(
@@ -848,7 +848,7 @@ class FlowHarness:
           None where it can; otherwise what a session to be put there anyway is refused
           with, and why, in words.
         """
-        at = spelled(placement.backend, placement.provider)
+        at = spelled(placement.driver, placement.provider)
         async with self._asking:
             if anchor.target not in self._has:
                 self._has[anchor.target] = await self._has_cli(anchor, at)
@@ -1089,7 +1089,7 @@ def _choice(placement: Placement) -> str:
     on = asked.on
     if on is None or not isinstance(on.machine, AnchoredConfig):
         return "local"
-    return spelled(on.backend, on.provider)
+    return spelled(on.driver, on.provider)
 
 
 def _runs_at(machine: MachineConfig | None) -> tuple[bool, str]:

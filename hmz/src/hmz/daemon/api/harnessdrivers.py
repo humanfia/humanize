@@ -1,13 +1,13 @@
 """`harnessdrivers.*`: the harness drivers there are, installing one and removing one.
 
 A harness driver drives one coding agent CLI, the `claude` of `-a coder=claude/...`. Every
-harness driver package in every place -- this project's `.hmz/harness-drivers`, the user's,
+harness driver package in every place -- this project's `.hmz/harnessdrivers`, the user's,
 those installed out of a flowverse and Humanize's own -- the one each id is answered by, the
 ones a nearer place hides and what was skipped with why; and beside them each of Humanize's
 own drivers that is not a package yet, as `legacy`. One by any name; installing a package
 with what it depends on, and removing an installed one. A URL is never answered with
 anything signed into it. Nothing is installed or removed while an epic runs anywhere on the
-machine. A call naming a workspace sees that workspace's `.hmz/harness-drivers` as well as
+machine. A call naming a workspace sees that workspace's `.hmz/harnessdrivers` as well as
 the machine's.
 """
 
@@ -53,7 +53,7 @@ PRODUCTS: Mapping[str, str] = {
 _NOWHERE = "litellm"
 
 #: The cache directory a package's dependencies are installed under.
-_UNDER = "harness-drivers"
+_UNDER = "harnessdrivers"
 
 
 def _loads(one: Package) -> str:
@@ -70,7 +70,7 @@ def _loads(one: Package) -> str:
 def described(one: Package) -> dict[str, Any]:
     """One harness driver package, as every method answers it."""
     from hmz.model.verses import plain
-    from hmz.runtime.backending import site
+    from hmz.runtime.envdriving import site
 
     said = one.manifest
     kept = one.installed
@@ -157,7 +157,7 @@ def listed() -> dict[str, Any]:
     held = harnesses()
     packaged = {one.id for one in held.harnesses}
     return {
-        "drivers": [
+        "harness_drivers": [
             *(described(one) for one in held.harnesses),
             *(_legacy(one) for one in PROFILES if one.name not in packaged),
         ],
@@ -213,7 +213,7 @@ _CHANGES: dict[str, Callable[[Mapping[str, Any]], dict[str, Any]]] = {
 
 
 def _within(workspace: str | None) -> AbstractContextManager[None]:
-    """A block in which `.hmz/harness-drivers` is the one of the workspace a call names.
+    """A block in which `.hmz/harnessdrivers` is the one of the workspace a call names.
 
     The home directory's for a call that names none, as the flowverses' calls take it.
     """

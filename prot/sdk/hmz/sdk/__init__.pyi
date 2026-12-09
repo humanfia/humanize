@@ -29,7 +29,7 @@ import pydantic
 
 from hmz.flows import (
     Budget,
-    EnvBackendKind,
+    EnvDriverKind,
     Flow,
     FlowParams,
     HarnessKind,
@@ -41,7 +41,7 @@ from hmz.sdk import fakes as fakes
 __all__ = [
     "Accounts",
     "Ask",
-    "EnvBackends",
+    "EnvDrivers",
     "Epics",
     "Flows",
     "Flowverses",
@@ -61,7 +61,7 @@ def __getattr__(name: str) -> object: ...
 class Hmz:
     """hmz for one workspace; constructing it reads no file, starts no process and imports no flow.
 
-    `flows`, `accounts`, `runtimes`, `env_backends`, `nous`, `epics`, `backups` and
+    `flows`, `accounts`, `runtimes`, `env_drivers`, `nous`, `epics`, `backups` and
     `daemons` each return the same object on every access; `verses` is `flows.verses`.
     """
 
@@ -83,7 +83,7 @@ class Hmz:
     @property
     def runtimes(self) -> Runtimes: ...
     @property
-    def env_backends(self) -> EnvBackends: ...
+    def env_drivers(self) -> EnvDrivers: ...
     @property
     def harness_drivers(self) -> HarnessDrivers: ...
     @property
@@ -491,35 +491,35 @@ class Flowverses:
         for a directory nothing names any more.
         """
 
-class EnvBackends:
-    """The env backends of a workspace and its daemon's machine (`backends.*`).
+class EnvDrivers:
+    """The env drivers of a workspace and its daemon's machine (`envdrivers.*`).
 
-    An env backend is a directory or archive whose root `hmz.toml` says
-    `type = "env-driver"`, found in `.hmz/backends` of the workspace (`local`), the user
-    backends (`user`), those installed out of a flowverse (`flowverse`) and those shipped in
+    An env driver is a directory or archive whose root `hmz.toml` says
+    `type = "env-driver"`, found in `.hmz/envdrivers` of the workspace (`local`), the user
+    drivers (`user`), those installed out of a flowverse (`flowverse`) and those shipped in
     hmz (`builtin`); an id is answered by the nearest. Every member raises `OSError` where the
     daemon cannot be reached or started.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
-    def all(self) -> list[EnvBackend]:
-        """The backend each id is answered by, by id."""
+    def all(self) -> list[EnvDriverRecord]:
+        """The driver each id is answered by, by id."""
 
-    def find(self, id: str) -> EnvBackend | None:  # noqa: A002
-        """The backend `id` is answered by, or `None` for one no place holds."""
+    def find(self, id: str) -> EnvDriverRecord | None:  # noqa: A002
+        """The driver `id` is answered by, or `None` for one no place holds."""
 
-    def install(self, source: str, version: str = "") -> EnvBackend:
-        """Install a backend and the Python packages its `dependencies` name; return it.
+    def install(self, source: str, version: str = "") -> EnvDriverRecord:
+        """Install a driver and the Python packages its `dependencies` name; return it.
 
         `source` is `@<verse>/<id>`, one the fetched flowverse lists, installed into that
-        flowverse's backends, `version` being one of its versions or `""` for the default; or
+        flowverse's drivers, `version` being one of its versions or `""` for the default; or
         an absolute path to a directory or archive on the daemon's machine,
         `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, installed into the user
-        backends, `version` being `""`. An installed one of the same id is replaced. Installing
-        copies files and runs `uv pip install --target`; it executes no file of the backend.
+        drivers, `version` being `""`. An installed one of the same id is replaced. Installing
+        copies files and runs `uv pip install --target`; it executes no file of the driver.
 
         Raises:
-            Refused: No env backend there, a `version` for a source that is no flowverse's, a
+            Refused: No env driver there, a `version` for a source that is no flowverse's, a
                 `requires-python` excluding the daemon's Python, `uv` missing, or a failed
                 fetch or install; 409 while an epic is going.
         """
@@ -528,7 +528,7 @@ class EnvBackends:
         """Remove the nearest installed copy of `id`, or `@<verse>/<id>`'s; return whether one was.
 
         Raises:
-            Refused: A backend of the workspace or shipped in hmz; 409 while an epic is going.
+            Refused: A driver of the workspace or shipped in hmz; 409 while an epic is going.
         """
 
 class HarnessDrivers:
@@ -536,7 +536,7 @@ class HarnessDrivers:
 
     A harness driver drives one coding agent CLI. A harness driver package is a directory or
     archive whose root `hmz.toml` says `type = "harness-driver"`, found in
-    `.hmz/harness-drivers` of the workspace (`local`), the user harness drivers (`user`),
+    `.hmz/harnessdrivers` of the workspace (`local`), the user harness drivers (`user`),
     those installed out of a flowverse (`flowverse`) and those shipped in hmz (`builtin`); a
     name is answered by the nearest. Each of hmz's own drivers no package answers is listed
     after them with origin `legacy`. Every member raises `OSError` where the daemon cannot be
@@ -689,27 +689,27 @@ class Accounts:
 class Runtimes:
     """Saved runtimes, as this machine's daemon holds them.
 
-    A `backend` is the id of an env backend the daemon finds -- `ssh`, `docker`, `swarm`,
+    A `driver` is the id of an env driver the daemon finds -- `ssh`, `docker`, `swarm`,
     `apple-container`, `slurm`, or one installed as a package -- and every runtime is the
-    same record whatever its backend: its `config`, which that backend's `Config` checks, and
-    its `workdir` and `fallback`. What a backend finds and every runtime reached are the
+    same record whatever its driver: its `config`, which that driver's `Config` checks, and
+    its `workdir` and `fallback`. What a driver finds and every runtime reached are the
     daemon's machine's. Every member calls the daemon, started where none runs, and raises
     `OSError` where it cannot be reached.
     """
 
     def kinds(self) -> list[str]:
-        """Every backend an environment can be put on, as `-e` spells it, `local` first."""
+        """Every driver an environment can be put on, as `-e` spells it, `local` first."""
 
-    def backends(self) -> list[RuntimeBackend]:
-        """Every backend a runtime may be saved for, all but `local`, with its `Config`'s schema."""
+    def drivers(self) -> list[RuntimeDriver]:
+        """Every driver a runtime may be saved for, all but `local`, with its `Config`'s schema."""
 
-    def all(self, backend: str = "") -> list[Runtime]:
-        """Every saved runtime, or every one of `backend`, by backend then name."""
+    def all(self, driver: str = "") -> list[Runtime]:
+        """Every saved runtime, or every one of `driver`, by driver then name."""
 
-    def find(self, backend: str, name: str) -> Runtime | None: ...
+    def find(self, driver: str, name: str) -> Runtime | None: ...
     def new(
         self,
-        backend: str,
+        driver: str,
         name: str,
         config: Mapping[str, Any] | None = None,
         *,
@@ -718,11 +718,11 @@ class Runtimes:
     ) -> Runtime:
         """Build a runtime without saving it; a field of `config` left out is its default.
 
-        Values are checked by the backend's `Config`, through the daemon, when the runtime is
+        Values are checked by the driver's `Config`, through the daemon, when the runtime is
         saved or checked.
 
         Raises:
-            ValueError: A backend no runtime may be saved for, or a field its schema has not.
+            ValueError: A driver no runtime may be saved for, or a field its schema has not.
         """
 
     def add(self, runtime: Runtime) -> Runtime:
@@ -740,21 +740,21 @@ class Runtimes:
             Refused: An invalid runtime (`code` 400, the `Config`'s message).
         """
 
-    def remove(self, backend: str, name: str) -> bool:
+    def remove(self, driver: str, name: str) -> bool:
         """Have the daemon delete the runtime; return whether it existed."""
 
-    def discover(self, backend: str, source: str | None = None) -> list[Discovered]:
-        """The runtimes `backend` finds set up on the daemon's machine, as it would save them.
+    def discover(self, driver: str, source: str | None = None) -> list[Discovered]:
+        """The runtimes `driver` finds set up on the daemon's machine, as it would save them.
 
         `source` is where it looks, as it reads it (for `ssh`, an ssh config file), else its
-        default. Save one with `add(new(backend, found.name, found.config))`.
+        default. Save one with `add(new(driver, found.name, found.config))`.
 
         Raises:
-            OSError: The backend cannot be found or started, or failed looking.
+            OSError: The driver cannot be found or started, or failed looking.
         """
 
     def check(self, runtime: Runtime, seconds: float = 30.0) -> Checked:
-        """Have the daemon reach the runtime as given, saved or not, by its backend's check.
+        """Have the daemon reach the runtime as given, saved or not, by its driver's check.
 
         Waits at most `seconds` for the answer, never prompts for a password and raises
         only `OSError`: a runtime that does not answer, or is invalid, is reported
@@ -955,8 +955,8 @@ class Epics:
 # Returned types: not offered names, and not importable from here.
 
 @type_check_only
-class EnvBackendInstall:
-    """What an installed backend's `.installed.json` says: `url` is credential-free."""
+class EnvDriverInstall:
+    """What an installed driver's `.installed.json` says: `url` is credential-free."""
 
     version: str
     commit: str
@@ -964,8 +964,8 @@ class EnvBackendInstall:
     path: str
 
 @type_check_only
-class EnvBackend:
-    """One env backend.
+class EnvDriverRecord:
+    """One env driver.
 
     `origin` is `local`, `user`, `flowverse` or `builtin`; `verse` is its flowverse or `""`;
     `at` its directory or archive and `site` the directory its dependencies are installed in,
@@ -987,7 +987,7 @@ class EnvBackend:
     dependencies: tuple[str, ...]
     requires_python: str
     url: str
-    installed: EnvBackendInstall | None
+    installed: EnvDriverInstall | None
     site: str
     ready: bool
 
@@ -1254,7 +1254,7 @@ class EnvSpec:
     """`str()` is the text `-e` takes after `<role>=`; `provider` is `""` for this machine."""
 
     role: str
-    backend: EnvBackendKind
+    driver: EnvDriverKind
     provider: str
     workdir: PurePosixPath
 
@@ -1398,7 +1398,7 @@ class DeclaredAgent:
 
 @type_check_only
 class DeclaredEnv:
-    """`backend` is `""` for any; the `max_*` and `total_*` limits are a pool's, else `None`."""
+    """`driver` is `""` for any; the `max_*` and `total_*` limits are a pool's, else `None`."""
 
     name: str
     required: bool
@@ -1415,7 +1415,7 @@ class DeclaredEnv:
     max_gpu: Any
     total_gpu: Any
     max_gpu_memory: Any
-    backend: str
+    driver: str
 
 @type_check_only
 class LiveCall:
@@ -1621,14 +1621,14 @@ class Timeline:
 @type_check_only
 @dataclass(frozen=True)
 class Runtime:
-    """A runtime as the daemon lists it: the same record whatever its backend.
+    """A runtime as the daemon lists it: the same record whatever its driver.
 
-    `config` is its settings as its backend's `Config` reads them, but its name, every field
+    `config` is its settings as its driver's `Config` reads them, but its name, every field
     as JSON holds it; `made` is its config's `made` -- `"typed"`, or `"imported"` by a
-    backend's `discover` -- or `""` for a backend that keeps none.
+    driver's `discover` -- or `""` for a driver that keeps none.
     """
 
-    backend: str
+    driver: str
     name: str
     config: dict[str, Any]
     workdir: str = ""
@@ -1638,8 +1638,8 @@ class Runtime:
 
 @type_check_only
 @dataclass(frozen=True)
-class RuntimeBackend:
-    """An env backend a runtime may be saved for.
+class RuntimeDriver:
+    """An env driver a runtime may be saved for.
 
     `schema` is the JSON Schema of its `Config`, field hints (`label`, `order`, `secret`,
     `file`, `textarea`, `advanced`) in it, or None where its host could not say; `said` is
@@ -1657,7 +1657,7 @@ class RuntimeBackend:
 @type_check_only
 @dataclass(frozen=True)
 class Discovered:
-    """A runtime a backend found; `saved` is whether one of its name is saved already."""
+    """A runtime a driver found; `saved` is whether one of its name is saved already."""
 
     name: str
     config: dict[str, Any]

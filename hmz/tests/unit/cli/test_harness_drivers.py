@@ -13,7 +13,7 @@ import pytest
 
 from hmz.cli import main, tree
 
-ANSWER: dict[str, list[Any]] = {"drivers": [], "shadowed": [], "skipped": []}
+ANSWER: dict[str, list[Any]] = {"harness_drivers": [], "shadowed": [], "skipped": []}
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def _one(id_: str, origin: str, **said: Any) -> Said:
 
 def _kept(**said: Any) -> Said:
     held: dict[str, Any] = {
-        "drivers": (),
+        "harness_drivers": (),
         "shadowed": (),
         "skipped": (),
         "said": "",
@@ -68,7 +68,7 @@ def test_the_drivers_are_listed_with_what_hides_and_what_was_skipped(
             _one("codex", "legacy", at="", object=""),
         ),
         shadowed=(_one("toy", "builtin"),),
-        skipped=(Said(at="/w/.hmz/harness-drivers/x", why="it is not TOML"),),
+        skipped=(Said(at="/w/.hmz/harnessdrivers/x", why="it is not TOML"),),
     )
 
     assert main(["harness-drivers", "list"]) == 0
@@ -81,7 +81,7 @@ def test_the_drivers_are_listed_with_what_hides_and_what_was_skipped(
         "Shadowed",
         "  toy  builtin  /srv/toy",
         "1 skipped",
-        "  /w/.hmz/harness-drivers/x  it is not TOML",
+        "  /w/.hmz/harnessdrivers/x  it is not TOML",
     ]
     drivers.list.assert_called_once_with(str(Path.cwd()))
 

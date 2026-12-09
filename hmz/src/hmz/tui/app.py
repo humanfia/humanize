@@ -6637,7 +6637,7 @@ class Humanize(App[None]):
 
         Only for work on another machine, which is the only work whose harness had anywhere
         else to be: a session that works here says nothing. Another environment's machine
-        the harness was carried to is said as the run spelled it, `<backend>[@<provider>]`,
+        the harness was carried to is said as the run spelled it, `<driver>[@<provider>]`,
         and so is whatever else a run of before wrote.
 
         Args:

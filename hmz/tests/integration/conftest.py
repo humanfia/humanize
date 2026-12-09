@@ -6,7 +6,7 @@ the ones `official` lists, and `loops` puts them where an install out of it woul
 so `-f goal` names one in a test as it does on a machine that installed it.
 
 And every `coganchor controller` a test leaves behind is ended with it, as is every env
-backend host it started.
+driver host it started.
 """
 
 from __future__ import annotations
@@ -99,16 +99,16 @@ def _controllers_end_with_their_test(_machine_temp: None) -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def _backend_hosts_end_with_their_test() -> Iterator[None]:
-    """Ends every env backend host this process started during a test.
+def _driver_hosts_end_with_their_test() -> Iterator[None]:
+    """Ends every env driver host this process started during a test.
 
     A host lives as long as the process that started it, and is reused by every later ask of
-    its backend: one started under a test's own `PATH` and stand-in programs would answer the
+    its driver: one started under a test's own `PATH` and stand-in programs would answer the
     next test with them.
     """
     yield
-    from hmz.runtime.backending import finding, hosting
+    from hmz.runtime.envdriving import finding, hosting
 
     with contextlib.suppress(OSError):
-        for one in finding.backends().backends:
+        for one in finding.drivers().drivers:
             hosting.hosted(one).stop()

@@ -32,7 +32,7 @@ pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 class Local:
     """A driver on this machine, as far as the panels ask one: exec, read and write."""
 
-    backend = "local"
+    driver = "local"
     provider = ""
     available = True
     cpu_count = 1
