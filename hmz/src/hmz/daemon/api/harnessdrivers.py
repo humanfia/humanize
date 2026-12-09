@@ -45,7 +45,6 @@ PRODUCTS: Mapping[str, str] = {
     "omp": "Oh My Pi",
     "opencode": "OpenCode",
     "pi": "Pi",
-    "qwen": "Qwen Code",
 }
 
 #: The driver that starts no program: a model called from the daemon's own process, which
