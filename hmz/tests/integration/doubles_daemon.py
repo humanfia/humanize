@@ -383,14 +383,12 @@ def hosting() -> Generator[None]:
             pid = where.held(where.at()).get("pid")
             if isinstance(pid, int) and pid != os.getpid() and where.alive(pid):
                 _ends(pid)
-        # A host outlives its daemon: each `coganchor host` left, and its worker.
+        # A host outlives its daemon: each runner left.
         with contextlib.suppress(OSError):
             for record in (where.at() / where.HOSTS).glob("*.json"):
-                said = where.recorded(record)
-                for key in ("worker", "pid"):
-                    pid = said.get(key)
-                    if isinstance(pid, int) and where.running(record):
-                        _ends(pid)
+                pid = where.recorded(record).get("pid")
+                if isinstance(pid, int) and where.running(record):
+                    _ends(pid)
 
 
 class Heard:

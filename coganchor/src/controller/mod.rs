@@ -1,6 +1,6 @@
 //! `coganchor controller`: the one way the daemon side reaches cogs and anchors.
 //!
-//! The controller is held apart from whatever starts it, as [`crate::host`] holds a worker.
+//! The controller is held apart from whatever starts it ([`crate::detach`]).
 //! The starter reads the one line of its standard input, takes the record's lock -- so that
 //! another controller holding it is the starter's to report -- then forks twice and waits on a
 //! pipe for the grandchild, the controller, in a session of its own, to write its record, bind
@@ -31,8 +31,8 @@ use nix::fcntl::Flock;
 use nix::unistd::{ForkResult, fork, setsid};
 
 use crate::cli::ControllerArgs;
+use crate::detach;
 use crate::exit;
-use crate::host;
 
 /// The controller protocol version, a version of SemVer.
 pub const PROTOCOL: &str = "1.0.0";
@@ -65,8 +65,8 @@ pub fn main(args: ControllerArgs) -> i32 {
         Err(why) => return exit::failed(why),
     };
     let held = Held {
-        socket: host::absolute(&args.socket),
-        record: host::absolute(&args.record),
+        socket: detach::absolute(&args.socket),
+        record: detach::absolute(&args.record),
         idle,
         ice_servers,
     };
@@ -114,8 +114,8 @@ struct Held {
 impl Held {
     /// The starter's part: lock, detach, and wait to hear that the controller listens.
     fn start(&self) -> Result<i32, String> {
-        let lock = host::locked(&self.record)?;
-        let (said, telling) = host::pipe(false).map_err(|e| e.to_string())?;
+        let lock = detach::locked(&self.record)?;
+        let (said, telling) = detach::pipe(false).map_err(|e| e.to_string())?;
         // SAFETY: nothing here has started a thread; the child forks again and the grandchild
         // starts its runtime only once it is alone.
         match unsafe { fork() }.map_err(|e| format!("cannot fork: {e}"))? {
@@ -156,7 +156,7 @@ impl Held {
     /// stop.
     fn serve(&self, lock: Flock<File>, telling: OwnedFd) -> Result<i32, String> {
         // Before anything is said: the starter's caller reads its standard output to its end.
-        host::detach_streams();
+        detach::detach_streams();
         write_record(&self.record, &self.socket)?;
         if let Some(directory) = self.socket.parent() {
             // Made where it is missing, for this user alone; one that is there is checked.
@@ -165,7 +165,7 @@ impl Held {
                 .mode(0o700)
                 .create(directory);
         }
-        let listener = host::bound(&self.socket)?;
+        let listener = detach::bound(&self.socket)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -173,7 +173,7 @@ impl Held {
         let touched = [
             self.socket.clone(),
             self.record.clone(),
-            host::lock_of(&self.record),
+            detach::lock_of(&self.record),
         ];
         let status = runtime.block_on(async {
             let listener = tokio::net::UnixListener::from_std(listener)
@@ -197,7 +197,7 @@ fn write_record(path: &Path, socket: &Path) -> Result<(), String> {
     let pid = std::process::id();
     let said = serde_json::json!({
         "pid": pid,
-        "started": host::now(),
+        "started": detach::now(),
         "socket": socket.to_string_lossy(),
         "version": VERSION,
         "protocol": PROTOCOL,

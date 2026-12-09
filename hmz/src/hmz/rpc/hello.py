@@ -24,7 +24,9 @@ __all__ = ["PROTOCOL", "admit", "hello"]
 PROTOCOL = "4.0.0"
 
 #: What a client is.
-type Kind = Literal["tui", "web", "desktop", "cli", "sdk", "bridge", "ai-chan"]
+type Kind = Literal[
+    "tui", "web", "desktop", "cli", "sdk", "bridge", "ai-chan", "runner"
+]
 
 
 def hello(
