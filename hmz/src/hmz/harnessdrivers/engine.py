@@ -19,6 +19,11 @@ skills reads too (:func:`skill_configuration`), and the session readers a trace 
 of (:class:`Session`, :class:`Action`, ..., and :mod:`wire`, protobuf read by field number
 with no schema to read it against).
 
+What a driver asks its CLI's catalogue with is here too: :func:`loaded`, the one JSON object
+a CLI printed; :func:`rungs`, the efforts one model takes; and :func:`strict`, a JSON Schema
+held closed as a strict structured output takes it -- beside :func:`supervises`, whether a
+turn can be supervised on this machine at all.
+
 Everything here is the very object Humanize's own drivers use, re-exported: a package
 importing it from here rather than from `hmz.coganchor` keeps working when the engine's
 modules move. The modules a driver reaches for whole -- the facts of every CLI
@@ -28,7 +33,8 @@ modules move. The modules a driver reaches for whole -- the facts of every CLI
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import json
+from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor import backends, gateway, models, prices, providers, settings
 from hmz.coganchor.agents._inputs import snapshot
@@ -267,7 +273,10 @@ def loaded(said: str) -> dict[str, Any]:
       TypeError: If it printed something that is not an object.
       ValueError: If it printed something that is not JSON at all.
     """
-    return models._loaded(said)  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+    held = json.loads(said)
+    if not isinstance(held, dict):
+        raise TypeError("expected an object saying what it runs")
+    return cast("dict[str, Any]", held)
 
 
 def rungs(profile: Profile, said: object) -> tuple[str, ...]:
@@ -279,6 +288,14 @@ def rungs(profile: Profile, said: object) -> tuple[str, ...]:
 
     Returns:
       The efforts, hardest first: the whole ladder where it said nothing of the model, or
-      named none it has a word for.
+      named none it has a word for. The order is how hard each is, which is the ladder's to
+      say, and a rung the CLI takes without documenting it (`beyond`) is kept on a ladder that
+      was narrowed, never added to one nobody spoke about.
     """
-    return models._rungs(profile, said)  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+    if not isinstance(said, list) or not said:
+        return profile.efforts
+    spoken = {str(one) for one in cast("list[Any]", said)}
+    kept = tuple(
+        rung for rung in profile.efforts if rung in spoken or rung in profile.beyond
+    )
+    return kept or profile.efforts

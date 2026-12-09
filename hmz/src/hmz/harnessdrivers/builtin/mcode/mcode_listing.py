@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.model.accounts import Model
@@ -27,34 +26,6 @@ MODELS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
-def _loaded(said: str) -> dict[str, Any]:
-    """One JSON object out of what it printed.
-
-    Raises:
-      TypeError: If it printed something that is not an object.
-      ValueError: If it printed something that is not JSON at all.
-    """
-    held = json.loads(said)
-    if not isinstance(held, dict):
-        raise TypeError("expected an object saying what it runs")
-    return cast("dict[str, Any]", held)
-
-
-def _rungs(profile: Profile, said: object) -> tuple[str, ...]:
-    """The efforts one model takes: its ladder narrowed to what its table says, else whole.
-
-    The order is how hard each is, which is the ladder's to say; and a rung it takes without
-    documenting (`beyond`) is kept on a ladder that was narrowed.
-    """
-    if not isinstance(said, list) or not said:
-        return profile.efforts
-    spoken = {str(one) for one in cast("list[Any]", said)}
-    kept = tuple(
-        rung for rung in profile.efforts if rung in spoken or rung in profile.beyond
-    )
-    return kept or profile.efforts
-
-
 def read(profile: Profile, run: Callable[..., str]) -> list[Model]:
     """What MiniMax Code runs: every model added to it, and then MiniMax's own.
 
@@ -73,7 +44,11 @@ def read(profile: Profile, run: Callable[..., str]) -> list[Model]:
     Raises:
       ValueError: If what it printed cannot be read.
     """
-    said = _loaded(run(["provider", "list", "--json"]))
+    # The engine only once asked: this module comes with the driver, which costs no import of
+    # the engine to ask what the harness is.
+    from hmz.harnessdrivers.engine import loaded, rungs
+
+    said = loaded(run(["provider", "list", "--json"]))
     added: list[tuple[bool, str]] = []
     for one in cast("list[Any]", said.get("providers") or []):
         provider = cast("dict[str, Any]", one)
@@ -93,6 +68,6 @@ def read(profile: Profile, run: Callable[..., str]) -> list[Model]:
         for _, name in sorted(added, key=lambda one: one[0])
     ]
     return found + [
-        Model(name, _rungs(profile, list(rungs)) if rungs else (), profile.swarms)
-        for name, rungs in MODELS
+        Model(name, rungs(profile, list(takes)) if takes else (), profile.swarms)
+        for name, takes in MODELS
     ]

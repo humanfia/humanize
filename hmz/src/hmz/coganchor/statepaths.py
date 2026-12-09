@@ -30,7 +30,7 @@ class AgentProfile:
 
 PROFILES: tuple[AgentProfile, ...] = ()
 
-_BY_NAME = {profile.name: profile for profile in PROFILES}
+_BY_NAME: dict[str, AgentProfile] = {profile.name: profile for profile in PROFILES}
 
 #: Directories that hold per-user state for *any* agent and should never be
 #: mirrored, even when the workspace happens to contain them: Humanize's own

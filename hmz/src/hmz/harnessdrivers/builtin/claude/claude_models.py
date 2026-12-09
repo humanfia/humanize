@@ -11,6 +11,7 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.harnessdrivers.engine import rungs
 from hmz.model.accounts import Model
 
 if TYPE_CHECKING:
@@ -31,36 +32,6 @@ _CUSTOM = "Custom model"
 #: way of running the model rather than a model, so it comes off the id: the backend asked for
 #: one under that spelling answers that there is no such model.
 _WINDOW = re.compile(r"\[[^\]]*\]$")
-
-
-def _rungs(profile: Profile, said: object) -> tuple[str, ...]:
-    """The efforts one model takes, out of what its backend said of that model.
-
-    The same narrowing :mod:`hmz.coganchor.models` gives every other harness's listing.
-
-    The backend's own ladder narrowed rather than replaced: the order is how hard each is,
-    which is the backend's to say and not something a list of names carries, and a rung it
-    takes without documenting is one no such list will ever name.
-
-    Args:
-      profile: The backend.
-      said: What it said this model takes, however it said it, or nothing where it said
-        nothing about this one.
-
-    Returns:
-      The efforts, hardest first. The whole ladder where the backend said nothing of this
-      model -- a model it says nothing about is one it will take any of these for, and a
-      turn has to be asked for at one of them -- and where it named none this backend has a
-      word for. The undocumented rungs are added to a ladder that was narrowed, never to one
-      that was never spoken about: they are a way of running a model rather than the only way.
-    """
-    if not isinstance(said, list) or not said:
-        return profile.efforts
-    spoken = {str(one) for one in cast("list[Any]", said)}
-    kept = tuple(
-        rung for rung in profile.efforts if rung in spoken or rung in profile.beyond
-    )
-    return kept or profile.efforts
 
 
 def read(profile: Profile, run: Callable[..., str]) -> list[Model]:
@@ -101,7 +72,7 @@ def read(profile: Profile, run: Callable[..., str]) -> list[Model]:
     return [
         Model(
             _claude_name(one),
-            _rungs(profile, one.get("supportedEffortLevels")),
+            rungs(profile, one.get("supportedEffortLevels")),
             profile.swarms,
         )
         for one in _answered(said)

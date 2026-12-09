@@ -14,12 +14,12 @@ reader under its own name. Its capabilities:
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.harnessdrivers import Adoption, Launcher, Listing, Mirroring, Profile
 from hmz.harnessdrivers.builtin.pi import traces
 from hmz.harnessdrivers.builtin.pi.pi_driver import LADDER, dated
+from hmz.harnessdrivers.engine import loaded, rungs
 from hmz.model.accounts import Asked, Model, Way
 
 from .agent import OhMyPiAgent, OhMyPiAgentConfig
@@ -277,35 +277,6 @@ PROFILE = Profile(
 )
 
 
-def _rungs(profile: Profile, said: object) -> tuple[str, ...]:
-    """The efforts one model takes, out of what omp said of that model.
-
-    As :mod:`hmz.coganchor.models` narrows every backend's: the ladder narrowed rather than
-    replaced, the rungs omp takes and does not list (`beyond`) kept, and the whole ladder
-    where it named none of it.
-    """
-    if not isinstance(said, list) or not said:
-        return profile.efforts
-    spoken = {str(one) for one in cast("list[Any]", said)}
-    kept = tuple(
-        rung for rung in profile.efforts if rung in spoken or rung in profile.beyond
-    )
-    return kept or profile.efforts
-
-
-def _loaded(said: str) -> dict[str, Any]:
-    """The one JSON object omp printed.
-
-    Raises:
-      TypeError: If it printed something that is not an object.
-      ValueError: If it printed something that is not JSON at all.
-    """
-    held = json.loads(said)
-    if not isinstance(held, dict):
-        raise TypeError("expected an object saying what it runs")
-    return cast("dict[str, Any]", held)
-
-
 def _models(profile: Profile, run: Callable[..., str]) -> list[Model]:
     """What omp runs, which it lists as JSON with the efforts each model takes.
 
@@ -325,14 +296,12 @@ def _models(profile: Profile, run: Callable[..., str]) -> list[Model]:
       ValueError: If what it printed cannot be read.
     """
     found: list[Model] = []
-    for one in cast(
-        "list[Any]", _loaded(run(["models", "--json"])).get("models") or []
-    ):
+    for one in cast("list[Any]", loaded(run(["models", "--json"])).get("models") or []):
         model = cast("dict[str, Any]", one)
         if not model.get("selector"):
             continue
         efforts = (
-            _rungs(profile, model.get("thinking")) if model.get("reasoning") else ()
+            rungs(profile, model.get("thinking")) if model.get("reasoning") else ()
         )
         found.append(Model(str(model["selector"]), efforts, profile.swarms))
     return found

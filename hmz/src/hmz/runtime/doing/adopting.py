@@ -67,10 +67,6 @@ def _plain(at: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]", "-", at)
 
 
-def _within(path: Path) -> str:
-    return path.parent.name
-
-
 #: Each harness that keeps a session as a log of its own: the globs its logs are found by
 #: under its home, taking `{plain}` and `{quoted}` -- the workspace as that harness names a
 #: directory after it -- and what reads a session's id off its log's path.

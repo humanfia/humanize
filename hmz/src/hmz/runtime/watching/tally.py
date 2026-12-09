@@ -133,24 +133,6 @@ def reported(backend: str) -> frozenset[str]:
     return frozenset(kind for kind, _ in _KINDS.get(backend, ()))
 
 
-def _kinds(backend: str, usage: dict[str, Any]) -> dict[str, float]:
-    """One row's usage, under the names every kind is counted by here.
-
-    Args:
-      backend: Whose log the row came out of.
-      usage: The usage as that backend wrote it.
-
-    Returns:
-      Tokens by kind, holding only the kinds this backend actually reported -- a kind that is
-      not here is one it does not report, which is not the same as one it reports as nothing.
-    """
-    return {
-        kind: float(usage.get(named) or 0)
-        for kind, named in _KINDS.get(backend, ())
-        if usage.get(named)
-    }
-
-
 def _spent(
     backend: str, row: dict[str, Any]
 ) -> tuple[str | None, int, dict[str, float], str | None]:

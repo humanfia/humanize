@@ -12,7 +12,9 @@ both a builtin harness driver and an entry of any legacy table.
 
 from __future__ import annotations
 
+import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -39,6 +41,17 @@ if TYPE_CHECKING:
 
 #: The worked example, as the guide prints it.
 EXAMPLE = Path(__file__).resolve().parents[3] / "e2e" / "harnessdrivers" / "echo-cli"
+
+#: Humanize's own harness drivers, one directory apiece.
+BUILTIN = Path(harnessdriving.builtin())
+
+#: Every module of every one of them, by its whole dotted name.
+BUILTIN_MODULES = sorted(
+    "hmz.harnessdrivers.builtin."
+    + ".".join(one.relative_to(BUILTIN).with_suffix("").parts)
+    for one in BUILTIN.glob("*/*.py")
+    if one.name != "__init__.py"
+)
 
 #: The stand-in `echo-cli`: a prompt on stdin, one JSON line out.
 ECHO = r"""
@@ -211,3 +224,76 @@ def test_no_harness_is_both_a_builtin_driver_and_a_legacy_entry() -> None:
 def test_the_guide_prints_the_example_as_it_runs(example: str) -> None:
     guide = EXAMPLE.parents[2] / "docs" / "builder" / "harness-drivers.md"
     assert (EXAMPLE / example).read_text().rstrip("\n") in guide.read_text()
+
+
+def test_every_harness_humanize_ships_is_a_builtin_driver_in_its_order() -> None:
+    found, _ = scan(harnessdriving.builtin(), ("harness-driver",))
+    ids = {getattr(one.manifest, "id", "") for one in found}
+    assert ids == set(backends.ORDER)
+    assert not backends.PROFILES
+
+
+@pytest.mark.parametrize("module", BUILTIN_MODULES)
+def test_every_builtin_harness_is_listed_after_one_of_their_modules_is_imported_first(
+    module: str, tmp_path: Path
+) -> None:
+    """Importing a driver's own module first imports the engine against no driver loaded yet.
+
+    Nothing the engine imports may load the drivers while it is half there -- a driver loaded
+    then is refused, and the refusal kept -- so every harness is still listed afterwards.
+    """
+    env = {
+        **os.environ,
+        **{
+            name: str(tmp_path / name.lower())
+            for name in (
+                "XDG_CONFIG_HOME",
+                "XDG_DATA_HOME",
+                "XDG_STATE_HOME",
+                "XDG_CACHE_HOME",
+            )
+        },
+    }
+    said = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                f"import {module}\n"
+                "from hmz.coganchor import backends\n"
+                "print(' '.join(sorted(one.name for one in backends.profiles())))\n"
+            ),
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert said.returncode == 0, said.stderr
+    assert "will not load" not in said.stderr
+    assert set(said.stdout.split()) >= set(backends.ORDER)
+
+
+@pytest.mark.parametrize("name", backends.ORDER)
+def test_every_builtin_profile_is_well_formed_and_takes_its_own_ladder(
+    name: str,
+) -> None:
+    profile = backends.named(name)
+    assert profile is not None
+    assert profile.name == name
+    assert name in profile.aliases
+    assert profile.home_dir or name == "acp"
+    assert not profile.home_dir.startswith(("/", "~"))
+    assert len(set(profile.efforts)) == len(profile.efforts)
+    assert set(profile.beyond) <= set(profile.efforts)
+    assert profile.silence > 0
+    assert all("{ident}" in one for one in profile.logs)
+    assert not profile.endpoint or profile.endpoint in profile.accounts()
+    assert all(one.fault in backends.FAULTS for one in profile.signs)
+    for way in profile.ways:
+        assert way.name
+        assert way.about
+    assert not profile.routes or profile.routes in {one.name for one in profile.ways}
+    for rung in profile.efforts:
+        assert profile.takes(rung)

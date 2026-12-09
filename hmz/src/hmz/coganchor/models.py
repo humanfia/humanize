@@ -539,53 +539,6 @@ def _secret(profile: Profile, environ: Mapping[str, str]) -> str:
     return ""
 
 
-def _rungs(profile: Profile, said: object) -> tuple[str, ...]:
-    """The efforts one model takes, out of what its backend said of that model.
-
-    The backend's own ladder narrowed rather than replaced: the order is how hard each is,
-    which is the backend's to say and not something a list of names carries, and a rung it
-    takes without documenting is one no such list will ever name.
-
-    Args:
-      profile: The backend.
-      said: What it said this model takes, however it said it, or nothing where it said
-        nothing about this one.
-
-    Returns:
-      The efforts, hardest first. The whole ladder where the backend said nothing of this
-      model -- a model it says nothing about is one it will take any of these for, and a
-      turn has to be asked for at one of them -- and where it named none this backend has a
-      word for. The undocumented rungs are added to a ladder that was narrowed, never to one
-      that was never spoken about: they are a way of running a model rather than the only way.
-    """
-    if not isinstance(said, list) or not said:
-        return profile.efforts
-    spoken = {str(one) for one in cast("list[Any]", said)}
-    kept = tuple(
-        rung for rung in profile.efforts if rung in spoken or rung in profile.beyond
-    )
-    return kept or profile.efforts
-
-
-def _loaded(said: str) -> dict[str, Any]:
-    """One JSON object out of what a backend printed.
-
-    Args:
-      said: What it printed.
-
-    Returns:
-      The object.
-
-    Raises:
-      TypeError: If it printed something that is not an object.
-      ValueError: If it printed something that is not JSON at all.
-    """
-    held = json.loads(said)
-    if not isinstance(held, dict):
-        raise TypeError("expected an object saying what it runs")
-    return cast("dict[str, Any]", held)
-
-
 def _kept(cli: str, provider: str) -> dict[str, Any]:
     """What was written down for one account, or nothing where nothing readable was."""
     try:

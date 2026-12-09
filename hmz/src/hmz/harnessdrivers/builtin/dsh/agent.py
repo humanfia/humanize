@@ -276,9 +276,8 @@ def _ways() -> frozenset[str]:
     file being touched. And every way through a local LiteLLM gateway besides, whose key is
     the gateway's rather than the account's.
 
-    Read when a turn first asks rather than when this module is imported: the ways through
-    the gateway are litellm's, and asking after litellm's profile asks every harness driver,
-    this one among them, which is still being loaded while its module is imported.
+    The ways through the gateway are litellm's (`backends.LITELLM_WAYS`), a constant that
+    asks no harness driver, so reading them loads none; read once, when a turn first asks.
     """
     return frozenset(way.name for way in (*PROFILE.ways, *backends.routed(PROFILE)))
 
