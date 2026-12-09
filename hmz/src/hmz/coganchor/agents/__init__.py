@@ -69,10 +69,8 @@ from .hooks import (
 from .human import HumanAgent, HumanSession
 from .kimi import KimiCodeCLIAgent, KimiCodeCLIAgentConfig, KimiCodeCLISession
 from .litellm import LiteLLMAgent, LiteLLMAgentConfig, LiteLLMSession
-from .mimo import MimoCodeAgent, MimoCodeAgentConfig, MimoCodeSession
 from .minimax import MiniMaxCodeAgent, MiniMaxCodeAgentConfig, MiniMaxCodeSession
 from .omp import OhMyPiAgent, OhMyPiAgentConfig, OhMyPiSession
-from .opencode import OpencodeAgent, OpencodeAgentConfig, OpencodeSession
 from .pi import PiAgent, PiAgentConfig, PiSession
 from .tools import Toolbox
 
@@ -90,9 +88,7 @@ DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "kimi": (KimiCodeCLIAgent, KimiCodeCLIAgentConfig),
     "litellm": (LiteLLMAgent, LiteLLMAgentConfig),
     "mcode": (MiniMaxCodeAgent, MiniMaxCodeAgentConfig),
-    "mimo": (MimoCodeAgent, MimoCodeAgentConfig),
     "omp": (OhMyPiAgent, OhMyPiAgentConfig),
-    "opencode": (OpencodeAgent, OpencodeAgentConfig),
     "pi": (PiAgent, PiAgentConfig),
 }
 
@@ -188,9 +184,6 @@ __all__ = [
     "LiteLLMSession",
     "McpServer",
     "Meter",
-    "MimoCodeAgent",
-    "MimoCodeAgentConfig",
-    "MimoCodeSession",
     "MiniMaxCodeAgent",
     "MiniMaxCodeAgentConfig",
     "MiniMaxCodeSession",
@@ -199,9 +192,6 @@ __all__ = [
     "OhMyPiAgent",
     "OhMyPiAgentConfig",
     "OhMyPiSession",
-    "OpencodeAgent",
-    "OpencodeAgentConfig",
-    "OpencodeSession",
     "PiAgent",
     "PiAgentConfig",
     "PiSession",

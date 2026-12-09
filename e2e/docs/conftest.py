@@ -61,7 +61,7 @@ import hmz
 from e2e.docs import shots
 from e2e.web.doubles_browser import Wire, opened
 from hmz.runtime import telemetry
-from tests.homes import hide_agents, own
+from tests.homes import QUIET, hide_agents, own
 from tests.integration.conftest import FLOWS
 from tests.integration.doubles_core import AGENT, CLAUDE, MODEL
 from tests.integration.doubles_web import PATIENCE, Browser, served
@@ -456,10 +456,33 @@ def _no_real_agents(
 def _humanize_home(
     _humanize_home: None, _stage: _Stage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The root's, moved to where the person's own would be: under `~`."""
+    """The root's, moved to where the person's own would be: under `~`.
+
+    Its settings start as the root's do (`QUIET`): no crash reports, so the terminal
+    interface asks no first-start question, and nothing fetched.
+    """
     for name, value in own(_stage.home).items():
         monkeypatch.setenv(name, value)
+    settings = Path(os.environ["XDG_CONFIG_HOME"]) / "hmz" / "settings.toml"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(QUIET)
     telemetry.again()
+
+
+@pytest.fixture(autouse=True)
+def _driver_hosts_end_with_their_test() -> Iterator[None]:
+    """Ends every env driver host this process started during a scene.
+
+    A host lives as long as the process that started it, and the daemon is held in this
+    one: a host started under one scene's home, `PATH` and stand-in `ssh` would answer the
+    next scene with them -- an ssh config read from a home that is gone.
+    """
+    yield
+    from hmz.runtime.envdriving import finding, hosting
+
+    with contextlib.suppress(OSError):
+        for one in finding.drivers().drivers:
+            hosting.hosted(one).stop()
 
 
 @pytest.fixture(autouse=True)

@@ -61,7 +61,7 @@ Key fields control how the runtime behaves:
 
 Some drivers find the runtimes already set up on the daemon's machine; SSH finds the hosts of your SSH config. Under **Find runtimes**, pick the **Driver**, optionally type **Where it looks** (for SSH, another config file on the daemon's machine), and click **Find**. Tick the ones to add and click **Add picked**, or click **Edit first** to open one on the form. An SSH host becomes a runtime named after its `Host` entry and keeps its alias so `ssh` still uses your config. Saved ones are greyed out and marked `saved`. Wildcard patterns such as `Host *` are skipped.
 
-![Read SSH config lists three hosts; build-1 is ticked and imported, and appears in the list of runtimes](/shots/user-runtimes-import.svg)
+![Find lists the three hosts of the SSH config, gpu-box already saved; build-1 is ticked, added, and appears in the list of runtimes](/shots/user-runtimes-import.svg)
 
 ### Check, edit and remove
 
@@ -98,7 +98,7 @@ Every driver's form is drawn from the fields its `Config` declares, so an env dr
 
 The page lists, saves, checks and imports the runtimes of the daemon that `/settings` manages, which is this machine's unless you choose another. **Import** looks on that daemon's machine, and a file you name in **Source** is a file on that machine.
 
-![The terminal's Runtimes page lists two ssh hosts and a docker daemon; enter on gpu-box offers Edit, Check and Remove](/shots/user-runtimes-tui.svg)
+![The terminal's Runtimes page lists a docker daemon and two ssh hosts; enter on gpu-box offers Edit, Check and Remove](/shots/user-runtimes-tui.svg)
 
 On the form of a driver whose runtimes have CPUs, memory or GPUs to limit, such as Docker, a Docker swarm, an Apple container or Slurm, press <kbd>tab</kbd> and choose **Detect** to ask the runtime, as typed so far, what it has. Humanize fills in `CPUs`, `Memory` and `GPUs` where the form has them, and you can type over them before **Done**.
 

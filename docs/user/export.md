@@ -43,11 +43,11 @@ Scrubbing removes credentials only. Your task, prompts, and agent output remain 
 
 ### In the app
 
-Open the epic and click **Export** in its bar. The app offers **Export** for any epic that is not running, and never for a chat.
+Open the epic, click the menu button beside its title, and choose **Export**. The app offers **Export** for any epic that is not running, and never for a chat.
 
-![An ended epic in Humanize Desktop with the pointer on the Export button in the epic's bar](/shots/user-export-app.svg)
+![An ended epic in Humanize Desktop with its menu open and the pointer on Export](/shots/user-export-app.svg)
 
-You can also right-click the epic's row in the sidebar or right-click its title and choose **Export**.
+You can also right-click the epic's row in the sidebar or its title and choose **Export**.
 
 ![The menu of an epic's row in the sidebar, with Copy link, Export and Upload](/shots/user-export-menu.svg)
 

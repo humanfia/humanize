@@ -11,6 +11,7 @@ read a `/`, `!` or `@` -- those would be its terminal interface's, which this dr
 from __future__ import annotations
 
 import contextlib
+import functools
 import importlib
 import io
 import json
@@ -252,20 +253,31 @@ _GATEWAYS: dict[str, tuple[str, str | None]] = {
     "gemini-gateway": ("google", None),
 }
 
-#: Which ways in an account a turn runs under may have been made by: all of dsh's own, read
-#: off its profile rather than written down again here. Every way `backends.py` declares for
-#: this backend asks for `DEEPSEEK_API_KEY` -- the key on its own, or a gateway's URL and the
-#: key that endpoint takes -- so every one of them can authenticate a turn, and a way it does
-#: not declare is an account made for something else: variables of somebody's own, or a login
-#: belonging to a CLI this is not. Derived rather than listed so that a way added to the
-#: profile is one a turn accepts without this file being touched. And every way through a
-#: local LiteLLM gateway besides, whose key is the gateway's rather than the account's.
-_WAYS = frozenset(
-    way.name
-    for one in backends.PROFILES
-    if one.name == "dsh"
-    for way in (*one.ways, *backends.routed(one))
-)
+
+@functools.cache
+def _ways() -> frozenset[str]:
+    """Which ways in an account a turn runs under may have been made by.
+
+    All of dsh's own, read off its profile rather than written down again here. Every way
+    `backends.py` declares for this backend asks for `DEEPSEEK_API_KEY` -- the key on its own,
+    or a gateway's URL and the key that endpoint takes -- so every one of them can authenticate
+    a turn, and a way it does not declare is an account made for something else: variables of
+    somebody's own, or a login belonging to a CLI this is not. Derived rather than listed so
+    that a way added to the profile is one a turn accepts without this file being touched. And
+    every way through a local LiteLLM gateway besides, whose key is the gateway's rather than
+    the account's.
+
+    Read when first asked rather than at import: which ways go through the gateway is
+    litellm's to say, and asking that loads the harness drivers, which import the engine this
+    module is a part of.
+    """
+    return frozenset(
+        way.name
+        for one in backends.PROFILES
+        if one.name == "dsh"
+        for way in (*one.ways, *backends.routed(one))
+    )
+
 
 #: Which of those ways a turn through the gateway runs on, as the route it is pointed at.
 _ROUTES = next(one.routes for one in backends.PROFILES if one.name == "dsh")
@@ -679,7 +691,7 @@ class DshSession(SessionBase):
         if provider is None:
             return
         key = provider.env.get(_API_KEY_ENV, "")
-        if provider.way not in _WAYS:
+        if provider.way not in _ways():
             # Said apart from a missing key, because the account may well hold one: an
             # account made by `gateway`, which these ways were once one of, is not carried
             # over to whichever of them it meant, and the way is what to make again.
