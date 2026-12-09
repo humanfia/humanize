@@ -359,3 +359,34 @@ fn a_node_programs_preload_says_what_it_did() {
     );
     a.close();
 }
+
+#[test]
+fn a_controller_of_the_protocol_before_callbacks_is_refused_at_hello() {
+    let machine = Machine::new();
+    let mut child = Command::new(BIN)
+        .args(["attach", "cog", "--idle", "600"])
+        .env("XDG_RUNTIME_DIR", &machine.runtime)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    stdin
+        .write_all(
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"node.hello\",\
+              \"params\":{\"protocol\":\"1.3.0\"}}\n",
+        )
+        .unwrap();
+    let mut said = String::new();
+    stdout.read_line(&mut said).unwrap();
+    let said: Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(said["error"]["code"], 426, "{said}");
+    assert_eq!(
+        said["error"]["data"]["protocol"],
+        coganchor::node::control::PROTOCOL
+    );
+    drop(stdin);
+    let _ = child.wait();
+}

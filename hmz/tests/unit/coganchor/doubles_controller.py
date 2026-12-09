@@ -157,7 +157,7 @@ class FakePeer:
             raise ConnectionResetError("closed")
         said = dict(params or {})
         if method == "session.hello":
-            return {"version": "coganchor 0", "protocol": "1.0.0", "pid": 7}
+            return {"version": "coganchor 0", "protocol": "2.0.0", "pid": 7}
         self.far.calls.append((method, said))
         failure = self.far.failing.get(method)
         if failure is not None:

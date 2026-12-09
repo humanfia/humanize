@@ -169,7 +169,7 @@ impl Client {
     fn hello(&mut self) -> Value {
         self.ok(
             "session.hello",
-            json!({"protocol": "1.0.0", "client": {"name": "test", "kind": "cli"}}),
+            json!({"protocol": "2.0.0", "client": {"name": "test", "kind": "cli"}}),
         )
     }
 }
@@ -188,7 +188,7 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     keys.sort_unstable();
     assert_eq!(keys, ["pid", "protocol", "socket", "started", "version"]);
     assert_eq!(record["pid"], started.pid);
-    assert_eq!(record["protocol"], "1.1.0");
+    assert_eq!(record["protocol"], "2.0.0");
     // Held: a second one says by whom.
     let again = start(dir.path(), "600", "").err().unwrap();
     assert!(
@@ -205,21 +205,32 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     );
     let refused = client.call(
         "session.hello",
-        json!({"protocol": "1.2.0", "client": {"name": "t", "kind": "cli"}}),
+        json!({"protocol": "2.1.0", "client": {"name": "t", "kind": "cli"}}),
     );
     assert_eq!(refused["error"]["code"], 426);
     assert_eq!(
         refused["error"]["message"],
-        "The controller speaks protocol 1.1.0."
+        "The controller speaks protocol 2.0.0."
     );
-    assert_eq!(refused["error"]["data"]["protocol"], "1.1.0");
+    assert_eq!(refused["error"]["data"]["protocol"], "2.0.0");
+    // A client of the protocol before callbacks, whose tunnel.listen is gone, is refused at
+    // hello rather than at the call it would have made.
+    let older = client.call(
+        "session.hello",
+        json!({"protocol": "1.0.0", "client": {"name": "t", "kind": "cli"}}),
+    );
+    assert_eq!(older["error"]["code"], 426);
+    assert_eq!(
+        older["error"]["message"],
+        "The controller speaks protocol 2.0.0."
+    );
     let hello = client.hello();
-    assert_eq!(hello["protocol"], "1.1.0");
+    assert_eq!(hello["protocol"], "2.0.0");
     assert_eq!(hello["pid"], started.pid);
     assert!(hello["version"].as_str().unwrap().starts_with("coganchor "));
     let twice = client.call(
         "session.hello",
-        json!({"protocol": "1.0.0", "client": {"name": "t", "kind": "cli"}}),
+        json!({"protocol": "2.0.0", "client": {"name": "t", "kind": "cli"}}),
     );
     assert_eq!(twice["error"]["code"], -32600);
 
