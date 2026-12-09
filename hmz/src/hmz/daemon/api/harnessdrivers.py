@@ -36,7 +36,6 @@ PRODUCTS: Mapping[str, str] = {
     "dsh": "DeepSeek Harness",
     "grok": "Grok Build",
     "litellm": "LiteLLM",
-    "mcode": "MiniMax Code",
     "omp": "Oh My Pi",
     "pi": "Pi",
 }

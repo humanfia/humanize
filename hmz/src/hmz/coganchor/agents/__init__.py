@@ -66,7 +66,6 @@ from .hooks import (
 )
 from .human import HumanAgent, HumanSession
 from .litellm import LiteLLMAgent, LiteLLMAgentConfig, LiteLLMSession
-from .minimax import MiniMaxCodeAgent, MiniMaxCodeAgentConfig, MiniMaxCodeSession
 from .omp import OhMyPiAgent, OhMyPiAgentConfig, OhMyPiSession
 from .pi import PiAgent, PiAgentConfig, PiSession
 from .tools import Toolbox
@@ -81,7 +80,6 @@ DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
     "dsh": (DshAgent, DshAgentConfig),
     "grok": (GrokBuildAgent, GrokBuildAgentConfig),
     "litellm": (LiteLLMAgent, LiteLLMAgentConfig),
-    "mcode": (MiniMaxCodeAgent, MiniMaxCodeAgentConfig),
     "omp": (OhMyPiAgent, OhMyPiAgentConfig),
     "pi": (PiAgent, PiAgentConfig),
 }
@@ -169,9 +167,6 @@ __all__ = [
     "LiteLLMSession",
     "McpServer",
     "Meter",
-    "MiniMaxCodeAgent",
-    "MiniMaxCodeAgentConfig",
-    "MiniMaxCodeSession",
     "Moment",
     "Occasion",
     "OhMyPiAgent",

@@ -41,17 +41,11 @@ PROFILES: tuple[AgentProfile, ...] = (
         name="grok",
         state_paths=("~/.grok",),
     ),
-    # MiniMax Code keeps its settings, its sign-in, its sessions and the runtime it serves
-    # them from under one directory, and read the one it used to be called before that.
     # litellm is a model called from this process rather than a program, and keeps nothing
     # but the conversations Humanize writes for it.
     AgentProfile(
         name="litellm",
         state_paths=("~/.local/state/hmz/litellm",),
-    ),
-    AgentProfile(
-        name="mcode",
-        state_paths=("~/.minimax", "~/.mavis"),
     ),
     AgentProfile(
         name="pi",

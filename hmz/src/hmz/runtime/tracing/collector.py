@@ -18,7 +18,6 @@ from .readers import (
     dsh,
     grok,
     litellm,
-    mcode,
     omp,
     pi,
 )
@@ -36,7 +35,6 @@ _READERS = {
     "dsh": dsh.collect,
     "grok": grok.collect,
     "litellm": litellm.collect,
-    "mcode": mcode.collect,
     "omp": omp.collect,
     "pi": pi.collect,
 }

@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz import data
 from hmz.coganchor import backends
 from hmz.model.agents import Found
-from hmz.runtime.tracing.readers import agy, mcode
+from hmz.runtime.tracing.readers import agy
 from hmz.runtime.tracing.session import mapping
 
 if TYPE_CHECKING:
@@ -77,11 +77,6 @@ def _within(path: Path) -> str:
     return path.parent.name
 
 
-def _encoded(path: Path) -> str:
-    """The id of a MiniMax Code session, which its directory names in URL-safe base64."""
-    return mcode.decoded(path.parent.name)
-
-
 #: Each harness that keeps a session as a log of its own: the globs its logs are found by
 #: under its home, taking `{plain}` and `{quoted}` -- the workspace as that harness names a
 #: directory after it -- and what reads a session's id off its log's path.
@@ -89,7 +84,6 @@ _LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
     "grok": (("sessions/{quoted}/*/updates.jsonl",), _within),
     "pi": (("sessions/*/*.jsonl",), _dated),
     "omp": (("sessions/*/*.jsonl",), _dated),
-    "mcode": (("v2/sessions/*/*/*/*-session_*/messages.jsonl",), _encoded),
     # A log per format generation, and only uncompressed, which is all its reader reads.
     "dsh": (("sessions/*/*/session.v*.jsonl",), _within),
 }
@@ -200,16 +194,9 @@ def _cached[T](path: Path, read: Callable[[], T]) -> T | None:
     return cast("T", kept[1])
 
 
-def _mcode(under: Path, ident: str, log: Path) -> str:
-    del log
-    # In the database a session is resumed out of, which is read once for all of them.
-    places = _cached(under / mcode.DATABASE, functools.partial(mcode.workspaces, under))
-    return (places or {}).get(ident, "")
-
-
 #: Where a session worked, for a harness whose log does not say: asked of its home by the
-#: session's id and its log.
-_PLACED: dict[str, Callable[[Path, str, Path], str]] = {"mcode": _mcode}
+#: session's id and its log. Every such harness's driver now says so itself.
+_PLACED: dict[str, Callable[[Path, str, Path], str]] = {}
 
 
 def _moment(seconds: float) -> str:

@@ -1,0 +1,15 @@
+# MiniMax Code, driven through `mcode exec`: Humanize's own harness driver for it.
+format = "0"
+type = "harness-driver"
+id = "mcode"
+name = "MiniMax Code"
+description = "MiniMax's coding agent CLI, one run of `mcode exec` per turn."
+
+[driver]
+object = "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver"
+aliases = ["minimax", "minimax-code"]
+# Its stream says when a turn starts an agent of its own and when that one has come back; it
+# cannot fork a conversation from its command line.
+agent-mixins = ["subagent-start-hook", "subagent-stop-hook"]
+reflective = ["cli", "mcp"]
+environment = true
