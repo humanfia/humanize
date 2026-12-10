@@ -359,6 +359,8 @@ pub fn build_with(
         .into_iter()
         .filter(|one| linked.contains(one))
         .collect();
+    // Paths an earlier home never dropped wrote down, followed before the CLI reads them.
+    records::respelled(&dir, &spec.records, &[], &*options.writable, true);
     let mut sets = Vec::new();
     if !spec.variable.is_empty() {
         sets.push((spec.variable.clone(), dir.to_string_lossy().into_owned()));
@@ -602,12 +604,13 @@ impl Home {
     /// (`kept`) and that the user's home has none of yet is moved there. Never fails on what
     /// it could not write back, which is logged: only the removal's own failure is said.
     pub fn drop_home(self) -> io::Result<()> {
-        let moved: &[String] = if self.keeps.is_some() {
-            &self.kept
-        } else {
-            &[]
-        };
-        records::respelled(&self.dir, &self.records, moved, &*self.options.writable);
+        records::respelled(
+            &self.dir,
+            &self.records,
+            &self.kept,
+            &*self.options.writable,
+            false,
+        );
         for name in &self.linked {
             let whence = match &self.keeps {
                 Some(keeps) if self.held.contains(name) => keeps.clone(),

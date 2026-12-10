@@ -605,6 +605,92 @@ def test_a_path_of_the_home_the_cli_wrote_down_is_followed_as_it_goes(
     }
 
 
+def _codex(**more: Any) -> Virtual:
+    """Codex's home, its conversations in the user's, as :func:`virtual` makes it."""
+    return Virtual(
+        variable="CODEX_HOME",
+        default=".codex",
+        rewrites=("config.toml",),
+        made=("sessions",),
+        kept=("state_*.sqlite*",),
+        records=(("state_*.sqlite", "threads", "rollout_path"),),
+        **more,
+    )
+
+
+def test_a_path_of_a_home_never_dropped_is_followed_as_the_next_is_built(
+    tmp_path: Path,
+) -> None:
+    import shutil
+    import sqlite3
+
+    real = tmp_path / "user" / ".codex"
+    (real / "sessions").mkdir(parents=True)
+    for name in ("a", "b"):
+        (real / "sessions" / f"{name}.jsonl").write_text("{}\n")
+    state = real / "state_5.sqlite"
+    with sqlite3.connect(state) as connection:
+        connection.execute("create table threads (id text, rollout_path text)")
+    connection.close()
+    environ = {"HOME": str(tmp_path / "user")}
+    # A server killed with its process group: its home is never dropped.
+    left = build(_codex(), environ, under=tmp_path)
+    rows = [
+        # A home whose server was killed and whose directory was cleaned away since.
+        ("gone", f"{tmp_path}/hmz.k1ll3d_0/sessions/a.jsonl"),
+        # One still there, which may be a server's still running: left alone.
+        ("left", f"{left.at}/sessions/b.jsonl"),
+        # Nothing to find under any home: left as it was.
+        ("lost", f"{tmp_path}/hmz.k1ll3d_0/sessions/c.jsonl"),
+        ("theirs", f"{real}/sessions/a.jsonl"),
+    ]
+    with sqlite3.connect(state) as connection:
+        connection.executemany("insert into threads values (?, ?)", rows)
+    connection.close()
+
+    def said() -> dict[str, str]:
+        with sqlite3.connect(state) as connection:
+            held = dict(connection.execute("select id, rollout_path from threads"))
+        connection.close()
+        return held
+
+    build(_codex(), environ, under=tmp_path).drop()
+    assert said() == {
+        "gone": os.path.realpath(real / "sessions" / "a.jsonl"),
+        "left": rows[1][1],
+        "lost": rows[2][1],
+        "theirs": rows[3][1],
+    }
+
+    shutil.rmtree(left.at)
+    build(_codex(), environ, under=tmp_path).drop()
+    assert said()["left"] == os.path.realpath(real / "sessions" / "b.jsonl")
+
+
+def test_a_database_made_in_a_home_is_moved_to_the_users_followed(
+    tmp_path: Path,
+) -> None:
+    import sqlite3
+
+    real = tmp_path / "user" / ".codex"
+    real.mkdir(parents=True)
+    home = build(_codex(), {"HOME": str(tmp_path / "user")}, under=tmp_path)
+    (home.at / "sessions" / "a.jsonl").write_text("{}\n")
+    with sqlite3.connect(home.at / "state_5.sqlite") as connection:
+        connection.execute("create table threads (id text, rollout_path text)")
+        connection.execute(
+            "insert into threads values (?, ?)", ("a", f"{home.at}/sessions/a.jsonl")
+        )
+    connection.close()
+
+    home.drop()
+
+    with sqlite3.connect(real / "state_5.sqlite") as connection:
+        said = dict(connection.execute("select id, rollout_path from threads"))
+    connection.close()
+    assert said == {"a": os.path.realpath(real / "sessions" / "a.jsonl")}
+
+
 def _keeping(tmp_path: Path) -> Virtual:
     """Codex's home, its conversations kept in a run's directory rather than the user's."""
     return Virtual(

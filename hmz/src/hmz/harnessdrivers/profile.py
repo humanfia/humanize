@@ -294,7 +294,8 @@ class Profile:
       records: Where it writes down a path of its own home that it reads back later, as
         `(database under its home, as a glob; table; column)`. One written in a virtual home
         names that home, which is gone once the process is: as the home is dropped, each is
-        said again with its links followed (:meth:`hmz.coganchor.homes.Home.drop`).
+        said again with its links followed (:meth:`hmz.coganchor.homes.Home.drop`). One a home
+        never dropped wrote down -- its process killed -- is followed as the next home is built.
       home_flag: The command-line flag that moves its home, for a CLI no variable moves --
         given the home relative to the directory `home_dir` is in, which is the only way agy's
         `--app_data_dir` takes one. What its virtual home is named to it by, in place of a
