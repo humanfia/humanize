@@ -134,6 +134,7 @@ env:
     - MIMO_GATEWAY_MODEL  # used by hmz's built-in mimo driver: the same
     - MIMO_GATEWAY_API  # used by hmz's built-in mimo driver: the same
     - NODE_COMPILE_CACHE  # used by hmz's built-in qwen and pi drivers
+    - QWEN_CODE_SUPPRESS_YOLO_WARNING  # used by hmz's built-in qwen driver: hushes its yolo warning where the fence holds the grant
     - NODE_OPTIONS  # named by hmz's built-in kimi, qwen, pi and mimo drivers as the variable their turn's cog puts the preload in
     - HMZ_CALLBACK  # named by hmz's built-in codex driver: the variable codex hands the flow's tools bridge
     - PI_GATEWAY_URL  # used by hmz's built-in pi driver: a way through a gateway
