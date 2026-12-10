@@ -707,26 +707,26 @@ wheels = [
 
 [[package]]
 name = "deepseek-harness-runtime-bin"
-version = "0.1.5rc1"
+version = "0.2.3a3"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ec/2d/04d1871e2e3dc8d4d04a3439e5286d55ae64e31a514ae12e95f3f4c9dfa2/deepseek_harness_runtime_bin-0.1.5rc1-py3-none-macosx_14_0_arm64.whl", hash = "sha256:65f20c541a499f08c36ac3bfdafce350ca8c7cc23488c1faf4d9b9524b547156", size = 75545685, upload-time = "2026-09-10T05:54:22.141Z" },
-    { url = "https://files.pythonhosted.org/packages/51/f3/624219faa56a6a4883cc8dcdeece5f32c5ee3e4cd3cc65c8b3ccefeb57a0/deepseek_harness_runtime_bin-0.1.5rc1-py3-none-macosx_14_0_x86_64.whl", hash = "sha256:c94e6b7f6339a79fea47cba2d841976d87faabab1fb35e7bb9609d8cde9238d5", size = 79345519, upload-time = "2026-09-10T05:54:25.711Z" },
-    { url = "https://files.pythonhosted.org/packages/b0/33/9bb2ad17dc0a48d3641c7dd0bfdb8742333577739b31c70f46356847706a/deepseek_harness_runtime_bin-0.1.5rc1-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:32b7bb7887ea89f12462274d1b21acfafb00d38d94e11a5d7122492f185e4f85", size = 80243585, upload-time = "2026-09-10T05:54:29.446Z" },
-    { url = "https://files.pythonhosted.org/packages/bc/ff/632fddc738effdbc8752f02641aba6eaeb96f820367b8cee68397501948d/deepseek_harness_runtime_bin-0.1.5rc1-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:ad877237382baff4628969a9ebdbfe38486d971b7987c032d0e29775759b5229", size = 80720547, upload-time = "2026-09-10T05:54:33.233Z" },
-    { url = "https://files.pythonhosted.org/packages/a2/0e/4b52e5792a7accb09c70831ad3182efa253e15118c683a49dc66f3cbd83a/deepseek_harness_runtime_bin-0.1.5rc1-py3-none-win_amd64.whl", hash = "sha256:d031a5ab4919c572fd7e48c7ef19ec8b1896e93d93c44b0937bb958c528f8acf", size = 72045733, upload-time = "2026-09-10T05:54:36.863Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/68/bfe3c9333fa66e21ebba827e1abd18607258efc77b589fc6b79b10333982/deepseek_harness_runtime_bin-0.2.3a3-py3-none-macosx_14_0_arm64.whl", hash = "sha256:1f4832a6552b438e8204c0e4165b8f49531a9b9e4637c75271f6901ed6d41315", size = 93886285, upload-time = "2026-12-02T06:39:56.842Z" },
+    { url = "https://files.pythonhosted.org/packages/43/a7/f585337ab50886c503030dd31f610cf6e57b3605b54e71db53d6f1c05acf/deepseek_harness_runtime_bin-0.2.3a3-py3-none-macosx_14_0_x86_64.whl", hash = "sha256:88a99ed3919e26b8c4109a68d6f57b2e811d5ddd005220ad846a70478e163335", size = 97283520, upload-time = "2026-12-02T06:40:01.167Z" },
+    { url = "https://files.pythonhosted.org/packages/89/b5/1db551ffead3e52557b4911a3005ff50f57e95dd6b8f6408ea4360742ff3/deepseek_harness_runtime_bin-0.2.3a3-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:93614ef2c0cf26cf812e98538739f6703cb96e45071508d39fbc26dbf99a9a97", size = 101555514, upload-time = "2026-12-02T06:40:05.369Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/29/09a42230ba7a04a5df491bcf45b35431740c1a1db418fd779eb3fae29302/deepseek_harness_runtime_bin-0.2.3a3-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:bc8c96614ea930489024f8fe2a4a7e0119940a5428bfafd00fc1bc7a3b373043", size = 99678482, upload-time = "2026-12-02T06:40:10.609Z" },
+    { url = "https://files.pythonhosted.org/packages/43/ea/e05ed607d6a5691f316667dc8b146d483beb609b8190bc6b9bfc1182fc5a/deepseek_harness_runtime_bin-0.2.3a3-py3-none-win_amd64.whl", hash = "sha256:34808da45bcb777d6b2110ece225d074f0a0d8312a89e5740306ae4a2cfa9991", size = 89288861, upload-time = "2026-12-02T06:40:14.8Z" },
 ]
 
 [[package]]
 name = "deepseek-harness-sdk"
-version = "0.1.5rc1"
+version = "0.2.3a3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "deepseek-harness-runtime-bin" },
     { name = "pydantic" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ee/fa/9b3e2a449f876211fdcbd8082edcf70f0ead08617aa4e064a9bb14372291/deepseek_harness_sdk-0.1.5rc1-py3-none-any.whl", hash = "sha256:8d9897e97e8a95fd738cb2c3e2c563951d824e43847ec6f3b0fb172c0729b4d8", size = 13694, upload-time = "2026-09-10T05:55:48.883Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/82/446a33e58ec3830ba6d5a1550ccbd78c3463bd4f19917db12ebcb70f244d/deepseek_harness_sdk-0.2.3a3-py3-none-any.whl", hash = "sha256:34d519c2bfaabdb670b1b7d0a83a052ddcb2d1a22c79f7ef3372fe9e63b7aabb", size = 25906, upload-time = "2026-12-02T06:41:41.719Z" },
 ]
 
 [[package]]
@@ -1112,7 +1112,7 @@ requires-dist = [
     { name = "cbor2", marker = "extra == 'p2p'", specifier = ">=6.3.0" },
     { name = "cryptography", specifier = ">=49" },
     { name = "dateparser", specifier = ">=1.4.3" },
-    { name = "deepseek-harness-sdk", marker = "extra == 'dsh'", specifier = ">=0.1.5rc1,<0.1.6" },
+    { name = "deepseek-harness-sdk", marker = "extra == 'dsh'", specifier = ">=0.2.3a3,<0.2.4" },
     { name = "fastbencode", marker = "extra == 'p2p'", specifier = ">=0.3.12" },
     { name = "hmz", extras = ["dsh", "kimi", "litellm", "p2p"], marker = "extra == 'all'" },
     { name = "httpx", marker = "extra == 'p2p'", specifier = ">=0.28.1" },

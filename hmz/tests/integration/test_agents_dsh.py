@@ -3,8 +3,8 @@
 The harness is the SDK's own bundled runtime, started by the driver as it would be anywhere;
 what it calls is the model, which here is an `Endpoint` on the loopback that
 `DEEPSEEK_BASE_URL` points it at. So a turn is the whole path -- the driver composing the
-runtime, the SDK's JSON-RPC to it, the runtime's chat completion -- with only the model
-standing in.
+runtime, the SDK's JSON-RPC to it, the runtime's Messages API request -- with only the
+model standing in.
 """
 
 from __future__ import annotations
@@ -18,11 +18,17 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.agents import Failed, Unrecoverable
+from hmz.coganchor.agents import Failed
 from hmz.coganchor.agents.skills import Loaded, skills
 from hmz.harnessdrivers.builtin.dsh.agent import DshAgent, DshAgentConfig
 from tests.homes import setting
-from tests.integration.doubles_agents import Endpoint, harnessed, kinds, serving
+from tests.integration.doubles_agents import (
+    Endpoint,
+    harnessed,
+    kinds,
+    serving,
+    spoken,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -47,9 +53,9 @@ def endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Endpoi
 def _conversation(asked: dict[str, Any]) -> list[tuple[str, str]]:
     """What one request carried of the conversation, leaving out what the harness wrote."""
     return [
-        (str(one["role"]), str(one.get("content") or ""))
+        (str(one["role"]), spoken(one))
         for one in asked["messages"]
-        if one["role"] != "system" and not harnessed(one)
+        if not harnessed(one)
     ]
 
 
@@ -63,7 +69,7 @@ def test_a_turn_says_what_it_thought_said_and_spent(endpoint: Endpoint) -> None:
     assert said[-1].spent.output == 7
     (asked,) = endpoint.asked
     assert asked["model"] == "deepseek-stand-in"
-    assert asked["reasoning_effort"] == "high"
+    assert asked["output_config"]["effort"] == "high"
     assert _conversation(asked) == [("user", "hello")]
 
 
@@ -125,25 +131,28 @@ def test_a_callback_offered_is_run_here_when_the_model_reaches_for_it(
 
     assert heard == ["hi"]
     assert said == "the tool said HI"
-    offered = [one["function"]["name"] for one in endpoint.asked[0]["tools"]]
+    offered = [one["name"] for one in endpoint.asked[0]["tools"]]
     assert "mcp__humanize__shout" in offered
 
 
-def test_a_new_effort_after_a_turn_is_refused_before_the_runtime_is(
+def test_a_new_effort_after_a_turn_carries_the_conversation_into_a_new_runtime(
     endpoint: Endpoint,
 ) -> None:
     session = DshAgent(CONFIG).new()
     assert session("one") == "one"
 
     session.effort = "low"
-    with pytest.raises(Unrecoverable, match="cannot carry") as refused:
-        session("two")
 
-    assert "already exists" not in str(refused.value)
-    assert len(endpoint.asked) == 1
+    assert session("two") == "two"
+    assert endpoint.asked[-1]["output_config"]["effort"] == "low"
+    assert _conversation(endpoint.asked[-1]) == [
+        ("user", "one"),
+        ("assistant", "one"),
+        ("user", "two"),
+    ]
 
 
-def test_other_tools_after_a_turn_are_refused_before_the_runtime_is(
+def test_other_tools_after_a_turn_carry_the_conversation_into_a_new_runtime(
     endpoint: Endpoint,
 ) -> None:
     from pydantic import BaseModel
@@ -160,11 +169,9 @@ def test_other_tools_after_a_turn_are_refused_before_the_runtime_is(
     assert session("one") == "one"
 
     session.offers([ReflectiveTool("shout", "Says a word louder.", shout, Asked)])
-    with pytest.raises(Unrecoverable, match="cannot carry") as refused:
-        session("two")
 
-    assert "already exists" not in str(refused.value)
-    assert len(endpoint.asked) == 1
+    assert session('use shout {"word": "hi"}') == "the tool said HI"
+    assert ("user", "one") in _conversation(endpoint.asked[-1])
 
 
 def test_a_fresh_session_takes_its_first_turn_at_a_new_effort(
@@ -176,7 +183,7 @@ def test_a_fresh_session_takes_its_first_turn_at_a_new_effort(
 
     assert session("one") == "one"
     (asked,) = endpoint.asked
-    assert asked["reasoning_effort"] == "low"
+    assert asked["output_config"]["effort"] == "low"
 
 
 def _skill(root: Path, name: str, body: str, *resources: str) -> Path:

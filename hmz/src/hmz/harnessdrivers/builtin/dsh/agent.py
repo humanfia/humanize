@@ -241,7 +241,7 @@ _GATEWAY_API_ENV = "DSH_GATEWAY_API"
 #: route a turn under it runs on and the wire protocol that route is told, written as the
 #: `!!js` expression the runtime evaluates for it -- None for a route that already knows its
 #: own. None of them is the stock DeepSeek adapter, which speaks
-#: DeepSeek's own dialect of chat completions (see the dsh profile in `profile.py` for what
+#: DeepSeek's own dialect of the Messages API (see the dsh profile in `profile.py` for what
 #: it sends): pi-ai is the harness's generic client, and its hand-declared routes take
 #: exactly `openai-completions`, `openai-responses` and `anthropic-messages`. So:
 #:
@@ -292,10 +292,8 @@ _KEY_REQUIRED = (
     "before starting hmz."
 )
 _UNRESUMABLE = (
-    "DeepSeek Harness cannot carry {} on in a new runtime: its SDK starts a conversation and "
-    "never resumes one, so a session that has taken a turn keeps the runtime it took it in. "
-    "That runtime is gone or was started for another effort, account, composition or set of "
-    "offered tools; start a new session instead."
+    "DeepSeek Harness cannot carry {} on in a new runtime, "
+    "which refused to resume it: {}."
 )
 _GOAL = "Use create_goal to pursue this objective until it is complete:\n\n{}"
 
@@ -344,6 +342,8 @@ class _Harness(Protocol):
     def start(self) -> None: ...
 
     def close(self) -> None: ...
+
+    def resume_session(self, session_id: str) -> object: ...
 
 
 class _ObjectLoader(Protocol):
@@ -636,9 +636,8 @@ class DshSession(SessionBase):
 
         Only where it is: a turn refused by the model, or one that ran out of the time it
         was given, leaves a runtime that is up and a conversation that is whole, and closing
-        it is what makes the next turn on this session impossible -- the id has been adopted,
-        the runtime that holds it has gone, and every turn from then on is an id collision.
-        Which was one failure at the context window turning into a flow that never finished.
+        it would only make the next turn start another runtime and read the conversation
+        back into it (:meth:`_resume`) for nothing.
 
         Args:
           why: What the turn failed with.
@@ -672,9 +671,10 @@ class DshSession(SessionBase):
             leaves the word in the `next-turn` inbox -- the prompts awaiting individual turns
             -- so it is answered on its own once this turn is over rather than put into it.
             The runtime's `steer`, which does reach the turn under way, is not on the SDK's
-            JSON-RPC surface: the server answers `initialize`, `session/prompt` and
-            `shutdown` and refuses every other method. A flow told a turn queued behind was a
-            word put in would be watching the wrong turn for it.
+            JSON-RPC surface: the SDK speaks `initialize`, `session/prompt`, `session/query`,
+            `session/resume`, `command/run` and `shutdown`, none of which reaches a turn under
+            way. A flow told a turn queued behind was a word put in would be watching the
+            wrong turn for it.
         """
         SessionBase.interject(self, text)
 
@@ -734,19 +734,8 @@ class DshSession(SessionBase):
             # put down where the runtime reads them before the turn's first step does.
             self._lodge(self._runtime_skilled[1])
             return self._harness
-        # Except that a conversation which has taken a turn does not survive it. A fresh
-        # runtime knows only the sessions it opened itself, and `session/prompt` opens one by
-        # creating it -- which its persistence refuses for an id whose log is already on disk.
-        # The runtime can resume one, but nothing on the SDK's JSON-RPC surface reaches that.
-        # So the turn is refused here, saying why, rather than by the runtime as a collision;
-        # and the runtime it would have replaced is left up, for a session put back as it was.
-        if self._id is not None:
-            raise Unrecoverable(
-                1,
-                ["dsh", self._id],
-                output="",
-                stderr=_UNRESUMABLE.format(self._id),
-            )
+        # The one it replaces is put down first: a session is held by one runtime at a time,
+        # and the new one is refused a conversation another still has open.
         self._shut()
 
         harness_type = _harness_type()
@@ -868,6 +857,14 @@ class DshSession(SessionBase):
                 initialize_timeout_seconds=_REQUEST_SECONDS,
             )
             harness.start()
+            # A conversation that has taken a turn is carried on in the new runtime rather
+            # than opened again: a fresh runtime knows only the sessions it opened itself, and
+            # `session/prompt` opens one by creating it -- which its persistence refuses for
+            # an id whose log is already on disk. `session/resume` reads that log back in
+            # first, keeping the permissions it was saved with, which are the preset every
+            # runtime here is started at (`_UNCONFINED`).
+            if self._id is not None:
+                self._resume(harness, self._id)
         except Exception:
             if harness is not None:
                 with contextlib.suppress(Exception):
@@ -889,6 +886,33 @@ class DshSession(SessionBase):
         self._as, self._pathed = self._agent.node().name, pathed
         self._reaper = weakref.finalize(self, harness.close)
         return harness
+
+    @staticmethod
+    def _resume(harness: _Harness, session_id: str) -> None:
+        """Reads a conversation already on disk back into a runtime just started.
+
+        Args:
+          harness: The runtime, up and initialized.
+          session_id: The conversation it is to carry on.
+
+        Raises:
+          Failed: The runtime refused to resume it: its log is missing, unreadable or of a
+            format this runtime does not read, or the runtime this one replaces still holds
+            it while it closes. A failed turn rather than an unrecoverable one, since the last
+            of those passes. A runtime that went away instead is raised as it is, for the
+            turn to fail on.
+        """
+        errors = importlib.import_module("deepseek_harness.errors")
+        refusing = cast("type[Exception]", vars(errors)["JsonRpcError"])
+        try:
+            harness.resume_session(session_id)
+        except refusing as refused:
+            raise Failed(
+                1,
+                ["dsh", session_id],
+                output="",
+                stderr=_UNRESUMABLE.format(session_id, refused),
+            ) from refused
 
     @staticmethod
     def _cordis(fence: Fence | None = None) -> tempfile.TemporaryDirectory[str]:
