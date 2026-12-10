@@ -150,3 +150,32 @@ def test_narrowing_by_workspace_and_session(tmp_path: Path) -> None:
     assert kimi.collect(tmp_path, Path("/else"), None, ALL) == []
     assert len(kimi.collect(tmp_path, None, ("0123",), ALL)) == 1
     assert kimi.collect(tmp_path, None, ("zzz",), ALL) == []
+
+
+def test_a_2x_session_is_placed_by_its_cwd_and_bound_to_its_model(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "sessions" / "wd_repo" / IDENT
+    folder.mkdir(parents=True)
+    (folder / "state.json").write_text(
+        json.dumps({"cwd": WORKSPACE, "agents": {"main": {}}})
+    )
+    jsonl(
+        folder / "agents" / "main" / "wire.jsonl",
+        [
+            rec(
+                0,
+                "profile.bind",
+                modelAlias="kimi-k3",
+                thinkingEffort="high",
+                profileName="agent",
+            ),
+            rec(1, "turn.prompt", input=[{"type": "text", "text": "x"}]),
+        ],
+    )
+
+    [session] = kimi.collect(tmp_path, Path(WORKSPACE), None, ALL)
+
+    assert session.args["work_dir"] == WORKSPACE
+    assert (session.args["model"], session.args["effort"]) == ("kimi-k3", "high")
+    assert session.args["profile"] == "agent"

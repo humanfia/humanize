@@ -403,14 +403,19 @@ def test_pi_shaped_logs_count_answers_against_provider_and_model(
     assert total == 9
 
 
-def test_kimi_reads_each_steps_usage(home: Path, told: _Told) -> None:
+def test_kimi_reads_each_requests_usage(home: Path, told: _Told) -> None:
     _write(
         home / "s1.jsonl",
         {
-            "envelope": {
-                "timestamp": "2030-01-01T00:00:00Z",
-                "payload": {"usage": {"inputOther": 6, "output": 2}},
-            }
+            "type": "usage.record",
+            "time": 1_893_456_000_000,
+            "usage": {"inputOther": 6, "output": 2},
+        },
+        # The same request's usage again on its step's end, which is not counted twice.
+        {
+            "type": "context.append_loop_event",
+            "time": 1_893_456_000_000,
+            "event": {"type": "step.end", "usage": {"inputOther": 6, "output": 2}},
         },
     )
     tally = _tally(told, Seen("a", "kimi", "k2", idents=frozenset({"s1"})))
