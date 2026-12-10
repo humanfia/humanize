@@ -93,6 +93,16 @@ _COMMAND = "mcode"
 #: `permissionMode` of a `config.yaml`, and MiniMax Code reads no managed or system one.
 _GRANTED = ("--permission", "full")
 
+#: How a turn has it call its tools: one at a time, as itself, rather than through a program.
+#: Since 0.8.1 `mcode exec` turns Programmatic Tool Calling on by default, where the model writes
+#: a `run_code` script and the real calls are made inside it -- so a transcript would show the
+#: script as one more tool, and an agent it starts as a call nested in it. `--no-ptc` holds the
+#: sessions this run opens or compacts to direct calls without touching the user's `config.yaml`;
+#: one opened with it on before keeps its mode until it is next compacted, and is read all the
+#: same: the script is a row of its own, and each call made inside it is stated as a call of its
+#: own too (with a `parentToolCallId`), as 0.8.7 was seen to do.
+_DIRECT = "--no-ptc"
+
 #: The tool it starts an agent of its own with, by the name its stream calls it. A turn that
 #: reaches for it is a turn with an agent under it, which is worth showing as that.
 _SUBAGENTS = ("task",)
@@ -137,6 +147,40 @@ def _about(given: object) -> str:
             if isinstance(value, str) and value.strip()
         ),
         "",
+    )
+
+
+def _named(said: object) -> str:
+    """A model as a `model.replaced` line names one: `provider/id`, or "" for none it names."""
+    if not isinstance(said, dict):
+        return ""
+    model = cast("dict[str, Any]", said)
+    if not model.get("modelId"):
+        return ""
+    if not model.get("providerId"):
+        return str(model["modelId"])
+    return f"{model['providerId']}/{model['modelId']}"
+
+
+def _replaced(said: dict[str, Any]) -> Iterator[Event]:
+    """What a `model.replaced` line comes to: a notice of which model answered instead.
+
+    Args:
+      said: The line, as read: `requestedModel` and `actualModel`, and why, as `reason`.
+
+    Yields:
+      One notice, or nothing for a line that does not name both models.
+    """
+    asked, ran = _named(said.get("requestedModel")), _named(said.get("actualModel"))
+    if not asked or not ran or asked == ran:
+        return
+    bare = "/" not in asked or "/" not in ran
+    if bare and asked.rpartition("/")[2] == ran.rpartition("/")[2]:
+        return  # one of them named without its provider, and the same model
+    why = str(said.get("reason") or "").replace("_", " ")
+    yield Event(
+        kind="notice",
+        text=f"{_COMMAND} ran {ran} instead of {asked}" + (f" ({why})" if why else ""),
     )
 
 
@@ -189,7 +233,7 @@ def _plugged(home: Path, given: dict[str, Any]) -> None:
 
     The server wins for its own name and nothing of the user's is dropped: their servers stay
     beside it, and so does anything else their file says. Checked against the bundle of
-    MiniMax Code 0.7.9, which reads `mcp.json` in its data directory -- the virtual home, as
+    MiniMax Code 0.8.7, which reads `mcp.json` in its data directory -- the virtual home, as
     `MINIMAX_DATA_DIR` names it -- as `mcpServers`, each a stdio server where it names a
     `command`, merged under a workspace's `.mcp.json` and the servers an ACP client sends.
 
@@ -294,6 +338,7 @@ class MiniMaxCodeSession(CommandSessionBase):
             "stream-json",
             "--input",
             "-",
+            _DIRECT,
             # The workspace is a session's rather than a run's, and a session carried on is
             # refused one it was not opened in -- so it is said, not left to the directory
             # the command happens to start in. Said as the directory on the machine `mcode`
@@ -365,6 +410,13 @@ class MiniMaxCodeSession(CommandSessionBase):
             ran = cast("dict[str, Any]", said.get("model") or {})
             if ran.get("providerId") and ran.get("modelId"):
                 self._ran = f"{ran['providerId']}/{ran['modelId']}"
+        elif kind == "model.replaced":
+            # Said after the turn, when what answered is not the model it was asked for: the
+            # runtime fell back or chose another. The cost is the one that ran's, off
+            # `turn.completed` or else off this; this is told so the substitution is not silent.
+            if not self._ran:
+                self._ran = _named(said.get("actualModel"))
+            yield from _replaced(said)
         elif kind == "turn.failed":
             error_ = cast("dict[str, Any]", said.get("error") or {})
             self._failed = str(error_.get("message") or said.get("status") or "failed")

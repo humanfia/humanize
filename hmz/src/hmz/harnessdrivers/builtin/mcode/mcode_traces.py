@@ -2,7 +2,8 @@
 
 One directory per session under `v2/sessions/<year>/<month>/<day>/`, named for the moment it
 opened and `session_` and the session's id in URL-safe base64, and in it `messages.jsonl`: the
-conversation as the model was sent it, a record per message. Checked against `mcode 0.5.9`.
+conversation as the model was sent it, a record per message. Checked against `mcode 0.5.9` and
+0.8.7.
 
 MiniMax Code runs the pi agent's loop, and the messages are pi's: a `message` whose `role` is
 `user`, `assistant` or `toolResult`, stamped in milliseconds, a tool call being a `toolCall`
