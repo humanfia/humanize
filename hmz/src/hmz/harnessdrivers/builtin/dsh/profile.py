@@ -28,7 +28,7 @@ EFFORTS = ("max", "high", "low", "off")
 #: -- and three hand-copies of a version range are three chances to leave one of them at the
 #: old bound. It MUST be kept in step with the `dependencies` of this driver's `hmz.toml`, and
 #: with the `dsh` extra of `hmz/pyproject.toml`, the copy that binds.
-SDK = "deepseek-harness-sdk>=0.1.5rc1,<0.1.6"
+SDK = "deepseek-harness-sdk>=0.2.3a3,<0.2.4"
 
 #: DeepSeek Harness: the one backend driven through an SDK rather than a command line.
 PROFILE = Profile(
@@ -81,10 +81,9 @@ PROFILE = Profile(
     # driver hands the runtime the user's own home's when it is given the epic's.
     # `DEEPSEEK_SEARCH_BASE_URL` beside the other two because the search provider mounted
     # for an agent that may search reads it, and reads it *instead of* `DEEPSEEK_BASE_URL`:
-    # search speaks the Anthropic-compatible Messages API and chat completions do not, so
-    # the harness gives the two endpoints two variables. It is the same key at the other
-    # end of it, so one left in a shell profile is an account's key sent somewhere the
-    # account never named -- which is what listing it here stops.
+    # the harness gives the model's endpoint and search's a variable each. It is the same
+    # key at the other end of it, so one left in a shell profile is an account's key sent
+    # somewhere the account never named -- which is what listing it here stops.
     # `DSH_GATEWAY_API` beside them because it is a gateway account's answer too, and one
     # left in a shell profile would be somebody else's answer to a question an account
     # asks.
@@ -98,11 +97,12 @@ PROFILE = Profile(
     # only way this backend ever says something other than the two names it ships with.
     endpoint="DEEPSEEK_BASE_URL",
     # Every gateway is somebody else's protocol, spoken by the runtime's own generic
-    # adapter rather than by DeepSeek's. The stock `@deepseek-ai/dsh-llm-deepseek` does
-    # post OpenAI chat completions, but in DeepSeek's dialect: put to a recording server
-    # with the 0.1.1rc1 runtime, an agent nobody gave an effort still sent `thinking`,
-    # `reasoning_effort` and `max_tokens: 256000`, which is a request an OpenAI-shaped
-    # endpoint that is not DeepSeek's refuses. `@deepseek-ai/dsh-llm-pi-ai`, bundled in
+    # adapter rather than by DeepSeek's. The stock DeepSeek adapter speaks DeepSeek's own
+    # dialect: from the 0.2 runtime on, Anthropic's Messages API, posted to `/v1/messages`
+    # under `DEEPSEEK_BASE_URL` (a trailing `/v1` taken as said once) -- and put to a
+    # recording server with the 0.2.3a3 runtime, it sent `thinking`, `output_config.effort`,
+    # `max_tokens: 256000` and a `dsh_plugin_packages` of its own, which is a request an
+    # endpoint that is not DeepSeek's may refuse. `@deepseek-ai/dsh-llm-pi-ai`, bundled in
     # the same runtime, is the harness's way of declaring a route by hand: a base URL, a
     # key variable, one of `openai-completions`, `openai-responses` or
     # `anthropic-messages`, and the models it serves -- and Gemini's own protocol through

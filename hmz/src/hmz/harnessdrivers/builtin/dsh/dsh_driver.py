@@ -202,7 +202,8 @@ class DshDriver:
     def adoption(self) -> Adoption:
         """Its own sessions: a log per format generation, and only uncompressed ones.
 
-        Listed, not carried on: its SDK starts a conversation and never resumes one.
+        Listed, not carried on: its SDK resumes a conversation only in the dsh home it was
+        kept under, and a chat's runtime is started in a home of the chat's own.
         """
         return Adoption(
             logs=("sessions/*/*/session.v*.jsonl",),

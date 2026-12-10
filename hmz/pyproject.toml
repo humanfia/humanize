@@ -99,7 +99,7 @@ dsh = [
     # profile and patches over it, and `harnessdrivers/builtin/dsh/agent.py` drives the latter.
     # Move this only together with that driver, with `SDK` in its `profile.py`, which is what
     # Humanize tells somebody to install by hand, and with the `dependencies` of its `hmz.toml`.
-    "deepseek-harness-sdk>=0.1.5rc1,<0.1.6",
+    "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
     "python-dotenv>=1.2.3",
 ]
 # Kimi Code's app server says what a session is doing over a websocket, which is how a turn
