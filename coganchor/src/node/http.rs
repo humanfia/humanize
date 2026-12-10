@@ -4,8 +4,13 @@
 //! TLS-PSK on tcp, inside the data channel on p2p). A request whose `content-type` is
 //! `application/grpc` (or one of its `+proto`-style variants) goes to the gRPC service; any
 //! other request is S3, for file content.
+//!
+//! An edge many turns share serves each request from the scope its authority names
+//! ([`serve_scoped`]): the turn's own exports, which no other turn's requests reach.
 
+use std::collections::HashMap;
 use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use http::{Request, Response, header};
@@ -17,6 +22,8 @@ use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tower::{Service, ServiceExt};
+
+use crate::anchor::ExportTable;
 
 /// What any service on an edge may fail with.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -72,14 +79,99 @@ where
         .await
 }
 
-/// A service that failed outright: a bare 500, so the connection itself carries on.
-fn failed(error: BoxError) -> Response<EdgeBody> {
-    tracing::warn!("edge request failed: {error}");
+/// The services one scope of an edge is served by: gRPC, and S3 where it has any.
+pub type Scoped<G, S> = (G, Option<S>);
+
+/// Serves HTTP/2 on `io` until the peer closes it, each request by the services `make` makes
+/// of the exports of the scope of `scopes` its authority names (made once a scope, while it is
+/// open): gRPC requests to the first, any other to the second. A request naming no open scope
+/// is answered as unavailable: gRPC `UNAVAILABLE`, or HTTP 503.
+pub async fn serve_scoped<C, G, GB, S, SB, M>(
+    io: C,
+    scopes: crate::node::edges::Scopes,
+    make: M,
+) -> Result<(), hyper::Error>
+where
+    C: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    G: Service<Request<Incoming>, Response = Response<GB>> + Clone + Send + 'static,
+    G::Future: Send + 'static,
+    G::Error: Into<BoxError>,
+    GB: Body<Data = Bytes> + Send + 'static,
+    GB::Error: Into<BoxError>,
+    S: Service<Request<Incoming>, Response = Response<SB>> + Clone + Send + 'static,
+    S::Future: Send + 'static,
+    S::Error: Into<BoxError>,
+    SB: Body<Data = Bytes> + Send + 'static,
+    SB::Error: Into<BoxError>,
+    M: Fn(Option<Arc<ExportTable>>) -> Scoped<G, S> + Send + Sync + 'static,
+{
+    type Made<G, S> = HashMap<String, (Option<Arc<ExportTable>>, Scoped<G, S>)>;
+    let made: Arc<Mutex<Made<G, S>>> = Arc::default();
+    let make = Arc::new(make);
+    let route = service_fn(move |request: Request<Incoming>| {
+        let scope = request.uri().host().map(str::to_owned).unwrap_or_default();
+        let services = scopes.get(&scope).map(|exports| {
+            let mut made = made.lock().unwrap_or_else(|e| e.into_inner());
+            made.retain(|named, _| scopes.get(named).is_some());
+            let same = |had: &Option<Arc<ExportTable>>| match (had, &exports) {
+                (Some(had), Some(now)) => Arc::ptr_eq(had, now),
+                (None, None) => true,
+                _ => false,
+            };
+            match made.get(&scope) {
+                Some((had, services)) if same(had) => services.clone(),
+                _ => {
+                    let services = make(exports.clone());
+                    made.insert(scope.clone(), (exports, services.clone()));
+                    services
+                }
+            }
+        });
+        async move {
+            let grpc = is_grpc(&request);
+            let response = match services {
+                None => Ok(unscoped(grpc, &scope)),
+                Some((g, _)) if grpc => g
+                    .oneshot(request)
+                    .await
+                    .map(|r| r.map(|b| b.map_err(Into::into).boxed_unsync()))
+                    .map_err(Into::into),
+                Some((_, Some(s3))) => s3
+                    .oneshot(request)
+                    .await
+                    .map(|r| r.map(|b| b.map_err(Into::into).boxed_unsync()))
+                    .map_err(Into::into),
+                Some((_, None)) => Ok(bare(http::StatusCode::NOT_FOUND)),
+            };
+            Ok::<_, Infallible>(response.unwrap_or_else(failed))
+        }
+    });
+    http2::Builder::new(TokioExecutor::new())
+        .serve_connection(TokioIo::new(io), route)
+        .await
+}
+
+/// What a request naming no open scope is answered.
+fn unscoped(grpc: bool, scope: &str) -> Response<EdgeBody> {
+    if !grpc {
+        return bare(http::StatusCode::SERVICE_UNAVAILABLE);
+    }
+    tonic::Status::unavailable(format!("There is no scope {scope:?} here.")).into_http::<EdgeBody>()
+}
+
+/// A response of `status` and no body.
+fn bare(status: http::StatusCode) -> Response<EdgeBody> {
     let mut response = Response::new(
         http_body_util::Empty::new()
             .map_err(|never| match never {})
             .boxed_unsync(),
     );
-    *response.status_mut() = http::StatusCode::INTERNAL_SERVER_ERROR;
+    *response.status_mut() = status;
     response
+}
+
+/// A service that failed outright: a bare 500, so the connection itself carries on.
+fn failed(error: BoxError) -> Response<EdgeBody> {
+    tracing::warn!("edge request failed: {error}");
+    bare(http::StatusCode::INTERNAL_SERVER_ERROR)
 }

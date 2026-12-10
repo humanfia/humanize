@@ -1,13 +1,23 @@
 //! Bringing up the edge between two nodes: the states `unix`, `tcp`,
 //! `tcp-back`, `p2p` and `relay`, entered in that order and never gone back to, each under a
 //! fresh edge secret both nodes are given first and made to forget once the state is left.
+//!
+//! One edge joins a cog's channel to an anchor's (or to another cog's, for `state.pull`) for
+//! every turn between them ([`Shared`]): brought up by the first turn that needs it, kept up
+//! while any turn holds it ([`Lent`]), and closed once none has for the controller's idle time.
+//! Each turn rides it in a scope of its own; one that cannot be brought up again fails every
+//! turn on it.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+use tokio::sync::watch;
 
 use super::link::{Node, Reach};
+use super::nodes::Held;
 use super::server::{Fault, locked};
 use crate::net::Secret;
 use crate::transport::Target;
@@ -304,9 +314,15 @@ pub fn keep(
                     heard = from_server.recv() => heard,
                 };
                 match heard {
-                    // A node that ended ends the turn by itself.
-                    None => return,
-                    Some((method, _)) if method == "closed" => return,
+                    // A node that ended takes the edge with it.
+                    None => {
+                        failed(Fault::new(502, format!("edge {edge}: a node of it ended")));
+                        return;
+                    }
+                    Some((method, _)) if method == "closed" => {
+                        failed(Fault::new(502, format!("edge {edge}: a node of it ended")));
+                        return;
+                    }
                     Some((_, said)) if said["state"] == "closed" => {
                         break said["why"].as_str().unwrap_or("it closed").to_owned();
                     }
@@ -340,5 +356,193 @@ pub fn keep(
         relay,
         state: state_now,
         keeping,
+    }
+}
+
+/// The edges this controller keeps, one between each two channels any turn joins: by the
+/// client's channel and the server's.
+pub struct Shared {
+    pairs: Mutex<HashMap<(usize, usize), Arc<Pair>>>,
+    /// How long an edge nothing holds is kept before it is closed.
+    keep: Duration,
+}
+
+/// One pair of channels' place.
+#[derive(Default)]
+struct Pair {
+    /// Held while the edge is brought up.
+    joining: tokio::sync::Mutex<()>,
+    edge: Mutex<Option<Arc<Up>>>,
+}
+
+/// An edge, up and kept up, and how many hold it.
+struct Up {
+    name: String,
+    /// Its two channels, held for as long as it is.
+    client: Held,
+    server: Held,
+    kept: Kept,
+    /// True once it cannot be brought up again.
+    lost: watch::Sender<bool>,
+    /// How many hold it, and how often it has been lent or let go.
+    lent: Mutex<(usize, u64)>,
+    /// How long it is kept once nothing holds it: `None` where a channel of it is of no pool.
+    keep: Option<Duration>,
+    pair: std::sync::Weak<Pair>,
+}
+
+impl Up {
+    fn is_live(&self) -> bool {
+        !*self.lost.borrow() && !self.client.is_ended() && !self.server.is_ended()
+    }
+
+    fn lend(self: &Arc<Self>) -> Lent {
+        let mut lent = locked(&self.lent);
+        lent.0 += 1;
+        lent.1 += 1;
+        Lent {
+            up: Arc::clone(self),
+        }
+    }
+
+    fn release(self: &Arc<Self>) {
+        let since = {
+            let mut lent = locked(&self.lent);
+            lent.0 -= 1;
+            lent.1 += 1;
+            if lent.0 > 0 {
+                return;
+            }
+            lent.1
+        };
+        let up = Arc::clone(self);
+        let closing = async move {
+            if let Some(keep) = up.keep {
+                tokio::time::sleep(keep).await;
+                if *locked(&up.lent) != (0, since) {
+                    return;
+                }
+            }
+            up.close().await;
+        };
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(closing);
+        }
+    }
+
+    /// Closes the edge on both nodes, ends its relay, and lets its channels go.
+    async fn close(&self) {
+        if let Some(pair) = self.pair.upgrade() {
+            let mut edge = locked(&pair.edge);
+            if edge.as_ref().is_some_and(|now| now.name == self.name) {
+                *edge = None;
+            }
+        }
+        self.kept.end();
+        forgotten([self.client.node(), self.server.node()], &self.name).await;
+    }
+}
+
+/// An edge lent to a turn, let go once dropped.
+pub struct Lent {
+    up: Arc<Up>,
+}
+
+impl Lent {
+    /// Its name, which the turn is told as its `target_edge`.
+    pub fn name(&self) -> &str {
+        &self.up.name
+    }
+
+    /// Changes to true once the edge cannot be brought up again, or a node of it has ended.
+    pub fn lost(&self) -> watch::Receiver<bool> {
+        self.up.lost.subscribe()
+    }
+
+    /// The state it is up in, an index of [`STATES`]; past them once it has failed.
+    pub fn state(&self) -> usize {
+        self.up.kept.state()
+    }
+}
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        self.up.release();
+    }
+}
+
+impl Shared {
+    /// Edges kept for `keep` once nothing holds them.
+    pub fn new(keep: Duration) -> Shared {
+        Shared {
+            pairs: Mutex::default(),
+            keep,
+        }
+    }
+
+    /// The edge between `client` and `server`, brought up (named by `name`) where none is,
+    /// or where the one there is lost; `target` is what a failure names.
+    pub async fn lend(
+        &self,
+        client: &Held,
+        server: &Held,
+        name: impl FnOnce() -> String,
+        target: &str,
+        ice_servers: &[Value],
+    ) -> Result<Lent, Fault> {
+        let key = (
+            Arc::as_ptr(client.node()) as usize,
+            Arc::as_ptr(server.node()) as usize,
+        );
+        let pair = Arc::clone(locked(&self.pairs).entry(key).or_default());
+        let _joining = pair.joining.lock().await;
+        let was = locked(&pair.edge).clone();
+        if let Some(up) = &was
+            && up.is_live()
+        {
+            return Ok(up.lend());
+        }
+        if let Some(gone) = was {
+            gone.close().await;
+        }
+        let name = name();
+        let joined = join(client.node(), server.node(), &name, target, ice_servers, 0).await?;
+        let (lost, _) = watch::channel(false);
+        let telling = lost.clone();
+        let kept = keep(
+            Arc::clone(client.node()),
+            Arc::clone(server.node()),
+            name.clone(),
+            target.to_owned(),
+            ice_servers.to_vec(),
+            joined,
+            move |fault| {
+                tracing::warn!("{}", fault.message);
+                let _ = telling.send(true);
+            },
+        );
+        let keep = (client.is_shared() && server.is_shared()).then_some(self.keep);
+        let up = Arc::new(Up {
+            name,
+            client: client.again(),
+            server: server.again(),
+            kept,
+            lost,
+            lent: Mutex::new((0, 0)),
+            keep,
+            pair: Arc::downgrade(&pair),
+        });
+        *locked(&pair.edge) = Some(Arc::clone(&up));
+        locked(&self.pairs)
+            .retain(|_, pair| Arc::strong_count(pair) > 1 || locked(&pair.edge).is_some());
+        Ok(up.lend())
+    }
+
+    /// How many edges are up between channels.
+    pub fn up(&self) -> usize {
+        locked(&self.pairs)
+            .values()
+            .filter(|pair| locked(&pair.edge).as_ref().is_some_and(|up| up.is_live()))
+            .count()
     }
 }

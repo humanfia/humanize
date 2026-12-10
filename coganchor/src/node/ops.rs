@@ -1,6 +1,7 @@
-//! What an anchor serves on its control channel: `fs.*`, `exec.*` and
-//! `tunnel.*`, with the params and results of the controller's methods of the same names, less
-//! `anchor`.
+//! What an anchor serves on its control channel: `scope.open` and `scope.close`, and `fs.*`,
+//! `exec.*` and `tunnel.*`, with the params and results of the controller's methods of the same
+//! names, less `anchor` and with the `scope` they are of. Closing a scope ends the commands,
+//! tunnels and pending writes started in it, and nothing else of the channel's.
 //!
 //! The work is the anchor's own: [`fsops`] for the metadata operations and for a file being
 //! written, [`sessions::exec`] for a command and [`tunnel::connect`] for a tunnel, each a
@@ -20,7 +21,7 @@ use serde_json::{Map, Value, json};
 
 use crate::anchor::{ExportTable, Outbox, Sink, fsops, sessions, tunnel};
 use crate::node::control::{Context, Notify, Ops, Refusal, refuse};
-use crate::node::edges::BoxFuture;
+use crate::node::edges::{BoxFuture, Scopes, is_edge_name};
 use crate::proto::{Frame, Kind, Meta, Op, ProtocolError, RemoteError, Stream};
 
 /// The most bytes one `fs.read` or `fs.write` carries.
@@ -194,13 +195,17 @@ impl Outbox for Landed {
     }
 }
 
+/// The commands or tunnels of a channel, by name: each with the scope it was started in.
+type Exchanges = Mutex<HashMap<String, (String, Arc<Exchange>)>>;
+
 /// An anchor's operations on its control channel.
 #[derive(Default)]
 pub struct AnchorOps {
     ids: AtomicU64,
-    execs: Mutex<HashMap<String, Arc<Exchange>>>,
-    tunnels: Mutex<HashMap<String, Arc<Exchange>>>,
-    pending: Mutex<HashMap<String, Pending>>,
+    execs: Exchanges,
+    tunnels: Exchanges,
+    /// Files being written, by scope and path.
+    pending: Mutex<HashMap<(String, String), Pending>>,
 }
 
 impl AnchorOps {
@@ -214,7 +219,7 @@ impl AnchorOps {
 
     fn exchange(
         &self,
-        table: &Mutex<HashMap<String, Arc<Exchange>>>,
+        table: &Exchanges,
         method: &str,
         key: &str,
         params: &Map<String, Value>,
@@ -225,7 +230,7 @@ impl AnchorOps {
             .ok_or_else(|| params_refused(method, format!("{key} as a text")))?;
         locked(table)
             .get(named)
-            .cloned()
+            .map(|(_, exchange)| Arc::clone(exchange))
             .ok_or_else(|| refuse(404, format!("There is no {key} {named}.")))
     }
 
@@ -291,6 +296,7 @@ impl AnchorOps {
 
     fn exec(
         self: &Arc<Self>,
+        scope: String,
         params: &Map<String, Value>,
         notify: Notify,
         exports: Arc<ExportTable>,
@@ -310,13 +316,18 @@ impl AnchorOps {
             }),
         });
         let sink = sessions::exec(id, params, exports, outbox).map_err(|e| failed(&e))?;
-        locked(&self.execs).insert(name.clone(), Exchange::start(name.clone(), sink));
+        locked(&self.execs).insert(name.clone(), (scope, Exchange::start(name.clone(), sink)));
         Ok(json!({"exec": name}))
     }
 
     /// `tunnel.open {host, port}` -> `{tunnel}`, answered once the connection is made
     /// or with the errno it failed with.
-    async fn tunnel(self: &Arc<Self>, params: &Map<String, Value>, notify: Notify) -> Answer {
+    async fn tunnel(
+        self: &Arc<Self>,
+        scope: String,
+        params: &Map<String, Value>,
+        notify: Notify,
+    ) -> Answer {
         let name = self.next("tunnel");
         let id = self.ids.fetch_add(1, Ordering::Relaxed);
         let ops = Arc::downgrade(self);
@@ -347,12 +358,60 @@ impl AnchorOps {
                 )));
             }
         }
-        locked(&self.tunnels).insert(name.clone(), Exchange::start(name.clone(), sink));
+        locked(&self.tunnels).insert(name.clone(), (scope, Exchange::start(name.clone(), sink)));
         Ok(json!({"tunnel": name}))
     }
 
+    /// `scope.open {scope, exports?}` -> `{exports}`: the scope opened on the channel, its
+    /// exports as `node.hello` says them.
+    fn open(&self, params: &Map<String, Value>, scopes: &Scopes) -> Answer {
+        const METHOD: &str = "scope.open";
+        if let Some(other) = params
+            .keys()
+            .find(|key| *key != "scope" && *key != "exports")
+        {
+            return Err(refuse(-32602, format!("{METHOD} takes no {other}.")));
+        }
+        let scope = scope_of(METHOD, params)?;
+        let exports = match params.get("exports") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(given)) if given.is_empty() => None,
+            Some(Value::Array(_)) if scopes.given().is_some() => {
+                return Err(refuse(
+                    403,
+                    "This anchor serves the exports it was started with.",
+                ));
+            }
+            Some(Value::Array(given)) => {
+                Some(Arc::new(crate::node::control::export_table(METHOD, given)?))
+            }
+            Some(_) => return Err(params_refused(METHOD, "exports as an array")),
+        };
+        if !scopes.open(&scope, exports) {
+            return Err(refuse(409, format!("There is a scope {scope} already.")));
+        }
+        let served = scopes.get(&scope).flatten();
+        Ok(json!({
+            "exports": served.map_or_else(|| json!([]), |table| crate::node::control::buckets(&table)),
+        }))
+    }
+
+    /// `scope.close {scope}` -> `{}`: the scope closed, and what was started in it ended.
+    fn close(&self, params: &Map<String, Value>, scopes: &Scopes) -> Answer {
+        const METHOD: &str = "scope.close";
+        if let Some(other) = params.keys().find(|key| *key != "scope") {
+            return Err(refuse(-32602, format!("{METHOD} takes no {other}.")));
+        }
+        let scope = scope_of(METHOD, params)?;
+        scopes.close(&scope);
+        locked(&self.execs).retain(|_, (of, _)| *of != scope);
+        locked(&self.tunnels).retain(|_, (of, _)| *of != scope);
+        locked(&self.pending).retain(|(of, _), _| *of != scope);
+        Ok(json!({}))
+    }
+
     /// `fs.write {path, data, offset?, mode?, mtime_ns?, eof?}` -> `{size}`.
-    fn write(&self, params: &Map<String, Value>, exports: &ExportTable) -> Answer {
+    fn write(&self, scope: &str, params: &Map<String, Value>, exports: &ExportTable) -> Answer {
         const METHOD: &str = "fs.write";
         let path = params
             .get("path")
@@ -372,11 +431,12 @@ impl AnchorOps {
         };
         let eof = params.get("eof").and_then(Value::as_bool).unwrap_or(true);
         let mtime_ns = params.get("mtime_ns").and_then(Value::as_i64);
+        let path = (scope.to_owned(), path);
         let mut pending = locked(&self.pending);
         pending.retain(|_, one| one.touched.elapsed() < PENDING);
         if offset == 0 {
             let mut request = Meta::new();
-            request.insert("path".into(), Value::from(path.clone()));
+            request.insert("path".into(), Value::from(path.1.clone()));
             if let Some(mode) = params.get("mode").filter(|mode| !mode.is_null()) {
                 request.insert("mode".into(), mode.clone());
             }
@@ -413,11 +473,20 @@ impl AnchorOps {
         one.writer.end(Stream::Data).map_err(|e| failed(&e))?;
         if let Some(mtime_ns) = mtime_ns {
             let mut request = Meta::new();
-            request.insert("path".into(), Value::from(path));
+            request.insert("path".into(), Value::from(path.1));
             request.insert("mtime_ns".into(), Value::from(mtime_ns));
             fsops::run(Op::Utime, &request, exports).map_err(|e| failed(&e))?;
         }
         Ok(json!({"size": size}))
+    }
+}
+
+/// The `scope` a call names: a name of one.
+fn scope_of(method: &str, params: &Map<String, Value>) -> Result<String, Refusal> {
+    match params.get("scope") {
+        Some(Value::String(scope)) if is_edge_name(scope) => Ok(scope.clone()),
+        Some(_) => Err(params_refused(method, "scope as a scope name")),
+        None => Err(refuse(-32602, format!("{method} needs scope."))),
     }
 }
 
@@ -500,13 +569,31 @@ impl Ops for Arc<AnchorOps> {
         if let Some(answer) = self.handed_on(method, &params) {
             return Box::pin(async move { answer });
         }
+        match method {
+            "scope.open" => {
+                let answer = self.open(&params, &context.scopes);
+                return Box::pin(async move { answer });
+            }
+            "scope.close" => {
+                let answer = self.close(&params, &context.scopes);
+                return Box::pin(async move { answer });
+            }
+            _ => {}
+        }
         let ops = Arc::clone(self);
         let method = method.to_owned();
         Box::pin(async move {
+            let mut params = params;
+            let scope = scope_of(&method, &params)?;
+            params.remove("scope");
+            let exports = context
+                .scopes
+                .get(&scope)
+                .ok_or_else(|| refuse(404, format!("There is no scope {scope}.")))?;
             if method == "tunnel.open" {
-                return ops.tunnel(&params, notify).await;
+                return ops.tunnel(scope, &params, notify).await;
             }
-            let exports = context.exports.ok_or_else(|| {
+            let exports = exports.ok_or_else(|| {
                 failed(&RemoteError::new(
                     libc::EACCES,
                     "path is outside every export",
@@ -514,8 +601,8 @@ impl Ops for Arc<AnchorOps> {
             })?;
             let work = move || match method.as_str() {
                 "fs.read" => read(&params, &exports),
-                "fs.write" => ops.write(&params, &exports),
-                "exec.start" => ops.exec(&params, notify, exports),
+                "fs.write" => ops.write(&scope, &params, &exports),
+                "exec.start" => ops.exec(scope, &params, notify, exports),
                 _ => match op_of(&method) {
                     Some(op) => fsops::run(op, &params, &exports)
                         .map(Value::Object)

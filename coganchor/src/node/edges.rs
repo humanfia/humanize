@@ -174,11 +174,66 @@ pub struct Delivered {
     pub side: Side,
     pub way: Way,
     pub carrier: Carrier,
-    /// The exports an anchor serves the edge from.
-    pub exports: Option<Arc<ExportTable>>,
+    /// The scopes of the channel it came on: an anchor serves each request on the edge from
+    /// the exports of the scope its authority names.
+    pub scopes: Scopes,
     /// Sent once the edge's HTTP/2 connection is established, which makes the edge up;
     /// dropped unsent, the edge fails.
     pub ready: oneshot::Sender<()>,
+}
+
+/// The scopes of one control channel, by name: each the exports (none, for a scope of no
+/// exports) that serve what names it -- an anchor's calls on the channel that give it as
+/// `scope`, and the requests on the channel's edges that give it as their authority -- until
+/// it is closed. An anchor started with `--export` serves those in every scope.
+#[derive(Clone, Default)]
+pub struct Scopes {
+    given: Option<Arc<ExportTable>>,
+    open: Arc<Mutex<HashMap<String, Option<Arc<ExportTable>>>>>,
+}
+
+impl Scopes {
+    /// The scopes of a channel of a node started with the exports `given`, if any.
+    pub fn new(given: Option<Arc<ExportTable>>) -> Scopes {
+        Scopes {
+            given,
+            open: Arc::default(),
+        }
+    }
+
+    /// The exports the node was started with.
+    pub fn given(&self) -> Option<&Arc<ExportTable>> {
+        self.given.as_ref()
+    }
+
+    fn held(&self) -> MutexGuard<'_, HashMap<String, Option<Arc<ExportTable>>>> {
+        self.open
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The exports of the open scope `scope`: `None` where it is not open, `Some(None)` where
+    /// it has none.
+    pub fn get(&self, scope: &str) -> Option<Option<Arc<ExportTable>>> {
+        self.held().get(scope).cloned()
+    }
+
+    /// Opens `scope` with `exports`, or the node's own where it was started with some;
+    /// `false` where it is open already.
+    pub fn open(&self, scope: &str, exports: Option<Arc<ExportTable>>) -> bool {
+        let exports = self.given.clone().or(exports);
+        let mut open = self.held();
+        if open.contains_key(scope) {
+            return false;
+        }
+        open.insert(scope.to_owned(), exports);
+        true
+    }
+
+    /// Closes `scope`; whether it was open.
+    pub fn close(&self, scope: &str) -> bool {
+        self.held().remove(scope).is_some()
+    }
 }
 
 /// What a node does with each direct edge: an anchor serves it with the HTTP/2 router, a cog
@@ -579,7 +634,7 @@ mod tests {
             side: Side::Client,
             way: Way::Tcp,
             carrier: Box::new(tokio::io::duplex(1).0),
-            exports: None,
+            scopes: Scopes::default(),
             ready: oneshot::channel().0,
         };
         hand_over(delivered("early"));

@@ -54,7 +54,7 @@ async fn hello_names_the_node_and_its_exports() {
     let mut node = NodeClient::new(anchor(dir.path()).await);
     let hello = node
         .hello(pb::HelloRequest {
-            protocol: "2.0.0".into(),
+            protocol: "3.0.0".into(),
         })
         .await
         .unwrap()

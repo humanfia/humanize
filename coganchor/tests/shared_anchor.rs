@@ -99,17 +99,24 @@ impl Channel {
         said["result"].clone()
     }
 
-    /// `node.hello` and `node.configure` as an anchor serving `real` as `/w`.
+    /// `node.hello` and `node.configure` as an anchor, and the scope `s` serving `real` as
+    /// `/w`.
     fn serving(&mut self, real: &Path) -> Value {
         let hello = self.ok(
             "node.hello",
             json!({"protocol": coganchor::node::control::PROTOCOL}),
         );
-        self.ok(
-            "node.configure",
-            json!({"role": "anchor", "exports": [{"virtual": "/w", "real": real}]}),
-        );
+        self.ok("node.configure", json!({"role": "anchor"}));
+        self.scope("s", real);
         hello
+    }
+
+    /// Opens the scope `scope` serving `real` as `/w`.
+    fn scope(&mut self, scope: &str, real: &Path) -> Value {
+        self.ok(
+            "scope.open",
+            json!({"scope": scope, "exports": [{"virtual": "/w", "real": real}]}),
+        )
     }
 
     /// Ends the channel and waits for `attach` to go.
@@ -158,14 +165,50 @@ fn channels_share_one_anchor_each_with_exports_of_its_own() {
     assert_eq!(record["protocol"], coganchor::node::control::PROTOCOL);
     assert!(machine.hmz().join("anchor.sock").exists());
 
-    assert_eq!(a.ok("fs.stat", json!({"path": "/w/f"}))["size"], 1);
-    let missing = a.call("fs.stat", json!({"path": "/w/g"}));
+    assert_eq!(
+        a.ok("fs.stat", json!({"scope": "s", "path": "/w/f"}))["size"],
+        1
+    );
+    let missing = a.call("fs.stat", json!({"scope": "s", "path": "/w/g"}));
     assert_eq!(missing["error"]["code"], 409, "{missing}");
-    assert_eq!(b.ok("fs.stat", json!({"path": "/w/g"}))["size"], 2);
+    assert_eq!(
+        b.ok("fs.stat", json!({"scope": "s", "path": "/w/g"}))["size"],
+        2
+    );
+
+    // Scopes of one channel are apart too: each sees its own exports, and closing one closes
+    // nothing else.
+    let opened = b.scope("t", a_dir.path());
+    assert_eq!(opened["exports"][0]["bucket"], "e0", "{opened}");
+    let again = b.call(
+        "scope.open",
+        json!({"scope": "t", "exports": [{"virtual": "/w", "real": a_dir.path()}]}),
+    );
+    assert_eq!(again["error"]["code"], 409, "{again}");
+    assert_eq!(
+        b.ok("fs.stat", json!({"scope": "t", "path": "/w/f"}))["size"],
+        1
+    );
+    let exec = b.ok(
+        "exec.start",
+        json!({"scope": "t", "argv": ["sleep", "30"], "cwd": "/w", "env": {}, "tty": false}),
+    );
+    b.ok("scope.close", json!({"scope": "t"}));
+    let closed = b.call("fs.stat", json!({"scope": "t", "path": "/w/f"}));
+    assert_eq!(closed["error"]["code"], 404, "{closed}");
+    let ended = b.call("exec.signal", json!({"exec": exec["exec"], "sig": 15}));
+    assert_eq!(ended["error"]["code"], 404, "{ended}");
+    assert_eq!(
+        b.ok("fs.stat", json!({"scope": "s", "path": "/w/g"}))["size"],
+        2
+    );
 
     // A channel ending ends its own work, not the anchor nor another channel.
     a.close();
-    assert_eq!(b.ok("fs.stat", json!({"path": "/w/g"}))["size"], 2);
+    assert_eq!(
+        b.ok("fs.stat", json!({"scope": "s", "path": "/w/g"}))["size"],
+        2
+    );
     let pid = b_hello["pid"].as_i64().unwrap();
     assert!(alive(pid));
     b.close();
@@ -208,7 +251,10 @@ fn an_anchor_of_another_build_is_drained_and_replaced() {
 
     // The drained one serves the channel it has to its end, and then goes.
     std::fs::write(dir.path().join("f"), b"x").unwrap();
-    assert_eq!(old.ok("fs.stat", json!({"path": "/w/f"}))["size"], 1);
+    assert_eq!(
+        old.ok("fs.stat", json!({"scope": "s", "path": "/w/f"}))["size"],
+        1
+    );
     let old_pid = old_hello["pid"].as_i64().unwrap();
     assert!(alive(old_pid));
     old.close();
@@ -216,6 +262,9 @@ fn an_anchor_of_another_build_is_drained_and_replaced() {
         gone_within(old_pid, Duration::from_secs(20)),
         "drained one stayed"
     );
-    assert_eq!(new.ok("fs.stat", json!({"path": "/w/f"}))["size"], 1);
+    assert_eq!(
+        new.ok("fs.stat", json!({"scope": "s", "path": "/w/f"}))["size"],
+        1
+    );
     new.close();
 }

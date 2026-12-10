@@ -254,7 +254,7 @@ impl RemoteClient {
             .map(|e| (text(&e.r#virtual), e.bucket.clone()))
             .collect();
         let fold_case = CASE_INSENSITIVE.contains(&hello.platform.as_str());
-        let objects = s3::Objects::new(edge.h2().clone(), &roots, fold_case)?;
+        let objects = s3::Objects::new(edge.h2().clone(), edge.origin(), &roots, fold_case)?;
         Ok(Shaken {
             edge,
             objects,
@@ -300,7 +300,12 @@ impl RemoteClient {
         let until = std::time::Instant::now() + self.timeout;
         while std::time::Instant::now() < until && !self.closed.load(Ordering::SeqCst) {
             if let Some(newer) = follow().filter(|newer| !newer.is_closed()) {
-                let objects = s3::Objects::new(newer.h2().clone(), &live.roots, live.fold_case)?;
+                let objects = s3::Objects::new(
+                    newer.h2().clone(),
+                    newer.origin(),
+                    &live.roots,
+                    live.fold_case,
+                )?;
                 let linked = Linked {
                     edge: newer,
                     objects: Arc::new(objects),
@@ -926,7 +931,7 @@ pub async fn pull_state(edge: &Edge, into: &[std::path::PathBuf]) -> Result<u64,
     // Bucket `e<i>` is the server's `i`th directory, whatever order `Hello` lists them in.
     roots.sort_by_key(|(_, bucket)| bucket[1..].parse::<usize>().unwrap_or(usize::MAX));
     let fold_case = CASE_INSENSITIVE.contains(&hello.platform.as_str());
-    let objects = s3::Objects::new(edge.h2().clone(), &roots, fold_case)?;
+    let objects = s3::Objects::new(edge.h2().clone(), edge.origin(), &roots, fold_case)?;
     let mut copied = 0;
     for index in 0..objects.len() {
         let Some(dir) = into.get(index) else {
