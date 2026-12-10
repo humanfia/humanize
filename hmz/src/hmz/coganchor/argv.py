@@ -57,6 +57,7 @@ def cog(config: AnchorConfig) -> dict[str, Any]:
         ("hush", config.hushes),
         ("private", config.private),
         ("path", config.paths),
+        ("target-path", config.target_paths),
     ):
         if values:
             said[key] = list(values)

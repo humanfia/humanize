@@ -124,6 +124,8 @@ class SSHConfig(Config):
       workdir: Where an `-e` naming it with no workdir works.
       fallback: The runtimes an environment an `-e` puts here moves to, in order, where this
         one cannot hold it -- each `<driver>:<name>`, as `ssh:gpu2` or `docker:box`.
+      path: Extra directories put ahead of the host's resolved `PATH` when locating and
+        running native CLIs, in order; each absolute or `~`/`~/...` without `:`.
       made: How it was made: `typed` in, or `imported` off an ssh config.
     """
 
@@ -150,6 +152,9 @@ class SSHConfig(Config):
     workdir: str = Field(default="", json_schema_extra=hints(label="Workdir", order=8))
     fallback: tuple[str, ...] = Field(
         default=(), json_schema_extra=hints(label="Falls back to", order=9)
+    )
+    path: tuple[str, ...] = Field(
+        default=(), json_schema_extra=hints(label="PATH", order=10, advanced=True)
     )
     made: str = Field(default=TYPED, json_schema_extra={"readOnly": True})
 
@@ -190,6 +195,17 @@ class SSHConfig(Config):
         _text(value, "the workdir")
         if value and value != "~" and not value.startswith(("/", "~/")):
             raise ValueError(f"the workdir {value!r} must be absolute or under ~/")
+        return value
+
+    @field_validator("path")
+    @classmethod
+    def _path(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for entry in value:
+            _text(entry, "the path")
+            if ":" in entry or (entry != "~" and not entry.startswith(("/", "~/"))):
+                raise ValueError(
+                    f"the path {entry!r} must be absolute or under ~/ without a colon"
+                )
         return value
 
     @field_validator("made")
@@ -395,6 +411,7 @@ class SSHDriver:
             target=config.target(),
             workdir=req.workdir,
             managed=False,
+            path=config.path,
         )
 
     async def close(self, sandbox: Sandbox) -> None:

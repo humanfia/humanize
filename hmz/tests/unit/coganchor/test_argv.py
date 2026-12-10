@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.argv import cog, forget, kept
 from hmz.coganchor.fence import READ, WRITE, Fence
@@ -112,3 +114,16 @@ def test_a_fence_and_a_harness_elsewhere_are_said_to_the_controller() -> None:
     assert FENCED.fence is not None
     assert cog(FENCED)["fence"] == FENCED.fence.dumps()
     assert cog(AnchorConfig(target="ssh://box", harness="same"))["harness"] == "same"
+
+
+def test_target_paths_are_validated_and_said_to_the_controller() -> None:
+    cfg = AnchorConfig(
+        target="ssh://box",
+        native=True,
+        target_paths=("~/.local/bin", "/opt/tools/bin", "~"),
+    )
+    assert cog(cfg)["target-path"] == ["~/.local/bin", "/opt/tools/bin", "~"]
+
+    for bad in ("relative/bin", "/a:/b", "/a\nb"):
+        with pytest.raises(ValueError, match="unsupported target-path"):
+            AnchorConfig(target="ssh://box", native=True, target_paths=(bad,))

@@ -168,7 +168,9 @@ class Sandbox(pydantic.BaseModel):
     `placement_harness`: where a session's harness runs, `env` (installed on the machine),
     `machine` (hmz's carried there) or `auto` (default). `mirrored`: whether an agent
     anchored to an unmanaged machine works in such a mirror too, rather than at the
-    workdir's own path (default False).
+    workdir's own path (default False). `path`: directories put ahead of the target's
+    resolved `PATH` for native CLIs, in order, each absolute or `~`/`~/...` without `:` or
+    control characters (default empty).
     """
 
     handle: str
@@ -178,6 +180,7 @@ class Sandbox(pydantic.BaseModel):
     managed: bool
     placement_harness: Literal["auto", "env", "machine"]
     mirrored: bool
+    path: tuple[str, ...]
 
 class Check(pydantic.BaseModel):
     """What `EnvDriver.check` found; frozen.

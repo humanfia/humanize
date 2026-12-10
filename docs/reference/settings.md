@@ -324,6 +324,7 @@ Requires `host` or `alias`.
 | `identity_file`, `proxy_jump` | string | `""` |
 | `config` | string | `""` (custom SSH config file) |
 | `options` | mapping of string to string | `{}` (SSH keywords except `HostName`, `User`, `Port`, `IdentityFile`, and `ProxyJump`) |
+| `path` | list of strings | `[]` (extra `PATH` directories for native CLIs, each absolute or `~`/`~/...` without `:`) |
 
 ### `docker`
 
