@@ -147,8 +147,8 @@ Rungs are listed hardest first, using each harness's own names. Each model suppo
 | `pi` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `off` |
 | `omp` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `off` |
 | `qwen` | `max`, `xhigh`, `high`, `medium`, `low`, `none` |
-| `opencode` | `xhigh`, `high`, `medium`, `low`, `minimal` |
-| `mimo` | `xhigh`, `high`, `medium`, `low`, `minimal` |
+| `opencode` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `none` |
+| `mimo` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `none` |
 | `cursor-agent` | `max`, `xhigh`, `extra-high`, `high`, `medium`, `low`, `minimal`, `none` |
 | `mcode` | `max`, `xhigh`, `high`, `medium`, `low` |
 | `devin` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `none` |

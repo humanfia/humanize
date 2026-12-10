@@ -1,6 +1,6 @@
 """What a turn did, read from inside the runtime the CLI is running on.
 
-Four of the CLIs driven here are Node programs -- kimi, qwen, mimo and pi -- and Node reads
+Three of the CLIs driven here are Node programs -- kimi, qwen and pi -- and Node reads
 `NODE_OPTIONS` before it reads the program. So a file can be in the process before the CLI has
 run a line, and from in there the calls a turn actually makes are ordinary functions to patch:
 the processes it spawns, the files it reads and writes, the connections it opens. That file is
@@ -11,18 +11,17 @@ back over the turn's callbacks as a connection of kind `said`
 become here.
 
 Which is near-syscall fidelity without a supervisor, and only where a runtime will have it: a CLI
-shipped as a compiled binary -- claude and opencode are Bun executables, and codex, grok and agy are
-native, agy being Go -- has no Node to load anything into.
+shipped as a compiled binary -- claude, opencode and mimo are Bun executables, and codex, grok and
+agy are native, agy being Go -- has no Node to load anything into. mimo is installed as a Node
+launcher of that binary, which is all a preload would reach of it, so it takes none.
 :attr:`hmz.harnessdrivers.profile.Profile.preloads` is where it is written down which CLIs take a
 preload and through which variable.
-Four backends of eleven is the honest ceiling, which is why this supplements the hooks a CLI offers
+Three backends of eleven is the honest ceiling, which is why this supplements the hooks a CLI offers
 rather than replacing them.
 
 What is watched is the CLI rather than the process it started in, and rather than everything
 under the turn: the preload passes down the name of the package the program it was loaded for
 belongs to, and a process belonging to some other package reports nothing and hands nothing on.
-One consequence is measured and worth knowing: mimocode's entry point starts a native binary, so
-what is watched there is the launcher and the spawn of the binary, and nothing inside it.
 
 Two more things worth knowing before hanging a hook. The question is asked where a CLI's process
 is started, so a hook hung later is picked up on the next turn -- except on kimi, whose one

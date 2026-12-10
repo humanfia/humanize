@@ -9,12 +9,14 @@ and keep its state in five directories of its own.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hmz.harnessdrivers import Adoption, Listing, Mirroring
 from hmz.harnessdrivers.builtin.mimo.mimo_agent import (
     MimoCodeAgent,
     MimoCodeAgentConfig,
+    MimoCodeSession,
 )
 from hmz.harnessdrivers.builtin.mimo.mimo_profile import PROFILE
 from hmz.harnessdrivers.builtin.opencode import opencode_rows
@@ -22,14 +24,13 @@ from hmz.harnessdrivers.builtin.opencode.opencode_driver import read_models
 from hmz.harnessdrivers.builtin.opencode.opencode_listed import listed
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from hmz.harnessdrivers.engine import Session
 
-__all__ = ["DATABASE", "MimoDriver"]
+__all__ = ["DATABASE", "MimoDriver", "vendored"]
 
-#: What the database is called under mimocode's share directory.
-DATABASE = "mimocode.db"
+#: What the database is called under mimocode's share directory: the one every turn is told
+#: to keep its session in (:attr:`MimoCodeSession.database`).
+DATABASE = MimoCodeSession.database
 
 #: How mimocode is asked which models it runs: as opencode is.
 _LISTING = Listing(read=read_models)
@@ -37,7 +38,29 @@ _LISTING = Listing(read=read_models)
 #: Where its sessions are: rows of its database, none of them carried on in a chat.
 _ADOPTION = Adoption(stored=(DATABASE, listed))
 
-#: What opencode keeps, under mimocode's own name.
+
+def vendored(program: str, shebang: tuple[str, ...]) -> list[str]:
+    """The native binary an npm install of mimocode runs, beside the launcher it was started as.
+
+    Since 0.1.16 the package's `mimo.js` is a Node launcher and nothing more: what it runs is
+    the binary its install fetched into the package's own `vendor/` (0.1.18), and that binary
+    is the agent -- so it stays on this machine with the launcher rather than being sent to
+    wherever the work is. One installed natively is in `~/.mimocode/bin`, which is its state
+    and stays here already.
+
+    Args:
+      program: The program started, its links followed: `mimo.js` for an npm install.
+      shebang: The command its `#!` line names, which says nothing here.
+
+    Returns:
+      Where that binary is, under either name a platform gives it.
+    """
+    del shebang
+    vendor = Path(program).parent / "vendor"
+    return [str(vendor / "mimo"), str(vendor / "mimo.exe")]
+
+
+#: What opencode keeps, under mimocode's own name, and the binary its launcher runs.
 _MIRRORING = Mirroring(
     state_paths=(
         "~/.mimocode",
@@ -45,7 +68,8 @@ _MIRRORING = Mirroring(
         "~/.local/share/mimocode",
         "~/.cache/mimocode",
         "~/.local/state/mimocode",
-    )
+    ),
+    programs=vendored,
 )
 
 

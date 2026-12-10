@@ -307,8 +307,10 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `PKG_NATIVE_CACHE_PATH` | `dsh` turns inside the sandbox | the sandbox's scratch directory |
 | `OPENCODE_PERMISSION`, `MIMOCODE_PERMISSION` | `opencode` and `mimo` turns with a sandbox or a web search setting | the tool permissions that follow from them, as JSON |
 | `MIMOCODE_DISABLE_CLAUDE_CODE` | `mimo` turns whose sandbox cannot read `~/.claude.json` | `1` |
+| `MIMOCODE_ENABLE_EXA` | `mimo` turns of an agent allowed to search the web | `1`, which turns on its `websearch` and `codesearch` tools |
+| `OPENCODE_DB`, `MIMOCODE_DB` | every `opencode` and `mimo` turn | `opencode.db` and `mimocode.db`, the database under the data directory that Humanize reads sessions from, whatever the build's channel or an exported value says |
 | `NODE_COMPILE_CACHE` | `pi` and `qwen` turns on this machine, unless already set | a cache directory of Humanize's |
-| `NODE_OPTIONS` | `kimi`, `pi`, `qwen`, and `mimo` turns a flow hooks into | a `--require` of the preload the turn's cog writes, added to it. The preload sets `HMZ_PRELOAD_IN` for the processes that turn starts. |
+| `NODE_OPTIONS` | `kimi`, `pi`, and `qwen` turns a flow hooks into | a `--require` of the preload the turn's cog writes, added to it. The preload sets `HMZ_PRELOAD_IN` for the processes that turn starts. |
 | `HMZ_CALLBACK` | turns of an agent a flow gives tools, command lines or hooks | `<token>:<socket>`: the turn's callback token and its cog's socket (on the target, its relay's), which `coganchor internal tools`, `hook` and `cli` and the preload reach the flow through |
 | `PATH` | the same turns | the turn's own directory, put first: `coganchor` and a program per command line |
 | `TMPDIR`, `TMP`, `TEMP` | everything inside the sandbox | the sandbox's scratch directory |

@@ -287,6 +287,16 @@ class OpencodeSession(CommandSessionBase):
     #: callbacks are said, so that nothing of the person at this machine's is written.
     configures: ClassVar[str] = "OPENCODE_CONFIG_CONTENT"
 
+    #: The variable it is told the database its sessions are rows of by, and the name every
+    #: turn is told, under its data directory. Said rather than left to the CLI because the
+    #: CLI's own choice moves: `opencode.db` on the `latest`, `beta` and `prod` channels and
+    #: `opencode-<channel>.db` on any other build (1.19.6), and wherever an `OPENCODE_DB` the
+    #: person at this machine exported points -- and a session in a database nothing here reads
+    #: is a session that ran and cannot be found. A name rather than a path, which the CLI
+    #: puts under its data directory, so a turn in a home of its own keeps it there.
+    stores: ClassVar[str] = "OPENCODE_DB"
+    database: ClassVar[str] = "opencode.db"
+
     #: It takes a server of the flow's own in that config, started afresh by every run.
     takes_tools: ClassVar[bool] = True
 
@@ -564,12 +574,16 @@ class OpencodeSession(CommandSessionBase):
         And, for a gateway account, which of the gateway's models its config lists: the one
         this turn names, in place of the one the account was made with.
 
+        And, always, the database the session is kept in (:attr:`database`): the one its
+        driver reads it back out of.
+
         And, where the flow is offering callbacks or this session carries skills of the flow's,
         the server they are reached through and where those skills are, in the config
         variable: see :meth:`_offering`.
         """
         config = self._agent.config
         environment = dict(super()._environment())
+        environment[type(self).stores] = type(self).database
         if bare := self._gatewayed():
             environment[_GATEWAY_MODEL] = bare
         lodged = self._lodging()

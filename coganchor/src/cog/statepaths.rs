@@ -225,6 +225,9 @@ pub fn resolve(argv: &[OsString]) -> io::Result<Resolved> {
     if profile.name == "codex" {
         programs.extend(codex_runtime_programs(&program, &shebang));
     }
+    if profile.name == "mimo" {
+        programs.extend(mimo_vendored(&program));
+    }
     programs.extend(beside(&program));
 
     // A path is kept as it was given, bytes and all; a name is what `PATH` found it as.
@@ -342,6 +345,14 @@ fn beside(program: &str) -> Vec<String> {
         .map(|entry| join(directory, &entry.file_name().to_string_lossy()))
         .filter(|one| is_file(one) && access(one, libc::X_OK))
         .collect()
+}
+
+/// The native binary an npm install of mimocode runs (`mimo_driver.vendored`): since 0.1.16
+/// the package's `mimo.js` is a launcher of the binary its install fetched into the package's
+/// own `vendor/`, and that binary is the agent.
+fn mimo_vendored(program: &str) -> Vec<String> {
+    let vendor = join(dirname(program), "vendor");
+    vec![join(&vendor, "mimo"), join(&vendor, "mimo.exe")]
 }
 
 /// The Node, native CLI and code-mode host that implement Codex

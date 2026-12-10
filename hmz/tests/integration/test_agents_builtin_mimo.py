@@ -57,6 +57,9 @@ def spawner(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Spawner:
         "MIMO_GATEWAY_MODEL",
         "MIMO_GATEWAY_URL",
         "MIMOCODE_DISABLE_CLAUDE_CODE",
+        "MIMOCODE_ENABLE_EXA",
+        "MIMOCODE_DB",
+        "OPENCODE_DB",
     ):
         monkeypatch.delenv(inherited, raising=False)
     held = Spawner(monkeypatch)
@@ -162,6 +165,26 @@ def test_a_fence_that_writes_nothing_withholds_the_edit_and_keeps_the_shell(
         "websearch": "deny",
         "codesearch": "deny",
     }
+
+
+@pytest.mark.parametrize(
+    ("web_search", "told"), [(True, "1"), (False, None), (None, None)]
+)
+def test_the_web_is_its_search_tools_switched_on_where_it_is_allowed(
+    spawner: Spawner, tmp_path: Path, web_search: bool | None, told: str | None
+) -> None:
+    _mimo(web_search=web_search).new(tmp_path)("go")
+    assert spawner.last.environ.get("MIMOCODE_ENABLE_EXA") == told
+
+
+def test_every_turn_keeps_its_session_in_mimocode_s_own_database(
+    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MIMOCODE_DB", "/elsewhere/mine.db")
+    _mimo().new(tmp_path)("go")
+    environ = spawner.last.environ
+    assert environ["MIMOCODE_DB"] == "mimocode.db"
+    assert "OPENCODE_DB" not in (spawner.last.env or {})
 
 
 def test_no_web_takes_its_code_search_too(spawner: Spawner, tmp_path: Path) -> None:

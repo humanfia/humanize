@@ -33,15 +33,21 @@ PROFILE = Profile(
         "api.x.ai",
         "openrouter.ai",
         "api.deepseek.com",
+        # Where its native binary is fetched from. Since 0.1.16 the npm package is a Node
+        # launcher and nothing more: its install fetches the binary for this platform into
+        # the package's own `vendor/`, and a launch that finds none there fetches it then --
+        # which a turn whose network is cut can do only through here (0.1.18).
+        "mimocode.cnbj1.mi-fds.com",
     ),
     installs="npm i -g @mimo-ai/cli",
-    # The one place mimocode differs from opencode in a way that matters here: what it is
-    # installed as is a Node script, where opencode is a single-file Bun executable with
-    # its runtime compiled in, which reads none of this. That script starts the same kind
-    # of binary, though, so what a preload reaches of mimocode is its launcher.
-    preloads="NODE_OPTIONS",
+    # No preload: what `mimo` is installed as is that launcher, and what it starts is a Bun
+    # executable with its runtime compiled in, as opencode's is, which reads neither
+    # `NODE_OPTIONS` nor `BUN_OPTIONS` (traced on 0.1.18). A preload would watch the launcher
+    # spawning the binary and nothing the turn did, so none is offered.
     # mimocode is opencode's, permission table and all, and a third reaching-out tool
-    # besides the two: the one it looks an API or a library up with.
+    # besides the two: the one it looks an API or a library up with. Since 0.1.17 the two
+    # searching ones are there only where `MIMOCODE_ENABLE_EXA` is set, which its driver sets
+    # for an agent allowed the web (:class:`~.mimo_agent.MimoCodeSession`).
     searches=True,
     # And its `--fork` too: the same program under another name.
     forks=True,
