@@ -873,7 +873,7 @@ def test_ask_grok_builds_cursor_agent_offers_its_effort_ladder() -> None:
 
 def test_the_profile_covers_grok_builds_sign_in_and_hosts() -> None:
     assert "~/.grok/auth.json" in PROFILE.creds
-    assert "cli-chat-proxy.grok.com" in PROFILE.hosts
+    assert {"cli-chat-proxy.grok.com"} <= set(PROFILE.hosts)
     assert "XAI_API_KEY" in PROFILE.ambient
     assert {sign.fault for sign in PROFILE.signs} == {"unlisted"}
 
