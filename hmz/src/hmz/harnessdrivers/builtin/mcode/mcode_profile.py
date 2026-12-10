@@ -7,11 +7,11 @@ from hmz.model.accounts import Asked, Way
 
 __all__ = ["EFFORTS", "PROFILE"]
 
-#: What MiniMax Code calls a reasoning effort, hardest first, as 0.5.9's own model table writes
-#: them for the one model of its own that takes any: `max`, `xhigh`, `high`, `medium` and
-#: `low`, beside a `default` that is the absence of one and so is not a rung here. Its other
-#: models take none at all, and are refused a turn given `--effort` rather than run at some
-#: other strength -- which is why what a model takes is the catalogue's to say, per model.
+#: What MiniMax Code calls a reasoning effort, hardest first, as 0.8.7's own model table writes
+#: them for the models of its own that take any: `max`, `xhigh`, `high`, `medium` and `low`,
+#: beside a `default` that is the absence of one and so is not a rung here. Its other models
+#: take none at all, and are refused a turn given `--effort` rather than run at some other
+#: strength -- which is why what a model takes is the catalogue's to say, per model.
 EFFORTS = ("max", "xhigh", "high", "medium", "low")
 
 #: The MCP servers a project's `.mcp.json` has a CLI spawn over stdio, and the command one
@@ -31,7 +31,8 @@ PROFILE = Profile(
     # Its agent service in each of the three places it is served from, which is where a
     # sign-in is refreshed, where the managed models answer and where its own permission
     # check and web search go; its API in both regions, where a key's turns go; and the
-    # account pages a sign-in is made on. Read off 0.5.9's own bundle.
+    # account pages a sign-in is made on. Read off 0.5.9's own bundle, and unchanged in
+    # 0.8.7's.
     hosts=(
         "agent.minimax.io",
         "agent.minimaxi.com",
@@ -98,7 +99,10 @@ PROFILE = Profile(
     # `MCODE_GATEWAY_URL` is not read by the CLI at all -- the URL a gateway way is given
     # is written into `config.yaml` -- but it is kept with the account, and listed here
     # so that a turn fenced off the network is still let through to the endpoint it was
-    # pointed at, which a variable ending `_URL` is how `reachable` is told of.
+    # pointed at, which a variable ending `_URL` is how `reachable` is told of. Since 0.8.5
+    # `MINIMAX_PROFILE` picks the data directory -- and so the account -- among
+    # `~/.minimax-<name>`; below `MINIMAX_DATA_DIR`, which a turn under a provider is given,
+    # but one left in a shell is a different account all the same, so it goes with the rest.
     ambient=(
         "MAVIS_REGION",
         "MCODE_API_BASE_URL",
@@ -109,6 +113,7 @@ PROFILE = Profile(
         "MCODE_REGION",
         "MINIMAX_API_KEY",
         "MINIMAX_CN_API_KEY",
+        "MINIMAX_PROFILE",
     ),
     # What it says when a turn stops on its sign-in, which none of the shared signs read:
     # `Sign in to MiniMax to use Agent features`, before a turn has started, and a managed

@@ -13,16 +13,16 @@ if TYPE_CHECKING:
 
 __all__ = ["MODELS", "read"]
 
-#: MiniMax's own models as MiniMax Code 0.5.9's table has them, each with the rungs it takes.
+#: MiniMax's own models as MiniMax Code 0.8.7's table has them, each with the rungs it takes.
 #: `mcode provider list` lists what has been added to it and nothing of its own -- the two
 #: MiniMax sources it lists always come back with no models -- so these are written down here,
-#: as its `--model` takes them. Only one of them takes a rung at all; the others are refused a
-#: turn given one, and are offered at none.
+#: as its `--model` takes them. M4 and M3.1-Flash take the rungs; M3 is refused a turn given
+#: one, and is offered at none. 0.8.x dropped M2.7 and the Flash preview from the table, and
+#: refuses `--effort` for a model the table has not got.
 MODELS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("minimax/MiniMax-M4", ("max", "xhigh", "high", "medium", "low")),
     ("minimax/MiniMax-M3", ()),
-    ("minimax/MiniMax-M3.1-Flash-Preview", ("max", "xhigh", "high", "medium", "low")),
-    ("minimax/MiniMax-M2.7", ()),
-    ("minimax/MiniMax-M2.7-highspeed", ()),
+    ("minimax/MiniMax-M3.1-Flash", ("max", "xhigh", "high", "medium", "low")),
 )
 
 

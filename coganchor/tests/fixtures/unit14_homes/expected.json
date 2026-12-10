@@ -721,6 +721,282 @@
   "error": "Unrecoverable",
   "left": []
  },
+ "mcode": {
+  "argv": [],
+  "at_left": false,
+  "built": {
+   "background-tasks": {
+    "link": "{root}/user/.minimax/background-tasks"
+   },
+   "config.yaml": {
+    "mode": 420,
+    "text": "permissionMode: smart\n"
+   },
+   "mcp.json": {
+    "mode": 420,
+    "text": "{\n  \"mcpServers\": {\n    \"mine\": {\n      \"command\": \"a\"\n    },\n    \"hmz\": {\n      \"command\": \"hmz\",\n      \"args\": [\n        \"caf\\u00e9\"\n      ]\n    }\n  },\n  \"x\": 1\n}"
+   },
+   "skills": {
+    "dir": true
+   },
+   "v2": {
+    "dir": true
+   },
+   "v2/migration": {
+    "dir": true
+   },
+   "v2/migration/layout-receipt.json": {
+    "mode": 420,
+    "text": "{}\n"
+   },
+   "v2/migration/manifests": {
+    "dir": true
+   },
+   "v2/migration/manifests/a.json": {
+    "mode": 420,
+    "text": "{}\n"
+   },
+   "v2/observability": {
+    "link": "{root}/user/.minimax/v2/observability"
+   },
+   "v2/sessions": {
+    "dir": true
+   },
+   "v2/sessions/2026": {
+    "dir": true
+   },
+   "v2/sessions/2026/12": {
+    "dir": true
+   },
+   "v2/sessions/2026/12/10": {
+    "dir": true
+   },
+   "v2/sessions/2026/12/10/00-00-00-000-session_czE": {
+    "dir": true
+   },
+   "v2/sessions/2026/12/10/00-00-00-000-session_czE/manifest.json": {
+    "mode": 420,
+    "text": "{}\n"
+   },
+   "v2/sessions/2026/12/10/00-00-00-000-session_czE/messages.jsonl": {
+    "mode": 420,
+    "text": "one\n"
+   },
+   "v2/sessions/2026/12/10/00-00-01-000-session_b3Q": {
+    "link": "{root}/user/.minimax/v2/sessions/2026/12/10/00-00-01-000-session_b3Q"
+   },
+   "v2/sqlite": {
+    "link": "{root}/user/.minimax/v2/sqlite"
+   }
+  },
+  "dropped": {
+   "user": {
+    "dir": true
+   },
+   "user/.minimax": {
+    "dir": true
+   },
+   "user/.minimax/background-tasks": {
+    "dir": true
+   },
+   "user/.minimax/config.yaml": {
+    "mode": 420,
+    "mtime": 1600000000000000000,
+    "text": "permissionMode: smart\n"
+   },
+   "user/.minimax/mcp.json": {
+    "mode": 420,
+    "mtime": 1600000000000000000,
+    "text": "{\"mcpServers\": {\"mine\": {\"command\": \"a\"}, \"hmz\": {\"command\": \"old\"}}, \"x\": 1}"
+   },
+   "user/.minimax/v2": {
+    "dir": true
+   },
+   "user/.minimax/v2/migration": {
+    "dir": true
+   },
+   "user/.minimax/v2/migration/layout-receipt.json": {
+    "mode": 420,
+    "mtime": 1600000000000000000,
+    "text": "{}\n"
+   },
+   "user/.minimax/v2/migration/manifests": {
+    "dir": true
+   },
+   "user/.minimax/v2/migration/manifests/a.json": {
+    "mode": 420,
+    "mtime": 1600000000000000000,
+    "text": "{}\n"
+   },
+   "user/.minimax/v2/migration/manifests/b.json": {
+    "mode": 420,
+    "mtime": 1700000000000000000,
+    "text": "{}\n"
+   },
+   "user/.minimax/v2/migration/migration.lock": {
+    "mode": 420,
+    "mtime": 1600000000000000000,
+    "text": "held\n"
+   },
+   "user/.minimax/v2/observability": {
+    "dir": true
+   },
+   "user/.minimax/v2/observability/logs": {
+    "dir": true
+   },
+   "user/.minimax/v2/observability/logs/x.log": {
+    "mode": 420,
+    "mtime": 1600000000000000000,
+    "text": "log\n"
+   },
+   "user/.minimax/v2/observability/logs/y.log": {
+    "mode": 420,
+    "mtime": 1700000000000000000,
+    "text": "more\n"
+   },
+   "user/.minimax/v2/sessions": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026/12": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026/12/10": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026/12/10/00-00-00-000-session_czE": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026/12/10/00-00-00-000-session_czE/manifest.json": {
+    "mode": 420,
+    "mtime": 1600000000000000000,
+    "text": "{}\n"
+   },
+   "user/.minimax/v2/sessions/2026/12/10/00-00-00-000-session_czE/messages.jsonl": {
+    "mode": 420,
+    "mtime": 1700000000000000000,
+    "text": "one\ntwo\n"
+   },
+   "user/.minimax/v2/sessions/2026/12/10/00-00-01-000-session_b3Q": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026/12/10/00-00-01-000-session_b3Q/messages.jsonl": {
+    "mode": 420,
+    "mtime": 1600000000000000000,
+    "text": "other\n"
+   },
+   "user/.minimax/v2/sessions/2026/12/11": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026/12/11/00-00-02-000-session_czI": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026/12/11/00-00-02-000-session_czI/messages.jsonl": {
+    "mode": 420,
+    "mtime": 1700000000000000000,
+    "text": "new\n"
+   },
+   "user/.minimax/v2/sqlite": {
+    "dir": true
+   },
+   "user/.minimax/v2/sqlite/runtime-state.sqlite": {
+    "sqlite": {
+     "sessions": [
+      [
+       "s1"
+      ],
+      [
+       "s2"
+      ]
+     ]
+    }
+   }
+  },
+  "dumps": "{\"variable\":\"MINIMAX_DATA_DIR\",\"default\":\".minimax\",\"rewrites\":[\"config.yaml\",\"mcp.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"v2\",\"background-tasks\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked\",\"{\\\"session\\\": \\\"s1\\\"}\"],[\"hmz.harnessdrivers.builtin.mcode.mcode_agent:_plugged\",\"{\\\"servers\\\": {\\\"hmz\\\": {\\\"command\\\": \\\"hmz\\\", \\\"args\\\": [\\\"caf\\\\u00e9\\\"]}}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "linked": [
+   "background-tasks",
+   "v2"
+  ],
+  "sets": [
+   [
+    "MINIMAX_DATA_DIR",
+    "{at}"
+   ]
+  ]
+ },
+ "mcode-bare": {
+  "argv": [],
+  "at_left": false,
+  "built": {
+   "background-tasks": {
+    "link": "{root}/user/.minimax/background-tasks"
+   },
+   "skills": {
+    "dir": true
+   },
+   "v2": {
+    "dir": true
+   },
+   "v2/sqlite": {
+    "link": "{root}/user/.minimax/v2/sqlite"
+   }
+  },
+  "dropped": {
+   "user": {
+    "dir": true
+   },
+   "user/.minimax": {
+    "dir": true
+   },
+   "user/.minimax/background-tasks": {
+    "dir": true
+   },
+   "user/.minimax/v2": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026/12": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026/12/11": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026/12/11/00-00-02-000-session_czI": {
+    "dir": true
+   },
+   "user/.minimax/v2/sessions/2026/12/11/00-00-02-000-session_czI/messages.jsonl": {
+    "mode": 420,
+    "mtime": 1700000000000000000,
+    "text": "new\n"
+   },
+   "user/.minimax/v2/sqlite": {
+    "dir": true
+   }
+  },
+  "dumps": "{\"variable\":\"MINIMAX_DATA_DIR\",\"default\":\".minimax\",\"rewrites\":[\"config.yaml\",\"mcp.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"v2\",\"background-tasks\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked\",\"{\\\"session\\\": null}\"]],\"records\":[],\"keeps\":\"\"}",
+  "linked": [
+   "background-tasks",
+   "v2"
+  ],
+  "sets": [
+   [
+    "MINIMAX_DATA_DIR",
+    "{at}"
+   ]
+  ]
+ },
+ "mcode-not-json": {
+  "dumps": "{\"variable\":\"MINIMAX_DATA_DIR\",\"default\":\".minimax\",\"rewrites\":[\"config.yaml\",\"mcp.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"v2\",\"background-tasks\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.harnessdrivers.builtin.mcode.mcode_agent:_plugged\",\"{\\\"servers\\\": {}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "error": "Unrecoverable",
+  "left": []
+ },
  "no-merger": {
   "dumps": "{\"variable\":\"CLAUDE_CONFIG_DIR\",\"default\":\".claude\",\"rewrites\":[],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.nowhere:_merge\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
   "error": "ValueError",

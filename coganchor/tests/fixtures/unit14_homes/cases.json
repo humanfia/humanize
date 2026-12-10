@@ -336,5 +336,188 @@
       {"path": "user/.claude/settings.json", "text": "{}\n"}
     ],
     "session": []
+  },
+  {
+    "name": "mcode",
+    "env": {
+      "HOME": "{root}/user"
+    },
+    "virtual": {
+      "variable": "MINIMAX_DATA_DIR",
+      "default": ".minimax",
+      "rewrites": [
+        "config.yaml",
+        "mcp.json"
+      ],
+      "lodges": "skills",
+      "made": [
+        "v2",
+        "background-tasks"
+      ],
+      "merges": [
+        [
+          "hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked",
+          {
+            "session": "s1"
+          }
+        ],
+        [
+          "hmz.harnessdrivers.builtin.mcode.mcode_agent:_plugged",
+          {
+            "servers": {
+              "hmz": {
+                "command": "hmz",
+                "args": [
+                  "café"
+                ]
+              }
+            }
+          }
+        ]
+      ]
+    },
+    "user": [
+      {
+        "path": "user/.minimax/config.yaml",
+        "text": "permissionMode: smart\n"
+      },
+      {
+        "path": "user/.minimax/mcp.json",
+        "text": "{\"mcpServers\": {\"mine\": {\"command\": \"a\"}, \"hmz\": {\"command\": \"old\"}}, \"x\": 1}"
+      },
+      {
+        "path": "user/.minimax/v2/sqlite/runtime-state.sqlite",
+        "sql": [
+          "create table sessions (id text)",
+          "insert into sessions values ('s1')"
+        ]
+      },
+      {
+        "path": "user/.minimax/v2/sessions/2026/12/10/00-00-00-000-session_czE/messages.jsonl",
+        "text": "one\n"
+      },
+      {
+        "path": "user/.minimax/v2/sessions/2026/12/10/00-00-00-000-session_czE/manifest.json",
+        "text": "{}\n"
+      },
+      {
+        "path": "user/.minimax/v2/sessions/2026/12/10/00-00-01-000-session_b3Q/messages.jsonl",
+        "text": "other\n"
+      },
+      {
+        "path": "user/.minimax/v2/migration/manifests/a.json",
+        "text": "{}\n"
+      },
+      {
+        "path": "user/.minimax/v2/migration/layout-receipt.json",
+        "text": "{}\n"
+      },
+      {
+        "path": "user/.minimax/v2/migration/migration.lock",
+        "text": "held\n"
+      },
+      {
+        "path": "user/.minimax/v2/observability/logs/x.log",
+        "text": "log\n"
+      }
+    ],
+    "session": [
+      {
+        "op": "write",
+        "path": "{at}/v2/sessions/2026/12/10/00-00-00-000-session_czE/messages.jsonl",
+        "text": "one\ntwo\n"
+      },
+      {
+        "op": "write",
+        "path": "{at}/v2/sessions/2026/12/11/00-00-02-000-session_czI/messages.jsonl",
+        "text": "new\n"
+      },
+      {
+        "op": "write",
+        "path": "{at}/v2/migration/manifests/b.json",
+        "text": "{}\n"
+      },
+      {
+        "op": "write",
+        "path": "{at}/v2/observability/logs/y.log",
+        "text": "more\n"
+      },
+      {
+        "op": "sql",
+        "path": "{at}/v2/sqlite/runtime-state.sqlite",
+        "sql": [
+          "insert into sessions values ('s2')"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "mcode-bare",
+    "env": {
+      "HOME": "{root}/user"
+    },
+    "virtual": {
+      "variable": "MINIMAX_DATA_DIR",
+      "default": ".minimax",
+      "rewrites": [
+        "config.yaml",
+        "mcp.json"
+      ],
+      "lodges": "skills",
+      "made": [
+        "v2",
+        "background-tasks"
+      ],
+      "merges": [
+        [
+          "hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked",
+          {
+            "session": null
+          }
+        ]
+      ]
+    },
+    "user": [],
+    "session": [
+      {
+        "op": "write",
+        "path": "{at}/v2/sessions/2026/12/11/00-00-02-000-session_czI/messages.jsonl",
+        "text": "new\n"
+      }
+    ]
+  },
+  {
+    "name": "mcode-not-json",
+    "env": {
+      "HOME": "{root}/user"
+    },
+    "virtual": {
+      "variable": "MINIMAX_DATA_DIR",
+      "default": ".minimax",
+      "rewrites": [
+        "config.yaml",
+        "mcp.json"
+      ],
+      "lodges": "skills",
+      "made": [
+        "v2",
+        "background-tasks"
+      ],
+      "merges": [
+        [
+          "hmz.harnessdrivers.builtin.mcode.mcode_agent:_plugged",
+          {
+            "servers": {}
+          }
+        ]
+      ]
+    },
+    "user": [
+      {
+        "path": "user/.minimax/mcp.json",
+        "text": "{\"mcpServers\": [1]}"
+      }
+    ],
+    "session": []
   }
 ]

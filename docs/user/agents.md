@@ -143,7 +143,7 @@ Three harnesses do not report all their models, so Humanize supplies built-in li
 | --- | --- | --- |
 | `dsh` | `deepseek-v4-flash`, `deepseek-v4-pro` | Before any query, and for accounts without a custom endpoint |
 | `qwen` | `qwen3-coder-plus`, `qwen3-coder-flash` | Before any query, and for accounts without a custom endpoint |
-| `mcode` | MiniMax's own models | Appended after the providers you added |
+| `mcode` | `minimax/MiniMax-M4`, `minimax/MiniMax-M3`, `minimax/MiniMax-M3.1-Flash` | Appended after the providers you added |
 
 On startup, the daemon queries in the background every account it has never queried or last queried more than 7 days ago. Set `scan_harnesses = false` in [settings.toml](/reference/settings) to disable background scans. CLI queries time out after 180 seconds, and gateway queries time out after 20 seconds.
 
@@ -151,6 +151,7 @@ On startup, the daemon queries in the background every account it has never quer
 
 - If no coding agent is installed, the terminal says `hmz: No coding agent is installed.`.
 - If no installed agent supports a flow role, the app shows **No harness installed here can fill it.**
+- MiniMax Code needs version 0.8.1 or later. It runs with `--no-ptc`, so its tools show as themselves rather than inside one `run_code` script. If it answers with a different model than the one asked for, the chat shows a notice naming both. Its sessions stay in `~/.minimax/v2`: a turn works on its own copy of the session it carries on, and what it writes there is copied back when the turn ends.
 - If a CLI has reported no models yet, the terminal says so under its empty model list; select **Refresh models** to query it.
 - When nothing is saved for a chat or a role, the terminal never selects `litellm` by itself, and selects `dsh` only when its key is set.
 - In the terminal, changing `CLI` clears both `Account` and `Model`, and picking a model sets its highest effort unless the effort already set still applies.

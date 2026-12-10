@@ -1,7 +1,8 @@
 # ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
 # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
 # {source:name} is a value known only at run time: {arg:<option>} an option of the command line,
-# {client:...} what a client asks over the control socket, {target:...} a target it names.
+# {client:...} what a client asks over the control socket, {target:...} a target it names,
+# {harness:home} a harness's real home, where its variable moves it or else its default under ${HOME}.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: coganchor
@@ -73,6 +74,8 @@ filesystem:
     - ${TMPDIR}/hmz.*/*  # a staged copy of a `--map` credential, mode 0600
     - "{fence:tmp}/hmz.*/"  # the same, inside a fence: under its scratch
     - "{fence:tmp}/hmz.*/*"
+    - ${TMPDIR}/hmz.*/v2/**  # a virtual home of MiniMax Code's (`mcode`): its runtime state made the home's own, the migrations and the session a turn carries on copied in, the rest linked
+    - "{harness:home}/v2/sqlite/"  # the same: where its databases are, made where the home's v2 link led -- the harness's real home, or where its sessions are kept -- before that link is replaced
     - "{arg:map}.coganchor-*"  # a rename or link across filesystems between a path of a `--map` pair (either side, or beneath it) and one beside it: copied, then renamed into place
     - "{arg:redirect}.coganchor-*"
     - "{fence:tmp}/"  # mode 0700
@@ -94,6 +97,8 @@ filesystem:
     - ${TMPDIR}/hmz.*/  # staged credentials; the directory of a turn with `--callbacks`, with everything in it, as the turn ends
     - /tmp/hmz.*/  # a native turn's directory on the target, as its relay ends
     - "{fence:tmp}/hmz.*/"  # the staged credentials of a fenced turn, as it ends
+    - ${TMPDIR}/hmz.*/v2  # a virtual home of MiniMax Code's: the link to the real home's runtime state, replaced by a directory of the home's own
+    - ${TMPDIR}/hmz.*/v2/migration/migration.lock*  # the same: a migration lock copied in with the migrations
     - "{arg:map}"  # the source of such a rename, once copied into place
     - "{arg:redirect}"
     - "{arg:socket}"

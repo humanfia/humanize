@@ -182,6 +182,7 @@ def test_a_turn_is_exec_with_the_prompt_on_stdin(
         "stream-json",
         "--input",
         "-",
+        "--no-ptc",
         "--cwd",
         str(tmp_path),
         "--model",
@@ -251,6 +252,51 @@ def test_a_turn_reads_its_events_and_cost(spawner: Spawner, tmp_path: Path) -> N
     }
     assert session.id == "s-1"
     assert session.named == "s-1"
+
+
+def test_a_replaced_model_is_a_notice(spawner: Spawner, tmp_path: Path) -> None:
+    turn = _turn(inputTokens=3)
+    turn.insert(
+        -1,
+        {
+            "type": "model.replaced",
+            "requestedModel": {"providerId": "minimax", "modelId": "MiniMax-M4"},
+            "actualModel": {"providerId": "minimax", "modelId": "MiniMax-M3-0101"},
+            "tier": "runtime_fallback",
+            "reason": "requested_model_not_in_runtime_catalog",
+        },
+    )
+    spawner.answering(turn)
+    events = list(_mcode().new(tmp_path).stream("go"))
+    notices = [one.text for one in events if one.kind == "notice"]
+    assert notices == [
+        (
+            "mcode ran minimax/MiniMax-M3-0101 instead of minimax/MiniMax-M4 "
+            "(requested model not in runtime catalog)"
+        )
+    ]
+    assert events[-1].tokens == {"minimax/MiniMax-M3-0101": 3}
+
+
+def test_a_replacement_naming_the_same_model_says_nothing(
+    spawner: Spawner, tmp_path: Path
+) -> None:
+    same = {"providerId": "minimax", "modelId": "MiniMax-M3"}
+    turn = _turn()
+    turn.insert(
+        -1, {"type": "model.replaced", "requestedModel": same, "actualModel": same}
+    )
+    turn.insert(
+        -1,
+        {
+            "type": "model.replaced",
+            "requestedModel": same,
+            "actualModel": {"modelId": "MiniMax-M3"},
+        },
+    )
+    spawner.answering(turn)
+    events = list(_mcode().new(tmp_path).stream("go"))
+    assert not [one for one in events if one.kind == "notice"]
 
 
 def test_the_next_turn_carries_the_session_on(spawner: Spawner, tmp_path: Path) -> None:
