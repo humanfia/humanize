@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 import tomllib
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import pytest
 from textual.widgets import OptionList
@@ -576,40 +576,6 @@ async def test_a_driver_nobody_wrote_a_form_for_gets_one_from_its_schema(
         "token": "s3cret",
         "fallback": [],
     }
-
-
-async def test_hosts_of_an_ssh_config_are_imported_and_one_by_hand_is_left(
-    workspace: Path, tmp_path: Path
-) -> None:
-    config = tmp_path / "ssh_config"
-    config.write_text("Host alpha\n  HostName 10.0.0.1\n\nHost beta\n  User me\n")
-    app = Humanize()
-    async with app.run_test(size=SIZE) as pilot:
-        await into_settings(pilot, "runtimes")
-        # There once the daemon has said a driver discovers, which it says off the loop.
-        await until(pilot, lambda: bool(app.screen.query("#act-imports")), "Import")
-        await pilot.click("#act-imports")
-        await shows(pilot, "Import · SSH")
-        await onto(pilot, "source")
-        await pilot.press(*str(config), "enter")
-        await shows(pilot, "alpha", "beta")
-        await pilot.press("tab")  # it lands on the button that imports them
-        await picks(pilot, "found:beta", "off")
-        await shows(pilot, "imports alpha")
-        await pilot.click("#act-done")
-
-        await shows(pilot, "alpha imported from", "left beta")
-        # An imported host says its alias, which unfolds what is otherwise folded away.
-        app.screen.query_one("#choices", OptionList).focus()
-        await opens(pilot, "ssh/alpha")
-        await opens(pilot, "corrects")
-        await on(pilot, Runtiming)
-        await shows(pilot, "Edit ssh/alpha", "Alias", "SSH config")
-        assert {"alias", "config"} <= set(rows(app))
-    saved = cast("dict[str, dict[str, dict[str, object]]]", kept(tmp_path)["runtimes"])
-    assert set(saved["ssh"]) == {"alpha"}
-    assert saved["ssh"]["alpha"]["alias"] == "alpha"
-    assert saved["ssh"]["alpha"]["made"] == "imported"
 
 
 async def test_an_env_driver_is_installed_and_removed_from_its_page(

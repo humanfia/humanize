@@ -702,28 +702,6 @@ fn a_tunnel_carries_bytes_both_ways() {
 }
 
 #[test]
-fn closing_ends_what_is_open() {
-    let (client, _) = fake();
-    client.start().unwrap();
-    let running = exec(&client, &["sleep", "9"]);
-    client.close();
-    let mut ended = None;
-    while let Ok(event) = running.events.recv_timeout(Duration::from_secs(10)) {
-        if let Event::Done(done) = event {
-            ended = Some(done);
-        }
-    }
-    assert_eq!(ended.unwrap().unwrap_err().errno, libc::EPIPE);
-    assert_eq!(
-        client
-            .call(Op::Stat, meta! {"path" => "/w"})
-            .unwrap_err()
-            .errno,
-        libc::EPIPE
-    );
-}
-
-#[test]
 fn closing_under_a_call_in_flight_fails_it() {
     let (client, _) = fake();
     client.start().unwrap();

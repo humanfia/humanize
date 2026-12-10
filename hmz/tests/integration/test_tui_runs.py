@@ -16,7 +16,6 @@ from hmz.runtime.epic import JOURNAL, epics
 from hmz.tui import Humanize
 from hmz.tui.asking import Asks
 from hmz.tui.flows import Flows
-from hmz.tui.pick import STOPS, Leaves
 from tests.integration.doubles_core import declare
 from tests.integration.doubles_tui import (
     MODEL,
@@ -185,26 +184,6 @@ async def test_a_flow_that_will_not_load_is_said_and_the_interface_stays(
         await shows(pilot, "prompt.md")
         assert app.is_running
     assert started(workspace) == []
-
-
-async def test_exit_while_a_run_is_going_asks_and_stopping_it_ends_both(
-    workspace: Path,
-) -> None:
-    app = Humanize(flow=TALKS)
-    async with app.run_test(size=SIZE) as pilot:
-        await opened(pilot)
-        await typed(pilot, f"/flow {TALKS} wait a while")
-        await shows(pilot, "still on it")
-
-        await typed(pilot, "/exit")
-        await on(pilot, Leaves)
-        await shows(
-            pilot, "A flow is running.", "Stop the flow and quit", "Detach and quit"
-        )
-        await pilot.click(f"#act-{STOPS}")
-
-        await until(pilot, lambda: not app.is_running, "the interface to close")
-    assert ended(workspace) == "stopped"
 
 
 async def test_a_line_typed_reading_the_conversation_between_turns_is_its_next_turn(

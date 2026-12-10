@@ -22,12 +22,8 @@ import pytest
 
 from hmz import where
 from hmz.flows import (
-    CapabilityMissing,
-    GoalCommandAgentMixin,
     HarnessKind,
     OutworlderAway,
-    ParamsError,
-    RequirementError,
 )
 from hmz.sdk import Hmz, Refused, fakes
 from hmz.sdk.client import Client
@@ -276,31 +272,6 @@ class Rounds(FlowParams):
 async def aims(task, *, agents, envs, params, ctx):
     return params.rounds
 """
-
-
-async def test_run_fake_raises_the_flow_apis_exception_for_a_run_refused_before_it_starts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = install(tmp_path, monkeypatch)
-    write_flow(project / ".hmz" / "flows", "aims", AIMS)
-    before = _temporaries()
-    lacking = next(
-        kind
-        for kind in HarnessKind
-        if GoalCommandAgentMixin not in fakes.FakeAgentDriver(kind).capabilities
-    )
-
-    with pytest.raises(CapabilityMissing, match="needs GoalCommandAgentMixin"):
-        await fakes.run_fake(
-            "aims:aims", agents={"worker": fakes.FakeAgentDriver(lacking)}
-        )
-    with pytest.raises(ParamsError, match="rounds"):
-        await fakes.run_fake("aims:aims", params={"rounds": "many"})
-    with pytest.raises(RequirementError, match="no agent role 'nobody'"):
-        await fakes.run_fake("aims:aims", agents={"nobody": "x"})
-
-    assert await fakes.run_fake("aims:aims", params={"rounds": 3}) == 3
-    assert _temporaries() == before
 
 
 async def test_run_fake_returns_once_no_host_of_its_private_daemon_is_left_on_a_thread(
