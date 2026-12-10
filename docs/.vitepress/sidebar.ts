@@ -36,6 +36,7 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
       collapsed: false,
       items: [
         { text: 'Plug in your own env driver', link: '/tutorials/custom-env-driver' },
+        { text: 'Plug in your own coding agent CLI', link: '/tutorials/custom-harness-driver' },
       ],
     },
   ],
