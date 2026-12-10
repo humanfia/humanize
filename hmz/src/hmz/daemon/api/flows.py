@@ -163,6 +163,16 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
     Raises:
       RpcError: 404, if there is no such flow, or it will not load.
     """
+    from hmz import working_in
+
+    # The whole answer is the workspace's: a harness driver in its `.hmz/harnessdrivers/` is
+    # a CLI installed there, and the daemon stands in no workspace of its own to find it in.
+    with working_in(hmz.workspace):
+        return _declared(hmz, name)
+
+
+def _declared(hmz: Any, name: str) -> dict[str, Any]:
+    """:func:`declared`, under the workspace it is asked of."""
     from hmz.runtime.kept import written
 
     try:
@@ -339,8 +349,18 @@ def backends(hmz: Any, here: Any = None) -> dict[str, Any]:
       here: Humanize for the workspace a CLI would be opened in, for whether each may be
         fallen back on there; None for the home.
     """
-    accounts = hmz.accounts
+    from hmz import working_in
+
     here = hmz if here is None else here
+    # Which CLIs are installed is asked where one would be opened: a harness driver of the
+    # workspace's own, in its `.hmz/harnessdrivers/`, is one only there.
+    with working_in(here.workspace):
+        return _backends_of(hmz, here)
+
+
+def _backends_of(hmz: Any, here: Any) -> dict[str, Any]:
+    """:func:`backends`, under the workspace a CLI would be opened in."""
+    accounts = hmz.accounts
 
     def models(cli: str, name: str) -> list[dict[str, Any]]:
         return [
