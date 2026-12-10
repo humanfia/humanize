@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from typing import TYPE_CHECKING, Any
 
@@ -164,6 +165,19 @@ def test_a_turn_is_one_run_reading_the_prompt_on_stdin(
         ("text", "all done"),
         ("result", "all done"),
     ]
+
+
+def test_every_turn_keeps_its_session_in_the_database_its_driver_reads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("OPENCODE_DB", "/elsewhere/mine.db")
+    spawned = spawning(monkeypatch, opening=_TURN)
+    agent = _agent()
+    heard(agent)
+
+    _turn(agent.new(tmp_path))
+
+    assert (spawned[0].env or {})["OPENCODE_DB"] == "opencode.db"
 
 
 def test_a_turn_reports_what_every_step_cost(
@@ -590,7 +604,11 @@ def test_the_flows_skills_are_named_in_its_config_and_nothing_is_mounted(
     assert first["skills"]["paths"] == ["/theirs", str(skill)]
     assert "mcp" not in first
     # Carrying none, the variable is the user's own, as it was.
-    assert spawned[1].env is None
+    again = spawned[1].env or {}
+    assert (
+        again.get("OPENCODE_CONFIG_CONTENT", os.environ["OPENCODE_CONFIG_CONTENT"])
+        == (os.environ["OPENCODE_CONFIG_CONTENT"])
+    )
     assert list(work.iterdir()) == []
 
 

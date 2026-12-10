@@ -15,9 +15,13 @@ from hmz.model.accounts import Asked, Way
 __all__ = ["KEYS", "PROFILE", "VARIANTS", "opencoded"]
 
 #: What opencode and mimocode call a reasoning effort: a variant of the model, given as
-#: `--variant`, and provider-specific. These are the ones the models they front take; a
-#: provider with no variants of its own takes the flag and ignores it.
-VARIANTS = ("xhigh", "high", "medium", "low", "minimal")
+#: `--variant`, and model-specific -- each model's own are in its catalogue entry, from
+#: models.dev or the config, and `models --verbose` lists them (`read_models` in
+#: :mod:`.opencode_driver`, which narrows a model to these). This is every one the models
+#: they front take, hardest first: `max` on the Anthropic-shaped ones, `none` on the OpenAI-
+#: shaped ones that can be told not to think (opencode 1.19.6, mimocode 0.1.18). A model with
+#: no variant of that name takes the flag and ignores it.
+VARIANTS = ("max", "xhigh", "high", "medium", "low", "minimal", "none")
 
 #: What an opencode project starts, under either of its names for its config: the MCP
 #: servers it spawns, the npm plugins it installs and loads, its formatters and its language

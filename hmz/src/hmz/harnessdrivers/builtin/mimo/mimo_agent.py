@@ -43,6 +43,11 @@ class MimoCodeSession(OpencodeSession):
     command: ClassVar[str] = "mimo"
     permits: ClassVar[str] = "MIMOCODE_PERMISSION"
     configures: ClassVar[str] = "MIMOCODE_CONFIG_CONTENT"
+    # Its database under its own name. Its builds keep to it unless told otherwise -- its
+    # `MIMOCODE_DISABLE_CHANNEL_DB` is on unless set to `0` (0.1.18) -- but an exported
+    # `MIMOCODE_DB` still moves it, so it is said here as opencode's is.
+    stores: ClassVar[str] = "MIMOCODE_DB"
+    database: ClassVar[str] = "mimocode.db"
     builtins: ClassVar[tuple[tuple[str, str], ...]] = (
         *OpencodeSession.builtins,
         (
@@ -71,11 +76,21 @@ class MimoCodeSession(OpencodeSession):
 
         And under a gateway account, the model this turn is of as the one its provider lists:
         see :meth:`_gateway`.
+
+        And its web search, where the agent is to have it. Since 0.1.17 mimocode offers its
+        `websearch` and `codesearch` tools only where `MIMOCODE_ENABLE_EXA` is set, so a
+        permission table allowing them allows nothing on its own: the variable is what puts
+        them in front of the model. Left alone everywhere else -- unsaid, the turn has whatever
+        the person at this machine has set, and denied, the table takes them away whatever
+        the variable says.
         """
         environment = dict(super()._environment())
-        fence = self._agent.config.fence
+        config = self._agent.config
+        fence = config.fence
         if fence is not None and not fence.allows(Path.home() / ".claude.json"):
             environment["MIMOCODE_DISABLE_CLAUDE_CODE"] = "1"
+        if config.web_search:
+            environment["MIMOCODE_ENABLE_EXA"] = "1"
         if served := self._gateway():
             environment[_MODEL] = served
         return environment
