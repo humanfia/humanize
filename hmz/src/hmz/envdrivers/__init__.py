@@ -58,7 +58,7 @@ from collections.abc import (
 )
 from typing import Literal, Protocol, TypeAlias, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 from pydantic.json_schema import (
     SkipJsonSchema,  # noqa: TC002 -- pydantic reads it at run time
 )
@@ -261,6 +261,8 @@ class Sandbox(BaseModel):
         workdir has on the machine. What a machine whose files may be this machine's own at
         the same paths needs -- a running container holding a directory of this one -- where
         a mirror at that path would be the directory itself.
+      path: Directories put ahead of the target's resolved `PATH` for native CLIs, in order,
+        each absolute or `~`/`~/...` without `:` or control characters.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -272,6 +274,19 @@ class Sandbox(BaseModel):
     managed: bool = True
     placement_harness: Literal["auto", "env", "machine"] = "auto"
     mirrored: bool = False
+    path: tuple[str, ...] = ()
+
+    @field_validator("path")
+    @classmethod
+    def _path(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for entry in value:
+            valid_root = entry == "~" or entry.startswith(("/", "~/"))
+            if not valid_root or set(entry) & set(':\n\r\0"'):
+                raise ValueError(
+                    f"invalid target path {entry!r}; expected an absolute or ~/ path "
+                    "without a colon"
+                )
+        return value
 
 
 class Check(BaseModel):

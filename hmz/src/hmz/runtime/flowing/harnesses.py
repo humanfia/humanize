@@ -346,7 +346,9 @@ class FlowHarness:
         #: and why not where it has not; and whether it can hold each kind of fence, by its
         #: target and whether the fence leaves the network on. Asked once apiece, since asking
         #: is reaching the machine, and one at a time.
-        self._has: dict[str, tuple[type[HarnessError], str] | None] = {}
+        self._has: dict[
+            tuple[str, tuple[str, ...]], tuple[type[HarnessError], str] | None
+        ] = {}
         self._fences: dict[tuple[str, bool], tuple[type[HarnessError], str] | None] = {}
         self._asking = asyncio.Lock()
 
@@ -845,9 +847,10 @@ class FlowHarness:
         """
         at = spelled(placement.driver, placement.provider)
         async with self._asking:
-            if anchor.target not in self._has:
-                self._has[anchor.target] = await self._has_cli(anchor, at)
-            why = self._has[anchor.target]
+            has_key = (anchor.target, anchor.target_paths)
+            if has_key not in self._has:
+                self._has[has_key] = await self._has_cli(anchor, at)
+            why = self._has[has_key]
             if why is not None or fence is None or fence.open:
                 return why
             key = (anchor.target, fence.online)

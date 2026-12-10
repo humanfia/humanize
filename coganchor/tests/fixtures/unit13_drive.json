@@ -65,8 +65,32 @@
     "argv": [
      "/bin/sh",
      "-c",
-     "command -v -- \"$1\" 2>/dev/null || exit 127",
+     "\nmark=__HMZ_LOGIN_PATH__\nshell=${SHELL:-}\nif [ -z \"$shell\" ] && command -v getent >/dev/null 2>&1; then\n  shell=$(getent passwd \"$(id -un 2>/dev/null || id -u)\" 2>/dev/null | cut -d: -f7)\nfi\ncase $shell in\n  /*) [ -x \"$shell\" ] || shell=/bin/sh ;;\n  *) shell=/bin/sh ;;\nesac\nlogin=\nif [ \"$shell\" != /bin/sh ] || [ -r \"$HOME/.profile\" ] || [ -r /etc/profile ]; then\n  probe=\"exec /bin/sh -c 'printf %s%s%s $mark \\\"\\$PATH\\\" $mark'\"\n  out=$(\"$shell\" -lc \"$probe\" </dev/null 2>/dev/null || :)\n  case $out in\n    *\"$mark\"*\"$mark\"*)\n      rest=${out#*\"$mark\"}\n      login=${rest%%\"$mark\"*}\n      ;;\n  esac\nfi\nprintf 'inherited=%s\\nlogin=%s\\nhome=%s\\n' \"${PATH:-}\" \"$login\" \"${HOME:-}\"\n",
+     "humanize"
+    ],
+    "program": null,
+    "cwd": "/coganchor-native",
+    "env": {},
+    "tty": false,
+    "winsize": null,
+    "fence": null
+   },
+   "stdin": "",
+   "stdout": "696e686572697465643d2f7573722f62696e3a2f62696e3a2f7573722f7362696e3a2f7362696e0a6c6f67696e3d0a686f6d653d2f746d702f686d7a2d756e697431332f686f6d650a",
+   "stderr": "",
+   "result": {
+    "exit_code": 0
+   },
+   "error": null
+  },
+  {
+   "request": {
+    "argv": [
+     "/bin/sh",
+     "-c",
+     "PATH=$1; export PATH; command -v -- \"$2\" 2>/dev/null || exit 127",
      "humanize",
+     "/usr/bin:/bin:/usr/sbin:/sbin:/tmp/hmz-unit13/home/.local/bin:/tmp/hmz-unit13/home/.cargo/bin:/opt/homebrew/bin:/usr/local/bin",
      "/bin/sh"
     ],
     "program": null,
@@ -271,6 +295,7 @@
      "HUMANIZE=0.0.0",
      "HUMANIZE_TARGET=local:/tmp/hmz-unit13/target",
      "HUMANIZE_WORKSPACE=/coganchor-native",
+     "PATH=/usr/bin:/bin:/usr/sbin:/sbin:/tmp/hmz-unit13/home/.local/bin:/tmp/hmz-unit13/home/.cargo/bin:/opt/homebrew/bin:/usr/local/bin",
      "/bin/sh",
      "-c",
      "printf %s \"$REFRESHED\" > \"$CODEX_HOME/auth.json.tmp\" && mv \"$CODEX_HOME/auth.json.tmp\" \"$CODEX_HOME/auth.json\"; mkdir -p \"$CODEX_HOME/sessions\" && echo turn > \"$CODEX_HOME/sessions/one.jsonl\"; cat; echo \"to stderr\" >&2; exit 3"

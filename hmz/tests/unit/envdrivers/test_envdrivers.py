@@ -268,6 +268,18 @@ def test_a_sandbox_crosses_as_json(target: str) -> None:
 
     assert Sandbox.model_validate_json(sandbox.model_dump_json()) == sandbox
 
+    with_path = Sandbox(
+        handle="h",
+        target=target,
+        workdir="/w",
+        path=("~/.local/bin", "/opt/tools/bin"),
+    )
+    assert Sandbox.model_validate_json(with_path.model_dump_json()) == with_path
+
+    for bad in ("relative", "/a:/b", "/bad\npath"):
+        with pytest.raises(pydantic.ValidationError):
+            Sandbox(handle="h", target=target, workdir="/w", path=(bad,))
+
 
 def test_a_check_crosses_as_json() -> None:
     check = Check(ok=False, message="no daemon", resources=None)

@@ -119,3 +119,22 @@ async def test_an_unmanaged_machine_not_said_mirrored_is_mirrored_at_its_own_pat
 
     assert isinstance(placed, AnchoredConfig)
     assert placed.anchor.shadow is None
+
+
+async def test_a_sandboxes_path_is_carried_into_its_anchors_target_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    box = Sandbox(
+        handle="h",
+        target="ssh://hpc",
+        workdir="/srv/x",
+        managed=False,
+        path=("~/.local/bin", "/opt/tools/bin"),
+    )
+    machine, _ = _machine(monkeypatch, box)
+    await machine.absolute(PurePosixPath("/srv/x"))
+
+    placed = machine.placement(PurePosixPath("/srv/x")).machine
+
+    assert isinstance(placed, AnchoredConfig)
+    assert placed.anchor.target_paths == ("~/.local/bin", "/opt/tools/bin")

@@ -355,10 +355,16 @@ against the turn's *cwd* where it has one.
 
 *--native*
 	Run the program found on the target's login PATH instead of the harness
-	machine's; requires *--harness local*. Credential files carried to the
-	target live in a mode 0700 directory of the turn removed when it exits.
-	On an edge whose server side the cog is, S3 serves each *--project*
-	directory in the order given, then *--tell*, as bucket *e*_index_.
+	machine's; requires *--harness local*. The target's login shell is probed
+	once for its PATH and merged after any inherited directories absent from
+	it, falling back to the inherited PATH with common user and system
+	directories (*$HOME/.local/bin*, *$HOME/.cargo/bin*, */opt/homebrew/bin*,
+	*/usr/local/bin*, */usr/bin*, */bin*) appended when the probe fails or
+	omits them; that resolved PATH is used both to locate the program and to
+	run it. Credential files carried to the target live in a mode 0700
+	directory of the turn removed when it exits. On an edge whose server side
+	the cog is, S3 serves each *--project* directory in the order given, then
+	*--tell*, as bucket *e*_index_.
 
 *--hush* _name_
 	Repeatable, under *--native*; no *=*. A file of the program's home not
@@ -397,6 +403,14 @@ against the turn's *cwd* where it has one.
 	*PATH*, in the order given, on the machine the agent runs on: the
 	harness's, or under *--native* the target's, ahead of the *PATH* a
 	command run there is given. Under *--native* a fenced program may also
+	write it.
+
+*--target-path* _dir_
+	Repeatable, under *--native*; absolute, *~*, or *~/*_path_, without *:*
+	or control characters. A directory put ahead of the target's resolved
+	*PATH* (after *--callbacks* and *--path*), in the order given, searched
+	when locating the native CLI and passed to the program; a leading *~* is
+	expanded against the target's *HOME*. A fenced program may read it, never
 	write it.
 
 *--callbacks*

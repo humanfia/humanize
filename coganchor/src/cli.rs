@@ -208,6 +208,9 @@ pub struct CogArgs {
     /// A directory put first on the agent's PATH, on the machine it runs on; repeatable.
     #[arg(long = "path", value_name = "DIR")]
     pub paths: Vec<String>,
+    /// A directory put ahead of the target's resolved PATH (native, read-only under fence); repeatable.
+    #[arg(long = "target-path", value_name = "DIR")]
+    pub target_paths: Vec<String>,
     /// Give the turn a callback token, its variable and a directory of its own on its PATH.
     #[arg(long)]
     pub callbacks: bool,
