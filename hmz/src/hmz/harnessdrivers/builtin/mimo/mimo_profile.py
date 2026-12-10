@@ -7,7 +7,7 @@ ways an account of it is made.
 
 from __future__ import annotations
 
-from hmz.harnessdrivers import Profile
+from hmz.harnessdrivers import Profile, Sign
 from hmz.harnessdrivers.builtin.opencode.opencode_profile import VARIANTS, opencoded
 from hmz.model.accounts import Asked, Way
 
@@ -35,11 +35,18 @@ PROFILE = Profile(
         "api.deepseek.com",
         # Where its native binary is fetched from. Since 0.1.16 the npm package is a Node
         # launcher and nothing more: its install fetches the binary for this platform into
-        # the package's own `vendor/`, and a launch that finds none there fetches it then --
-        # which a turn whose network is cut can do only through here (0.1.18).
+        # the package's own `vendor/`, and a launch that finds none there fetches it then.
+        # Not a turn's launch, though: the package is an install, which no turn may write
+        # to, so the fetch fails there (`EACCES` on `vendor/`) -- see `signs`.
         "mimocode.cnbj1.mi-fds.com",
     ),
-    installs="npm i -g @mimo-ai/cli",
+    # The install's own fetch of the binary is best-effort and gives up quietly, after
+    # fifteen minutes of a slow mirror (seen from Linux on 0.1.18); a first `mimo` outside
+    # any turn finishes it.
+    installs="npm i -g @mimo-ai/cli && mimo --version",
+    # A launcher whose install never fetched the binary, started inside a turn: it is not
+    # installed yet, whatever `which mimo` says, rather than a failure to wait out.
+    signs=(Sign("missing", r"Failed to install MiMoCode binary"),),
     # No preload: what `mimo` is installed as is that launcher, and what it starts is a Bun
     # executable with its runtime compiled in, as opencode's is, which reads neither
     # `NODE_OPTIONS` nor `BUN_OPTIONS` (traced on 0.1.18). A preload would watch the launcher

@@ -71,7 +71,7 @@ Every harness is a harness driver: each below is one of Humanize's own, a packag
 | `omp` | Oh My Pi | `oh-my-pi` | `OhMyPiAgent` | `curl -fsSL https://omp.sh/install \| sh` |
 | `qwen` | Qwen Code | `qwen-code` | `QwenCodeAgent` | `npm i -g @qwen-code/qwen-code` |
 | `opencode` | OpenCode |  | `OpenCodeAgent` | `npm i -g opencode-ai` |
-| `mimo` | MiMo Code | `mimocode`, `mimo-code` | `MiMoCodeAgent` | `npm i -g @mimo-ai/cli` |
+| `mimo` | MiMo Code | `mimocode`, `mimo-code` | `MiMoCodeAgent` | `npm i -g @mimo-ai/cli && mimo --version` |
 | `cursor-agent` | Cursor CLI | `cursor-cli` | `CursorAgent` | `curl https://cursor.com/install -fsS \| bash` |
 | `mcode` | MiniMax Code | `minimax`, `minimax-code` | `MiniMaxCodeAgent` | `npm i -g @minimax-ai/code` |
 | `devin` | Devin CLI | `devin-cli` | `DevinAgent` | `curl -fsSL https://cli.devin.ai/install.sh \| bash` |

@@ -24,7 +24,7 @@ Humanize names an agent by its installed command and offers it when that command
 | `grok` | Grok Build | `grok-build`, `grokbuild` | `npm i -g @xai-official/grok` |
 | `kimi` | Kimi Code | `kimi-code` | `npm i -g @moonshot-ai/kimi-code`, and the `hmz[kimi]` extra |
 | `mcode` | MiniMax Code | `minimax`, `minimax-code` | `npm i -g @minimax-ai/code` |
-| `mimo` | MiMo Code | `mimocode`, `mimo-code` | `npm i -g @mimo-ai/cli` |
+| `mimo` | MiMo Code | `mimocode`, `mimo-code` | `npm i -g @mimo-ai/cli && mimo --version` |
 | `omp` | Oh My Pi | `oh-my-pi` | `curl -fsSL https://omp.sh/install \| sh` |
 | `opencode` | OpenCode | | `npm i -g opencode-ai` |
 | `pi` | Pi | | `npm i -g @earendil-works/pi-coding-agent` |

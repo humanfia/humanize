@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import fence, providers
+from hmz.coganchor import backends, fence, providers
 from hmz.harnessdrivers.builtin.mimo.mimo_agent import (
     MimoCodeAgent,
     MimoCodeAgentConfig,
@@ -309,3 +309,13 @@ def test_the_catalog_is_mimo_s_built_ins_listed_by_mimo_itself(
         ["mimo", "debug", "config"],
         ["mimo", "debug", "skill"],
     ]
+
+
+def test_a_launcher_that_never_fetched_its_binary_is_not_installed() -> None:
+    said = (
+        "Downloading mimo 0.1.18 (mimocode-linux-arm64) from FDS…\n"
+        "Failed to install MiMoCode binary (mimocode-linux-arm64) from FDS: EACCES: "
+        "permission denied, mkdir '/usr/lib/node_modules/@mimo-ai/cli/vendor'\n"
+    )
+
+    assert backends.trouble("mimo", said, status=1) == "missing"
