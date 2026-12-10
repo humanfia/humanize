@@ -306,6 +306,9 @@ def test_what_the_agent_may_do_goes_on_the_command_line(
     argv = spawned[0].args
     assert option(argv, "--approval-mode") == approval
     assert option(argv, "--exclude-tools") == excluded
+    # Its warning about running at `yolo` hushed exactly where the fence holds the grant.
+    hushed = (spawned[0].env or {}).get("QWEN_CODE_SUPPRESS_YOLO_WARNING")
+    assert hushed == ("1" if approval == "yolo" else None)
 
 
 def test_the_effort_is_merged_into_a_copy_of_the_user_s_settings(
@@ -615,6 +618,7 @@ def test_a_folder_folder_trust_has_not_trusted_runs_at_default_said_once(
     assert len(spawned) == 2
     for process in spawned:
         assert option(process.args, "--approval-mode") == "default"
+        assert "QWEN_CODE_SUPPRESS_YOLO_WARNING" not in (process.env or {})
         assert option(process.args, "--allowed-tools") == (
             "run_shell_command,monitor,edit,write_file"
         )

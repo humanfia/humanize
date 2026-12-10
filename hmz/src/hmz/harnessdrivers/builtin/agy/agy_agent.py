@@ -440,10 +440,12 @@ def _carried(model: str) -> bool:
     that effort -- and `agy models` lists those ids, which is what an agent of this backend is
     configured with. It also takes the effort beside the name, as `--effort`, and it is exact
     about which of the two a model wants: a name carrying a rung refuses the flag with `--model
-    <name> conflicts with --effort=<rung>`, a name carrying none but having variants refuses to
-    run without it with `--model <name> requires --effort (available: ...)`, and a model with no
-    variants at all refuses it with `--effort is not supported for model <name>`. All three
-    checked against agy 1.2.2 on 2026-09-15.
+    <name> conflicts with --effort=<rung>`, and a model with no variants at all refuses it with
+    `--effort is not supported for model <name>` -- both checked against agy 1.2.2 on
+    2026-09-15. A name carrying none but having variants refused to run without the flag then;
+    since 1.3.4 it runs at the model's default rung instead, which is the flow's effort
+    silently not asked for unless the flag goes with it. The rungs are agy 1.5.27's six,
+    `xhigh`, `max` and `none` among them since 1.5.20.
 
     So there are two ways of saying one thing rather than a choice between them, and which one
     is right is the model's to say. This reads the name; :meth:`AntigravityCLISession._turn`
@@ -879,6 +881,12 @@ class AntigravityCLISession(StreamSessionBase):
         if (schema := self._shaping) is not None:
             argv += ["--json-schema", json.dumps(schema.model_json_schema())]
         if self._id is not None:
+            # Since agy 1.5.20 an id it has no conversation for is refused before anything
+            # starts -- `conversation "<id>" not found`, exit 1, in a `result` of status
+            # `ERROR` -- where earlier ones started a fresh conversation under a new id and
+            # exited 0. So a conversation gone from under its home (`agy conversations clean`
+            # among the ways) fails the turn saying so, rather than going on as a stranger to
+            # everything said before it. Checked against 1.5.27.
             argv += ["--conversation", self._id]
         # Its flags are Go's, which take the next word whatever it starts with, so a prompt
         # opening with a dash is still a prompt.

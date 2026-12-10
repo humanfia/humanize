@@ -73,9 +73,13 @@ PROFILE = Profile(
     # file rather than from a variable the fence could follow. Then Google's two -- the
     # Gemini API a key way talks to, and Vertex's global endpoint and the token exchange
     # its credentials are refreshed at; a project run in a region of its own goes to
-    # `{region}-aiplatform`, which only `GOOGLE_VERTEX_BASE_URL` would let through. The
-    # Qwen OAuth hosts are gone with Qwen OAuth itself: 0.24.7 refuses `qwen-oauth`
-    # outright, its free tier discontinued on 2026-04-15, so no turn reaches them now.
+    # `{region}-aiplatform`, which only `GOOGLE_VERTEX_BASE_URL` would let through. Last,
+    # Qwen's own subscription (0.29.8): signed in at `auth.qwen.ai` and spoken to at
+    # `api.qwen.ai/compatible-mode/v1`, for the machine's own account signed into it with
+    # `/auth` -- whose turns a fence would otherwise cut off from the only place they go.
+    # Qwen OAuth's hosts are not among them: 0.29.8 takes `--auth-type qwen-oauth` again,
+    # but its free tier was discontinued on 2026-04-15 and a turn on it is refused saying
+    # so, so no turn reaches them.
     hosts=(
         "dashscope.aliyuncs.com",
         "dashscope-intl.aliyuncs.com",
@@ -86,6 +90,8 @@ PROFILE = Profile(
         "generativelanguage.googleapis.com",
         "aiplatform.googleapis.com",
         "oauth2.googleapis.com",
+        "auth.qwen.ai",
+        "api.qwen.ai",
     ),
     installs="npm i -g @qwen-code/qwen-code",
     # A Node script rather than a binary with a runtime inside it. Its entry point starts a
@@ -126,12 +132,15 @@ PROFILE = Profile(
     # And a flow's own skills go beside the user's, in that same home.
     lodges="skills",
     #
-    # No `creds`: what its own sign-in left behind, `oauth_creds.json` and the lock it was
-    # rotated under, is a token 0.24.7 will not run on whatever it holds. Everything an
-    # account of it is runs as variables, so a turn under one needs nothing answered for
-    # it -- and no supervisor to answer it, on a machine that could not run one.
+    # No `creds`: what Qwen OAuth's sign-in left behind, `oauth_creds.json` and the lock it
+    # was rotated under, is a token for a free tier that is gone. The subscription 0.29.8
+    # signs into does leave one, `subscription_credentials.json` -- but naming it here would
+    # put every account of this CLI behind a supervisor answering that path, the key ones
+    # too, and on a Mac that is no account at all. So the subscription is the machine's own
+    # sign-in only, read where `/auth` wrote it: everything a named account of it is runs as
+    # variables, so a turn under one needs nothing answered for it.
     # Every name its `AUTH_ENV_MAPPINGS` reads a key, an endpoint or a model under, for
-    # each of the six `--auth-type`s 0.24.7 takes; the switch and the project the Google
+    # each of the seven `--auth-type`s 0.29.8 takes; the switch and the project the Google
     # SDK beneath its Gemini and Vertex ones reads on its own; and the two plan keys and
     # the auth type its `/auth` and its `settings.json` may name, any of which left in a
     # shell would be taken over the account a turn was asked to run as.
@@ -170,12 +179,15 @@ PROFILE = Profile(
     # given whichever model it names regardless.
     endpoint="OPENAI_BASE_URL",
     ways=(
-        # No sign-in of its own any more. Qwen OAuth's free tier was discontinued on
-        # 2026-04-15, and 0.24.7 refuses `--auth-type qwen-oauth` with that sentence even
-        # holding a token it has not yet seen expire, so `qwen` opened for `/auth` signs
-        # nobody in. What `/auth` offers instead is everything below -- written into the
-        # machine's own `settings.json`, which no account of this one's holds -- so each
-        # is asked here instead, and said on the command line of every turn.
+        # No sign-in of its own. Qwen OAuth's free tier was discontinued on 2026-04-15:
+        # 0.29.8 takes `--auth-type qwen-oauth` as a word again, and answers a turn on it
+        # with that sentence, so there is nothing for it to sign anybody into. The paid
+        # subscription it added beside it, `qwen-subscription`, is a sign-in of its own
+        # whose token is a file under this CLI's home (see `creds` above), which is why it
+        # is the machine's own account and not one offered here. What `/auth` offers
+        # besides is everything below -- written into the machine's own `settings.json`,
+        # which no account of this one's holds -- so each is asked here instead, and said
+        # on the command line of every turn.
         Way(
             name="coding-plan",
             about="an Alibaba Cloud Model Studio Coding Plan",
@@ -233,7 +245,8 @@ PROFILE = Profile(
                 # them. Kept as the variable Qwen Code's own `/auth` reads its default
                 # from, rather than only filled into the command line, because that line
                 # is worked out again from what is kept whenever the account is edited --
-                # and the variable is one the CLI only ever checks is one of its six.
+                # and the variable is one the CLI only ever checks is one of its seven.
+                # Both read `OPENAI_BASE_URL` and `OPENAI_API_KEY` alike (0.29.8).
                 Asked(
                     env="QWEN_DEFAULT_AUTH_TYPE",
                     about=(
@@ -246,6 +259,12 @@ PROFILE = Profile(
             # Said rather than left to be inferred: qwen-code 0.24 given only the two
             # variables answers "No auth type is selected" and takes no turn at all --
             # which is why every way here says its own.
+            #
+            # The `@qwen-code/qwen-code-next` CLI Qwen has announced renames the flags this
+            # driver says (`--approval-mode` to `--permission-mode`, `--exclude-tools` to
+            # `--disallowed-tools`, its tools to PascalCase) and its home's variable to
+            # `QWEN_CONFIG_DIR`. Not published as of 2026-12-10; this is the `qwen` of
+            # `@qwen-code/qwen-code`, checked against 0.29.8.
             args=("--auth-type", "{QWEN_DEFAULT_AUTH_TYPE}"),
         ),
         Way(

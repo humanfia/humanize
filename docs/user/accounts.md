@@ -144,4 +144,5 @@ See [Agents and harnesses](/reference/agents) for the methods each CLI supports,
 - During a turn under an account, Humanize unsets other credential variables from your shell, such as a stray `ANTHROPIC_API_KEY`.
 - You can add a key account before installing its CLI. The account works once you install the CLI.
 - On macOS, a turn or a sign-in under a named account fails for a CLI that stores credential files, which is every built-in CLI except `dsh`, `omp`, `qwen` and `litellm`. The error is `coganchor cog: nothing could supervise it: answering a program's paths needs Linux on x86-64 or aarch64`. Use Local on macOS, or run on Linux.
+- Qwen Code's own subscription sign-in (`qwen-subscription`, chosen in `qwen` with `/auth`) works only as the Local account; a named `qwen` account uses a key or a gateway. Qwen OAuth's free tier has been discontinued and is not offered.
 - To manage accounts from Python, see [The Python SDK](/builder/sdk).

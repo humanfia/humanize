@@ -420,6 +420,12 @@ def _runs(mode: str, *flags: str) -> bool:
     Asked of Codex itself rather than of the kernel, the sandbox being Codex's to start. A
     tenth of a second, and asked once per process by each that wants it.
 
+    The mode goes as `-c sandbox_mode=`, which codex-cli 0.175.0 deprecates outside `codex
+    app-server` and still takes for the keys it calls legacy -- this among them, answered
+    with no notice on either stream, where a key it does not know now fails the command.
+    `codex sandbox` has no flag of its own for the mode: its `-P` takes a permissions
+    profile, whose built-in `:read-only` and `:workspace` are not spelled as these are.
+
     Args:
       mode: The sandbox mode, as `sandbox_mode` names it.
       flags: More of what `codex sandbox` is started with.

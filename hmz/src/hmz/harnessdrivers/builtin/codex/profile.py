@@ -181,6 +181,10 @@ PROFILE = Profile(
             ),
             # Codex takes a provider as settings rather than as variables, and `-c` is
             # how a setting is given for one run without writing anybody's config file.
+            # These go to `codex app-server` alone, which codex-cli 0.175.0 still lets set
+            # any key: elsewhere it deprecates `-c` and refuses a key it does not call
+            # legacy -- though `model_provider` and `model_providers.*`, every one these
+            # ways say, are among the ones it still takes there too.
             # The wire is written out rather than asked: codex takes one protocol now --
             # 0.160.0 refuses `wire_api = "chat"` as no longer supported, and will not
             # start at all on it -- so a question about it would be a question with one
