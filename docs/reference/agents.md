@@ -139,7 +139,7 @@ Rungs are listed hardest first, using each harness's own names. Each model suppo
 | Harness | Rungs |
 | --- | --- |
 | `claude` | `ultracode`, `max`, `xhigh`, `high`, `medium`, `low` |
-| `agy` | `high`, `medium`, `low` |
+| `agy` | `max`, `xhigh`, `high`, `medium`, `low`, `none` |
 | `codex` | `ultra`, `max`, `xhigh`, `high`, `medium`, `low` |
 | `dsh` | `max`, `high`, `low`, `off` |
 | `grok` | `xhigh`, `high`, `medium`, `low` |

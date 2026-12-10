@@ -11,8 +11,11 @@ from hmz.model.accounts import Asked, Way
 
 __all__ = ["PROFILE"]
 
-#: What Antigravity CLI calls its reasoning levels, hardest first.
-_AGY = ("high", "medium", "low")
+#: What Antigravity CLI calls its reasoning levels, hardest first: the six `--effort` takes,
+#: `none|low|medium|high|xhigh|max` in agy 1.5.27's `--help`. `xhigh`, `max` and `none` came
+#: in 1.5.20, and its own catalogue names models by the top two -- `gemini-4-neon-xhigh`,
+#: `claude-opus-5-5-max` -- which a ladder of three read as models carrying no rung at all.
+_AGY = ("max", "xhigh", "high", "medium", "low", "none")
 
 #: Antigravity CLI.
 PROFILE = Profile(

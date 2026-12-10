@@ -27,13 +27,12 @@ Efforts are listed from hardest to easiest.
 | `codex` | `ultra`, `max`, `xhigh`, `high`, `medium`, `low` |
 | `cursor-agent` | `max`, `xhigh`, `extra-high`, `high`, `medium`, `low`, `minimal`, `none` |
 | `pi`, `omp` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `off` |
-| `qwen` | `max`, `xhigh`, `high`, `medium`, `low`, `none` |
+| `qwen`, `agy` | `max`, `xhigh`, `high`, `medium`, `low`, `none` |
 | `mcode` | `max`, `xhigh`, `high`, `medium`, `low` |
 | `opencode`, `mimo` | `xhigh`, `high`, `medium`, `low`, `minimal` |
 | `grok` | `xhigh`, `high`, `medium`, `low` |
 | `kimi` | `max`, `high`, `medium`, `low`, and each with `swarm` in front |
 | `dsh` | `max`, `high`, `low`, `off` |
-| `agy` | `high`, `medium`, `low` |
 | `litellm` | `high`, `medium`, `low`, `minimal`, `none` |
 | a CLI you added over ACP | `as configured`: any word is accepted, none is sent |
 
@@ -124,5 +123,5 @@ The app chip has no swarm toggle. Configure swarm mode in the terminal or on the
 - Picking a model in the terminal keeps the effort already set if the model takes it. Otherwise it jumps to the model's hardest effort (such as `ultracode` on Claude Code); lower it before saving if you want less. In the app, the effort falls back to **Default** instead, and the chip remembers the effort you last picked for each harness in this browser.
 - A flow can read an agent's effort, but cannot change it.
 - On `cursor-agent`, the effort is part of the model ID, so an effort is available only if your account lists that model at that effort.
-- On `agy`, a model whose name ends in an effort, such as `gemini-3.7-flash-low`, runs at that effort only. Under a [gateway account](/user/gateways), `agy` takes no effort for any model, so the **Effort** level is hidden and the model runs at its default.
+- On `agy`, a model whose name ends in an effort, such as `gemini-3.7-flash-low` or `gemini-4-neon-xhigh`, runs at that effort only. A model whose name ends in no effort offers the efforts its listed variants end in, or `high`, `medium` and `low` when none are listed. Under a [gateway account](/user/gateways), `agy` takes no effort for any model, so the **Effort** level is hidden and the model runs at its default.
 - See [Coding agents](/user/agents) for the full agent grammar, [Nous: models, retries and fallback](/user/nous) for model retries and fallback, and [Cost and usage](/user/usage) for what harder efforts cost.

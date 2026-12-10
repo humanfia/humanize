@@ -34,10 +34,12 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
+from hmz.harnessdrivers.builtin.dsh.agent import DshAgent, DshAgentConfig
 from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
 )
+from hmz.harnessdrivers.builtin.pi.agent import PiAgent, PiAgentConfig
 from hmz.model.nous import Graph, Node, Nous
 from tests.homes import setting
 from tests.integration.doubles_agents import (
@@ -51,6 +53,7 @@ from tests.integration.test_agents_claude import CLAUDE as CLAUDE_RUN
 from tests.integration.test_agents_opencode import OPENCODE as OPENCODE_REACHING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 CLAUDE = ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")
@@ -403,6 +406,27 @@ def test_a_virtual_nous_is_an_agent_like_any_other(places: Standins) -> None:
     stood_in = agent.stand_in("opencode/opencode/stand-in:low")
     assert stood_in is not None
     assert stood_in.effort == "low"
+
+
+@pytest.mark.parametrize(
+    ("made", "carried"),
+    [
+        # Not thinking is not thinking, on a ladder with more rungs below where `off` was.
+        (lambda: DshAgent(DshAgentConfig(model="dsh-stand-in", effort="off")), "none"),
+        # Thinking a little never lands on the rung that does not think.
+        (lambda: PiAgent(PiAgentConfig(model="pi/stand-in", effort="minimal")), "low"),
+        (lambda: PiAgent(PiAgentConfig(model="pi/stand-in", effort="max")), "max"),
+    ],
+)
+def test_an_effort_is_carried_down_the_ladder_of_the_cli_taking_over(
+    places: Standins, made: Callable[[], AgentBase], carried: str
+) -> None:
+    agent = made()
+
+    stood_in = agent.stand_in("agy/gemini-3-pro")
+
+    assert stood_in is not None
+    assert stood_in.effort == carried
 
 
 def test_a_fault_with_no_edge_fails_the_graph(places: Standins) -> None:

@@ -230,6 +230,8 @@ def test_what_a_turn_cost_is_what_the_running_total_rose_by(
         ({"fence": _held()}, ["--dangerously-skip-permissions"]),
         ({"fence": _held(writes=True)}, ["--dangerously-skip-permissions"]),
         ({"effort": "high"}, ["--effort", "high"]),
+        ({"effort": "xhigh"}, ["--effort", "xhigh"]),
+        ({"effort": "none"}, ["--effort", "none"]),
         ({"sandbox": True}, ["--sandbox"]),
         ({"disable_slash_commands": True}, ["--disable-slash-commands"]),
         ({"print_timeout": 90.5}, ["--print-timeout", "90.500s"]),
@@ -252,11 +254,14 @@ def test_what_the_agent_is_configured_with_goes_on_the_command_line(
     assert argv[at : at + len(flags)] == flags
 
 
+@pytest.mark.parametrize(
+    "model", ["gemini-3-pro-low", "gemini-4-neon-xhigh", "claude-opus-5-5-max"]
+)
 def test_a_model_carrying_its_effort_is_not_told_another(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, model: str
 ) -> None:
     spawned = spawning(monkeypatch, answers=_answering(*_SAID))
-    agent = _agent(model="gemini-3-pro-low", effort="high")
+    agent = _agent(model=model, effort="high")
     heard(agent)
 
     _turn(agent.new(tmp_path))
@@ -523,6 +528,35 @@ def test_a_result_that_did_not_succeed_fails_the_turn(
         _turn(agent.new(tmp_path))
 
     assert failed.value.stderr == why
+
+
+def test_a_conversation_agy_no_longer_has_fails_the_turn_saying_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    gone = 'conversation "cv-1" not found'
+
+    def answers(told: str) -> Iterable[str]:
+        del told
+        if "--conversation" in spawned[-1].args:
+            # agy 1.5.20 and later: refused before anything starts, rather than a fresh one.
+            return [_result(None, status="ERROR", error=gone, response="")]
+        return _SAID
+
+    spawned = spawning(monkeypatch, answers=answers)
+    agent = _agent()
+    heard(agent)
+    session = agent.new(tmp_path)
+    _turn(session)
+    session.effort = "low"  # a moved effort: the conversation resumed in a new process
+
+    with pytest.raises(Failed) as failed:
+        _turn(session)
+
+    assert spawned[-1].args[spawned[-1].args.index("--conversation") + 1] == "cv-1"
+    assert gone in failed.value.stderr
+    # Not the wire: resuming the same id again would be refused the same way.
+    assert failed.value.fault != "dropped"
+    assert session.id == "cv-1"
 
 
 def test_a_turn_that_did_not_reach_the_server_is_dropped(

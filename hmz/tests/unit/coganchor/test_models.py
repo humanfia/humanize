@@ -349,10 +349,12 @@ def test_ask_kimi_reads_its_providers(backend: Callable[..., Ran]) -> None:
 
 
 def test_ask_agy_reads_the_effort_off_the_name(backend: Callable[..., Ran]) -> None:
-    profile = backends.named("agy")
-    assert profile is not None
     backend(
         "gemini-3.7-flash-high  Gemini 3.7 Flash (High)\n"
+        "gemini-4-neon-xhigh    Gemini 4 Neon (Extra High)\n"
+        "gemini-4-neon-low      Gemini 4 Neon (Low)\n"
+        "gemini-4-neon          Gemini 4 Neon\n"
+        "claude-opus-5-5-max    Claude Opus 5.5 (Max)\n"
         "gemini-3-pro           Gemini 3 Pro\n"
         "gateway-model          gateway-model\n"
         "Unauthenticated\n"
@@ -360,7 +362,14 @@ def test_ask_agy_reads_the_effort_off_the_name(backend: Callable[..., Ran]) -> N
     )
     assert models.ask("antigravity") == (
         Model("gemini-3.7-flash-high", ("high",)),
-        Model("gemini-3-pro", profile.efforts),
+        Model("gemini-4-neon-xhigh", ("xhigh",)),
+        Model("gemini-4-neon-low", ("low",)),
+        # A base name at the rungs its variants carry, hardest first.
+        Model("gemini-4-neon", ("xhigh", "low")),
+        Model("claude-opus-5-5-max", ("max",)),
+        # And one with none listed at the three every model with variants has taken, rather
+        # than at a `max` the picker would start it on and the model may refuse.
+        Model("gemini-3-pro", ("high", "medium", "low")),
         Model("gateway-model", ()),
     )
 

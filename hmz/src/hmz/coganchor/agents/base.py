@@ -4313,6 +4313,10 @@ def _swept(scratch: str) -> None:
     shutil.rmtree(scratch, ignore_errors=True)
 
 
+#: The words a ladder here has for not thinking at all, always its last rung where it has one.
+_UNTHINKING = frozenset({"off", "none"})
+
+
 def _rung(was: Profile | None, now: Profile, effort: str) -> str:
     """How hard the agent taking a turn over thinks, in the words its own backend has.
 
@@ -4321,6 +4325,9 @@ def _rung(was: Profile | None, now: Profile, effort: str) -> str:
     written hardest first, so the rung is how far down from the top it was: an agent thinking
     as hard as its CLI could goes on doing so, and one three rungs down goes three rungs down
     whatever the CLI taking over calls them. A ladder that is shorter stops at its own bottom.
+    Not thinking at all is the one rung read by what it means rather than where it is: an
+    agent told `off` goes on at `none` -- not at whichever rung of a longer ladder is as far
+    down as `off` was -- and one told to think a little never lands on a rung that does not.
 
     Args:
       was: The backend the agent that could not run was, or None for one nothing here knows.
@@ -4335,7 +4342,13 @@ def _rung(was: Profile | None, now: Profile, effort: str) -> str:
         return effort
     ladder = was.efforts if was is not None else ()
     at = ladder.index(effort) if effort in ladder else 0
-    return now.efforts[min(at, len(now.efforts) - 1)]
+    bottom = now.efforts[-1]
+    if effort in _UNTHINKING and bottom in _UNTHINKING:
+        return bottom
+    rung = now.efforts[min(at, len(now.efforts) - 1)]
+    if rung in _UNTHINKING and effort not in _UNTHINKING and len(now.efforts) > 1:
+        return now.efforts[-2]
+    return rung
 
 
 class AgentBase(ABC):
