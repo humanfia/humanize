@@ -153,6 +153,10 @@ _NO_WEB = "--disable-web-search"
 #: names no tool, so other tools stay available` and starts with the whole toolset, writers
 #: included -- one wrong name and the allowlist is no allowlist at all. `run_terminal_cmd` is
 #: the id its own help gives the shell, and the one 1.0.62 takes without a word.
+#: The four ids are the same on the daemon route, where an entry naming no tool would leave
+#: the writers in too: under 2.0.13 and 1.0.106 alike the list starts the process with the
+#: shell, `read_file`, `list_dir`, `grep` and the MCP lookups -- 2.0.13 adding its `glob`
+#: reader -- and no writer, and says nothing on stderr.
 #: The shell is kept: a `git log` or a test run is most of what an agent that may change
 #: nothing is for, and a write it attempts is refused by the fence around the process rather
 #: than by anything Grok Build is told.
@@ -185,6 +189,8 @@ _SEARCHERS = ("web_search", "web_fetch")
 #: a call that needs approval is refused -- `permission required: ... was not run` -- in a turn
 #: that still exits 0. The same lock in Claude Code's `managed-settings.json` is one Grok Build
 #: reads as advisory (`claudeBypassLockAdvisory`) and does not enforce, so it is not looked for.
+#: 2.0.13 and 1.0.106 report the lock the same way and leave `enforced` out where nothing is,
+#: which is read as no lock rather than as an answer of another shape.
 _LOCK = "alwaysApprove"
 
 #: What `grok -p` says on stderr of a tool call it refused for want of anyone to approve it: the
@@ -241,7 +247,9 @@ def _inspected(found: str) -> str:
             check=False,
         )
         said = json.loads(ran.stdout)
-        enforced = said["permissions"]["enforced"]
+        # Left out altogether where nothing is enforced, as 2.0.13 and 1.0.106 do: an
+        # absent list is a machine with no lock, which is what it says.
+        enforced = said["permissions"].get("enforced") or ()
         return next(
             (
                 str(one.get("source") or "requirements.toml")
@@ -357,6 +365,41 @@ _KINDS = {
     "cache_read": "cache_read_input_tokens",
     "cache_write": "cache_creation_input_tokens",
 }
+
+#: The same kinds as a turn's own total counts them -- `turn_completed` over the protocol --
+#: in its camelCase, where the input is *every* input token, the two cache counts inside it
+#: rather than beside it: a turn of `input_tokens` 6, `cache_read_input_tokens` 16888 and
+#: `cache_creation_input_tokens` 16982 across its responses ended on `inputTokens` 33876.
+_TURNED = {
+    "output": "outputTokens",
+    "cache_read": "cachedReadTokens",
+    "cache_write": "cacheCreationTokens",
+}
+
+
+def _turned(counted: object) -> Usage:
+    """What a whole turn cost, by kind, out of the total `turn_completed` states.
+
+    Args:
+      counted: Its `usage`, as read.
+
+    Returns:
+      What it spent, the input being the uncached part alone as everywhere else here.
+    """
+    said = cast("dict[str, Any]", counted) if isinstance(counted, dict) else {}
+
+    def number(name: str) -> float:
+        value = said.get(name)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return 0.0
+        return float(value)
+
+    kinds = {kind: number(named) for kind, named in _TURNED.items()}
+    kinds["input"] = max(
+        number("inputTokens") - kinds["cache_read"] - kinds["cache_write"], 0.0
+    )
+    return Usage({kind: count for kind, count in kinds.items() if count})
+
 
 #: `grok -p` writes the protocol's own `session/update` with `sessionUpdate` flattened onto
 #: `type` and the words moved onto `data`: the two transports are one stream said twice, which
@@ -1098,14 +1141,20 @@ class GrokBuildSession(StreamSessionBase):
                 yield Event(kind="tool", text=_called(update))
         elif kind == "response_completed":
             # Told as each response lands rather than once the run is over, which is what a
-            # rate read while the turn is still running is made of. The answer the turn ends
-            # on carries the same spending added up, so only these are counted.
+            # rate read while the turn is still running is made of.
             self._costing = self._costing + self._cost(
                 cast("dict[str, Any]", update.get("usage") or {})
             )
             # And a response that has been counted is a response that has finished saying
             # what it had to say, so this is where its words are whole.
             yield from self._saying.ended()
+        elif kind == "turn_completed" and self._ours(params):
+            # The whole turn's spending, which is what the turn is charged: on the daemon
+            # route (2.0.x) every `response_completed` above counts nothing, so summing those
+            # alone charged a turn nothing at all, and a daemon that starts counting each
+            # call would be summed beside a total of the same calls.
+            if (total := _turned(update.get("usage"))).total > 0:
+                self._costing = total
         elif (says := _TOLD.get(kind)) is not None:
             words = str(
                 cast("dict[str, Any]", update.get("content") or {}).get("text") or ""
@@ -1116,6 +1165,16 @@ class GrokBuildSession(StreamSessionBase):
                 # Gathered rather than said: the protocol sends an answer a fragment at a
                 # time, and a fragment shown on its own is one row of a transcript a word.
                 self._saying.delta(says, words)
+
+    def _ours(self, params: dict[str, Any]) -> bool:
+        """Whether a notification is about this conversation rather than one it started.
+
+        A sub-agent is a session of its own, and a turn of it ending is not this turn ending:
+        what it spent is already in this turn's own total. A notification naming no session
+        is taken as this one's, there being nothing else it could be about.
+        """
+        whose = params.get("sessionId")
+        return not whose or self._id is None or str(whose) == self._id
 
     def _answered(self, said: dict[str, Any]) -> Event:
         """The turn's answer, out of what `session/prompt` came back with.
@@ -1175,8 +1234,10 @@ class GrokBuildSession(StreamSessionBase):
             "streaming-json",
             "--model",
             self._model(),
-            "--effort",
-            self.effort,
+            # Only at a rung, as on the held-open process: 1.0.106 refuses an empty one
+            # before it does anything else -- `unknown effort level ''` -- so an agent at no
+            # rung, whose resumed or forked turn comes here, never ran at all.
+            *(["--effort", self.effort] if self.effort else []),
             *_granted(config),
         ]
         # Decided by the network alone, whatever the fence lets the agent write. `is False`
@@ -1242,6 +1303,16 @@ class GrokBuildSession(StreamSessionBase):
             # what it had to say, so this is where its words are whole.
             yield from self._saying.ended()
         elif kind == "end":
+            # What the run spent, said once and whole, which is what it is charged rather
+            # than the `usage` lines above added up: Grok Build says not to add those to it,
+            # and on the daemon route (2.0.x) the last of them is the turn's total already,
+            # beside per-call lines that count nothing until the daemon reports per call.
+            counted = said.get("usage")
+            total = self._cost(
+                cast("dict[str, Any]", counted) if isinstance(counted, dict) else {}
+            )
+            if total.total > 0:
+                self._costing = total
             # A turn that ended without a count for its last response still said it.
             yield from self._saying.rest()
         elif (says := _SAYS.get(kind)) is not None:

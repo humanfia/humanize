@@ -19,6 +19,10 @@ count, is not written at all: what says what a turn cost is Grok Build's own
 `turn_completed`, once per turn, whose `usage` counts the whole of it. So a turn slice is
 where the tokens hang here, rather than the model call, because a turn is the smallest thing
 this log states a cost for.
+
+That is the shell route's log, which 1.0.x writes. The daemon route of 2.0.x (the `unified`
+channel) writes no `updates.jsonl` at all and keeps its sessions somewhere else, in another
+shape: :mod:`.hosted` reads those, and :func:`collect` hands back both.
 """
 
 from __future__ import annotations
@@ -39,6 +43,8 @@ from hmz.harnessdrivers.engine import (
     truncate,
     wanted,
 )
+
+from . import hosted
 
 #: The tool's own facts, which Grok Build hangs off the update rather than putting beside its
 #: input: what the tool is called, which family it belongs to and whether running it can
@@ -73,7 +79,8 @@ def collect(
     """Collects the Grok Build sessions and the sub-agents they spawned.
 
     Args:
-        home: Grok Build home directory holding the sessions folder.
+        home: Grok Build home directory, holding the shell route's `sessions` and the
+            daemon route's `agent-host/sessions` (:mod:`.hosted`).
         workspace: Absolute path of the workspace to collect trajectories for,
             or None to search every workspace.
         sessions: Session ids to keep, or None to keep every session. A kept
@@ -81,7 +88,8 @@ def collect(
         window: Inclusive epoch second bounds used to cut off records.
 
     Returns:
-        One session per update log, with sub-agents linked to their spawner.
+        One session per update log or daemon-route session, with sub-agents linked to
+            their spawner.
     """
     logs: dict[str, tuple[pathlib.Path, str]] = {}
     for folder in sorted((home / "sessions").glob("*")):
@@ -109,7 +117,35 @@ def collect(
             if action.spawn
         } & (logs.keys() - parsed.keys())
 
+    # A session is read once: where 2.0 carried one of 1.0's on into its own store, the
+    # store is the conversation as it now stands, and the log is what it was.
+    held = hosted.collect(home, workspace, sessions, window)
+    either = {one.key for one in held}
     collected = [
+        *held,
+        *(one for one in _logged(logs, parsed) if one.key not in either),
+    ]
+    by_key = {item.key: item for item in collected}
+    for owner in collected:
+        for action in owner.actions:
+            child = by_key.get(action.spawn or "")
+            if child is None:
+                continue
+            # Only the parent knows what it started one for: a spawned session's own log says
+            # nothing about being a sub-agent, so its row is named off the spawn that made it.
+            child.parent = owner.key
+            named = str(action.args.get("subagent_type") or "subagent")
+            told = action.args.get("description")
+            child.label = f"{named} · {told}" if told else named
+    return collected
+
+
+def _logged(
+    logs: dict[str, tuple[pathlib.Path, str]],
+    parsed: dict[str, tuple[list[Action], dict[str, Any]]],
+) -> list[Session]:
+    """The sessions of the shell route, one per update log read."""
+    return [
         Session(
             key=f"grok:{ident}",
             backend="grok",
@@ -125,19 +161,6 @@ def collect(
         )
         for ident in sorted(parsed)
     ]
-    by_key = {item.key: item for item in collected}
-    for owner in collected:
-        for action in owner.actions:
-            child = by_key.get(action.spawn or "")
-            if child is None:
-                continue
-            # Only the parent knows what it started one for: a spawned session's own log says
-            # nothing about being a sub-agent, so its row is named off the spawn that made it.
-            child.parent = owner.key
-            named = str(action.args.get("subagent_type") or "subagent")
-            told = action.args.get("description")
-            child.label = f"{named} · {told}" if told else named
-    return collected
 
 
 def _parse(

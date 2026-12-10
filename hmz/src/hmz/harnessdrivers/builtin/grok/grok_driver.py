@@ -11,6 +11,7 @@ work is on another, and a flow's own tools are refused it under a fence that wri
 
 from __future__ import annotations
 
+import json
 import urllib.parse
 from typing import TYPE_CHECKING
 
@@ -23,9 +24,10 @@ from hmz.harnessdrivers import (
     Profile,
     Sign,
 )
+from hmz.harnessdrivers.engine import mapping
 from hmz.model.accounts import Asked, Model, Way
 
-from . import reader
+from . import hosted, reader
 from .agent import GrokBuildAgent, GrokBuildAgentConfig
 
 if TYPE_CHECKING:
@@ -71,12 +73,28 @@ PROFILE = Profile(
     home_dir=".grok",
     # A directory per session, under one per directory the work was done in: the id names
     # the directory rather than a file, and `updates.jsonl` is the conversation itself --
-    # the others beside it are the plan, the rewind points and what it was told.
-    logs=("sessions/*/{ident}/updates.jsonl",),
+    # the others beside it are the plan, the rewind points and what it was told. That is the
+    # shell route's; the daemon route of 2.0.x (the `unified` channel) writes none of it, and
+    # keeps a directory per session named by the id alone -- where it worked and when, the
+    # store the conversation is in -- with the write-ahead log the daemon holds beside it
+    # while the session is open, whose pages a copy of the store alone would be missing --
+    # and what each turn cost (:mod:`.hosted`).
+    logs=(
+        "sessions/*/{ident}/updates.jsonl",
+        "agent-host/sessions/{ident}/meta.json",
+        "agent-host/sessions/{ident}/session.sqlite",
+        "agent-host/sessions/{ident}/session.sqlite-wal",
+        "agent-host/sessions/{ident}/usage.json",
+    ),
     # grok 1.0.24, traced through a turn and another in the same session: a directory per
     # workspace per session, with the search index of them beside, and the registry of
-    # the ones running -- its JSON, its lock and the temporary it is written through.
-    sessions=("sessions", "active_sessions.*"),
+    # the ones running -- its JSON, its lock and the temporary it is written through. And
+    # 2.0.13 on its daemon route, traced the same way: everything that service keeps is
+    # under `agent-host` -- its sessions, the store indexing them, their locks and their
+    # projects' transcripts -- beside the `sessions` it still keeps a prompt history in. So
+    # the whole of it is where a session is kept: a session directory moved without the
+    # index the service looks it up in would be one a resume could not find.
+    sessions=("sessions", "active_sessions.*", "agent-host"),
     # What it says when the model it was handed is not in the catalogue it is
     # holding -- which is not the same as the model not being the account's.
     # `grok models` with no account answers out of a list built into the
@@ -285,18 +303,25 @@ def _models(profile: Profile, run: Callable[..., str]) -> list[Model]:
 
 
 def _within(path: Path) -> str:
-    """The id of a session, which names the directory its log is in."""
+    """The id of a session, which names the directory its log is in, on either route."""
     return path.parent.name
 
 
 def _placed(home: Path, ident: str, log: Path) -> str:
-    """Where a session worked, which its log does not say: the directory its own is in.
+    """Where a session worked, which its log does not say.
 
-    Grok Build keeps a directory per workspace, named after it percent-encoded, and a
-    directory per session under that; so where a session worked is that name decoded, and
-    nowhere else.
+    On the shell route Grok Build keeps a directory per workspace, named after it
+    percent-encoded, and a directory per session under that; so where a session worked is
+    that name decoded, and nowhere else. On the daemon route the directory is named by the
+    id alone, and its `meta.json` -- the log adoption reads -- says where.
     """
     del home, ident
+    if log.name == "meta.json":
+        try:
+            said: object = json.loads(log.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return ""
+        return hosted.worked(mapping(said))
     return urllib.parse.unquote(log.parent.parent.name)
 
 
@@ -338,10 +363,14 @@ class GrokDriver:
         """Where it keeps a person's sessions: a log per session, under the workspace's own.
 
         The workspace is its directory's name URL-quoted whole, which is what `{quoted}`
-        is; and a session of it is carried on in a chat from a copy of its files.
+        is; and a session of it is carried on in a chat from a copy of its files. The
+        daemon route's are found by their `meta.json` instead, which names the workspace.
         """
         return Adoption(
-            logs=("sessions/{quoted}/*/updates.jsonl",),
+            logs=(
+                "sessions/{quoted}/*/updates.jsonl",
+                f"{hosted.SESSIONS}/*/meta.json",
+            ),
             ident=_within,
             placed=_placed,
             carried=True,
