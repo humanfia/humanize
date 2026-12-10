@@ -35,8 +35,8 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
       text: 'Extending Humanize',
       collapsed: false,
       items: [
-        { text: 'Write a client in another language', link: '/tutorials/custom-client' },
         { text: 'Plug in your own env driver', link: '/tutorials/custom-env-driver' },
+        { text: 'Write a client in another language', link: '/tutorials/custom-client' },
       ],
     },
   ],
