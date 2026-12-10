@@ -82,6 +82,18 @@ class _Turn:
 #: An id as Grok Build mints a session's, inside whatever bytes it is written into.
 _ID = re.compile(rb"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
+#: The bit a varint's byte has set while more bytes of it follow.
+_MORE = 0x80
+
+#: The protocol-buffer wire types: a varint, 64-bit, length-delimited and 32-bit.
+_VARINT, _I64, _LEN, _I32 = 0, 1, 2, 5
+
+#: How long a blob's key is: a SHA-256 digest, which names a blob in the session's store.
+_DIGEST = 32
+
+#: The field of a turn record that holds one step's blob key.
+_STEP = 2
+
 
 def collect(
     home: pathlib.Path,
@@ -207,7 +219,7 @@ def _varint(data: bytes, at: int) -> tuple[int, int]:
         at += 1
         value |= (byte & 0x7F) << shift
         shift += 7
-        if byte < 0x80:
+        if byte < _MORE:
             return value, at
 
 
@@ -225,18 +237,18 @@ def _fields(data: bytes) -> list[tuple[int, int | bytes]]:
     while at < len(data):
         tag, at = _varint(data, at)
         number, wire = tag >> 3, tag & 7
-        if wire == 0:
+        if wire == _VARINT:
             value, at = _varint(data, at)
             held.append((number, value))
-        elif wire == 2:
+        elif wire == _LEN:
             size, at = _varint(data, at)
             if at + size > len(data):
                 raise ValueError("a field runs past the end")
             held.append((number, data[at : at + size]))
             at += size
-        elif wire == 1:
+        elif wire == _I64:
             at += 8
-        elif wire == 5:
+        elif wire == _I32:
             at += 4
         else:
             raise ValueError(f"wire type {wire}")
@@ -258,7 +270,7 @@ def _refs(data: bytes, number: int) -> list[str]:
     return [
         value.hex()
         for at, value in _message(data)
-        if at == number and isinstance(value, bytes) and len(value) == 32
+        if at == number and isinstance(value, bytes) and len(value) == _DIGEST
     ]
 
 
@@ -287,14 +299,14 @@ def _turn(blobs: dict[str, bytes], ref: str) -> tuple[str, _Turn]:
         span = _message(timed)
         turn.start, turn.end = _ms(_first(span, 3)), _ms(_first(span, 4))
     prompt = _first(held, 1)
-    if isinstance(prompt, bytes) and len(prompt) == 32:
+    if isinstance(prompt, bytes) and len(prompt) == _DIGEST:
         asked = _message(blobs.get(prompt.hex(), b""))
         words = _first(asked, 1)
         if isinstance(words, bytes):
             turn.prompt = words.decode("utf-8", "replace")
         turn.start = turn.start or _ms(_first(asked, 25))
     for at, step in held:
-        if at != 2 or not isinstance(step, bytes) or len(step) != 32:
+        if at != _STEP or not isinstance(step, bytes) or len(step) != _DIGEST:
             continue
         said = _message(blobs.get(step.hex(), b""))
         # A tool call: its id, and when it started and ended.

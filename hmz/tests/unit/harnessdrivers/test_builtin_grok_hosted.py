@@ -12,7 +12,6 @@ from typing import Any
 from hmz.harnessdrivers.builtin.grok import hosted, reader
 from tests.unit.runtime.tracing.logs import ALL
 
-
 T0 = 1_796_861_770
 WORKSPACE = "/work/repo"
 IDENT = "267d5000-1019-47ea-9e6f-626fc81176e8"
