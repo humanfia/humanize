@@ -1,6 +1,5 @@
 //! The virtual home as POSIX shell, for a target where nothing of Humanize runs: what a native
-//! turn's driver sends there. Port of `hmz.coganchor.homes.SCRIPT`, `BACK` and `words`, the
-//! scripts byte for byte.
+//! turn's driver sends there to build the home and write back replaced links.
 
 use super::Virtual;
 
@@ -12,9 +11,11 @@ use super::Virtual;
 /// (a flow's own skill, which the caller writes into `AT/LODGES/NAME` afterwards). It prints
 /// the user's own value of the variable, which is what `secures` is set to. What it links
 /// directly in `AT` it lists, a target per line, in `AT.links` beside it, for [`BACK`].
+/// If preserving metadata fails, copy the bytes privately and retain executability and mtime.
 pub const SCRIPT: &str = r#"
 set -e
 at=$1 var=$2 default=$3 lodges=$4
+case $at in -*) at=./$at ;; esac
 shift 4
 eval "moved=\${$var:-}"
 real=${moved:-$HOME/$default}
@@ -42,9 +43,15 @@ for word in "$@"; do
   copy=*)
     spec=${word#copy=}; rel=${spec%%=*}; alt=${spec#*=}; src=$real/$rel
     if [ -z "$moved" ] && [ -n "$alt" ]; then src=$HOME/$alt; fi
+    case $src in -*) src=./$src ;; esac
     if [ -d "$src" ]; then mkdir -p "$at/$rel"
-    elif [ ! -e "$at/$rel" ] && [ -e "$src" ]; then
-      mkdir -p "$(dirname -- "$at/$rel")"; cp -p -- "$src" "$at/$rel"
+    elif [ ! -e "$at/$rel" ] && [ ! -h "$at/$rel" ] && [ -e "$src" ]; then
+      mkdir -p -- "$(dirname -- "$at/$rel")"
+      cp -p -- "$src" "$at/$rel" 2>/dev/null || {
+        rm -f -- "$at/$rel" && : > "$at/$rel" && chmod -- 600 "$at/$rel" &&
+          cat < "$src" > "$at/$rel" && { [ ! -x "$src" ] || chmod -- u+x "$at/$rel"; } &&
+          touch -r "$src" -- "$at/$rel"
+      } || exit "$?"
     fi ;;
   esac
 done
@@ -80,9 +87,10 @@ printf '%s\n' "$moved"
 /// as `sh -c BACK Humanize AT [WORD...]` once the CLI is done, before `AT` is taken away. Each
 /// link listed in `AT.links` that the CLI replaced is written back to the file it pointed at
 /// -- a directory a file at a time -- by a copy renamed over it, with the mode the one there
-/// had, and never over one that is as new or newer.
+/// had. Skip an existing file if staging fails. New files use the same fallback as [`SCRIPT`].
 pub const BACK: &str = r#"
 at=$1
+case $at in -*) at=./$at ;; esac
 shift
 [ -f "$at.links" ] || exit 0
 put='
@@ -104,11 +112,17 @@ for g in "$@"; do
   d=$(dirname -- "$t")
   mkdir -p -- "$d" 2>/dev/null || continue
   tmp=$d/.hmz-back.$$
-  rm -f -- "$tmp"
-  if [ -e "$t" ] && cp -p -- "$t" "$tmp" 2>/dev/null && cat -- "$g" > "$tmp" 2>/dev/null &&
-    touch -r "$g" "$tmp"; then :
-  else rm -f -- "$tmp"; cp -p -- "$g" "$tmp" || { rm -f -- "$tmp"; continue; }
-  fi
+  rm -f -- "$tmp" || continue
+  if [ -e "$t" ]; then
+    cp -p -- "$t" "$tmp" 2>/dev/null && cat -- "$g" > "$tmp" 2>/dev/null &&
+      touch -r "$g" -- "$tmp"
+  else
+    cp -p -- "$g" "$tmp" 2>/dev/null || {
+      rm -f -- "$tmp" && : > "$tmp" && chmod -- 600 "$tmp" &&
+        cat < "$g" > "$tmp" && { [ ! -x "$g" ] || chmod -- u+x "$tmp"; } &&
+        touch -r "$g" -- "$tmp"
+    }
+  fi || { rm -f -- "$tmp"; continue; }
   mv -f -- "$tmp" "$t" || rm -f -- "$tmp"
 done
 '
