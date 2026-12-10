@@ -61,13 +61,16 @@ export function chromeFor(chrome: Chrome, base: string, origin = chrome.origin) 
       : { text: item.text, link: moved(item.link), target: '_self', rel: 'noopener', noIcon: true }
   return {
     home: `${origin}/`,
+    // This site's own entry is lit on every page here, wherever it is: a link of the bar itself,
+    // or one item of a menu, in which case the menu is what is lit.
     nav: chrome.nav.map((entry) =>
       'items' in entry
-        ? // The menu this site's own entry is in is the one that is lit on every page here.
-          entry.items.some((item) => item.link.startsWith(here))
+        ? entry.items.some((item) => item.link.startsWith(here))
           ? { text: entry.text, items: entry.items.map(link), activeMatch: '.' }
           : { text: entry.text, items: entry.items.map(link) }
-        : link(entry),
+        : entry.link.startsWith(here)
+          ? { ...link(entry), activeMatch: '.' }
+          : link(entry),
     ),
     socialLinks: chrome.socialLinks,
     footer: {
