@@ -31,6 +31,13 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
         { text: 'Drive Humanize from Python', link: '/tutorials/drive-from-python' },
       ],
     },
+    {
+      text: 'Extending Humanize',
+      collapsed: false,
+      items: [
+        { text: 'Plug in your own env driver', link: '/tutorials/custom-env-driver' },
+      ],
+    },
   ],
   '/user/': [
     { text: "User Guide", link: '/user/' },

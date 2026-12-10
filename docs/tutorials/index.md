@@ -31,6 +31,12 @@ Write flows in Python.
 - [Publish a flow to a flowverse](/tutorials/publish-a-flow): add a manifest, cut a release and install the flow from a flowverse.
 - [Drive Humanize from Python](/tutorials/drive-from-python): start a flow from a script, follow its events and answer its questions.
 
+## Extending Humanize
+
+Plug your own pieces into Humanize.
+
+- [Plug in your own env driver](/tutorials/custom-env-driver): write a driver that gives each environment a fresh directory, check a runtime of it and run a flow there.
+
 ## Next
 
 - [User Guide](/user/): one feature per page on using Humanize.
