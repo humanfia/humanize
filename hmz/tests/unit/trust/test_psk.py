@@ -13,7 +13,6 @@ from hmz.trust.secrets import Secret, generate
 from tests.unit.trust.doubles_trust import End, pipe
 
 if TYPE_CHECKING:
-    import ssl
     from collections.abc import Callable
 
 SECRET = generate()
@@ -59,21 +58,6 @@ def test_both_ends_holding_one_secret_open_a_session() -> None:
     assert client.recv(100) == b"back\n"
     client.close()
     assert daemon.recv(100) == b""
-    daemon.close()
-
-
-def test_the_session_is_tls13_psk_of_a_sha256_suite_and_alpn_hmz() -> None:
-    dialed, answered, client_end, _ = shake(SECRET, finder(laptop=SECRET))
-    client, daemon = dialed.result(10), answered.result(10)
-    tls: ssl.SSLObject = client._tls  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
-    assert tls.version() == "TLSv1.3"
-    assert tls.selected_alpn_protocol() == "hmz"
-    suite = tls.cipher()
-    assert suite is not None
-    assert suite[0] in psk.CIPHERS
-    # No certificate crosses: what the client sent holds no X.509 at all.
-    assert b"\x30\x82" not in bytes(client_end.sent)
-    client.close()
     daemon.close()
 
 

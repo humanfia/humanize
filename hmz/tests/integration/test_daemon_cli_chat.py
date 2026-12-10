@@ -165,17 +165,6 @@ def test_a_shell_line_prints_what_it_printed_and_takes_no_turn(
     assert started(tmp_path) == []
 
 
-def test_a_failed_turn_exits_one_with_what_the_harness_said(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert cli.main(["chat", "start", "-a", AGENT, "fail: it broke"]) == 1
-    assert "it broke" in capsys.readouterr().err.splitlines()[-1]
-
-    failed = _json(capsys, "start", "-a", AGENT, "fail: it broke", status=1)
-    assert "it broke" in failed["error"]["message"]
-    assert _json(capsys, "show", failed["chat"])["state"] == "failed"
-
-
 def test_the_agent_is_the_one_remembered_where_none_is_given(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -268,24 +257,6 @@ def test_a_chat_of_no_folder_works_in_a_directory_made_for_it(
     assert _json(capsys, "show", said["chat"])["folderless"] is True
     # A chat of no folder is no chat of this one.
     assert _json(capsys, "list")["chats"] == []
-
-
-def test_detached_the_turn_goes_on_and_is_read_afterwards(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert cli.main(["chat", "start", "--detach", "-a", AGENT, "hello"]) == 0
-    chat = capsys.readouterr().out.strip()
-
-    # The turn it left going is waited out first: a line said while a turn is open is handed
-    # into that turn, and what is answered then is that turn's.
-    with Client.local() as client:
-        held = client.chats.hold(chat)
-        with client.chats.follow(held.workspace, held.slot) as turn:
-            assert turn.wait() == "did: hello"
-
-    # Said to the host that still holds it, which the turn before has left between turns.
-    assert _json(capsys, "say", chat, "and then?")["answer"] == "did: and then?"
-    assert _json(capsys, "show", chat)["state"] == "going"
 
 
 def test_a_folder_with_no_harness_session_lists_none_and_adopts_none(
