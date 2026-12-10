@@ -5,7 +5,7 @@ description: Look up the routes, listeners, named secrets and NDJSON lines of th
 
 # Daemon and wire
 
-Every Humanize client connects to a daemon. This page lists the route syntax, listeners, named secrets, and lines of the daemon. What travels inside the lines is internal to Humanize: use the `hmz` commands, the app, or the [SDK](/reference/sdk) instead.
+Every Humanize client connects to a daemon. This page lists the route syntax, listeners, named secrets, and lines of the daemon. Inside the lines travel JSON-RPC 2.0 calls and notifications. Their methods are stated in [`prot/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/openrpc.json), which a daemon also answers to `rpc.discover`, and the session around them in [`prot/daemon/asyncapi.yaml`](https://github.com/humanfia/humanize/blob/main/prot/daemon/asyncapi.yaml). From Python, use the [SDK](/reference/sdk) instead. To write a client in another language, see [Write a client in another language](/tutorials/custom-client).
 
 ![A session in layers: a carrier, its security layer, then NDJSON lines that carry JSON-RPC](/diagrams/reference-daemon-1.svg)
 
@@ -139,7 +139,7 @@ A line longer than 33 554 432 bytes closes the session. A line that is not JSON 
 
 ## Versions
 
-A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.1.0`. Other clients are refused:
+A client says its protocol version in `session.hello`, the first call of every session. A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.1.0`, and `rpc.discover` answers it as `info.version`. A client must ignore fields and notifications it does not know, so that a daemon of a newer minor version can add them. Other clients are refused with the JSON-RPC error `426`, whose `data` holds the daemon's own `protocol`:
 
 | Client version | Message |
 | --- | --- |

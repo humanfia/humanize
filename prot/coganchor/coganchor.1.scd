@@ -40,7 +40,12 @@ starting itself and is not an interface.
 	to standard output and the starting process exits 0, the controller
 	running on in a session of its own with no controlling terminal and
 	_/dev/null_ as standard input. It exits 0 after *--idle* seconds with no
-	session and no node, and on SIGTERM or SIGINT; it ignores SIGHUP.
+	session and no node, and on SIGTERM or SIGINT; it ignores SIGHUP. It keeps
+	one control channel to each shared anchor and cog it reaches (one
+	*attach anchor* or *attach cog* process each), carrying every turn and
+	session of it at once, and one edge between each cog and anchor (or two
+	cogs) its turns join, which those turns share; it ends a channel or edge
+	that no turn or session has held for *--idle* seconds.
 
 *anchor*
 	A node serving the files, commands and TCP connections of the machine it
@@ -63,8 +68,11 @@ starting itself and is not an interface.
 	process exits 0, the anchor running on in a session of its own. It
 	serves each connection to _path_ from a process of the same user as a
 	control channel, and closes any other. Each control channel, under any
-	*--control* or *--listen*, has its own exports, edges, commands and
-	tunnels, which end with it and with no other channel. Under *--listen*,
+	*--control* or *--listen*, has its own scopes, edges, commands and
+	tunnels, which end with it and with no other channel; a scope, a turn's or
+	a session's exports with the commands and tunnels started in it, ends
+	with its *scope.close* and with no other scope, and every request on the
+	channel's edges is served from the scope it names. Under *--listen*,
 	once no channel has been open for *--idle* seconds, or on SIGUSR1, it
 	stops listening: it removes _path_, releases its lock, serves the
 	channels already open to their end, and then exits 0. On SIGTERM or
@@ -121,7 +129,9 @@ starting itself and is not an interface.
 	a line feed, and a refusal closes the connection. The connection is closed
 	once it has ended its writing half and its last line has been answered,
 	and as its turn ends. Each control channel has its own edges, state and turns,
-	which end with it and with no other channel. A turn is started by
+	which end with it and with no other channel; a turn ends with its
+	*turn.stop* and with no other turn, and many turns ride one edge, each in
+	a scope of its own. A turn is started by
 	*turn.start* with the options of its own (OPTIONS, *turn options*) and its
 	program; the cog runs every turn of every channel at once, each with its
 	program in its own standard streams (or terminal), environment and
@@ -232,8 +242,9 @@ channel.
 
 *--export* _virtual_[:_real_]
 	Repeatable; split at the first *:*, _real_ defaulting to _virtual_. An
-	anchor given exports serves those alone and refuses exports from its
-	control channel; one given none serves what the channel configures.
+	anchor given exports serves those alone, in every scope, and refuses
+	exports from its control channel; one given none serves in each scope
+	what *scope.open* gives it.
 
 ## attach anchor, attach cog
 

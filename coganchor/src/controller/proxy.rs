@@ -1,6 +1,7 @@
 //! Files, commands and tunnels on an anchor: `fs.*`, `exec.*`, `tunnel.*`.
 //!
-//! Each is the method of the same name on the anchor's control channel, less `anchor`. A command or
+//! Each is the method of the same name on the anchor's control channel, less `anchor` and in
+//! the scope the session's anchor handle is on that channel ([`Scoped`]). A command or
 //! tunnel the anchor runs is a [`Flow`] of the session: what
 //! the session sends it is handed on in the order sent, and what the anchor notifies of it is
 //! sent to the session under the flow's `sub`.
@@ -11,11 +12,22 @@ use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
 use super::link::Node;
+use super::nodes::Scoped;
 use super::server::{Fault, Params, Session, locked};
 
-/// An anchor a session opened.
+/// An anchor a session opened: its scope on the anchor's channel.
 pub struct Anchor {
-    pub node: Arc<Node>,
+    pub scoped: Scoped,
+}
+
+impl Anchor {
+    /// The params of a call of the session's on the anchor: `p`'s, less `anchor`, in the
+    /// handle's scope.
+    fn params(&self, p: &Params) -> Value {
+        let mut params = p.without(&["anchor"]);
+        params.insert("scope".into(), Value::from(self.scoped.name().to_owned()));
+        Value::Object(params)
+    }
 }
 
 /// A command or tunnel in progress on an anchor.
@@ -69,8 +81,9 @@ pub async fn fs(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     }
     let anchor = anchor_of(session, p)?;
     anchor
-        .node
-        .call(&p.method, Value::Object(p.without(&["anchor"])))
+        .scoped
+        .anchor()
+        .call(&p.method, anchor.params(p))
         .await
 }
 
@@ -105,10 +118,8 @@ pub async fn tunnel(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> 
 async fn started(session: &Arc<Session>, p: &Params, kind: &str) -> Result<Value, Fault> {
     let named_anchor = p.text("anchor")?;
     let anchor = anchor_of(session, p)?;
-    let node = Arc::clone(&anchor.node);
-    let said = node
-        .call(&p.method, Value::Object(p.without(&["anchor"])))
-        .await?;
+    let node = Arc::clone(anchor.scoped.anchor().node());
+    let said = node.call(&p.method, anchor.params(p)).await?;
     let remote = said
         .get(kind)
         .and_then(Value::as_str)

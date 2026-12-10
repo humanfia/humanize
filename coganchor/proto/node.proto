@@ -6,10 +6,17 @@
 // is a gRPC call (gRPC over HTTP2, protocol buffers) of the services below; every other request is
 // an S3 request.
 //
+// Scopes: one edge carries the requests of any number of turns, each over streams of its own.
+// Every request names as its authority (`:authority`, `http://<scope>`) the scope it is of, an open
+// scope of the server side's control channel (control.openrpc.json, `scope.open`, `state.offer`),
+// and is served from that scope alone: "the exports" below are that scope's, and no request
+// reaches another scope's. A request naming no open scope is a gRPC call's UNAVAILABLE `There is
+// no scope "<scope>" here.`, or an S3 request's HTTP 503.
+//
 // Services by role: `anchor` serves Node, Fs, Exec, Tunnel, and S3 on its exports; `cog` serves
 // Node, and S3 on the directories `--project` and `--tell` name, in that order; `relay` serves no
 // direct edge. Any other call is UNIMPLEMENTED. A node ends every program and tunnel an edge's
-// calls started when that edge's connection ends.
+// calls started when that call's stream, or the edge's connection, ends.
 //
 // Paths are virtual: absolute, carried as bytes so that a path that is not UTF-8 crosses
 // unchanged, resolved through the server's exports longest virtual path first. A path outside

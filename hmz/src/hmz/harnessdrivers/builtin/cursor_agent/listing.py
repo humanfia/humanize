@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 
 from hmz.model.accounts import Model
 
+from .agent import GROK_EFFORTS
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -24,6 +26,12 @@ def catalogue(profile: Profile, run: Callable[..., str]) -> list[Model]:
     One model a line -- the id, then the name a person reads behind a dash, and `(current)` or
     `(default)` against the ones it is at now. The catalogue is the account's, so a run that is
     not signed in says so where the list would be.
+
+    Grok Build's `cursor-agent` (:func:`~.agent.grok_backed`) prints it its own way: a line
+    about the sign-in, the default model, then `  - auto-smart` and `  * gemini-4-neon
+    (default)` -- an id behind a marker, a star against the default -- and no id with a rung
+    in it. Each of those is offered at :data:`~.agent.GROK_EFFORTS`, the rungs that CLI is
+    asked for with `--effort`; which of them one model takes it says only when asked.
 
     Args:
       profile: Cursor Agent's own.
@@ -42,9 +50,19 @@ def catalogue(profile: Profile, run: Callable[..., str]) -> list[Model]:
       line: a rung Cursor refuses the whole turn for, named by a picker that had read the
       list it was not in.
     """
+    raw = [_plain(line) for line in run(["--list-models"]).splitlines()]
+    lines = [line.strip() for line in raw]
+    # Indented, which is how it lists them, so that a sentence of Cursor's own written as a
+    # bullet -- a hint to sign in -- is not read as a list of models.
+    marked = [line.strip() for line in raw if _MARKED.match(line)]
+    if marked:
+        # Grok Build's `cursor-agent`: who it is signed in as, the default, and one id a
+        # line behind a marker -- a star for the default -- with no rung in any of them,
+        # a rung being asked for with `--effort` and not said per model here.
+        found = (_unmarked(line) for line in marked)
+        return [Model(name, GROK_EFFORTS) for name in found if name]
     listed: list[str] = []
-    for line in run(["--list-models"]).splitlines():
-        said = _plain(line).strip()
+    for said in lines:
         # A model line is the id, and then either nothing, the name a person reads behind a
         # dash, or the brackets that mark the one it is at. The heading above the list and
         # the tip below it are sentences, and a sentence is not a model.
@@ -78,6 +96,29 @@ def _variants(profile: Profile, model: str, listed: set[str]) -> tuple[str, ...]
     if carried:
         return (carried,)
     return tuple(rung for rung in profile.efforts if f"{model}-{rung}" in listed)
+
+
+#: What Grok Build's `cursor-agent` puts in front of each model it lists: a dash, and a star
+#: for its default.
+_MARKS = ("- ", "* ")
+
+#: One model line of Grok Build's list: indented, then a marker.
+_MARKED = re.compile(r"^\s+[-*] \S")
+
+
+def _unmarked(said: str) -> str:
+    """One model line of Grok Build's list, as the id alone.
+
+    Args:
+      said: The line, marker and all.
+
+    Returns:
+      The id, without the marker or what is said against the default.
+    """
+    name = said[len(_MARKS[0]) :].strip()
+    for mark in (" (default)", " (current)"):
+        name = name.removesuffix(mark)
+    return name.strip()
 
 
 #: What a CLI wraps a word in to colour it, which is not part of what the word says.

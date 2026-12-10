@@ -16,6 +16,17 @@ list is refused here rather than spent finding out there. A model named with a b
 is taken exactly as it was written: a flow that spelled out its own parameters meant them, and
 which accounts still take them is not this driver's to decide.
 
+Cursor became Grok Build on 2026-11-30, and the `cursor-agent` on a machine may now be Grok
+Build's binary (:func:`grok_backed`): its installer from 2.0.9 on, and `cursor-agent update
+--channel grok`, link `cursor-agent` into `~/.grok`. That one takes every flag Cursor's did, but
+lists no id with a rung in it and is asked for the rung with `--effort` (grok 2.0.13 refuses one
+a model has not got before the turn starts, naming the ones it has), and for the faster service
+with the bracket it documents, `composer-2.5[fast=true]`. Its stream is the same but for three
+things: every tool other than a read and a shell command is written under `function`, with
+the tool's `name` and its `arguments` as a JSON string; its task tool is `spawn_subagent`; and a
+run that does not finish writes no `result` line and says why on stderr alone. Its sign-in and
+sessions are Grok Build's, under `~/.grok`.
+
 What `--output-format stream-json` writes on stdout is a protocol rather than the agent
 talking: one JSON object a line, tagged by `type`, opening on the `system` line that names the
 chat and ending on the `result` that carries the answer. That last line says what the turn
@@ -63,7 +74,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.harnessdrivers.engine import (
@@ -87,11 +100,11 @@ from hmz.harnessdrivers.engine import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
-    from pathlib import Path
 
     from pydantic import BaseModel
 
     from hmz.harnessdrivers.engine import Fence, ReflectiveTool
+    from hmz.model.accounts import Model
 
 #: What the CLI is installed as. Its installer writes two names and this is the one that can
 #: only be this CLI: `agent` is a name anything on a machine could have taken.
@@ -132,8 +145,24 @@ _FORBIDDEN = {
 
 #: The tools it starts a fleet of its own with, by the names its stream calls them. A turn
 #: that reaches for one of these is a turn with agents under it, which is worth showing as
-#: what it is rather than as another tool call.
-_SUBAGENTS = ("task", "subagent", "explore", "agent")
+#: what it is rather than as another tool call. `spawn_subagent` is what Grok Build's
+#: `cursor-agent` calls its task tool, under the `function` key every tool but a read and a
+#: shell command is written under.
+_SUBAGENTS = ("task", "subagent", "explore", "agent", "spawn_subagent")
+
+#: What Grok Build's `cursor-agent` takes after `--effort` for each rung of the ladder whose
+#: word it spells differently: one model's `extra-high` is everybody's `xhigh` there.
+_GROK_RUNGS = {"extra-high": "xhigh"}
+
+#: The rungs Grok Build's `cursor-agent` offers a model, hardest first, which its
+#: `--list-models` does not say per model: the union of what grok 2.0.13 answers an unknown
+#: `--effort` with -- `use one of: low, medium, high, xhigh, max` -- across a signed-in
+#: Cursor account's catalogue. A model with fewer, or none (`composer-2.5`, `auto-smart`),
+#: refuses the rest before the turn reaches it, in a sentence the failure carries.
+GROK_EFFORTS = ("max", "xhigh", "high", "medium", "low")
+
+#: How many of the last lines a turn wrote on stderr are kept as why it failed.
+_HEARD = 20
 
 #: The file under its home it reads the user's own MCP servers out of, which the virtual home
 #: holds a copy of and a turn offering callbacks adds Humanize's server to.
@@ -183,7 +212,9 @@ def _called(said: dict[str, Any]) -> tuple[str, str]:
     """One tool call, as what was reached for and what with.
 
     Cursor names the tool by the key of the one object under `tool_call` -- `readToolCall`,
-    `shellToolCall` -- and puts what it was called with under `args` inside it.
+    `shellToolCall` -- and puts what it was called with under `args` inside it. Grok Build's
+    `cursor-agent` keeps those two keys and writes every other tool under `function`, the
+    tool's own name in `name` and what it was called with as a JSON string in `arguments`.
 
     Args:
       said: The `tool_call` line, as read.
@@ -194,8 +225,52 @@ def _called(said: dict[str, Any]) -> tuple[str, str]:
     call = cast("dict[str, Any]", said.get("tool_call") or {})
     named = next(iter(call), "tool")
     inside = cast("dict[str, Any]", call.get(named) or {})
+    if named == "function":
+        return str(inside.get("name") or "tool"), _about(_arguments(inside))
     given = cast("dict[str, Any]", inside.get("args") or {})
     return named.removesuffix("ToolCall") or "tool", _about(given)
+
+
+def _arguments(inside: dict[str, Any]) -> dict[str, Any]:
+    """What a `function` call was called with, which Grok Build writes as a JSON string.
+
+    Args:
+      inside: The object under `function`.
+
+    Returns:
+      The arguments, or nothing where they are not a JSON object.
+    """
+    raw: object = inside.get("arguments") or {}
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return {}
+    return cast("dict[str, Any]", raw) if isinstance(raw, dict) else {}
+
+
+def grok_backed(found: str | None = None) -> bool:
+    """Whether the `cursor-agent` this machine runs is Grok Build's rather than Cursor's own.
+
+    Cursor became Grok Build on 2026-11-30, and Grok Build's installer (2.0.9 on) and
+    `cursor-agent update --channel grok` both leave `cursor-agent` a link into Grok Build's
+    install -- under `~/.grok`, its binary called `agent-host`. That binary takes every flag
+    Cursor's did, but is asked for a rung with `--effort` rather than in the id, lists models
+    in its own shape, and names tools its own way. Told by where the command resolves to,
+    which runs nothing.
+
+    Args:
+      found: The command to ask about, or None for the `cursor-agent` on PATH.
+
+    Returns:
+      True where it resolves into Grok Build's install, False otherwise -- a Cursor CLI, or
+      no `cursor-agent` at all.
+    """
+    found = found if found is not None else shutil.which(_COMMAND)
+    if not found:
+        return False
+    real = Path(os.path.realpath(found))
+    return ".grok" in real.parts or real.name.startswith(("agent-host", "grok"))
 
 
 def _carried(model: str) -> str:
@@ -225,8 +300,8 @@ def _carried(model: str) -> str:
     return next((rung for rung in efforts if f"-{rung}-" in f"-{model}-"), "")
 
 
-def _listed(account: str) -> tuple[str, ...]:
-    """Every model id one account was last offered, which a built id is checked against.
+def _listed(account: str) -> tuple[Model, ...]:
+    """Every model one account was last offered, which a built id is checked against.
 
     Read where it is wanted rather than kept from the first time: a catalogue is a file
     somebody asks for again with `check again` while a run is going, and a check holding the
@@ -238,17 +313,48 @@ def _listed(account: str) -> tuple[str, ...]:
         whoever is at this machine already runs it.
 
     Returns:
-      The ids, in the order the account gave them, and nothing at all where nobody has asked
+      The models, in the order the account gave them, and nothing at all where nobody has asked
       this account yet or where what was kept cannot be read -- which is a list to fill
       rather than a turn to stop, Cursor itself being about to answer either way.
     """
     try:
-        return tuple(one.name for one in models.offered(_COMMAND, account))
+        return tuple(models.offered(_COMMAND, account))
     except (OSError, ValueError):
         return ()
 
 
-def spelled(model: str, effort: str, *, fast: bool, listed: tuple[str, ...]) -> str:
+def _asked(account: str) -> tuple[bool, tuple[str, ...]]:
+    """Which `cursor-agent` a turn is put to, and the ids a built one is checked against.
+
+    Grok Build's where the command resolves into its install (:func:`grok_backed`), and
+    where the catalogue this account last gave was Grok Build's too -- every model at the
+    one ladder :mod:`.listing` offers its list at, which Cursor's own never gives, its
+    `auto` having no rung at all. So a `cursor-agent` that is Grok Build's behind a wrapper
+    of somebody's is still asked as one, once its models have been listed.
+
+    Args:
+      account: The account, as :func:`_listed` takes it.
+
+    Returns:
+      Whether it is Grok Build's, and the ids to check against -- none for Grok Build's,
+      whose list names no id with a rung or a tier in it.
+    """
+    offered = _listed(account)
+    if grok_backed() or (
+        offered and all(one.efforts == GROK_EFFORTS for one in offered)
+    ):
+        return True, ()
+    return False, tuple(one.name for one in offered)
+
+
+def spelled(
+    model: str,
+    effort: str,
+    *,
+    fast: bool,
+    listed: tuple[str, ...],
+    grok: bool = False,
+) -> str:
     """One model as this account is asked for it, the rung and the tier written into its id.
 
     Cursor spells both in the name. `cursor-agent --list-models` lists `gpt-5.2`,
@@ -280,6 +386,10 @@ def spelled(model: str, effort: str, *, fast: bool, listed: tuple[str, ...]) -> 
       fast: Whether to ask for the faster service.
       listed: Every id this account was last offered, and nothing at all where nobody has
         asked it yet.
+      grok: Whether the `cursor-agent` asked is Grok Build's (:func:`grok_backed`), whose
+        list names no id with a rung or a tier in it: the rung goes after `--effort`
+        (:func:`effort_flag`) and the tier in the bracket it documents, `[fast=true]`, so
+        the id is the model as it was configured and nothing is checked against the list.
 
     Returns:
       What to put after `--model`, which is the model itself where there was nothing to add.
@@ -292,6 +402,10 @@ def spelled(model: str, effort: str, *, fast: bool, listed: tuple[str, ...]) -> 
     """
     if "[" in model:
         return model
+    if grok:
+        return (
+            f"{model}[fast=true]" if fast and not model.endswith(f"-{_FAST}") else model
+        )
     wanted = model
     if effort and not _carried(model):
         wanted = f"{wanted}-{effort}"
@@ -302,6 +416,24 @@ def spelled(model: str, effort: str, *, fast: bool, listed: tuple[str, ...]) -> 
     kin = [one for one in listed if one.startswith(f"{model}-")]
     runs = ", ".join(kin) if kin else "itself alone, at whatever Cursor gives it"
     raise Unserved(f"{_COMMAND} lists no {wanted}: this account runs {model} as {runs}")
+
+
+def effort_flag(model: str, effort: str, *, grok: bool) -> tuple[str, ...]:
+    """What a turn says its rung with, beside the id :func:`spelled` built.
+
+    Args:
+      model: The model, as the agent was configured with it.
+      effort: How hard it is to think, or "".
+      grok: Whether the `cursor-agent` asked is Grok Build's (:func:`grok_backed`).
+
+    Returns:
+      `--effort` and the rung for Grok Build's, where there is a rung the model's own name
+      does not already carry and no bracket of the flow's own; nothing for Cursor's, whose
+      rung is in the id.
+    """
+    if not grok or not effort or "[" in model or _carried(model):
+        return ()
+    return ("--effort", _GROK_RUNGS.get(effort, effort))
 
 
 @merger
@@ -398,6 +530,12 @@ class CursorSession(CommandSessionBase):
         #: if anything did. Cursor states each complete message once, between tool calls.
         self._said: list[str] = []
         self._failed: str | None = None
+        #: Whether the turn now running has written the `result` line it ends on, and what it
+        #: has said on stderr. Grok Build's `cursor-agent` writes no `result` for a run that
+        #: did not finish and says why on stderr alone, so a stream without one is a turn
+        #: that failed for the reason stderr gives.
+        self._ended = False
+        self._complained: list[str] = []
         #: Which tool calls have been shown, a call being stated twice -- once as it starts
         #: and once as it comes back -- and a row per status being a transcript of statuses.
         self._shown: set[str] = set()
@@ -426,13 +564,16 @@ class CursorSession(CommandSessionBase):
         """
         self._said, self._failed, self._shown = [], None, set()
         self._spent, self._costing, self._arriving = 0, Usage(), ""
+        self._ended, self._complained = False, []
         configured = self._agent.config
         self._partial = bool(getattr(configured, "partial_output", False))
+        grok, listed = _asked(self._agent.node().name)
         model = spelled(
             configured.model,
             self.effort,
             fast=configured.service_tier == _FAST,
-            listed=_listed(self._agent.node().name),
+            listed=listed,
+            grok=grok,
         )
         argv = [
             _COMMAND,
@@ -441,6 +582,7 @@ class CursorSession(CommandSessionBase):
             "stream-json",
             "--model",
             model,
+            *effort_flag(configured.model, self.effort, grok=grok),
             # The workspace it works in is a session's rather than a run's, and Cursor takes
             # it as a flag rather than reading the directory it was started in. Said as the
             # directory on the machine `cursor-agent` runs on: work on another machine is
@@ -544,6 +686,9 @@ class CursorSession(CommandSessionBase):
           What it said, which is nothing for a line saying nothing worth showing.
         """
         if error:
+            if line.strip():
+                # The last few lines, which is where a run says why it stopped.
+                self._complained = [*self._complained[-(_HEARD - 1) :], line.rstrip()]
             return
         try:
             loaded: object = json.loads(line)
@@ -607,6 +752,7 @@ class CursorSession(CommandSessionBase):
                     whose=str(said.get("call_id") or ""),
                 )
         elif kind == "result":
+            self._ended = True
             self._counts(cast("dict[str, Any]", said.get("usage") or {}))
             if said.get("is_error") or said.get("subtype") not in (None, "success"):
                 self._failed = str(said.get("result") or "") or json.dumps(said)
@@ -661,6 +807,11 @@ class CursorSession(CommandSessionBase):
             raise Failed(1, [_COMMAND], said, self._failed)
         if not transcript.strip():
             raise Failed(1, [_COMMAND], "", f"{_COMMAND} said nothing at all")
+        if not self._ended:
+            # A run that did not finish, which Grok Build's `cursor-agent` says only on
+            # stderr: what it wrote there is the reason, and the answer so far is not one.
+            why = "\n".join(self._complained) or f"{_COMMAND} ended without a result"
+            raise Failed(1, [_COMMAND], said, why)
         return Event(
             kind="result",
             text=said.strip(),
@@ -781,11 +932,13 @@ class CursorAgent(AgentBase):
             offered that it is not offered at this rung or on this service.
         """
         super()._serves(config)
+        grok, listed = _asked(config.provider)
         spelled(
             config.model,
             config.effort,
             fast=config.service_tier == _FAST,
-            listed=_listed(config.provider),
+            listed=listed,
+            grok=grok,
         )
 
     def _fences(self, config: AgentConfig) -> None:

@@ -503,12 +503,12 @@ fn a_supervised_cog_turn_works_on_the_target_through_its_mirror() {
 #[test]
 fn an_idle_controller_ends() {
     let dir = tempfile::tempdir().unwrap();
-    let started = start(dir.path(), "1", "").unwrap();
+    let started = start(dir.path(), "3", "").unwrap();
     {
         let mut client = Client::connect(&started.socket);
         client.hello();
-        // Not while a session is open.
-        std::thread::sleep(Duration::from_millis(1500));
+        // Not while a session is open (connected within its idle time, however busy the machine).
+        std::thread::sleep(Duration::from_millis(3500));
         assert!(started.socket.exists());
     }
     let began = Instant::now();
@@ -772,4 +772,126 @@ fn a_native_turn_calls_back_through_its_relay_on_the_target() {
     assert_eq!(exited["exit_code"], 0, "{exited}");
     let kinds: Vec<&Value> = called.iter().map(|one| &one["kind"]).collect();
     assert_eq!(kinds, [&json!("cli"), &json!("tools")]);
+}
+
+/// The pids of the `coganchor attach <kind>` processes the controller `pid` runs.
+fn attached(pid: i32, kind: &str) -> Vec<i32> {
+    let listed = Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid=,command="])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let child: i32 = words.next()?.parse().ok()?;
+            let parent: i32 = words.next()?.parse().ok()?;
+            let command: Vec<&str> = words.collect();
+            let attaching = command.windows(2).any(|two| two == ["attach", kind]);
+            (parent == pid && attaching).then_some(child)
+        })
+        .collect()
+}
+
+/// Reads what the controller sends until every turn of `subs` has exited: what each wrote to
+/// its standard output, and how it ended.
+fn all_ended(client: &mut Client, subs: &[&Value]) -> Vec<(String, Value)> {
+    let mut out: Vec<Vec<u8>> = vec![Vec::new(); subs.len()];
+    let mut exited: Vec<Option<Value>> = vec![None; subs.len()];
+    let mut held = std::mem::take(&mut client.heard).into_iter();
+    while exited.iter().any(Option::is_none) {
+        let said = held.next().unwrap_or_else(|| client.read());
+        let Some(index) = subs.iter().position(|sub| said["params"]["sub"] == **sub) else {
+            continue;
+        };
+        match said["method"].as_str() {
+            Some("turns.output") if said["params"]["stream"] == 1 => {
+                out[index].extend(unb64(&said["params"]["data"]));
+            }
+            Some("turns.exited") => exited[index] = Some(said["params"].clone()),
+            _ => {}
+        }
+    }
+    out.into_iter()
+        .zip(exited)
+        .map(|(out, exited)| (String::from_utf8_lossy(&out).into_owned(), exited.unwrap()))
+        .collect()
+}
+
+/// Waits until `done`, failing with `what` past 30 seconds.
+fn within(what: &str, done: impl Fn() -> bool) {
+    let began = Instant::now();
+    while !done() {
+        assert!(began.elapsed() < Duration::from_secs(30), "{what}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn turns_share_one_channel_to_each_node_until_it_is_idle_or_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = start(dir.path(), "2", "").unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let mut turns = Vec::new();
+    for name in ["one", "two", "three"] {
+        let ws = root.join(name);
+        std::fs::create_dir(&ws).unwrap();
+        std::fs::write(ws.join("said.txt"), name).unwrap();
+        turns.push(client.ok(
+            "turns.start",
+            json!({
+                "cog": {
+                    "target": format!("local:{}", ws.display()),
+                    "workspace": ws.display().to_string(),
+                    "native": true,
+                },
+                "argv": ["sh", "-c", "cat >/dev/null; cat said.txt"],
+            }),
+        ));
+    }
+    // Three turns at once: one channel to the cog, one to the anchor.
+    assert_eq!(attached(started.pid, "cog").len(), 1);
+    assert_eq!(attached(started.pid, "anchor").len(), 1);
+
+    // Ending one turn ends that turn alone; each is served from its own workspace.
+    for (index, name) in ["one", "two"].iter().enumerate() {
+        client.ok(
+            "turns.stdin",
+            json!({"turn": turns[index]["turn"], "eof": true}),
+        );
+        let ended = all_ended(&mut client, &[&turns[index]["sub"]]);
+        assert_eq!(ended[0].0, *name);
+        assert_eq!(ended[0].1["exit_code"], 0, "{}", ended[0].1);
+    }
+
+    // The channel to the cog lost: the turn on it ends with 255, and the next opens another.
+    let lost = attached(started.pid, "cog");
+    let _ = nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(lost[0]),
+        nix::sys::signal::Signal::SIGKILL,
+    );
+    let ended = all_ended(&mut client, &[&turns[2]["sub"]]);
+    assert_eq!(ended[0].1["exit_code"], 255, "{}", ended[0].1);
+    let next = client.ok(
+        "turns.start",
+        json!({"argv": ["sh", "-c", "echo again"], "env": {"PATH": "/usr/bin:/bin"}}),
+    );
+    let ended = all_ended(&mut client, &[&next["sub"]]);
+    assert_eq!(ended[0].0, "again\n");
+    assert_eq!(ended[0].1["exit_code"], 0);
+    let now = attached(started.pid, "cog");
+    assert_eq!(now.len(), 1);
+    assert_ne!(now, lost);
+
+    // Held by no turn for the controller's idle time, the channels end, though the session
+    // stays open.
+    within("the idle channels stayed", || {
+        attached(started.pid, "cog").is_empty() && attached(started.pid, "anchor").is_empty()
+    });
+    assert!(
+        client.ok("fence.able", json!({})).is_object(),
+        "the session is open"
+    );
 }

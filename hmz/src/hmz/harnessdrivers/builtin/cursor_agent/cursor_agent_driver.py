@@ -11,11 +11,19 @@ tallies nothing as a run goes.
 
 from __future__ import annotations
 
-from hmz.harnessdrivers import Launcher, Listing, Mirroring, Profile
+from hmz.harnessdrivers import Launcher, Listing, Mirroring, Profile, Sign
+from hmz.harnessdrivers.builtin.grok.grok_driver import PROFILE as _GROK
 from hmz.model.accounts import Asked, Way
 
 from .agent import CursorAgent, CursorAgentConfig
 from .listing import catalogue
+
+#: Where Grok Build keeps itself, which is where a `cursor-agent` it installed keeps its
+#: sign-in, its sessions and the versions of its binary: Cursor became Grok Build on
+#: 2026-11-30, and Grok Build's installer (2.0.9 on) and `cursor-agent update --channel grok`
+#: leave `cursor-agent` a link into it (:func:`.agent.grok_backed`). Read off Grok Build's
+#: own profile rather than spelled again here.
+_GROK_HOME = f"~/{_GROK.home_dir}"
 
 #: What Cursor calls a reasoning effort, hardest first. Not a flag of its own, and -- on a
 #: signed-in account -- not the bracket its `--help` still documents either: `cursor-agent
@@ -53,8 +61,10 @@ PROFILE = Profile(
         Launcher(".cursor/mcp.json", ("mcpServers.*.command",)),
     ),
     # `api2.cursor.sh` signs in and configures; the host a turn then goes to is one the
-    # server names at run time, under `cursor.sh` rather than written in the bundle.
-    hosts=("*.cursor.sh",),
+    # server names at run time, under `cursor.sh` rather than written in the bundle. And
+    # Grok Build's own, for a `cursor-agent` that is Grok Build's: where its sign-in is
+    # refreshed and its turns go.
+    hosts=("*.cursor.sh", *_GROK.hosts),
     installs="curl https://cursor.com/install -fsS | bash",
     # Its own command line has no way of taking a tool away: what an agent may reach for
     # is `~/.cursor/cli-config.json`, which is the person at this machine's file and not
@@ -93,7 +103,15 @@ PROFILE = Profile(
     # the directory every program keeps its configuration in on Linux, and under
     # `~/.cursor` on macOS whatever `CURSOR_CONFIG_DIR` says -- both spelled here, since
     # a path nobody reads on this machine costs nothing to point somewhere else.
-    creds=("cli-config.json", "config/cursor/auth.json", "~/.cursor/auth.json"),
+    #
+    # A `cursor-agent` that is Grok Build's signs in -- with Cursor or with Grok -- into Grok
+    # Build's home instead, under the names Grok Build keeps them by.
+    creds=(
+        "cli-config.json",
+        "config/cursor/auth.json",
+        "~/.cursor/auth.json",
+        *(f"{_GROK_HOME}/{one}" for one in _GROK.creds),
+    ),
     # `CURSOR_LOCAL_AGENT_API_KEY` because the key its own local runtime is served under
     # is still a key, read whoever exported it: one left in a shell profile is the account
     # a turn under a provider would be answered as. Its endpoint and its authless switch
@@ -106,7 +124,14 @@ PROFILE = Profile(
         "CURSOR_API_URL",
         "CURSOR_AUTH_TOKEN",
         "CURSOR_LOCAL_AGENT_API_KEY",
+        # And every variable Grok Build takes an account from, which a `cursor-agent` that is
+        # Grok Build's takes one from too.
+        *_GROK.ambient,
     ),
+    # What Grok Build's `cursor-agent` says, before a turn reaches a model, of a rung the model
+    # does not take: `unknown effort level 'max'; use one of: low, medium, high, xhigh`. Its
+    # list names no rung per model, so this is where a rung it has not got is found out.
+    signs=(Sign("unlisted", r"unknown effort level"),),
     ways=(
         Way(
             name="login",
@@ -140,8 +165,9 @@ PROFILE = Profile(
 #: What of Cursor Agent stays on this machine when its work is on another. It keeps its
 #: settings, its rules and its login under one directory, and the versions of the CLI itself
 #: under another -- the second being where it re-execs from, so it stays on this machine like
-#: every other agent's own program.
-_STATE = ("~/.cursor", "~/.local/share/cursor-agent")
+#: every other agent's own program. And Grok Build's home, which is both of those for a
+#: `cursor-agent` that is Grok Build's.
+_STATE = ("~/.cursor", "~/.local/share/cursor-agent", _GROK_HOME)
 
 
 class CursorAgentDriver:

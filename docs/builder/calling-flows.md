@@ -131,7 +131,7 @@ Pass a flow ref to `load`. `hmz exec -f` accepts the same forms, except `:review
 | --- | --- |
 | `:review` | The entry point `review` of the flow calling `load`, as its `hmz.toml` declares it. |
 | `goal` | A flow by its `id`. It must declare one entry point. |
-| `humanize1:gen-plan` | The entry point `gen-plan` of the flow `humanize1`. |
+| `humanize1:gen-plan` | The entry point `gen-plan` of the flow `humanize1`, RLCR. |
 | `@local/shipped:shipped` | A flow of one flowverse only: `@local`, `@user` or `@<flowverse>`. |
 | `./flows/mine`, `/abs/path`, `~/flows/mine.tar.gz` | A path to a flow directory, or to a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. A relative path starts from the workspace directory. |
 | `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr` | A repository, at the revision after `@`, in the directory (or archive) after `#`. `:<key>` picks an entry point there, with or without `#<subdir>`. |

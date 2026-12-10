@@ -31,7 +31,11 @@ Humanize names an agent by its installed command and offers it when that command
 | `qwen` | Qwen Code | `qwen-code` | `npm i -g @qwen-code/qwen-code` |
 | `litellm` | LiteLLM | | the `hmz[litellm]` extra |
 
+Cursor became Grok Build in late 2026. `cursor-agent` runs either Cursor's own CLI or the `cursor-agent` command Grok Build installs (its installer from 2.0.9 on, or `cursor-agent update --channel grok`); Humanize tells them apart by where the command resolves to. With Grok Build's, the sign-in and sessions live in `~/.grok` and efforts are sent with `--effort`.
+
 `dsh` and `litellm` are Python packages, not standalone programs. `dsh`, `kimi` and `litellm` require an `hmz` package extra; if an extra is missing, the terminal agent list shows the exact command to install it.
+
+`kimi` needs Kimi Code 2.7.0 or later (tested with 2.9.1). With an older version, the first turn fails with a message that gives the command to upgrade.
 
 `litellm` is a bare model with no shell or files, not a coding agent. See [Gateways, LiteLLM and custom CLIs](/user/gateways) to use it or to add any other CLI that speaks the Agent Client Protocol.
 

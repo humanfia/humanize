@@ -5,7 +5,7 @@ description: Pick a tutorial and follow it from nothing to a finished result.
 
 # Tutorials
 
-Each tutorial walks through one job from start to finish. Follow the steps in order to see the expected output at each stage. If you are new, start with the first tutorial in either list.
+Each tutorial walks through one job from start to finish. Follow the steps in order to see the expected output at each stage. If you are new, start with the first tutorial in any list.
 
 ## Using Humanize
 
@@ -30,6 +30,14 @@ Write flows in Python.
 - [Fan out agents across git worktrees](/tutorials/parallel-worktrees): run agents in parallel in separate worktrees and keep the best one.
 - [Publish a flow to a flowverse](/tutorials/publish-a-flow): add a manifest, cut a release and install the flow from a flowverse.
 - [Drive Humanize from Python](/tutorials/drive-from-python): start a flow from a script, follow its events and answer its questions.
+
+## Extending Humanize
+
+Plug your own pieces into Humanize.
+
+- [Plug in your own env driver](/tutorials/custom-env-driver): write a driver that gives each environment a fresh directory, check a runtime of it and run a flow there.
+- [Plug in your own coding agent CLI](/tutorials/custom-harness-driver): write a harness driver for a CLI Humanize does not know, put it in a project and run a flow through it.
+- [Write a client in another language](/tutorials/custom-client): speak to the daemon over `hmz daemon connect --stdio` from a Node script with no dependencies.
 
 ## Next
 

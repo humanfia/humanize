@@ -1,11 +1,10 @@
 //! A cog on an edge whose server side it is: `Node`, and S3 on
 //! the directories a turn's program keeps its state in under `--native`, each a bucket of its
-//! own in the order the turn's options give them.
+//! own in the order the turn's options give them, to the requests of the scope it was offered
+//! for alone.
 
-use std::time::Duration;
-
-use coganchor::client::RemoteClient;
-use coganchor::node::edges::{Delivered, Role, Side, Way};
+use coganchor::client::{Edge, RemoteClient};
+use coganchor::node::edges::{Delivered, Role, Scopes, Side, Way};
 use tokio::sync::oneshot;
 
 #[test]
@@ -33,6 +32,8 @@ fn a_cog_serves_its_state_directories_by_s3() {
     .unwrap();
     let state = coganchor::cog::turn::state_dirs(&args).unwrap();
     assert!(state.is_some());
+    let scopes = Scopes::default();
+    assert!(scopes.open("s1", state));
 
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let (ours, theirs) = tokio::io::duplex(1 << 20);
@@ -44,13 +45,18 @@ fn a_cog_serves_its_state_directories_by_s3() {
             side: Side::Server,
             way: Way::Unix,
             carrier: Box::new(theirs),
-            exports: None,
+            scopes: scopes.clone(),
             ready,
         },
-        state,
+        scopes,
     ));
+    let edge = runtime.block_on(Edge::connect(ours)).unwrap();
     let _entered = runtime.enter();
-    let client = RemoteClient::with_timeout(move || Ok(ours), Duration::from_secs(10));
+    // A scope the cog serves nothing in is refused.
+    let elsewhere = RemoteClient::over(runtime.handle().clone(), edge.scoped("s2"));
+    let refused = elsewhere.start().unwrap_err();
+    assert_eq!(refused.errno, libc::EPIPE, "{refused:?}");
+    let client = RemoteClient::over(runtime.handle().clone(), edge.scoped("s1"));
     let hello = client.start().unwrap();
     assert_eq!(hello["role"], "cog");
     let (kept, _) = client

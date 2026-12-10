@@ -333,9 +333,11 @@ PROFILE = Profile(
             sets=(("PI_GATEWAY_API", "google-generative-ai"),),
         ),
         # The clouds, each the variables pi's own provider for it reads: a turn names
-        # `amazon-bedrock/...`, `google-vertex/...` or `azure-openai-responses/...`. The
-        # cloud's own sign-in -- the AWS profile, gcloud's application default
-        # credentials -- is wherever that cloud's tools keep it, outside pi's home.
+        # `amazon-bedrock/...`, `google-vertex/...` or `azure/...` -- which was
+        # `azure-openai-responses/...` until 1.0.3, and is still taken spelled that way
+        # (:func:`hmz.harnessdrivers.builtin.pi.agent.spelled`). The cloud's own sign-in --
+        # the AWS profile, gcloud's application default credentials -- is wherever that
+        # cloud's tools keep it, outside pi's home.
         Way(
             name="bedrock",
             about="models on Amazon Bedrock, under an AWS account of yours",

@@ -7,10 +7,10 @@
 capability for everything else Humanize does with it: its models are asked of
 `kimi provider list --json`; its wire logs are read into a trace
 (:mod:`hmz.harnessdrivers.builtin.kimi.kimi_traces`); its own sessions are listed for a chat to
-read; a run's spending is read off the events `kimi web` logs per session; its state stays on
-this machine when its work is elsewhere; a flow's session starts it at `yolo` while a hook
-only asking reaches is hung; and it needs the websocket client its app server's
-notifications ride on, which is a package of this Python.
+read; a run's spending is read off the usage each agent of a session records in its wire log;
+its state stays on this machine when its work is elsewhere; a flow's session starts it at
+`yolo` while a hook only asking reaches is hung; and it needs the websocket client its app
+server's notifications ride on, which is a package of this Python.
 """
 
 from __future__ import annotations
@@ -63,17 +63,18 @@ PROFILE = Profile(
         "api.moonshot.cn",
     ),
     # One daemon per agent serves every conversation with it, as Codex's app server does.
-    # That daemon is `kimi web`, and not `kimi -p --output-format stream-json`, which
-    # 0.42.0 does have: the prompt mode has no route into a turn already running, no
-    # per-turn body to put a rung, a thinking level or a swarm width in, and no question
-    # an unattended flow can answer. `kimi web` is where a session is a thing.
+    # That daemon is `kimi web` -- Kimi Code 2.7.0 or later, which speaks the Kimi Agent
+    # Protocol 1.x -- and not `kimi -p --output-format stream-json`: the prompt mode has no
+    # route into a turn already running, no session profile to put a rung, a thinking level
+    # or a swarm width in, and no question an unattended flow can answer. `kimi web` is where
+    # a session is a thing.
     shares=True,
     # `disabled_tools`, which the daemon's prompt body takes and which names `WebSearch`
-    # and `FetchURL` -- the two tools 0.42.0 reaches the web with. A deny-list rather than
-    # a word to the model: the session's tool policy is what filters the tool list a
-    # request carries, so a withheld tool is not in the request at all, and the executor
-    # refuses one reached for anyway. Said in both directions, because the list is session
-    # state written to disk and a forked session would otherwise inherit a deny.
+    # and `FetchURL` -- the two tools it reaches the web with, in 2.9.1 as in 0.42.0. A
+    # deny-list rather than a word to the model: the session's tool policy is what filters
+    # the tool list a request carries, so a withheld tool is not in the request at all, and
+    # the executor refuses one reached for anyway. Said in both directions, because the list
+    # is session state written to disk and a forked session would otherwise inherit a deny.
     searches=True,
     installs="npm i -g @moonshot-ai/kimi-code",
     # Installed as a Node script with a `node` shebang, so the runtime it starts on is one
@@ -86,11 +87,14 @@ PROFILE = Profile(
     forks=True,
     home_var="KIMI_CODE_HOME",
     home_dir=".kimi-code",
-    logs=("server/events/{ident}.jsonl",),
+    # The wire log each agent of a session writes, which records what every request it made
+    # cost (`usage.record`). 2.x writes no per-session server events any more.
+    logs=("sessions/*/{ident}/agents/*/wire.jsonl",),
     # `kimi web`, traced through a turn, another and a `kimi fork`: the sessions, a
     # directory per workspace, the index of them and the table of those workspaces, the
-    # events the server logs per session, the search index, and what it checkpoints per
-    # session. The registry of running servers is the process's and stays where it is.
+    # events a 0.x server logged per session (which 2.x no longer writes), the search index,
+    # and what it checkpoints per session. The registry of running servers is the process's
+    # and stays where it is.
     sessions=(
         "sessions",
         "session_index.jsonl",
@@ -273,8 +277,9 @@ def _models(profile: Profile, run: Callable[..., str]) -> list[Model]:
     ]
 
 
-#: What Kimi Code's log calls each kind of token, as `(kind, field)` pairs: the kinds named
-#: as every harness's are counted, so that the prices, which are per kind, go against them.
+#: What Kimi Code's wire log calls each kind of token, as `(kind, field)` pairs: the kinds
+#: named as every harness's are counted, so that the prices, which are per kind, go against
+#: them. `inputOther` is the input no cache served, so the four add up to the whole request.
 _KINDS: Final = (
     ("input", "inputOther"),
     ("output", "output"),
@@ -288,19 +293,23 @@ _MILLISECONDS = 1e11
 
 
 def _spent(row: dict[str, Any]) -> tuple[str | None, int, dict[str, float], str | None]:
-    """What one row of its log says was spent: a `turn.step.completed`'s usage is that step's.
+    """What one row of its log says was spent: a `usage.record` is one request's usage.
+
+    Every request an agent makes is recorded once, in that agent's own wire log, whatever it
+    was for -- a turn's step, a compaction, a title -- so these rows add up to the session's
+    bill. The step ends written beside them carry the same usage again, nested in their loop
+    event, and are not counted.
 
     Args:
-      row: The row, as read: its payload bare, or inside an envelope.
+      row: The row, as read.
 
     Returns:
       No model, which is left to whoever asked; the tokens the step cost, nought for a row
       that is no step; those tokens kind by kind, holding only the kinds the row reported;
       and no name for the request, each row being one of its own.
     """
-    envelope: dict[str, Any] = row.get("envelope") or {}
-    payload: dict[str, Any] = row.get("payload") or envelope.get("payload") or {}
-    usage: dict[str, Any] = payload.get("usage") or {}
+    said = row.get("usage") if row.get("type") == "usage.record" else None
+    usage = mapping(said)
     broken = {
         kind: float(usage.get(named) or 0) for kind, named in _KINDS if usage.get(named)
     }
@@ -337,8 +346,7 @@ def _moment(said: object) -> float | None:
 
 def _written(row: dict[str, Any]) -> float | None:
     """When one row of its log says its request came back, or None where it does not say."""
-    envelope: dict[str, Any] = row.get("envelope") or {}
-    return _moment(row.get("timestamp") or envelope.get("timestamp"))
+    return _moment(row.get("time"))
 
 
 def _wired(path: Path) -> str:
@@ -355,9 +363,13 @@ _states: dict[Path, tuple[tuple[int, int], str]] = {}
 
 
 def _stated(state: Path) -> str:
-    """Where a Kimi Code session worked, as the state beside its agents says, or ""."""
+    """Where a Kimi Code session worked, as the state beside its agents says, or "".
+
+    `cwd` in a 2.x state, `workDir` in one 0.x left behind.
+    """
     try:
-        said = mapping(json.loads(state.read_bytes())).get("workDir")
+        held = mapping(json.loads(state.read_bytes()))
+        said = held.get("cwd") or held.get("workDir")
     except (OSError, ValueError):
         return ""
     return said if isinstance(said, str) else ""
@@ -442,7 +454,7 @@ class KimiDriver:
         )
 
     def tallying(self) -> Tallying:
-        """Read off the events `kimi web` logs per session, a step's usage a row."""
+        """Read off the wire log each agent of a session writes, a request's usage a row."""
         return Tallying(kinds=_KINDS, spent=_spent, written=_written)
 
     def mirroring(self) -> Mirroring:

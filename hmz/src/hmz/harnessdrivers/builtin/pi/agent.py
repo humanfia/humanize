@@ -136,7 +136,7 @@ module.exports = (pi) => require({tools}).registers(pi, {argv});
 #: its tests is one that needs a shell to do it.
 #:
 #: Withheld rather than asked about because there is nothing in pi to ask with. Checked again
-#: against 0.85.1, because `--approve`/`--no-approve` arrived recently and looks like the
+#: against 1.9.0, because `--approve`/`--no-approve` arrived recently and looks like the
 #: beginning of a gate. It is not one, and it was made to say so rather than read: a turn run
 #: under `--no-approve`, which is the stricter of the pair, ran `bash` to completion and was
 #: never asked anything. pi's own security notes say why -- there is no sandbox, and project
@@ -156,6 +156,9 @@ _WRITING = ("edit", "write")
 #: pi's own `No result provided` for it -- which some models read as the prompt before still
 #: being theirs to answer, and answer that instead of their own.
 _ABORTING = 5.0
+
+#: What pi called its Azure provider before 1.0.3 named it `azure`.
+_AZURE_BEFORE = "azure-openai-responses"
 
 #: What every provider Humanize declares in pi's `models.json` is called, before its hash.
 _DECLARED = "humanize-"
@@ -209,6 +212,23 @@ def listed(commands: object) -> list[NativeCommand]:
             if isinstance(name, str) and name and name != _COMPACT.name
         )
     return entries
+
+
+def spelled(model: str) -> str:
+    """A model as the pi of today names it, for one named as an older pi did.
+
+    1.0.3 renamed the Azure provider from `azure-openai-responses` to `azure`, its variables
+    unchanged, and refuses the old name: an agent configured before then names its model the
+    old way, and is the same model on the same resource.
+
+    Args:
+      model: The model, as `provider/id` or bare.
+
+    Returns:
+      The same model, under `azure/` where it was under the old name.
+    """
+    provider, sep, rest = model.partition("/")
+    return f"azure/{rest}" if sep and provider == _AZURE_BEFORE else model
 
 
 def _gateway(said: Mapping[str, str]) -> tuple[str, dict[str, Any]] | None:
@@ -451,6 +471,9 @@ class PiSession(StreamSessionBase):
         #: it if anything did. Both are cleared as the turn's answer is given.
         self._said = ""
         self._failed: str | None = None
+        #: Why the last request to the model stopped, as pi says it: `aborted` for one cut
+        #: off, which is what omp -- with no `agent_settled` to say so -- is read by.
+        self._stop = ""
         #: What the turn now running has cost, added up as pi reports each request: as one
         #: number for the model it ran on, and by the kind each token went on.
         self._spent = 0
@@ -468,13 +491,16 @@ class PiSession(StreamSessionBase):
         #: and the thread that would read that answer.
         self._aborted = threading.Event()
         self._reading = 0
+        #: Whether the run now going has been told to stop, for a fork with no word of its own
+        #: for a run that was.
+        self._halting = False
         #: The calls this turn has already said, by pi's own id for each, so that the row goes
         #: out at the first fragment of the arguments that says anything and not again at
         #: every fragment after it.
         self._reaching: set[str] = set()
         #: The calls being written now, by the place in the message pi is numbering them at:
         #: each is the call's id, what it is called, and as much of the JSON its arguments are
-        #: written as has arrived. Kept because 0.85.1 sends those three things on three
+        #: written as has arrived. Kept because 1.9.0 sends those three things on three
         #: different events -- the id and the name once at the start, the arguments as bare
         #: fragments after it -- and a row needs the name and the arguments together.
         self._calling: dict[int, tuple[str, str, str]] = {}
@@ -518,7 +544,7 @@ class PiSession(StreamSessionBase):
             "--mode",
             "rpc",
             "--model",
-            config.model,
+            spelled(config.model),
             # Out of pi's own ladder, so it is a rung pi has a word for. One it has not is a
             # warning on stderr and a turn that runs at the default anyway, which is why the
             # ladder is written down rather than passed through: pi never refuses this. An
@@ -575,7 +601,7 @@ class PiSession(StreamSessionBase):
         if self._telling:
             argv += ["--extension", str(self._extension())]
         # Also wherever the fence cuts the network, which is where startup network work would
-        # only be refused: not needed for a turn in 0.85.1, whose print and RPC modes do none,
+        # only be refused: not needed for a turn in 1.9.0, whose print and RPC modes do none,
         # but the grep and find tools fetch `rg` and `fd` from GitHub where this machine has
         # neither, and offline they say so at once rather than retrying into a wall.
         if getattr(config, "offline", False) or (
@@ -770,6 +796,7 @@ class PiSession(StreamSessionBase):
             and threading.get_ident() != self._reading
         ):
             self._aborted.clear()
+            self._halting = True
             self._send(json.dumps({"type": "abort"}) + "\n")
             self._aborted.wait(_ABORTING)
         super()._cuts()
@@ -792,6 +819,7 @@ class PiSession(StreamSessionBase):
         """Forgets the turn the last process was in the middle of, which this one is not."""
         self._started, self._inside = True, self._agent.config.fence
         self._said, self._failed, self._spent, self._costing = "", None, 0, Usage()
+        self._stop, self._halting = "", False
         self._reaching, self._calling = set(), {}
         self._at = self.effort
         self._listed = False
@@ -816,8 +844,8 @@ class PiSession(StreamSessionBase):
 
         Apart from :meth:`_read` so that a fork speaking its own dialect of this protocol can
         read the events it spells differently and hand every other one here with each line
-        parsed once: omp's `message_update` still carries the whole message so far, and a
-        second parse of it would be a second copy of every answer, fragment by fragment.
+        parsed once: omp's `message_update` may carry the whole message so far, and a second
+        parse of it would be a second copy of every answer, fragment by fragment.
 
         Args:
           said: The event, as read.
@@ -880,8 +908,9 @@ class PiSession(StreamSessionBase):
                 self._message(cast("dict[str, Any]", said.get("message") or {}))
             case "agent_settled":
                 # The whole of the run pi was told to make, the words put into it included:
-                # it says this once it has stopped and has nothing queued behind.
-                yield self._answered()
+                # it says this once it has stopped and has nothing queued behind -- and, since
+                # 1.1.0, whether it stopped because it was told to.
+                yield self._answered(aborted=said.get("aborted") is True)
             case _:  # every other event is a step of a turn already read another way
                 pass
 
@@ -913,7 +942,7 @@ class PiSession(StreamSessionBase):
         arguments are the file: for a `write` that is minutes in which the agent has reached
         for something and the turn has said nothing at all.
 
-        Which takes assembling, because 0.85.1 hands the call over in three pieces and no one
+        Which takes assembling, because 1.9.0 hands the call over in three pieces and no one
         of them is the call. The start carries its id and what it is called and no arguments;
         each fragment after it carries the next piece of the JSON those arguments are written
         as and nothing else, not even the id; and only the end carries the call whole. Until
@@ -993,6 +1022,10 @@ class PiSession(StreamSessionBase):
         """
         if message.get("role") != "assistant":
             return
+        self._stop = str(message.get("stopReason") or "")
+        # Off the finished message alone. `message_update` carries the response's usage so far
+        # too, since 0.84.2, but cumulatively: read there as well it would count every request
+        # once per fragment of it.
         usage: dict[str, Any] = message.get("usage") or {}
         # Every kind of token counts: what a rate is measuring is the traffic, and a cache
         # read crosses the wire like anything else. Told as it lands rather than once the run
@@ -1019,20 +1052,34 @@ class PiSession(StreamSessionBase):
         if words.strip():
             self._said = words
 
-    def _answered(self) -> Event:
+    def _answered(self, *, aborted: bool = False) -> Event:
         """The turn's answer, and what it cost, once pi has gone quiet.
+
+        Args:
+          aborted: Whether the run stopped because it was told to rather than because it was
+            done.
 
         Returns:
           The `result` the turn ends on, or the `failed` that closes it the other way: a run
           whose last request came back as an error and left nothing to answer with did not
-          land, and a loop fed that error would be running on it as the work of the turn.
+          land, and a loop fed that error would be running on it as the work of the turn. A
+          run cut off is the same -- whatever it had said by then is half of an answer -- but
+          it did land: pi wrote the prompt and what it had done of it into the session, with
+          a result for the call it was cut off in, so the next turn rejoins that conversation.
         """
         said, failed, spent, turn = self._said, self._failed, self._spent, self._costing
         self._said, self._failed, self._spent, self._costing = "", None, 0, Usage()
+        self._stop, self._halting = "", False
         # The turn is over, so what it reached for is nothing the next one has to know about:
         # a session takes thousands of turns, and this would grow with all of them.
         self._reaching, self._calling = set(), {}
         tokens = {self._agent.config.model: spent} if spent > 0 else {}
+        if aborted:
+            if self._named is not None:
+                self._adopt(self._named)
+            return Event(
+                kind="failed", text="the run was aborted", tokens=tokens, spent=turn
+            )
         if failed is not None and not said:
             return Event(kind="failed", text=failed, tokens=tokens, spent=turn)
         if self._named is not None:

@@ -58,6 +58,11 @@ pub struct Controller {
     ice_servers: Vec<Value>,
     /// The session each open callbacks handle is of.
     callbacks: Mutex<HashMap<String, Weak<Session>>>,
+    /// The control channels it keeps to shared cogs and anchors, each kept for the idle time
+    /// once no turn or session holds it.
+    pub pool: nodes::Pool,
+    /// The edges between them, each kept for the idle time once no turn holds it.
+    pub edges: super::edges::Shared,
 }
 
 /// How many sessions are open, and since when that count is what it is.
@@ -80,6 +85,8 @@ impl Controller {
             }),
             sessions: Mutex::new(Vec::new()),
             callbacks: Mutex::new(HashMap::new()),
+            pool: nodes::Pool::new(idle),
+            edges: super::edges::Shared::new(idle),
         })
     }
 
@@ -855,9 +862,10 @@ impl Session {
             callbacks.remove(&handle);
         }
         drop(callbacks);
-        for (_, anchor) in locked(&self.anchors).drain() {
-            anchor.node.end();
-        }
+        // Each scope closed on its anchor, which the session's other channels' turns go on
+        // sharing.
+        let anchors: Vec<_> = locked(&self.anchors).drain().collect();
+        drop(anchors);
     }
 }
 

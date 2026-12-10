@@ -203,7 +203,7 @@
           "$ref": "#/components/errors/Unavailable"
         }
       ],
-      "description": "Opens a control channel to the anchor of `target` for the length of the call (the user's shared anchor of that machine, started where none of this build runs; see `anchors.open`), serving `exports` (default `[]`) on it, and answers what its `node.hello` answers. `token` is required for a `tcp://` target."
+      "description": "Opens a scope on the controller's control channel to the anchor of `target` for the length of the call (the user's shared anchor of that machine, started where none of this build runs; see `anchors.open`), serving `exports` (default `[]`) in it, and answers what its `node.hello` answers, `exports` those the scope serves. `token` is required for a `tcp://` target."
     },
     {
       "name": "fence.able",
@@ -630,7 +630,7 @@
           "$ref": "#/components/errors/Unavailable"
         }
       ],
-      "description": "Runs `argv` once and answers when it runs, as a turn of the user's shared cog of its harness machine (coganchor.1, `cog --listen`), reached through `coganchor attach cog` on a control channel of the turn's own; the cog runs every other turn beside it, and stopping the turn, or closing its session, ends the turn and not the cog. With a non-empty `cog`, the harness machine is the one `cog.harness` names, and the program runs once the edge from that cog to the target is up, `fence` and `cred` being the turn's own: `fence.policy` its `fence` option (`fence.sandbox` unused but refused with 400 where it is `bwrap`), refused with -32602 where `cog` holds `fence` too, and `cred` as for `procs.run`, refused with 400 where the harness is another machine. Without, the turn is a plain one on this machine's cog, and `cred` and `fence` are as `procs.run`. A turn whose harness is this machine runs with `env` as its whole environment and in `cwd`, or with the controller's own where not given. With `tty` the program runs on a terminal of `winsize` [rows, cols]. Output comes as `turns.output` in the order written and, last, `turns.exited`. A cog that cannot start, or a target that cannot be reached, is 503; a program that cannot be started is 409 with its errno. `callbacks` that is no open handle is 404 `There is no callbacks <callbacks>.`; `clis` or `preload` without `callbacks`, and `cog` holding `callbacks`, `cli` or `preload`, are -32602. A callback of a turn whose handle has ended, or whose `callbacks.call` is answered with an error, closes that callback connection."
+      "description": "Runs `argv` once and answers when it runs, as a turn of the user's shared cog of its harness machine (coganchor.1, `cog --listen`), reached through `coganchor attach cog` on the one control channel the controller keeps to that cog, which carries every turn of the controller's on it; the cog runs every other turn beside it, and stopping the turn, or closing its session, ends the turn and not the cog nor the channel. A channel no turn or session has held for the controller's `--idle` time is ended, and opened again by the next turn that needs it; a channel that ends under its turns ends each of them with `exit_code` 255. With a non-empty `cog`, the harness machine is the one `cog.harness` names, and the program runs once the edge from that cog to the target's anchor is up, in a scope of the turn's own on the anchor serving the turn's workspace alone: the one edge between the two channels carries every turn between them, kept while any holds it and closed once none has for the controller's `--idle` time; an edge that cannot be brought up again ends every turn on it with `exit_code` 255; `fence` and `cred` being the turn's own: `fence.policy` its `fence` option (`fence.sandbox` unused but refused with 400 where it is `bwrap`), refused with -32602 where `cog` holds `fence` too, and `cred` as for `procs.run`, refused with 400 where the harness is another machine. Without, the turn is a plain one on this machine's cog, and `cred` and `fence` are as `procs.run`. A turn whose harness is this machine runs with `env` as its whole environment and in `cwd`, or with the controller's own where not given. With `tty` the program runs on a terminal of `winsize` [rows, cols]. Output comes as `turns.output` in the order written and, last, `turns.exited`. A cog that cannot start, or a target that cannot be reached, is 503; a program that cannot be started is 409 with its errno. `callbacks` that is no open handle is 404 `There is no callbacks <callbacks>.`; `clis` or `preload` without `callbacks`, and `cog` holding `callbacks`, `cli` or `preload`, are -32602. A callback of a turn whose handle has ended, or whose `callbacks.call` is answered with an error, closes that callback connection."
     },
     {
       "name": "turns.stdin",
@@ -801,7 +801,7 @@
     },
     {
       "name": "anchors.open",
-      "summary": "Open a channel to the anchor of a target, serving the exports given.",
+      "summary": "Open a scope on the anchor of a target, serving the exports given.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -873,7 +873,7 @@
           "$ref": "#/components/errors/Unavailable"
         }
       ],
-      "description": "Opens a control channel to the anchor of `target` serving `exports` on that channel, and answers a handle unique within the session. The anchor is shared and persistent: one per machine and user (a `local`, `ssh://`, `docker://`, `apple-container://` or `exec://` target reaches the one of the machine and user it names, which `coganchor attach anchor` starts there where none of this controller's build runs), owned by no session, every handle on it a channel of its own with its own exports, execs, tunnels and edges; it ends by itself once no channel has been open to it for its idle time. A `slurm://` target gets an anchor of the handle's own, ending with it. For a `tcp://` target the anchor already listening there is reached with `token`, and `exports` is `[]`."
+      "description": "Opens a scope on the controller's control channel to the anchor of `target` serving `exports` in that scope, and answers a handle unique within the session. The anchor is shared and persistent: one per machine and user (a `local`, `ssh://`, `docker://`, `apple-container://` or `exec://` target reaches the one of the machine and user it names, which `coganchor attach anchor` starts there where none of this controller's build runs), owned by no session, every handle on it a scope of its own with its own exports, execs and tunnels, on the one channel the controller keeps to it (ended once no handle or turn has held it for the controller's `--idle` time; one that ends under its handles fails their calls with 502, ends their execs with `exit_code` 255, and is opened again by the next handle that needs it); it ends by itself once no channel has been open to it for its idle time. A `slurm://` target gets an anchor of the handle's own, ending with it. For a `tcp://` target the anchor already listening there is reached with `token`, and `exports` is `[]`."
     },
     {
       "name": "anchors.close",
@@ -917,7 +917,7 @@
           "$ref": "#/components/errors/NotFound"
         }
       ],
-      "description": "Ends the handle, its channel to the anchor, and every exec and tunnel opened on it; no other handle's. A shared anchor ends by itself once idle, an anchor of the handle's own (`slurm://`) with it."
+      "description": "Ends the handle, its scope on the anchor, and every exec and tunnel opened on it; no other handle's. A shared anchor ends by itself once idle, an anchor of the handle's own (`slurm://`) with it."
     },
     {
       "name": "fs.stat",
@@ -2479,7 +2479,7 @@
           "$ref": "#/components/errors/Unavailable"
         }
       ],
-      "description": "Asks the shared cog of the turn's harness machine and that of `to_harness`, each over a control channel of its own, for the state directories of a turn of the turn's own options, runs no program, brings up an edge between them and copies the state the first serves (`coganchor(1)`, `--native`) to the second, then ends both channels. Answered `{files}`, the number of files copied; a turn that ran without a cog's options is `{files: 0}`. A turn that still runs is 409 `The turn <turn> still runs.`"
+      "description": "Asks the shared cog of the turn's harness machine and that of `to_harness`, each over the channel the controller keeps to it (over one of the call's own to the second where the two are one cog), for the state directories of a turn of the turn's own options, runs no program, and over the edge between the two channels copies the state the first serves in a scope of the call's own (`coganchor(1)`, `--native`) to the second, then withdraws that scope. Answered `{files}`, the number of files copied; a turn that ran without a cog's options is `{files: 0}`. A turn that still runs is 409 `The turn <turn> still runs.`"
     }
   ],
   "x-notifications": [

@@ -1,13 +1,14 @@
 //! The nodes the controller starts, and their control channels.
 //!
-//! A node is `coganchor cog|anchor --control stdio` or `coganchor attach anchor` (a channel to
-//! the machine's shared anchor), started on its machine down that machine's road (the binary
-//! shipped there first), whose standard input and output are its control channel; or
+//! A node is `coganchor anchor --control stdio`, or `coganchor attach anchor|cog` (a channel to
+//! the machine's shared anchor or cog), started on its machine down that machine's road (the
+//! binary shipped there first), whose standard input and output are its control channel; or
 //! `coganchor anchor --control tcp:…` listening at a `tcp://` target,
 //! reached inside TLS-PSK under the target's secret. The controller is the client of the
-//! channel ([`Peer`]); what the node notifies is routed to whoever listens for it, by the
-//! command, tunnel, turn or edge it names, and the one call a node makes, a cog's
-//! `turn.callback`, to whatever answers it for the channel ([`Node::answering`]).
+//! channel ([`Peer`]); one channel carries many turns and sessions at once, so what the node
+//! notifies is routed to whoever listens for it, by the command, tunnel, turn or edge it names,
+//! and the one call a node makes, a cog's `turn.callback`, to whatever answers it for the turn
+//! it names ([`Node::answering`]).
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -77,8 +78,8 @@ pub struct Node {
     routes: Arc<Mutex<Routes>>,
     /// The role the controller configured it with, which every later `node.configure` says.
     role: Mutex<Option<String>>,
-    /// What answers the node's `turn.callback`, where anything does.
-    callee: Arc<Mutex<Option<Callee>>>,
+    /// What answers the node's `turn.callback`, by the turn it names.
+    callee: Arc<Mutex<HashMap<String, Callee>>>,
 }
 
 /// How a node is reached.
@@ -148,7 +149,7 @@ impl Node {
             }
         };
         let routes: Arc<Mutex<Routes>> = Arc::default();
-        let callee: Arc<Mutex<Option<Callee>>> = Arc::default();
+        let callee: Arc<Mutex<HashMap<String, Callee>>> = Arc::default();
         tokio::spawn(route(
             incoming,
             Arc::clone(&routes),
@@ -227,9 +228,14 @@ impl Node {
         Fault::new(502, format!("The node on {} ended.", self.target))
     }
 
-    /// Has `callee` answer every `turn.callback` the node makes from now on.
-    pub fn answering(&self, callee: Callee) {
-        *locked(&self.callee) = Some(callee);
+    /// Has `callee` answer every `turn.callback` the node makes for `turn` from now on.
+    pub fn answering(&self, turn: &str, callee: Callee) {
+        locked(&self.callee).insert(turn.to_owned(), callee);
+    }
+
+    /// Answers no more `turn.callback` for `turn`.
+    pub fn unanswering(&self, turn: &str) {
+        locked(&self.callee).remove(turn);
     }
 
     /// Sends the node a notification.
@@ -308,7 +314,7 @@ impl Drop for Node {
 async fn route(
     mut incoming: mpsc::UnboundedReceiver<Incoming>,
     routes: Arc<Mutex<Routes>>,
-    callee: Arc<Mutex<Option<Callee>>>,
+    callee: Arc<Mutex<HashMap<String, Callee>>>,
     peer: Peer,
 ) {
     while let Some(said) = incoming.recv().await {
@@ -335,7 +341,9 @@ async fn route(
                 }
             }
             Incoming::Call(call) if call.method == "turn.callback" => {
-                let Some(answering) = locked(&callee).clone() else {
+                let turn = call.params.get("turn").and_then(Value::as_str);
+                let Some(answering) = turn.and_then(|turn| locked(&callee).get(turn).cloned())
+                else {
                     call.answer(Err(crate::net::lines::error(
                         404,
                         "This turn takes no callbacks.",

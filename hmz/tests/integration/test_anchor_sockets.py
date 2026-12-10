@@ -128,7 +128,7 @@ def test_the_shared_anchors_socket_is_reached_however_long_its_path(long: Path) 
     try:
         attached.stdin.write(
             b'{"jsonrpc": "2.0", "id": 1, "method": "node.hello",'
-            b' "params": {"protocol": "2.0.0"}}\n'
+            b' "params": {"protocol": "3.0.0"}}\n'
         )
         attached.stdin.flush()
         said = json.loads(attached.stdout.readline())

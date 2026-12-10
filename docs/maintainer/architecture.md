@@ -70,25 +70,31 @@ once no client and no node has needed it for ten minutes.
 | Link | Between | Carried over | Speaks |
 | --- | --- | --- | --- |
 | client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `callbacks.*`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`); the controller calls `callbacks.call` of a client back |
-| control | the controller and each node it reaches | the standard input and output of `coganchor attach cog` or `coganchor attach anchor`, spliced to the shared cog's or anchor's socket, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | JSON-RPC 2.0, one message a line (`node.*`, `link.*`, `turn.*`, `state.*`) |
+| control | the controller and each node it reaches | the standard input and output of `coganchor attach cog` or `coganchor attach anchor`, spliced to the shared cog's or anchor's socket, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | JSON-RPC 2.0, one message a line (`node.*`, `link.*`, `scope.*`, `turn.*`, `state.*`) |
 | edge | two nodes: a cog and an anchor, two anchors, two cogs | direct TCP under TLS 1.3 with a pre-shared key, else a WebRTC data channel whose offer and answer the controller relays, else a relay node splicing two carriers, the TLS still end to end | HTTP/2: gRPC (`coganchor.v1`) for metadata, commands and tunnels; S3 for file content |
 
 A node is `coganchor cog` or `coganchor anchor`, shipped to its machine once per build (named by
 its digest under `~/.cache/hmz`, or a container's `/tmp/hmz`) and reached by the controller,
-which tells it, per control channel, its role, its exports and the secret of every edge it is to
-open. The controller schedules them: a cog on each harness machine, an anchor beside each
+which tells it, per control channel, its role and the secret of every edge it is to open, and,
+per scope on that channel, the exports a turn or session is served from. The controller schedules them: a cog on each harness machine, an anchor beside each
 environment. Both are shared and persistent: one per machine and user, listening on `cog.sock`
 and `anchor.sock` in that machine's machine directory, held apart from whatever started them and
 ending once no control channel has been open to them for ten minutes (`coganchor::node::daemon`,
-which the two share). The controller runs `coganchor attach cog` or `coganchor attach anchor`
-down the road for each channel it opens (a turn, an `anchors.open`, a `targets.check`, a turn's
-target), which starts the node where none of the same build runs (one of another build is told
+which the two share). The controller keeps one control channel to each node it reaches, in a
+pool of its own by node, machine and user (`coganchor::controller::nodes`): it runs `coganchor
+attach cog` or `coganchor attach anchor` down the road once, when the first turn or session needs
+the node, which starts the node where none of the same build runs (one of another build is told
 to drain: it serves the channels it has to their end and gives up the socket) and splices its
-standard input and output to the socket. Each channel has its own exports, commands, tunnels,
-turns and edges, and ends with the session that opened it; the node does not. The controller
-keeps these channels in a pool of its own, by node, machine and user.
+standard input and output to the socket; every later turn, `anchors.open` and `targets.check` is
+lent the same channel, and the channel ends once none has held it for the controller's idle time.
+One channel carries all of them at once: every call names the turn, scope, command, tunnel or
+edge it is of. On an anchor's channel each turn, `anchors.open` and `targets.check` is a scope of
+its own (`scope.open`): its exports, and the commands, tunnels and writes started in it, which
+`scope.close` ends without touching the rest of the channel. On a cog's channel a turn ends with
+its own `turn.stop`. A channel lost under its turns ends each of them (status 255) and fails each
+session's calls on it, and the next turn or session to need the node opens another.
 
-Every turn is a turn of its harness machine's cog, on a channel of its own: `turn.start` hands
+Every turn is a turn of its harness machine's cog, on the channel the controller keeps to it: `turn.start` hands
 the cog the turn's options (those of `coganchor cog`, as JSON) and its program, and the cog runs
 it on a thread of its own beside every other turn it runs. A turn with no target is a plain one
 on the controller's own machine: the cog forks its program in a process group of its own, puts
@@ -102,10 +108,17 @@ turns, collects what they leave behind on its main thread. Mirrored and credenti
 turns need Linux; on a Mac the cog runs plain and Seatbelt turns. `procs.run` and the
 supervision inside a bubblewrap wall still run under a plain cog of their own, `coganchor cog
 --plain`, a process that stands for its program. A `slurm://` job, whose steps' processes end
-with the step, gets an anchor per channel instead, and a `tcp://` target is an anchor already
-listening there. An edge that closes while its turn runs is brought up again by the next way in
-that order, never an earlier one, and the turn ends once none is left. A turn's target edge is
-its own: one edge per turn, even where two turns of one cog reach the same anchor.
+with the step, gets an anchor of its own per turn or `anchors.open` instead, and a `tcp://` target
+is an anchor already listening there, one channel of the pool per target and secret. A turn's
+target edge is shared: one edge between a cog's channel and an anchor's carries every turn
+between them (`coganchor::controller::edges::Shared`), brought up by the first, kept while any
+holds it and closed once none has for the controller's idle time. Each turn rides it in its own
+scope: every request names the turn's scope as its HTTP/2 authority, and the anchor serves it
+from that scope's exports alone, so no turn reaches another's workspace. An edge that closes
+while turns ride it is brought up again by the next way in that order, never an earlier one, and
+every turn on it ends once none is left. `sessions.migrate` copies a turn's state over the edge
+between the two cogs' channels the same way, in a scope of its own (`state.offer`); where the two
+are one cog it opens a channel of its own to it for the copy.
 
 A turn reaches back to the flow that started it through its cog, wherever the cog runs it. A
 flow runner opens a callbacks handle per agent (`callbacks.open`) and starts each turn of the
@@ -114,7 +127,7 @@ gives the turn a token of its own and its program `HMZ_CALLBACK=<token>:<cog.soc
 directory of the turn's first on its `PATH`: `coganchor`, a script per command line shelved, and
 the preload a Node CLI loads. `coganchor internal tools`, `hook` and `cli`, and the preload,
 connect to `cog.sock` and say `callback.hello` with the token and their kind; the cog relays each
-line as `turn.callback` on the turn's control channel, the controller as `callbacks.call` to the
+line as `turn.callback`, naming the turn, on its cog's control channel, the controller as `callbacks.call` to the
 session holding the handle, and the runner answers it with the agent's toolbox, shelf, hooks or
 watch (`hmz.coganchor.agents.callbacks`). A token dies with its turn, and one no running turn has
 closes its connection unanswered. A turn of the target's own CLI (`--native`) runs where the
