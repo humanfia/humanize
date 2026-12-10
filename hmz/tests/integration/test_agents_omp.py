@@ -1,14 +1,16 @@
 """omp, driven through `OhMyPiAgent` against a stand-in `omp --mode rpc` on PATH.
 
 The stand-in holds one process for the whole session and takes its turns as JSON commands on
-stdin, as pi's does, in omp's own spelling of that protocol: it says `ready` as it comes up,
-answers `get_state` with the id of the session it opened -- there is no `--session-id` to give
-it one -- and a `prompt` with the events of one agent run, a tool call arriving in pieces that
-name it only on the message so far, the thinking, the words. A run ends on the `agent_end`
-that is terminal, never on pi's `agent_settled`; a `steer` mid-run is a word put into it; an
-`abort` stops it, and is answered late. It takes only the flags `omp --help` lists, and
-`--fork`, which omp parses without listing: anything else -- a flag of pi's -- is refused, as
-a turn started with it would be.
+stdin, as pi's does, in omp's own spelling of that protocol as of 19.4.10: it says `ready` as
+it comes up, answers `get_state` with the id of the session it opened, takes protocol v2 and
+message updates as deltas when asked -- splitting a frame too long for a line into
+`rpc_chunk`s, and naming a tool call on the `block` its start carries rather than on the
+message so far -- and answers a `prompt` with the events of one agent run: a tool call
+arriving in pieces, the thinking, the words. A run ends on the `agent_end` that is terminal,
+never on pi's `agent_settled`; a `steer` mid-run is a word put into it; an `abort` stops it,
+and is answered late; a host tool may be called off with `host_tool_cancel`. It takes only the
+flags `omp --help` lists, and `--fork`, which omp parses without listing: anything else -- a
+flag of pi's -- is refused, as a turn started with it would be.
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ if TYPE_CHECKING:
 CONFIG = OhMyPiAgentConfig(model="deepseek/stand-in", effort="high")
 
 OMP = r"""
-import queue, threading
+import base64, queue, threading
 
 #: What `omp --help` lists, by whether a value follows, and `--fork`, which omp's own parser
 #: takes without the help saying so.
@@ -47,7 +49,7 @@ VALUED = {
     "--append-system-prompt", "--profile", "--alias", "--cwd", "--mode", "--config",
     "--add-dir", "--resume", "-r", "--session-dir", "--models", "--tools", "--thinking",
     "--service-tier", "--hook", "--extension", "-e", "--skills", "--export", "--max-time",
-    "--approval-mode", "--plugin-dir", "--fork",
+    "--approval-mode", "--plugin-dir", "--fork", "--session-id",
 }
 BARE = {
     "--prewalk", "--no-prewalk", "--plan-yolo", "--allow-home", "--print", "-p",
@@ -89,16 +91,22 @@ kept = KEPT.read_text().split() if KEPT.exists() else []
 for named in ("--resume", "--fork"):
     if named in flags and flags[named] not in kept:
         refuse('Session "%s" not found.' % flags[named], 1)
+if "--resume" in flags and "--session-id" in flags:
+    refuse("--session-id cannot be used with --resume")
 if "--resume" in flags:
     SESSION = flags["--resume"]
 else:
-    SESSION = "01a1c0de-0000-7000-8000-%012d" % (len(kept) + 1)
+    SESSION = flags.get("--session-id") or "01a1c0de-0000-7000-8000-%012d" % (len(kept) + 1)
+    if SESSION in kept:
+        refuse("session " + SESSION + " is already taken", 1)
     with KEPT.open("a") as keeping:
         keeping.write(SESSION + "\n")
 
 lines = queue.Queue()
 held = []
 hosted = []
+#: How it was asked to frame what it says: protocol v2, and message updates as deltas.
+framing = {"v2": False, "delta": False}
 SPENT = {"input": 10, "output": 5, "cacheRead": 2, "cacheWrite": 1}
 
 
@@ -125,9 +133,28 @@ def until(kind, waiting=30):
     return more
 
 
+def chunked(frame, size=1000):
+    # As v2 says a frame too long for a line: base64 pieces of it, in order.
+    data = json.dumps(frame).encode()
+    if not framing["v2"]:
+        out(frame)
+        return
+    pieces = [data[at:at + size] for at in range(0, len(data), size)]
+    for at, piece in enumerate(pieces):
+        out({"type": "rpc_chunk", "chunkId": "rpc-1", "index": at, "count": len(pieces),
+             "byteLength": len(data), "data": base64.b64encode(piece).decode()})
+
+
 def part(event, sofar):
+    if not framing["delta"]:
+        out({"type": "message_update", "assistantMessageEvent": event,
+             "message": {"role": "assistant", "content": sofar}})
+        return
+    event = {key: value for key, value in event.items() if key != "partial"}
+    if event["type"] == "toolcall_start":
+        event["block"] = {**sofar[event["contentIndex"]], "arguments": {}}
     out({"type": "message_update", "assistantMessageEvent": event,
-         "message": {"role": "assistant", "content": sofar}})
+         "message": {"role": "assistant"}})
 
 
 def user(said):
@@ -138,8 +165,8 @@ def user(said):
 def answers(said):
     words = [{"type": "text", "text": said}]
     part({"type": "text_end", "contentIndex": 0, "content": said}, words)
-    out({"type": "message_end", "message": {"role": "assistant", "content": words,
-         "usage": SPENT, "stopReason": "stop"}})
+    chunked({"type": "message_end", "message": {"role": "assistant", "content": words,
+             "usage": SPENT, "stopReason": "stop"}})
 
 
 def ends(terminal=True):
@@ -157,6 +184,17 @@ while (told := take()) is not None:
         out({"type": "response", "command": "get_state", "id": told.get("id"),
              "success": True, "data": {"sessionId": SESSION,
              "sessionFile": str(LOG.parent / (SESSION + ".jsonl"))}})
+        continue
+    if told["type"] == "negotiate_protocol":
+        framing["v2"] = told.get("protocolVersion") == 2
+        out({"type": "response", "command": told["type"], "id": told.get("id"),
+             "success": True, "data": {"protocolVersion": 2}})
+        continue
+    if told["type"] == "set_event_filter":
+        framing["delta"] = told.get("messageUpdates") == "delta"
+        out({"type": "response", "command": told["type"], "id": told.get("id"),
+             "success": True, "data": {"events": told.get("events"),
+             "messageUpdates": told.get("messageUpdates") or "full"}})
         continue
     if told["type"] == "steer":
         note("steer " + told["message"])
@@ -198,8 +236,9 @@ while (told := take()) is not None:
     thought = {"type": "thinking", "thinking": "thinking about " + said}
     part({"type": "thinking_end", "contentIndex": 0, "content": thought["thinking"]},
          [thought])
-    # The call is named only on the message so far: the start itself carries no id and no
-    # tool, and the pieces after it carry neither either.
+    # The start itself carries no id and no tool, and the pieces after it carry neither
+    # either: the call is named on the message so far, or on the block the start carries
+    # where message updates are deltas.
     calling = {"type": "toolCall", "id": "call_1", "name": "bash", "arguments": {}}
     part({"type": "toolcall_start", "contentIndex": 1,
           "partial": {"role": "assistant", "content": [thought, calling]}},
@@ -261,6 +300,18 @@ while (told := take()) is not None:
         more = until("extension_ui_response") or {}
         said = "cancelled" if more.get("cancelled") else str(more.get("value"))
         note("answered " + said)
+    if said.startswith("drop "):
+        # A host tool called off as soon as it is asked for, as an aborted call is: whatever
+        # the host answers it with afterwards is for a call omp no longer has.
+        _, name = said.split(" ", 1)
+        out({"type": "host_tool_call", "id": "host_1", "toolCallId": "call_2",
+             "toolName": name, "arguments": {}})
+        out({"type": "host_tool_cancel", "id": "host_cancel_1", "targetId": "host_1"})
+        late = until("host_tool_result", 3)
+        note("late " + ("answered" if late else "unanswered"))
+        said = "dropped"
+    if said == "big":
+        said = "x" * 300000
     if said.startswith("use "):
         # A host tool, asked for back over the pipe as omp asks for one.
         _, name, *given = said.split(" ", 2)
@@ -456,6 +507,23 @@ def test_a_forked_session_carries_on_from_its_parent(omp: Standins) -> None:
     assert forked[forked.index("--fork") + 1] == session.id
     assert child.id not in ("", session.id)
     assert f"get_state {child.id}" in omp.said()
+
+
+def test_a_frame_too_long_for_a_line_is_put_back_together(omp: Standins) -> None:
+    # Said in chunks a thousand bytes long, which is how v2 says a frame past its limit.
+    assert OhMyPiAgent(CONFIG).new()("big") == "x" * 300000
+
+
+def test_a_host_tool_called_off_is_not_answered(omp: Standins) -> None:
+    def slow() -> str:
+        time.sleep(0.5)  # still running as omp calls it off
+        return "too late"
+
+    session = OhMyPiAgent(CONFIG).new()
+    session.offers([ReflectiveTool("slow", "Takes its time.", slow)])
+
+    assert session("drop humanize_slow") == "dropped"
+    assert omp.said()[-1] == "late unanswered"
 
 
 @pytest.mark.parametrize("writes", [False, True])

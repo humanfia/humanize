@@ -1,13 +1,15 @@
 """`hmz.harnessdrivers.builtin.omp`: pi's driver speaking to omp, and where the two part.
 
-What is checked is what differs from pi -- the command line, the session asked for rather
-than given, the turn ending on a terminal `agent_end`, the tool named off the message so far,
-the fence as omp's approval mode, and the providers declared in YAML -- each through a turn
-of a scripted process. What omp says to a turn is pi's protocol, which `test_pi` checks.
+What is checked is what differs from pi -- the command line, the framing a process is told
+before its first prompt, the turn ending on a terminal `agent_end`, the tool named off what its
+start carries, the fence as omp's approval mode, and the providers declared in YAML -- each
+through a turn of a scripted process. What omp says to a turn is pi's protocol, which
+`test_pi` checks.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -15,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import fence
-from hmz.coganchor.agents import driver
+from hmz.coganchor.agents import Failed, driver
 from hmz.coganchor.fence import Fence
 from hmz.harnessdrivers.builtin.omp.agent import (
     OhMyPiAgent,
@@ -64,6 +66,18 @@ def _home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("NODE_COMPILE_CACHE", raising=False)
 
 
+#: What a process is told before its first prompt: protocol v2, and updates as deltas.
+_FRAMING = [
+    {"type": "negotiate_protocol", "id": "hmz-framing", "protocolVersion": 2},
+    {
+        "type": "set_event_filter",
+        "id": "hmz-framing",
+        "events": None,
+        "messageUpdates": "delta",
+    },
+]
+
+
 def _agent(**said: Any) -> OhMyPiAgent:
     return OhMyPiAgent(OhMyPiAgentConfig(**configured(_MODEL, said)))
 
@@ -92,7 +106,8 @@ def _stopped(**more: Any) -> str:
 
 _PROMPTED = line({"type": "response", "command": "prompt", "success": True})
 
-#: What omp 18.2.8 says in RPC mode for one prompt that ran one command.
+#: What omp says in RPC mode for one prompt that ran one command, where it is too old to take
+#: message updates as deltas: the call is named on the message so far, as 18.2.8 names it.
 _SAID = (
     _PROMPTED,
     line({"type": "agent_start"}),
@@ -129,7 +144,10 @@ _SAID = (
 def _rpc(
     *said: str, opened: Iterable[str] = ("s-1", "s-2")
 ) -> Callable[[str], Iterable[str]]:
-    """Answers every prompt with `said`, and each `get_state` with the next session opened."""
+    """Answers every prompt with `said`, and each `get_state` with the next session opened.
+
+    The framing is refused, as an omp older than it refuses it.
+    """
     ids = iter(opened)
 
     def answers(told: str) -> Iterable[str]:
@@ -144,6 +162,18 @@ def _rpc(
                         "id": asked["id"],
                         "success": True,
                         "data": data,
+                    }
+                ),
+            )
+        if asked["type"] in ("negotiate_protocol", "set_event_filter"):
+            return (
+                line(
+                    {
+                        "type": "response",
+                        "command": asked["type"],
+                        "id": asked["id"],
+                        "success": False,
+                        "error": f"Unknown command: {asked['type']}",
                     }
                 ),
             )
@@ -183,6 +213,7 @@ def test_a_fresh_session_asks_omp_which_one_it_opened_and_ends_on_agent_end(
     assert process.args[1:] == _BARE
     assert "NODE_COMPILE_CACHE" not in (process.env or {})
     assert _told(process.told) == [
+        *_FRAMING,
         {"type": "get_state", "id": "hmz-session"},
         {"type": "prompt", "message": "hello"},
     ]
@@ -216,7 +247,7 @@ def test_the_next_process_resumes_the_session_omp_opened(
     first, second = spawned
     assert option(first.args, "--resume") is None
     assert second.args[1:] == [*_BARE, "--resume", "s-1"]
-    assert _told(second.told) == [{"type": "prompt", "message": "two"}]
+    assert _told(second.told) == [*_FRAMING, {"type": "prompt", "message": "two"}]
     assert session.id == "s-1"
 
 
@@ -234,7 +265,7 @@ def test_a_fork_opens_on_top_of_its_parent_and_learns_its_own_id(
 
     forked = spawned[-1]
     assert forked.args[1:] == [*_BARE, "--fork", "s-1"]
-    assert _told(forked.told)[0] == {"type": "get_state", "id": "hmz-session"}
+    assert _told(forked.told)[2] == {"type": "get_state", "id": "hmz-session"}
     assert (parent.id, child.id) == ("s-1", "s-2")
 
 
@@ -343,6 +374,97 @@ def test_an_agent_end_omp_says_is_not_the_last_does_not_end_the_turn(
     events = _turn(agent.new(tmp_path))
 
     assert [(one.kind, one.text) for one in events] == [("result", "the answer")]
+
+
+def test_a_tool_call_is_named_off_the_block_its_start_carries(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # As 19.4.10 says it once message updates are deltas: no message so far, and the call's
+    # id and name on the block, its arguments emptied.
+    spawning(
+        monkeypatch,
+        answers=_rpc(
+            _PROMPTED,
+            _part(
+                type="toolcall_start",
+                contentIndex=0,
+                block={"type": "toolCall", "id": "c1", "name": "read", "arguments": {}},
+            ),
+            _part(type="toolcall_delta", contentIndex=0, delta='{"path": "a.txt"}'),
+            _ended("done"),
+            _stopped(isTerminal=True, yielded=True),
+        ),
+    )
+    agent = _agent()
+    heard(agent)
+
+    events = _turn(agent.new(tmp_path))
+
+    assert [(one.kind, one.text) for one in events] == [
+        ("tool", "read a.txt"),
+        ("result", "done"),
+    ]
+
+
+def test_a_run_whose_last_answer_was_aborted_is_a_failed_turn(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    aborted = json.loads(_ended("half of"))
+    aborted["message"]["stopReason"] = "aborted"
+    spawning(
+        monkeypatch,
+        answers=_rpc(_PROMPTED, line(aborted), _stopped(isTerminal=True)),
+    )
+    agent = _agent()
+    heard(agent)
+    session = agent.new(tmp_path)
+
+    with pytest.raises(Failed) as failed:
+        _turn(session)
+
+    assert failed.value.output == "the run was aborted"
+    assert session.id == "s-1"
+
+
+def _chunks(frame: dict[str, Any], size: int, named: str = "rpc-1") -> list[str]:
+    data = json.dumps(frame).encode()
+    pieces = [data[at : at + size] for at in range(0, len(data), size)]
+    return [
+        line(
+            {
+                "type": "rpc_chunk",
+                "chunkId": named,
+                "index": at,
+                "count": len(pieces),
+                "byteLength": len(data),
+                "data": base64.b64encode(piece).decode(),
+            }
+        )
+        for at, piece in enumerate(pieces)
+    ]
+
+
+def test_a_frame_split_into_chunks_is_read_once_whole(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    whole = json.loads(_ended("put back together"))
+    # A sequence another starts in the middle of is dropped, and the other read.
+    broken = _chunks(json.loads(_ended("dropped")), 40, "rpc-0")[:2]
+    spawning(
+        monkeypatch,
+        answers=_rpc(
+            _PROMPTED,
+            *broken,
+            *_chunks(whole, 40),
+            *_chunks(json.loads(_stopped(isTerminal=True)), 7, "rpc-2"),
+        ),
+    )
+    agent = _agent()
+    heard(agent)
+
+    events = _turn(agent.new(tmp_path))
+
+    assert [(one.kind, one.text) for one in events] == [("result", "put back together")]
 
 
 def test_a_prompt_omp_answers_itself_ends_the_turn(

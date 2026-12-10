@@ -18,6 +18,7 @@ from hmz.harnessdrivers.builtin.pi.agent import (
     PiAgentConfig,
     PiSession,
     listed,
+    spelled,
 )
 from tests import standing
 from tests.unit.coganchor.agents.doubles_u4 import fenceable
@@ -384,6 +385,86 @@ def test_a_turn_that_errs_without_saying_anything_fails(
         _turn(agent.new(tmp_path))
 
     assert failed.value.output == "the request was cut short"
+
+
+def test_a_run_pi_says_was_aborted_is_a_failed_turn_in_the_session_it_opened(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(
+        monkeypatch,
+        answers=_rpc(
+            line({"type": "response", "command": "prompt", "success": True}),
+            _part(type="text_end", content="half of"),
+            _ended({"type": "text", "text": "half of"}, stopReason="aborted"),
+            line({"type": "agent_settled", "aborted": True}),
+        ),
+    )
+    agent = _agent()
+    heard(agent)
+    session = agent.new(tmp_path)
+
+    with pytest.raises(Failed) as failed:
+        _turn(session)
+
+    assert failed.value.output == "the run was aborted"
+    # Taken into the session all the same, which the next turn rejoins.
+    assert session.id == option(spawned[0].args, "--session-id")
+
+
+def test_usage_is_counted_off_the_finished_message_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # pi says the usage so far on every update since 0.84.2, cumulatively.
+    usage = {"input": 5, "output": 1, "cacheRead": 1}
+    spawning(
+        monkeypatch,
+        answers=_rpc(
+            line({"type": "response", "command": "prompt", "success": True}),
+            line(
+                {
+                    "type": "message_update",
+                    "usage": usage,
+                    "assistantMessageEvent": {"type": "text_delta", "delta": "do"},
+                }
+            ),
+            _part(type="text_end", content="done"),
+            _ended({"type": "text", "text": "done"}),
+            _SETTLED,
+        ),
+    )
+    agent = _agent()
+    heard(agent)
+
+    events = _turn(agent.new(tmp_path))
+
+    assert dict(events[-1].spent) == {"input": 5, "output": 2, "cache_read": 1}
+
+
+@pytest.mark.parametrize(
+    ("model", "spelling"),
+    [
+        ("azure-openai-responses/gpt-5.4", "azure/gpt-5.4"),
+        ("azure/gpt-5.4", "azure/gpt-5.4"),
+        ("openai/gpt-5.4", "openai/gpt-5.4"),
+        ("azure-openai-responses", "azure-openai-responses"),
+    ],
+)
+def test_a_model_on_azure_s_old_provider_is_named_as_pi_names_it_now(
+    model: str, spelling: str
+) -> None:
+    assert spelled(model) == spelling
+
+
+def test_the_command_line_names_azure_as_pi_does_now(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    agent = PiAgent(PiAgentConfig(**configured("azure-openai-responses/gpt-5.4", {})))
+    heard(agent)
+
+    _turn(agent.new(tmp_path))
+
+    assert option(spawned[0].args, "--model") == "azure/gpt-5.4"
 
 
 def _asking(method: str, **asked: Any) -> str:
