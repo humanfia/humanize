@@ -51,8 +51,10 @@ of that interface are the interface's, with no flag of `exec` to ask for any of 
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -122,6 +124,23 @@ _KINDS = {
 
 #: The file in its data directory the MCP servers a person adds are read out of, every turn.
 _SERVERS = "mcp.json"
+
+#: Where under its data directory its runtime keeps everything it writes as it runs.
+_STATE = "v2"
+
+#: What under :data:`_STATE` it writes along a path no link may be on: the records of what it
+#: has migrated, and the sessions -- a directory a day, and one per session under that.
+_MIGRATED = "migration"
+_SESSIONS = "sessions"
+
+#: What under :data:`_STATE` it reaches only through its database, and so through a link: the
+#: databases a session is resumed out of. Made where the link leads where it is not there yet,
+#: so that the first turn's lands there rather than in a home that goes with the turn.
+_DATABASES = "sqlite"
+
+#: What its migration lock is called, and what it names the lock taken to reclaim a stale one:
+#: taken in the home a turn starts in and let go as it ends, so never copied into it.
+_LOCKS = ("migration.lock", "migration.lock.reclaim")
 
 #: The status a tool call is stated at once it has finished, as the CLI numbers them: `2` for
 #: one that succeeded and `3` for one that failed. The earlier ones are the call being written,
@@ -225,6 +244,71 @@ def taken(model: str, effort: str, account: str) -> None:
         ", ".join(rungs) if rungs else "at no rung at all: its effort is written `auto`"
     )
     raise Unserved(f"{_COMMAND} runs {model} {runs}, not at {effort!r}")
+
+
+def _folder(ident: str) -> str:
+    """What the directory of the session `ident` is named after: `session_` and its id."""
+    encoded = base64.urlsafe_b64encode(ident.encode()).decode().rstrip("=")
+    return f"session_{encoded}"
+
+
+def _subdirectories(at: Path) -> list[Path]:
+    """The directories directly in `at`, links to directories among them, by name."""
+    return sorted(one for one in at.iterdir() if one.is_dir())
+
+
+@merger
+def _unlinked(home: Path, given: dict[str, Any]) -> tuple[str, ...]:
+    """Makes the runtime's state in a virtual home a directory of that home's own.
+
+    MiniMax Code refuses to start on a data directory whose `v2` is a link, and to write a
+    record of a migration or anything of a session along a path with a link on it -- checked
+    against 0.7.9 and 0.8.7, which stop a turn with `Unsafe migration lock symlink path`. So
+    the link the virtual home was built with is made a directory: what it reaches only through
+    its database is linked, as the rest of the home is; what it has migrated is copied in, the
+    lock it takes there being the turn's own; and its sessions are a directory a day of the
+    home's own, every session in it a link but the one this turn carries on, which is copied in
+    whole. What it writes there is written back as the home is dropped: a file at a time, each
+    new or changed one, to where the link led -- the user's home, or where this agent's
+    sessions are kept.
+
+    Args:
+      home: The virtual home, built moments ago and not yet started in.
+      given: `session`, the session the turn carries on, or None for one opening a new one.
+
+    Returns:
+      `v2`, whose files are still the user's, where it was a link; nothing otherwise.
+    """
+    state = home / _STATE
+    if not state.is_symlink():
+        return ()
+    theirs = state.resolve()
+    (theirs / _DATABASES).mkdir(parents=True, exist_ok=True)
+    state.unlink()
+    state.mkdir()
+    for entry in sorted(theirs.iterdir()):
+        if entry.name not in (_MIGRATED, _SESSIONS):
+            (state / entry.name).symlink_to(entry)
+    if (theirs / _MIGRATED).is_dir():
+        shutil.copytree(theirs / _MIGRATED, state / _MIGRATED, symlinks=True)
+        for lock in _LOCKS:
+            (state / _MIGRATED / lock).unlink(missing_ok=True)
+    kept = theirs / _SESSIONS
+    session = given.get("session")
+    carried = f"-{_folder(str(session))}" if session else None
+    if not kept.is_dir():
+        return (_STATE,)
+    for year in _subdirectories(kept):
+        for month in _subdirectories(year):
+            for day in _subdirectories(month):
+                into = state / _SESSIONS / year.name / month.name / day.name
+                into.mkdir(parents=True)
+                for one in sorted(day.iterdir()):
+                    if carried is not None and one.name.endswith(carried):
+                        shutil.copytree(one, into / one.name, symlinks=True)
+                    else:
+                        (into / one.name).symlink_to(one)
+    return (_STATE,)
 
 
 @merger
@@ -364,16 +448,19 @@ class MiniMaxCodeSession(CommandSessionBase):
         return argv, prompt
 
     def _merges(self) -> tuple[tuple[str, str], ...]:
-        """The flow's callbacks, for the virtual home's copy of `mcp.json`, where any are offered.
+        """What each turn merges into the virtual home it is started in.
 
-        Asked of the agent's toolbox as each turn is started, so a turn after the flow changed
-        what it offers is told what it offers now; nothing, and no file written, while it
-        offers nothing.
+        Its runtime state made the home's own (:func:`_unlinked`), with the session the turn
+        carries on copied in; and the flow's callbacks, for the home's copy of `mcp.json`,
+        where any are offered -- asked of the agent's toolbox as each turn is started, so a
+        turn after the flow changed what it offers is told what it offers now, and no file is
+        written while it offers nothing.
         """
+        merges = [merged(_unlinked, {"session": self._id})]
         box = self._agent.toolbox
-        if not box.offered():
-            return ()
-        return (merged(_plugged, {"servers": box.config()["mcpServers"]}),)
+        if box.offered():
+            merges.append(merged(_plugged, {"servers": box.config()["mcpServers"]}))
+        return tuple(merges)
 
     def _reads(self, line: str, *, error: bool) -> Iterator[Event]:
         """Reads one line `mcode exec` wrote, as the things it says the agent did.

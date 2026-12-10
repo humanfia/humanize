@@ -12,7 +12,7 @@
 //! - the skills directory (`Virtual::lodges`) is a directory of links to each of the user's
 //!   skills, with the flow's beside them.
 
-mod paths;
+pub(crate) mod paths;
 mod records;
 mod scripts;
 
@@ -330,24 +330,30 @@ pub fn build_with(
     let real = spec.real(environ);
     let dir = realpath(&mkdtemp(options.under.as_deref())?);
     let built = built(spec, environ, &real, &dir, &options).and_then(|linked| {
+        let mut theirs: Vec<OsString> = Vec::new();
         for (name, argument) in &spec.merges {
             let said: Value = serde_json::from_str(argument)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-            mergers::merge(name, &dir, &said)?;
+            theirs.extend(
+                mergers::merge(name, &dir, &said)?
+                    .into_iter()
+                    .map(OsString::from),
+            );
         }
-        Ok(linked)
+        Ok((linked, theirs))
     });
-    let (linked, held) = match built {
+    let ((linked, held), theirs) = match built {
         Ok(one) => one,
         Err(error) => {
             let _ = fs::remove_dir_all(&dir);
             return Err(error);
         }
     };
-    // What a merge made the home's own in place of a link is the driver's, never written back.
+    // What a merge made the home's own in place of a link is the driver's, never written back
+    // -- unless the merger said its files are still the user's.
     let linked: Vec<OsString> = linked
         .into_iter()
-        .filter(|one| is_link(&dir.join(one)))
+        .filter(|one| is_link(&dir.join(one)) || theirs.contains(one))
         .collect();
     let held: Vec<OsString> = held
         .into_iter()

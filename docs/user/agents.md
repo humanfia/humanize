@@ -147,7 +147,7 @@ On startup, the daemon queries in the background every account it has never quer
 
 - If no coding agent is installed, the terminal says `hmz: No coding agent is installed.`.
 - If no installed agent supports a flow role, the app shows **No harness installed here can fill it.**
-- MiniMax Code needs version 0.8.1 or later. It runs with `--no-ptc`, so its tools show as themselves rather than inside one `run_code` script. If it answers with a different model than the one asked for, the chat shows a notice naming both.
+- MiniMax Code needs version 0.8.1 or later. It runs with `--no-ptc`, so its tools show as themselves rather than inside one `run_code` script. If it answers with a different model than the one asked for, the chat shows a notice naming both. Its sessions stay in `~/.minimax/v2`: a turn works on its own copy of the session it carries on, and what it writes there is copied back when the turn ends.
 - If a CLI has reported no models yet, the terminal says so under its empty model list; select **Refresh models** to query it.
 - When nothing is saved for a chat or a role, the terminal never selects `litellm` by itself, and selects `dsh` only when its key is set.
 - In the terminal, changing `CLI` clears both `Account` and `Model`, and picking a model sets its highest effort unless the effort already set still applies.

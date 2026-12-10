@@ -272,11 +272,17 @@ def _globbed(name: str) -> bool:
     return any(one in name for one in "*?[")
 
 
+#: What a merger is: called with the home just built and what :func:`merged` was given, it
+#: answers None, or the names directly in the home it made a directory of the home's own in
+#: place of a link whose files are still the user's -- written back as the home is dropped, as
+#: a link the CLI replaced is, rather than going with the home as a merger's own files do.
+type Merging = Callable[[Path, Any], Iterable[str] | None]
+
 #: Every way of merging what a driver manages into a virtual home, by its name (:func:`merger`).
-_MERGERS: dict[str, Callable[[Path, Any], None]] = {}
+_MERGERS: dict[str, Merging] = {}
 
 
-def merger(merging: Callable[[Path, Any], None]) -> Callable[[Path, Any], None]:
+def merger[M: Merging](merging: M) -> M:
     """Makes a function one way of merging what a driver manages into a virtual home.
 
     Named by its module and its own name, which is how :func:`build` finds it on a machine
@@ -284,7 +290,8 @@ def merger(merging: Callable[[Path, Any], None]) -> Callable[[Path, Any], None]:
     supervising the CLI there.
 
     Args:
-      merging: It, which is called with the home just built and what :func:`merged` was given.
+      merging: It, which is called with the home just built and what :func:`merged` was given,
+        and answers as :data:`Merging` says.
 
     Returns:
       It, as it was.
@@ -293,7 +300,7 @@ def merger(merging: Callable[[Path, Any], None]) -> Callable[[Path, Any], None]:
     return merging
 
 
-def merged(merging: Callable[[Path, Any], None], said: Any = None) -> tuple[str, str]:
+def merged(merging: Merging, said: Any = None) -> tuple[str, str]:
     """One merge into a home, as :attr:`Virtual.merges` holds it.
 
     Args:
@@ -312,7 +319,7 @@ def merged(merging: Callable[[Path, Any], None], said: Any = None) -> tuple[str,
     return name, json.dumps(said)
 
 
-def _merging(name: str) -> Callable[[Path, Any], None]:
+def _merging(name: str) -> Merging:
     """The merger of that name, its module imported first where none of it is here yet.
 
     Raises:
@@ -512,13 +519,15 @@ def build(
     at = Path(os.path.realpath(tempfile.mkdtemp(prefix="hmz.", dir=under)))
     try:
         linked, held = _built(spec, said, real, at, answered, readable)
+        theirs: set[str] = set()
         for name, argument in spec.merges:
-            _merging(name)(at, json.loads(argument))
+            theirs.update(_merging(name)(at, json.loads(argument)) or ())
     except BaseException:
         shutil.rmtree(at, ignore_errors=True)
         raise
-    # What a merge made the home's own in place of a link is the driver's, never written back.
-    linked = tuple(one for one in linked if (at / one).is_symlink())
+    # What a merge made the home's own in place of a link is the driver's, never written back
+    # -- unless the merger said its files are still the user's.
+    linked = tuple(one for one in linked if (at / one).is_symlink() or one in theirs)
     held = tuple(one for one in held if one in linked)
     sets = [(spec.variable, str(at))] if spec.variable else []
     argv: tuple[str, ...] = ()
