@@ -107,6 +107,10 @@ If the CLI supports resuming, the next retry picks up the conversation. On `code
 
 A run waiting for your input is not stalled: see [Answer a flow's questions](/user/questions). To stop a run yourself, see [Stop a run](/user/stopping).
 
+## Continue a Codex conversation after a crash
+
+Each `codex` process runs in a temporary home of its own, and Codex records each conversation's file under that home. When the process ends normally, Humanize rewrites the records to point at the conversation's lasting place. If the process was killed instead, or the machine restarted, the records still point into the old home. Earlier releases then failed the next message with `invalid paginated history lineage for <id>: missing source rollout`. Humanize now repairs these records before it starts the next `codex` process, so the next message in that chat works.
+
 ## Sandbox refusals {#sandbox-refusals}
 
 | What you see | Cause | Fix |

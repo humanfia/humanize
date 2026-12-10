@@ -410,3 +410,43 @@ def test_stopped_servers_are_released_and_collection_still_stops_live_ones(
         if remaining := owner():
             remaining.stop()
         _killed(codex)
+
+
+def test_a_server_started_after_one_killed_finds_the_conversation_it_left(
+    codex: Standins, tmp_path: Path
+) -> None:
+    """A path the state database has in a home never dropped is followed as the next starts.
+
+    A server killed with its process group -- its `hmz` with it -- never drops its home, and the
+    temporary directory that home was in is cleaned away later: codex 0.172 then refuses the
+    conversation as `missing source rollout`, since a paginated thread's recorded path is the
+    only one it reads.
+    """
+    import sqlite3
+
+    real = tmp_path / "home" / ".codex"
+    ident = "01a21acd-8ba4-7513-870b-18adf59bb0c9"
+    under = Path("sessions") / "2026" / "12" / "10"
+    rollout = real / under / f"rollout-2026-12-10T00-00-00-{ident}.jsonl"
+    rollout.parent.mkdir(parents=True)
+    rollout.write_text("{}\n")
+    state = real / "state_5.sqlite"
+    gone = tmp_path / "hmz.d34dh0m3" / "hmz.k1ll3d00" / under / rollout.name
+    with sqlite3.connect(state) as connection:
+        connection.execute("create table threads (id text, rollout_path text)")
+        connection.execute("insert into threads values (?, ?)", (ident, str(gone)))
+    connection.close()
+
+    agent = CodexAgent(CONFIG)
+    try:
+        assert agent.server is not None
+        with sqlite3.connect(state) as connection:
+            (said,) = connection.execute(
+                "select rollout_path from threads where id = ?", (ident,)
+            ).fetchone()
+        connection.close()
+        assert said == os.path.realpath(rollout)
+        assert Path(said).is_file()
+    finally:
+        agent.stop()
+        _killed(codex)

@@ -775,6 +775,100 @@ fn a_path_of_the_home_the_cli_wrote_down_is_followed_as_it_goes() {
     );
 }
 
+/// Codex's home, its conversations in the user's, as `homes.virtual` makes it.
+fn codex() -> Virtual {
+    Virtual {
+        variable: s("CODEX_HOME"),
+        default: s(".codex"),
+        rewrites: vec![s("config.toml")],
+        made: vec![s("sessions")],
+        kept: vec![s("state_*.sqlite*")],
+        records: vec![(s("state_*.sqlite"), s("threads"), s("rollout_path"))],
+        ..Virtual::default()
+    }
+}
+
+#[test]
+fn a_path_of_a_home_never_dropped_is_followed_as_the_next_is_built() {
+    let tmp = tmp();
+    let real = tmp.path.join("user/.codex");
+    write(&real.join("sessions/a.jsonl"), "{}\n");
+    write(&real.join("sessions/b.jsonl"), "{}\n");
+    let state = real.join("state_5.sqlite");
+    threads(&state)
+        .execute("create table threads (id text, rollout_path text)", [])
+        .expect("made");
+    let environ = env(&tmp.path.join("user"));
+    // A server killed with its process group: its home is never dropped.
+    let left = built(&codex(), &environ, &tmp.path);
+    let gone = format!("{}/hmz.k1ll3d_0/sessions/a.jsonl", tmp.path.display());
+    let lost = format!("{}/hmz.k1ll3d_0/sessions/c.jsonl", tmp.path.display());
+    let theirs = format!("{}/sessions/a.jsonl", real.display());
+    let still = format!("{}/sessions/b.jsonl", left.dir().display());
+    let connection = threads(&state);
+    for (id, path) in [
+        ("gone", gone.clone()),
+        ("left", still.clone()),
+        ("lost", lost.clone()),
+        ("theirs", theirs.clone()),
+    ] {
+        connection
+            .execute("insert into threads values (?, ?)", [id, &path])
+            .expect("inserted");
+    }
+    drop(connection);
+
+    built(&codex(), &environ, &tmp.path)
+        .drop_home()
+        .expect("dropped");
+
+    let followed = |name: &str| real.join(name).to_string_lossy().into_owned();
+    assert_eq!(
+        rows(&state),
+        HashMap::from([
+            (s("gone"), followed("sessions/a.jsonl")),
+            // One still there, which may be a server's still running: left alone.
+            (s("left"), still.clone()),
+            (s("lost"), lost),
+            (s("theirs"), theirs),
+        ])
+    );
+
+    fs::remove_dir_all(left.dir()).expect("cleaned away");
+    built(&codex(), &environ, &tmp.path)
+        .drop_home()
+        .expect("dropped");
+    assert_eq!(rows(&state)["left"], followed("sessions/b.jsonl"));
+}
+
+#[test]
+fn a_database_made_in_a_home_is_moved_to_the_users_followed() {
+    let tmp = tmp();
+    let real = tmp.path.join("user/.codex");
+    fs::create_dir_all(&real).expect("made");
+    let home = built(&codex(), &env(&tmp.path.join("user")), &tmp.path);
+    write(&home.dir().join("sessions/a.jsonl"), "{}\n");
+    let connection = threads(&home.dir().join("state_5.sqlite"));
+    connection
+        .execute("create table threads (id text, rollout_path text)", [])
+        .expect("made");
+    let named = format!("{}/sessions/a.jsonl", home.dir().display());
+    connection
+        .execute("insert into threads values (?, ?)", ["a", &named])
+        .expect("inserted");
+    drop(connection);
+
+    home.drop_home().expect("dropped");
+
+    assert_eq!(
+        rows(&real.join("state_5.sqlite")),
+        HashMap::from([(
+            s("a"),
+            real.join("sessions/a.jsonl").to_string_lossy().into_owned()
+        )])
+    );
+}
+
 fn keeping(tmp: &Path) -> Virtual {
     Virtual {
         variable: s("CODEX_HOME"),

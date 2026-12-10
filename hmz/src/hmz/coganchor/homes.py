@@ -46,11 +46,12 @@ import importlib
 import json
 import logging
 import os
+import re
 import shutil
 import stat
 import tempfile
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 
 from hmz.atomic import writes
@@ -104,7 +105,8 @@ class Virtual:
       merges: What a driver merges into the home once it is built, in order, as
         `(the merger's name, its argument as JSON)` (:func:`merged`).
       records: Where the CLI writes down a path of its home that it reads back, as
-        `(database, as a glob; table; column)`: said again as the home is dropped.
+        `(database, as a glob; table; column)`: said again as the home is dropped, and as a
+        later one is built for a home never dropped.
       keeps: The directory its conversations are kept in instead of the user's home, as an
         absolute path, or "" for the user's: what :attr:`made` and :attr:`kept` link to, and
         what a database it made in the virtual home is moved into, where no supervisor
@@ -440,12 +442,7 @@ class Home:
         down to read back (:attr:`records`) is said again with its links followed, while they
         are still here to follow: what it names is where they lead.
         """
-        _respelled(
-            self.at,
-            self.records,
-            self.kept if self.keeps is not None else (),
-            self.writable,
-        )
+        _respelled(self.at, self.records, self.kept, self.writable)
         for name in self.linked:
             whence = (
                 self.keeps
@@ -522,6 +519,8 @@ def build(
         theirs: set[str] = set()
         for name, argument in spec.merges:
             theirs.update(_merging(name)(at, json.loads(argument)) or ())
+        # Paths a home never dropped wrote down, followed before the CLI reads them.
+        _respelled(at, spec.records, writable=writable, left=True)
     except BaseException:
         shutil.rmtree(at, ignore_errors=True)
         raise
@@ -558,11 +557,35 @@ def build(
     )
 
 
+#: A virtual home's own name, as :func:`tempfile.mkdtemp` makes it: one a path written down in
+#: an earlier home names, whatever the directory it was made in.
+_HOMED = re.compile(r"hmz\.[a-z0-9_]{8}")
+
+
+def _left(at: Path, path: str) -> str | None:
+    """Where a path written down in a virtual home since gone is, followed: None for none.
+
+    One whose process was killed is never dropped, and its directory is cleaned away later: the
+    same name under `at` is followed through `at`'s links instead -- to somewhere outside it,
+    which outlives it. A path still there is left alone: another home's, still in use.
+    """
+    parts = PurePath(path).parts
+    named = [i for i, one in enumerate(parts) if _HOMED.fullmatch(one)]
+    if not named or not (under := parts[named[-1] + 1 :]) or os.path.lexists(path):
+        return None
+    followed = os.path.realpath(at.joinpath(*under))
+    if followed.startswith(f"{at}/") or not Path(followed).exists():
+        return None
+    return followed
+
+
 def _respelled(
     at: Path,
     records: Iterable[tuple[str, str, str]],
     moved: Iterable[str] = (),
     writable: Callable[[str], bool] = lambda _path: True,
+    *,
+    left: bool = False,
 ) -> None:
     """Says each path of a virtual home a CLI's databases hold with that home's links followed.
 
@@ -570,6 +593,10 @@ def _respelled(
     is moved out of it as it is dropped (`moved`, globs of its names): any other goes with it.
     And only one the agent may write (`writable`) where its links lead. A path whose file is
     not there to follow to is left as it was.
+
+    With `left`, as `at` is built rather than dropped: the paths of every *other* virtual home
+    instead that is gone without having been dropped -- its process killed -- followed through
+    this one's links (:func:`_left`).
     """
     moved = tuple(moved)
     import sqlite3
@@ -590,20 +617,34 @@ def _respelled(
                 log.warning("could not read %s: %s", database, why)
                 continue
             try:
-                with connection:
-                    said = connection.execute(
-                        f'select rowid, "{column}" from "{table}"'  # noqa: S608 -- names of ours
-                        f' where substr("{column}", 1, ?) = ?',
-                        (len(root), root),
-                    ).fetchall()
-                    for row, path in said:
-                        followed = os.path.realpath(path)
-                        if followed != path and Path(followed).exists():
-                            connection.execute(
-                                f'update "{table}" set "{column}" = ?'  # noqa: S608
-                                " where rowid = ?",
-                                (followed, row),
-                            )
+                said = connection.execute(
+                    f'select rowid, "{column}" from "{table}"'  # noqa: S608 -- names of ours
+                    + (
+                        f" where \"{column}\" like '%/hmz.%'"
+                        if left
+                        else f' where substr("{column}", 1, ?) = ?'
+                    ),
+                    () if left else (len(root), root),
+                ).fetchall()
+                changes: list[tuple[str, int, str]] = []
+                for row, path in said:
+                    if not isinstance(path, str):
+                        continue
+                    followed = (
+                        (_left(at, path) or path) if left else os.path.realpath(path)
+                    )
+                    if followed != path and Path(followed).exists():
+                        changes.append((followed, row, path))
+                # Read first and written in one short transaction: the database is the user's,
+                # and a CLI of theirs may be writing it.
+                if changes:
+                    with connection:
+                        connection.executemany(
+                            f'update "{table}" set "{column}" = ?'  # noqa: S608
+                            f' where rowid = ? and "{column}" = ?',
+                            # Not over one the CLI wrote since it was read.
+                            changes,
+                        )
             except sqlite3.Error as why:
                 log.warning("could not respell %s in %s: %s", column, database, why)
             finally:
