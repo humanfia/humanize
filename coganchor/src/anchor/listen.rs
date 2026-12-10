@@ -7,7 +7,7 @@
 //! the user's shared anchor of this machine, held apart from its starter
 //! ([`crate::node::daemon`]). The operations of each channel are an [`AnchorOps`] of its own;
 //! every edge whose server side this anchor is carries HTTP/2, gRPC ([`crate::anchor::grpc`])
-//! beside S3 ([`crate::anchor::s3`]), over its exports.
+//! beside S3 ([`crate::anchor::s3`]), over the exports of the scope each request names.
 //!
 //! Interrupted from the keyboard, it stops what its channels and edges started and exits 0.
 
@@ -141,7 +141,7 @@ pub(crate) fn stdio_fds() -> io::Result<(OwnedFd, OwnedFd)> {
 
 /// `coganchor anchor --control stdio|tcp:[HOST:]PORT`: a node the controller drives, serving the
 /// exports it is started with or, without
-/// any, those its control channel names.
+/// any, those each scope its control channels open names.
 fn control(args: &AnchorArgs, control: &str) -> i32 {
     let exports = match given_exports(args) {
         Ok(exports) => exports,
@@ -234,8 +234,9 @@ fn first_line_secret() -> Option<String> {
     }
 }
 
-/// Serves one established edge whose server side this anchor is: HTTP/2, gRPC and S3 over its
-/// exports (`node::http::serve_h2`), `ready` sent as it starts. An anchor is never an edge's
+/// Serves one established edge whose server side this anchor is: HTTP/2, each request by
+/// gRPC and S3 over the exports of the scope its authority names
+/// (`node::http::serve_scoped`), `ready` sent as it starts. An anchor is never an edge's
 /// client side: such an edge is closed at once.
 fn serve_edge(edge: Delivered, able: Able) -> BoxFuture<()> {
     Box::pin(async move {
@@ -243,19 +244,19 @@ fn serve_edge(edge: Delivered, able: Able) -> BoxFuture<()> {
             tracing::warn!("edge {}: an anchor serves edges, it opens none", edge.edge);
             return;
         }
-        let served = match edge.exports {
-            Some(exports) => {
-                let grpc = grpc::services(Arc::clone(&exports), able).prepare();
-                let s3 = s3::service(ExportTable::clone(&exports));
-                let _ = edge.ready.send(());
-                crate::node::http::serve_h2(edge.carrier, grpc, s3).await
-            }
-            None => {
-                let grpc = grpc::cog_services(None, able).prepare();
-                let _ = edge.ready.send(());
-                crate::node::http::serve_h2(edge.carrier, grpc.clone(), grpc).await
-            }
-        };
+        let _ = edge.ready.send(());
+        let served = crate::node::http::serve_scoped(
+            edge.carrier,
+            edge.scopes,
+            move |exports: Option<Arc<ExportTable>>| match exports {
+                Some(exports) => (
+                    grpc::services(Arc::clone(&exports), able).prepare(),
+                    Some(s3::service(ExportTable::clone(&exports))),
+                ),
+                None => (grpc::cog_services(None, able).prepare(), None),
+            },
+        )
+        .await;
         if let Err(error) = served {
             tracing::info!("edge {} ended: {error}", edge.edge);
         }

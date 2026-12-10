@@ -10,7 +10,7 @@ use rusty_s3::actions::{CreateMultipartUpload, ListObjectsV2, S3Action};
 use rusty_s3::{Bucket, UrlStyle};
 use tonic::body::Body;
 
-use super::edge::{H2, ORIGIN};
+use super::edge::H2;
 use crate::anchor::exports::normalise;
 use crate::proto::{Meta, RemoteError, path_within};
 
@@ -37,13 +37,17 @@ pub struct Objects {
 
 impl Objects {
     /// The buckets of `exports` (each virtual root and its bucket, as `Hello` lists them) on
-    /// `h2`.
+    /// `h2`, every request naming the authority of `origin`.
     pub fn new(
         h2: H2,
+        origin: &http::Uri,
         exports: &[(String, String)],
         fold_case: bool,
     ) -> Result<Objects, RemoteError> {
-        let endpoint: url::Url = ORIGIN.parse().expect("a URL");
+        let endpoint: url::Url = origin
+            .to_string()
+            .parse()
+            .map_err(|error: url::ParseError| RemoteError::new(libc::EINVAL, error.to_string()))?;
         let exports = exports
             .iter()
             .map(|(root, name)| {
