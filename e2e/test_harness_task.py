@@ -34,7 +34,7 @@ CHEAPEST: dict[HarnessKind, str] = {
     HarnessKind.CURSOR_AGENT: "auto",
     HarnessKind.OPENCODE: "opencode/nemotron-3.5-lightning-free",
     HarnessKind.MIMO: "xiaomi/mimo-v2.5:low",
-    HarnessKind.MCODE: "minimax/MiniMax-M2.7-highspeed",
+    HarnessKind.MCODE: "minimax/MiniMax-M3",
     HarnessKind.QWEN: "qwen3-coder-flash:low",
     HarnessKind.KIMI: "kimi-code/k3",
     HarnessKind.GROK: "grok-4.7:low",

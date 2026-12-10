@@ -51,8 +51,10 @@ of that interface are the interface's, with no flag of `exec` to ask for any of 
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -93,6 +95,16 @@ _COMMAND = "mcode"
 #: `permissionMode` of a `config.yaml`, and MiniMax Code reads no managed or system one.
 _GRANTED = ("--permission", "full")
 
+#: How a turn has it call its tools: one at a time, as itself, rather than through a program.
+#: Since 0.8.1 `mcode exec` turns Programmatic Tool Calling on by default, where the model writes
+#: a `run_code` script and the real calls are made inside it -- so a transcript would show the
+#: script as one more tool, and an agent it starts as a call nested in it. `--no-ptc` holds the
+#: sessions this run opens or compacts to direct calls without touching the user's `config.yaml`;
+#: one opened with it on before keeps its mode until it is next compacted, and is read all the
+#: same: the script is a row of its own, and each call made inside it is stated as a call of its
+#: own too (with a `parentToolCallId`), as 0.8.7 was seen to do.
+_DIRECT = "--no-ptc"
+
 #: The tool it starts an agent of its own with, by the name its stream calls it. A turn that
 #: reaches for it is a turn with an agent under it, which is worth showing as that.
 _SUBAGENTS = ("task",)
@@ -112,6 +124,23 @@ _KINDS = {
 
 #: The file in its data directory the MCP servers a person adds are read out of, every turn.
 _SERVERS = "mcp.json"
+
+#: Where under its data directory its runtime keeps everything it writes as it runs.
+_STATE = "v2"
+
+#: What under :data:`_STATE` it writes along a path no link may be on: the records of what it
+#: has migrated, and the sessions -- a directory a day, and one per session under that.
+_MIGRATED = "migration"
+_SESSIONS = "sessions"
+
+#: What under :data:`_STATE` it reaches only through its database, and so through a link: the
+#: databases a session is resumed out of. Made where the link leads where it is not there yet,
+#: so that the first turn's lands there rather than in a home that goes with the turn.
+_DATABASES = "sqlite"
+
+#: What its migration lock is called, and what it names the lock taken to reclaim a stale one:
+#: taken in the home a turn starts in and let go as it ends, so never copied into it.
+_LOCKS = ("migration.lock", "migration.lock.reclaim")
 
 #: The status a tool call is stated at once it has finished, as the CLI numbers them: `2` for
 #: one that succeeded and `3` for one that failed. The earlier ones are the call being written,
@@ -137,6 +166,40 @@ def _about(given: object) -> str:
             if isinstance(value, str) and value.strip()
         ),
         "",
+    )
+
+
+def _named(said: object) -> str:
+    """A model as a `model.replaced` line names one: `provider/id`, or "" for none it names."""
+    if not isinstance(said, dict):
+        return ""
+    model = cast("dict[str, Any]", said)
+    if not model.get("modelId"):
+        return ""
+    if not model.get("providerId"):
+        return str(model["modelId"])
+    return f"{model['providerId']}/{model['modelId']}"
+
+
+def _replaced(said: dict[str, Any]) -> Iterator[Event]:
+    """What a `model.replaced` line comes to: a notice of which model answered instead.
+
+    Args:
+      said: The line, as read: `requestedModel` and `actualModel`, and why, as `reason`.
+
+    Yields:
+      One notice, or nothing for a line that does not name both models.
+    """
+    asked, ran = _named(said.get("requestedModel")), _named(said.get("actualModel"))
+    if not asked or not ran or asked == ran:
+        return
+    bare = "/" not in asked or "/" not in ran
+    if bare and asked.rpartition("/")[2] == ran.rpartition("/")[2]:
+        return  # one of them named without its provider, and the same model
+    why = str(said.get("reason") or "").replace("_", " ")
+    yield Event(
+        kind="notice",
+        text=f"{_COMMAND} ran {ran} instead of {asked}" + (f" ({why})" if why else ""),
     )
 
 
@@ -183,13 +246,78 @@ def taken(model: str, effort: str, account: str) -> None:
     raise Unserved(f"{_COMMAND} runs {model} {runs}, not at {effort!r}")
 
 
+def _folder(ident: str) -> str:
+    """What the directory of the session `ident` is named after: `session_` and its id."""
+    encoded = base64.urlsafe_b64encode(ident.encode()).decode().rstrip("=")
+    return f"session_{encoded}"
+
+
+def _subdirectories(at: Path) -> list[Path]:
+    """The directories directly in `at`, links to directories among them, by name."""
+    return sorted(one for one in at.iterdir() if one.is_dir())
+
+
+@merger
+def _unlinked(home: Path, given: dict[str, Any]) -> tuple[str, ...]:
+    """Makes the runtime's state in a virtual home a directory of that home's own.
+
+    MiniMax Code refuses to start on a data directory whose `v2` is a link, and to write a
+    record of a migration or anything of a session along a path with a link on it -- checked
+    against 0.7.9 and 0.8.7, which stop a turn with `Unsafe migration lock symlink path`. So
+    the link the virtual home was built with is made a directory: what it reaches only through
+    its database is linked, as the rest of the home is; what it has migrated is copied in, the
+    lock it takes there being the turn's own; and its sessions are a directory a day of the
+    home's own, every session in it a link but the one this turn carries on, which is copied in
+    whole. What it writes there is written back as the home is dropped: a file at a time, each
+    new or changed one, to where the link led -- the user's home, or where this agent's
+    sessions are kept.
+
+    Args:
+      home: The virtual home, built moments ago and not yet started in.
+      given: `session`, the session the turn carries on, or None for one opening a new one.
+
+    Returns:
+      `v2`, whose files are still the user's, where it was a link; nothing otherwise.
+    """
+    state = home / _STATE
+    if not state.is_symlink():
+        return ()
+    theirs = state.resolve()
+    (theirs / _DATABASES).mkdir(parents=True, exist_ok=True)
+    state.unlink()
+    state.mkdir()
+    for entry in sorted(theirs.iterdir()):
+        if entry.name not in (_MIGRATED, _SESSIONS):
+            (state / entry.name).symlink_to(entry)
+    if (theirs / _MIGRATED).is_dir():
+        shutil.copytree(theirs / _MIGRATED, state / _MIGRATED, symlinks=True)
+        for lock in _LOCKS:
+            (state / _MIGRATED / lock).unlink(missing_ok=True)
+    kept = theirs / _SESSIONS
+    session = given.get("session")
+    carried = f"-{_folder(str(session))}" if session else None
+    if not kept.is_dir():
+        return (_STATE,)
+    for year in _subdirectories(kept):
+        for month in _subdirectories(year):
+            for day in _subdirectories(month):
+                into = state / _SESSIONS / year.name / month.name / day.name
+                into.mkdir(parents=True)
+                for one in sorted(day.iterdir()):
+                    if carried is not None and one.name.endswith(carried):
+                        shutil.copytree(one, into / one.name, symlinks=True)
+                    else:
+                        (into / one.name).symlink_to(one)
+    return (_STATE,)
+
+
 @merger
 def _plugged(home: Path, given: dict[str, Any]) -> None:
     """Merges the flow's callbacks into a virtual home's copy of the user's `mcp.json`.
 
     The server wins for its own name and nothing of the user's is dropped: their servers stay
     beside it, and so does anything else their file says. Checked against the bundle of
-    MiniMax Code 0.7.9, which reads `mcp.json` in its data directory -- the virtual home, as
+    MiniMax Code 0.8.7, which reads `mcp.json` in its data directory -- the virtual home, as
     `MINIMAX_DATA_DIR` names it -- as `mcpServers`, each a stdio server where it names a
     `command`, merged under a workspace's `.mcp.json` and the servers an ACP client sends.
 
@@ -294,6 +422,7 @@ class MiniMaxCodeSession(CommandSessionBase):
             "stream-json",
             "--input",
             "-",
+            _DIRECT,
             # The workspace is a session's rather than a run's, and a session carried on is
             # refused one it was not opened in -- so it is said, not left to the directory
             # the command happens to start in. Said as the directory on the machine `mcode`
@@ -319,16 +448,19 @@ class MiniMaxCodeSession(CommandSessionBase):
         return argv, prompt
 
     def _merges(self) -> tuple[tuple[str, str], ...]:
-        """The flow's callbacks, for the virtual home's copy of `mcp.json`, where any are offered.
+        """What each turn merges into the virtual home it is started in.
 
-        Asked of the agent's toolbox as each turn is started, so a turn after the flow changed
-        what it offers is told what it offers now; nothing, and no file written, while it
-        offers nothing.
+        Its runtime state made the home's own (:func:`_unlinked`), with the session the turn
+        carries on copied in; and the flow's callbacks, for the home's copy of `mcp.json`,
+        where any are offered -- asked of the agent's toolbox as each turn is started, so a
+        turn after the flow changed what it offers is told what it offers now, and no file is
+        written while it offers nothing.
         """
+        merges = [merged(_unlinked, {"session": self._id})]
         box = self._agent.toolbox
-        if not box.offered():
-            return ()
-        return (merged(_plugged, {"servers": box.config()["mcpServers"]}),)
+        if box.offered():
+            merges.append(merged(_plugged, {"servers": box.config()["mcpServers"]}))
+        return tuple(merges)
 
     def _reads(self, line: str, *, error: bool) -> Iterator[Event]:
         """Reads one line `mcode exec` wrote, as the things it says the agent did.
@@ -365,6 +497,13 @@ class MiniMaxCodeSession(CommandSessionBase):
             ran = cast("dict[str, Any]", said.get("model") or {})
             if ran.get("providerId") and ran.get("modelId"):
                 self._ran = f"{ran['providerId']}/{ran['modelId']}"
+        elif kind == "model.replaced":
+            # Said after the turn, when what answered is not the model it was asked for: the
+            # runtime fell back or chose another. The cost is the one that ran's, off
+            # `turn.completed` or else off this; this is told so the substitution is not silent.
+            if not self._ran:
+                self._ran = _named(said.get("actualModel"))
+            yield from _replaced(said)
         elif kind == "turn.failed":
             error_ = cast("dict[str, Any]", said.get("error") or {})
             self._failed = str(error_.get("message") or said.get("status") or "failed")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from hmz.harnessdrivers import (
@@ -58,12 +59,39 @@ def test_ask_grok_reads_the_marked_lines() -> None:
 def test_a_session_is_placed_by_the_directory_its_log_is_in() -> None:
     kept = GrokDriver().adoption()
     log = Path("/home/me/.grok/sessions/%2Fwork%2Frepo/g-1/updates.jsonl")
-    assert kept.logs == ("sessions/{quoted}/*/updates.jsonl",)
+    assert kept.logs == (
+        "sessions/{quoted}/*/updates.jsonl",
+        "agent-host/sessions/*/meta.json",
+    )
     assert kept.carried
     assert kept.ident is not None
     assert kept.ident(log) == "g-1"
     assert kept.placed is not None
     assert kept.placed(Path("/home/me/.grok"), "g-1", log) == "/work/repo"
+
+
+def test_a_daemon_session_is_placed_by_what_its_meta_says(tmp_path: Path) -> None:
+    kept = GrokDriver().adoption()
+    meta = tmp_path / "agent-host" / "sessions" / "d-1" / "meta.json"
+    meta.parent.mkdir(parents=True)
+    meta.write_text(json.dumps({"workspacePaths": ["/work/repo"]}), encoding="utf-8")
+    assert kept.ident is not None
+    assert kept.placed is not None
+    assert kept.ident(meta) == "d-1"
+    assert kept.placed(tmp_path, "d-1", meta) == "/work/repo"
+    meta.write_text("not json", encoding="utf-8")
+    assert kept.placed(tmp_path, "d-1", meta) == ""
+
+
+def test_both_routes_logs_and_sessions_are_named() -> None:
+    assert PROFILE.logged("d-1") == (
+        "sessions/*/d-1/updates.jsonl",
+        "agent-host/sessions/d-1/meta.json",
+        "agent-host/sessions/d-1/session.sqlite",
+        "agent-host/sessions/d-1/session.sqlite-wal",
+        "agent-host/sessions/d-1/usage.json",
+    )
+    assert "agent-host" in PROFILE.sessions
 
 
 def test_its_home_stays_on_this_machine() -> None:

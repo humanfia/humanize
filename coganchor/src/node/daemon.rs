@@ -10,7 +10,7 @@
 //! `listening <pid>`, which the starter prints before it exits 0.
 //!
 //! Each connection to the socket from a process of this user is one control channel, served
-//! as `--control tcp:` serves each of its connections ([`Many`]): operations, exports and edges
+//! as `--control tcp:` serves each of its connections ([`Many`]): operations, scopes and edges
 //! of its own, ended with it. With no channel open for `--idle` seconds the node stops
 //! listening; told `SIGUSR1` (an `attach` of another build wants the socket) it drains.
 //! Either way it removes the socket, gives up its lock, and exits 0 once its last channel has

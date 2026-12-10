@@ -54,10 +54,9 @@ def collect(
             )
         except json.JSONDecodeError:
             continue
-        if (
-            workspace is not None
-            and pathlib.Path(str(state.get("workDir"))) != workspace
-        ):
+        # `cwd` since 2.x; `workDir` in the 0.x state files still on disk.
+        work_dir = state.get("cwd") or state.get("workDir")
+        if workspace is not None and pathlib.Path(str(work_dir)) != workspace:
             continue
         ident = state_path.parent.name
         agents = mapping(state.get("agents"))
@@ -88,7 +87,7 @@ def collect(
                     parent=f"kimi:{ident}:{parent}"
                     if isinstance(parent, str)
                     else None,
-                    args={"log": str(wire), "work_dir": state.get("workDir"), **info},
+                    args={"log": str(wire), "work_dir": work_dir, **info},
                     actions=actions,
                 )
             )
@@ -121,6 +120,15 @@ def _parse(
                 {
                     "model": record.get("modelAlias"),
                     "effort": record.get("thinkingEffort"),
+                }
+            )
+        elif kind == "profile.bind":
+            # What 2.x binds an agent to as it opens: no `llm.request` is written any more.
+            info.update(
+                {
+                    "model": record.get("modelAlias"),
+                    "effort": record.get("thinkingEffort"),
+                    "profile": record.get("profileName"),
                 }
             )
         elif kind == "config.update":

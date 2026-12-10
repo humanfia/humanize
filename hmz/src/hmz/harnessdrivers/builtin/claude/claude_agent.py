@@ -65,6 +65,11 @@ _ASKS = "AskUserQuestion"
 #: gone rather than one of its names. `Workflow` is the same escape arriving under a newer
 #: one -- a script the model writes that Claude compiles and runs, forking agents of its own
 #: in the background out of it -- so an agent refused the first is refused this too.
+#:
+#: Re-checked against 2.1.337 on 2026-12-10, which warns of a rule that names no tool it
+#: has: the `system/init` of a turn run with all six in `--disallowedTools` lists none of
+#: `Task`, `ScheduleWakeup`, `CronCreate`, `CronDelete`, `CronList` or `Workflow`, where a
+#: turn without the rule lists every one, and says nothing on stderr.
 _CONTINUATION_TOOLS = (
     "Agent",
     "ScheduleWakeup",
@@ -903,6 +908,9 @@ class ClaudeCodeSession(StreamSessionBase):
         # asked, whatever `web_search` says.
         if self._offline():
             denied += _WEB_TOOLS
+        # One comma-joined word per flag rather than the rules as words of their own, which
+        # is the one spelling every 2.1.x reads the same -- 2.1.333 tightened how it takes a
+        # list split over several. Re-checked against 2.1.337.
         if denied:
             argv += ["--disallowedTools", ",".join(denied)]
         allowed_tools = getattr(self._agent.config, "allowed_tools", ())
@@ -1769,7 +1777,8 @@ class ClaudeCodeSession(StreamSessionBase):
         Yields:
           What it said, which is nothing for a line saying nothing worth showing: a tool's
           result coming back, a fragment of words still being written, or something a later
-          Claude has added.
+          Claude has added -- the `keep_alive` lines 2.1.333 writes while a turn waits on
+          the API among them.
         """
         try:
             said: dict[str, Any] = json.loads(line)

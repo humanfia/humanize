@@ -466,6 +466,99 @@ def test_a_single_run_resumes_the_session_the_first_one_opened(
 
     assert option(spawned[0].args, "--resume") is None
     assert option(spawned[1].args, "--resume") == "c-1"
+    # At no rung, no `--effort` at all: 1.0.106 refuses an empty one.
+    assert "--effort" not in spawned[0].args
+
+
+def _zero() -> str:
+    return line({"type": "usage", "usage": {"input_tokens": 0, "output_tokens": 0}})
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        # 2.0.x's daemon route: a line of noughts a response that called tools, then the
+        # turn's total on a line of its own, and that total again on `end`.
+        [_zero(), _zero(), line({"type": "usage", "usage": {"input_tokens": 9}})],
+        # The same once the daemon counts each call: the lines would add up to twice it.
+        [
+            line({"type": "usage", "usage": {"input_tokens": 4}}),
+            line({"type": "usage", "usage": {"input_tokens": 5}}),
+            line({"type": "usage", "usage": {"input_tokens": 9}}),
+        ],
+    ],
+)
+def test_a_single_run_is_charged_what_its_end_says_it_spent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lines: list[str]
+) -> None:
+    ended = {
+        "type": "end",
+        "sessionId": "c-1",
+        "usage": {"input_tokens": 9, "output_tokens": 2, "cache_read_input_tokens": 3},
+    }
+    spawning(
+        monkeypatch,
+        opening=[*lines, line({"type": "text", "data": "ok"}), line(ended)],
+    )
+    agent = _agent(fence=_READS)
+    heard(agent)
+
+    events = _turn(agent.new(tmp_path))
+
+    assert dict(events[-1].spent) == {"input": 9, "output": 2, "cache_read": 3}
+    assert events[-1].tokens == {"grok-4": 14}
+
+
+def _completed(session: str, **usage: int) -> str:
+    return line(
+        {
+            "jsonrpc": "2.0",
+            "method": "_x.ai/session_notification",
+            "params": {
+                "sessionId": session,
+                "update": {
+                    "sessionUpdate": "turn_completed",
+                    "stop_reason": "end_turn",
+                    "usage": usage,
+                },
+            },
+        }
+    )
+
+
+def test_a_turn_over_acp_is_charged_what_its_turn_completed_says(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # 2.0.x's daemon route: every `response_completed` counts nothing, and the turn's
+    # total -- every input token, both caches inside it -- comes once, as it ends. A
+    # sub-agent's turn ending is not this one's.
+    nothing = _update(sessionUpdate="response_completed", usage={"input_tokens": 0})
+    said = [
+        nothing,
+        _chunk("agent_message_chunk", "done"),
+        nothing,
+        _completed("child", inputTokens=500, outputTokens=50),
+        _completed(
+            "g-1",
+            inputTokens=33876,
+            outputTokens=117,
+            cachedReadTokens=16888,
+            cacheCreationTokens=16982,
+        ),
+    ]
+    spawning(monkeypatch, answers=_acp(said))
+    agent = _agent()
+    heard(agent)
+    session = agent.new(tmp_path)
+
+    events = _turn(session)
+
+    assert dict(events[-1].spent) == {
+        "input": 6,
+        "output": 117,
+        "cache_read": 16888,
+        "cache_write": 16982,
+    }
 
 
 def test_an_error_line_fails_a_single_run(

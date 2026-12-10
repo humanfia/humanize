@@ -26,10 +26,14 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
 from hmz.harnessdrivers import CanAdopt, CanReadTraces, CanTally, HarnessDriver
+from hmz.harnessdrivers.builtin.cursor_agent import agent as agent_module
 from hmz.harnessdrivers.builtin.cursor_agent.agent import (
+    GROK_EFFORTS,
     CursorAgent,
     CursorAgentConfig,
     CursorSession,
+    effort_flag,
+    grok_backed,
     spelled,
 )
 from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver import (
@@ -86,6 +90,28 @@ def _catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         models, "offered", offering(*(Model(name=one, efforts=()) for one in _ACCOUNT))
     )
+
+
+@pytest.fixture(autouse=True)
+def _cursors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cursor's own `cursor-agent`, whatever this machine has on PATH, unless a test says."""
+
+    def cursors(found: str | None = None) -> bool:
+        del found
+        return False
+
+    monkeypatch.setattr(agent_module, "grok_backed", cursors)
+
+
+@pytest.fixture
+def grok(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Grok Build's `cursor-agent`, as its installer and `--channel grok` leave it."""
+
+    def groks(found: str | None = None) -> bool:
+        del found
+        return True
+
+    monkeypatch.setattr(agent_module, "grok_backed", groks)
 
 
 def _cursor(**given: Any) -> CursorAgent:
@@ -672,6 +698,7 @@ def test_the_driver_keeps_its_state_here_and_reads_no_traces() -> None:
     assert driver.mirroring().state_paths == (
         "~/.cursor",
         "~/.local/share/cursor-agent",
+        "~/.grok",
     )
     assert not isinstance(driver, CanReadTraces | CanAdopt | CanTally)
 
@@ -707,3 +734,157 @@ def test_ask_cursor_offers_the_rungs_its_list_spells() -> None:
         Model("composer-2.5", ()),
     )
     assert asked == [["--list-models"]]
+
+
+#: What Grok Build's `cursor-agent --list-models` printed for a signed-in account, grok 2.0.13.
+_GROK_LISTS = (
+    "You are logged in with cursor.com.\n"
+    "\n"
+    "Default model: gemini-4-neon\n"
+    "\n"
+    "- not a model: unindented\n"
+    "Available models:\n"
+    "  - auto-smart\n"
+    "  - composer-2.5\n"
+    "  * gemini-4-neon (default)\n"
+    "  - gpt-5.2\n"
+)
+
+
+def test_grok_backed_is_where_cursor_agent_resolves_into_grok_builds_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = tmp_path / ".grok/downloads/agent-host-2.0.13-macos-aarch64"
+    host.parent.mkdir(parents=True)
+    host.write_text("")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    linked = bin_dir / "cursor-agent"
+    linked.symlink_to(host)
+    cursor = tmp_path / "share/cursor-agent/versions/2026.12.04-3564be9/cursor-agent"
+    cursor.parent.mkdir(parents=True)
+    cursor.write_text("")
+    assert grok_backed(str(linked))
+    assert not grok_backed(str(cursor))
+    monkeypatch.setattr(agent_module.shutil, "which", _nowhere)
+    assert not grok_backed()
+
+
+@pytest.mark.parametrize(
+    ("model", "effort", "fast", "expected", "flags"),
+    [
+        ("gpt-5.2", "medium", False, "gpt-5.2", ("--effort", "medium")),
+        ("gpt-5.2", "extra-high", False, "gpt-5.2", ("--effort", "xhigh")),
+        ("gpt-5.2", "", False, "gpt-5.2", ()),
+        ("gpt-5.2-low", "high", False, "gpt-5.2-low", ()),
+        ("composer-2.5", "", True, "composer-2.5[fast=true]", ()),
+        ("composer-2.5-fast", "", True, "composer-2.5-fast", ()),
+        ("claude-x[context=1m]", "high", True, "claude-x[context=1m]", ()),
+    ],
+)
+def test_grok_builds_is_asked_for_the_rung_with_effort_and_the_tier_in_a_bracket(
+    model: str, effort: str, fast: bool, expected: str, flags: tuple[str, ...]
+) -> None:
+    # The account's list names none of these ids, and nothing is refused for that.
+    assert spelled(model, effort, fast=fast, listed=_ACCOUNT, grok=True) == expected
+    assert effort_flag(model, effort, grok=True) == flags
+    assert effort_flag(model, effort, grok=False) == ()
+
+
+@pytest.mark.usefixtures("grok")
+def test_a_grok_backed_turn_says_its_rung_after_effort(
+    spawner: Spawner, tmp_path: Path
+) -> None:
+    spawner.answering(_turn())
+    # `medium` is no id this account lists, which Cursor's own would have refused.
+    _cursor(effort="medium").new(tmp_path)("go")
+    argv = spawner.last.args
+    at = argv.index("--model")
+    assert argv[at : at + 4] == ["--model", "gpt-5.2", "--effort", "medium"]
+
+
+@pytest.mark.usefixtures("grok")
+def test_grok_builds_function_calls_are_rows_and_its_task_a_subagent(
+    spawner: Spawner, tmp_path: Path
+) -> None:
+    def called(subtype: str, mark: str, name: str, arguments: str) -> dict[str, Any]:
+        return {
+            "type": "tool_call",
+            "subtype": subtype,
+            "call_id": mark,
+            "tool_call": {"function": {"name": name, "arguments": arguments}},
+        }
+
+    spawner.answering(
+        [
+            {"type": "system", "subtype": "init", "session_id": "chat-1"},
+            called("started", "g", "grep", '{"pattern": "TODO"}'),
+            called("started", "t", "spawn_subagent", '{"description": "read tests"}'),
+            called("completed", "t", "spawn_subagent", '{"description": "read tests"}'),
+            called("started", "b", "list_dir", "not json"),
+            {"type": "result", "subtype": "success", "result": "ok"},
+        ]
+    )
+    events = list(_cursor().new(tmp_path).stream("go"))
+    said = [(one.kind, one.text) for one in events if one.kind != "result"]
+    assert said == [
+        ("tool", "grep TODO"),
+        ("subagent", "spawn_subagent read tests"),
+        ("subagent-ends", "spawn_subagent read tests"),
+        ("tool", "list_dir"),
+    ]
+
+
+def test_a_run_with_no_result_line_fails_for_what_it_said_on_stderr(
+    spawner: Spawner, tmp_path: Path
+) -> None:
+    spawner.answering(
+        [{"type": "system", "subtype": "init", "session_id": "c"}],
+        err="Error: Permission Denied: Grok Build isn't available for this account yet.",
+    )
+    with pytest.raises(Failed) as failed:
+        _cursor().new(tmp_path)("go")
+    assert "isn't available for this account" in str(failed.value.stderr)
+
+
+def test_a_catalogue_grok_build_gave_has_its_turns_asked_as_grok_builds(
+    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Behind a wrapper, say, where the command does not resolve into `~/.grok`.
+    monkeypatch.setattr(
+        models,
+        "offered",
+        offering(*(Model(one, GROK_EFFORTS) for one in ("gpt-5.2", "composer-2.5"))),
+    )
+    spawner.answering(_turn())
+    _cursor(effort="medium").new(tmp_path)("go")
+    argv = spawner.last.args
+    at = argv.index("--model")
+    assert argv[at : at + 4] == ["--model", "gpt-5.2", "--effort", "medium"]
+
+
+def test_ask_grok_builds_cursor_agent_offers_its_effort_ladder() -> None:
+    listing = CursorAgentDriver().listing()
+    assert tuple(listing.read(PROFILE, _grok_lists)) == tuple(
+        Model(name, GROK_EFFORTS)
+        for name in ("auto-smart", "composer-2.5", "gemini-4-neon", "gpt-5.2")
+    )
+
+
+def test_the_profile_covers_grok_builds_sign_in_and_hosts() -> None:
+    assert "~/.grok/auth.json" in PROFILE.creds
+    assert {"cli-chat-proxy.grok.com"} <= set(PROFILE.hosts)
+    assert "XAI_API_KEY" in PROFILE.ambient
+    assert {sign.fault for sign in PROFILE.signs} == {"unlisted"}
+
+
+def _nowhere(name: str) -> str | None:
+    """No command of that name on PATH."""
+    del name
+    return None
+
+
+def _grok_lists(argv: list[str]) -> str:
+    """What Grok Build's `cursor-agent --list-models` prints."""
+    del argv
+    return _GROK_LISTS

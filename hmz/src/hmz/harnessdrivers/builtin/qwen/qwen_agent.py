@@ -154,6 +154,13 @@ _VERSION = {"$version": 4}
 _COMPILED = "NODE_COMPILE_CACHE"
 _CACHE = ("compiled", "qwen")
 
+#: What hushes the warning Qwen Code 0.29.8 writes to stderr as every headless process starts
+#: at `yolo` with no sandbox of its own -- that every tool call runs unasked, at the process's
+#: privilege. Here that is the design rather than an oversight: the fence around the process
+#: holds the grant (:data:`_APPROVAL`), and a sentence telling a person otherwise, printed into
+#: every turn of every chat, is a warning nobody can act on.
+_UNWARNED = "QWEN_CODE_SUPPRESS_YOLO_WARNING"
+
 #: What Qwen Code is run at under a fence, as `--approval-mode`: `yolo`, where it asks about
 #: nothing but a question for its user, so that the fence holds the grant and what Qwen Code
 #: is told is only which of its tools it is started with (:data:`_WRITERS`).
@@ -1025,6 +1032,10 @@ class QwenCodeSession(StreamSessionBase):
             # refused: the compile it would have saved is all that is lost.
             with contextlib.suppress(OSError):
                 held[_COMPILED] = str(machine().joinpath(*_CACHE))
+        # Only where the fence is what holds it: an agent driven by hand is run at whatever
+        # `qwen` runs at, and if that is `yolo` the warning is its user's to read.
+        if self._agent.config.fence is not None and self._mode == _APPROVAL:
+            held[_UNWARNED] = "1"
         return held
 
     def _managing(self) -> dict[str, Any]:

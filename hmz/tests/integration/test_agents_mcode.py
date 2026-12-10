@@ -79,6 +79,31 @@ def called(name):
 
 answer = called(prompt.removeprefix("call ")) if prompt.startswith("call ") else prompt
 session = flags.get("--session", "mvs_stand_in")
+
+# As 0.7.9 and later refuse: a runtime state reached through a link, and a session written
+# along a path with one on it.
+import base64
+
+data = pathlib.Path(
+    os.environ.get("MINIMAX_DATA_DIR") or os.path.join(os.environ["HOME"], ".minimax")
+)
+state = data / "v2"
+if state.is_symlink():
+    print(f"mcode exec failed: Unsafe migration lock symlink path: {state}", file=sys.stderr)
+    raise SystemExit(4)
+folder = "session_" + base64.urlsafe_b64encode(session.encode()).decode().rstrip("=")
+day = state / "sessions" / "2026" / "12" / "10"
+named = [one for one in day.glob(f"*-{folder}")] if day.is_dir() else []
+kept = named[0] if named else day / f"00-00-00-000-{folder}"
+for at in (state, state / "sessions", kept.parent.parent.parent, kept.parent.parent,
+           kept.parent, kept):
+    if at.is_symlink():
+        print(f"mcode exec failed: Unsafe v2 session artifact directory symlink: {at}",
+              file=sys.stderr)
+        raise SystemExit(4)
+kept.mkdir(parents=True, exist_ok=True)
+with (kept / "messages.jsonl").open("a") as log:
+    log.write(prompt + "\n")
 turn = "turn_1"
 at = [0]
 
@@ -180,6 +205,31 @@ def test_each_turn_is_a_run_of_exec_carrying_the_session_on(mcode: Standins) -> 
     assert first.flag("--session") is None
     assert second.flag("--session") == session.id == "mvs_stand_in"
     assert mcode.said() == ["one", "two"]
+
+
+def test_a_session_carried_on_is_written_where_the_user_keeps_it(
+    mcode: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MINIMAX_DATA_DIR", raising=False)
+    theirs = Path(os.environ["HOME"], ".minimax", "v2")
+    other = theirs / "sessions" / "2026" / "12" / "10" / "00-00-01-000-session_b3Q"
+    other.mkdir(parents=True)
+    (theirs / "migration").mkdir()
+    (theirs / "migration" / "migration.lock").write_text("held")
+    session = MiniMaxCodeAgent(CONFIG).new()
+
+    assert session("one") == "one"
+    assert session("two") == "two"
+
+    # Each turn ran in a home whose state was its own, and what it wrote came back here: the
+    # session the second turn carried on was copied in, written to and written back.
+    logs = list(theirs.glob("sessions/*/*/*/*-session_*/messages.jsonl"))
+    assert [one.read_text() for one in logs] == ["one\ntwo\n"]
+    assert (theirs / "sqlite").is_dir()
+    assert other.is_dir()
+    assert not other.is_symlink()
+    assert (theirs / "migration" / "migration.lock").read_text() == "held"
+    assert not theirs.is_symlink()
 
 
 def test_an_agent_it_starts_of_its_own_fires_the_subagent_moments(

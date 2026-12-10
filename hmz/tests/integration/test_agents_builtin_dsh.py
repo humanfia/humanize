@@ -105,6 +105,10 @@ def _completed(session: str) -> list[_Notice]:
     ]
 
 
+class JsonRpcError(Exception):
+    """The SDK's error for a request the runtime answered with an error."""
+
+
 @dataclass
 class _Subscription:
     notices: Iterator[_Notice]
@@ -153,6 +157,7 @@ class _Harness:
             yaml.safe_load(written.replace("!!js ", "")) or []
         )
         self.client = _Client(runtime)
+        self.runtime = runtime
         self.started = self.closed = False
         runtime.harnesses.append(self)
 
@@ -161,6 +166,11 @@ class _Harness:
 
     def close(self) -> None:
         self.closed = True
+
+    def resume_session(self, session_id: str) -> None:
+        if self.runtime.unresumable is not None:
+            raise self.runtime.unresumable
+        self.runtime.resumed.append((self, session_id))
 
 
 def _option(argv: tuple[str, ...], flag: str) -> str:
@@ -176,6 +186,10 @@ class _Runtime:
 
     turn: Callable[[str], list[_Notice]] = _completed
     refuses: Exception | None = None
+    unresumable: Exception | None = None
+    resumed: list[tuple[_Harness, str]] = field(
+        default_factory=list[tuple[_Harness, str]]
+    )
     harnesses: list[_Harness] = field(default_factory=list[_Harness])
     prompts: list[tuple[str, list[dict[str, Any]]]] = field(
         default_factory=list[tuple[str, list[dict[str, Any]]]]
@@ -196,6 +210,7 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> _Runtime:
     vars(errors)["TransportClosedError"] = type(
         "TransportClosedError", (Exception,), {}
     )
+    vars(errors)["JsonRpcError"] = JsonRpcError
     bundle = types.ModuleType("deepseek_harness_runtime")
     vars(bundle)["resolve_bundled_launch_args"] = lambda: ("node", "/dsh/runtime.js")
     monkeypatch.setitem(sys.modules, "deepseek_harness", harness)
@@ -326,39 +341,55 @@ def test_a_session_keeps_its_runtime_across_turns_and_resumes_its_conversation(
     assert first == second
 
 
-def test_a_new_effort_is_refused_once_the_conversation_has_taken_a_turn(
+def test_a_new_effort_after_a_turn_resumes_the_conversation_in_a_new_runtime(
     made: Callable[..., DshAgent], runtime: _Runtime, tmp_path: Path
 ) -> None:
-    """A new runtime cannot resume the conversation, so the turn is refused up front."""
     agent = made(effort="low")
     session = agent.new(tmp_path)
 
     _turn(session)
     session.effort = "high"
-    with pytest.raises(Unrecoverable, match="cannot carry") as refused:
-        _turn(session)
-
-    (kept,) = runtime.harnesses
-    assert not kept.closed
-    assert len(runtime.prompts) == 1
-    assert session.id in str(refused.value.stderr)
-    # Put back as it was, the session carries on in the runtime it took its turn in.
-    session.effort = "low"
     _turn(session)
-    assert len(runtime.harnesses) == 1
+
+    old, new = runtime.harnesses
+    assert old.closed
+    assert not new.closed
+    assert new.made["reasoning_effort"] == "high"
+    assert runtime.resumed == [(new, session.id)]
+    assert [one for one, _ in runtime.prompts] == [session.id, session.id]
 
 
-def test_a_closed_runtime_is_not_restarted_under_a_conversation(
+def test_a_closed_runtime_is_restarted_under_the_conversation_it_held(
     made: Callable[..., DshAgent], runtime: _Runtime, tmp_path: Path
 ) -> None:
     session = made().new(tmp_path)
 
     _turn(session)
     session.cut(why="stop")
-    with pytest.raises(Unrecoverable, match="cannot carry"):
+    _turn(session)
+
+    _, new = runtime.harnesses
+    assert runtime.resumed == [(new, session.id)]
+    assert len(runtime.prompts) == 2
+
+
+def test_a_conversation_the_new_runtime_will_not_resume_is_refused(
+    made: Callable[..., DshAgent], runtime: _Runtime, tmp_path: Path
+) -> None:
+    session = made(effort="low").new(tmp_path)
+
+    _turn(session)
+    session.effort = "high"
+    runtime.unresumable = JsonRpcError("session log is unreadable")
+    with pytest.raises(Failed, match="cannot carry") as refused:
         _turn(session)
 
-    assert len(runtime.harnesses) == 1
+    _, new = runtime.harnesses
+    assert new.closed
+    assert len(runtime.prompts) == 1
+    assert session.id in str(refused.value.stderr)
+    assert "session log is unreadable" in str(refused.value.stderr)
+    assert not isinstance(refused.value, Unrecoverable)
 
 
 def test_a_new_effort_before_the_first_turn_starts_a_runtime_at_it(

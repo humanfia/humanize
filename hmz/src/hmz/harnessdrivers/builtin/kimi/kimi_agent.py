@@ -6,25 +6,31 @@ is configured with has nowhere to go, and a turn already running has nowhere to 
 ``kimi web`` is the same binary serving the sessions its own browser client drives, and there
 all four are things done to the session a turn is submitted to.
 
-Which is the whole answer to why this backend is not driven through its headless mode. 0.42.0
-has a real one -- ``kimi -p <prompt> --output-format stream-json`` prints a turn as it happens,
-and for a driver that only wanted the words that would be the shorter road. It is not taken
-because three of the things this driver is for are not in it. There is no route to a turn that
-is already running, so :meth:`KimiCodeCLISession.interject` -- the reason ``steers`` is True
-here at all -- would have nothing to write to. There is no per-turn body, so the permission
-mode an agent runs at, its thinking level and its swarm width would have to be the process's own
-flags, fixed for the life of a prompt that is one turn long anyway, and
-``--plan``/``--yolo``/``--auto`` are the only three of them there are. And a turn that stops --
-to ask, or for a tool it wants approving -- stops against a terminal there, not against an
-object with an id that something else can resolve; the daemon holds each on a route of its own
--- ``/questions`` and ``/approvals`` -- which is what lets a flow answer or refuse one with
-nobody at a keyboard. The server is the only surface in this CLI where a session is a thing
-rather than an invocation, so the daemon it is, and the cost of that choice -- one ``kimi web``
-per agent, and its argv -- is paid below.
+Which is the whole answer to why this backend is not driven through its headless mode. The
+CLI has a real one -- ``kimi -p <prompt> --output-format stream-json`` prints a turn as it
+happens, and for a driver that only wanted the words that would be the shorter road. It is not
+taken because three of the things this driver is for are not in it. There is no route to a turn
+that is already running, so :meth:`KimiCodeCLISession.interject` -- the reason ``steers`` is
+True here at all -- would have nothing to write to. There is no per-session profile, so the
+permission mode an agent runs at, its thinking level and its swarm width would have to be the
+process's own flags, fixed for the life of a prompt that is one turn long anyway. And a turn that
+stops -- to ask, or for a tool it wants approving -- stops against a terminal there, not against
+an object with an id that something else can resolve; the daemon holds each as an interaction
+of its session (`GET /sessions/<id>/interactions`), which is what lets a flow answer or refuse
+one with nobody at a keyboard. The server is the only surface in this CLI where a session is a
+thing rather than an invocation, so the daemon it is, and the cost of that choice -- one
+``kimi web`` per agent, and its argv -- is paid below.
+
+Which daemon: one speaking the Kimi Agent Protocol 1.x, which is Kimi Code 2.7.0 or later --
+the release that dropped the last of the routes older drivers read (`/status`, `/goal`,
+`/messages`, `/approvals`, `/questions`) for the session's `activity`, its agents' turns and its
+interactions. Read off 2.9.1's own `kap.md`, `openapi.json` and `asyncapi.json`, and driven
+against a live 2.9.1 through an approval, a question, a goal, a steer and a compaction. An older
+daemon is refused as it starts (:class:`_AppServer`), by name, rather than failing every turn.
 
 What a person types at Kimi's own prompt reaches a chat here as far as that server reaches,
-and no further (:mod:`hmz.coganchor.agents.native`). Read off the routes 0.42.0 and 2.6.2
-both serve, which are what Kimi's own web client sends them as:
+and no further (:mod:`hmz.coganchor.agents.native`). Read off the routes 2.9.1 serves, which
+are what Kimi's own web client sends them as:
 
 - `/<skill>` for every skill `GET /sessions/<id>/skills` lists that a person may activate is
   called, as the prompt's `skills` -- the activation the server renders the skill into, with
@@ -116,7 +122,7 @@ _EXTRA = (
 #: line of its own -- at `silent`. Omitting `--log-level` is `silent`, so the bare command a
 #: person runs is the one shape a machine cannot read, and a daemon started without the flag
 #: would leave this loop reading banner lines that never match until the agent was collected.
-#: Verified against 0.42.0 by starting both.
+#: Verified against 0.42.0 by starting both, and again against 2.9.1.
 _LISTENING = re.compile(r"^Kimi server: (\S+)/#token=(\S+)$")
 
 #: What `kimi web --log-level` takes, and the one of them this driver cannot be run at. The
@@ -160,48 +166,36 @@ _POLL_SECONDS = 1.0
 _CALL_SECONDS = 60.0
 _STOP_SECONDS = 5.0
 
+#: How many of the last lines a daemon printed are kept to say why it never listened.
+_TOLD = 20
+
 #: The one line `kimi fork` prints, which is where the session it cut is named.
 _FORKED = re.compile(r"Forked to (\S+)")
 
 #: Event-capable daemons need polling only as recovery while the model is thinking.
 _RECOVERY_SECONDS = 10.0
 
-#: The lowest status a refused call carries. Below it is this driver's own number for a
-#: daemon that could not be reached or would not finish, which says nothing about the call.
-_REFUSED = 400
+#: The protocol major this driver speaks, as `GET /meta` names it in
+#: `kimi_agent_protocol_version`. A daemon that names none predates the protocol -- Kimi Code
+#: before 2.7.0 -- and serves routes this driver no longer reads.
+_PROTOCOL = "1"
 
-#: The status a daemon answers with for a route it does not serve. Told apart from every
-#: other refusal because it is the one that is not about this session: a route that is not
-#: there is holding nothing, where a route that answered 500 is a route holding something
-#: nobody can read. The session's own troubles arrive inside a 200 -- `SESSION_NOT_FOUND`
-#: is an envelope with a code in it, which `call` raises with its own 1 -- so this catches
-#: the build and not the session.
+#: The status a daemon answers with for a route it does not serve.
 _ABSENT = 404
 
-#: The frames this daemon raises that a reader wakes for at once, and whether each may have
-#: left a question or an approval waiting to be answered. REST stays authoritative for what it
-#: will say; this only says which of its reads is worth the shared daemon's time now rather
-#: than on its own cadence -- and only those two are, because they are the two things a turn
-#: stops on. Whether a turn is still running is read a second apart whatever the daemon says,
-#: which
-#: is the cadence it was read at before there were notifications at all. What a turn has spent
-#: is read on that same second, but the figure it reads is the one carried here: the step
-#: frame below is the only place 0.42.0 says it at all, which is why this listener counts.
-#:
-#: A frame under no name here is coalesced instead of woken for: the daemon streams a running
-#: command's output and a tool call's arguments a chunk at a time, and a reader woken per
-#: chunk would spend the daemon every session of the agent shares on one session's `cat`. A
-#: question or an approval raised under a name that is not written down here is therefore
-#: found by the ordinary second, which is where it was found before any of this.
-_MEANS = {
-    "tool.call.started": False,
-    "prompt.started": False,
-    "goal.updated": False,
-    "turn.step.completed": False,
-    "event.question.requested": True,
-    "event.approval.requested": True,
-    "error": True,
-}
+#: What to tell somebody whose `kimi` is too old for this driver.
+_UPGRADE = "npm i -g @moonshot-ai/kimi-code@latest"
+
+#: The agent of a session a turn is put to, and the only one whose turns are read back. A
+#: swarm's members and a delegated subagent are agents of the same session under ids of their
+#: own; what they say reaches the main agent as tool output, and what they cost is counted off
+#: the event socket (:class:`_Updates`), where every agent's steps are published.
+_MAIN = "main"
+
+#: How many of an agent's turns one read asks for: the route takes up to 200 and answers with
+#: the newest. A turn is usually one, a goal or a steered word a few more, and a turn that ran
+#: past this many is paged back through with `before_ordinal`.
+_PAGE = 50
 
 
 def _websockets(name: str) -> ModuleType:
@@ -232,24 +226,26 @@ def _update(socket: ClientConnection, deadline: float) -> dict[str, Any]:
 
 
 class _Updates:
-    """Wake a session reader when its official daemon has something new to read.
+    """Wake a session reader when its daemon has something new to read, and count steps.
 
-    REST remains authoritative for history, questions and goals. A refused subscription or a
-    lost connection returns to polling without resubmitting a prompt. It also says when the
-    one read a turn can be *stopped* on is due -- whether a question is waiting to be
-    answered. One daemon serves every session of its agent, so a reader that asked it
-    everything on every wake would be spending the time the other seven are queueing for on
-    answers nothing had changed; the rest keep their own second's cadence.
+    REST remains authoritative for turns, interactions and whether the session is working. A
+    refused subscription or a lost connection returns to polling a second apart without
+    resubmitting a prompt.
 
-    Spending is the exception, and it is carried here rather than merely announced here: on
-    0.42.0 the step frames this listens to are the only place the daemon says what a request
-    cost at all, the session route having answered zero since the session opened. So this adds
-    each step up as it arrives and :meth:`KimiCodeCLISession._counting` reads the total on its
-    own second -- which is the cadence it always read on, with a figure in it now.
+    Two things are carried here rather than merely announced here. What each step of every
+    agent of the session cost: `turn.updated` frames carry a step's `usage`, and the event
+    socket is the only place a swarm member's or a subagent's steps are said at all -- the
+    turns route is read for `main` alone. And whether the session's goal is still being
+    pursued: the `goal` frame is the only place 2.7.0 onwards says it, the `/goal` route having
+    gone.
     """
 
     def __init__(
-        self, base: str, token: str, session: str, stepped: Counter[str]
+        self,
+        base: str,
+        token: str,
+        session: str,
+        stepped: dict[tuple[str, str, int], Counter[str]],
     ) -> None:
         """Subscribes to one session of the daemon, falling back to polling if it cannot.
 
@@ -257,11 +253,10 @@ class _Updates:
           base: Where the daemon is listening.
           token: What it takes to be let in.
           session: The one session of it this listener carries, and the only one it counts.
-          stepped: That session's own running total, added to as each step of a turn lands.
+          stepped: That session's own steps, by agent, turn and index, each with what it cost.
             The session's rather than this listener's, because a turn spends what the turns
-            before it spent as well: the meter is told the rise across a total, and a total
-            that started again at nothing every turn would show a rise only where a turn cost
-            more than the one before it.
+            before it spent as well: the meter is told the rise across a total. Keyed rather
+            than added up, so a step the daemon publishes twice is counted once.
         """
         # Loaded here rather than where this module is read, so that an install without
         # the `kimi` extra still holds every other backend. Before the try below, because
@@ -275,15 +270,12 @@ class _Updates:
         self._stepped = stepped
         self._socket: ClientConnection | None = None
         self._contexts = contextlib.ExitStack()
+        #: Whether the main agent's latest turn has ended, as the daemon last said.
         self.ended = False
-        #: What the daemon said the last turn failed of, or "" for one that did not: a turn
-        #: that failed stops the session as a turn that answered does, with nothing to say.
-        self.failed = ""
-        #: Whether a question may be waiting to be answered. True to begin with and true
-        #: again whenever this listener stops carrying events: what is not being told is
-        #: asked for, which is the polling this backend ran on before there were
-        #: notifications at all.
-        self.questioned = True
+        #: What the daemon last said of the session's goal: its `status`, or None for no
+        #: goal -- and None too while nothing has been heard, which is what a reader without
+        #: this listener assumes.
+        self.goal: str | None = None
         try:
             socket = self._contexts.enter_context(
                 connect(
@@ -301,31 +293,72 @@ class _Updates:
             self._socket = socket
             socket.send(
                 json.dumps(
-                    {
-                        "type": "subscribe",
-                        "id": "hmz",
-                        "payload": {"session_ids": [session]},
-                    }
+                    {"type": "subscribe", "request_id": "hmz", "session_id": session}
                 )
             )
             deadline = time.monotonic() + 1
             while True:
                 message = _update(socket, deadline)
-                if message.get("type") == "ack" and message.get("id") == "hmz":
+                if (
+                    message.get("type") == "response"
+                    and message.get("request_id") == "hmz"
+                ):
                     if message.get("code") != 0:
                         self.close()
                     break
+                self._heard(message)
         except (OSError, self._failed, ValueError, TypeError):
             self.close()
+
+    def _heard(self, message: Mapping[str, Any]) -> str | None:
+        """Takes in one frame of this session: a step's cost, a turn's end, the goal.
+
+        Returns:
+          The frame's type where it is about this session, else None.
+        """
+        if message.get("session_id") != self._session:
+            return None
+        kind = str(message.get("type"))
+        main = message.get("agent_id", _MAIN) == _MAIN
+        if kind == "turn.updated":
+            step = message.get("step")
+            if isinstance(step, dict):
+                said = cast("dict[str, Any]", step)
+                # Every agent of it, not only `main`: a swarm's members and a delegated
+                # subagent run inside this session and their requests are its bill.
+                index = said.get("index")
+                if isinstance(index, int) and (spent := _spent(said)):
+                    key = (
+                        str(message.get("agent_id") or _MAIN),
+                        # A frame naming no turn is told apart by when it was sent, so
+                        # that the first step of every such turn is not the same one.
+                        str(
+                            message.get("turn_id")
+                            or message.get("event_created_at")
+                            or len(self._stepped)
+                        ),
+                        index,
+                    )
+                    self._stepped[key] = spent
+        elif kind == "turn.started" and main:
+            self.ended = False
+        elif kind == "turn.ended" and main:
+            self.ended = True
+        elif kind == "goal" and main:
+            goal = message.get("goal")
+            self.goal = (
+                str(cast("dict[str, Any]", goal).get("status"))
+                if isinstance(goal, dict)
+                else None
+            )
+        return kind
 
     def wait(self, *, settled: bool) -> None:
         """Wait for progress, falling back to ordinary polling after a disconnect."""
         socket = self._socket
         if socket is None:
             # Nothing is being told, so everything is asked: this is the plain polling the
-            # backend ran on before there were notifications, and it asks the daemon the
-            # whole set every time round.
-            self.questioned = True
+            # backend ran on before there were notifications.
             time.sleep(_POLL_SECONDS)
             return
         # Keep the extra REST read after completion, without its polling delay once the
@@ -334,215 +367,102 @@ class _Updates:
             return
         started = time.monotonic()
         deadline = started + (_POLL_SECONDS if settled else _RECOVERY_SECONDS)
-        told = False  # whether the daemon said anything at all before the deadline
         try:
             while True:
                 message = _update(socket, deadline)
                 if message.get("type") == "ping":
-                    payload = message.get("payload")
-                    if not isinstance(payload, dict) or not isinstance(
-                        nonce := cast("dict[str, Any]", payload).get("nonce"), str
-                    ):
-                        self.close()
-                        return
-                    socket.send(
-                        json.dumps({"type": "pong", "payload": {"nonce": nonce}})
-                    )
+                    socket.send(json.dumps({"type": "pong"}))
                     continue
-                if message.get("session_id") != self._session:
+                kind = self._heard(message)
+                if kind is None:
                     continue
-                told = True  # a heartbeat says the daemon is there, not that this turn moved
-                kind = message.get("type")
-                payload = message.get("payload", {})
-                if not isinstance(payload, dict):
-                    self.close()
+                if kind == "turn.ended" and message.get("agent_id", _MAIN) == _MAIN:
                     return
-                main = cast("dict[str, Any]", payload).get("agentId", "main") == "main"
-                if kind == "turn.step.completed":
-                    # Counted here and nowhere else, because this frame is the only place the
-                    # daemon says what a request cost. Under this session's total and no
-                    # other: one `kimi web` serves every session of its agent and publishes
-                    # all of their frames down every socket, so a step is charged to the
-                    # session the daemon named on the frame -- which is the one this listener
-                    # subscribed to, everything else having been dropped above.
-                    #
-                    # Every agent of it, though, not only `main`: a swarm's members and a
-                    # delegated subagent run inside this session and their requests are this
-                    # session's bill. Each step is published once under the agent that took
-                    # it, so counting them all is counting them once.
-                    self._stepped.update(_spent(cast("dict[str, Any]", payload)))
-                if kind in ("assistant.delta", "thinking.delta"):
-                    # Preserve the old display cadence during long streaming messages,
-                    # coalescing token notifications into at most one history read/second.
-                    deadline = min(deadline, started + _POLL_SECONDS)
-                elif kind == "turn.started":
-                    # An agent beginning is not yet anything to read back: what it goes on
-                    # to do is, and that arrives under its own name.
-                    if main:
-                        self.ended, self.failed = False, ""
-                elif kind == "turn.ended":
-                    if main:
-                        self.ended = True
-                        ending = cast("dict[str, Any]", payload)
-                        if ending.get("reason") == "failed":
-                            self.failed = _erred(ending.get("error"))
-                    return
-                elif (asks := _MEANS.get(str(kind))) is not None:
-                    self.questioned = self.questioned or asks
-                    # Progress is worth waking a running turn for. It is not worth cutting
-                    # short the grace a stopped one is given: a session reports stopped
-                    # before its last words can be read back, and a turn woken out of that
-                    # grace by the frame of the turn it is only now starting would answer
-                    # with what the daemon had not written down yet. Only `turn.ended`
-                    # above ends that wait early, because only it says the words are there.
+                if kind == "interaction" and message.get("status") == "pending":
+                    # A turn that stopped to ask is read at once -- unless it is the grace a
+                    # stopped one is given, which only `turn.ended` above cuts short.
                     if not settled:
                         return
-                else:
-                    # Everything else this session is told is progress, whatever the daemon
-                    # calls it: a list of the frames worth waking for is a list that goes
-                    # stale, and a turn that stopped to ask under a name written down before
-                    # the daemon had it must still be read. So it is read back -- at the
-                    # cadence a stream of them can afford, which is the one the streamed
-                    # text already goes at and the one every read here falls back to.
-                    deadline = min(deadline, started + _POLL_SECONDS)
+                    continue
+                # Everything else is progress, read back at the cadence a stream of it can
+                # afford: one `kimi web` serves every session of its agent, and a reader
+                # woken per streamed token would spend it on one session's `cat`.
+                deadline = min(deadline, started + _POLL_SECONDS)
         except TimeoutError:
-            # Silence for as long as that is a listener that may have missed something, so
-            # the reader goes back to asking the daemon everything. A deadline reached with
-            # frames still arriving is not silence: it is the coalescing above, and what
-            # those frames meant has already been said.
-            if not told:
-                self.questioned = True
             return  # Event delivery is never the only way to finish.
         except (OSError, self._failed, ValueError, TypeError):
             self.close()
 
     def close(self) -> None:
         """Release the subscription, including a partially completed handshake."""
-        # Said before the socket goes, so that a reader still in its turn asks the daemon
-        # everything from here on rather than trusting a listener that has stopped.
-        self.questioned = True
         if self._socket is not None:
             self._socket = None
+            # Nothing heard any more is nothing known: a reader carrying on without this
+            # listener goes by REST alone.
+            self.goal = None
             with contextlib.suppress(OSError, self._failed):
                 self._contexts.close()
 
 
-#: What the daemon counts a session's spending in, and what each of those is here. Every kind
-#: of token counts: what a rate is measuring is the traffic, and a cache read crosses the wire
-#: like anything else.
-#:
-#: This is the session-level aggregate, and on 0.42.0 it is a promise the CLI does not keep.
-#: `GET /sessions/<id>` builds its body from one `toWireSession`, and that function writes
-#: `usage: emptySessionUsage()` -- four literal zeros -- whatever the session has spent. So the
-#: aggregate is read here still, because a build that ever starts keeping the promise should be
-#: believed, but it is read as a floor rather than as the truth: see :meth:`_counting`. A
-#: backend metered off this alone reports every turn as free, which is not a cosmetic wrong
-#: number -- a run allowance is a cap on what the meters say, so a backend that always says
-#: nothing is a backend no allowance can hold.
-_KINDS = {
-    "input": "input_tokens",
-    "output": "output_tokens",
-    "cache_read": "cache_read_tokens",
-    "cache_write": "cache_creation_tokens",
-}
-
-#: The same four kinds as one step of a turn reports them, which is where 0.42.0 actually says
-#: what it spent: `turn.step.completed` carries a `usage` object under these names, one frame
-#: per request to the model, and a turn is as many of them as the model took.
-#:
-#: The names differ from the aggregate's and so does one of the meanings, which is the whole
-#: trap here. `inputOther` is **not** the input: the CLI's own `inputTotal` is
-#: `inputOther + inputCacheRead + inputCacheCreation`, so `inputOther` is the part of the input
-#: that no cache served. That is exactly what :data:`hmz.coganchor.agents.event.KINDS` means by
-#: `input` -- the kinds there are counted so that adding them up is the whole of what crossed
-#: the wire, which they only are if the cached part is not also inside the input -- so the two
-#: line up kind for kind and nothing is added or taken away on the way across. The CLI agrees
-#: in its own code: its `toSnapshotUsage` fills `input_tokens` from `inputOther` and the two
-#: cache names from the two cache fields, which is this table and the one above being the same
-#: four numbers under two spellings. Getting it wrong the other way -- reading `inputOther` as
-#: the whole input, or adding the caches into it -- would report a turn at several times what
-#: it cost, and a wrong number is worse than no number because a wrong number looks right.
+#: The four kinds a step or a turn reports its usage in, and what each is here. `input_other`
+#: is **not** the input: the CLI's own total input is `input_other + input_cache_read +
+#: input_cache_creation`, so `input_other` is the part of the input no cache served. That is
+#: exactly what :data:`hmz.coganchor.agents.event.KINDS` means by `input` -- the kinds there
+#: are counted so that adding them up is the whole of what crossed the wire, which they only
+#: are if the cached part is not also inside the input -- so the two line up kind for kind.
+#: Reading `input_other` as the whole input, or adding the caches into it, would report a turn
+#: at several times what it cost. Every kind of token counts: what a rate is measuring is the
+#: traffic, and a cache read crosses the wire like anything else.
 _STEPPED = {
-    "input": "inputOther",
+    "input": "input_other",
     "output": "output",
-    "cache_read": "inputCacheRead",
-    "cache_write": "inputCacheCreation",
+    "cache_read": "input_cache_read",
+    "cache_write": "input_cache_creation",
 }
 
 
-def _spent(payload: Mapping[str, Any]) -> Counter[str]:
-    """What one completed step of a turn says it cost, by the kind this package counts in.
+def _spent(said: Mapping[str, Any]) -> Counter[str]:
+    """What a step or a turn says it cost, by the kind this package counts in.
 
     Args:
-      payload: The body of a `turn.step.completed` frame.
+      said: A step of a `turn.updated` frame, or a turn as the turns route reads it back.
 
     Returns:
-      Its four counts, and nothing at all for a step that carried none -- `usage` is optional
-      in the daemon's own schema, and a step that does not say is a step that adds nothing
-      rather than one that cost nothing.
+      Its four counts, and nothing at all for one that carried none -- `usage` is optional in
+      the daemon's own schema, and one that does not say adds nothing rather than costing
+      nothing.
     """
-    usage = payload.get("usage")
+    usage = said.get("usage")
     if not isinstance(usage, dict):
         return Counter()
-    said = cast("dict[str, Any]", usage)
+    told = cast("dict[str, Any]", usage)
     return Counter(
         {
             kind: tokens
             for kind, named in _STEPPED.items()
-            # Nothing below zero. A running total these are added into is a total a turn's
-            # spending is the rise across, so one negative count would be this session buying
-            # back tokens it had already been charged for -- and the rise it hid would never
-            # be reported at all.
-            if isinstance(count := said.get(named), (int, float))
+            # Nothing below zero: a running total a turn's spending is the rise across must
+            # not be bought back by a count that went the wrong way.
+            if isinstance(count := told.get(named), (int, float))
             and (tokens := int(count)) > 0
         }
     )
 
 
-#: What each kind of block a message is written in reads as. A block of a kind that is not here
-#: is not shown: an image is not a line of a transcript.
-_BLOCKS = {"text": "text", "thinking": "reasoning", "tool_use": "tool"}
+#: What each kind of item a turn is written in reads as. An item of a kind that is not here
+#: is not shown: a notification or a compaction record is not a line of a transcript.
+_ITEMS = {"assistant_message": "text", "reasoning": "reasoning", "tool_call": "tool"}
 
-#: The blocks whose words go on arriving after the block does, which is what makes the last of
-#: them half a sentence rather than a thing to show. A tool block is named the moment it is
-#: there and grows no further, so a turn that reaches for one says so as it reaches.
-_GROWS = ("text", "thinking")
-
-#: The two lists the daemon holds a stopped turn against, in the order a poll reads them.
-#: Both take the same `status=pending` querystring and both answer with their pending items
-#: under `items`, which is the whole of what :meth:`KimiCodeCLISession._held` needs to know.
-_HELD = ("questions", "approvals")
-
-#: What the daemon calls its approval list, and what an answer to one of them is. The route
-#: each turn that stops for a tool stops on: GET it with the `status=pending` its querystring
-#: schema requires and every unresolved approval of that session comes back under `items`,
-#: each one naming the tool (`tool_name`), the one line the CLI would have shown a person
-#: (`action`), the call itself (`tool_input_display`) and the id an answer goes back to
-#: (`approval_id`). The answer is a POST to that id, and its body is `decision` and three
-#: optional fields: `scope`, `feedback` and `selected_label`. `approved`, `rejected` and
-#: `cancelled` are the three decisions there are -- the first lets the tool run, and either of
-#: the others hands the model back a line saying the tool was not run, with whatever `feedback`
-#: said appended to it as the reason. Which is a turn that carries on having been refused
-#: rather than one that ends. Read off kap-server's own `routes/approvals.ts` and
-#: `protocol/approval.ts` in the 0.42.0 bundle.
+#: What a decision on an approval is, as the interactions route takes one. `approved` lets
+#: the tool run; `rejected` hands the model back a line saying it was not run, with whatever
+#: `feedback` said appended as the reason -- a turn that carries on having been refused rather
+#: than one that ends. `cancelled` is the third, and nothing here sends it.
 #:
-#: `scope` is the one optional field with teeth, and it is left off deliberately. `session`
-#: there writes the approval down as a rule the session keeps, so every later call matching it
-#: is approved by the daemon without ever reaching this route -- which would be a hook hung on
-#: `PERMISSION_REQUEST` seeing the first `Bash` of a turn and none of the twenty after it. An
-#: approval answered here is answered once, for the call that raised it. `selected_label` is
-#: the one field this driver has nothing to put in: it names which of the options a plan
-#: review offered was taken, and a plan review is a thing shown to a person.
-#:
-#: Read off the bundle and then asked of a real one -- a 0.42.0 `kimi web` started here with
-#: no model configured, which is enough to open a session and read the route if not to run a
-#: turn. It answers the filtered path `{"code": 0, "data": {"items": []}}`, the bare path
-#: `40001 status: Invalid input: expected "pending"`, an id it does not know `40404 approval
-#: nope not found`, and a decision it does not take `40001 decision: Invalid option: expected
-#: one of "approved"|"rejected"|"cancelled"`. Every one of those inside a 200, which is the
-#: thing the querystring dance below turns on: a route this daemon serves refuses in its
-#: envelope and never with a status of its own, so a status is the build answering and not
-#: the session.
+#: `scope` is left off deliberately. `session` there writes the approval down as a rule the
+#: session keeps, so every later call matching it is approved by the daemon without ever being
+#: raised -- which would be a hook hung on `PERMISSION_REQUEST` seeing the first `Bash` of a
+#: turn and none of the twenty after it. An approval answered here is answered once, for the
+#: call that raised it. `selected_label` names which option a plan review offered was taken,
+#: and a plan review is a thing shown to a person.
 _ANSWERS = ("approved", "rejected")
 
 #: The two permission modes a fenced Kimi session is run at, by the names 0.42.0's daemon
@@ -578,8 +498,8 @@ _ANSWERS = ("approved", "rejected")
 #: to ask a person, and `NOTIFICATION` does not fire. Nor does it ever raise an approval, so a
 #: hook hung on `PERMISSION_REQUEST` would have nothing to refuse. So while either is hung --
 #: a hook on the approvals, or somebody to answer the questions -- the session runs at `yolo`
-#: instead: `AskUserQuestion` is approved by default there
-#: and `/questions` has always been read, and what `yolo` still asks about -- the dangerous
+#: instead: `AskUserQuestion` is approved by default there and its question is read off the
+#: session's interactions, and what `yolo` still asks about -- the dangerous
 #: command, the sensitive file, the path under `.git` -- reaches
 #: :meth:`KimiCodeCLISession._approved`, which grants it unless the hook says no. Which is
 #: still every request granted, the bargain asked of a harness that
@@ -595,10 +515,15 @@ _ANSWERS = ("approved", "rejected")
 #: read and answered by :meth:`KimiCodeCLISession._approved` rather than left to stall the
 #: turn until the watchdog ends it.
 #:
-#: Nor is there an administrator above the install to forbid either mode. Kimi Code has no
-#: managed or system policy as of 2.7.3: its configuration is the user's `config.toml` alone,
-#: and its daemon sets whichever of the three modes it is told. So nothing is probed before a
-#: session is profiled; what the profile route answers is read instead, by :func:`_unheld`.
+#: Above the install there may be an administrator. Since 2.9.0 Kimi Code reads a managed
+#: policy -- `config.toml`, `config.d/*.toml`, `policy.toml`, `AGENTS.md`, `rules/*.md` and
+#: `mcp.json` under `/Library/Application Support/Kimi/Code` on macOS, `/etc/kimi/code`
+#: elsewhere, kept only where root owns them -- whose `allowed_modes` or pinned mode can forbid
+#: either of these. Its daemon then refuses the profile (`Blocked by managed policy:
+#: permission mode "auto" is not in allowed_modes`) rather than run the session at another
+#: mode. So nothing is probed before a session is profiled; what the profile route answers is
+#: read instead, by :func:`_unheld`, and a refusal of the mode ends the session before its
+#: prompt goes in.
 _NEVER_ASK = "auto"
 _ASK_WHEN_NEEDED = "yolo"
 
@@ -685,6 +610,8 @@ class _AppServer:
             is the turn that starts it that has nowhere to run.
         """
         self._argv = argv
+        #: What each model a profile named is called here (:meth:`alias`), as first asked.
+        self._aliases: dict[str, str] = {}
         self._stopping = threading.Lock()
         self._stopped = False
         #: How many turns are running on it, and whether its agent has started another in its
@@ -705,20 +632,73 @@ class _AppServer:
             start_new_session=os.name != "nt",
         )
         assert self._proc.stdout is not None  # noqa: S101
+        # The last of what it said before it stopped, which is the only account there is of
+        # why a daemon that never listened did not.
+        said: collections.deque[str] = collections.deque(maxlen=_TOLD)
         for line in self._proc.stdout:
             if (listening := _LISTENING.match(line.strip())) is not None:
                 self._base = f"{listening[1]}/api/v1"
                 self._token = listening[2]
                 break
+            if line.strip():
+                said.append(line.rstrip())
         else:
+            why = f"{argv[0]} stopped without listening"
             raise Failed(
-                self._proc.wait(), argv, "", f"{argv[0]} stopped without listening"
+                self._proc.wait(), argv, "", "\n".join((why, *said)) if said else why
             )
         # A pipe nobody drains stops the daemon writing to it, so the rest of the log is read
         # and dropped rather than left to fill.
         threading.Thread(
             target=collections.deque, args=(self._proc.stdout, 0), daemon=True
         ).start()
+        try:
+            self._speaks()
+        except BaseException:
+            self.stop()
+            raise
+
+    def _speaks(self) -> None:
+        """Refuses a daemon older than the protocol this driver speaks, naming the fix.
+
+        Raises:
+          Unrecoverable: For a daemon that names no protocol, or another major of it. Not a
+            turn to try again: the same `kimi` answers the same way until it is upgraded.
+          subprocess.CalledProcessError: If it will not say at all.
+        """
+        try:
+            meta = self.call("GET", "/meta")
+        except Failed as refused:
+            # A route it does not serve -- by status, or in its envelope -- is a daemon older
+            # than the route: one the protocol names no version for. A daemon that could not
+            # be reached is something else, and is said as itself.
+            if refused.returncode != _ABSENT and not str(refused.stderr).startswith(
+                "/meta: "
+            ):
+                raise
+            meta = None
+        except ValueError:  # answered with something that is not JSON: a page, say
+            meta = None
+        said = (
+            cast("dict[str, Any]", meta).get("kimi_agent_protocol_version")
+            if isinstance(meta, dict)
+            else None
+        )
+        if isinstance(said, str) and said.split(".")[0] == _PROTOCOL:
+            return
+        version = (
+            cast("dict[str, Any]", meta).get("server_version")
+            if isinstance(meta, dict)
+            else None
+        )
+        raise Unrecoverable(
+            1,
+            self._argv,
+            "",
+            f"kimi: Kimi Code {version or '(an unknown version)'} speaks "
+            f"{f'agent protocol {said}' if said else 'no agent protocol'}; this driver "
+            f"needs protocol {_PROTOCOL}.x, which is Kimi Code 2.7.0 or later: {_UPGRADE}",
+        )
 
     def call(
         self, method: str, path: str, body: Any = None, seconds: float = _CALL_SECONDS
@@ -767,6 +747,45 @@ class _AppServer:
                 1, self._argv, "", f"{path}: {said.get('msg') or said['code']}"
             )
         return said.get("data")
+
+    def alias(self, model: str) -> str:
+        """The name this daemon takes a model under, for one named as its endpoint names it.
+
+        A profile names a model by its alias in the daemon's configuration, and a model it
+        has no alias for is refused (`Model "..." is not configured in config.toml`). An
+        account made of `KIMI_MODEL_*` is one provider built in memory, whose one model's
+        alias is `__kimi_env_model__` whatever it runs -- while the model a flow names is the
+        one the endpoint serves, which `GET /models` lists as that alias's `display_name`. So
+        a name that is no alias but is the display name of exactly one is that alias; any
+        other is said as it was, for the daemon to refuse in its own words.
+
+        Args:
+          model: The model as the agent's config names it.
+
+        Returns:
+          Its alias, where it has one under another name.
+        """
+        if model in self._aliases:
+            return self._aliases[model]
+        named = model
+        with contextlib.suppress(Failed, ValueError):
+            said = self.call("GET", "/models")
+            items = (
+                cast("dict[str, Any]", said).get("items")
+                if isinstance(said, dict)
+                else None
+            )
+            listed = [
+                cast("dict[str, Any]", one)
+                for one in cast("list[Any]", items or [])
+                if isinstance(one, dict)
+            ]
+            if not any(one.get("model") == model for one in listed):
+                shown = [one for one in listed if one.get("display_name") == model]
+                if len(shown) == 1 and isinstance(alias := shown[0].get("model"), str):
+                    named = alias
+        self._aliases[model] = named
+        return named
 
     def hold(self) -> bool:
         """Says a turn is running on it, so that it is not retired out from under the turn.
@@ -968,15 +987,16 @@ class KimiCodeCLISession(SessionBase):
         super().__init__(agent, cwd)
         #: The turn under way, which is what a word put in is steered into.
         self._running = _Running()
-        #: What this session has cost so far, by kind, as the daemon counts it: a running
-        #: total for the whole conversation, so what one turn cost is the rise across it.
+        #: What this session has cost so far, by kind: a running total for the whole
+        #: conversation, so what one turn cost is the rise across it.
         self._counted: Counter[str] = Counter()
-        #: The same total as the daemon's own step frames have added it up, kept beside the
-        #: aggregate rather than instead of it because the two are read together. For the
-        #: whole conversation and not for one turn of it, for the reason above: the meter is
-        #: told a rise, and a total that started again at nothing each turn would report a
-        #: rise only where a turn cost more than the turn before it did.
-        self._stepped: Counter[str] = Counter()
+        #: What each step of every agent of the session said it cost, as the event socket
+        #: published them (:class:`_Updates`), by agent, turn and step.
+        self._stepped: dict[tuple[str, str, int], Counter[str]] = {}
+        #: What each of the main agent's turns said it cost, as the turns route reads them
+        #: back, by turn: the same spending as the main agent's steps, read off REST, so a
+        #: socket that never connected still leaves the turn counted.
+        self._turned: dict[str, Counter[str]] = {}
         #: What the daemon was last told this session runs at, so a turn at the same
         #: settings does not tell it again -- and which daemon was told it. Both, because a
         #: profile is state that daemon holds rather than a fact about the session: an agent
@@ -985,28 +1005,9 @@ class KimiCodeCLISession(SessionBase):
         #: turn running at the CLI's own settings instead of at this agent's.
         self._profile: dict[str, Any] = {}
         self._profiled: _AppServer | None = None
-        #: How this daemon takes each of the two pending lists. Its own querystring says
-        #: `status` is required on both, and a build that never had it refuses the same
-        #: thing; whichever answered is kept rather than found again every poll. Kept per
-        #: route rather than once for the daemon, because what the flip costs is not the
-        #: same on both: the unfiltered question list is the one that need not leave out
-        #: what has been answered already, so a hiccup on the approvals route moving the
-        #: question route onto it would have the flow answer an answered question again.
-        self._filter: dict[str, str] = dict.fromkeys(_HELD, "?status=pending")
-        #: Which of :data:`_HELD` this daemon turned out not to serve, so that a build
-        #: without one of them is asked once rather than twice a second forever. Both
-        #: spellings of a route answering 404 is the build saying it has no such route,
-        #: and a build does not grow one while a turn is running.
-        self._unserved: set[str] = set()
-        #: Every approval this session has already answered. The list the daemon holds is
-        #: its unresolved ones, so on 0.42.0 an answered approval is gone from it by the
-        #: time it is read again -- but nothing on the wire says so. An approval carries no
-        #: `status`: `toWireApproval` gives an id, the tool, the action, the call and two
-        #: timestamps, and the filtering is the server's own `findAll({resolved: false})`.
-        #: So a build that listed a resolved one anyway -- or a bare-path fallback onto a
-        #: list that does not leave them out -- would have this driver answer it a second
-        #: time, and a second answer is refused (`approval X already resolved`) every
-        #: second until the turn dies of it. Remembered here instead, which also keeps
+        #: Every interaction this session has already answered. The daemon goes on listing
+        #: one as pending until it has acted on the answer, and a second answer is refused
+        #: (`40902 interaction already ended`) -- so it is remembered here, which also keeps
         #: `PERMISSION_REQUEST` at one firing per tool call rather than one per poll.
         self._answered: set[str] = set()
         #: The skills the server last listed for this conversation, by name, as native
@@ -1134,11 +1135,12 @@ class KimiCodeCLISession(SessionBase):
     def _compact(self, session: str, instruction: str) -> Iterator[Event]:
         """Compacts the conversation as Kimi's own `/compact` does, and waits for it to finish.
 
-        The route starts the compaction and answers at once; the session says it is busy for
-        as long as the compaction runs, which is what the turn waits on. Over once it has
-        been seen busy and then not, or not busy twice a poll apart: a compaction too quick
-        to be seen running is one that has finished, and a session read once as idle before
-        the server had marked it is not.
+        The route starts the compaction and answers at once; the session's `activity` is
+        `background` for as long as it runs, which is what the turn waits on. Over once it has
+        been seen busy and then idle, or idle twice a poll apart: a compaction too quick to be
+        seen running is one that has finished, and a session read once as idle before the
+        server had marked it is not. The compaction is written down as a `system` turn of its
+        own, whose one item says whether it worked.
 
         Args:
           session: The conversation, by the id the daemon gave it.
@@ -1149,10 +1151,11 @@ class KimiCodeCLISession(SessionBase):
 
         Raises:
           subprocess.CalledProcessError: If the daemon refuses -- one compaction already
-            running is refused -- or the turn is cut off while it waits.
+            running is refused -- the compaction failed, or the turn is cut off while it waits.
         """
         with self._lock:
             server = self._agent.server
+            since = self._latest(server, session)
             server.call(
                 "POST",
                 f"/sessions/{session}:compact",
@@ -1162,15 +1165,23 @@ class KimiCodeCLISession(SessionBase):
             while idle < (1 if seen else 2):
                 if self._cut:
                     raise Failed(1, server._argv, "", f"cut off: {self._cut}")
-                if server.call("GET", f"/sessions/{session}/status")["busy"]:
+                if _activity(server.call("GET", f"/sessions/{session}")) != "idle":
                     seen, idle = True, 0
                 else:
                     idle += 1
                 if idle < (1 if seen else 2):
                     time.sleep(_POLL_SECONDS)
-            costing = Usage()
+            turns: list[dict[str, Any]] = []
             with contextlib.suppress(subprocess.CalledProcessError):
-                costing = self._counting(server, session)
+                turns = self._turns_after(server, session, since)
+            for turn in turns:
+                for item in _items(turn):
+                    if (
+                        item.get("kind") == "compaction"
+                        and item.get("outcome") == "failed"
+                    ):
+                        raise Failed(1, server._argv, "", _erred(item.get("error")))
+            costing = self._counting(turns)
             spent = (
                 {self._agent.config.model: int(costing.total)}
                 if costing.total > 0
@@ -1178,85 +1189,102 @@ class KimiCodeCLISession(SessionBase):
             )
             yield Event(kind="result", text="compacted", tokens=spent, spent=costing)
 
-    def _held(self, session: str, what: str) -> list[Any]:
-        """Whatever the daemon is holding on one of the two routes a turn stops against.
+    def _latest(self, server: _AppServer, session: str) -> int:
+        """The ordinal of the main agent's newest turn, or -1 for a session with none yet.
 
-        The same reading for both: a filtered list whose spelling the daemon decides, and a
-        body that is either the list or the list under `items`.
+        Read before a prompt goes in, so that what is read back afterwards is the turns after
+        it: the prompt's own, and whatever the daemon went on to run of it -- a goal's next
+        turn, or the one a steered word opened.
+        """
+        said = server.call(
+            "GET", f"/sessions/{session}/agents/{_MAIN}/turns?page_size=1"
+        )
+        turns = _turns(said)
+        return max((_ordinal(one) for one in turns), default=-1)
+
+    def _turns_after(
+        self, server: _AppServer, session: str, after: int
+    ) -> list[dict[str, Any]]:
+        """The main agent's turns after the one numbered `after`, oldest first.
+
+        Args:
+          server: The daemon holding the session.
+          session: The session, by the id the daemon gave it.
+          after: The ordinal of the last turn not wanted, or -1 for every one.
+
+        Returns:
+          Each turn as the daemon reads it back -- items, usage, outcome -- with whatever is
+          still being written flushed into it, which is what makes a turn watchable.
+        """
+        route = f"/sessions/{session}/agents/{_MAIN}/turns?page_size={_PAGE}"
+        held = {_ordinal(one): one for one in _turns(server.call("GET", route))}
+        # Paged back while the oldest read is still after the first one wanted, and only
+        # while a page goes further back: a page that does not is the end of what there is.
+        while held and (lowest := min(held)) > max(after + 1, 0):
+            older = _turns(server.call("GET", f"{route}&before_ordinal={lowest}"))
+            held |= {_ordinal(one): one for one in older if _ordinal(one) < lowest}
+            if min(held) >= lowest:
+                break
+        return [held[one] for one in sorted(held) if one > after]
+
+    def _interact(self, session: str) -> None:
+        """Answers whatever the session has stopped on: an approval, or a question.
+
+        The daemon holds each as an interaction of the session until it is answered, and the
+        turn waits on it, so a session that has stopped on one and is not answered never moves
+        again. Every agent's, not only the main one's: a subagent's approval stops the turn
+        that delegated to it as surely.
 
         Args:
           session: The session the turn is running in.
-          what: Which of :data:`_HELD` to read.
-
-        Returns:
-          What is waiting there, which is nothing at all where the turn has not stopped.
 
         Raises:
-          subprocess.CalledProcessError: If the daemon will not say either way.
+          subprocess.CalledProcessError: If the daemon will not say what is pending, or will
+            not take an answer.
         """
-        if what in self._unserved:
-            return []
         server = self._running.server or self._agent.server
-        route = f"/sessions/{session}/{what}"
-        try:
-            held = server.call("GET", route + self._filter[what])
-        except subprocess.CalledProcessError as refusal:
-            # This daemon's querystring is `{status: "pending"}` and it refuses the bare
-            # path; one that has never heard of that filter refuses the other. Which way
-            # round it is, is the daemon's business -- but a turn waiting on an answer
-            # cannot be left holding a refusal, so the one is asked and then the other.
-            other = "" if self._filter[what] else "?status=pending"
-            try:
-                held = server.call("GET", route + other)
-            except subprocess.CalledProcessError as missing:
-                # Neither spelling, and at least one of them for want of the route rather
-                # than of an answer: this daemon does not serve it. Which is nothing held
-                # rather than something unreadable -- a build old enough to have no
-                # approvals route raises no approvals either, and failing its turns over a
-                # list it was never going to fill would be this reading costing what it
-                # exists to save. Written down rather than found again: one `kimi web`
-                # serves every session of its agent, and two refused calls a second on a
-                # route it will never grow is the shared daemon paying for a reading that
-                # cannot answer. Said once, and asked no more for the life of the session.
-                if _ABSENT in (refusal.returncode, missing.returncode):
-                    self._unserved.add(what)
-                    return []
-                raise
-            # Which one answered is kept, so that a poll a second is not a refusal a second
-            # on the daemon every session of the agent shares -- but only where the daemon
-            # refused with a status of its own, which a connection that dropped or a call
-            # that timed out never carries. A daemon that takes both spellings would
-            # otherwise be moved, by one hiccup, onto a list that need not leave out what
-            # has been answered already, and put an answered question again every second --
-            # which is not merely noisier than a wasted call but unrecoverable, since the
-            # flow has already acted on the first answer.
-            if refusal.returncode >= _REFUSED:
-                self._filter[what] = other
-        return (
-            cast("list[Any]", cast("dict[str, Any]", held).get("items") or [])
+        held = server.call("GET", f"/sessions/{session}/interactions")
+        items = (
+            cast("dict[str, Any]", held).get("items")
             if isinstance(held, dict)
-            else cast("list[Any]", held or [])
+            else None
         )
+        for raw in cast("list[Any]", items or []):
+            if not isinstance(raw, dict):
+                continue
+            pending = cast("dict[str, Any]", raw)
+            named = str(pending.get("interaction_id") or "")
+            if not named or named in self._answered:
+                continue  # not one, or answered already: the daemon takes one answer
+            if pending.get("status", "pending") != "pending":
+                continue  # ended already, where a build lists those too
+            request = pending.get("request")
+            asked = cast("dict[str, Any]", request) if isinstance(request, dict) else {}
+            if pending.get("kind") == "approval":
+                answer = {"kind": "approval", **self._approved(asked)}
+            elif pending.get("kind") == "question":
+                answer = {"kind": "question", "answers": self._asked(asked)}
+            else:
+                continue  # a kind this driver has no answer for, left to the watchdog
+            server.call("POST", f"/sessions/{session}/interactions/{named}", answer)
+            # Only once it is taken: one the daemon did not take is asked again next round.
+            self._answered.add(named)
 
-    def _approved(self, session: str) -> None:
-        """Answers whatever the turn has stopped to have approved, and lets a hook refuse it.
+    def _approved(self, request: Mapping[str, Any]) -> dict[str, str]:
+        """What to answer a tool the turn has stopped to have approved, and lets a hook refuse.
 
-        The other of the two things a turn stops on, and the one that used to stop it for
-        good: the daemon holds an approval until it is resolved, and a poll that read only
-        `/questions` left the session busy against a route nothing was answering. Every mode
-        but `auto` raises them: `yolo`, which a fenced agent runs at while a hook is hung, for
-        what it still asks about, and `manual`, which an agent nobody fenced bootstraps at, for
-        nearly everything.
+        Every mode but `auto` raises them: `yolo`, which a fenced agent runs at while a hook
+        is hung, for what it still asks about, and `manual`, which an agent nobody fenced
+        bootstraps at, for nearly everything.
 
         Answered yes for a fenced agent, because nobody is at a prompt and a mode is not what
-        holds its grant: the fence is, and a write it does
-        not grant is refused there whatever was approved here. A harness that cannot withhold
-        what it asks about runs with every request granted. Answered no for an agent nobody
-        fenced: it was told nothing, so nothing said what it may
-        do, and nothing is not a yes -- `manual` is what it bootstraps at, and granting there would
-        be Humanize handing out, one call at a time, what nobody granted. Except for a tool of
-        the flow's own (:meth:`_flows_own`): offering it is the flow saying the agent may reach
-        for it, so it is granted there too.
+        holds its grant: the fence is, and a write it does not grant is refused there whatever
+        was approved here. A harness that cannot withhold what it asks about runs with every
+        request granted. Answered no for an agent nobody fenced: it was told nothing, so
+        nothing said what it may do, and nothing is not a yes -- `manual` is what it
+        bootstraps at, and granting there would be Humanize handing out, one call at a time,
+        what nobody granted. Except for a tool of the flow's own (:meth:`_flows_own`):
+        offering it is the flow saying the agent may reach for it, so it is granted there too.
 
         Put to `PERMISSION_REQUEST` first, because this is the moment the backend actually
         waits on and so the one place a hook here can stop an agent doing something -- which
@@ -1266,49 +1294,29 @@ class KimiCodeCLISession(SessionBase):
         hanging. A hook can refuse what would have been granted and never more: a
         :class:`~hmz.coganchor.agents.hooks.Verdict` refuses or says nothing.
 
-        Once apiece, by the id the daemon gave it: an approval answered a second time is
-        refused rather than resolved, and a refusal a second is a working turn dying inside
-        the recovery window for having done its job twice.
-
         Args:
-          session: The session the turn is running in.
+          request: The approval's `request`: the tool, the one line the CLI would have shown
+            a person (`action`), and the call itself (`tool_input_display`).
 
-        Raises:
-          subprocess.CalledProcessError: If the daemon will not say either way, for the same
-            reason a question that cannot be read is a turn that never ends.
+        Returns:
+          The decision, and the reason for a refusal.
         """
-        for raw in self._held(session, _HELD[1]):
-            pending = cast("dict[str, Any]", raw)
-            if not (approval := pending.get("approval_id")):
-                continue  # not an approval, whatever else the daemon answered with
-            if (named := str(approval)) in self._answered:
-                continue  # answered already, and the daemon takes one answer
-            self._answered.add(named)
-            asking = self._fire(
-                Moment.PERMISSION_REQUEST,
-                tool=str(pending.get("tool_name") or ""),
-                about=str(pending.get("action") or ""),
-                called=pending,
-            )
-            allowed, refused = _ANSWERS
-            if asking.refused:
-                answer = {
-                    "decision": refused,
-                    "feedback": asking.because or "refused by a hook",
-                }
-            elif (
-                self._agent.config.fence is not None
-                or str(pending.get("tool_name") or "") in self._flows_own()
-            ):
-                answer = {"decision": allowed}
-            else:
-                answer = {
-                    "decision": refused,
-                    "feedback": "nothing said what this agent may do",
-                }
-            (self._running.server or self._agent.server).call(
-                "POST", f"/sessions/{session}/approvals/{named}", answer
-            )
+        tool = str(request.get("tool_name") or "")
+        asking = self._fire(
+            Moment.PERMISSION_REQUEST,
+            tool=tool,
+            about=str(request.get("action") or ""),
+            called=dict(request),
+        )
+        allowed, refused = _ANSWERS
+        if asking.refused:
+            return {
+                "decision": refused,
+                "feedback": asking.because or "refused by a hook",
+            }
+        if self._agent.config.fence is not None or tool in self._flows_own():
+            return {"decision": allowed}
+        return {"decision": refused, "feedback": "nothing said what this agent may do"}
 
     def _flows_own(self) -> frozenset[str]:
         """The flow's own tools, by the names Kimi Code asks to have them approved under.
@@ -1327,66 +1335,49 @@ class KimiCodeCLISession(SessionBase):
             for name in names
         )
 
-    def _asked(self, session: str) -> None:
-        """Answers whatever the turn has stopped to ask, if it has stopped to ask anything.
+    def _asked(self, request: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+        """What to answer a question the turn has stopped to ask.
 
-        The daemon holds a question until it is answered and the turn waits on it, so a poll
-        that only read messages would read a session that never moves again. An answer is
-        matched to one of the options where it names one, since a question that offered them
-        need not take anything else; a question nobody is there to answer is skipped, which
-        the tool reads as an answer and carries on from.
+        An answer is matched to one of the options where it names one, since a question that
+        offered them need not take anything else; a question nobody is there to answer is
+        skipped, which the tool reads as an answer and carries on from.
 
         Args:
-          session: The session the turn is running in.
+          request: The question's `request`, holding up to four questions, each with its id,
+            its words and its options.
 
-        Raises:
-          subprocess.CalledProcessError: If the daemon will not say either way. A turn that
-            has stopped to ask and cannot be asked never moves again, so a turn whose caller
-            keeps getting this fails rather than polling on forever; one that gets it once
-            carries on, because a hiccup is not a daemon that has stopped answering.
+        Returns:
+          The answers, by the id of the question each answers.
         """
-        for raw in self._held(session, _HELD[0]):
-            pending = cast("dict[str, Any]", raw)
-            if not pending.get("question_id"):
-                continue  # not a question, whatever else the daemon answered with
-            answers: dict[str, dict[str, Any]] = {}
-            for asked in cast("list[Any]", pending.get("questions") or []):
-                question = cast("dict[str, Any]", asked)
-                offers: list[Any] = question.get("options") or []
-                options = {
-                    str(cast("dict[str, Any]", option).get("label", "")).lower(): cast(
-                        "dict[str, Any]", option
-                    ).get("id")
-                    for option in offers
-                    if isinstance(option, dict)
-                }
-                said = self._agent.asked(
-                    Question(
-                        text=str(
-                            question.get("question") or question.get("header") or ""
-                        ),
-                        options=tuple(
-                            str(cast("dict[str, Any]", option)["label"])
-                            for option in offers
-                            if isinstance(option, dict)
-                            and cast("dict[str, Any]", option).get("label")
-                        ),
-                    )
+        answers: dict[str, dict[str, Any]] = {}
+        for asked in cast("list[Any]", request.get("questions") or []):
+            if not isinstance(asked, dict):
+                continue
+            question = cast("dict[str, Any]", asked)
+            offers = [
+                cast("dict[str, Any]", option)
+                for option in cast("list[Any]", question.get("options") or [])
+                if isinstance(option, dict)
+            ]
+            options = {
+                str(option.get("label", "")).lower(): option.get("id")
+                for option in offers
+            }
+            said = self._agent.asked(
+                Question(
+                    text=str(question.get("question") or question.get("header") or ""),
+                    options=tuple(
+                        str(option["label"]) for option in offers if option.get("label")
+                    ),
                 )
-                if said is None:
-                    answers[str(question["id"])] = {"kind": "skipped"}
-                elif (chosen := options.get(said.strip().lower())) is not None:
-                    answers[str(question["id"])] = {
-                        "kind": "single",
-                        "option_id": chosen,
-                    }
-                else:
-                    answers[str(question["id"])] = {"kind": "other", "text": said}
-            (self._running.server or self._agent.server).call(
-                "POST",
-                f"/sessions/{session}/questions/{pending['question_id']}",
-                {"answers": answers},
             )
+            if said is None:
+                answers[str(question["id"])] = {"kind": "skipped"}
+            elif (chosen := options.get(said.strip().lower())) is not None:
+                answers[str(question["id"])] = {"kind": "single", "option_id": chosen}
+            else:
+                answers[str(question["id"])] = {"kind": "other", "text": said}
+        return answers
 
     def _cuts(self) -> None:
         """Aborts the prompt the turn is running, which is what stops a command it is in.
@@ -1415,46 +1406,34 @@ class KimiCodeCLISession(SessionBase):
         """
         self._agent._down()
 
-    def _counting(self, server: _AppServer, session: str) -> Usage:
+    def _counting(self, turns: Iterable[Mapping[str, Any]]) -> Usage:
         """What this session has spent since the last time it was asked.
 
-        The daemon counts the whole conversation, so what has been spent since is the rise
-        across it. Told to the meters as it is read, which is what a rate taken while the turn
-        is still running is made of.
-
-        Two reckonings of the same conversation, and the larger of the two kind by kind. The
-        aggregate the session route answers with is one of them, and on 0.42.0 it is four
-        zeros forever (see :data:`_KINDS`); what its steps have said they cost is the other,
-        and on a build whose aggregate works the aggregate is the larger, being the whole
-        session's life rather than only the part of it this driver listened to. So the larger
-        is the most that can be accounted for either way -- and taking it that way round is
-        what stops an aggregate that is only ever zero from erasing counts that are real.
-        Larger is also what keeps the reading rising, which is what a rise across it can be
-        read from at all: a total that fell would be a turn's spending quietly dropped.
+        Two reckonings of the same conversation, and the larger of the two kind by kind: what
+        the main agent's turns say they cost, as the turns route reads them back, and what
+        every agent's steps said they cost on the event socket. The second is the only one
+        that holds a swarm member's or a subagent's requests; the first is the one a socket
+        that dropped leaves whole. Larger is also what keeps the reading rising, which is
+        what a rise across it can be read from at all.
 
         Args:
-          server: The daemon holding the session.
-          session: The session to ask about.
+          turns: Turns of the main agent just read back, whose usage is taken in.
 
         Returns:
           The rise since the last reading, by kind, which is nothing at all where it has not
-          moved.
-
-        Raises:
-          subprocess.CalledProcessError: If the daemon will not say, which is not a failed
-            turn: what a run costs is worth nothing at the price of the run.
+          moved. Told to the meters as it is read, which is what a rate taken while the turn
+          is still running is made of.
         """
-        held = server.call("GET", f"/sessions/{session}")
-        usage: dict[str, Any] = (
-            cast("dict[str, Any]", held).get("usage") or {}
-            if isinstance(held, dict)
-            else {}
-        )
+        for turn in turns:
+            if (spent := _spent(turn)) and (ident := turn.get("turn_id")):
+                self._turned[str(ident)] = spent
+        turned = sum(self._turned.values(), Counter[str]())
+        stepped = sum(self._stepped.values(), Counter[str]())
         counted = Counter(
             {
                 kind: tokens
-                for kind, named in _KINDS.items()
-                if (tokens := max(int(usage.get(named) or 0), self._stepped[kind])) > 0
+                for kind in _STEPPED
+                if (tokens := max(turned[kind], stepped[kind])) > 0
             }
         )
         risen = Usage(
@@ -1553,14 +1532,12 @@ class KimiCodeCLISession(SessionBase):
 
         Two halves rather than one body because the two routes a turn is made of do not take
         the same keys. The session profile reads the model, the thinking level, the
-        permission mode and the width; the prompt body reads all of those and
-        `disabled_tools` besides. Both are `object()` schemas, which drop what they do not
-        declare rather than refusing it, so one body sent to both would be the tools said to
-        the profile and silently thrown away -- and a driver relying on that silence is a
-        driver that would never learn the key had moved.
+        permission mode and the width; the prompt body reads `disabled_tools`. The prompt
+        body still takes the first four too, but 2.9.1 marks every one of them deprecated in
+        favour of the profile, so they are said there alone.
 
         Returns:
-          The settings both routes take, and beside them the ones only the prompt body has
+          The settings the profile takes, and beside them the ones only the prompt body has
           anywhere to put.
         """
         config = self._agent.config
@@ -1628,9 +1605,10 @@ class KimiCodeCLISession(SessionBase):
     ) -> Iterator[Event]:
         """Runs one turn, saying what the agent says as it says it.
 
-        A goal-driven turn is many turns of the model, and it is over when the session falls
-        idle rather than when the first of them ends. The session is asked whether it is still
-        running before its messages are read, so that nothing said between the two is missed.
+        A goal-driven turn is many turns of the model, and it is over when the goal is no
+        longer being pursued rather than when the first of them ends. The session is asked
+        whether it is still working before its turns are read, so that nothing said between
+        the two is missed.
 
         Args:
           prompt: The input prompt for this turn, which is the objective as well when it is
@@ -1666,14 +1644,14 @@ class KimiCodeCLISession(SessionBase):
                 # that one would be resuming a turn that never happened.
                 if (session := self._id) is None:
                     # A fork cuts its conversation from the one it came from rather than
-                    # starting one; anything else starts one here.
+                    # starting one; anything else starts one here, in the directory the
+                    # conversation works in -- `workspace_root`, which is where a session
+                    # created with nothing else runs (`metadata.cwd` is deprecated).
                     session = (
                         self._fork(self._forked_from)
                         if self._forked_from is not None
                         else server.call(
-                            "POST",
-                            "/sessions",
-                            {"metadata": {"cwd": self._workspace()}},
+                            "POST", "/sessions", {"workspace_root": self._workspace()}
                         )["id"]
                     )
                     # The run's from here, as the daemon names it: setting the session up,
@@ -1689,7 +1667,14 @@ class KimiCodeCLISession(SessionBase):
                 # and a call that changes nothing is a call the others wait behind. A goal
                 # is the exception: it is something the runtime is set going on rather than
                 # a setting it holds, and the same objective again is asking for it again.
-                profile = turn | ({"goal_objective": prompt} if goal else {})
+                # Listened to before the goal is set, so that the frame saying it is being
+                # pursued is not published before anybody is there to hear it.
+                updates = _Updates(server._base, server._token, session, self._stepped)
+                profile = (
+                    turn
+                    | {"model": server.alias(str(turn["model"]))}
+                    | ({"goal_objective": prompt} if goal else {})
+                )
                 if goal or profile != self._profile or server is not self._profiled:
                     route = f"/sessions/{session}/profile"
                     try:
@@ -1702,272 +1687,30 @@ class KimiCodeCLISession(SessionBase):
                         raise
                     _unheld(profile, held, server._argv)
                     self._profile, self._profiled = profile, server
-                updates = _Updates(server._base, server._token, session, self._stepped)
+                # The last turn before this one, so that what is read back is this prompt's
+                # turns and whatever the daemon goes on to run of it.
+                since = self._latest(server, session)
                 # Said before the prompt goes in, so that a word put in has a session to be
-                # steered into from the moment there is a turn to interrupt.
-                # The web is part of what the turn is running at rather than part of what the
-                # session was set to, so it is carried here: a word steered in is a prompt
-                # submitted to the same route, and one that said nothing about the web would
-                # be the one body of this session that did not.
-                self._running = _Running(
-                    session=session, config=turn | web, server=server
-                )
+                # steered into from the moment there is a turn to interrupt. The web is part
+                # of what the turn is running at rather than part of what the session was set
+                # to, so it is carried here: a word steered in is a prompt submitted to the
+                # same route, and one that said nothing about the web would be the one body of
+                # this session that did not.
+                self._running = _Running(session=session, config=web, server=server)
                 posted = server.call(
                     "POST",
                     f"/sessions/{session}/prompts",
                     {
                         "content": [{"type": "text", "text": prompt}],
-                        **turn,
                         **web,
                         **({"skills": skills} if skills else {}),
                     },
                 )
-                since = posted["user_message_id"]
+                mine = str(posted.get("user_message_id") or "")
                 self._running.prompt = str(posted.get("prompt_id") or "") or None
-                answer = ""
-                shown: dict[
-                    str, int
-                ] = {}  # how much of each message has been passed on
-                settled = False
-                refused = 0.0  # since when the daemon has not answered about questions
-                # Whether anything at all has been seen of this turn: the session working,
-                # the daemon saying the turn ended, or a word of it written down. Until one
-                # of them a session that is not busy is a session that has not started --
-                # the daemon takes a prompt before it runs it -- and a turn read back there
-                # would answer with what had not been said. A daemon that says none of the
-                # three for a whole recovery window has said all it is going to.
-                stirred = False
-                opened = time.monotonic()
-                costing = Usage()  # what this turn has come to, added up as it goes
-                # When each of the two readings that are not made every time round was last
-                # made, so that a turn told nothing still makes them at the cadence it made
-                # them at before there were notifications at all. What the daemon says brings
-                # one forward; nothing the daemon says can put one off. One `kimi web` serves
-                # every session of its agent from one thread, so a reading skipped here is
-                # not this turn going faster -- it is the other seven not queueing behind it.
-                read_at = {"asked": 0.0, "counted": 0.0}
-
-                def due(what: str, *, told: bool = False) -> bool:
-                    if not told and time.monotonic() - read_at[what] < _POLL_SECONDS:
-                        return False
-                    read_at[what] = time.monotonic()
-                    return True
-
-                # Under a clock. Nothing here blocks forever on its own -- every call the
-                # daemon takes is bounded -- but a session that answers `busy` and never says
-                # another word is a turn that polls until somebody stops it, which is the same
-                # hang read off a different pipe. So the clock is patted by what the agent
-                # says rather than by the daemon answering, and looks at the daemon's own
-                # process before believing anything is wrong.
-                with Watchdog(self, riding=lambda: server._proc) as watch:
-                    while True:
-                        if self._cut:
-                            # Ended here rather than on the next call to a daemon that has
-                            # been put down, which is a call that fails -- or, for one that
-                            # asks the agent for its daemon, one that starts another.
-                            raise Failed(1, server._argv, "", f"cut off: {self._cut}")
-                        # First of all: a turn that has stopped -- to ask, or to have a tool
-                        # approved -- waits on the answer, so a poll that only read messages
-                        # would be reading a session that has stopped moving. Asked at once
-                        # when the daemon has said there may be
-                        # something to answer, and a second apart when it has not: one daemon
-                        # serves every session of the agent, and asking it per notification what
-                        # it has already said it has none of is the one cost here that buys
-                        # nothing. Taken off the book before the reading rather than after, so
-                        # that a question raised while it runs is a question read next time
-                        # round rather than one this turn waits on forever. One refusal is a
-                        # hiccup on a daemon eight sessions are queueing on, not a turn to throw
-                        # minutes of work away over: it is carried on from and asked again on
-                        # the same second. A daemon that has refused it for a whole recovery
-                        # window has stopped answering it, and a question nobody can read is a
-                        # turn that never ends -- so that one is a failed turn.
-                        if due("asked", told=updates.questioned):
-                            updates.questioned = False
-                            # Both of them, every time, and neither behind the other: a
-                            # question and an approval are separate routes a turn can be
-                            # stopped on, and a daemon refusing one of them for a while
-                            # must not leave the other unread. So each is asked, and a
-                            # refusal is carried until both have been.
-                            stopped: subprocess.CalledProcessError | None = None
-                            for reading in (self._asked, self._approved):
-                                try:
-                                    reading(session)
-                                except subprocess.CalledProcessError as refusal:
-                                    stopped = stopped or refusal
-                            if stopped is None:
-                                refused = 0.0
-                            else:
-                                refused = refused or time.monotonic()
-                                if time.monotonic() - refused >= _RECOVERY_SECONDS:
-                                    raise stopped
-                        # Whether it is still working, which is the reading a turn ends on --
-                        # and the one read here that is made every time round, because it is
-                        # also what paces the round. A session read as stopped is a wait of a
-                        # second below rather than another notification, so a reader that put
-                        # this on a cadence of its own would spend that second reading the
-                        # history over and over instead of waiting the frames out. Measured, and
-                        # written down in `bench/cli-concurrency/REJECTED.md`.
-                        busy = server.call("GET", f"/sessions/{session}/status")["busy"]
-                        # What it has come to so far, asked for each time round rather than once
-                        # at the end: a turn is minutes long, and a rate that only moved when one
-                        # ended would stand still for all of them. A daemon that will not say is
-                        # not a failed turn. A second apart and no faster, whatever the daemon
-                        # says has landed: a meter is not something a turn waits on, and what a
-                        # skipped reading would have added is still in the total, which is read
-                        # once more as the turn settles.
-                        if due("counted"):
-                            with contextlib.suppress(subprocess.CalledProcessError):
-                                costing = costing + self._counting(server, session)
-                        if goal and not busy:
-                            # A goal runs through the quiet between its turns: Kimi starts
-                            # the next one itself once the session falls still, so a session
-                            # that has stopped is a goal that has stopped only when the goal
-                            # is no longer being pursued.
-                            pursued = server.call("GET", f"/sessions/{session}/goal")
-                            busy = pursued is not None and pursued["status"] == "active"
-                        said = server.call(
-                            "GET", f"/sessions/{session}/messages?after_id={since}"
-                        )["items"]
-                        stirred = (
-                            stirred
-                            or busy
-                            or updates.ended
-                            or bool(said)
-                            or time.monotonic() - opened >= _RECOVERY_SECONDS
-                        )
-                        # A message is readable while it is still being written, so the turn
-                        # is read again from its own first message every poll rather than
-                        # once: a message put aside as seen would be the one the agent had
-                        # only started saying. Newest first, and a turn reads forwards; what
-                        # has been passed on is not passed on twice.
-                        #
-                        # And a message readable while it is being written grows its last
-                        # block in place, so a block of words at the end of the newest one is
-                        # half a sentence until something follows it: shown as it stands it is
-                        # a paragraph broken across as many parts as the turn was polled, with
-                        # the rest of it never shown at all, the array having grown no longer.
-                        # So that one waits for the block after it, or for the turn to be over.
-                        # Only that one: every earlier block is finished, and a tool block is
-                        # whole the moment it is there -- a turn that reached for something
-                        # says so as it reaches.
-                        writing = (
-                            ""
-                            if settled
-                            else next(
-                                (
-                                    str(one["id"])
-                                    for one in said
-                                    if one["role"] == "assistant"
-                                ),
-                                "",
-                            )
-                        )
-                        for message in reversed(said):
-                            if message["role"] != "assistant":
-                                # A word put into the turn, spliced into the conversation at the
-                                # step that takes it in: that splice is the agent saying it has
-                                # it, and is the only thing here that is not the agent talking.
-                                # Read as one, it would show your own words back as the agent's.
-                                if message["id"] not in shown:
-                                    shown[message["id"]] = len(message["content"])
-                                    words = "".join(
-                                        block.get("text") or ""
-                                        for block in message["content"]
-                                        if block.get("type") == "text"
-                                    )
-                                    if self.took(words) is not None:
-                                        watch.saw()
-                                        with watch.held():
-                                            yield Event(kind="took", text=words)
-                                continue
-                            content = message["content"]
-                            ready = len(content) - (
-                                1
-                                if content
-                                and message["id"] == writing
-                                and str(content[-1].get("type")) in _GROWS
-                                else 0
-                            )
-                            for block in content[shown.get(message["id"], 0) : ready]:
-                                kind = _BLOCKS.get(str(block.get("type")))
-                                # A tool is named by what it is; everything else is what it says,
-                                # which a block keeps under its own name -- text under `text`.
-                                words = str(
-                                    (
-                                        block.get("tool_name")
-                                        if kind == "tool"
-                                        else block.get(str(block.get("type")))
-                                    )
-                                    or ""
-                                )
-                                if kind is None or not words.strip():
-                                    continue
-                                if not self._agent._watchers:
-                                    # On stderr, where every other backend puts its progress:
-                                    # a turn nobody can watch is a flow that reads as hung for
-                                    # as long as the turn takes. Something watching the agent
-                                    # shows the turn itself, and would be showing it twice.
-                                    say(words, sys.stderr)
-                                watch.saw()
-                                with watch.held():  # a pause of ours is not its silence
-                                    yield Event(kind=kind, text=words)
-                            shown[message["id"]] = ready
-                        # And the answer is taken fresh each time, so that it is what the
-                        # agent ended up saying rather than what it had said when it was
-                        # first readable.
-                        for message in (
-                            said
-                        ):  # newest first: the last thing said that has any words
-                            text = "".join(
-                                block["text"]
-                                for block in message["content"]
-                                if block["type"] == "text"
-                            )
-                            if message["role"] == "assistant" and text:
-                                answer = text
-                                break
-                        if stirred and settled and not busy and updates.failed:
-                            # Stopped as a turn that answered stops, and with nothing to say:
-                            # read as one, it was a loop going round on an empty turn as the
-                            # work of the turn before it.
-                            raise Failed(1, server._argv, answer, updates.failed)
-                        if stirred and settled and not busy:
-                            # Taken note of before it is passed on: a turn that landed is a session
-                            # this agent opened, whether or not there is anywhere left to say so.
-                            self._adopt(session)
-                            if not self._agent._watchers:
-                                # Where the CLI would have put the response. Something watching
-                                # the agent has had it already, as the turn said it.
-                                say(answer, sys.stdout)
-                            # What the turn cost: the daemon counts the whole session, so what
-                            # this turn spent is the rise across it, added up as the turn went.
-                            # Asked once more here and never at the cost of the answer -- a turn
-                            # that landed has landed, whatever the daemon then says it came to.
-                            with contextlib.suppress(subprocess.CalledProcessError):
-                                costing = costing + self._counting(server, session)
-                            spent = (
-                                {self._agent.config.model: int(costing.total)}
-                                if costing.total > 0
-                                else {}
-                            )
-                            yield Event(
-                                kind="result",
-                                text=answer.strip(),
-                                tokens=spent,
-                                spent=costing,
-                            )
-                            return
-                        # A session says it has stopped before the last thing it said can be read
-                        # back, so what it said is read once more after it stops rather than at the
-                        # moment it does -- otherwise a turn returns everything but its answer.
-                        # And a session that has not started yet is a session that is not busy
-                        # too: the daemon takes a prompt before it runs it, so one still reading
-                        # is not a turn that is over. It takes two of them, a wait apart, and a
-                        # turn that has stirred, for what is read back to be this turn rather
-                        # than the moment before it.
-                        settled = not busy
-                        updates.wait(settled=settled)
-
+                yield from self._follow(
+                    server, session, since, mine, updates, goal=goal
+                )
             finally:
                 if updates is not None:
                     updates.close()
@@ -1975,19 +1718,250 @@ class KimiCodeCLISession(SessionBase):
                 if holding is not None:
                     holding.release()
 
+    def _follow(
+        self,
+        server: _AppServer,
+        session: str,
+        since: int,
+        mine: str,
+        updates: _Updates,
+        *,
+        goal: bool,
+    ) -> Iterator[Event]:
+        """Reads a turn back as it runs, answering what it stops on, until it is over.
+
+        Args:
+          server: The daemon running it.
+          session: The session, by the id the daemon gave it.
+          since: The ordinal of the last turn before it.
+          mine: The id of the prompt's own message, which is not shown back.
+          updates: The event socket that wakes this up.
+          goal: Whether it is a goal being pursued, which goes on through the quiet between
+            its turns.
+
+        Yields:
+          What the agent said, and the answer it ended on.
+        """
+        answer = ""
+        shown: set[str] = set()  # the items already passed on, by id
+        settled = False
+        refused = 0.0  # since when the daemon has not answered about its interactions
+        # Whether anything at all has been seen of this turn: the session working, or the
+        # prompt written down in a turn. Until one of them a session that is not working is a
+        # session that has not started -- the daemon takes a prompt before it runs it, and
+        # holds one behind a compaction -- and a turn read back there would answer with what
+        # had not been said. A daemon that says neither for a whole recovery window has said
+        # all it is going to.
+        stirred = False
+        # A daemon that named no message for the prompt has nothing to look for.
+        landed = not mine
+        opened = time.monotonic()
+        costing = Usage()  # what this turn has come to, added up as it goes
+        counted_at = 0.0  # when what it has come to was last read
+
+        # Under a clock. Nothing here blocks forever on its own -- every call the daemon takes
+        # is bounded -- but a session that answers `turn` and never says another word is a
+        # turn that polls until somebody stops it, which is the same hang read off a
+        # different pipe. So the clock is patted by what the agent says rather than by the
+        # daemon answering, and looks at the daemon's own process before believing anything
+        # is wrong.
+        with Watchdog(self, riding=lambda: server._proc) as watch:
+            while True:
+                if self._cut:
+                    # Ended here rather than on the next call to a daemon that has been put
+                    # down, which is a call that fails -- or, for one that asks the agent for
+                    # its daemon, one that starts another.
+                    raise Failed(1, server._argv, "", f"cut off: {self._cut}")
+                # Whether it is still working, which is the reading a turn ends on -- and
+                # whether it has stopped to ask, which is read off the same answer.
+                held = server.call("GET", f"/sessions/{session}")
+                activity = _activity(held)
+                busy = activity == "turn"
+                if _pending(held):
+                    # A turn that has stopped waits on the answer. One refusal is a hiccup
+                    # on a daemon eight sessions are queueing on, not a turn to throw minutes
+                    # of work away over: it is carried on from and asked again on the next
+                    # round. A daemon that has refused it for a whole recovery window has
+                    # stopped answering it, and a stop nobody can answer is a turn that never
+                    # ends -- so that one is a failed turn.
+                    try:
+                        self._interact(session)
+                        refused = 0.0
+                    except subprocess.CalledProcessError:
+                        refused = refused or time.monotonic()
+                        if time.monotonic() - refused >= _RECOVERY_SECONDS:
+                            raise
+                turns = self._turns_after(server, session, since)
+                # What it has come to so far, read each second rather than once at the end: a
+                # turn is minutes long, and a rate that only moved when one ended would stand
+                # still for all of them.
+                if time.monotonic() - counted_at >= _POLL_SECONDS:
+                    counted_at = time.monotonic()
+                    costing = costing + self._counting(turns)
+                latest = turns[-1] if turns else {}
+                # Whether the prompt's own message is written down yet. Until it is, a session
+                # doing anything at all is doing what the prompt waits behind -- a compaction,
+                # or a turn queued ahead of it -- rather than being done with the prompt.
+                landed = landed or any(
+                    one.get("item_id") == mine for turn in turns for one in _items(turn)
+                )
+                busy = busy or (activity != "idle" and not landed)
+                # A turn the daemon has already lined another up behind -- a steered word,
+                # or the next turn of a goal -- is not the end of this one.
+                busy = busy or (
+                    latest.get("status") == "ended"
+                    and latest.get("continuation") == "turn"
+                )
+                if goal and not busy:
+                    # A goal runs through the quiet between its turns: Kimi starts the next
+                    # one itself, so a session that has stopped is a goal that has stopped
+                    # only when the goal is no longer being pursued.
+                    busy = updates.goal == "active"
+                stirred = (
+                    stirred
+                    or busy
+                    or landed
+                    or time.monotonic() - opened >= _RECOVERY_SECONDS
+                )
+                for item in (one for turn in turns for one in _items(turn)):
+                    ident = str(item.get("item_id") or "")
+                    if not ident or ident in shown:
+                        continue
+                    kind = str(item.get("type"))
+                    if kind == "user_message":
+                        if item.get("status") != "ended":
+                            continue
+                        shown.add(ident)
+                        # A word put into the turn: the daemon writing it down is the agent
+                        # saying it has it. The prompt's own message is not shown back.
+                        words = str(item.get("text") or "")
+                        if ident != mine and self.took(words) is not None:
+                            watch.saw()
+                            with watch.held():
+                                yield Event(kind="took", text=words)
+                        continue
+                    shows = _ITEMS.get(kind)
+                    if shows is None:
+                        shown.add(ident)
+                        continue
+                    # A message or a thought is readable while it is still being written,
+                    # so one still running is half a sentence until it ends or the turn is
+                    # over. A tool is named the moment it is there and grows no further, so a
+                    # turn that reaches for one says so as it reaches.
+                    if (
+                        shows != "tool"
+                        and item.get("status") != "ended"
+                        and not settled
+                    ):
+                        continue
+                    words = str(
+                        (item.get("name") if shows == "tool" else item.get("text"))
+                        or ""
+                    )
+                    if shows == "tool" and not words.strip() and not settled:
+                        continue  # named once its name is there
+                    shown.add(ident)
+                    if not words.strip():
+                        continue
+                    if shows == "text":
+                        answer = words
+                    if not self._agent._watchers:
+                        # On stderr, where every other backend puts its progress: a turn
+                        # nobody can watch is a flow that reads as hung for as long as the
+                        # turn takes. Something watching the agent shows the turn itself,
+                        # and would be showing it twice.
+                        say(words, sys.stderr)
+                    watch.saw()
+                    with watch.held():  # a pause of ours is not its silence
+                        yield Event(kind=shows, text=words)
+                if stirred and settled and not busy:
+                    if latest.get("outcome") == "failed":
+                        # Stopped as a turn that answered stops, and with nothing to say:
+                        # read as one, it was a loop going round on an empty turn as the work
+                        # of the turn before it.
+                        raise Failed(
+                            1, server._argv, answer, _erred(latest.get("error"))
+                        )
+                    # Taken note of before it is passed on: a turn that landed is a session
+                    # this agent opened, whether or not there is anywhere left to say so.
+                    self._adopt(session)
+                    if not self._agent._watchers:
+                        # Where the CLI would have put the response. Something watching the
+                        # agent has had it already, as the turn said it.
+                        say(answer, sys.stdout)
+                    # What the turn cost: the rise across the session, added up as the turn
+                    # went, and read once more here off the turns as they stand.
+                    costing = costing + self._counting(turns)
+                    spent = (
+                        {self._agent.config.model: int(costing.total)}
+                        if costing.total > 0
+                        else {}
+                    )
+                    yield Event(
+                        kind="result", text=answer.strip(), tokens=spent, spent=costing
+                    )
+                    return
+                # A session says it has stopped before the last thing it said can be read
+                # back, so what it said is read once more after it stops rather than at the
+                # moment it does -- otherwise a turn returns everything but its answer. It
+                # takes two of them, a wait apart, and a turn that has stirred, for what is
+                # read back to be this turn rather than the moment before it.
+                settled = not busy
+                updates.wait(settled=settled)
+
+
+def _activity(said: object) -> str:
+    """What a session read back says it is doing: `idle`, `turn` or `background`."""
+    if isinstance(said, dict):
+        return str(cast("dict[str, Any]", said).get("activity") or "idle")
+    return "idle"
+
+
+def _pending(said: object) -> bool:
+    """Whether a session read back says it has stopped on an approval or a question."""
+    if isinstance(said, dict):
+        return cast("dict[str, Any]", said).get("pending_interaction") not in (
+            None,
+            "none",
+        )
+    return False
+
+
+def _turns(said: object) -> list[dict[str, Any]]:
+    """The turns a turns route answered with, each a mapping."""
+    held = cast("dict[str, Any]", said).get("turns") if isinstance(said, dict) else None
+    return [
+        cast("dict[str, Any]", one)
+        for one in cast("list[Any]", held or [])
+        if isinstance(one, dict)
+    ]
+
+
+def _ordinal(turn: Mapping[str, Any]) -> int:
+    """Where a turn comes in its agent's history, from 0."""
+    said = turn.get("ordinal")
+    return said if isinstance(said, int) else -1
+
+
+def _items(turn: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The items a turn is written in, each a mapping, in the order they were written."""
+    return [
+        cast("dict[str, Any]", one)
+        for one in cast("list[Any]", turn.get("items") or [])
+        if isinstance(one, dict)
+    ]
+
 
 def _unheld(profile: Mapping[str, Any], said: object, argv: list[str]) -> None:
     """Fails the opening of a session whose daemon will not run it at the mode it was told.
 
-    Kimi Code has no managed policy to read first: as of 2.7.3 its only configuration is the
-    user's own `config.toml`, and its daemon takes every one of its three modes from anybody
-    holding its token. So what it runs a session at is read back off the profile route rather
-    than probed beforehand -- the route answers with the agent's state, its mode included --
-    (2.7.3's `readAgentState`), and a refusal is the route's own: a build that has no such
-    mode refuses the key by name. Either is said here, before the prompt goes in, rather than
-    as a failed turn tried again or one stalled on an approval nobody answers. A build whose route
-    says nothing of the mode is taken
-    at its word.
+    What a session runs at is read back off the profile route rather than probed
+    beforehand: the route answers with the agent's state, its mode included, and a refusal is
+    the route's own -- a build that has no such mode refuses the key by name, and since 2.9.0 a
+    managed policy whose `allowed_modes` or pinned mode leaves it out refuses it as `Blocked by
+    managed policy: permission mode ...`. Either is said here, before the prompt goes in,
+    rather than as a failed turn tried again or one stalled on an approval nobody answers. A
+    build whose route says nothing of the mode is taken at its word.
 
     Args:
       profile: What the session was told.
@@ -2001,7 +1975,7 @@ def _unheld(profile: Mapping[str, Any], said: object, argv: list[str]) -> None:
     if told is None:
         return
     if isinstance(said, str):
-        if "permission_mode" not in said:
+        if "permission_mode" not in said and "permission mode" not in said:
             return
         why = said
     else:
@@ -2022,7 +1996,8 @@ def _erred(error: object) -> str:
     """What the daemon said a failed turn failed of, in its own words where it gave any.
 
     Args:
-      error: The `error` of a `turn.ended` frame, which the protocol leaves unshaped.
+      error: The `error` of a failed turn or compaction, `{code, message, ...}` as 2.9.1 reads
+        it back, and anything else written out whole.
 
     Returns:
       Its message, or the whole of it written out, and something to say where it said nothing.
@@ -2113,13 +2088,13 @@ class KimiCodeCLIAgent(AgentBase):
     """Kimi Code, driven through an app server of its own so a whole session is settable.
 
     Every moment a turn passes through, and one more: the daemon holds the tool it is about
-    to run on `/approvals` until somebody resolves it, and that is the one place a hook here
-    can say no to something and have the agent hear it.
+    to run as an approval interaction until somebody resolves it, and that is the one place a
+    hook here can say no to something and have the agent hear it.
     """
 
     #: Said of the backend and not of the mode, by the rule this repository settles the
     #: question with: a backend that holds a tool until its client answers is a backend where
-    #: this moment is real. Kimi holds it -- `/approvals` keeps the call, the turn waits, and
+    #: this moment is real. Kimi holds it -- the interaction keeps the call, the turn waits, and
     #: a `rejected` is a line the model reads -- so the moment is declared, once, for the
     #: class. What a given mode does with it is a fact about the run, the way a turn that
     #: calls no tool is a run in which `PRE_TOOL_USE` never arrives. :class:`Unhooked` is for
@@ -2142,7 +2117,7 @@ class KimiCodeCLIAgent(AgentBase):
 
     #: What it counts, read off the same table its driver reads a usage with, so that
     #: what a run is told this backend reports is what its driver actually parses.
-    counts: ClassVar[frozenset[str]] = frozenset(_KINDS)
+    counts: ClassVar[frozenset[str]] = frozenset(_STEPPED)
 
     def __init__(self, config: AgentConfig, *, name: str | None = None) -> None:
         """Initializes an agent whose server is not running yet.
@@ -2185,8 +2160,9 @@ class KimiCodeCLIAgent(AgentBase):
     def natively(self, fence: Fence) -> Fence:
         """None of the fence, which Kimi has no way of holding itself to; plus its port.
 
-        Kimi Code 0.42 has no sandbox. Its permission modes decide what is asked about rather
-        than what can be reached -- a session's `permission_rules` can only approve -- and the
+        Kimi Code has no sandbox, in 2.9.1 as in 0.42. Its permission modes decide what is
+        asked about rather than what can be reached -- a session's `permission_rules` can only
+        approve -- and the
         one guard that reads paths, the workspace access policy its file tools consult, is a
         constant the CLI does not let be configured and that neither `Bash` nor anything
         `Bash` starts ever passes through. So the whole fence is put around it from outside.

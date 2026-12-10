@@ -8,7 +8,7 @@ description = "DeepSeek's coding agent, driven through its Python SDK."
 # The `dsh` extra of hmz, installed with hmz (`hmz[dsh]`) as a built-in driver's dependencies
 # are, rather than into a site of the driver's own: kept in step with `hmz/pyproject.toml` and
 # with `SDK` in `profile.py`.
-dependencies = ["deepseek-harness-sdk>=0.1.5rc1,<0.1.6", "python-dotenv>=1.2.3"]
+dependencies = ["deepseek-harness-sdk>=0.2.3a3,<0.2.4", "python-dotenv>=1.2.3"]
 
 [driver]
 object = "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver"

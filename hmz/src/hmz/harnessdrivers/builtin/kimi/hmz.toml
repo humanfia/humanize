@@ -10,8 +10,8 @@ description = "Moonshot AI's coding agent CLI, driven through the app server it 
 object = "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver"
 aliases = ["kimi-code"]
 # What `hmz.flows.KimiCodeAgent` declares: `kimi fork`, a `/goal` the session keeps, a turn
-# talked to while it runs, and the approvals and questions its daemon holds on routes of
-# their own.
+# talked to while it runs, and the approvals and questions its daemon holds as interactions of
+# the session.
 agent-mixins = ["fork", "goal-command", "steering", "permission-request-hook", "ask-user-hook"]
 reflective = ["cli", "mcp"]
 environment = true

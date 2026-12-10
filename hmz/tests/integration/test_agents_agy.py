@@ -45,7 +45,8 @@ import time
 
 talk = flags.get("--conversation", "conv-agy")
 model = flags.get("--model", "")
-carried = any(model.endswith("-" + rung) for rung in ("high", "medium", "low"))
+rungs = ("max", "xhigh", "high", "medium", "low", "none")
+carried = any(model.endswith("-" + rung) for rung in rungs)
 if carried and "--effort" in argv:
     sys.exit("--model %s conflicts with --effort" % model)
 if not carried and "--effort" not in argv:

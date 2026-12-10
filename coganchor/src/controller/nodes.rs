@@ -1,27 +1,32 @@
-//! Anchors on targets: `targets.check`, `anchors.open`, `anchors.close`, and starting the nodes
-//! the controller runs.
+//! Anchors on targets: `targets.check`, `anchors.open`, `anchors.close`, and the control
+//! channels the controller keeps to the nodes it runs.
 //!
 //! An anchor is shared: one per machine and user, persistent, held apart from whatever started
 //! it and ending once idle ([`crate::anchor::daemon`]). The controller reaches it by running
 //! `coganchor attach anchor` on its target down the target's road, the binary shipped there
 //! first ([`ship::command`]): that starts the anchor where none of this build runs, and is a
-//! control channel of its own to it on its standard input and output. Each `anchors.open`, each
-//! `targets.check` and each turn is one such channel, with exports, commands, tunnels and edges
-//! of its own; ending it (its session closing, the handle closed) ends those and not the anchor.
-//! The channels are kept in a pool owned by the controller, by machine and user ([`Pool`]),
-//! which keeps the channels to each machine's shared cog the same way ([`Kind::Cog`]): the cog
-//! every turn of that harness machine runs on.
+//! control channel of its own to it on its standard input and output. The controller keeps one
+//! such channel to each shared anchor, and one to each machine's shared cog ([`Kind::Cog`]), in
+//! its [`Pool`]: opened by the first turn or session that needs it, every later one lent the
+//! same ([`Held`]), and ended once none has held it for the controller's idle time. Each
+//! `anchors.open`, each `targets.check` and each turn is a scope on its anchor's channel
+//! ([`Scoped`], `scope.open`), with exports, commands and tunnels of its own; closing it closes
+//! those and nothing else the channel carries. A channel that ends under them fails every turn
+//! and session on it, and the next to need it opens it again.
 //!
 //! A `tcp://` target is an anchor already listening there, serving its own exports, reached
-//! inside TLS-PSK under its secret. A `slurm://` target still gets an anchor of its own per
-//! channel, `coganchor anchor --control stdio`: a job step's processes end with the step, so an
-//! anchor one step started could not outlive it for another.
+//! inside TLS-PSK under its secret: one channel of the pool per target and secret. A `slurm://`
+//! target still gets an anchor of its own per turn or session, `coganchor anchor --control
+//! stdio`: a job step's processes end with the step, so an anchor one step started could not
+//! outlive it for another.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 use super::link::{Node, Reach};
 use super::proxy::Anchor;
@@ -48,91 +53,300 @@ pub async fn line(target: &Target, args: Vec<OsString>) -> Result<Vec<OsString>,
     .await
 }
 
-/// The control channels this controller holds to shared anchors and cogs, by the kind of node
-/// and the machine and user they reach (a target's spelling names both): the first channel to
-/// a node is opened alone, so that one node is started there rather than several racing for its
-/// socket, and the rest after it, side by side.
-#[derive(Default)]
+/// The control channels this controller keeps to shared anchors and cogs, one to each, by the
+/// kind of node and the machine and user it reaches (a target's spelling names both): the
+/// channel is opened alone, so that one node is started there rather than several racing for
+/// its socket, and lent to every turn and session that needs it.
 pub struct Pool {
     machines: Mutex<HashMap<String, Arc<Pooled>>>,
+    /// How long a channel nothing holds is kept before it is ended.
+    keep: Duration,
 }
 
-/// One node's channels.
+/// One node's place in the pool.
 #[derive(Default)]
 struct Pooled {
-    /// Held while a channel is opened to a machine none is open to.
-    first: tokio::sync::Mutex<()>,
-    channels: Mutex<Vec<Weak<Node>>>,
+    /// Held while the channel is opened.
+    opening: tokio::sync::Mutex<()>,
+    channel: Mutex<Option<Arc<Channel>>>,
 }
 
-impl Pooled {
-    fn open(&self) -> usize {
-        let mut channels = locked(&self.channels);
-        channels.retain(|node| node.upgrade().is_some_and(|node| !node.is_ended()));
-        channels.len()
+/// A control channel, and how many hold it.
+pub struct Channel {
+    node: Arc<Node>,
+    /// How many hold it, and how often it has been lent or let go: a channel let go is ended
+    /// only where nothing has been lent it since.
+    lent: Mutex<(usize, u64)>,
+    /// How long it is kept once nothing holds it: `None` for one ended at once, of no pool's.
+    keep: Option<Duration>,
+    pooled: Option<Weak<Pooled>>,
+}
+
+impl Channel {
+    fn lend(self: &Arc<Self>) -> Held {
+        let mut lent = locked(&self.lent);
+        lent.0 += 1;
+        lent.1 += 1;
+        Held {
+            channel: Arc::clone(self),
+        }
+    }
+
+    /// One holder has let go: once none holds it, it is ended, at once or after its keep.
+    fn release(self: &Arc<Self>) {
+        let since = {
+            let mut lent = locked(&self.lent);
+            lent.0 -= 1;
+            lent.1 += 1;
+            if lent.0 > 0 {
+                return;
+            }
+            lent.1
+        };
+        let Some(keep) = self.keep else {
+            self.node.end();
+            return;
+        };
+        let channel = Arc::clone(self);
+        let ending = async move {
+            tokio::time::sleep(keep).await;
+            // Under the pool's lock, so that no turn is lent it as it ends.
+            let pooled = channel.pooled.as_ref().and_then(Weak::upgrade);
+            let _opening = match &pooled {
+                Some(pooled) => Some(pooled.opening.lock().await),
+                None => None,
+            };
+            if *locked(&channel.lent) == (0, since) {
+                channel.end();
+            }
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                runtime.spawn(ending);
+            }
+            // Off the runtime (a controller ending): ended where it stands.
+            Err(_) => self.end(),
+        }
+    }
+
+    /// Ends the channel and takes it out of its pool.
+    fn end(&self) {
+        self.node.end();
+        if let Some(pooled) = self.pooled.as_ref().and_then(Weak::upgrade) {
+            let mut channel = locked(&pooled.channel);
+            if channel
+                .as_ref()
+                .is_some_and(|now| Arc::ptr_eq(&now.node, &self.node))
+            {
+                *channel = None;
+            }
+        }
     }
 }
 
-/// The controller's pool.
-pub fn pool() -> &'static Pool {
-    static POOL: std::sync::OnceLock<Pool> = std::sync::OnceLock::new();
-    POOL.get_or_init(Pool::default)
+/// A control channel lent to a turn or session, let go once dropped.
+pub struct Held {
+    channel: Arc<Channel>,
+}
+
+impl Held {
+    /// A channel of no pool's, ended once nothing holds it.
+    pub fn apart(node: Arc<Node>) -> Held {
+        Arc::new(Channel {
+            node,
+            lent: Mutex::new((0, 0)),
+            keep: None,
+            pooled: None,
+        })
+        .lend()
+    }
+
+    /// The same channel, lent once more.
+    pub fn again(&self) -> Held {
+        self.channel.lend()
+    }
+
+    /// The node it reaches.
+    pub fn node(&self) -> &Arc<Node> {
+        &self.channel.node
+    }
+
+    /// Whether it is a pool's, shared with others and kept a while once nothing holds it.
+    pub fn is_shared(&self) -> bool {
+        self.channel.keep.is_some()
+    }
+}
+
+impl std::ops::Deref for Held {
+    type Target = Node;
+
+    fn deref(&self) -> &Node {
+        &self.channel.node
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.channel.release();
+    }
 }
 
 impl Pool {
-    /// Opens one more control channel to the shared node of `kind` on `target`, starting it if
-    /// need be.
-    pub async fn attach(&self, kind: Kind, target: &Target) -> Result<Arc<Node>, Fault> {
+    /// A pool keeping a channel nothing holds for `keep`.
+    pub fn new(keep: Duration) -> Pool {
+        Pool {
+            machines: Mutex::default(),
+            keep,
+        }
+    }
+
+    /// The channel to the shared node of `kind` on `target`, opened (and the node started) if
+    /// need be and configured with `ice_servers`.
+    pub async fn attach(
+        &self,
+        kind: Kind,
+        target: &Target,
+        ice_servers: &[Value],
+    ) -> Result<Held, Fault> {
+        let spelled = machine(target);
+        let key = format!("{} {spelled}", kind.name());
+        self.lent(key, spelled, kind, ice_servers, || async {
+            let args = ["attach", kind.name()].map(OsString::from).to_vec();
+            Ok(Reach::Started {
+                argv: line(target, args).await?,
+                cwd: None,
+                env: None,
+            })
+        })
+        .await
+    }
+
+    /// The channel to the anchor listening at the `tcp://` target `target` under the secret
+    /// `token`.
+    async fn dialled(
+        &self,
+        target: &Target,
+        token: String,
+        ice_servers: &[Value],
+    ) -> Result<Held, Fault> {
+        let keyed = hex::encode(Sha256::digest(token.as_bytes()));
         let spelled = target.describe();
-        let pooled = Arc::clone(
-            locked(&self.machines)
-                .entry(format!("{} {spelled}", kind.name()))
-                .or_default(),
-        );
-        let first = if pooled.open() == 0 {
-            Some(pooled.first.lock().await)
-        } else {
-            None
+        let key = format!("anchor {spelled} {keyed}");
+        self.lent(key, spelled, Kind::Anchor, ice_servers, || async {
+            Ok(Reach::Dialled {
+                host: target.host.clone(),
+                port: target.port.unwrap_or(0),
+                secret: token,
+            })
+        })
+        .await
+    }
+
+    async fn lent<F, R>(
+        &self,
+        key: String,
+        spelled: String,
+        kind: Kind,
+        ice_servers: &[Value],
+        reach: F,
+    ) -> Result<Held, Fault>
+    where
+        F: FnOnce() -> R,
+        R: Future<Output = Result<Reach, Fault>>,
+    {
+        let pooled = {
+            let mut machines = locked(&self.machines);
+            // A place nothing is opening and no channel is in is let go.
+            machines.retain(|_, pooled| {
+                Arc::strong_count(pooled) > 1 || locked(&pooled.channel).is_some()
+            });
+            Arc::clone(machines.entry(key).or_default())
         };
+        let _opening = pooled.opening.lock().await;
+        if let Some(channel) = locked(&pooled.channel).as_ref()
+            && !channel.node.is_ended()
+        {
+            return Ok(channel.lend());
+        }
+        let local = spelled == "local";
+        let node = Node::open(spelled, local, reach().await?).await?;
+        let mut said = Map::new();
+        said.insert("ice_servers".into(), json!(ice_servers));
+        if let Err(fault) = node.configure(Some(kind.name()), said).await {
+            node.end();
+            return Err(fault);
+        }
+        let channel = Arc::new(Channel {
+            node,
+            lent: Mutex::new((0, 0)),
+            keep: Some(self.keep),
+            pooled: Some(Arc::downgrade(&pooled)),
+        });
+        *locked(&pooled.channel) = Some(Arc::clone(&channel));
+        Ok(channel.lend())
+    }
+
+    /// A channel of its own to the shared node of `kind` on `target`, of no pool's: ended once
+    /// nothing holds it.
+    pub async fn apart(
+        &self,
+        kind: Kind,
+        target: &Target,
+        ice_servers: &[Value],
+    ) -> Result<Held, Fault> {
         let args = ["attach", kind.name()].map(OsString::from).to_vec();
         let reach = Reach::Started {
             argv: line(target, args).await?,
             cwd: None,
             env: None,
         };
-        let node = Node::open(spelled, target.scheme == "local", reach).await?;
-        locked(&pooled.channels).push(Arc::downgrade(&node));
-        drop(first);
-        Ok(node)
+        let node = Node::open(machine(target), target.scheme == "local", reach).await?;
+        let held = Held::apart(node);
+        let mut said = Map::new();
+        said.insert("ice_servers".into(), json!(ice_servers));
+        held.configure(Some(kind.name()), said).await?;
+        Ok(held)
     }
 
-    /// How many channels are open to the shared node of `kind` on `target`.
+    /// How many channels are open to the shared node of `kind` the target `target` reaches by
+    /// its road (`tcp://` targets are no such): one or none.
     pub fn open(&self, kind: Kind, target: &Target) -> usize {
-        locked(&self.machines)
-            .get(&format!("{} {}", kind.name(), target.describe()))
-            .map_or(0, |pooled| pooled.open())
+        let pooled = locked(&self.machines)
+            .get(&format!("{} {}", kind.name(), machine(target)))
+            .cloned();
+        pooled.map_or(0, |pooled| {
+            usize::from(
+                locked(&pooled.channel)
+                    .as_ref()
+                    .is_some_and(|channel| !channel.node.is_ended()),
+            )
+        })
     }
 }
 
-/// Opens a control channel to the anchor on `target` serving `exports` (`[{virtual, real}]`)
-/// on it: the shared one ([`Pool::attach`]), one of its own on a `slurm://` target, or the one
-/// listening at a `tcp://` target with the secret `token`; and configures it.
-pub async fn start_anchor(
+/// The machine and user `target` reaches, as spelled: `local` for every directory of this
+/// machine.
+fn machine(target: &Target) -> String {
+    if target.scheme == "local" {
+        "local".to_owned()
+    } else {
+        target.describe()
+    }
+}
+
+/// The channel to the anchor on `target`: the shared one ([`Pool::attach`]), the one
+/// listening at a `tcp://` target with the secret `token`, or one of its own on a `slurm://`
+/// target.
+pub async fn anchor(
+    pool: &Pool,
     target: &Target,
-    exports: Vec<Value>,
     token: Option<String>,
     ice_servers: &[Value],
-) -> Result<Arc<Node>, Fault> {
-    let spelled = target.describe();
-    let local = target.scheme == "local";
-    let node = match target.scheme.as_str() {
+) -> Result<Held, Fault> {
+    match target.scheme.as_str() {
         "tcp" => {
-            let reach = Reach::Dialled {
-                host: target.host.clone(),
-                port: target.port.unwrap_or(0),
-                secret: token.unwrap_or_default(),
-            };
-            Node::open(spelled, local, reach).await?
+            pool.dialled(target, token.unwrap_or_default(), ice_servers)
+                .await
         }
         "slurm" => {
             let args = ["anchor", "--control", "stdio"]
@@ -143,46 +357,98 @@ pub async fn start_anchor(
                 cwd: None,
                 env: None,
             };
-            Node::open(spelled, local, reach).await?
+            let node = Node::open(target.describe(), false, reach).await?;
+            let held = Held::apart(node);
+            let mut said = Map::new();
+            said.insert("ice_servers".into(), json!(ice_servers));
+            held.configure(Some("anchor"), said).await?;
+            Ok(held)
         }
-        _ => pool().attach(Kind::Anchor, target).await?,
-    };
-    let mut configure = Map::new();
-    configure.insert("ice_servers".into(), json!(ice_servers));
-    if target.scheme != "tcp" && !exports.is_empty() {
-        configure.insert("exports".into(), Value::Array(exports));
+        _ => pool.attach(Kind::Anchor, target, ice_servers).await,
     }
-    node.configure(Some("anchor"), configure).await?;
-    Ok(node)
+}
+
+/// A scope open on an anchor's channel: one turn's or session's exports, commands and tunnels
+/// there, closed (and the channel let go) once dropped.
+pub struct Scoped {
+    anchor: Option<Held>,
+    name: String,
+    /// The exports it serves, as `scope.open` answered them.
+    pub exports: Value,
+}
+
+impl Scoped {
+    /// Opens the scope `name` on `anchor`, serving `exports` (`[{virtual, real}]`); an anchor
+    /// at a `tcp://` target serves its own.
+    pub async fn open(anchor: Held, name: String, exports: Vec<Value>) -> Result<Scoped, Fault> {
+        let mut params = Map::new();
+        params.insert("scope".into(), Value::from(name.clone()));
+        if !exports.is_empty() {
+            params.insert("exports".into(), Value::Array(exports));
+        }
+        let said = anchor.call("scope.open", Value::Object(params)).await?;
+        Ok(Scoped {
+            anchor: Some(anchor),
+            name,
+            exports: said.get("exports").cloned().unwrap_or(json!([])),
+        })
+    }
+
+    /// The channel it is open on.
+    pub fn anchor(&self) -> &Held {
+        self.anchor.as_ref().expect("held until dropped")
+    }
+
+    /// Its name, which the calls and edge requests of it give.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+impl Drop for Scoped {
+    fn drop(&mut self) {
+        let Some(anchor) = self.anchor.take() else {
+            return;
+        };
+        let closing = json!({"scope": self.name});
+        let close = async move {
+            if !anchor.is_ended() {
+                let _ = anchor.call("scope.close", closing).await;
+            }
+            drop(anchor);
+        };
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(close);
+        }
+    }
 }
 
 /// `targets.check {target, exports?, token?}` -> `{hostname, platform, pid, exports, fence}`,
-/// over a channel of its own to the target's anchor, ended once answered.
+/// in a scope of its own on the target's anchor, closed once answered.
 pub async fn check(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&["target", "exports", "token"])?;
     let target = parsed(p)?;
     let token = token(p, &target)?;
-    let exports = exports(p)?;
-    let ice = session.controller.ice_servers().to_vec();
-    let node = start_anchor(&target, exports, token, &ice).await?;
-    // Asked again now that it serves the exports: the first hello answered before it did.
-    let hello = node
-        .call(
-            "node.hello",
-            json!({"protocol": crate::node::control::PROTOCOL}),
-        )
-        .await;
-    node.end();
-    let hello = hello?;
+    let mut exports = exports(p)?;
+    if target.scheme == "tcp" {
+        // An anchor listening at a tcp:// target serves its own.
+        exports.clear();
+    }
+    let controller = &session.controller;
+    let ice = controller.ice_servers().to_vec();
+    let anchor = anchor(&controller.pool, &target, token, &ice).await?;
+    let hello = anchor.hello.clone();
+    let scoped = Scoped::open(anchor, controller.next("check"), exports).await?;
     let mut said = Map::new();
-    for key in ["hostname", "platform", "pid", "exports", "fence"] {
+    for key in ["hostname", "platform", "pid", "fence"] {
         said.insert(key.into(), hello.get(key).cloned().unwrap_or(Value::Null));
     }
+    said.insert("exports".into(), scoped.exports.clone());
     Ok(Value::Object(said))
 }
 
-/// `anchors.open {target, exports, token?}` -> `{anchor}`: a control channel of the session's
-/// own to the target's anchor.
+/// `anchors.open {target, exports, token?}` -> `{anchor}`: a scope of the session's own on
+/// the target's anchor.
 pub async fn open(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&["target", "exports", "token"])?;
     let target = parsed(p)?;
@@ -196,20 +462,20 @@ pub async fn open(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
             "An anchor listening at a tcp:// target serves its own exports: give [].",
         ));
     }
-    let ice = session.controller.ice_servers().to_vec();
-    let node = start_anchor(&target, exports, token, &ice).await?;
-    let named = session.controller.next("anchor");
-    locked(&session.anchors).insert(named.clone(), Arc::new(Anchor { node }));
+    let controller = &session.controller;
+    let ice = controller.ice_servers().to_vec();
+    let anchor = anchor(&controller.pool, &target, token, &ice).await?;
+    let named = controller.next("anchor");
+    let scoped = Scoped::open(anchor, named.clone(), exports).await?;
+    locked(&session.anchors).insert(named.clone(), Arc::new(Anchor { scoped }));
     if session.is_closed() {
-        // The session ended while the channel was being opened: so does the channel.
-        if let Some(anchor) = locked(&session.anchors).remove(&named) {
-            anchor.node.end();
-        }
+        // The session ended while the scope was being opened: so does the scope.
+        locked(&session.anchors).remove(&named);
     }
     Ok(json!({"anchor": named}))
 }
 
-/// `anchors.close {anchor}`: the handle, its commands and tunnels, and its channel to the anchor
+/// `anchors.close {anchor}`: the handle, its commands and tunnels, and its scope on the anchor
 /// (which, shared, ends by itself once idle).
 pub async fn close(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&["anchor"])?;
@@ -219,7 +485,7 @@ pub async fn close(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         .ok_or_else(|| Fault::missing(format!("There is no anchor {named}.")))?;
     locked(&session.execs).retain(|_, flow| flow.anchor != named);
     locked(&session.tunnels).retain(|_, flow| flow.anchor != named);
-    anchor.node.end();
+    drop(anchor);
     Ok(Value::Object(Map::new()))
 }
 

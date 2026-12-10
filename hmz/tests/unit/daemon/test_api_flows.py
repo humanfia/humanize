@@ -590,6 +590,7 @@ def test_backends_say_which_may_be_picked_unasked_and_what_each_is_missing() -> 
         backends=lambda: (SimpleNamespace(name="claude"), SimpleNamespace(name="kimi")),
         adding=adding,
         runtimes=SimpleNamespace(kinds=lambda: ["local"]),
+        workspace="/home/alex",
     )
 
     said = flows.backends(hmz)
@@ -597,6 +598,101 @@ def test_backends_say_which_may_be_picked_unasked_and_what_each_is_missing() -> 
     assert said["clis"]["claude"]["ready"] is True
     assert said["clis"]["litellm"]["ready"] is False
     assert said["adding"] == {"claude": "add claude", "kimi": "add kimi"}
+
+
+def test_the_clis_installed_are_the_workspaces_own_where_one_is_named(
+    tmp_path: Path,
+) -> None:
+    import hmz as humanize
+
+    seen: list[Path] = []
+
+    def installed() -> dict[str, tuple[()]]:
+        seen.append(humanize.here())
+        return {}
+
+    def nothing(*_: str) -> tuple[()]:
+        return ()
+
+    def never(*_: str) -> str:
+        return ""
+
+    home = SimpleNamespace(
+        accounts=SimpleNamespace(models=nothing, all=nothing, asked=never),
+        installed=installed,
+        installable=dict,
+        backends=tuple,
+        runtimes=SimpleNamespace(kinds=list),
+        workspace=tmp_path / "home",
+    )
+    shop = SimpleNamespace(workspace=tmp_path / "shop")
+
+    flows.backends(home, shop)
+    flows.backends(home)
+
+    assert seen == [tmp_path / "shop" / ".hmz", tmp_path / "home" / ".hmz"]
+
+
+def test_a_set_up_offers_the_clis_the_workspace_itself_installs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import hmz as humanize
+
+    class Params(BaseModel):
+        """A flow taking nothing."""
+
+    class Kept:
+        def agents(self, _: str) -> dict[str, Any]:
+            return {}
+
+        def __getattr__(self, _: str) -> Callable[[str], None]:
+            return lambda _flow: None
+
+    def opened(_: object) -> object:
+        return SimpleNamespace(settings=Kept())
+
+    def installed() -> dict[str, tuple[()]]:
+        # A driver in the workspace's `.hmz/harnessdrivers/` is found from `here`.
+        return {"parrot": ()} if humanize.here() == tmp_path / ".hmz" else {}
+
+    coder = SimpleNamespace(
+        name="coder",
+        required=True,
+        auto=False,
+        harness=None,
+        permission=SimpleNamespace(),
+        skills=(),
+    )
+    monkeypatch.setattr("hmz.runtime.Hmz", opened)
+
+    def unpacked(_: object) -> dict[str, Any]:
+        return {}
+
+    def made(_: str) -> object:
+        return SimpleNamespace(
+            ref="ask-parrot",
+            description="",
+            resumable=False,
+            agents=[coder],
+            envs=[],
+            pools=[],
+            params=Params,
+        )
+
+    def serves(*_: object) -> bool:
+        return True
+
+    monkeypatch.setattr(flows, "asdict", unpacked)
+    hmz = SimpleNamespace(
+        workspace=tmp_path,
+        flows=SimpleNamespace(declared=made),
+        installed=installed,
+        serves=serves,
+    )
+
+    said = flows.declared(hmz, "ask-parrot")
+
+    assert said["agents"][0]["clis"] == ["parrot"]
 
 
 def test_a_fork_refused_says_why() -> None:

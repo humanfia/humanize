@@ -69,32 +69,49 @@ _SESSION = "k-1"
 
 @dataclass
 class _Daemon:
-    """The app server's HTTP API and its event socket, answering one session's turns."""
+    """The app server's HTTP API and its event socket, answering one session's turns.
 
-    messages: list[dict[str, Any]] = field(
+    Shaped as Kimi Code 2.9.1 answers: each prompt opens a turn of the main agent, written in
+    items, which the turns route reads back; what the session has stopped on is an
+    interaction of it.
+    """
+
+    items: list[dict[str, Any]] = field(
         default_factory=lambda: [
+            {"type": "reasoning", "item_id": "r1", "status": "ended", "text": "hmm"},
             {
-                "id": "a1",
-                "role": "assistant",
-                "content": [
-                    {"type": "thinking", "thinking": "hmm"},
-                    {"type": "tool_use", "tool_name": "Shell"},
-                    {"type": "text", "text": "done"},
-                ],
+                "type": "tool_call",
+                "item_id": "c1",
+                "status": "running",
+                "name": "Shell",
             },
             {
-                "id": "u2",
-                "role": "user",
-                "content": [{"type": "text", "text": "a word put in"}],
+                "type": "assistant_message",
+                "item_id": "a1",
+                "status": "ended",
+                "text": "done",
             },
+            {
+                "type": "user_message",
+                "item_id": "u-steer",
+                "status": "ended",
+                "placement": "steer",
+                "text": "a word put in",
+            },
+            {"type": "system", "item_id": "n1", "status": "ended", "kind": "notice"},
         ]
     )
     usage: dict[str, int] = field(
-        default_factory=lambda: {"input_tokens": 9, "output_tokens": 4}
+        default_factory=lambda: {"input_other": 9, "output": 4}
     )
-    questions: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
-    approvals: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
-    ended: dict[str, Any] = field(default_factory=lambda: {"reason": "completed"})
+    #: What the session has stopped on, as its interactions route lists them.
+    interactions: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    #: How each turn ends: its outcome, and the error of one that failed.
+    ended: dict[str, Any] = field(default_factory=lambda: {"outcome": "completed"})
+    #: What else its event socket says before the turn ends.
+    frames: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    #: The turns written so far, one per prompt.
+    turns: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     calls: list[tuple[str, str, Any]] = field(
         default_factory=list[tuple[str, str, Any]]
     )
@@ -106,6 +123,13 @@ class _Daemon:
     refusal: str = "refused"
     #: The permission mode its profile route says the session is at, where it says one.
     holds: str | None = None
+    #: What its `/meta` says of the protocol it speaks.
+    meta: dict[str, Any] = field(
+        default_factory=lambda: {
+            "kimi_agent_protocol_version": "1.0.0",
+            "server_version": "2.9.1",
+        }
+    )
     #: The skills it lists for the session: two a person may activate, and one only the
     #: model may read.
     skills: list[dict[str, Any]] = field(
@@ -121,26 +145,57 @@ class _Daemon:
         ]
     )
 
-    def answer(self, method: str, path: str) -> Any:
-        route = path.removeprefix("/api/v1")
+    def prompted(self, body: Any) -> dict[str, Any]:
+        n = len(self.turns)
+        mine = {
+            "type": "user_message",
+            "item_id": f"u{n}",
+            "status": "ended",
+            "placement": "opener",
+            "text": body["content"][0]["text"],
+        }
+        self.turns.append(
+            {
+                "turn_id": f"t{n}",
+                "ordinal": n,
+                "kind": "agent",
+                "status": "ended",
+                "usage": self.usage,
+                **self.ended,
+                "items": [mine, *self.items],
+            }
+        )
+        return {"user_message_id": f"u{n}", "prompt_id": f"p{n}", "status": "running"}
+
+    def answer(self, method: str, route: str, body: Any) -> Any:
         at = f"/sessions/{_SESSION}"
-        posts: dict[str, Any] = {
-            "/sessions": {"id": _SESSION},
-            f"{at}/prompts": {"user_message_id": "u1", "prompt_id": "p1"},
-            f"{at}/profile": (
-                {"agent": {"permission_mode": self.holds}} if self.holds else {}
-            ),
-        }
-        gets: dict[str, Any] = {
-            at: {"usage": self.usage},
-            f"{at}/status": {"busy": False},
-            f"{at}/messages?after_id=u1": {"items": self.messages},
-            f"{at}/questions?status=pending": {"items": self.questions},
-            f"{at}/approvals?status=pending": {"items": self.approvals},
-            f"{at}/goal": {"status": "completed"},
-            f"{at}/skills": {"skills": self.skills},
-        }
-        return (posts if method == "POST" else gets).get(route, {})
+        path, _, query = route.partition("?")
+        if method == "POST":
+            if path == "/sessions":
+                return {"id": _SESSION}
+            if path == f"{at}/prompts":
+                return self.prompted(body)
+            if path == f"{at}/profile":
+                return {"agent": {"permission_mode": self.holds}} if self.holds else {}
+            if path.startswith(f"{at}/interactions/"):
+                ident = path.rsplit("/", 1)[1]
+                self.interactions = [
+                    one for one in self.interactions if one["interaction_id"] != ident
+                ]
+            return {}
+        if path == "/meta":
+            return self.meta
+        if path == at:
+            pending = self.interactions[0]["kind"] if self.interactions else "none"
+            return {"id": _SESSION, "activity": "idle", "pending_interaction": pending}
+        if path == f"{at}/interactions":
+            return {"items": self.interactions}
+        if path == f"{at}/agents/main/turns":
+            size = int(dict(one.split("=") for one in query.split("&"))["page_size"])
+            return {"turns": self.turns[-size:], "has_more": len(self.turns) > size}
+        if path == f"{at}/skills":
+            return {"skills": self.skills}
+        return {}
 
     def urlopen(self, request: urllib.request.Request, timeout: float) -> io.BytesIO:
         del timeout
@@ -150,27 +205,31 @@ class _Daemon:
         data = request.data
         body = json.loads(data) if isinstance(data, bytes) else None
         method = request.get_method()
-        path = url.removeprefix("http://127.0.0.1:5494")
-        route = path.removeprefix("/api/v1")
+        route = url.removeprefix("http://127.0.0.1:5494/api/v1")
         self.calls.append((method, route, body))
         if route in self.refused:
             return io.BytesIO(json.dumps({"code": 40000, "msg": self.refusal}).encode())
         return io.BytesIO(
-            json.dumps({"code": 0, "data": self.answer(method, path)}).encode()
+            json.dumps({"code": 0, "data": self.answer(method, route, body)}).encode()
         )
 
     def connect(self, url: str, **_: Any) -> _Socket:
         assert url == "ws://127.0.0.1:5494/api/v1/ws"
+        n = len(self.turns)
         events: list[dict[str, Any]] = [
-            {"type": "ack", "id": "hmz", "code": 0},
-            {"type": "ping", "payload": {"nonce": "n1"}},
+            {"type": "turns", "session_id": _SESSION, "agent_id": "main", "turns": []},
+            {"type": "response", "request_id": "hmz", "code": 0},
+            {"type": "ping"},
             {
-                "type": "turn.step.completed",
+                "type": "turn.updated",
                 "session_id": _SESSION,
-                "payload": {"usage": {"inputOther": 3, "output": 1}},
+                "agent_id": "main",
+                "turn_id": f"t{n}",
+                "step": {"index": 1, "usage": {"input_other": 3, "output": 1}},
             },
-            {"type": "turn.ended", "session_id": "someone-else", "payload": {}},
-            {"type": "turn.ended", "session_id": _SESSION, "payload": self.ended},
+            *self.frames,
+            {"type": "turn.ended", "session_id": "someone-else", "agent_id": "main"},
+            {"type": "turn.ended", "session_id": _SESSION, "agent_id": "main"},
         ]
         return _Socket(self, iter(events))
 
@@ -258,6 +317,16 @@ def _turn(session: KimiCodeCLISession, prompt: str = "do it") -> list[Event]:
     return list(session.stream(prompt))
 
 
+def _approval(ident: str, tool: str, action: str = "") -> dict[str, Any]:
+    """A tool the session has stopped to have approved, as its interactions list one."""
+    return {
+        "interaction_id": ident,
+        "agent_id": "main",
+        "kind": "approval",
+        "request": {"tool_name": tool, "action": action, "expires_at": "later"},
+    }
+
+
 def test_kimi_is_driven_by_its_own_classes(
     made: Callable[..., KimiCodeCLIAgent],
 ) -> None:
@@ -300,7 +369,7 @@ def test_a_fence_needs_nothing_while_no_server_is_starting(
     assert made().natively(fence) is fence
 
 
-def test_a_turn_is_a_prompt_posted_and_the_messages_it_answers_with(
+def test_a_turn_is_a_prompt_posted_and_the_items_it_answers_with(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,
     server: list[Process],
@@ -322,15 +391,16 @@ def test_a_turn_is_a_prompt_posted_and_the_messages_it_answers_with(
         "error",
     ]
     assert set(daemon.headers) == {"Bearer tok"}
-    assert daemon.posted("/sessions") == [{"metadata": {"cwd": str(tmp_path)}}]
+    assert daemon.posted("/sessions") == [{"workspace_root": str(tmp_path)}]
     assert daemon.posted(f"/sessions/{_SESSION}/prompts") == [
-        {
-            "content": [{"type": "text", "text": "hello"}],
-            "model": "kimi-k2",
-            "swarm_mode": False,
-        }
+        {"content": [{"type": "text", "text": "hello"}]}
     ]
-    assert {"type": "pong", "payload": {"nonce": "n1"}} in daemon.sent
+    assert daemon.sent[0] == {
+        "type": "subscribe",
+        "request_id": "hmz",
+        "session_id": _SESSION,
+    }
+    assert {"type": "pong"} in daemon.sent
     assert [(one.kind, one.text) for one in events] == [
         ("reasoning", "hmm"),
         ("tool", "Shell"),
@@ -523,6 +593,13 @@ def test_asks_said_off_keeps_a_hooked_session_at_auto(
             False,
             "auto",
         ),
+        # A 2.9 managed policy leaving the mode out of its `allowed_modes`.
+        (
+            'Blocked by managed policy: permission mode "auto" is not in allowed_modes',
+            None,
+            False,
+            "auto",
+        ),
         ("refused", "manual", False, "auto"),
         ("refused", "manual", True, "yolo"),
     ],
@@ -633,14 +710,12 @@ def test_an_approval_the_server_holds_is_granted_where_a_fence_holds_the_grant(
 ) -> None:
     del server
     monkeypatch.setattr(fence, "enforceable", fenceable)
-    daemon.approvals = [
-        {"approval_id": "ap1", "tool_name": "Shell", "action": "rm -rf"}
-    ]
+    daemon.interactions = [_approval("ap1", "Shell", "rm -rf")]
 
     _turn(made(**said).new(tmp_path))
 
-    (answer,) = daemon.posted(f"/sessions/{_SESSION}/approvals/ap1")
-    assert answer["decision"] == decision
+    (answer,) = daemon.posted(f"/sessions/{_SESSION}/interactions/ap1")
+    assert (answer["kind"], answer["decision"]) == ("approval", decision)
 
 
 def test_a_hook_saying_nothing_leaves_an_unfenced_approval_rejected(
@@ -650,15 +725,13 @@ def test_a_hook_saying_nothing_leaves_an_unfenced_approval_rejected(
     tmp_path: Path,
 ) -> None:
     del server
-    daemon.approvals = [
-        {"approval_id": "ap1", "tool_name": "Shell", "action": "rm -rf"}
-    ]
+    daemon.interactions = [_approval("ap1", "Shell", "rm -rf")]
     agent = made()
     agent.hooks.on(Moment.PERMISSION_REQUEST, lambda _occasion: Verdict())
     _turn(agent.new(tmp_path))
 
-    (answer,) = daemon.posted(f"/sessions/{_SESSION}/approvals/ap1")
-    assert answer["decision"] == "rejected"
+    (answer,) = daemon.posted(f"/sessions/{_SESSION}/interactions/ap1")
+    assert (answer["kind"], answer["decision"]) == ("approval", "rejected")
 
 
 @pytest.mark.parametrize("said", [{}, {"fence": _WRITES}])
@@ -672,9 +745,7 @@ def test_a_hook_refusing_an_approval_rejects_it(
 ) -> None:
     del server
     monkeypatch.setattr(fence, "enforceable", fenceable)
-    daemon.approvals = [
-        {"approval_id": "ap1", "tool_name": "Shell", "action": "rm -rf"}
-    ]
+    daemon.interactions = [_approval("ap1", "Shell", "rm -rf")]
     seen: list[Occasion] = []
 
     def refuse(occasion: Occasion) -> Verdict:
@@ -685,8 +756,8 @@ def test_a_hook_refusing_an_approval_rejects_it(
     agent.hooks.on(Moment.PERMISSION_REQUEST, refuse)
     _turn(agent.new(tmp_path))
 
-    assert daemon.posted(f"/sessions/{_SESSION}/approvals/ap1") == [
-        {"decision": "rejected", "feedback": "not that"}
+    assert daemon.posted(f"/sessions/{_SESSION}/interactions/ap1") == [
+        {"kind": "approval", "decision": "rejected", "feedback": "not that"}
     ]
     assert [(one.tool, one.about) for one in seen] == [("Shell", "rm -rf")]
 
@@ -708,16 +779,23 @@ def test_a_question_the_server_holds_is_put_to_whoever_drives_the_agent(
     chosen: dict[str, Any],
 ) -> None:
     del server
-    daemon.questions = [
+    daemon.interactions = [
         {
-            "question_id": "q1",
-            "questions": [
-                {
-                    "id": "x",
-                    "question": "which one?",
-                    "options": [{"id": "o1", "label": "A"}, {"id": "o2", "label": "B"}],
-                }
-            ],
+            "interaction_id": "q1",
+            "agent_id": "main",
+            "kind": "question",
+            "request": {
+                "questions": [
+                    {
+                        "id": "x",
+                        "question": "which one?",
+                        "options": [
+                            {"id": "o1", "label": "A"},
+                            {"id": "o2", "label": "B"},
+                        ],
+                    }
+                ]
+            },
         }
     ]
     agent = made()
@@ -732,8 +810,8 @@ def test_a_question_the_server_holds_is_put_to_whoever_drives_the_agent(
     _turn(agent.new(tmp_path))
 
     assert [(one.text, one.options) for one in asked] == [("which one?", ("A", "B"))]
-    assert daemon.posted(f"/sessions/{_SESSION}/questions/q1") == [
-        {"answers": {"x": chosen}}
+    assert daemon.posted(f"/sessions/{_SESSION}/interactions/q1") == [
+        {"kind": "question", "answers": {"x": chosen}}
     ]
 
 
@@ -744,7 +822,10 @@ def test_a_turn_the_server_says_failed_fails(
     tmp_path: Path,
 ) -> None:
     del server
-    daemon.ended = {"reason": "failed", "error": {"message": "the model fell over"}}
+    daemon.ended = {
+        "outcome": "failed",
+        "error": {"code": "provider", "message": "the model fell over"},
+    }
 
     with pytest.raises(Failed) as failed:
         _turn(made().new(tmp_path))
@@ -814,7 +895,10 @@ def test_a_goal_that_fails_after_working_is_the_runs(
 ) -> None:
     del server
     setting(KEEPING, value=False)
-    daemon.ended = {"reason": "failed", "error": {"message": "the model fell over"}}
+    daemon.ended = {
+        "outcome": "failed",
+        "error": {"code": "provider", "message": "the model fell over"},
+    }
     agent = made()
     agent.epic = run = Run(tmp_path)
 
@@ -1034,16 +1118,159 @@ def test_an_unfenced_approval_of_the_flows_own_tool_is_granted(
     tmp_path: Path,
 ) -> None:
     del server, toolbox
-    daemon.approvals = [
-        {"approval_id": "ap1", "tool_name": "mcp__humanize__secret", "action": ""},
-        {"approval_id": "ap2", "tool_name": "mcp__humanize__other", "action": ""},
+    daemon.interactions = [
+        _approval("ap1", "mcp__humanize__secret"),
+        _approval("ap2", "mcp__humanize__other"),
     ]
     session = made().new(tmp_path)
     session.offers([_SECRET])
 
     _turn(session)
 
-    (granted,) = daemon.posted(f"/sessions/{_SESSION}/approvals/ap1")
-    (refused,) = daemon.posted(f"/sessions/{_SESSION}/approvals/ap2")
-    assert granted == {"decision": "approved"}
+    (granted,) = daemon.posted(f"/sessions/{_SESSION}/interactions/ap1")
+    (refused,) = daemon.posted(f"/sessions/{_SESSION}/interactions/ap2")
+    assert granted == {"kind": "approval", "decision": "approved"}
     assert refused["decision"] == "rejected"
+
+
+@pytest.mark.parametrize("meta", [{}, {"kimi_agent_protocol_version": "0.9.0"}, None])
+def test_a_daemon_older_than_the_protocol_is_refused_by_name(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    signalled: list[tuple[int, int]],
+    tmp_path: Path,
+    meta: dict[str, Any] | None,
+) -> None:
+    del server
+    if meta is None:
+        # No such route, refused in its envelope.
+        daemon.refused = {"/meta"}
+    else:
+        daemon.meta = {**meta, "server_version": "2.3.3"}
+
+    with pytest.raises(Unrecoverable) as failed:
+        _turn(made().new(tmp_path))
+
+    assert "2.7.0 or later" in str(failed.value.stderr)
+    if meta is not None:
+        assert "Kimi Code 2.3.3" in str(failed.value.stderr)
+    assert daemon.posted("/sessions") == []
+    # And the daemon it would not drive is not left running.
+    assert (UNREAL_PID, signal.SIGTERM) in signalled
+
+
+def test_what_a_subagent_spends_is_counted_off_the_event_socket(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    tmp_path: Path,
+) -> None:
+    del server
+    step = {"index": 1, "usage": {"input_other": 0, "output": 5}}
+    daemon.frames = [
+        {
+            "type": "turn.updated",
+            "session_id": _SESSION,
+            "agent_id": "coder-1",
+            "turn_id": "s0",
+            "step": step,
+        },
+        # The same step said twice is counted once.
+        {
+            "type": "turn.updated",
+            "session_id": _SESSION,
+            "agent_id": "coder-1",
+            "turn_id": "s0",
+            "step": step,
+        },
+    ]
+
+    events = _turn(made().new(tmp_path))
+
+    # The main agent's own turn says 4 and its step 1; the subagent's step 5 more.
+    assert events[-1].spent.output == 6
+
+
+def test_a_compaction_that_failed_fails_the_turn(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del server
+    session = made().new(tmp_path)
+    _turn(session)
+    daemon.turns.append(
+        {
+            "turn_id": "c",
+            "ordinal": len(daemon.turns),
+            "kind": "system",
+            "status": "ended",
+            "items": [
+                {
+                    "type": "system",
+                    "kind": "compaction",
+                    "item_id": "c#0",
+                    "status": "ended",
+                    "outcome": "failed",
+                    "error": {"code": "x", "message": "nothing to compact"},
+                }
+            ],
+        }
+    )
+    # Written down as the compaction runs, not before it is asked for.
+    turns, daemon.turns = daemon.turns, daemon.turns[:-1]
+    original = daemon.answer
+
+    def answer(method: str, route: str, body: Any) -> Any:
+        if route.endswith(":compact"):
+            daemon.turns = turns
+        return original(method, route, body)
+
+    monkeypatch.setattr(daemon, "answer", answer)
+
+    with pytest.raises(Failed) as failed:
+        list(session.stream("/compact", native=True))
+
+    assert failed.value.stderr == "nothing to compact"
+
+
+@pytest.mark.parametrize(
+    ("models", "told"),
+    [
+        # An account of `KIMI_MODEL_*`: one model, aliased whatever it runs.
+        (
+            [{"model": "__kimi_env_model__", "display_name": "kimi-k2"}],
+            "__kimi_env_model__",
+        ),
+        # A model named by its alias is said as it is.
+        ([{"model": "kimi-k2", "display_name": "Kimi K2"}], "kimi-k2"),
+        # Nothing to go by: said as named, for the daemon to refuse in its own words.
+        ([], "kimi-k2"),
+    ],
+)
+def test_a_model_named_as_its_endpoint_names_it_is_told_by_its_alias(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    models: list[dict[str, Any]],
+    told: str,
+) -> None:
+    del server
+    original = daemon.answer
+
+    def answer(method: str, route: str, body: Any) -> Any:
+        if route == "/models":
+            return {"items": models}
+        return original(method, route, body)
+
+    monkeypatch.setattr(daemon, "answer", answer)
+
+    _turn(made().new(tmp_path))
+
+    (profile,) = daemon.posted(f"/sessions/{_SESSION}/profile")
+    assert profile["agent_config"]["model"] == told

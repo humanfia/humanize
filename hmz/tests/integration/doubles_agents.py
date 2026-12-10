@@ -13,8 +13,8 @@ Every stand-in body is run after a shared prelude that gives it:
 - `out(obj)`, which writes `obj` as one JSON line on stdout, flushed.
 
 The drivers that call a model from an SDK rather than a CLI are driven against `Endpoint`
-instead: an OpenAI-compatible chat completions endpoint on the loopback, in the test's own
-process.
+instead: a model endpoint on the loopback, in the test's own process, answering OpenAI's
+chat completions and, on a path that ends `/messages`, Anthropic's Messages API.
 """
 
 from __future__ import annotations
@@ -230,7 +230,10 @@ def harnessed(message: dict[str, Any]) -> bool:
 
 @dataclass
 class Endpoint:
-    """An OpenAI-compatible `/v1/chat/completions` on the loopback, and what it was asked.
+    """A model endpoint on the loopback, and what it was asked.
+
+    OpenAI's `/v1/chat/completions`, and Anthropic's `/v1/messages` on a path that ends
+    `/messages`, answering the same turns in each one's own shapes.
 
     What it answers is chosen by the last user message a harness did not write itself, so a
     test says the turn it wants by what it asks: `unfinished` is refused with a 400, `hang`
@@ -266,6 +269,38 @@ def _parts(content: object) -> list[str]:
         if isinstance(one, dict)
     ]
     return [str(one.get("text") or "") for one in parts if one.get("type") == "text"]
+
+
+def _results(content: object) -> list[str]:
+    """What the tool results a Messages API message carries say, as text, in order."""
+    if not isinstance(content, list):
+        return []
+    said: list[str] = []
+    for one in cast("list[Any]", content):
+        if not isinstance(one, dict):
+            continue
+        block = cast("dict[str, Any]", one)
+        if block.get("type") != "tool_result":
+            continue
+        result: object = block.get("content")
+        said.append(
+            "".join(_parts(cast("list[Any]", result)))
+            if isinstance(result, list)
+            else str(result or "")
+        )
+    return said
+
+
+def spoken(message: dict[str, Any]) -> str:
+    """What a message says in words, whichever API's shape it is in, its reminders left out."""
+    content: object = message.get("content")
+    if not isinstance(content, list):
+        return str(content or "")
+    return "".join(
+        one
+        for one in _parts(cast("list[Any]", content))
+        if not one.startswith(REMINDER)
+    )
 
 
 class _Answers(BaseHTTPRequestHandler):
@@ -338,6 +373,131 @@ class _Answers(BaseHTTPRequestHandler):
         self.wfile.flush()
         self.close_connection = True
 
+    def _event(self, said: dict[str, Any]) -> None:
+        """Writes one server-sent event of the Messages API, named by its own `type`."""
+        self.wfile.write(
+            f"event: {said['type']}\ndata: {json.dumps(said)}\n\n".encode()
+        )
+        self.wfile.flush()
+
+    def _blocks(self, *blocks: tuple[dict[str, Any], dict[str, Any] | None]) -> None:
+        """Streams content blocks, each opened as said and given its one delta, if any."""
+        for index, (opened, delta) in enumerate(blocks):
+            self._event(
+                {"type": "content_block_start", "index": index, "content_block": opened}
+            )
+            if delta is not None:
+                self._event(
+                    {"type": "content_block_delta", "index": index, "delta": delta}
+                )
+            self._event({"type": "content_block_stop", "index": index})
+
+    def _answering(self, asked: dict[str, Any]) -> None:
+        """Answers a Messages API request: the turns chat completions answer, in its shapes."""
+        messages: list[dict[str, Any]] = asked.get("messages") or []
+        said = next(
+            (
+                _text(one.get("content")).partition("\n")[0]
+                for one in reversed(messages)
+                if one.get("role") == "user"
+                and not harnessed(one)
+                and not _results(one.get("content"))
+            ),
+            "",
+        )
+        if said == "unfinished":
+            self._send(
+                400,
+                {
+                    "type": "error",
+                    "error": {
+                        "type": "invalid_request_error",
+                        "message": "it could not finish",
+                    },
+                },
+            )
+            return
+        nothing: dict[str, Any] = {}
+        last = next((one for one in reversed(messages) if not harnessed(one)), nothing)
+        answered = _results(last.get("content")) if last.get("role") == "user" else []
+        tools: list[dict[str, Any]] = asked.get("tools") or []
+        offered = [str(one.get("name")) for one in tools]
+        verb, _, rest = said.partition(" ")
+        wanted = rest.partition(" ")[0]
+        reach = next(
+            (one for one in offered if one == wanted or one.endswith(f"__{wanted}")),
+            "",
+        )
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self._event(
+            {
+                "type": "message_start",
+                "message": {
+                    "id": "msg-1",
+                    "type": "message",
+                    "role": "assistant",
+                    "model": "stand-in",
+                    "content": [],
+                    "stop_reason": None,
+                    "usage": {"input_tokens": 11, "output_tokens": 0},
+                },
+            }
+        )
+        stop = "end_turn"
+        if not answered and verb == "use" and reach:
+            arguments = said.split(" ", 2)[2] if said.count(" ") >= 2 else "{}"
+            self._blocks(
+                (
+                    {"type": "tool_use", "id": "call-1", "name": reach, "input": {}},
+                    {"type": "input_json_delta", "partial_json": arguments},
+                )
+            )
+            stop = "tool_use"
+        else:
+            configured: dict[str, Any] = asked.get("output_config") or {}
+            shaped = bool(configured.get("format")) or "schema" in json.dumps(messages)
+            answer = json.dumps({"value": said}) if shaped else said
+            if answered:
+                answer = "the tool said " + answered[-1]
+            self._blocks(
+                (
+                    {"type": "thinking", "thinking": "", "signature": ""},
+                    {"type": "thinking_delta", "thinking": "thinking about " + said},
+                )
+            )
+            if said == "hang":
+                self.endpoint.shut.wait(600)
+                return
+            half = len(answer) // 2
+            self._event(
+                {
+                    "type": "content_block_start",
+                    "index": 1,
+                    "content_block": {"type": "text", "text": ""},
+                }
+            )
+            for piece in (answer[:half], answer[half:]):
+                self._event(
+                    {
+                        "type": "content_block_delta",
+                        "index": 1,
+                        "delta": {"type": "text_delta", "text": piece},
+                    }
+                )
+            self._event({"type": "content_block_stop", "index": 1})
+        self._event(
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": stop, "stop_sequence": None},
+                "usage": {"output_tokens": 7},
+            }
+        )
+        self._event({"type": "message_stop"})
+        self.close_connection = True
+
     def do_GET(self) -> None:
         self._send(200, {"object": "list", "data": [{"id": "stand-in"}]})
 
@@ -346,6 +506,9 @@ class _Answers(BaseHTTPRequestHandler):
             self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"
         )
         self.endpoint.asked.append(asked)
+        if self.path.rstrip("/").endswith("/messages"):
+            self._answering(asked)
+            return
         # The first line only: a prompt asked for a shape in words carries the schema below.
         said = next(
             (

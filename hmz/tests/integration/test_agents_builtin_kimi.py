@@ -185,7 +185,7 @@ def test_its_sessions_are_listed_where_their_state_says_they_worked(
     )
     wire.parent.mkdir(parents=True)
     wire.write_text("")
-    (wire.parents[2] / "state.json").write_text(json.dumps({"workDir": "/w"}))
+    (wire.parents[2] / "state.json").write_text(json.dumps({"cwd": "/w"}))
 
     assert said.logs == ("sessions/*/session_*/agents/main/wire.jsonl",)
     assert said.ident is not None
@@ -198,17 +198,23 @@ def test_its_sessions_are_listed_where_their_state_says_they_worked(
     assert (said.stored, said.carried, said.package) == (None, False, "")
 
 
-def test_a_steps_usage_is_what_a_row_of_its_log_spent() -> None:
+def test_a_requests_usage_is_what_a_row_of_its_wire_spent() -> None:
     said = KimiDriver().tallying()
     row = {
-        "envelope": {
-            "timestamp": "2030-01-01T00:00:00Z",
-            "payload": {"usage": {"inputOther": 6, "output": 2}},
-        }
+        "type": "usage.record",
+        "time": 1_893_456_000_000,
+        "usage": {"inputOther": 6, "output": 2},
+    }
+    stepped = {
+        "type": "context.append_loop_event",
+        "time": 1_893_456_000_000,
+        "event": {"type": "step.end", "usage": {"inputOther": 6, "output": 2}},
     }
 
+    assert PROFILE.logs == ("sessions/*/{ident}/agents/*/wire.jsonl",)
     assert said.spent(row) == (None, 8, {"input": 6.0, "output": 2.0}, None)
-    assert said.spent({"payload": {}}) == (None, 0, {}, None)
+    assert said.spent(stepped) == (None, 0, {}, None)
+    assert said.spent({"usage": {"output": 2}}) == (None, 0, {}, None)
     assert said.written(row) == 1893456000.0
     assert said.written({}) is None
     assert {kind for kind, _ in said.kinds} == {

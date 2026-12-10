@@ -64,7 +64,7 @@ Every harness is a harness driver: each below is one of Humanize's own, a packag
 | `claude` | Claude Code | `claude-code` | `ClaudeCodeAgent` | `npm i -g @anthropic-ai/claude-code` |
 | `agy` | Antigravity | `antigravity` | `AntigravityAgent` |  |
 | `codex` | Codex |  | `CodexAgent` | `npm i -g @openai/codex` |
-| `dsh` | DeepSeek Harness | `deepseek-harness` | `DeepSeekHarnessAgent` | `pip install 'deepseek-harness-sdk>=0.1.5rc1,<0.1.6' 'python-dotenv>=1.2.3'` |
+| `dsh` | DeepSeek Harness | `deepseek-harness` | `DeepSeekHarnessAgent` | `pip install 'deepseek-harness-sdk>=0.2.3a3,<0.2.4' 'python-dotenv>=1.2.3'` |
 | `grok` | Grok Build | `grok-build`, `grokbuild` | `GrokBuildAgent` | `npm i -g @xai-official/grok` |
 | `kimi` | Kimi Code | `kimi-code` | `KimiCodeAgent` | `npm i -g @moonshot-ai/kimi-code` |
 | `pi` | Pi |  | `PiAgent` | `npm i -g @earendil-works/pi-coding-agent` |
@@ -139,7 +139,7 @@ Rungs are listed hardest first, using each harness's own names. Each model suppo
 | Harness | Rungs |
 | --- | --- |
 | `claude` | `ultracode`, `max`, `xhigh`, `high`, `medium`, `low` |
-| `agy` | `high`, `medium`, `low` |
+| `agy` | `max`, `xhigh`, `high`, `medium`, `low`, `none` |
 | `codex` | `ultra`, `max`, `xhigh`, `high`, `medium`, `low` |
 | `dsh` | `max`, `high`, `low`, `off` |
 | `grok` | `xhigh`, `high`, `medium`, `low` |
@@ -239,6 +239,8 @@ One shared sign-in way applies across harnesses:
 | `openai-gateway` | an endpoint speaking OpenAI's API: a proxy, a router, another vendor |  | `DEEPSEEK_BASE_URL`, `DEEPSEEK_API_KEY`, `DSH_GATEWAY_API` |
 | `anthropic-gateway` | an endpoint speaking Anthropic's Messages API: a proxy, a router, another vendor |  | `DEEPSEEK_BASE_URL`, `DEEPSEEK_API_KEY` |
 | `gemini-gateway` | an endpoint speaking Gemini's API: a proxy, a router, another vendor |  | `DEEPSEEK_BASE_URL`, `DEEPSEEK_API_KEY` |
+
+Under a `key` account, or no account, DeepSeek Harness 0.2 talks to DeepSeek's own endpoint with Anthropic's Messages API, posting to `/v1/messages` under a `DEEPSEEK_BASE_URL` you set yourself. A `DEEPSEEK_BASE_URL` set for 0.1, which spoke chat completions, has to be changed to an endpoint that speaks Messages, such as `https://api.deepseek.com/anthropic`, or to an `openai-gateway` account. A session whose effort or offered tools change after a turn, or whose runtime was stopped, starts a new runtime and resumes its conversation there.
 
 ### grok
 

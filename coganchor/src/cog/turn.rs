@@ -4,10 +4,12 @@
 //! that the turns of one channel, and of every channel, run side by side.
 //!
 //! A plain turn runs its program here as it is ([`crate::cog::plain`]). Any other runs it
-//! against the target edge the controller brought up for it ([`crate::cog::run::turn`]): the
-//! edge's HTTP/2 connection is opened as the edge arrives ([`CogOps::deliver`]), so the edge is
-//! up only once it is, and the turn's client then rides it ([`RemoteClient::over`]) on the
-//! node's runtime. Each channel has edges of its own, by name, and so do its turns' targets.
+//! against the target edge the controller brought up ([`crate::cog::run::turn`]): the edge's
+//! HTTP/2 connection is opened as the edge arrives ([`CogOps::deliver`]), so the edge is up
+//! only once it is, and the turn's client then rides it ([`RemoteClient::over`]) on the node's
+//! runtime, every request naming the turn's scope as its authority. One edge to a target
+//! carries every turn of the channel that runs against it, each over streams of its own and
+//! served from its own scope's exports. Each channel has edges of its own, by name.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -30,7 +32,7 @@ use crate::cog::config::{AnchorConfig, Refusal as Unsettled};
 use crate::cog::drive::Signals;
 use crate::fence::seat::{Ended, Seat, Started};
 use crate::node::control::{Context, Notify, Ops, Refusal, refuse};
-use crate::node::edges::{BoxFuture, Delivered, Side};
+use crate::node::edges::{BoxFuture, Delivered, Scopes, Side, is_edge_name};
 
 type Answer = Result<Value, Refusal>;
 
@@ -79,23 +81,25 @@ fn dirs_of(args: &CogArgs) -> Vec<&str> {
     dirs
 }
 
-/// Serves an edge as its server side: the cog's `Node`, and S3 on `state`, the state
-/// directories of a turn's.
-pub fn serve_state(edge: Delivered, state: Option<Arc<ExportTable>>) -> BoxFuture<()> {
+/// Serves an edge as its server side: each request by the cog's `Node`, and S3 on the state
+/// directories of a turn's, those of the scope of `state` its authority names.
+pub fn serve_state(edge: Delivered, state: Scopes) -> BoxFuture<()> {
     Box::pin(async move {
         let able = crate::fence::Able {
             fs: false,
             net: false,
         };
-        let grpc = crate::anchor::grpc::cog_services(state.clone(), able).prepare();
         let _ = edge.ready.send(());
-        let served = match state {
-            Some(state) => {
-                let s3 = crate::anchor::s3::service(ExportTable::clone(&state));
-                crate::node::http::serve_h2(edge.carrier, grpc, s3).await
-            }
-            None => crate::node::http::serve_h2(edge.carrier, grpc.clone(), grpc).await,
-        };
+        let served = crate::node::http::serve_scoped(
+            edge.carrier,
+            state,
+            move |state: Option<Arc<ExportTable>>| {
+                let grpc = crate::anchor::grpc::cog_services(state.clone(), able).prepare();
+                let s3 = state.map(|state| crate::anchor::s3::service(ExportTable::clone(&state)));
+                (grpc, s3)
+            },
+        )
+        .await;
         if let Err(error) = served {
             tracing::info!("edge {} ended: {error}", edge.edge);
         }
@@ -150,8 +154,9 @@ impl Running {
 pub struct CogOps {
     /// The edges this channel is the client side of and has opened HTTP/2 on, by name.
     edges: Mutex<HashMap<String, Edge>>,
-    /// What its edges serve as their server side: the state directories `state.offer` named.
-    state: Mutex<Option<Arc<ExportTable>>>,
+    /// What its edges serve as their server side: the state directories each `state.offer`
+    /// named, by its scope.
+    state: Scopes,
     turns: Mutex<HashMap<String, Arc<Running>>>,
     /// Set once the channel has ended: no turn starts any more.
     ended: AtomicBool,
@@ -164,11 +169,11 @@ impl CogOps {
 
     /// Serves an edge this channel established: as its client side, HTTP/2 is opened on it at
     /// once and the edge kept for the channel's turns, `ready` sent once it is up; as its
-    /// server side, the cog's `Node`, and S3 on the state directories `state.offer` named.
+    /// server side, the cog's `Node`, and S3 on the state directories `state.offer` named for
+    /// the scope each request names.
     pub fn deliver(self: &Arc<Self>, edge: Delivered) -> BoxFuture<()> {
         if edge.side == Side::Server {
-            let state = locked(&self.state).clone();
-            return serve_state(edge, state);
+            return serve_state(edge, self.state.clone());
         }
         let channel = Arc::clone(self);
         Box::pin(async move {
@@ -188,18 +193,31 @@ impl CogOps {
         })
     }
 
-    /// `state.offer {options}` -> `{}`: what this channel's edges serve as their server side,
-    /// the state directories of a turn of `options`.
+    /// `state.offer {scope, options}` -> `{}`: what this channel's edges serve as their server
+    /// side to requests naming `scope`, the state directories of a turn of `options`.
     fn offer(&self, params: &Map<String, Value>) -> Answer {
-        let args = options_only("state.offer", params)?;
+        let (scope, rest) = scoped("state.offer", params)?;
+        let args = options_only("state.offer", &rest)?;
         let state = state_dirs(&args).map_err(|said| refuse(400, said))?;
-        *locked(&self.state) = state;
+        if !self.state.open(&scope, state) {
+            return Err(refuse(409, format!("There is a scope {scope} already.")));
+        }
         Ok(json!({}))
     }
 
-    /// `state.pull {edge, options}` -> `{files}`: every file the cog at the server side of
-    /// `edge` keeps its state in, copied into the state directory of the same index of a turn
-    /// of `options` here.
+    /// `state.withdraw {scope}` -> `{}`: `scope` served no more.
+    fn withdraw(&self, params: &Map<String, Value>) -> Answer {
+        let (scope, rest) = scoped("state.withdraw", params)?;
+        if let Some(other) = rest.keys().next() {
+            return Err(refuse(-32602, format!("state.withdraw takes no {other}.")));
+        }
+        self.state.close(&scope);
+        Ok(json!({}))
+    }
+
+    /// `state.pull {edge, scope, options}` -> `{files}`: every file the cog at the server side
+    /// of `edge` keeps its state in for `scope`, copied into the state directory of the same
+    /// index of a turn of `options` here.
     fn pull(&self, params: &Map<String, Value>) -> BoxFuture<Answer> {
         let named = match params.get("edge") {
             Some(Value::String(edge)) => edge.clone(),
@@ -210,11 +228,17 @@ impl CogOps {
         };
         let mut rest = params.clone();
         rest.remove("edge");
+        let (scope, rest) = match scoped("state.pull", &rest) {
+            Ok(scoped) => scoped,
+            Err(refusal) => return Box::pin(async { Err(refusal) }),
+        };
         let args = match options_only("state.pull", &rest) {
             Ok(args) => args,
             Err(refusal) => return Box::pin(async { Err(refusal) }),
         };
-        let edge = locked(&self.edges).get(&named).cloned();
+        let edge = locked(&self.edges)
+            .get(&named)
+            .map(|edge| edge.scoped(&scope));
         let dirs: Vec<PathBuf> = dirs_of(&args).into_iter().map(PathBuf::from).collect();
         Box::pin(async move {
             let edge = edge.ok_or_else(|| refuse(503, format!("The edge {named} is not up.")))?;
@@ -225,7 +249,7 @@ impl CogOps {
         })
     }
 
-    /// `turn.start {turn, options, argv, target_edge?, cwd?, env?, tty?, winsize?}` ->
+    /// `turn.start {turn, options, argv, target_edge?, scope?, cwd?, env?, tty?, winsize?}` ->
     /// `{pid?}`, answered once the program has been forked here (`pid`), or has ended first,
     /// or -- run on the target -- at once.
     fn start(
@@ -269,6 +293,7 @@ impl CogOps {
             "options",
             "argv",
             "target_edge",
+            "scope",
             "cwd",
             "env",
             "tty",
@@ -422,23 +447,33 @@ impl CogOps {
                 }
             }
             let named = match params.get("target_edge") {
-                None | Some(Value::Null) => context.target_edge.clone(),
-                Some(Value::String(edge)) => Some(edge.clone()),
+                Some(Value::String(edge)) => edge.clone(),
+                None | Some(Value::Null) => {
+                    return Err(refuse(-32602, "turn.start needs target_edge for a target."));
+                }
                 Some(_) => return Err(refuse(-32602, "turn.start takes target_edge as an edge.")),
             };
-            let edge = named
-                .as_ref()
-                .and_then(|name| locked(&self.edges).get(name).cloned())
+            let scope = match params.get("scope") {
+                Some(Value::String(scope)) if is_edge_name(scope) => scope.clone(),
+                None | Some(Value::Null) => {
+                    return Err(refuse(-32602, "turn.start needs scope for a target."));
+                }
+                Some(_) => return Err(refuse(-32602, "turn.start takes scope as a scope name.")),
+            };
+            let edge = locked(&self.edges)
+                .get(&named)
+                .map(|edge| edge.scoped(&scope))
                 .ok_or_else(|| refuse(503, "The target edge is not up."))?;
             // The target edge brought up again once it closes is the one called over from
-            // then on.
+            // then on, in the same scope.
             let follow: crate::client::Follow = {
-                let name = named.unwrap_or_default();
                 let channel = Arc::downgrade(self);
                 Box::new(move || {
-                    channel
-                        .upgrade()
-                        .and_then(|channel| locked(&channel.edges).get(&name).cloned())
+                    channel.upgrade().and_then(|channel| {
+                        locked(&channel.edges)
+                            .get(&named)
+                            .map(|edge| edge.scoped(&scope))
+                    })
                 })
             };
             let client = Arc::new(RemoteClient::following(Handle::current(), edge, follow));
@@ -631,6 +666,14 @@ impl CogOps {
                         running.signal(sig);
                     }
                 }
+                "turn.stop" => {
+                    if let Some(other) = params.keys().find(|key| *key != "turn") {
+                        return Err(refuse(-32602, format!("turn.stop takes no {other}.")));
+                    }
+                    if let Some(running) = self.named(method, params)? {
+                        running.end();
+                    }
+                }
                 "turn.resize" => {
                     let running = self.named(method, params)?;
                     let size = |key: &str| {
@@ -728,6 +771,22 @@ fn left_behind(seat: &Seat) {
     }
 }
 
+/// The `scope` of `params`, a name of one, and the rest of them.
+fn scoped(
+    method: &str,
+    params: &Map<String, Value>,
+) -> Result<(String, Map<String, Value>), Refusal> {
+    let mut rest = params.clone();
+    match rest.remove("scope") {
+        Some(Value::String(scope)) if is_edge_name(&scope) => Ok((scope, rest)),
+        Some(_) => Err(refuse(
+            -32602,
+            format!("{method} takes scope as a scope name."),
+        )),
+        None => Err(refuse(-32602, format!("{method} needs scope."))),
+    }
+}
+
 /// The options of `params`, the only key there besides those already taken, as a turn would
 /// read them.
 fn options_only(method: &str, params: &Map<String, Value>) -> Result<CogArgs, Refusal> {
@@ -821,6 +880,7 @@ impl Ops for Arc<CogOps> {
             "turn.start" => return self.start(&params, notify, &context),
             "state.pull" => return self.pull(&params),
             "state.offer" => self.offer(&params),
+            "state.withdraw" => self.withdraw(&params),
             _ => self
                 .handed_on(method, &params)
                 .unwrap_or_else(|| Err(refuse(-32601, format!("There is no method {method}.")))),

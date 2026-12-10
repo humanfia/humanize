@@ -433,6 +433,20 @@ def test_a_user_message_of_plain_text_is_read_past(
     assert (events[-1].kind, events[-1].text) == ("result", "compacted")
 
 
+def test_a_keep_alive_line_is_read_past(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    # What 2.1.333 and later write while a turn waits on the API.
+    claude.answers = [_says({"type": "keep_alive"}, "done")]
+
+    events = list(_agent().new(tmp_path).stream("go"))
+
+    assert [(one.kind, one.text) for one in events] == [
+        ("text", "done"),
+        ("result", "done"),
+    ]
+
+
 def test_a_reach_is_said_once_as_it_starts(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:

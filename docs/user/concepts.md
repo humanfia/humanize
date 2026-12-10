@@ -16,7 +16,7 @@ Humanize is infrastructure for running flows, not a flow itself: a flow is a pro
 | Word | Meaning |
 | --- | --- |
 | Flow | A Python program that decides what to ask each agent, in what order, and when to stop. Humanize ships no flows; you install them or write your own. See [Find and install flows](/user/flows). |
-| Flowverse | A git repository that indexes flows. The `official` one lists `ralph_loop`, `stateful_ralph`, `continue_loop`, `goal`, `flame_chase` and `rlar` at [humanfia.ai/flows](https://humanfia.ai/flows/). Flows in your own project use the name `@local/<flow>`. |
+| Flowverse | A git repository that indexes flows. The `official` one lists Ralph Loop (`ralph_loop`), Stateful Ralph Loop (`stateful_ralph`), Continue Loop (`continue_loop`), Goal (`goal`), Flame-Chase (`flame_chase`) and RLAR (`rlar`) at [humanfia.ai/flows](https://humanfia.ai/flows/). Flows in your own project use the name `@local/<flow>`. |
 | Epic | One recorded run of a flow on one task. Every epic has a budget. You cannot reopen an ended epic; running the flow again creates a new one, which a resumable flow can start from where the last one stopped. See [Start an epic](/user/epics), [Budgets](/user/budgets) and [Resume a run](/user/resuming). |
 | Chat | A direct conversation with one agent, with no flow and no budget. A chat is not an epic and works with no flow installed. See [Chat with an agent](/user/chat). |
 
