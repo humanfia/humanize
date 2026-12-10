@@ -27,10 +27,11 @@ mod scripts;
 mod tests;
 mod untar;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -46,12 +47,67 @@ use local::{join, joined, normpath};
 pub use remote::Signals;
 pub(crate) use remote::{Feed, SETTLING};
 use remote::{Interrupted, Io, Remote, Watched, drives, exchanged, ran};
-use scripts::{BACK, FIND_PROGRAM, MAKE_SESSION, PACK, PATH_OF, READ_BACK, SCRIPT, SWEEP, Spec};
+use scripts::{
+    BACK, FIND_PROGRAM, MAKE_SESSION, PACK, PATH_OF, READ_BACK, SCRIPT, SIMPLE_PATH_OF, SWEEP, Spec,
+};
 use scripts::{WRITE_PRIVATELY, WRITE_WHOLE, sh};
 
 /// How long the end of a turn may spend bringing back what it wrote in a projected directory
 /// (`_BRINGING`).
 const BRINGING: Duration = Duration::from_secs(30);
+
+/// How long probing the target's login shell for `PATH` may take before falling back.
+const PATH_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long a successful target `PATH` probe is cached in the shared cog process.
+const PATH_CACHE_TTL: Duration = Duration::from_secs(60);
+
+/// Upper bound on cached target `PATH` probes.
+const PATH_CACHE_MAX: usize = 256;
+
+/// System directories appended when the target's login or inherited `PATH` omits them.
+const FALLBACK_PATHS: [&str; 4] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+
+/// Resolved components of a target's own `PATH` and `HOME`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct TargetPath {
+    pub inherited: String,
+    pub login: String,
+    pub home: String,
+}
+
+/// Bounded short-TTL cache of successful target `PATH` probes, keyed by target spelling.
+#[derive(Default)]
+pub(super) struct PathCache {
+    entries: Mutex<HashMap<String, (Instant, TargetPath)>>,
+}
+
+impl PathCache {
+    fn get(&self, key: &str, ttl: Duration) -> Option<TargetPath> {
+        let guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard
+            .get(key)
+            .filter(|(seen, _)| seen.elapsed() < ttl)
+            .map(|(_, value)| value.clone())
+    }
+
+    fn insert(&self, key: String, value: TargetPath, ttl: Duration) {
+        let mut guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.retain(|_, (seen, _)| seen.elapsed() < ttl);
+        if guard.len() >= PATH_CACHE_MAX {
+            guard.clear();
+        }
+        guard.insert(key, (Instant::now(), value));
+    }
+}
+
+static SHARED_PATH_CACHE: LazyLock<PathCache> = LazyLock::new(PathCache::default);
 
 /// What `~` is said as in what the target is told of a fence (`abroad.HOME`).
 const TILDE: &str = "~/";
@@ -110,6 +166,7 @@ pub fn drive(
         environ(env),
         &home(),
         &mut io,
+        Some(&SHARED_PATH_CACHE),
     )
 }
 
@@ -181,10 +238,12 @@ fn driven(
     environ: Meta,
     home: &str,
     io: &mut Io<'_>,
+    cache: Option<&PathCache>,
 ) -> anyhow::Result<i32> {
     let mut left = Left::default();
     let ran = turn(
         remote, config, command, started_in, whence, refreshing, environ, home, io, &mut left,
+        cache,
     );
     // Inside the channel rather than beside it: what this takes off the target is taken off
     // through it. And a refreshed sign-in is read back before the copy it is in is taken away.
@@ -224,6 +283,7 @@ fn turn(
     home: &str,
     io: &mut Io<'_>,
     left: &mut Left,
+    cache: Option<&PathCache>,
 ) -> anyhow::Result<i32> {
     let mut environ = environ;
     let workspace = &config.workspace;
@@ -231,9 +291,12 @@ fn turn(
     if remote.interrupts() > 0 {
         return Err(Interrupted.into());
     }
+    let target_path = probe_target_path(remote, workspace, whence, cache, PATH_CACHE_TTL)?;
+    let search_path = merge_paths(&config.paths, &config.target_paths, &target_path);
     let program = installed(
         remote,
         &json::from_os(&command[0]),
+        &search_path,
         workspace,
         config,
         whence,
@@ -314,13 +377,21 @@ fn turn(
         // What the directory's `coganchor` links to, which the CLI runs inside its fence.
         rules.push(serde_json::json!([relay.exe, "read"]));
     }
-    if !paths.is_empty() {
-        // Put ahead of the target's own `PATH`, which is only known there; and let past the
-        // fence, as the turn's own directory is.
-        said.insert("PATH".into(), path_first(remote, &paths, workspace)?);
-        if let Some(Value::Array(write)) = fence.as_mut().and_then(|told| told.get_mut("write")) {
-            write.extend(paths.iter().cloned().map(Value::from));
+    if let Some(Value::Array(rules)) = fence.as_mut().and_then(|told| told.get_mut("rules")) {
+        for dir in &config.target_paths {
+            if let Some(expanded) = expand_target_dir(dir, &target_path.home) {
+                rules.push(serde_json::json!([expanded, "read"]));
+            }
         }
+    }
+    said.insert(
+        "PATH".into(),
+        merge_paths(&paths, &config.target_paths, &target_path),
+    );
+    if !paths.is_empty()
+        && let Some(Value::Array(write)) = fence.as_mut().and_then(|told| told.get_mut("write"))
+    {
+        write.extend(paths.iter().cloned().map(Value::from));
     }
     info!("driving {program} on {whence}");
     let mut argv = wrapping(&config.hushes, &said);
@@ -389,18 +460,147 @@ impl Drop for Relay {
     }
 }
 
-/// `PATH` on the target with `paths` put ahead of it: what a command run there is given now.
-fn path_first(remote: &dyn Remote, paths: &[String], workspace: &str) -> anyhow::Result<String> {
-    let (status, said) = ran(remote, &sh(PATH_OF, &[]), workspace, b"")?;
-    if status != 0 {
-        anyhow::bail!("cannot read the target's PATH: {}", said.trim());
+/// Parses `PATH_OF` / `SIMPLE_PATH_OF` output into inherited `PATH`, login `PATH`, and `HOME`.
+pub(super) fn parse_target_path(output: &str) -> TargetPath {
+    let mut parsed = TargetPath::default();
+    let mut structured = false;
+    for line in output.lines() {
+        if let Some(val) = line.strip_prefix("inherited=") {
+            if !structured || parsed.inherited.is_empty() {
+                parsed.inherited = val.trim_end_matches('\r').to_owned();
+            }
+            structured = true;
+        } else if let Some(val) = line.strip_prefix("login=") {
+            if parsed.login.is_empty() {
+                parsed.login = val.trim_end_matches('\r').to_owned();
+            }
+            structured = true;
+        } else if let Some(val) = line.strip_prefix("home=") {
+            if parsed.home.is_empty() {
+                parsed.home = val.trim_end_matches('\r').to_owned();
+            }
+            structured = true;
+        }
     }
-    let rest = if said.is_empty() {
-        "/usr/bin:/bin"
-    } else {
-        said.as_str()
+    if !structured {
+        parsed.inherited = output.trim().to_owned();
+    }
+    parsed
+}
+
+/// Expands a leading `~` or `~/` against the target's `HOME` when known.
+pub(super) fn expand_target_dir(dir: &str, home: &str) -> Option<String> {
+    if dir == "~" {
+        return home.starts_with('/').then(|| home.to_owned());
+    }
+    if let Some(rest) = dir.strip_prefix("~/") {
+        return home
+            .starts_with('/')
+            .then(|| format!("{}/{rest}", home.trim_end_matches('/')));
+    }
+    dir.starts_with('/').then(|| dir.to_owned())
+}
+
+/// Composes the effective `PATH` for a native turn:
+/// 1. `front` (`--callbacks` relay dir, `--path` dirs),
+/// 2. expanded `--target-path` dirs,
+/// 3. inherited `PATH` entries absent from the login shell's `PATH` (preserving custom
+///    container/Slurm/test environments),
+/// 4. login shell `PATH` entries in their own order,
+/// 5. common user (`$HOME/.local/bin`, `$HOME/.cargo/bin`) and system fallback directories.
+pub(super) fn merge_paths(
+    front: &[String],
+    target_paths: &[String],
+    target: &TargetPath,
+) -> String {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |dir: &str| {
+        if dir.is_empty() || dir.contains(['\n', '\r', '\0']) {
+            return;
+        }
+        if seen.insert(dir.to_owned()) {
+            out.push(dir.to_owned());
+        }
     };
-    Ok(format!("{}:{rest}", paths.join(":")))
+
+    for dir in front {
+        push(dir);
+    }
+    for dir in target_paths {
+        if let Some(expanded) = expand_target_dir(dir, &target.home) {
+            push(&expanded);
+        }
+    }
+
+    let login_entries: Vec<&str> = target
+        .login
+        .split(':')
+        .filter(|dir| !dir.is_empty() && !dir.contains(['\n', '\r', '\0']))
+        .collect();
+    let login_set: HashSet<&str> = login_entries.iter().copied().collect();
+
+    for dir in target.inherited.split(':') {
+        if !login_set.contains(dir) {
+            push(dir);
+        }
+    }
+    for dir in login_entries {
+        push(dir);
+    }
+
+    if target.home.starts_with('/') {
+        let base = target.home.trim_end_matches('/');
+        push(&format!("{base}/.local/bin"));
+        push(&format!("{base}/.cargo/bin"));
+    }
+    for dir in FALLBACK_PATHS {
+        push(dir);
+    }
+    out.join(":")
+}
+
+/// Probes the target's login and inherited `PATH` (bounded, cached on success, falling back
+/// to a lightweight probe on failure or timeout).
+pub(super) fn probe_target_path(
+    remote: &dyn Remote,
+    workspace: &str,
+    whence: &str,
+    cache: Option<&PathCache>,
+    ttl: Duration,
+) -> anyhow::Result<TargetPath> {
+    if let Some(cache) = cache
+        && let Some(hit) = cache.get(whence, ttl)
+    {
+        return Ok(hit);
+    }
+    match exchanged(
+        remote,
+        &sh(PATH_OF, &[]),
+        workspace,
+        b"",
+        PATH_PROBE_TIMEOUT,
+    ) {
+        Ok((0, stdout)) => {
+            let parsed = parse_target_path(&String::from_utf8_lossy(&stdout));
+            if let Some(cache) = cache {
+                cache.insert(whence.to_owned(), parsed.clone(), ttl);
+            }
+            return Ok(parsed);
+        }
+        Err(err) if err.is::<Interrupted>() || err.is::<RemoteError>() => return Err(err),
+        Ok((status, _)) => {
+            warn!("login PATH probe on {whence} exited {status}; falling back to inherited PATH");
+        }
+        Err(err) => {
+            warn!("login PATH probe on {whence} failed ({err}); falling back to inherited PATH");
+        }
+    }
+    match exchanged(remote, &sh(SIMPLE_PATH_OF, &[]), workspace, b"", SETTLING) {
+        Ok((0, stdout)) => Ok(parse_target_path(&String::from_utf8_lossy(&stdout))),
+        Err(err) if err.is::<Interrupted>() || err.is::<RemoteError>() => Err(err),
+        _ => Ok(TargetPath::default()),
+    }
 }
 
 /// What the target is told to hold a native CLI to, having said it can (`_fenced`): None for
@@ -455,10 +655,11 @@ fn told(fence: &Fence, home: &str) -> anyhow::Result<Meta> {
 }
 
 /// Finds the CLI on the target before anything is put there on its behalf (`_installed`): as
-/// named, then by its last component, on the target's own `PATH`.
+/// named, then by its last component, on the target's resolved `PATH`.
 fn installed(
     remote: &dyn Remote,
     named: &str,
+    search_path: &str,
     workspace: &str,
     config: &AnchorConfig,
     whence: &str,
@@ -469,7 +670,12 @@ fn installed(
         candidates.push(base);
     }
     for candidate in candidates {
-        let (status, found) = ran(remote, &sh(FIND_PROGRAM, &[candidate]), workspace, b"")?;
+        let (status, found) = ran(
+            remote,
+            &sh(FIND_PROGRAM, &[search_path, candidate]),
+            workspace,
+            b"",
+        )?;
         if status == 0 && !found.is_empty() {
             return Ok(found);
         }

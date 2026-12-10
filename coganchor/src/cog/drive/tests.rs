@@ -193,8 +193,9 @@ fn target(there: &'static [&'static str], cli: Reply) -> Fake {
             return cli.clone();
         }
         match argv[2].as_str() {
-            FIND_PROGRAM if there.contains(&argv[4].as_str()) => {
-                says(0, format!("{}\n", argv[4]).as_bytes())
+            PATH_OF => says(0, b"inherited=/usr/bin:/bin\nlogin=\nhome=/home/me\n"),
+            FIND_PROGRAM if there.contains(&argv[5].as_str()) => {
+                says(0, format!("{}\n", argv[5]).as_bytes())
             }
             FIND_PROGRAM => exits(127),
             MAKE_SESSION => says(0, b"/tmp/tmp.S"),
@@ -235,6 +236,7 @@ fn config(workspace: &str) -> AnchorConfig {
         tell: String::new(),
         installs: String::new(),
         paths: Vec::new(),
+        target_paths: Vec::new(),
         relayed: None,
         fence: None,
         command: Vec::new(),
@@ -284,6 +286,7 @@ fn turned(
             environ,
             "/home/me",
             &mut io,
+            None,
         )
     };
     Turned {
@@ -319,7 +322,15 @@ fn a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it() {
     let mut config = config("/w");
     config.installs = "npm i -g claude".into();
     let mut stderr = Vec::new();
-    let named = installed(&fake, "/opt/bin/claude", "/w", &config, "ssh://box").unwrap_err();
+    let named = installed(
+        &fake,
+        "/opt/bin/claude",
+        "/usr/bin:/bin",
+        "/w",
+        &config,
+        "ssh://box",
+    )
+    .unwrap_err();
     assert_eq!(
         named.to_string(),
         "/opt/bin/claude is not installed on ssh://box; install it there with `npm i -g claude`"
@@ -329,7 +340,7 @@ fn a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it() {
     assert_eq!(
         asked
             .iter()
-            .map(|one| one.argv()[4].clone())
+            .map(|one| one.argv()[5].clone())
             .collect::<Vec<_>>(),
         ["/opt/bin/claude", "claude"]
     );
@@ -342,7 +353,7 @@ fn a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it() {
     let fake = target(&[], exits(0));
     let turn = turned(&fake, &config, &["/opt/bin/claude", "-p"], Meta::new(), b"");
     assert_eq!(turn.said.unwrap(), crate::exit::NOT_INSTALLED);
-    assert_eq!(fake.asked().len(), 2);
+    assert_eq!(fake.asked().len(), 3);
     // Said on the turn's own standard error, which is all whoever ran it reads.
     stderr.extend(turn.stderr);
     assert_eq!(
@@ -355,7 +366,14 @@ fn a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it() {
 #[test]
 fn a_name_is_looked_for_once() {
     let fake = target(&[], exits(0));
-    let _ = installed(&fake, "claude", "/w", &config("/w"), "ssh://box");
+    let _ = installed(
+        &fake,
+        "claude",
+        "/usr/bin:/bin",
+        "/w",
+        &config("/w"),
+        "ssh://box",
+    );
     assert_eq!(fake.asked().len(), 1);
 }
 
@@ -402,6 +420,7 @@ fn a_turn_answers_with_its_own_status_streams_and_input() {
             concat!("HUMANIZE=", env!("CARGO_PKG_VERSION")),
             "HUMANIZE_TARGET=ssh://box",
             "HUMANIZE_WORKSPACE=/w",
+            "PATH=/usr/bin:/bin:/home/me/.local/bin:/home/me/.cargo/bin:/opt/homebrew/bin:/usr/local/bin",
             "claude",
             "--print"
         ]
@@ -412,7 +431,7 @@ fn a_turn_answers_with_its_own_status_streams_and_input() {
     assert!(!cli.argv().iter().any(|word| word.contains("sk-secret")));
     assert_eq!(cli.request["fence"], Value::Null);
     // Nothing was made on the target, so nothing is swept.
-    assert_eq!(asked.len(), 2);
+    assert_eq!(asked.len(), 3);
 }
 
 #[test]
@@ -516,11 +535,12 @@ fn a_projected_credential_crosses_on_stdin_into_the_turns_own_directory_and_is_s
     assert_eq!(turn.said.unwrap(), 0);
     let asked = fake.asked();
     let scripts: Vec<String> = asked.iter().map(Asked::script).collect();
-    assert_eq!(scripts[1], MAKE_SESSION);
-    assert_eq!(scripts[2], WRITE_PRIVATELY);
-    assert_eq!(asked[2].argv()[4], "/tmp/tmp.S/codex_home/auth.json");
-    assert_eq!(asked[2].stdin, b"sk-the-actual-secret\n");
-    let cli = &asked[3];
+    assert_eq!(scripts[0], PATH_OF);
+    assert_eq!(scripts[2], MAKE_SESSION);
+    assert_eq!(scripts[3], WRITE_PRIVATELY);
+    assert_eq!(asked[3].argv()[4], "/tmp/tmp.S/codex_home/auth.json");
+    assert_eq!(asked[3].stdin, b"sk-the-actual-secret\n");
+    let cli = &asked[4];
     assert!(
         cli.argv()
             .contains(&"CODEX_HOME=/tmp/tmp.S/codex_home".to_owned())
@@ -535,7 +555,7 @@ fn a_projected_credential_crosses_on_stdin_into_the_turns_own_directory_and_is_s
     // No sign-in that refreshes itself, so nothing read back; swept last.
     assert_eq!(asked.last().unwrap().argv()[2], SWEEP);
     assert_eq!(asked.last().unwrap().argv()[4], "/tmp/tmp.S");
-    assert_eq!(asked.len(), 5);
+    assert_eq!(asked.len(), 6);
     // The file telling where the variables landed is gone with the turn.
     assert_eq!(fs::read_dir(dir.path().join("tell")).unwrap().count(), 0);
 }
@@ -569,6 +589,7 @@ fn a_private_directory_the_target_would_not_make_fails_the_turn() {
     let dir = tempfile::tempdir().unwrap();
     let (config, _) = projecting(dir.path(), "key\n");
     let fake = Fake::new(|asked, _| match asked.script().as_str() {
+        PATH_OF => says(0, b"inherited=/usr/bin:/bin\nlogin=\nhome=/home/me\n"),
         FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
         _ => says(1, b""),
     });
@@ -577,7 +598,7 @@ fn a_private_directory_the_target_would_not_make_fails_the_turn() {
         turn.said.unwrap_err().to_string(),
         "[Errno 13] could not make a private directory on the target"
     );
-    assert_eq!(fake.asked().len(), 2, "nothing to sweep");
+    assert_eq!(fake.asked().len(), 3, "nothing to sweep");
 }
 
 #[test]
@@ -775,7 +796,7 @@ fn a_virtual_home_is_built_its_skills_carried_and_written_back() {
         .said
         .unwrap();
     let asked = fake.asked();
-    let built = &asked[2];
+    let built = &asked[3];
     assert_eq!(
         built.argv()[4..],
         [
@@ -790,15 +811,15 @@ fn a_virtual_home_is_built_its_skills_carried_and_written_back() {
         ]
     );
     assert_eq!(
-        asked[3].argv()[4..],
+        asked[4].argv()[4..],
         ["/tmp/tmp.S/claude_config_dir/skills/review/SKILL.md", "600"]
     );
-    assert_eq!(asked[3].stdin, b"---\nname: review\n---\n");
+    assert_eq!(asked[4].stdin, b"---\nname: review\n---\n");
     assert_eq!(
-        asked[4].argv()[4..],
+        asked[5].argv()[4..],
         ["/tmp/tmp.S/claude_config_dir/skills/review/run.sh", "700"]
     );
-    let cli = &asked[5];
+    let cli = &asked[6];
     assert!(
         cli.argv()
             .contains(&"CLAUDE_CONFIG_DIR=/tmp/tmp.S/claude_config_dir".to_owned())
@@ -808,16 +829,16 @@ fn a_virtual_home_is_built_its_skills_carried_and_written_back() {
         cli.argv()
             .contains(&"CLAUDE_SECURE=/home/me/.moved".to_owned())
     );
-    assert_eq!(asked[6].script(), BACK);
+    assert_eq!(asked[7].script(), BACK);
     assert_eq!(
-        asked[6].argv()[4..],
+        asked[7].argv()[4..],
         built.argv()[4..5]
             .iter()
             .cloned()
             .chain(built.argv()[8..].iter().cloned())
             .collect::<Vec<_>>()
     );
-    assert_eq!(asked[7].script(), SWEEP);
+    assert_eq!(asked[8].script(), SWEEP);
 }
 
 #[test]
@@ -842,13 +863,13 @@ fn a_skill_that_could_not_be_carried_is_left_out_whole() {
     );
     let scripts: Vec<String> = fake.asked().iter().map(Asked::script).collect();
     // One file tried, then the skill swept rather than half there, and the turn goes on.
-    assert_eq!(scripts[3], WRITE_WHOLE);
-    assert_eq!(scripts[4], SWEEP);
+    assert_eq!(scripts[4], WRITE_WHOLE);
+    assert_eq!(scripts[5], SWEEP);
     assert_eq!(
-        fake.asked()[4].argv()[4],
+        fake.asked()[5].argv()[4],
         "/tmp/tmp.S/claude_config_dir/skills/review"
     );
-    assert_eq!(fake.asked()[5].argv()[0], "env");
+    assert_eq!(fake.asked()[6].argv()[0], "env");
 }
 
 // ---------------------------------------------------------------- the turn Python took
@@ -934,6 +955,7 @@ fn a_native_turn_asks_the_target_what_pythons_asked_in_the_same_order() {
         environ,
         "/home/me",
         &mut io,
+        None,
     )
     .unwrap();
 
@@ -1031,6 +1053,7 @@ fn a_turn_given_up_on_from_the_keyboard_is_tidied_and_exits_130() {
             Meta::new(),
             "/home/me",
             &mut io,
+            None,
         )
     });
     assert_eq!(said.unwrap(), crate::exit::INTERRUPTED);
@@ -1083,4 +1106,218 @@ fn a_turn_that_failed_half_way_through_its_credentials_brings_nothing_home() {
             .is_err()
     );
     assert!(!fake.asked().iter().any(|one| one.script() == PACK));
+}
+
+// ---------------------------------------------------------------- target login PATH resolution
+
+#[test]
+fn merge_paths_respects_precedence_and_fallbacks() {
+    let target = TargetPath {
+        inherited: "/custom/inherited:/usr/local/bin:/usr/bin:/bin".into(),
+        login: "/home/u/.nvm/bin:/home/u/.local/bin:/usr/local/bin:/usr/bin:/bin".into(),
+        home: "/home/u".into(),
+    };
+    let merged = merge_paths(
+        &["/relay".into(), "/explicit/path".into()],
+        &["~/tools/bin".into(), "/opt/hpc/bin".into(), "~".into()],
+        &target,
+    );
+    assert_eq!(
+        merged,
+        [
+            "/relay",
+            "/explicit/path",
+            "/home/u/tools/bin",
+            "/opt/hpc/bin",
+            "/home/u",
+            "/custom/inherited",
+            "/home/u/.nvm/bin",
+            "/home/u/.local/bin",
+            "/usr/local/bin",
+            "/usr/bin",
+            "/bin",
+            "/home/u/.cargo/bin",
+            "/opt/homebrew/bin",
+        ]
+        .join(":")
+    );
+
+    // When login shell probing returns nothing, inherited PATH comes before user/system fallbacks.
+    let no_login = TargetPath {
+        inherited: "/usr/bin:/bin".into(),
+        login: String::new(),
+        home: "/home/u".into(),
+    };
+    assert_eq!(
+        merge_paths(&[], &[], &no_login),
+        "/usr/bin:/bin:/home/u/.local/bin:/home/u/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"
+    );
+}
+
+#[test]
+fn parse_target_path_accepts_structured_and_plain_outputs() {
+    assert_eq!(
+        parse_target_path("inherited=/usr/bin:/bin\nlogin=/opt/a:/usr/bin\nhome=/home/me\n"),
+        TargetPath {
+            inherited: "/usr/bin:/bin".into(),
+            login: "/opt/a:/usr/bin".into(),
+            home: "/home/me".into(),
+        }
+    );
+    assert_eq!(
+        parse_target_path("/usr/bin:/bin\n"),
+        TargetPath {
+            inherited: "/usr/bin:/bin".into(),
+            login: String::new(),
+            home: String::new(),
+        }
+    );
+}
+
+#[test]
+fn path_of_script_strips_motd_and_survives_broken_login_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let noisy_shell = dir.path().join("noisy-sh");
+    fs::write(
+        &noisy_shell,
+        "#!/bin/sh\necho 'Welcome to HPC MOTD'\nexport PATH=\"/opt/nvm/bin:$HOME/.local/bin:/usr/bin:/bin\"\nshift\nexec /bin/sh -c \"$1\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&noisy_shell, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let out = std::process::Command::new("/bin/sh")
+        .args(["-c", PATH_OF, "humanize"])
+        .env("SHELL", &noisy_shell)
+        .env("HOME", dir.path())
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let parsed = parse_target_path(&String::from_utf8_lossy(&out.stdout));
+    assert_eq!(parsed.inherited, "/usr/bin:/bin");
+    assert_eq!(
+        parsed.login,
+        format!(
+            "/opt/nvm/bin:{}/.local/bin:/usr/bin:/bin",
+            dir.path().display()
+        )
+    );
+    assert_eq!(parsed.home, dir.path().display().to_string());
+
+    // A failing SHELL still succeeds with empty login PATH and valid inherited/home.
+    let failing_shell = dir.path().join("bad-sh");
+    fs::write(&failing_shell, "#!/bin/sh\necho broken >&2\nexit 1\n").unwrap();
+    fs::set_permissions(&failing_shell, fs::Permissions::from_mode(0o755)).unwrap();
+    let out = std::process::Command::new("/bin/sh")
+        .args(["-c", PATH_OF, "humanize"])
+        .env("SHELL", &failing_shell)
+        .env("HOME", dir.path())
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let parsed = parse_target_path(&String::from_utf8_lossy(&out.stdout));
+    assert_eq!(parsed.inherited, "/usr/bin:/bin");
+    assert_eq!(parsed.login, "");
+    assert_eq!(parsed.home, dir.path().display().to_string());
+}
+
+#[test]
+fn target_path_probe_caches_success_and_retries_after_failure() {
+    let cache = PathCache::default();
+    let calls = Arc::new(Mutex::new(0usize));
+    let calls_ref = Arc::clone(&calls);
+    let fake = Fake::new(move |asked, _| {
+        let mut count = calls_ref.lock().unwrap();
+        *count += 1;
+        match asked.script().as_str() {
+            PATH_OF if *count == 1 => exits(1),
+            SIMPLE_PATH_OF => says(0, b"inherited=/usr/bin:/bin\nhome=/home/u\n"),
+            PATH_OF => says(
+                0,
+                b"inherited=/usr/bin:/bin\nlogin=/opt/login/bin:/usr/bin:/bin\nhome=/home/u\n",
+            ),
+            _ => exits(0),
+        }
+    });
+    // First probe fails PATH_OF and falls back to SIMPLE_PATH_OF without caching.
+    let first = probe_target_path(
+        &fake,
+        "/w",
+        "ssh://box",
+        Some(&cache),
+        Duration::from_secs(60),
+    )
+    .unwrap();
+    assert_eq!(first.login, "");
+    assert_eq!(first.inherited, "/usr/bin:/bin");
+    // Second probe retries PATH_OF, succeeds, and caches.
+    let second = probe_target_path(
+        &fake,
+        "/w",
+        "ssh://box",
+        Some(&cache),
+        Duration::from_secs(60),
+    )
+    .unwrap();
+    assert_eq!(second.login, "/opt/login/bin:/usr/bin:/bin");
+    let before_cached = *calls.lock().unwrap();
+    let third = probe_target_path(
+        &fake,
+        "/w",
+        "ssh://box",
+        Some(&cache),
+        Duration::from_secs(60),
+    )
+    .unwrap();
+    assert_eq!(third, second);
+    assert_eq!(*calls.lock().unwrap(), before_cached);
+    // Expired TTL re-probes.
+    let fourth = probe_target_path(&fake, "/w", "ssh://box", Some(&cache), Duration::ZERO).unwrap();
+    assert_eq!(fourth, second);
+    assert_eq!(*calls.lock().unwrap(), before_cached + 1);
+}
+
+#[test]
+fn target_paths_are_passed_to_find_program_and_read_only_under_fence() {
+    let mut fake = Fake::new(|asked, _| {
+        let argv = asked.argv();
+        if argv[0] == "env" {
+            return exits(0);
+        }
+        match argv[2].as_str() {
+            PATH_OF => says(
+                0,
+                b"inherited=/usr/bin:/bin\nlogin=/home/u/.nvm/bin:/usr/bin:/bin\nhome=/home/u\n",
+            ),
+            FIND_PROGRAM => says(0, b"/opt/tools/bin/codex\n"),
+            _ => exits(0),
+        }
+    });
+    fake.info = meta(json!({"version": 1, "fence": {"fs": true, "net": true}}));
+    let mut cfg = config("/w");
+    cfg.target_paths = vec!["~/bin".into(), "/opt/tools/bin".into()];
+    cfg.fence = Some(Fence {
+        write: vec!["/w".into()],
+        online: true,
+        drawn: vec![("/".into(), "read".into()), (".".into(), "write".into())],
+        ..Fence::default()
+    });
+    let turn = turned(&fake, &cfg, &["codex"], Meta::new(), b"");
+    assert_eq!(turn.said.unwrap(), 0);
+    let asked = fake.asked();
+    let find = &asked[1];
+    assert_eq!(find.script(), FIND_PROGRAM);
+    let expected_path = "/home/u/bin:/opt/tools/bin:/home/u/.nvm/bin:/usr/bin:/bin:/home/u/.local/bin:/home/u/.cargo/bin:/opt/homebrew/bin:/usr/local/bin";
+    assert_eq!(find.argv()[4], expected_path);
+    assert_eq!(find.argv()[5], "codex");
+    let cli = asked.last().unwrap();
+    assert!(cli.argv().contains(&format!("PATH={expected_path}")));
+    let fence = cli.request["fence"].as_object().unwrap();
+    let rules = fence["rules"].as_array().unwrap();
+    assert!(rules.contains(&json!(["/home/u/bin", "read"])));
+    assert!(rules.contains(&json!(["/opt/tools/bin", "read"])));
+    let write = fence["write"].as_array().unwrap();
+    assert!(!write.contains(&json!("/home/u/bin")));
+    assert!(!write.contains(&json!("/opt/tools/bin")));
 }
