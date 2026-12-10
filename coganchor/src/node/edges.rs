@@ -185,11 +185,19 @@ pub struct Delivered {
 /// The scopes of one control channel, by name: each the exports (none, for a scope of no
 /// exports) that serve what names it -- an anchor's calls on the channel that give it as
 /// `scope`, and the requests on the channel's edges that give it as their authority -- until
-/// it is closed. An anchor started with `--export` serves those in every scope.
+/// it is closed, which ends every request still being served in it. An anchor started with
+/// `--export` serves those in every scope.
 #[derive(Clone, Default)]
 pub struct Scopes {
     given: Option<Arc<ExportTable>>,
-    open: Arc<Mutex<HashMap<String, Option<Arc<ExportTable>>>>>,
+    open: Arc<Mutex<HashMap<String, Scope>>>,
+}
+
+/// One open scope: its exports, and what its requests watch to end with it.
+struct Scope {
+    exports: Option<Arc<ExportTable>>,
+    /// Dropped as the scope closes, which every receiver of it sees.
+    open: tokio::sync::watch::Sender<()>,
 }
 
 impl Scopes {
@@ -206,7 +214,7 @@ impl Scopes {
         self.given.as_ref()
     }
 
-    fn held(&self) -> MutexGuard<'_, HashMap<String, Option<Arc<ExportTable>>>> {
+    fn held(&self) -> MutexGuard<'_, HashMap<String, Scope>> {
         self.open
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -215,7 +223,16 @@ impl Scopes {
     /// The exports of the open scope `scope`: `None` where it is not open, `Some(None)` where
     /// it has none.
     pub fn get(&self, scope: &str) -> Option<Option<Arc<ExportTable>>> {
-        self.held().get(scope).cloned()
+        self.held().get(scope).map(|open| open.exports.clone())
+    }
+
+    /// What ends once `scope` closes: `None` where it is not open.
+    pub fn closing(&self, scope: &str) -> Option<BoxFuture<()>> {
+        let mut open = self.held().get(scope)?.open.subscribe();
+        Some(Box::pin(async move {
+            // Nothing is ever sent: the sender going is the scope's close.
+            while open.changed().await.is_ok() {}
+        }))
     }
 
     /// Opens `scope` with `exports`, or the node's own where it was started with some;
@@ -226,7 +243,14 @@ impl Scopes {
         if open.contains_key(scope) {
             return false;
         }
-        open.insert(scope.to_owned(), exports);
+        let (alive, _) = tokio::sync::watch::channel(());
+        open.insert(
+            scope.to_owned(),
+            Scope {
+                exports,
+                open: alive,
+            },
+        );
         true
     }
 

@@ -1,15 +1,18 @@
 //! One edge many turns share: an anchor serving each request on it from the exports of the
 //! scope its authority names, so that a turn's requests reach its own scope's exports and no
-//! other's, and a scope closed is served no more while the edge and the other scopes go on.
+//! other's, and a scope closed is served no more, a command started in it ending with it, while
+//! the edge and the other scopes go on.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use coganchor::anchor::{ExportTable, grpc, s3};
-use coganchor::client::{Edge, RemoteClient};
+use coganchor::client::{Edge, Event, RemoteClient};
 use coganchor::fence::Able;
+use coganchor::meta;
 use coganchor::node::edges::Scopes;
 use coganchor::node::http::serve_scoped;
+use serde_json::{Value, json};
 
 fn table(virtual_path: &str, real: &std::path::Path) -> Option<Arc<ExportTable>> {
     let spec = format!("{virtual_path}:{}", real.display());
@@ -66,6 +69,35 @@ fn turns_on_one_edge_see_their_own_exports_alone() {
     assert_eq!(two.read_file("/w/g").unwrap().0, b"of b");
     let unknown = RemoteClient::over(runtime.handle().clone(), edge.scoped("turn-3"));
     assert_eq!(unknown.start().unwrap_err().errno, libc::EPIPE);
+
+    // A command a turn started over the edge ends as its scope closes.
+    let running = two
+        .start_exec(meta! {
+            "argv" => json!(["sh", "-c", "echo started; exec sleep 30"]),
+            "program" => Value::Null,
+            "cwd" => "/w",
+            "env" => json!({"PATH": "/usr/bin:/bin"}),
+            "tty" => false,
+            "winsize" => Value::Null,
+            "fence" => Value::Null,
+        })
+        .unwrap();
+    let wait = Duration::from_secs(10);
+    assert!(
+        matches!(running.events.recv_timeout(wait), Ok(Event::Chunk(_, said)) if said == b"started\n")
+    );
+    assert!(scopes.close("turn-2"));
+    let ended = loop {
+        match running
+            .events
+            .recv_timeout(wait)
+            .expect("the command ended")
+        {
+            Event::Done(done) => break done,
+            _ => continue,
+        }
+    };
+    assert!(ended.is_err(), "{ended:?}");
     for client in [one, two, unknown] {
         client.close();
     }

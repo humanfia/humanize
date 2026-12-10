@@ -404,10 +404,15 @@ impl AnchorOps {
         }
         let scope = scope_of(METHOD, params)?;
         scopes.close(&scope);
-        locked(&self.execs).retain(|_, (of, _)| *of != scope);
-        locked(&self.tunnels).retain(|_, (of, _)| *of != scope);
-        locked(&self.pending).retain(|(of, _), _| *of != scope);
+        self.forget(&scope);
         Ok(json!({}))
+    }
+
+    /// Ends the commands, tunnels and pending writes of `scope`.
+    fn forget(&self, scope: &str) {
+        locked(&self.execs).retain(|_, (of, _)| of != scope);
+        locked(&self.tunnels).retain(|_, (of, _)| of != scope);
+        locked(&self.pending).retain(|(of, _), _| of != scope);
     }
 
     /// `fs.write {path, data, offset?, mode?, mtime_ns?, eof?}` -> `{size}`.
@@ -580,6 +585,12 @@ impl Ops for Arc<AnchorOps> {
             }
             _ => {}
         }
+        let known = ["fs.read", "fs.write", "exec.start", "tunnel.open"].contains(&method)
+            || op_of(method).is_some();
+        if !known {
+            let refused = refuse(-32601, format!("There is no method {method}."));
+            return Box::pin(async move { Err(refused) });
+        }
         let ops = Arc::clone(self);
         let method = method.to_owned();
         Box::pin(async move {
@@ -590,29 +601,36 @@ impl Ops for Arc<AnchorOps> {
                 .scopes
                 .get(&scope)
                 .ok_or_else(|| refuse(404, format!("There is no scope {scope}.")))?;
-            if method == "tunnel.open" {
-                return ops.tunnel(scope, &params, notify).await;
-            }
-            let exports = exports.ok_or_else(|| {
-                failed(&RemoteError::new(
-                    libc::EACCES,
-                    "path is outside every export",
-                ))
-            })?;
-            let work = move || match method.as_str() {
-                "fs.read" => read(&params, &exports),
-                "fs.write" => ops.write(&scope, &params, &exports),
-                "exec.start" => ops.exec(scope, &params, notify, exports),
-                _ => match op_of(&method) {
-                    Some(op) => fsops::run(op, &params, &exports)
-                        .map(Value::Object)
-                        .map_err(|e| failed(&e)),
-                    None => Err(refuse(-32601, format!("There is no method {method}."))),
-                },
+            let answer = if method == "tunnel.open" {
+                ops.tunnel(scope.clone(), &params, notify).await
+            } else {
+                let exports = exports.ok_or_else(|| {
+                    failed(&RemoteError::new(
+                        libc::EACCES,
+                        "path is outside every export",
+                    ))
+                })?;
+                let (working, named) = (Arc::clone(&ops), scope.clone());
+                let work = move || match method.as_str() {
+                    "fs.read" => read(&params, &exports),
+                    "fs.write" => working.write(&named, &params, &exports),
+                    "exec.start" => working.exec(named, &params, notify, exports),
+                    _ => match op_of(&method) {
+                        Some(op) => fsops::run(op, &params, &exports)
+                            .map(Value::Object)
+                            .map_err(|e| failed(&e)),
+                        None => Err(refuse(-32601, format!("There is no method {method}."))),
+                    },
+                };
+                tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| {
+                    Err(refuse(-32603, format!("Something went wrong here: {e}")))
+                })
             };
-            tokio::task::spawn_blocking(work)
-                .await
-                .unwrap_or_else(|e| Err(refuse(-32603, format!("Something went wrong here: {e}"))))
+            // Closed meanwhile: what this call started in it ends as the close ended the rest.
+            if context.scopes.get(&scope).is_none() {
+                ops.forget(&scope);
+            }
+            answer
         })
     }
 

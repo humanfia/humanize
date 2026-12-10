@@ -85,7 +85,9 @@ pub type Scoped<G, S> = (G, Option<S>);
 /// Serves HTTP/2 on `io` until the peer closes it, each request by the services `make` makes
 /// of the exports of the scope of `scopes` its authority names (made once a scope, while it is
 /// open): gRPC requests to the first, any other to the second. A request naming no open scope
-/// is answered as unavailable: gRPC `UNAVAILABLE`, or HTTP 503.
+/// is answered as unavailable: gRPC `UNAVAILABLE`, or HTTP 503. The scope closing ends every
+/// answer of it still being sent, as a failed stream: a command or tunnel its call started
+/// ends with it.
 pub async fn serve_scoped<C, G, GB, S, SB, M>(
     io: C,
     scopes: crate::node::edges::Scopes,
@@ -110,6 +112,7 @@ where
     let make = Arc::new(make);
     let route = service_fn(move |request: Request<Incoming>| {
         let scope = request.uri().host().map(str::to_owned).unwrap_or_default();
+        let closing = scopes.closing(&scope);
         let services = scopes.get(&scope).map(|exports| {
             let mut made = made.lock().unwrap_or_else(|e| e.into_inner());
             made.retain(|named, _| scopes.get(named).is_some());
@@ -143,12 +146,53 @@ where
                     .map_err(Into::into),
                 Some((_, None)) => Ok(bare(http::StatusCode::NOT_FOUND)),
             };
-            Ok::<_, Infallible>(response.unwrap_or_else(failed))
+            let response = response.unwrap_or_else(failed);
+            Ok::<_, Infallible>(match closing {
+                Some(closing) => response.map(|body| {
+                    Until {
+                        body: Some(body),
+                        closing,
+                    }
+                    .boxed_unsync()
+                }),
+                None => response,
+            })
         }
     });
     http2::Builder::new(TokioExecutor::new())
         .serve_connection(TokioIo::new(io), route)
         .await
+}
+
+/// An answer's body until its scope closes, which fails it.
+struct Until {
+    body: Option<EdgeBody>,
+    closing: crate::node::edges::BoxFuture<()>,
+}
+
+impl Body for Until {
+    type Data = Bytes;
+    type Error = BoxError;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, BoxError>>> {
+        use std::task::Poll;
+        if self.body.is_some() && self.closing.as_mut().poll(cx).is_ready() {
+            // Dropped, which ends whatever was answering it.
+            self.body = None;
+            return Poll::Ready(Some(Err("the scope was closed".into())));
+        }
+        match self.body.as_mut() {
+            Some(body) => std::pin::Pin::new(body).poll_frame(cx),
+            None => Poll::Ready(None),
+        }
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.as_ref().is_none_or(Body::is_end_stream)
+    }
 }
 
 /// What a request naming no open scope is answered.

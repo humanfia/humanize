@@ -110,6 +110,12 @@ impl Channel {
         let channel = Arc::clone(self);
         let ending = async move {
             tokio::time::sleep(keep).await;
+            // Under the pool's lock, so that no turn is lent it as it ends.
+            let pooled = channel.pooled.as_ref().and_then(Weak::upgrade);
+            let _opening = match &pooled {
+                Some(pooled) => Some(pooled.opening.lock().await),
+                None => None,
+            };
             if *locked(&channel.lent) == (0, since) {
                 channel.end();
             }
@@ -248,7 +254,14 @@ impl Pool {
         F: FnOnce() -> R,
         R: Future<Output = Result<Reach, Fault>>,
     {
-        let pooled = Arc::clone(locked(&self.machines).entry(key).or_default());
+        let pooled = {
+            let mut machines = locked(&self.machines);
+            // A place nothing is opening and no channel is in is let go.
+            machines.retain(|_, pooled| {
+                Arc::strong_count(pooled) > 1 || locked(&pooled.channel).is_some()
+            });
+            Arc::clone(machines.entry(key).or_default())
+        };
         let _opening = pooled.opening.lock().await;
         if let Some(channel) = locked(&pooled.channel).as_ref()
             && !channel.node.is_ended()
@@ -295,7 +308,8 @@ impl Pool {
         Ok(held)
     }
 
-    /// How many channels are open to the shared node of `kind` on `target`: one or none.
+    /// How many channels are open to the shared node of `kind` the target `target` reaches by
+    /// its road (`tcp://` targets are no such): one or none.
     pub fn open(&self, kind: Kind, target: &Target) -> usize {
         let pooled = locked(&self.machines)
             .get(&format!("{} {}", kind.name(), machine(target)))

@@ -176,26 +176,29 @@ impl Turn {
         if self.ended.load(Ordering::SeqCst) {
             return;
         }
+        // Straight to the cog, not after what the session sent before: a turn stuck taking
+        // that is stopped all the same.
+        let cog = Arc::clone(&self.cog);
+        let tell = move |method: &'static str, params: Map<String, Value>| {
+            let cog = Arc::clone(&cog);
+            tokio::spawn(async move {
+                if let Err(fault) = cog.call(method, Value::Object(params)).await {
+                    tracing::debug!("cannot tell the cog {method}: {}", fault.message);
+                }
+            });
+        };
         let gently = !now && self.again.is_none();
         if gently {
-            let _ = self
-                .orders
-                .send(("turn.signal".into(), named(&self.name, Some(libc::SIGTERM))));
+            tell("turn.signal", named(&self.name, Some(libc::SIGTERM)));
         } else {
-            let _ = self
-                .orders
-                .send(("turn.stop".into(), named(&self.name, None)));
+            tell("turn.stop", named(&self.name, None));
         }
-        let (orders, ended, abandoned) = (
-            self.orders.clone(),
-            Arc::clone(&self.ended),
-            Arc::clone(&self.abandoned),
-        );
+        let (ended, abandoned) = (Arc::clone(&self.ended), Arc::clone(&self.abandoned));
         let name = self.name.clone();
         tokio::spawn(async move {
             tokio::time::sleep(STOPPING).await;
             if gently && !ended.load(Ordering::SeqCst) {
-                let _ = orders.send(("turn.stop".into(), named(&name, None)));
+                tell("turn.stop", named(&name, None));
                 tokio::time::sleep(STOPPING).await;
             }
             if !ended.load(Ordering::SeqCst) {

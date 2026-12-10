@@ -31,6 +31,10 @@ pub const STATES: [&str; 5] = ["unix", "tcp", "tcp-back", "p2p", "relay"];
 /// The index of `relay` in [`STATES`].
 const RELAY: usize = 4;
 
+/// How long an edge stays up before a close of it is taken for a new trouble: brought up again
+/// from the first state, not the one after the state it was up in.
+const HEALTHY: Duration = Duration::from_secs(60);
+
 /// What an edge brought up through a relay keeps running: the relay itself; and the state it
 /// came up in, the index of [`STATES`].
 pub struct Joined {
@@ -269,6 +273,8 @@ pub async fn join(
 pub struct Kept {
     relay: Arc<Mutex<Option<Arc<Node>>>>,
     state: Arc<AtomicUsize>,
+    /// Set while the edge, closed, is being brought up again.
+    rejoining: Arc<std::sync::atomic::AtomicBool>,
     keeping: tokio::task::AbortHandle,
 }
 
@@ -276,6 +282,11 @@ impl Kept {
     /// The state the edge is up in, an index of [`STATES`]; past them once it has failed.
     pub fn state(&self) -> usize {
         self.state.load(Ordering::SeqCst)
+    }
+
+    /// Whether the edge, closed, is being brought up again.
+    pub fn is_rejoining(&self) -> bool {
+        self.rejoining.load(Ordering::SeqCst)
     }
 
     /// Stops keeping the edge, and ends the relay it was carried through.
@@ -289,7 +300,9 @@ impl Kept {
 
 /// Keeps `edge`, up as `joined` says, up between `client` and `server`: once either says it
 /// closed (`node.status`), the edge enters the state after the one it was up in, never going
-/// back. `failed` is called once no state is left that brings it up again.
+/// back -- unless it had been up for [`HEALTHY`], when it is tried again from the first, under
+/// fresh secrets as every state is. `failed` is called once no state is left that brings it up
+/// again, or once a node of it ends.
 pub fn keep(
     client: Arc<Node>,
     server: Arc<Node>,
@@ -303,9 +316,12 @@ pub fn keep(
     let held = Arc::clone(&relay);
     let state_now = Arc::new(AtomicUsize::new(joined.state));
     let telling = Arc::clone(&state_now);
+    let rejoining = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let saying = Arc::clone(&rejoining);
     let key = format!("status:{edge}");
     let keeping = tokio::spawn(async move {
         let mut state = joined.state;
+        let mut since = tokio::time::Instant::now();
         loop {
             let (mut from_client, mut from_server) = (client.listen(&key), server.listen(&key));
             let why = loop {
@@ -329,6 +345,7 @@ pub fn keep(
                     Some(_) => {}
                 }
             };
+            saying.store(true, Ordering::SeqCst);
             client.forget(&key);
             server.forget(&key);
             tracing::info!("edge {edge} closed ({why}); bringing it up again");
@@ -336,12 +353,19 @@ pub fn keep(
                 gone.end();
             }
             forgotten([&client, &server], &edge).await;
-            match join(&client, &server, &edge, &target, &ice_servers, state + 1).await {
+            let from = if since.elapsed() >= HEALTHY {
+                0
+            } else {
+                state + 1
+            };
+            match join(&client, &server, &edge, &target, &ice_servers, from).await {
                 Ok(again) => {
                     tracing::info!("edge {edge} up again by {}", STATES[again.state]);
                     state = again.state;
+                    since = tokio::time::Instant::now();
                     *locked(&held) = again.relay;
                     telling.store(state, Ordering::SeqCst);
+                    saying.store(false, Ordering::SeqCst);
                 }
                 Err(fault) => {
                     telling.store(STATES.len(), Ordering::SeqCst);
@@ -355,6 +379,7 @@ pub fn keep(
     Kept {
         relay,
         state: state_now,
+        rejoining,
         keeping,
     }
 }
@@ -419,9 +444,15 @@ impl Up {
         let closing = async move {
             if let Some(keep) = up.keep {
                 tokio::time::sleep(keep).await;
-                if *locked(&up.lent) != (0, since) {
-                    return;
-                }
+            }
+            // Under the pair's lock, so that no turn is lent it as it closes.
+            let pair = up.pair.upgrade();
+            let _joining = match &pair {
+                Some(pair) => Some(pair.joining.lock().await),
+                None => None,
+            };
+            if *locked(&up.lent) != (0, since) {
+                return;
             }
             up.close().await;
         };
@@ -497,10 +528,14 @@ impl Shared {
         let pair = Arc::clone(locked(&self.pairs).entry(key).or_default());
         let _joining = pair.joining.lock().await;
         let was = locked(&pair.edge).clone();
-        if let Some(up) = &was
-            && up.is_live()
-        {
-            return Ok(up.lend());
+        if let Some(up) = &was {
+            // One closed a moment ago is lent once it is up again, not while it is not.
+            while up.kept.is_rejoining() && up.is_live() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            if up.is_live() {
+                return Ok(up.lend());
+            }
         }
         if let Some(gone) = was {
             gone.close().await;
