@@ -111,23 +111,25 @@ const MOVED_AGAIN: Record<string, string> = {
   'user/desktop-windows': 'user/install',
 }
 
-// Every flow had a page here, and has one at humanfia.ai now, under the same name: the flows
-// are humanfia's catalogue rather than this tool's manual, so they left for the site that holds
-// the rest of it.
+// Every flow had a page here, and has one at humanfia.ai now: the flows are humanfia's
+// catalogue rather than this tool's manual, so they left for the site that holds the rest of it.
+// Most kept their name there. The flame family is one page, Flame-Chase, with a section for each
+// of its flows, and humanize1 is RLCR.
 const HUMANFIA_FLOWS = 'https://humanfia.ai/flows/'
-const MOVED_TO_HUMANFIA = [
-  'ralph-loop',
-  'stateful-ralph',
-  'continue-loop',
-  'goal',
-  'flame-chase',
-  'ralph-loop-agent-cleanup',
-  'flame-chase-agent-cleanup',
-  'rlar',
-  'humanize1',
-  'parallel-flame-chase',
-  'parallel-flame-chase-git-pr',
-]
+const FLAME_CHASE = `${HUMANFIA_FLOWS}flame-chase`
+const MOVED_TO_HUMANFIA: Record<string, string> = {
+  'ralph-loop': `${HUMANFIA_FLOWS}ralph-loop`,
+  'stateful-ralph': `${HUMANFIA_FLOWS}stateful-ralph`,
+  'continue-loop': `${HUMANFIA_FLOWS}continue-loop`,
+  goal: `${HUMANFIA_FLOWS}goal`,
+  rlar: `${HUMANFIA_FLOWS}rlar`,
+  humanize1: `${HUMANFIA_FLOWS}rlcr`,
+  'flame-chase': `${FLAME_CHASE}#flame-chase`,
+  'ralph-loop-agent-cleanup': `${FLAME_CHASE}#agent-cleanup-ralph-loop`,
+  'flame-chase-agent-cleanup': `${FLAME_CHASE}#agent-cleanup-flame-chase`,
+  'parallel-flame-chase': `${FLAME_CHASE}#parallel`,
+  'parallel-flame-chase-git-pr': `${FLAME_CHASE}#parallel-git-pr`,
+}
 
 // The five sections of today: Tutorials, a User Guide, a Builder Guide (which was Writing Flows),
 // Reference and a Maintainer Guide (which was Contributing). Features became pages of the two
@@ -221,13 +223,13 @@ const MOVED_BEFORE: Record<string, string> = {
   'tutorials/take-home': 'user/tutorials/take-home',
   'tutorials/port-a-project': 'user/tutorials/port-a-project',
   'tutorials/build-an-agent': 'user/tutorials/build-an-agent',
-  ...Object.fromEntries(MOVED_TO_HUMANFIA.map((page) => [`flows/${page}`, `${HUMANFIA_FLOWS}${page}`])),
+  ...Object.fromEntries(Object.entries(MOVED_TO_HUMANFIA).map(([page, there]) => [`flows/${page}`, there])),
   'flows/': HUMANFIA_FLOWS,
   // `chat` was a flow, and is a session of its own now, no epic, with a page in the User Guide.
   'flows/chat': 'user/chat',
-  // One page here once held both cleanup flows; each has its own now, and the first is where
-  // it went.
-  'flows/agent-cleanup': `${HUMANFIA_FLOWS}ralph-loop-agent-cleanup`,
+  // One page here once held both cleanup flows; each has its own section now, and the first is
+  // where it went.
+  'flows/agent-cleanup': MOVED_TO_HUMANFIA['ralph-loop-agent-cleanup'],
   // aot and recursive_lean_prover were withdrawn from the flowverse; the catalogue is where
   // their pages were.
   'flows/aot': HUMANFIA_FLOWS,
