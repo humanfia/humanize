@@ -17,8 +17,8 @@ the coganchor controller dials; nothing is run on the far side of it.
 
 Putting `coganchor` on a target is the coganchor controller's, which reaches every target
 itself; what is here is for what runs a command of its own there -- a probe, a log tail, a
-container's own tools. An `ssh` reaches a host once and every later command rides the
-connection the first one opened.
+container's own tools. SSH uses the host's configured control socket or, when reuse is
+enabled, a private socket for later commands to share.
 """
 
 from __future__ import annotations
@@ -33,7 +33,9 @@ import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from functools import cache, lru_cache
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING
 
 from hmz.coganchor.unix import sockets
@@ -112,8 +114,8 @@ _SSH_OPTIONS = ("-T", "-o", "BatchMode=no", "-o", "ServerAliveInterval=30")
 #: key exchange and an authentication of its own. A turn against a remote target opens several
 #: -- ship the program, start the serving half, and whatever the harness itself needs -- so
 #: this is most of the difference between an anchored turn starting now and starting in a
-#: second. It is on unless the setting `ssh_reuse` is `false`, which is for a machine whose sshd
-#: refuses multiplexing.
+#: second. These defaults apply when `ssh_reuse` is on and the host has no reuse options of
+#: its own.
 _SSH_REUSE = ("-o", "ControlMaster=auto", "-o", "ControlPersist=120")
 
 #: What a control socket's path spends after its directory: `%C`, ssh's 40-digit digest, the
@@ -687,16 +689,11 @@ class Road:
             port = ("-p", str(target.port)) if target.port else ()
             # The target's own options first: ssh keeps the first value it is given for a
             # setting, so what somebody wrote for this host wins over what Humanize assumes.
+            ssh_options = (*ssh_flags(target.options), *_SSH_OPTIONS)
+            reuse = _reuse(target, (*ssh_options, *port))
             return cls(
                 target,
-                (
-                    "ssh",
-                    *ssh_flags(target.options),
-                    *_SSH_OPTIONS,
-                    *_reuse(target.options),
-                    *port,
-                    target.host,
-                ),
+                ("ssh", *ssh_options, *reuse, *port, target.host),
                 quotes=True,
             )
         if target.scheme == "docker":
@@ -787,11 +784,6 @@ class Road:
         )
 
 
-#: The ssh options that make one connection serve every command, worked out once. Making the
-#: directory they name is a syscall per command otherwise, for an answer that cannot change.
-_reusing_held: tuple[str, ...] | None = None
-
-
 def reused() -> bool:
     """Whether ssh connections are shared: the setting `ssh_reuse`, on unless it is `false`."""
     from hmz.coganchor import settings
@@ -799,46 +791,78 @@ def reused() -> bool:
     return settings.switch("ssh_reuse", otherwise=True)
 
 
-def _reuse(options: Sequence[tuple[str, str]] = ()) -> tuple[str, ...]:
-    """The options that let the second `ssh` to a host ride the first one's connection.
+def _ssh_config(flags: tuple[str, ...], login: str) -> bytes:
+    return subprocess.run(
+        ["ssh", "-G", *flags, "--", login],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        timeout=5,
+        check=True,
+    ).stdout
 
-    The socket lives under this user's runtime directory where there is one and in the
-    temporary directory otherwise, named by `%C` -- ssh's own digest of host, port and user,
-    which is short, which matters: a unix socket path has about a hundred bytes to live in,
-    and a Mac's temporary directory spends half of them. Where what is left is too few, it
-    lives under `/tmp` instead, and is shared there only where the directory is this user's
-    alone.
 
-    Args:
-      options: The target's own options. A digest of them joins the name where there are
-        any, so that two targets at one host and user told different things -- another key,
-        another jump host, another config -- do not ride one connection.
-    """
-    global _reusing_held  # noqa: PLW0603 -- one answer per process, for a question with one
-    if _reusing_held is None:
-        _reusing_held = ()
-        if reused():
-            name = f"hmz-ssh-{os.getuid()}"
-            under = sockets(
-                len(f"/{name}/") + _CONTROL, os.environ.get("XDG_RUNTIME_DIR", "")
-            )
-            control = os.path.join(under, name)
-            with contextlib.suppress(OSError):
-                os.mkdir(control, mode=0o700)
-            try:
-                found = os.lstat(control)
-            except OSError:
-                pass
-            else:
-                # Under `/tmp` a directory of this name may be anybody's, made first, and a
-                # socket in it one they could take this user's connections over.
-                if (
-                    stat.S_ISDIR(found.st_mode)
-                    and found.st_uid == os.getuid()
-                    and not found.st_mode & 0o077
-                ):
-                    _reusing_held = (*_SSH_REUSE, "-o", f"ControlPath={control}/%C")
-    if not options or not _reusing_held:
-        return _reusing_held
-    told = hashlib.sha256(repr(tuple(options)).encode()).hexdigest()[:8]
-    return (*_reusing_held[:-1], f"{_reusing_held[-1]}-{told}")
+@lru_cache(maxsize=256)
+def _configured_reuse(
+    flags: tuple[str, ...],
+    login: str,
+    _path: str | None,
+    _home: str | None,
+    _minute: int,
+) -> bool:
+    """Cache valid dumps for at most a minute, scoped to the SSH invocation and environment."""
+    values: dict[bytes, bytes] = {}
+    for line in _ssh_config(flags, login).splitlines():
+        fields = line.split(None, 1)
+        if len(fields) == 2:  # noqa: PLR2004 -- keyword and value
+            key, value = fields
+            values[key.lower()] = value.strip().lower()
+    if not values.get(b"hostname") or not values.get(b"controlmaster"):
+        raise ValueError("incomplete ssh -G output")
+    path = values.get(b"controlpath", b"")
+    master = values[b"controlmaster"]
+    return path not in (b"", b"none") or master not in (b"no", b"false")
+
+
+def _reuse(target: Target, flags: tuple[str, ...]) -> tuple[str, ...]:
+    if not reused() or any(
+        key.lower() in ("controlpath", "controlmaster") for key, _ in target.options
+    ):
+        return ()
+    with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
+        if _configured_reuse(
+            flags,
+            target.host,
+            os.getenv("PATH"),
+            os.getenv("HOME"),
+            int(monotonic() // 60),
+        ):
+            return ()
+    base = _private_reuse()
+    if not target.options or not base:
+        return base
+    # Sessions with different keys, jump hosts or config files get different sockets.
+    told = hashlib.sha256(repr(target.options).encode()).hexdigest()[:8]
+    return (*base[:-1], f"{base[-1]}-{told}")
+
+
+@cache
+def _private_reuse() -> tuple[str, ...]:
+    """The private socket directory, checked once per process for ownership and room."""
+    name = f"hmz-ssh-{os.getuid()}"
+    under = sockets(len(f"/{name}/") + _CONTROL, os.environ.get("XDG_RUNTIME_DIR", ""))
+    control = os.path.join(under, name)
+    with contextlib.suppress(OSError):
+        os.mkdir(control, mode=0o700)
+    try:
+        found = os.lstat(control)
+    except OSError:
+        return ()
+    # A directory under /tmp may have been created by someone else.
+    if (
+        stat.S_ISDIR(found.st_mode)
+        and found.st_uid == os.getuid()
+        and not found.st_mode & 0o077
+    ):
+        return (*_SSH_REUSE, "-o", f"ControlPath={control}/%C")
+    return ()

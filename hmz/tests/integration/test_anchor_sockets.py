@@ -11,6 +11,7 @@ import ast
 import contextlib
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -21,7 +22,9 @@ from pathlib import Path
 import pytest
 
 from hmz.coganchor import binary
+from hmz.coganchor.transport import Road, Target
 from hmz.coganchor.unix import LONGEST
+from tests.integration.doubles_anchor import RpcError, controlled, fakes
 
 
 @pytest.fixture
@@ -72,7 +75,7 @@ def _prefix(environ: dict[str, str]) -> list[str]:
             "-c",
             (
                 "from hmz.coganchor.transport import Road, Target\n"
-                "print(list(Road.to(Target.parse('ssh://me@box?IdentityFile=/k')).prefix))"
+                "print(list(Road.to(Target.parse('ssh://me@box?F=/dev/null&IdentityFile=/k')).prefix))"
             ),
         ],
         env=environ,
@@ -107,6 +110,36 @@ def test_an_ssh_control_directory_not_this_users_alone_is_not_shared() -> None:
         prefix = _prefix(environ)
     assert not any(one.startswith("ControlPath=") for one in prefix)
     assert "ControlMaster=auto" not in prefix
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_python_and_native_roads_follow_the_hosts_ssh_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    ssh = shutil.which("ssh")
+    assert ssh is not None
+    config = tmp_path / "ssh config"
+    config.write_text("Host box\n  ControlPath /custom/%C\n" if configured else "")
+    target = Target("ssh", host="guest@box", port=2222, options=(("F", str(config)),))
+    python = Road.to(target).prefix
+
+    # Resolve the same file with OpenSSH in the controller. Record its first session locally.
+    far = fakes(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_SSH_CONFIG_READER", ssh)
+    far.fail(monkeypatch, "ssh", "session recorded")
+    with controlled() as control, pytest.raises(RpcError):
+        control.call("anchors.open", target=target.describe(), exports=[])
+    calls = far.calls("ssh")
+    assert calls
+    for words in (python, *calls):
+        assert ("ControlMaster=auto" in words) is not configured
+        assert ("ControlPersist=120" in words) is not configured
+        paths = [word for word in words if word.startswith("ControlPath=")]
+        if configured:
+            assert paths == []
+        else:
+            assert len(paths) == 1
+            assert f"/hmz-ssh-{os.getuid()}/%C-" in paths[0]
 
 
 def test_the_shared_anchors_socket_is_reached_however_long_its_path(long: Path) -> None:

@@ -4,7 +4,7 @@ The `ssh` put first on `PATH` takes what the real one is told -- its options, th
 the command -- drops the options and the destination, and runs the command here, with `sh`, in
 the other machine's home: its own `HOME`, Humanize's directories and `TMPDIR`. A port it is told to
 forward with `-L` it forwards over TCP, for as long as it runs. A destination with `unreachable`
-in it is one it cannot reach, as `ssh` says so. Every time it is run it writes its pid and what
+in it is one it cannot reach, as `ssh` says so. For every session it writes its pid and what
 it was told to `ssh.log` beside that home.
 
 The machine has an `hmz` in `~/.local/bin` which is this one, saying whichever version it is
@@ -36,8 +36,11 @@ HOME, PLACES, TMP, LOG = {home!r}, {places!r}, {tmp!r}, {log!r}
 TAKES = set("BbcDEeFIiJLlmOopQRSWw")
 
 args, forwards, at = sys.argv[1:], [], 0
+dump = False
 while at < len(args) and args[at].startswith("-"):
     flag = args[at][1:2]
+    if flag == "G":
+        dump = True
     if flag in TAKES:
         value = args[at][2:] or args[at + 1]
         at += 1 if args[at][2:] else 2
@@ -46,6 +49,10 @@ while at < len(args) and args[at].startswith("-"):
     else:
         at += 1
 host, command = args[at], " ".join(args[at + 1:])
+if dump:
+    print("hostname", host)
+    print("controlmaster false")
+    sys.exit(0)
 with open(LOG, "a") as log:
     log.write(json.dumps([os.getpid(), *sys.argv[1:]]) + "\\n")
 if "unreachable" in host:
