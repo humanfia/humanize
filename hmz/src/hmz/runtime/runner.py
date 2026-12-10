@@ -195,7 +195,8 @@ def read_line(argv: list[str]) -> Line:
         action="append",
         metavar="NAME",
         help="a backup target in settings to back the epic up to, repeatable; none "
-        "for no backup; the default targets when not given",
+        "alone disables backups and cannot be combined with named targets; the "
+        "default targets when not given",
     )
     parser.add_argument(
         "task",
@@ -205,7 +206,10 @@ def read_line(argv: list[str]) -> Line:
     backup: list[str] | None = args.backup
     if backup is not None and "none" in backup:
         if set(backup) != {"none"}:
-            parser.error("--backup none backs up nowhere, so it names no target beside")
+            parser.error(
+                "--backup none cannot be combined with named targets; use --backup none "
+                "alone to disable backups, or --backup NAME to select targets"
+            )
         backup = []
 
     from hmz.model import SpecError

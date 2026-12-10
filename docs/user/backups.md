@@ -92,7 +92,7 @@ The Download page lists what a target holds, by machine and folder, newest first
 
 ## From the command line
 
-Pass `--backup` when starting an epic to pick its targets. Repeat `--backup` for multiple targets, or pass `--backup none` to disable backups. Without the flag, the epic uses the default targets.
+Pass `--backup` when starting an epic to pick its targets. Repeat `--backup` for multiple targets, or pass `--backup none` alone to disable backups. Without the flag, the epic uses the default targets.
 
 ```console
 $ hmz exec -f goal -a worker=claude/claude-haiku-4-5 -p budget.cost=1 --backup lab --backup offsite "add a discount code to checkout"

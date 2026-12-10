@@ -26,7 +26,7 @@ Pass the flow, a budget, and the task. The task is a single argument; place it a
 | `-p budget.duration=`, `-p budget.cost=`, `-p budget.output_tokens=`, `-p budget.graceful=` | What the run may spend. At least one limit is required. | [Budgets](/user/budgets) |
 | `--resume` | Pick up the newest run of this flow here instead of starting over. | [Resume a run](/user/resuming) |
 | `--json` | Write events to stdout as NDJSON. | Below |
-| `--backup NAME` | A backup target for the epic. Repeatable. `--backup none` disables backups. | [Back up to git](/user/backups) |
+| `--backup NAME` | A backup target for the epic. Repeatable. `--backup none` disables backups and must be used alone. | [Back up to git](/user/backups) |
 | `--profile-flow`, `--profile-environment` | Sample the flow's Python or the programs the agents start into the run's trace. | [Trace a run with Exomyth](/user/tracing) |
 
 Invalid commands fail before any agent starts, printing the reason on one line to stderr and exiting with status 2.
