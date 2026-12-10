@@ -31,6 +31,12 @@ Write flows in Python.
 - [Publish a flow to a flowverse](/tutorials/publish-a-flow): add a manifest, cut a release and install the flow from a flowverse.
 - [Drive Humanize from Python](/tutorials/drive-from-python): start a flow from a script, follow its events and answer its questions.
 
+## Extending Humanize
+
+Plug your own code into Humanize.
+
+- [Write a client in another language](/tutorials/custom-client): speak to the daemon over `hmz daemon connect --stdio` from a Node script with no dependencies.
+
 ## Next
 
 - [User Guide](/user/): one feature per page on using Humanize.
