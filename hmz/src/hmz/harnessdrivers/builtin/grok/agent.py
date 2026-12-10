@@ -425,6 +425,13 @@ _WAITING = 5.0
 _SPEAKS = "GROK_GATEWAY_API_BACKEND"
 _APIS = frozenset({"responses", "chat_completions", "messages"})
 
+#: The `[models]` keys naming a model Grok Build calls beside the turn's own -- a session's
+#: title and summary, the next-prompt ghost text -- each of which falls back to one of xAI's
+#: models (`grok-4.6` on 1.0.106) that a gateway does not serve: refused there with a 403
+#: logged into the turn's output, seen on the held-open `grok agent stdio` route. Under a
+#: gateway account each is the turn's own model, by the entry it is asked for by.
+_AUXILIARY = ("session_summary", "prompt_suggestion")
+
 #: Where the endpoint is and what it is paid with, as the gateway ways keep them: the variables
 #: 1.0.46 itself reads for an endpoint's catalogue and for the bearer it sends there.
 _AT = "GROK_XAI_API_BASE_URL"
@@ -1723,28 +1730,38 @@ def _reading(at: Path) -> tomlkit.TOMLDocument:
         raise Unrecoverable(1, [_COMMAND], "", said) from error
 
 
-def _overlaid(theirs: str, headers: Mapping[str, str]) -> str:
+def _overlaid(
+    theirs: str, headers: Mapping[str, str], models: Mapping[str, str] | None = None
+) -> str:
     """A `GROK_CONFIG` overlay sending `headers` with every request, over one already set.
 
     Args:
       theirs: The overlay the environment already holds, or "" for none. One that is not a
         JSON object is one Grok Build would ignore with a warning, and is replaced here.
-      headers: What to send.
+      headers: What to send, none leaving `extra_headers` as it was.
+      models: `[models]` keys naming a model, each set unless theirs sets it already.
 
     Returns:
       The overlay, as the JSON object `GROK_CONFIG` takes: theirs, with `[models]
-      extra_headers` holding these over whatever it held.
+      extra_headers` holding these over whatever it held, and the model keys filled in.
     """
     try:
         held: object = json.loads(theirs) if theirs.strip() else {}
     except ValueError:
         held = {}
     overlay = cast("dict[str, Any]", held) if isinstance(held, dict) else {}
-    models = overlay.get("models")
-    models = cast("dict[str, Any]", models) if isinstance(models, dict) else {}
-    sent = models.get("extra_headers")
-    sent = cast("dict[str, Any]", sent) if isinstance(sent, dict) else {}
-    overlay["models"] = models | {"extra_headers": sent | dict(headers)}
+    held_models = overlay.get("models")
+    models_held = (
+        cast("dict[str, Any]", held_models) if isinstance(held_models, dict) else {}
+    )
+    named: dict[str, Any] = {
+        one: value for one, value in (models or {}).items() if not models_held.get(one)
+    }
+    if headers:
+        sent = models_held.get("extra_headers")
+        sent = cast("dict[str, Any]", sent) if isinstance(sent, dict) else {}
+        named["extra_headers"] = sent | dict(headers)
+    overlay["models"] = models_held | named
     return json.dumps(overlay)
 
 
@@ -1876,15 +1893,16 @@ class GrokBuildAgent(AgentBase):
         said = {k: v for k, v in os.environ.items() if k not in hushed} | added
         key = said.get(_KEY, "")
         speaks = said.get(_SPEAKS, "").strip()
-        if (
-            self.config.machine is None
-            and speaks == "messages"
-            and said.get(_AT)
-            and key
-        ):
+        if self.config.machine is None and speaks in _APIS and said.get(_AT) and key:
+            headers = (
+                {"x-api-key": key, "anthropic-version": _DATED}
+                if speaks == "messages"
+                else {}
+            )
             added["GROK_CONFIG"] = _overlaid(
                 said.get("GROK_CONFIG", ""),
-                {"x-api-key": key, "anthropic-version": _DATED},
+                headers,
+                {one: _routed(self.config.model, said)[0] for one in _AUXILIARY},
             )
         return added
 

@@ -598,6 +598,35 @@ def test_a_messages_gateway_is_sent_its_key_as_a_header(
     }
 
 
+def test_a_gateway_s_titles_and_suggestions_run_at_the_turn_s_own_model(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("GROK_GATEWAY_API_BACKEND", "responses")
+    monkeypatch.setenv("GROK_XAI_API_BASE_URL", "http://gw.example/v1")
+    monkeypatch.setenv("XAI_API_KEY", "test-key")
+    monkeypatch.setenv(
+        "GROK_CONFIG", json.dumps({"models": {"prompt_suggestion": "theirs"}})
+    )
+    spawned = spawning(monkeypatch, answers=_acp())
+    agent = _agent()
+    heard(agent)
+
+    overlay = json.loads(agent.environment()["GROK_CONFIG"])
+    _turn(agent.new(tmp_path))
+
+    named = option(spawned[0].args, "--model")
+    assert overlay["models"] == {
+        "session_summary": named,
+        "prompt_suggestion": "theirs",
+    }
+
+
+def test_no_overlay_is_said_without_a_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XAI_API_KEY", "test-key")
+
+    assert "GROK_CONFIG" not in _agent().environment()
+
+
 def test_a_gateway_model_is_declared_in_a_copy_of_grok_config_and_run_by_its_name(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
