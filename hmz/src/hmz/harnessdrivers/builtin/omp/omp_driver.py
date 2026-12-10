@@ -328,7 +328,7 @@ class OmpDriver:
         """Omp's sessions, which are pi's sessions under omp's own home.
 
         Read by pi's reader: omp keeps pi's log line for line in every record it reads.
-        Checked against `omp 18.2.8` (`"version": 3`).
+        Checked against `omp 19.4.10` (`"version": 3`).
         """
         return traces.collect(home, workspace, sessions, window, backend="omp")
 
