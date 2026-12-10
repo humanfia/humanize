@@ -46,10 +46,11 @@ pub const PROFILES: &[AgentProfile] = &[
         state_paths: &["~/.codex"],
     },
     // Settings, rules and login under one directory; the versions of the CLI itself, which
-    // it re-execs from, under another.
+    // it re-execs from, under another; and Grok Build's home, which is both for a
+    // `cursor-agent` Grok Build installed.
     AgentProfile {
         name: Cow::Borrowed("cursor-agent"),
-        state_paths: &["~/.cursor", "~/.local/share/cursor-agent"],
+        state_paths: &["~/.cursor", "~/.local/share/cursor-agent", "~/.grok"],
     },
     AgentProfile {
         name: Cow::Borrowed("dsh"),

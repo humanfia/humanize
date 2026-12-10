@@ -131,7 +131,7 @@ Each CLI writes its own credential files when running under the account:
 | `kimi` | `home/credentials`, `home/oauth` |
 | `pi` | `home/auth.json`, `home/auth.json.lock` |
 | `opencode`, `mimo` | `home/auth.json`, `home/mcp-auth.json` |
-| `cursor-agent` | `home/cli-config.json`, `config/cursor/auth.json`, `user/.cursor/auth.json` |
+| `cursor-agent` | `home/cli-config.json`, `config/cursor/auth.json`, `user/.cursor/auth.json`, `user/.grok/auth.json`, `user/.grok/mcp_credentials.json` |
 | `mcode` | `home/config.yaml`, `home/auth` |
 | `devin` | `home/credentials.toml` |
 | `dsh`, `omp`, `qwen`, `litellm` | None |
