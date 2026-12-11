@@ -26,7 +26,7 @@ from hmz.coganchor.agents import (
     Moment,
     Occasion,
     ReflectiveTool,
-    base,
+    session_process,
 )
 from hmz.coganchor.agents.watchdog import WATCHDOG
 from hmz.harnessdrivers.builtin.mcode.mcode_agent import (
@@ -348,7 +348,7 @@ def test_what_a_turn_let_go_of_leaves_saying_is_not_the_next_turns(
     mcode: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Not waited on longer than it takes to see the turn's pumps are still sitting in its pipes.
-    monkeypatch.setattr(base, "DRAIN_SECONDS", 0.5)
+    monkeypatch.setattr(session_process, "DRAIN_SECONDS", 0.5)
     read = "prompt = sys.stdin.read()\nnote(prompt)\n"
     mcode.install("mcode", MCODE.replace(read, read + ESCAPING, 1))
     session = MiniMaxCodeAgent(CONFIG).new()

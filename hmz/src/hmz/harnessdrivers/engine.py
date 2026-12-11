@@ -67,9 +67,6 @@ from hmz.coganchor.agents.acp import (
     _bridged as acp_bridged,  # pyright: ignore[reportPrivateUsage]
 )
 from hmz.coganchor.agents.base import (
-    _IN_SHAPE as IN_SHAPE,  # pyright: ignore[reportPrivateUsage] -- litellm's structured answer
-)
-from hmz.coganchor.agents.base import (
     DRAIN_SECONDS,
     KEEPING,
     WINDOW,
@@ -79,9 +76,6 @@ from hmz.coganchor.agents.base import (
     SessionBase,
     StreamSessionBase,
     identifying,
-)
-from hmz.coganchor.agents.base import (
-    _ended as ended,  # pyright: ignore[reportPrivateUsage]
 )
 from hmz.coganchor.agents.base import (
     _programs as programs,  # pyright: ignore[reportPrivateUsage]
@@ -125,6 +119,12 @@ from hmz.coganchor.agents.hooks import (
 )
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.coganchor.agents.schemas import strict
+from hmz.coganchor.agents.session import (
+    _IN_SHAPE as IN_SHAPE,  # pyright: ignore[reportPrivateUsage] -- litellm's structured answer
+)
+from hmz.coganchor.agents.session import (
+    _ended as ended,  # pyright: ignore[reportPrivateUsage]
+)
 from hmz.coganchor.agents.skills import SKILLS, Loaded, Skill
 from hmz.coganchor.agents.skills import shortened as shortened_skill
 from hmz.coganchor.agents.tools import Toolbox, serve
