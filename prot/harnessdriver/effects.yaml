@@ -103,6 +103,21 @@ env:
     - QWEN_CODE_SYSTEM_SETTINGS_PATH  # used by hmz's built-in qwen driver: where its system settings are moved
     - QWEN_CODE_SYSTEM_DEFAULTS_PATH  # used by hmz's built-in qwen driver: the same, of its system defaults
     - QWEN_CODE_TRUSTED_FOLDERS_PATH  # used by hmz's built-in qwen driver: the same, of its trusted folders
+    - ANTHROPIC_BASE_URL  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - ANTHROPIC_MODEL  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - ANTHROPIC_DEFAULT_FABLE_MODEL  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - ANTHROPIC_DEFAULT_OPUS_MODEL  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - ANTHROPIC_DEFAULT_SONNET_MODEL  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - ANTHROPIC_DEFAULT_HAIKU_MODEL  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - ANTHROPIC_SMALL_FAST_MODEL  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - CLAUDE_CODE_SUBAGENT_MODEL  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - CLAUDE_CODE_SUBAGENT_MODEL_FORCE  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - CLAUDE_CODE_USE_BEDROCK  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - CLAUDE_CODE_USE_VERTEX  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - CLAUDE_CODE_USE_FOUNDRY  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - CLAUDE_CODE_USE_MANTLE  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - CLAUDE_CODE_USE_ANTHROPIC_AWS  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
   write:
     - CLAUDE_CONFIG_DIR  # used by hmz's built-in claude driver: pointed at a virtual home
     - CLAUDE_SECURESTORAGE_CONFIG_DIR  # used by hmz's built-in claude driver: its credentials kept where the real home is
@@ -119,6 +134,12 @@ env:
     - CLAUDE_CODE_DISABLE_AUTO_MEMORY  # used by hmz's built-in claude driver
     - CLAUDE_CODE_DISABLE_BACKGROUND_TASKS  # used by hmz's built-in claude driver
     - CLAUDE_CODE_NO_MODEL_FALLBACK  # used by hmz's built-in claude driver
+    - ANTHROPIC_DEFAULT_OPUS_MODEL  # used by hmz's built-in claude driver: a family pointed at a gateway agent's own model
+    - ANTHROPIC_DEFAULT_SONNET_MODEL  # used by hmz's built-in claude driver: a family pointed at a gateway agent's own model
+    - ANTHROPIC_DEFAULT_HAIKU_MODEL  # used by hmz's built-in claude driver: a family pointed at a gateway agent's own model
+    - ANTHROPIC_SMALL_FAST_MODEL  # used by hmz's built-in claude driver: small requests pointed at a gateway agent's own model
+    - CLAUDE_CODE_SUBAGENT_MODEL  # used by hmz's built-in claude driver: subagents pointed at a gateway agent's own model
+    - CLAUDE_CODE_SUBAGENT_MODEL_FORCE  # used by hmz's built-in claude driver: subagents held to that model
     - CLAUDE_CODE_USE_GATEWAY  # used by hmz's built-in claude driver: a way through a gateway
     - ANTHROPIC_BASE_URL  # used by hmz's built-in claude, qwen, opencode and mimo drivers: a way's endpoint
     - CODEX_PROVIDER_URL  # used by hmz's built-in codex driver: a way through a gateway
