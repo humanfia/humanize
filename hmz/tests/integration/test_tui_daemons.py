@@ -56,6 +56,8 @@ from tests.integration.doubles_tui import (
     PATIENCE,
     RUNS,
     SIZE,
+    contains_wrapped,
+    install_claude,
     leaves,
     on,
     onto,
@@ -68,6 +70,7 @@ from tests.integration.doubles_tui import (
     stand_in,
     typed,
     until,
+    wrapped,
 )
 
 if TYPE_CHECKING:
@@ -92,6 +95,7 @@ def host(
     far = tmp_path / "far"
     far.mkdir()
     found = faked(far, monkeypatch)
+    install_claude(found.home / ".local" / "bin")
     # Written there as a run there writes it: under that machine's own home.
     project = found.home / "project"
     project.mkdir()
@@ -155,10 +159,10 @@ async def test_a_daemon_is_added_and_its_epics_listed_and_exported(
         # Its epics, by `@<name>`.
         await typed(pilot, "/epics @box")
         await on(pilot, RemoteEpics)
-        await shows(pilot, "Epics on box", "tidy the far project", "ralph")
+        await wrapped(pilot, "Epics on box", "tidy the far project", "ralph")
         # Said to be of no folder, never by the directory made for it (Section 17.3.1.1).
         said = await shows(pilot, "No folder · nowhere at all")
-        assert "tmpab12cd34" not in said
+        assert not contains_wrapped(said, made.name)
         pilot.app.save_screenshot("epics-box.svg", str(tmp_path))
 
         # And one brought here from its menu.
@@ -172,7 +176,7 @@ async def test_a_daemon_is_added_and_its_epics_listed_and_exported(
         await pilot.press(*f"{out}/", "enter")
         await pilot.click("#act-done")
         await on(pilot, RemoteEpics)
-        await shows(pilot, ".hmzepic")
+        await wrapped(pilot, ".hmzepic")
         (bundle,) = out.iterdir()
         with tarfile.open(bundle) as archive:
             assert any(name.endswith("epic.jsonl") for name in archive.getnames())
@@ -359,7 +363,7 @@ async def test_an_epic_is_started_on_another_daemon_and_steered_here(
         await opened(pilot)
         await typed(pilot, "/epics @box")
         await on(pilot, RemoteEpics)
-        await shows(pilot, "tidy the far project")
+        await wrapped(pilot, "tidy the far project")
 
         await pilot.press("n")
         await on(pilot, Starting)
@@ -419,9 +423,9 @@ async def test_a_chat_followed_on_another_daemon_is_not_this_directorys(
         made = await asyncio.to_thread(starts)
         await typed(pilot, "/epics @box")
         await on(pilot, RemoteEpics)
-        await shows(pilot, "hi far")
+        await wrapped(pilot, "hi far")
         # A chat going there is no epic of that daemon, and is listed as a chat to follow.
-        await shows(pilot, " · chat")
+        await wrapped(pilot, " · chat")
         await _menu(pilot, str(made["chat"]))
         assert "export" not in screen(pilot.app)
         await onto(pilot, "follow")

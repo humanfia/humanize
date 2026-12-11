@@ -173,6 +173,39 @@ def until(what: Callable[[], object], seconds: float = PATIENCE) -> bool:
     return bool(what())
 
 
+def login_shell(at: Path, *, profile: str = "") -> str:
+    """Write a stand-in login shell and return its path.
+
+    It runs the command from `-ilc <command>` or `-lc <command>` in the test's
+    environment after applying the stand-in profile.
+    """
+    at.write_text(f'#!/bin/sh\n{profile}\nexec /bin/sh -c "$2"\n')
+    at.chmod(0o700)
+    return str(at)
+
+
+def serve_tcp(
+    env: dict[str, str], under: Path, *, stderr: int | None = None
+) -> subprocess.Popen[str]:
+    """Start a headless loopback daemon with a stand-in login shell under `under`."""
+    return subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "hmz",
+            "daemon",
+            "serve",
+            "--listen",
+            "tcp://127.0.0.1:0",
+        ],
+        env={**env, "SHELL": login_shell(under / "login")},
+        stdout=subprocess.PIPE,
+        stderr=stderr,
+        text=True,
+        start_new_session=True,
+    )
+
+
 def written(workspace: Path, name: str, source: str) -> None:
     """Lays one flow out in `workspace`, where a run started by that name finds it."""
     from tests.integration.doubles_core import declare

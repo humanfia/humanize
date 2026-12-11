@@ -213,6 +213,8 @@ jobs:
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
               - hmz/tests/integration/*_reach*.py
+              - hmz/tests/integration/doubles_core.py
+              - hmz/tests/integration/doubles_daemon.py
               - hmz/tests/integration/doubles_ssh.py
             # The page's own modules, tested by node alone, its writes against the methods of
             # prot/daemon/openrpc.json.
