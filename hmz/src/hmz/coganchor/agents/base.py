@@ -815,6 +815,14 @@ class SessionBase(ABC):
         #: written under :attr:`_turn_guard`, with what a turn opens and closes on.
         self._nth_turn = 0
         self._turn_guard = threading.RLock()
+        #: How many asks have been tried here, each with as many tries as it is given: what a
+        #: backend keeps from one try for the next is kept for the tries of one ask, and an
+        #: ask taken here again -- a retry graph coming back to this place -- is another.
+        self._nth_ask = 0
+        #: What the last try of the ask now being tried failed of, as
+        #: `hmz.coganchor.backends.FAULTS` names it: "" before any has, and for a failure
+        #: nobody has a name for.
+        self._faulted = ""
         #: What each turn of this conversation may spend, where it has been told something
         #: other than what its agent was configured with, and None where it has not.
         self._budget: Budget | None = None
@@ -1961,6 +1969,8 @@ class SessionBase(ABC):
         from hmz.coganchor import nous
 
         again_ = nous.rule(at or self._agent.spec)
+        self._nth_ask += 1
+        self._faulted = ""
         last: subprocess.CalledProcessError | None = None
         # What the last failure was and what it is owed. A turn that has not failed yet is
         # owed what a turn has always been owed: the goes the place asked for, the place's
@@ -2024,6 +2034,7 @@ class SessionBase(ABC):
                 answer = self._trouble(failed, within=time.time() - started)
             else:
                 return
+            self._faulted = answer.fault
             # How many goes this failure is worth here, which the place and the failure
             # both have a say in: the place asks for as many as it asks for, the failure
             # floors that where another go is the whole answer, and a failure the same
