@@ -143,6 +143,10 @@ class _Spent(Exception):  # noqa: N818 -- not an error: a nous with no tries lef
 #: diagnostic -- and runs this long only where something outside it still holds one open.
 DRAIN_SECONDS = 5.0
 
+#: How often a wait on work in the background is looked at again for anything past its time,
+#: at most, in seconds: what is running changes as the wait goes on.
+OVERDUE_EVERY = 30.0
+
 
 #: What a turn's pumps hand it: each line as written, with whether it came from stderr; and
 #: None, once apiece, when a pump is done.
@@ -2550,6 +2554,14 @@ class SessionBase(ABC):
         backend that has to end its process between turns reaches for instead -- ending the
         process is not ending the conversation.
         """
+        with self._turn_guard:
+            if self._working and not self._cutting() and not self._agent._stopped:
+                # A turn under way ends with the conversation: cut off, so that nothing takes
+                # it again in a process of its own once this one is ended under it. Not where
+                # the agent is stopping, which ends every turn as stopped already. And a
+                # pause before another try is cut short, so that the try is not taken.
+                self._cut = "the session was closed"
+                self._waking.set()
         if self._started and not self._ended:
             self._ended = True
             self._fire(Moment.SESSION_END)
@@ -3609,7 +3621,11 @@ class StreamSessionBase(SessionBase):
             # on it for as long as anybody leaves the flow running. What the watchdog
             # ends is the process, which is what gives this the EOF it is owed -- and
             # the failure it then says instead of `exit status -15`.
-            with Watchdog(self, riding=lambda: self._proc) as watch:
+            with (
+                Watchdog(self, riding=lambda: self._proc) as watch,
+                contextlib.ExitStack() as aside,
+            ):
+                waiting = False
                 for line in proc.stdout:
                     # Every line, whether or not it turns into anything: a backend writing
                     # protocol nobody shows is a backend that has not wedged.
@@ -3661,6 +3677,16 @@ class StreamSessionBase(SessionBase):
                             yield event
                     if settled:
                         break
+                    # Asked after every line, since any line can start or end the wait: the
+                    # clock is stopped for as long as the agent is waiting on work of its own,
+                    # and starts again, where it was, once that work has ended.
+                    if self._aside() != waiting:
+                        waiting = not waiting
+                        if waiting:
+                            aside.enter_context(watch.held())
+                            aside.enter_context(self._overstaying())
+                        else:
+                            aside.close()
                 else:
                     # stdout ended instead: the agent is gone, and a turn it never answered is a
                     # failed turn rather than an empty one.
@@ -3906,6 +3932,96 @@ class StreamSessionBase(SessionBase):
         Returns:
           Whether to end the process before this turn, which is never by default: a backend
           with nothing on its command line that a flow can move has nothing to go stale.
+        """
+        return False
+
+    @contextlib.contextmanager
+    def _overstaying(self) -> Generator[None]:
+        """Looks over a wait on work the agent put in the background for anything past its time.
+
+        The watchdog's clock is stopped for that wait (:meth:`_aside`), so what a backend's
+        background work may not run past is answered by the backend: when the next of it is
+        due (:meth:`_due`), and what is done about what is (:meth:`_overdue`). Asked on a
+        thread of its own, by the wall clock, as often as the next due time needs and at
+        least every :data:`OVERDUE_EVERY` seconds, for the turn the wait is in and no other.
+
+        Yields:
+          Nothing, for as long as the wait lasts.
+        """
+        done = threading.Event()
+        turn = self._nth_turn
+
+        def looking() -> None:
+            while True:
+                due = self._due(time.time())
+                wait = (
+                    OVERDUE_EVERY if due is None else min(max(due, 0.0), OVERDUE_EVERY)
+                )
+                if done.wait(wait) or turn != self._nth_turn:
+                    return
+                self._overdue(time.time())
+
+        thread = threading.Thread(
+            target=looking, name=f"hmz-overdue-{self._agent.backend}", daemon=True
+        )
+        thread.start()
+        try:
+            yield
+        finally:
+            done.set()
+
+    def _due(self, now: float) -> float | None:
+        """How long until the next of the work this turn waits on is past its time.
+
+        Args:
+          now: The wall clock, in seconds since the epoch.
+
+        Returns:
+          Seconds, or None for nothing that ever is, which is every backend's by default.
+        """
+        del now
+        return None
+
+    def _overdue(self, now: float) -> None:
+        """Does what is done about work in the background past its time, which is nothing here.
+
+        Args:
+          now: The wall clock, in seconds since the epoch.
+        """
+        del now
+
+    def _cuts_after(
+        self, seconds: float, why: str, *, still: Callable[[], bool]
+    ) -> None:
+        """Cuts the turn now running off in `seconds`, unless it is over by then.
+
+        Args:
+          seconds: How long it has.
+          why: What it is cut off for.
+          still: Whether what it is cut off for holds still, asked then: a turn whose
+            reason went away in the meantime is left to go on.
+        """
+        turn = self._nth_turn
+
+        def cuts() -> None:
+            if still():
+                self._interrupts(why, turn=turn)
+
+        timer = threading.Timer(seconds, cuts)
+        timer.daemon = True
+        timer.start()
+
+    def _aside(self) -> bool:
+        """Whether the turn is waiting on work the agent itself put in the background.
+
+        A backend that answers once that work has ended is quiet until it does, and what it
+        is quiet for is a build or a run on another machine rather than a wedge: counted as
+        silence, a test suite that takes twenty minutes would have the healthy CLI waiting
+        on it killed. What still bounds such a turn is its budget.
+
+        Returns:
+          Whether to stop the watchdog's clock, which is never by default: a backend that
+          says nothing of work in the background has none this turn waits for.
         """
         return False
 

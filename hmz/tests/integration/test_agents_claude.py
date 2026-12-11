@@ -30,6 +30,7 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers.builtin.claude import claude_agent as driver
 from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
@@ -51,13 +52,31 @@ session = flags.get("--session-id") or flags.get("--resume") or "s-none"
 model = flags.get("--model")
 out({"type": "system", "subtype": "init", "session_id": session, "model": model,
      "permissionMode": flags.get("--permission-mode", "default"),
-     "slash_commands": ["compact", "config", "clear", "tidy"], "skills": ["tidy"]})
+     "slash_commands": ["compact", "config", "clear", "tidy"], "skills": ["tidy"],
+     "claude_code_version": os.environ.get("STANDIN_CLAUDE_VERSION", "2.1.345")})
 
 
 def result(text, error=False, output=3):
     out({"type": "result", "subtype": "success", "is_error": error, "session_id": session,
          "result": text, "usage": {"input_tokens": 5, "output_tokens": output},
          "modelUsage": {model: {"inputTokens": 5, "outputTokens": output}}})
+
+
+def background(*tasks, kind="local_bash", started=None):
+    at = int((time.time() if started is None else started) * 1000)
+    out({"type": "system", "subtype": "background_tasks_changed", "session_id": session,
+         "tasks": [{"task_id": one, "task_type": kind, "description": "dev server",
+                    "start_time": at} for one in tasks]})
+
+
+def asks():
+    # The turn's own thread sending a request to the model, as 2.1.339 on says it.
+    out({"type": "system", "subtype": "status", "status": "requesting", "session_id": session})
+
+
+def ended(task, status="completed"):
+    out({"type": "system", "subtype": "task_notification", "session_id": session,
+         "task_id": task, "status": status})
 
 
 registered = []
@@ -103,6 +122,205 @@ for line in sys.stdin:
         sys.exit(0)
     if said == "hang":
         out({"type": "assistant", "message": {"content": [{"type": "text", "text": "a"}]}})
+        time.sleep(600)
+    if said == "aside":
+        background("b1")
+        result("waiting on it")
+        time.sleep(5)
+        background()
+        out({"type": "assistant", "message": {"content": [{"type": "text", "text": "built"}]}})
+        result("built")
+        continue
+    if said in ("aside long", "aside stubborn"):
+        # A subagent in the background, which Claude Code puts no limit on. `aside long`
+        # stops it when told to, as 2.1.345 does: without a turn of its own, until told why.
+        background("b1", kind="local_agent")
+        result("waiting on it")
+        for heard in sys.stdin:
+            word = json.loads(heard)
+            if word.get("type") == "control_request":
+                note(json.dumps(word["request"]))
+                if said == "aside stubborn":
+                    continue
+                ended(word["request"]["task_id"], "stopped")
+                background()
+                out({"type": "control_response", "response": {
+                    "subtype": "success", "request_id": word["request_id"], "response": {}}})
+                continue
+            note(word["message"]["content"][0]["text"])
+            out({"type": "command_lifecycle", "state": "started",
+                 "command_uuid": word["uuid"]})
+            asks()
+            out({"type": "assistant", "message": {"content": [
+                {"type": "text", "text": "it was stopped"}]}})
+            result("stopped, and done")
+            break
+        continue
+    if said == "aside shell":
+        # A command in the background, which Claude Code stops at its own limit and answers
+        # for in a turn it starts by itself.
+        background("b1", started=time.time() - 3600)
+        result("waiting on it")
+        time.sleep(2)
+        ended("b1", "stopped")
+        background()
+        out({"type": "system", "subtype": "init", "session_id": session, "model": model})
+        asks()
+        out({"type": "assistant", "message": {"content": [
+            {"type": "text", "text": "claude stopped it"}]}})
+        result("claude stopped it")
+        continue
+    if said in ("aside race", "aside read"):
+        # The command ends while the model writes the last reply (`aside race`), whose end
+        # Claude then answers for in a turn of its own; or before it starts it (`aside read`).
+        background("b1")
+        result("started it")
+        if said == "aside read":
+            ended("b1")
+            background()
+            # Claude, idle, starts a turn of its own to answer for it.
+            out({"type": "system", "subtype": "init", "session_id": session, "model": model})
+        asks()
+        if said == "aside race":
+            ended("b1")
+            background()
+        out({"type": "assistant", "message": {"content": [{"type": "text", "text": "WAITING"}]}})
+        result("WAITING")
+        if said == "aside race":
+            out({"type": "system", "subtype": "init", "session_id": session, "model": model})
+            asks()
+            out({"type": "assistant", "message": {"content": [{"type": "text", "text": "DONE"}]}})
+            result("DONE")
+        continue
+    if said == "aside mid":
+        # The command ends while a tool of the turn runs: its end goes to the model with that
+        # tool's answer, and the turn ends on the reply to both.
+        background("b1")
+        ended("b1")
+        background()
+        out({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}})
+        asks()
+        out({"type": "assistant", "message": {"content": [{"type": "text", "text": "DONE"}]}})
+        result("DONE")
+        continue
+    if said == "aside tool":
+        # The command ends after a tool of the turn has answered, and before the request
+        # that carries both goes out.
+        background("b1")
+        out({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}})
+        ended("b1")
+        background()
+        asks()
+        out({"type": "assistant", "message": {"content": [{"type": "text", "text": "SEEN"}]}})
+        result("SEEN")
+        continue
+    if said == "aside pair":
+        # Two tasks end at once while Claude is idle: it answers both in one request, after
+        # an empty result of no request for the second (2.1.345).
+        background("b1", "b2")
+        result("waiting on them")
+        time.sleep(0.5)
+        ended("b1")
+        ended("b2")
+        background()
+        out({"type": "system", "subtype": "init", "session_id": session, "model": model})
+        result("")
+        out({"type": "system", "subtype": "init", "session_id": session, "model": model})
+        asks()
+        out({"type": "assistant", "message": {"content": [{"type": "text", "text": "BOTH"}]}})
+        result("BOTH")
+        continue
+    if said == "aside sub":
+        # A subagent's own command ends: told on the stream, and never put to the turn's
+        # own thread, which goes on waiting on the subagent.
+        background("b1", kind="local_agent")
+        result("waiting on it")
+        out({"type": "system", "subtype": "task_notification", "session_id": session,
+             "task_id": "b9", "status": "completed", "owned_by_subagent": True})
+        time.sleep(6)
+        ended("b1")
+        background()
+        out({"type": "system", "subtype": "init", "session_id": session, "model": model})
+        asks()
+        out({"type": "assistant", "message": {"content": [{"type": "text", "text": "done"}]}})
+        result("done")
+        continue
+    if said == "aside two":
+        # A subagent past its time beside a command that is not: stopping the one leaves the
+        # turn waiting on the other, however long past the grace that takes.
+        at = int(time.time() * 1000)
+        out({"type": "system", "subtype": "background_tasks_changed", "session_id": session,
+             "tasks": [{"task_id": "b1", "task_type": "local_agent", "description": "agent",
+                        "start_time": at},
+                       {"task_id": "b2", "task_type": "local_bash", "description": "build",
+                        "start_time": at}]})
+        result("waiting on them")
+        for heard in sys.stdin:
+            word = json.loads(heard)
+            if word.get("type") == "control_request":
+                note(json.dumps(word["request"]))
+                ended(word["request"]["task_id"], "stopped")
+                background("b2")
+                out({"type": "control_response", "response": {
+                    "subtype": "success", "request_id": word["request_id"], "response": {}}})
+                continue
+            note(word["message"]["content"][0]["text"])
+            out({"type": "command_lifecycle", "state": "started",
+                 "command_uuid": word["uuid"]})
+            asks()
+            result("the agent was stopped")
+            break
+        time.sleep(3)
+        ended("b2")
+        background()
+        out({"type": "system", "subtype": "init", "session_id": session, "model": model})
+        asks()
+        out({"type": "assistant", "message": {"content": [{"type": "text", "text": "all"}]}})
+        result("all done")
+        continue
+    if said == "aside costly":
+        background("b1")
+        result("waiting on it", output=100)
+        time.sleep(600)
+    if said == "aside ceiling":
+        background("b1")
+        out({"type": "assistant", "message": {"content": [{"type": "text", "text": "halfway"}]}})
+        result("API Error: Claude's response exceeded the 128000 output token maximum.",
+               error=True)
+        continue
+    if said == "aside forever":
+        background("b1")
+        out({"type": "assistant", "message": {"content": [
+            {"type": "text", "text": "waiting on it"}]}})
+        result("waiting on it")
+        time.sleep(600)
+    if said == "aside, then a word":
+        background("b1")
+        out({"type": "assistant", "message": {"content": [
+            {"type": "text", "text": "waiting on it"}]}})
+        result("waiting on it")
+        word = json.loads(sys.stdin.readline())
+        note(word["message"]["content"][0]["text"])
+        out({"type": "command_lifecycle", "state": "started", "command_uuid": word["uuid"]})
+        out({"type": "assistant", "message": {"content": [
+            {"type": "text", "text": "still building"}]}})
+        result("still building")
+        background()
+        out({"type": "assistant", "message": {"content": [{"type": "text", "text": "built"}]}})
+        result("built")
+        continue
+    if said == "aside a while, then hang":
+        background("b1")
+        result("waiting on it")
+        time.sleep(4)
+        background()
+        time.sleep(600)
+    if said == "aside, then hang":
+        background("b1")
+        result("waiting on it")
+        background()
         time.sleep(600)
     if said == "spend":
         for at in range(3):
@@ -153,7 +371,7 @@ for line in sys.stdin:
 
 @pytest.fixture
 def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
-    held = standins(tmp_path, monkeypatch)
+    held = standins(tmp_path, monkeypatch, "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS")
     held.install("claude", CLAUDE)
     return held
 
@@ -364,6 +582,221 @@ def test_a_turn_that_has_gone_silent_is_ended_by_the_watchdog(
 
     with pytest.raises(Failed):
         ClaudeCodeAgent(CONFIG).new()("hang")
+
+
+def test_a_turn_waiting_on_its_own_work_in_the_background_is_not_silent(
+    claude: Standins,
+) -> None:
+    setting("watchdog", value=1)
+
+    assert ClaudeCodeAgent(CONFIG).new()("aside") == "built"
+
+
+def test_a_turn_waiting_on_work_in_the_background_is_bounded_by_its_budget(
+    claude: Standins,
+) -> None:
+    session = ClaudeCodeAgent(CONFIG).new()
+    session.budget = Budget(seconds=1, when="immediately")
+
+    said = list(session.stream("aside forever"))
+
+    assert (said[-1].kind, said[-1].text) == ("result", "waiting on it")
+
+
+def test_a_turn_waiting_on_work_in_the_background_fails_on_its_budget_when_told_to(
+    claude: Standins,
+) -> None:
+    session = ClaudeCodeAgent(CONFIG).new()
+    session.budget = Budget(seconds=1, when="immediately", then="fail")
+
+    with pytest.raises(Unrecoverable):
+        session("aside forever")
+
+
+def test_a_word_put_in_while_work_runs_in_the_background_is_answered_in_the_turn(
+    claude: Standins,
+) -> None:
+    session = ClaudeCodeAgent(CONFIG).new()
+    said: list[Event] = []
+
+    for event in session.stream("aside, then a word"):
+        if event.text == "waiting on it":
+            session.interject("how is it going")
+        said.append(event)
+
+    assert said[-1].text == "built"
+    assert claude.said() == ["aside, then a word", "how is it going"]
+
+
+@pytest.fixture
+def briefly(monkeypatch: pytest.MonkeyPatch) -> None:
+    """How long work Claude Code puts no limit on may run, and then answer for it, in seconds."""
+    monkeypatch.setattr(driver, "_UNLIMITED_FOR", 0.5)
+    monkeypatch.setattr(driver, "_STOPPING", 2.0)
+
+
+def test_background_work_past_its_time_is_asked_to_stop_and_answered_for(
+    claude: Standins, briefly: None
+) -> None:
+    said = ClaudeCodeAgent(CONFIG).new()("aside long")
+
+    assert said == "stopped, and done"
+    heard = claude.said()
+    assert {"subtype": "stop_task", "task_id": "b1"} in [
+        json.loads(one) for one in heard if one.startswith("{")
+    ]
+    assert any('("dev server") was asked to stop' in one for one in heard)
+
+
+def test_a_command_in_the_background_is_left_to_claude_codes_own_limit(
+    claude: Standins, briefly: None
+) -> None:
+    said = ClaudeCodeAgent(CONFIG).new()("aside shell")
+
+    assert said == "claude stopped it"
+    assert not [one for one in claude.said() if "stop_task" in one]
+
+
+def test_background_work_that_will_not_stop_has_its_turn_cut_off(
+    claude: Standins, briefly: None
+) -> None:
+    started = time.monotonic()
+
+    said = list(ClaudeCodeAgent(CONFIG).new().stream("aside stubborn"))
+
+    assert said[-1].kind == "result"
+    assert time.monotonic() - started < 30
+
+
+def test_work_that_ends_as_the_last_reply_is_written_is_answered_for_in_the_turn(
+    claude: Standins,
+) -> None:
+    session = ClaudeCodeAgent(CONFIG).new()
+
+    assert session("aside race") == "DONE"
+    assert session("aside read") == "WAITING"
+    assert session("aside mid") == "DONE"
+    assert session("aside tool") == "SEEN"
+
+
+def test_tasks_ending_together_are_answered_for_in_the_turn(claude: Standins) -> None:
+    assert ClaudeCodeAgent(CONFIG).new()("aside pair") == "BOTH"
+
+
+def test_a_subagents_own_task_ending_does_not_end_the_wait(claude: Standins) -> None:
+    setting("watchdog", value=1)
+
+    assert ClaudeCodeAgent(CONFIG).new()("aside sub") == "done"
+
+
+def test_a_task_stopped_and_answered_for_cuts_nothing_off_after(
+    claude: Standins, briefly: None
+) -> None:
+    session = ClaudeCodeAgent(CONFIG).new()
+
+    said = list(session.stream("aside two"))
+
+    assert (said[-1].kind, said[-1].text, said[-1].cut) == ("result", "all done", "")
+
+
+def test_a_reply_held_for_work_in_the_background_counts_against_the_budget(
+    claude: Standins,
+) -> None:
+    session = ClaudeCodeAgent(CONFIG).new()
+    session.budget = Budget(output=50, when="immediately")
+    started = time.monotonic()
+
+    said = list(session.stream("aside costly"))
+
+    assert said[-1].kind == "result"
+    assert time.monotonic() - started < 30
+    assert session.spent().output >= 100
+
+
+def test_a_reply_at_the_output_ceiling_is_not_held_for_work_in_the_background(
+    claude: Standins,
+) -> None:
+    session = ClaudeCodeAgent(CONFIG).new()
+
+    said = list(session.stream("aside ceiling"))
+    session("one")
+
+    assert (said[-1].kind, said[-1].text) == ("result", "halfway")
+    assert said[-1].cut
+    # And what it left running is stopped, rather than held over the next turn.
+    assert '{"subtype": "stop_task", "task_id": "b1"}' in claude.said()
+
+
+def test_a_claude_too_old_to_say_what_it_runs_in_the_background_runs_without_it(
+    claude: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("STANDIN_CLAUDE_VERSION", "2.1.300")
+    agent = ClaudeCodeAgent(CONFIG)
+    session = agent.new()
+
+    notices = [one.text for one in session.stream("one") if one.kind == "notice"]
+    session("two")
+    # And every session after, which may take one turn and no more.
+    later = [one.text for one in agent.new().stream("three") if one.kind == "notice"]
+
+    assert any("2.1.300 does not say what it runs" in one for one in notices)
+    assert not any("does not say what it runs" in one for one in later)
+    started = list({one.pid: one for one in claude.calls("claude")}.values())
+    assert [one.env.get("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS") for one in started] == [
+        None,
+        "1",
+        "1",
+    ]
+
+
+def test_a_session_closed_while_its_turn_waits_does_not_take_the_turn_again(
+    claude: Standins,
+) -> None:
+    session = ClaudeCodeAgent(CONFIG).new()
+    ended: list[BaseException | None] = []
+
+    def runs() -> None:
+        try:
+            list(session.stream("aside forever"))
+        except BaseException as failed:  # noqa: BLE001 -- whatever ended it is the answer
+            ended.append(failed)
+        else:
+            ended.append(None)
+
+    turn = threading.Thread(target=runs)
+    turn.start()
+    while "aside forever" not in claude.said():
+        turn.join(0.05)
+    time.sleep(0.5)
+    session.close()
+    turn.join(30)
+
+    assert not turn.is_alive()
+    assert ended
+    assert len({one.pid for one in claude.calls("claude")}) == 1
+
+
+def test_a_wait_on_work_in_the_background_is_not_counted_twice_once_it_ends(
+    claude: Standins,
+) -> None:
+    setting("watchdog", value=1)
+    started = time.monotonic()
+
+    with pytest.raises(Failed):
+        ClaudeCodeAgent(CONFIG).new()("aside a while, then hang")
+
+    # Four seconds held, then the ladder from where the work ended (about three more): not
+    # the four held counted a second time on top.
+    assert time.monotonic() - started < 9
+
+
+def test_a_turn_whose_work_in_the_background_has_ended_is_watched_again(
+    claude: Standins,
+) -> None:
+    setting("watchdog", value=1)
+
+    with pytest.raises(Failed):
+        ClaudeCodeAgent(CONFIG).new()("aside, then hang")
 
 
 def test_a_turn_over_its_time_budget_fails_when_told_to(claude: Standins) -> None:

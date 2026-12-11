@@ -117,7 +117,7 @@ env:
     - WINDSURF_API_KEY  # used by hmz's built-in devin driver: Devin/Windsurf API key or session token read by devin acp
     - DEVIN_SESSION_STORE  # used by hmz's built-in devin driver: session storage backend (sqlite or files)
     - CLAUDE_CODE_DISABLE_AUTO_MEMORY  # used by hmz's built-in claude driver
-    - CLAUDE_CODE_DISABLE_BACKGROUND_TASKS  # used by hmz's built-in claude driver
+    - CLAUDE_CODE_DISABLE_BACKGROUND_TASKS  # used by hmz's built-in claude driver: only for a Claude Code older than 2.1.339
     - CLAUDE_CODE_NO_MODEL_FALLBACK  # used by hmz's built-in claude driver
     - CLAUDE_CODE_USE_GATEWAY  # used by hmz's built-in claude driver: a way through a gateway
     - ANTHROPIC_BASE_URL  # used by hmz's built-in claude, qwen, opencode and mimo drivers: a way's endpoint

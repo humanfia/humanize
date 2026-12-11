@@ -237,7 +237,7 @@ def test_a_session_is_one_process_started_as_print_over_stream_json(
     ):
         assert absent not in argv
     assert proc.cwd == str(tmp_path)
-    assert proc.environ["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
+    assert proc.environ["CLAUDE_CODE_NO_MODEL_FALLBACK"] == "1"
     assert proc.stdin is not None
     assert [one["message"]["content"][0]["text"] for one in proc.stdin.said] == [
         "first",
@@ -415,6 +415,181 @@ def test_a_turn_says_what_the_agent_did(
         ("text", "found it", ""),
     ]
     assert (events[-1].kind, events[-1].text) == ("result", "found it")
+
+
+def test_an_agent_sent_to_the_background_ends_with_its_task_not_its_launch(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    def detached(proc: Process, session: str) -> None:
+        for one in (
+            _assistant(
+                {
+                    "type": "tool_use",
+                    "id": "t2",
+                    "name": "Agent",
+                    "input": {"description": "dig", "run_in_background": True},
+                }
+            ),
+            {
+                "type": "system",
+                "subtype": "task_started",
+                "session_id": session,
+                "task_id": "a1",
+                "tool_use_id": "t2",
+                "is_backgrounded": True,
+                "task_type": "local_agent",
+            },
+            _background(session, "a1"),
+            {
+                "type": "user",
+                "message": {"content": [{"type": "tool_result", "tool_use_id": "t2"}]},
+            },
+            _assistant({"type": "text", "text": "launched it"}),
+            _result("launched it"),
+            {
+                "type": "system",
+                "subtype": "task_notification",
+                "session_id": session,
+                "task_id": "a1",
+                "tool_use_id": "t2",
+                "status": "completed",
+            },
+            _background(session),
+            _own(session),
+            _asks(),
+            _assistant({"type": "text", "text": "it dug"}),
+            _result("it dug"),
+        ):
+            proc.say(one)
+
+    claude.answers = [detached]
+    events = list(_agent().new(tmp_path).stream("go"))
+    assert [(one.kind, one.text) for one in events if one.kind != "tool"] == [
+        ("subagent", "Agent dig"),
+        ("text", "launched it"),
+        ("subagent-ends", "Agent dig"),
+        ("text", "it dug"),
+        ("result", "it dug"),
+    ]
+
+
+def _background(session: str, *tasks: str) -> dict[str, Any]:
+    """Claude's word on every task it runs in the background now."""
+    return {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "session_id": session,
+        "tasks": [{"task_id": one, "task_type": "local_bash"} for one in tasks],
+    }
+
+
+def _own(session: str) -> dict[str, Any]:
+    """A turn Claude starts by itself, as its `system/init` says it."""
+    return {"type": "system", "subtype": "init", "session_id": session}
+
+
+def _asks() -> dict[str, Any]:
+    """The turn's own thread asking the model something, as 2.1.339 on says it goes out."""
+    return {"type": "system", "subtype": "status", "status": "requesting"}
+
+
+def _ended(session: str, task: str) -> dict[str, Any]:
+    """Claude's word that a task it ran in the background has ended."""
+    return {
+        "type": "system",
+        "subtype": "task_notification",
+        "session_id": session,
+        "task_id": task,
+        "status": "completed",
+    }
+
+
+def _backgrounded(proc: Process, session: str) -> None:
+    """A command run in the background, as Claude 2.1.341 runs it.
+
+    A reply while it runs, then, once it has ended, a turn Claude starts by itself that ends
+    on the answer.
+    """
+    for one in (
+        _assistant(
+            {
+                "type": "tool_use",
+                "id": "t1",
+                "name": "Bash",
+                "input": {"command": "sleep 40", "run_in_background": True},
+            }
+        ),
+        _background(session, "b1"),
+        {
+            "type": "user",
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]},
+        },
+        _assistant({"type": "text", "text": "waiting for it"}),
+        _result("waiting for it"),
+        _ended(session, "b1"),
+        _background(session),
+        _own(session),
+        _asks(),
+        _assistant({"type": "text", "text": "DONE"}),
+        _result("DONE"),
+    ):
+        proc.say(one)
+
+
+def test_a_turn_whose_work_runs_in_the_background_ends_once_it_has_ended(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    claude.answers = [_backgrounded]
+    events = list(_agent().new(tmp_path).stream("go"))
+    assert [(one.kind, one.text) for one in events if one.kind != "tool"] == [
+        ("text", "waiting for it"),
+        ("text", "DONE"),
+        ("result", "DONE"),
+    ]
+
+
+def test_a_turn_waits_out_every_task_whatever_claude_says_between(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    def two(proc: Process, session: str) -> None:
+        for one in (
+            _background(session, "b1", "b2"),
+            _result("started both"),
+            _ended(session, "b1"),
+            _background(session, "b2"),
+            # The turn Claude starts by itself, named under an id hmz never gave.
+            {"type": "command_lifecycle", "command_uuid": "own", "state": "started"},
+            _asks(),
+            _assistant({"type": "text", "text": "one done"}),
+            _result("one done"),
+            _ended(session, "b2"),
+            _background(session),
+            _own(session),
+            _asks(),
+            _assistant({"type": "text", "text": "both done"}),
+            _result("both done"),
+        ):
+            proc.say(one)
+
+    claude.answers = [two]
+    session = _agent().new(tmp_path)
+    assert session("go") == "both done"
+
+
+def test_work_in_the_background_is_left_to_claude_and_to_whoever_runs_it(
+    spawner: Spawner,
+    claude: _Claude,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", raising=False)
+    _agent().new(tmp_path)("go")
+    # Taken away by somebody's own environment, it stays taken away: Humanize says nothing.
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "1")
+    _agent().new(tmp_path)("go")
+    left, kept = spawner.started
+    assert "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" not in left.environ
+    assert kept.environ["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
 
 
 def test_a_user_message_of_plain_text_is_read_past(

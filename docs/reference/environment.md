@@ -301,7 +301,8 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `HUMANIZE_WORKSPACE` | the same | the workspace as the target names it |
 | `HUMANIZE_AICHAN_LINK` | [Ai-chan](/user/ai-chan)'s conversation, which refuses to start without it | the path of her scoped link to the daemon |
 | the account's variables | every turn, sign-in, and model listing under an account | as the account holds them |
-| `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, `CLAUDE_CODE_NO_MODEL_FALLBACK` | every `claude` turn | `1` |
+| `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_NO_MODEL_FALLBACK` | every `claude` turn | `1` |
+| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | `claude` turns on a Claude Code older than 2.1.339, from the process after the one that said its version | `1` |
 | `GROK_FOLDER_TRUST` | every `grok` turn | `0` |
 | `DSH_PERMISSION_MODE`, `DSH_HOME` | every `dsh` turn | `danger-full-access`; the home Humanize keeps for the agent |
 | `PKG_NATIVE_CACHE_PATH` | `dsh` turns inside the sandbox | the sandbox's scratch directory |

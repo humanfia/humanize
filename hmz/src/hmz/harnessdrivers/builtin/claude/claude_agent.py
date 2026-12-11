@@ -44,7 +44,7 @@ from hmz.harnessdrivers.engine import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
 
     from pydantic import BaseModel
 
@@ -100,20 +100,79 @@ _WEB_TOOLS = ("WebSearch", "WebFetch")
 #: call was made under is what pairs the one that started with the result that ends it.
 _FLEET = ("Task", "Agent")
 
-#: What keeps a turn's work inside the turn. Claude sends a subagent or a command to the
-#: background when it likes and ends the turn at once, saying it will wait for them -- and the
-#: `result` that ends it is the turn Humanize is holding over, so what the agent went on to
-#: find would land after its flow had read the answer and moved on. Set, the same subagents
-#: run, several to one message as before, and the turn ends when they have. And a turn the
+#: What a turn runs with, which nothing else outranks. Work Claude sends to the background --
+#: a command it is asked to run there, one that outlives its timeout, a subagent -- is left to
+#: it: the turn is waited out instead, Claude's reply while that work runs read as a step of
+#: the turn and what it says once the work has ended as the rest of it, so that what the
+#: agent went on to find lands in the answer the flow reads (:meth:`ClaudeCodeSession._read`).
+#: Taking the background away, as was done here before, has a command that outlives the
+#: timeout killed rather than kept, and an agent that wants to wait polling with `sleep`
+#: instead of being told when its work is done. And a turn the
 #: provider refuses stays refused on the model asked for, rather than Claude answering it
 #: quietly on another: Humanize falls back only where `agent.spec` says a turn may move to.
 #: And a fresh session remembers nothing of the last: the `projects/` it shares with the run's
 #: other sessions keeps transcripts to resume, not notes Claude would read into the next one.
 _TURN_ENV = {
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
-    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
     "CLAUDE_CODE_NO_MODEL_FALLBACK": "1",
 }
+
+#: The kinds of task Claude Code puts a time limit on itself, in a session nobody is at: a
+#: command in the background (2.1.285 and later stop one at 30 minutes, or at the `timeout`
+#: the model asks for up to 2 hours, which `BASH_MAX_TIMEOUT_MS` raises) and a Monitor watch.
+#: Claude is told when it does, and answers for it, so Humanize leaves them to it.
+_LIMITED = frozenset({"local_bash", "monitor", "monitor_mcp"})
+
+#: How long Humanize lets any other task in the background run -- a subagent, a workflow --
+#: before it asks Claude Code to stop it, in seconds from when the task started: the most
+#: Claude Code itself lets a command run there, and ten minutes beside.
+_UNLIMITED_FOR = 7800.0
+
+#: How long a turn whose background work was asked to stop waits for Claude to answer for it
+#: before the turn is cut off, in seconds.
+_STOPPING = 600.0
+
+#: What a request Humanize sends to stop a task is named by, before the task's id.
+_STOPPING_TASK = "hmz-stop-"
+
+#: The oldest Claude Code known to say what it runs in the background
+#: (`system/background_tasks_changed`), which a turn waiting it out needs: one older is run
+#: with that work turned off, as it was before.
+_TELLS_BACKGROUND = (2, 1, 339)
+
+#: A length of time in the units it is said in, longest first: seconds to an hour, and to a
+#: minute.
+_UNITS = ((3600, "h"), (60, "min"))
+
+
+def _spoken(seconds: float) -> str:
+    """A length of time as a person would say it: `2 h`, `90 min`, `3 s`."""
+    for unit, named in _UNITS:
+        if seconds >= unit and (named != "h" or not seconds % unit):
+            return f"{seconds / unit:g} {named}"
+    return f"{seconds:g} s"
+
+
+def _version(said: str) -> tuple[int, ...]:
+    """A Claude Code version as numbers, `2.1.345` as `(2, 1, 345)`; `()` for none."""
+    parts = re.findall(r"\d+", said.split("-", 1)[0])
+    return tuple(int(one) for one in parts[:3])
+
+
+@dataclass(frozen=True, slots=True)
+class _Task:
+    """One task Claude says it runs in the background.
+
+    Attributes:
+      kind: Its `task_type`: `local_bash`, `local_agent`, `local_workflow`, ...
+      started: When it started, in seconds since the epoch, or 0.0 where Claude did not say.
+      named: What it says it is.
+    """
+
+    kind: str
+    started: float
+    named: str
+
 
 _ALLOWED_TOOLS_MAX = 32
 
@@ -716,6 +775,31 @@ class ClaudeCodeSession(StreamSessionBase):
         #: Whether the turn's prompt was taken into a turn Claude started by itself, whose
         #: `result` is then the only answer it gets and is not its own.
         self._merged = False
+        #: What Claude says it is running in the background now, by its id for each task:
+        #: every `background_tasks_changed` names all of them, so each replaces the last.
+        self._background: dict[str, _Task] = {}
+        #: The tasks whose end Claude has been told of since it last asked the model anything:
+        #: it answers for each in a turn it starts by itself, which is this turn's.
+        self._unread: set[str] = set()
+        #: The calls of `Agent` sent to the background: such a call answers that the agent
+        #: was launched, and the agent's run ends with its task rather than with that answer.
+        self._detached: set[str] = set()
+        #: The tasks asked to stop for running past their time, each asked once.
+        self._stopped: set[str] = set()
+        #: Whether this turn's reply came with work still running in the background: the
+        #: answer is then the reply Claude gives once all of it has ended, and what it says
+        #: and does until then is this turn's.
+        self._held = False
+        #: What the replies held for that cost, by model and by kind, which the answer is
+        #: charged with: counted as each lands, so that a budget sees them as they do.
+        self._held_tokens: Counter[str] = Counter()
+        self._held_spent = Usage()
+        #: Whether Claude is asking the model something now, between a request's start and
+        #: the reply it ends on: a wait on work in the background is no wait then.
+        self._requesting = False
+        #: Whether the process up was started without work in the background, for a Claude
+        #: Code too old to say what it runs there (:meth:`ClaudeCodeAgent.mutes`).
+        self._muted = False
         #: Whether it has been said that Claude is running another model than it was told.
         self._substituted = False
         #: The agents this turn has started of its own, by the id of the call that started
@@ -783,8 +867,13 @@ class ClaudeCodeSession(StreamSessionBase):
         return ["--session-id", str(uuid.uuid4())]
 
     def _environment(self) -> dict[str, str]:
-        """What the turn runs with, plus :data:`_TURN_ENV`, which nothing else outranks."""
-        return {**super()._environment(), **_TURN_ENV}
+        """What the turn runs with, plus :data:`_TURN_ENV`, which nothing else outranks.
+
+        And without work in the background, for a Claude Code too old to say what it runs
+        there (:data:`_TELLS_BACKGROUND`): a turn could not wait that work out.
+        """
+        muted = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"} if self._mute() else {}
+        return {**super()._environment(), **_TURN_ENV, **muted}
 
     def _command(self) -> list[str]:
         """Builds the ``claude --print`` that reads turns from stdin and says events on stdout.
@@ -1070,6 +1159,11 @@ class ClaudeCodeSession(StreamSessionBase):
         self._reaching, self._announced, self._worded = {}, set(), []
         self._answering = False
         self._ticket, self._lifecycle, self._ours, self._merged = "", False, None, False
+        self._background, self._held = {}, False
+        self._unread, self._detached, self._stopped = set(), set(), set()
+        self._held_tokens, self._held_spent = Counter(), Usage()
+        self._requesting = False
+        self._muted = self._mute()
         self._at = self.effort
         self._modeled = self._agent.config.model
         self._offering = self._telling
@@ -1148,6 +1242,125 @@ class ClaudeCodeSession(StreamSessionBase):
             config.fence is not None and not config.fence.online
         )
 
+    def _charged(
+        self, tokens: dict[str, int], risen: Usage
+    ) -> tuple[dict[str, int], Usage]:
+        """What the reply ending the turn cost, with what the replies held before it did.
+
+        Args:
+          tokens: What the reply ending it spent, per model.
+          risen: The same by kind, as :meth:`_spent` read it.
+
+        Returns:
+          The turn's, per model and by kind; the held replies' are counted already.
+        """
+        risen = self._settle(risen) + self._held_spent
+        tokens = dict(Counter(tokens) + self._held_tokens)
+        self._held_tokens, self._held_spent = Counter(), Usage()
+        return tokens, risen
+
+    def _due(self, now: float) -> float | None:
+        """How long until a task in the background this turn waits on runs past its time.
+
+        Only one Claude Code puts no limit on itself (:data:`_LIMITED`): a subagent, a
+        workflow. A command or a watch is stopped by Claude Code at its own limit, and Claude
+        answers for it, which is what ends the wait.
+
+        Args:
+          now: The wall clock, in seconds since the epoch.
+
+        Returns:
+          Seconds, or None for no such task.
+        """
+        left = [
+            one.started + _UNLIMITED_FOR - now
+            for task, one in dict(self._background).items()
+            if one.kind not in _LIMITED and one.started and task not in self._stopped
+        ]
+        return min(left, default=None)
+
+    def _overdue(self, now: float) -> None:
+        """Asks Claude Code to stop each task past its time, and tells Claude why.
+
+        A task stopped from outside gets no turn of Claude's own, so Claude is told, as Claude
+        Code tells it when its own limit stops a command, and the turn ends on what it
+        answers -- or is cut off :data:`_STOPPING` later, where it does not.
+
+        Args:
+          now: The wall clock, in seconds since the epoch.
+        """
+        turn = self._nth_turn
+        past = {
+            task: one
+            for task, one in dict(self._background).items()
+            if one.kind not in _LIMITED
+            and one.started
+            and one.started + _UNLIMITED_FOR <= now
+            and task not in self._stopped
+        }
+        if not past or not self._held:
+            return
+        self._stops(past)
+        named = ", ".join(
+            f'"{one.named}"' if one.named else task for task, one in past.items()
+        )
+        hours = _spoken(_UNLIMITED_FOR)
+        self._narrates(
+            f"background work ran past {hours} and was asked to stop: {named}"
+        )
+        self._cuts_after(
+            _STOPPING,
+            f"background work ran past {hours} and did not end",
+            still=lambda: any(task in self._background for task in past),
+        )
+        if turn != self._nth_turn or not self._held:
+            return  # the turn ended while it was being stopped: nothing is owed to it now
+        with contextlib.suppress(RuntimeError):
+            self.interject(
+                f"Your background work ({named}) was asked to stop: it ran past {hours}, "
+                "the longest work runs in the background here. Say what came of it, and "
+                "finish."
+            )
+
+    def _stops(self, tasks: Iterable[str]) -> None:
+        """Asks Claude Code to stop each of `tasks` not asked already.
+
+        Args:
+          tasks: The tasks, by Claude Code's id for each.
+        """
+        for task in tasks:
+            if task in self._stopped:
+                continue
+            self._stopped.add(task)
+            with contextlib.suppress(RuntimeError):
+                self._send(
+                    json.dumps(
+                        {
+                            "type": "control_request",
+                            "request_id": f"{_STOPPING_TASK}{task}",
+                            "request": {"subtype": "stop_task", "task_id": task},
+                        }
+                    )
+                    + "\n"
+                )
+
+    def _aside(self) -> bool:
+        """Whether this turn has replied and is waiting on work Claude runs in the background.
+
+        Returns:
+          Whether a reply is held for work that is running still.
+        """
+        return (
+            self._held
+            and bool(self._background)
+            and not self._unread
+            and not self._requesting
+        )
+
+    def _mute(self) -> bool:
+        """Whether a process started now runs without work in the background."""
+        return isinstance(self._agent, ClaudeCodeAgent) and self._agent.mutes()
+
     def _stale(self) -> bool:
         """Whether the process up was started for something this turn is no longer.
 
@@ -1176,6 +1389,8 @@ class ClaudeCodeSession(StreamSessionBase):
         """
         if self._at is not None and self._at != self.effort:
             return True
+        if self._muted != self._mute():
+            return True  # found too old to say what it runs in the background
         if self._modeled is not None and self._modeled != self._agent.config.model:
             return True
         if self._gated is not None and self._gated != self._hooking():
@@ -1807,12 +2022,49 @@ class ClaudeCodeSession(StreamSessionBase):
                 str(said.get("parent_tool_use_id") or ""),
             )
         elif (
+            said.get("type") == "system"
+            and said.get("subtype") == "status"
+            and said.get("status") == "requesting"
+        ):
+            # The turn's own thread asking the model, as the request goes out (2.1.339 on; a
+            # subagent's requests are not said here): with every task's end Claude was told
+            # of so far, which are read, and with an answer on its way.
+            self._unread.clear()
+            self._requesting = True
+        elif (
             said.get("type") == "system" and said.get("subtype") == "task_notification"
         ):
             # A task of an earlier turn has ended. Read into whatever turn is open, and
             # otherwise the start of one of Claude's own.
             if self._lifecycle and self._ours is None:
                 self._ours = False
+            # Owed an answer from Claude until it next asks the model anything, which is
+            # where it reads of it. Not a subagent's own task, which that agent answers for
+            # and which the turn's thread may never ask the model about.
+            if (
+                (task := str(said.get("task_id") or ""))
+                and not said.get("owned_by_subagent")
+                and task not in self._stopped
+            ):
+                # Nor one stopped from here, which Claude gets no turn of its own for.
+                self._unread.add(task)
+            if (launched := str(said.get("tool_use_id") or "")) in self._detached:
+                # An agent sent to the background, whose run ends here rather than when its
+                # call answered that it was launched.
+                self._detached.discard(launched)
+                if was := self._fleet.pop(launched, ""):
+                    yield Event(kind="subagent-ends", text=was, whose=launched)
+        elif said.get("type") == "control_response" and str(
+            cast("dict[str, Any]", said.get("response") or {}).get("request_id") or ""
+        ).startswith(_STOPPING_TASK):
+            # What Claude Code made of being asked to stop a task: said where it would not.
+            answered = cast("dict[str, Any]", said.get("response") or {})
+            if answered.get("subtype") != "success":
+                task = str(answered.get("request_id"))[len(_STOPPING_TASK) :]
+                why = str(answered.get("error") or "no reason given")
+                yield Event(
+                    kind="notice", text=f"Claude Code did not stop {task}: {why}"
+                )
         elif said.get("type") == "control_request":
             # Claude waits on the answer, so one left unanswered is a turn that never ends.
             self._answer(said)
@@ -1853,6 +2105,24 @@ class ClaudeCodeSession(StreamSessionBase):
                         self._answering = True
                     yield Event(kind="took", text=words)
         elif said.get("type") == "system" and said.get("session_id"):
+            if said.get("subtype") == "background_tasks_changed":
+                # Every task Claude runs in the background now, all of them each time.
+                tasks: list[Any] = list(said.get("tasks") or [])
+                self._background = {
+                    str(one.get("task_id") or ""): _Task(
+                        kind=str(one.get("task_type") or ""),
+                        started=float(one.get("start_time") or 0) / 1000,
+                        named=str(one.get("description") or ""),
+                    )
+                    for one in (
+                        cast("dict[str, Any]", each)
+                        for each in tasks
+                        if isinstance(each, dict)
+                    )
+                }
+            elif said.get("subtype") == "task_started" and said.get("is_backgrounded"):
+                if (launched := str(said.get("tool_use_id") or "")) in self._fleet:
+                    self._detached.add(launched)
             # Noted, not taken: this is the first line out, said before anything can go
             # wrong, and a session is only opened by a turn that lands in it. But the run's
             # from here, whose log this is from its first line whether or not the turn lands.
@@ -1869,7 +2139,28 @@ class ClaudeCodeSession(StreamSessionBase):
                 instead := self._declined(str(said.get("permissionMode") or ""))
             ):
                 yield Event(kind="notice", text=instead)
+            if (
+                said.get("subtype") == "init"
+                and (version := _version(str(said.get("claude_code_version") or "")))
+                and version < _TELLS_BACKGROUND
+                and isinstance(self._agent, ClaudeCodeAgent)
+                and self._agent.muted()
+            ):
+                # Too old to say what it runs in the background: from its next process on, in
+                # every session of the agent's, run without that work, as before, rather than
+                # end turns on "waiting for it". Said once, as found.
+                yield Event(
+                    kind="notice",
+                    text=f"Claude Code {said.get('claude_code_version')} does not say what it "
+                    "runs in the background: work in the background is turned off from its "
+                    "next process; 2.1.339 or later keeps it",
+                )
         elif said.get("type") == "result":
+            if self._held:
+                # A reply Claude gave once work in the background ended: read as any reply of
+                # ours is, and so held again below while any of that work is running still,
+                # and otherwise the answer, at what the whole of the turn spent.
+                self._held, self._ours = False, True
             if self._lifecycle and not self._ours:
                 # The end of a turn Claude started by itself: what it cost is this session's,
                 # and what it said is nobody's answer.
@@ -1889,8 +2180,28 @@ class ClaudeCodeSession(StreamSessionBase):
                         fault="contended",
                     )
                 return
+            self._requesting = False
+            if (
+                (self._background or self._unread)
+                and not _ceiling(said)
+                and not _result_failure(said)
+            ):
+                # A reply with work still in the background, or with the end of some of it not
+                # read yet, which the turn waits out: what Claude does when that work ends is
+                # this turn's, and so shown as ours. What the reply cost is counted now, as
+                # it lands, so that a budget sees it; the answer is charged with it.
+                tokens, risen = self._spent(said)
+                self._held_tokens.update(tokens)
+                self._held_spent = self._held_spent + self._settle(risen)
+                self._held, self._ours = True, True
+                return
             self._ours = None
             self._answering = False
+            if self._background:
+                # Work in the background a turn ending on a ceiling or a failure does not wait
+                # out: stopped, so that the next turn neither waits on it nor ends on it.
+                self._stops(self._background)
+                self._background, self._unread = {}, set()
             worded, self._worded = "\n".join(self._worded).strip(), []
             # A turn cut short rather than a turn failed: it lands, as any other does, on
             # what the agent had said by then.
@@ -1899,8 +2210,7 @@ class ClaudeCodeSession(StreamSessionBase):
                 # Claude has emitted `subtype: success` with `is_error: true`, so neither
                 # field is sufficient alone. The remaining reasons also guard a malformed
                 # success result that arrives while Claude is still asking to use a tool.
-                tokens, risen = self._spent(said)
-                risen = self._settle(risen)
+                tokens, risen = self._charged(*self._spent(said))
                 yield Event(
                     kind="failed",
                     text=failure,
@@ -1910,8 +2220,7 @@ class ClaudeCodeSession(StreamSessionBase):
                 return
             if self._named is not None:
                 self._adopt(self._named)  # a turn has landed, so the session is open
-            tokens, risen = self._spent(said)
-            risen = self._settle(risen)
+            tokens, risen = self._charged(*self._spent(said))
             # The turn is over, so what it reached for is nothing the next one has to know
             # about: a session takes thousands of turns, and these would grow with all of them.
             self._reaching, self._announced = {}, set()
@@ -1958,6 +2267,8 @@ class ClaudeCodeSession(StreamSessionBase):
                 if part.get("type") != "tool_result":
                     continue
                 marked = str(part.get("tool_use_id") or "")
+                if marked in self._detached:
+                    continue  # launched, not ended: its task's end is the agent's
                 if was := self._fleet.pop(marked, ""):
                     yield Event(kind="subagent-ends", text=was, whose=marked)
 
@@ -2294,12 +2605,34 @@ class ClaudeCodeAgent(AgentBase):
         #: The accounts found to forbid `bypassPermissions`, by name: one refusal is the whole
         #: cost of finding out, rather than one per process started.
         self._declining: set[str] = set()
+        #: And those whose Claude Code was found too old to say what it runs in the
+        #: background (:data:`_TELLS_BACKGROUND`), which every session's next process is then
+        #: started without: a session that takes one turn would otherwise never be.
+        self._unheard: set[str] = set()
         self._noting = threading.Lock()
 
     def declines(self) -> bool:
         """Whether the account this agent is on now is known to forbid `bypassPermissions`."""
         with self._noting:
             return self.node().name in self._declining
+
+    def mutes(self) -> bool:
+        """Whether this agent's account runs a Claude Code too old to tell its tasks."""
+        with self._noting:
+            return self.node().name in self._unheard
+
+    def muted(self) -> bool:
+        """Notes that the account this agent is on now runs a Claude Code that old.
+
+        Returns:
+          Whether this is the first anybody has heard of it, and so something to say.
+        """
+        account = self.node().name
+        with self._noting:
+            if account in self._unheard:
+                return False
+            self._unheard.add(account)
+            return True
 
     def declined(self) -> bool:
         """Notes that the account this agent is on now forbids `bypassPermissions`.
