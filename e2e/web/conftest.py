@@ -33,6 +33,11 @@ def _priced() -> None:
     """Overrides `e2e`'s: no price list is fetched."""
 
 
+@pytest.fixture(autouse=True)
+def _loops_installed() -> None:
+    """Overrides `e2e`'s: no flow is fetched here; the `loops` fixture stands them in."""
+
+
 @pytest.fixture
 def loops(_humanize_home: None) -> None:
     """The stand-in loops, where the flows installed out of `official` are kept.
