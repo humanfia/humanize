@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 import pytest
 from pydantic import BaseModel
 
+from hmz.coganchor import nous
 from hmz.coganchor.agents import (
     Budget,
     Event,
@@ -44,11 +45,28 @@ if TYPE_CHECKING:
 CONFIG = ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")
 
 CLAUDE = r"""
-import subprocess, time
+import subprocess, time, uuid
 
 note()
 session = flags.get("--session-id") or flags.get("--resume") or "s-none"
 model = flags.get("--model")
+kept = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or
+                    pathlib.Path.home() / ".claude") / "projects" / "here"
+beside = pathlib.Path(sys.argv[0]).parent
+if "--fork-session" in flags and not (beside / "forks back").exists():
+    session = "fork-of-" + session  # a conversation of its own, as Claude names a fork
+    # Which starts as a copy of its parent's, under the same uuids, as 2.1.345's does.
+    if (kept / (flags["--resume"] + ".jsonl")).exists():
+        (kept / (session + ".jsonl")).write_text(
+            (kept / (flags["--resume"] + ".jsonl")).read_text())
+if "--resume" in flags and (beside / "slow").exists():
+    time.sleep(30)  # a resume that takes its time to come up
+if "--resume" in flags and "--fork-session" not in flags and (beside / "strict").exists() and (
+    (beside / "refuses").exists() or not (kept / (session + ".jsonl")).exists()
+):
+    # As 2.1.345 answers a `--resume` of a conversation it cannot find, before anything else.
+    print("No conversation found with session ID: " + session, file=sys.stderr, flush=True)
+    sys.exit(1)
 out({"type": "system", "subtype": "init", "session_id": session, "model": model,
      "permissionMode": flags.get("--permission-mode", "default"),
      "slash_commands": ["compact", "config", "clear", "tidy"], "skills": ["tidy"]})
@@ -95,6 +113,10 @@ for line in sys.stdin:
         continue
     said = held["message"]["content"][0]["text"]
     note(said)
+    if said.startswith("Your last reply was cut off"):
+        # Told to carry on with the ask its conversation holds: the last one written down.
+        said = [json.loads(one) for one in (kept / (session + ".jsonl")).read_text().splitlines()
+                if json.loads(one)["type"] == "user"][-1]["message"]["content"][0]["text"]
     if said == "crash":
         print("claude: something broke", file=sys.stderr, flush=True)
         sys.exit(3)
@@ -104,6 +126,58 @@ for line in sys.stdin:
     if said == "hang":
         out({"type": "assistant", "message": {"content": [{"type": "text", "text": "a"}]}})
         time.sleep(600)
+    if said.startswith("drop"):
+        # Loses the connection as many times as `drops` beside this stand-in says, and
+        # answers after that: `drop` once the model has answered, `drop silent` once it has
+        # but before that answer is said on stdout, `drop early` before it has (Claude still
+        # writes the failed request in, as a message of its own), `drop unkept` with nothing
+        # written down, and `drop unwritten` with only Claude's own lines written. Each
+        # message costs 10 in and 5 out, and a resumed conversation's totals go on from what
+        # it had cost, as 2.1.345's do: from the `cost-state` a process ending writes down.
+        drops = beside / "drops"
+        left = int(drops.read_text()) if drops.exists() else 0
+        written = kept / (session + ".jsonl")
+        before = len(written.read_text().splitlines()) if written.exists() else 0
+        lines = [{"type": "user", "message": {"content": [{"type": "text", "text": said}]}}]
+        if said == "drop early":
+            message = {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error"}]}
+            out({"type": "assistant", "error": "server_error", "message": message})
+            lines.append({"type": "assistant", "message": message})
+        else:
+            message = {"id": "m%d" % before, "model": model, "content": [
+                {"type": "text", "text": "halfway"}],
+                "usage": {"input_tokens": 10, "output_tokens": 5}}
+            if said != "drop silent" or not left:
+                out({"type": "assistant", "message": message})
+            lines.append({"type": "assistant", "message": message} if said != "drop unwritten"
+                         else {"type": "api-request-route"})
+        if said != "drop unkept":
+            kept.mkdir(parents=True, exist_ok=True)
+            with written.open("a") as held:
+                for line in lines:
+                    held.write(json.dumps({**line, "uuid": str(uuid.uuid4())}) + "\n")
+        answered = sum(1 for one in written.read_text().splitlines()
+                       if json.loads(one)["type"] == "assistant"
+                       and json.loads(one)["message"]["model"] != "<synthetic>"
+                       ) if written.exists() else 1
+        if left:
+            drops.write_text(str(left - 1))
+            if (beside / "rejects").exists():
+                # The API refusing the request the conversation makes, rather than the
+                # connection failing: made again, in it, it would be refused again.
+                print("API Error: 400 prompt is too long", file=sys.stderr, flush=True)
+                sys.exit(1)
+            if said != "drop unkept":
+                with written.open("a") as held:
+                    held.write(json.dumps({"type": "cost-state", "modelUsage": {model: {
+                        "inputTokens": 10 * answered, "outputTokens": 5 * answered}}}) + "\n")
+            print("API Error: Connection error. (ECONNRESET)", file=sys.stderr, flush=True)
+            sys.exit(1)
+        out({"type": "result", "subtype": "success", "is_error": False, "session_id": session,
+             "result": "done in " + session, "usage": {"input_tokens": 10, "output_tokens": 5},
+             "modelUsage": {model: {"inputTokens": 10 * answered,
+                                    "outputTokens": 5 * answered}}})
+        continue
     if said == "spend":
         for at in range(3):
             out({"type": "assistant", "message": {"id": "m%d" % at, "content": [
@@ -364,6 +438,181 @@ def test_a_turn_that_has_gone_silent_is_ended_by_the_watchdog(
 
     with pytest.raises(Failed):
         ClaudeCodeAgent(CONFIG).new()("hang")
+
+
+def _tries(claude: Standins) -> list[tuple[str | None, str | None]]:
+    """What each process of `claude` was started holding: `--session-id` and `--resume`."""
+    started = {one.pid: one for one in claude.calls("claude")}.values()
+    return [(one.flag("--session-id"), one.flag("--resume")) for one in started]
+
+
+def _dropping(claude: Standins, times: int) -> None:
+    """Has the stand-in lose its connection `times` times, and hold resumes to what it kept."""
+    (claude.bin / "drops").write_text(str(times))
+    (claude.bin / "strict").write_text("")
+
+
+def test_an_opening_turn_the_model_had_worked_on_is_tried_again_in_its_conversation(
+    claude: Standins,
+) -> None:
+    _dropping(claude, 1)
+    session = ClaudeCodeAgent(CONFIG).new()
+
+    answer = session("drop")
+
+    (opened, _), again = _tries(claude)
+    assert again == (None, opened)
+    assert answer == f"done in {opened}"
+    assert session.id == opened
+    # Two messages of 10 in and 5 out: Claude's totals on resuming carry the first, which
+    # was counted as it came.
+    assert (session.spent().input, session.spent().output) == (20, 10)
+    # Told to carry on rather than asked again, which the conversation holds already.
+    heard = claude.said()
+    assert heard.count("drop") == 1
+    assert any(one.startswith("Your last reply was cut off") for one in heard)
+
+
+def test_an_opening_turn_the_api_refused_is_tried_again_in_a_conversation_of_its_own(
+    claude: Standins,
+) -> None:
+    agent = ClaudeCodeAgent(CONFIG)
+    nous.retrying(agent.spec, 1, "constant", 0)
+    _dropping(claude, 1)
+    (claude.bin / "rejects").write_text("")
+    session = agent.new()
+
+    session("drop")
+
+    (first, resumed), (second, resumed_again) = _tries(claude)
+    assert (resumed, resumed_again) == (None, None)
+    assert first != second
+
+
+@pytest.mark.parametrize("said", ["drop early", "drop unkept", "drop unwritten"])
+def test_an_opening_turn_with_nothing_kept_to_go_on_with_starts_again(
+    claude: Standins, said: str
+) -> None:
+    _dropping(claude, 1)
+    session = ClaudeCodeAgent(CONFIG).new()
+
+    session(said)
+
+    (first, resumed), (second, resumed_again) = _tries(claude)
+    assert (resumed, resumed_again) == (None, None)
+    assert None not in (first, second)
+    assert first != second
+    assert session.id == second
+    assert claude.said().count(said) == 2
+
+
+def test_a_conversation_claude_will_not_resume_is_started_over(
+    claude: Standins,
+) -> None:
+    agent = ClaudeCodeAgent(CONFIG)
+    nous.retrying(agent.spec, 2, "constant", 0)
+    _dropping(claude, 1)
+    (claude.bin / "refuses").write_text("")
+    session = agent.new()
+
+    session("drop")
+
+    (opened, _), again, fresh = _tries(claude)
+    assert again == (None, opened)
+    assert fresh[1] is None
+    assert fresh[0] not in (None, opened)
+
+
+def test_an_answer_claude_wrote_down_but_never_said_is_gone_on_with(
+    claude: Standins,
+) -> None:
+    _dropping(claude, 1)
+    session = ClaudeCodeAgent(CONFIG).new()
+
+    session("drop silent")
+
+    (opened, _), again = _tries(claude)
+    assert again == (None, opened)
+    assert session.id == opened
+
+
+def test_an_opening_turn_cut_off_as_its_retry_comes_up_lands_in_its_conversation(
+    claude: Standins,
+) -> None:
+    agent = ClaudeCodeAgent(CONFIG)
+    nous.retrying(agent.spec, 1, "constant", 0)
+    _dropping(claude, 1)
+    (claude.bin / "slow").write_text("")
+    session = agent.new()
+    session.budget = Budget(seconds=2, when="immediately")
+
+    session("drop")
+
+    (opened, _), again = _tries(claude)
+    assert again == (None, opened)
+    assert session.id == opened
+
+
+def test_a_fork_whose_opening_turn_failed_goes_on_in_the_fork(
+    claude: Standins,
+) -> None:
+    parent = ClaudeCodeAgent(CONFIG).new()
+    parent("one")
+    child = parent.fork()
+    _dropping(claude, 1)
+
+    child("drop")
+
+    *_, (_, forking), (_, again) = _tries(claude)
+    assert forking == parent.id
+    assert again == child.id == f"fork-of-{parent.id}"
+
+
+def test_a_fork_the_model_never_answered_is_forked_again(claude: Standins) -> None:
+    parent = ClaudeCodeAgent(CONFIG).new()
+    parent("drop")  # an answer of the model's, which the fork starts with a copy of
+    child = parent.fork()
+    _dropping(claude, 1)
+
+    child("drop early")
+
+    forked = [one for one in claude.calls("claude") if one.flag("--resume") is not None]
+    assert {one.flag("--resume") for one in forked} == {parent.id}
+    assert len({one.pid for one in forked}) == 2
+
+
+def test_a_fork_claude_answered_under_its_parent_is_never_gone_on_with_there(
+    claude: Standins,
+) -> None:
+    parent = ClaudeCodeAgent(CONFIG).new()
+    parent("one")
+    child = parent.fork()
+    _dropping(claude, 1)
+    (claude.bin / "forks back").write_text("")
+
+    with pytest.raises(RuntimeError, match="landed back"):
+        child("drop")
+
+    forked = [
+        one for one in claude.calls("claude") if one.flag("--fork-session") is not None
+    ]
+    assert len({one.pid for one in forked}) == 2
+
+
+def test_a_turn_after_an_opening_turn_that_failed_starts_a_conversation_of_its_own(
+    claude: Standins,
+) -> None:
+    _dropping(claude, 2)
+    session = ClaudeCodeAgent(CONFIG).new()
+    with pytest.raises(Failed):
+        session("drop")
+
+    session("drop")
+
+    (opened, _), again, fresh = _tries(claude)
+    assert again == (None, opened)
+    assert fresh == (session.id, None)
+    assert session.id != opened
 
 
 def test_a_turn_over_its_time_budget_fails_when_told_to(claude: Standins) -> None:
