@@ -105,7 +105,7 @@ the watchdog stopped this turn: claude is idle and has said nothing for 903s
 
 If the CLI supports resuming, the next retry picks up the conversation. On `codex` and `kimi`, one server holds all of an agent's conversations, so stopping it ends that agent's other turns too.
 
-A run waiting for your input is not stalled: see [Answer a flow's questions](/user/questions). To stop a run yourself, see [Stop a run](/user/stopping).
+A run waiting for your input is not stalled: see [Answer a flow's questions](/user/questions). Neither is a `claude` turn whose agent replied while work it started in the background is still running: the turn waits for that work to end, however long it is silent, and then ends on Claude's next reply. Claude Code stops a background command at its own limit (30 minutes, or up to 2 hours where the agent asks; set `BASH_MAX_TIMEOUT_MS` to allow longer). A background subagent still running after 2 hours 10 minutes is asked to stop by Humanize, which tells Claude to finish. A time [budget](/user/budgets) bounds the turn too. To stop a run yourself, see [Stop a run](/user/stopping).
 
 ## Continue a Codex conversation after a crash
 

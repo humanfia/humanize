@@ -130,6 +130,7 @@ Three mixins name sets often needed together, and declaring one declares its par
 
 - Web search: if no, a flow cannot toggle the harness's built-in web search.
 - One server: all conversations on an agent share one server process; restarting it ends the agent's other active turns.
+- Background work: a `claude` turn that replies while work it started in the background (a command, a watch or a subagent) is still running, or before Claude has read that some of it ended, ends on the reply Claude gives once all of that work has ended and Claude has answered for it. The watchdog does not count that wait as silence. Claude Code stops a background command at its own limit (30 minutes, or what the model asks for up to 2 hours; `BASH_MAX_TIMEOUT_MS` raises it) and a watch at its own (5 minutes unless the model asks for up to 30), and tells Claude. A subagent or workflow still running 2 hours 10 minutes after it started is asked to stop by Humanize, and Claude is told why; a turn whose work still has not ended 10 minutes later is cut off. A Claude Code older than 2.1.339, which does not say what it runs in the background, is run with that work turned off from its next process, in every session of the agent. Work a turn ending at the output ceiling or on a failure leaves running is stopped.
 - An ACP CLI forks only if it implements `session/fork`.
 
 ## Effort ladders
