@@ -216,10 +216,11 @@ subprocess:
     - /bin/sh
     - mktemp  # the private file for the csh/tcsh stdio carrier
     - rm  # unlink that file on its destination
+    - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination
     - "{python}"  # the daemon itself and its flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json)
     - coganchor
     - "{harness:program}"  # each harness's CLI, as its driver's profile names it (prot/harnessdriver/effects.yaml names each built-in one's): started for a turn by the engine, and asked its version
-    - env  # serve reads NUL-delimited exports using the system env utility
+    - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell
     - ssh
     - docker
     - container
