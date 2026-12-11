@@ -73,8 +73,6 @@ PROFILE = Profile(
     home_var="XDG_STATE_HOME",
     home_in="hmz/litellm",
     home_dir=".local/state/hmz/litellm",
-    # Where releases up to 0.3.0 kept these conversations: under the cache.
-    formerly=((".cache/humanize/litellm", "litellm"),),
     # One file a conversation, a JSON line a message, with what each answer spent on its
     # line -- which is where the tally and the trace read it.
     logs=("sessions/{ident}.jsonl",),

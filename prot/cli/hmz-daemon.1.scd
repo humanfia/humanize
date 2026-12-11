@@ -33,7 +33,8 @@ route and _NAME_ a secret name, as the concepts of hmz define them.
 	every listener the setting *listen* names and on every *--listen*, until
 	*SIGINT* or *SIGTERM*; *SIGHUP* is ignored. As each listener opens it writes
 	*hmz daemon: listening on* _ROUTE_ to standard output. Refused where a
-	daemon already runs or it cannot listen.
+	daemon already runs or it cannot listen. Earlier storage is left in place.
+	A migration notice may be written to the daemon log.
 
 *connect --stdio*
 	Carries standard input to the daemon and what the daemon answers to
@@ -49,7 +50,9 @@ route and _NAME_ a secret name, as the concepts of hmz define them.
 	this machine's daemon (launchd on macOS, a systemd user unit on Linux), and
 	write *hmz daemon: installed* _PATH_ or *hmz daemon: uninstalled* _PATH_ to
 	standard output. Refused on other systems, where the service manager fails,
-	and by *uninstall* where no service is installed.
+	and by *uninstall* where no current service is installed. An earlier
+	systemd unit left at the default path while the manager looks elsewhere
+	remains eligible for cleanup through *hmz migrate*.
 
 *secrets*
 	A group of declared commands (see *hmz*(1)) on the secrets that admit

@@ -322,11 +322,6 @@ class Profile:
         program -- its hooks, the MCP servers it spawns, the helpers it asks -- searched for
         in the directory it works in and every one above it up to the workspace. Empty for a
         CLI that reads none, or one nobody has written down.
-      formerly: What a release before kept somewhere it no longer does, as `(path under the
-        user's own home, path under the directory this process keeps this backend's home
-        in)`: each moved there the first time this process asks for the home -- never into one
-        already there, which would be two of everything, and left where it is if it cannot be
-        moved. Empty for a backend whose home has never moved, which is every CLI's.
     """
 
     name: str
@@ -369,7 +364,6 @@ class Profile:
     installs: str = ...
     hosts: tuple[str, ...] = ...
     launchers: tuple[Launcher, ...] = ...
-    formerly: tuple[tuple[str, str], ...] = ...
     def takes(self, effort: str) -> bool:
         """Whether this backend has a word for a rung by that name."""
     def logged(self, ident: str) -> tuple[str, ...]:

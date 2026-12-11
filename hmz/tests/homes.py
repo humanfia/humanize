@@ -208,19 +208,7 @@ def homed(under: Path) -> Generator[Path]:
 
 
 def as_them(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Gives one test the `HOME` and `PATH` of whoever runs the suite: `e2e` alone.
-
-    What a release kept in their `~/.hmz` is theirs, and the test's home is not where it is
-    moved to: a test skips until their own `hmz` has moved it, which marks it as moved
-    (:data:`hmz.MOVED`).
-    """
-    import hmz
-
-    for old in (".hmz",):
-        at = Path(THEIRS["HOME"]) / old
-        moved = at / hmz.MOVED
-        if at.exists() and not (moved.exists() and moved.read_text()):
-            pytest.skip(f"{at} is not moved yet: run `hmz` once, which moves it")
+    """Give an end-to-end test the caller's home and executable search path."""
     for name, value in THEIRS.items():
         monkeypatch.setenv(name, value)
 

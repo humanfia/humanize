@@ -3,12 +3,30 @@
 # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
 # {route:...} a route of a daemon of `daemons`, {arg:...} what the command line names,
 # {harness:skills} a skills folder the daemon's `harnesses.skills` names.
+# A migration target is a path in the XDG config, data or state directory, or
+# the current macOS application data directory. Targets and the source entries
+# eligible for cleanup are designated by the migration plan, as hmz-migrate(1)
+# describes. The manager's XDG_CONFIG_HOME can also come from systemctl.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: cli
 
 filesystem:
   read:
+    - "{migration:target}/**"
+    - "{migration:target-parent}/.hmz-migrate-*/**"
+    - ${HUMANIZE_HOME}/**  # migration source paths
+    - ${HOME}/.hmz/**
+    - ${HOME}/.cache/humanize/{litellm,shadows}/**
+    - ${HOME}/Library/{Application Support,Logs,WebKit,Caches}/ai.humanfia.humanize/**
+    - ${HOME}/Library/Application Support/ai.humanfia.hmz/**
+    - ${TMPDIR}/hmz-????????/**
+    - ${TMPDIR}/humanize-{uid}/nofolder/**
+    - ${XDG_STATE_HOME}/hmz/**
+    - ${XDG_DATA_HOME}/hmz/**
+    - ${XDG_CONFIG_HOME}/hmz/settings.yaml
+    - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
+    - ${XDG_CONFIG_HOME}/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
@@ -17,6 +35,10 @@ filesystem:
     - "{arg:dir}/**"  # `hmz skills --dir`
     - "{arg:file}"  # a file a command names, e.g. a .hmzepic to import
   write:
+    - ${XDG_STATE_HOME}/hmz/migration.json
+    - ${XDG_STATE_HOME}/hmz/.migration.json.*.new
+    - "{migration:target}/**"  # verified copy at its destination
+    - "{migration:target-parent}/.hmz-migrate-*/**"  # private staging beside the destination
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, under its lock
     - "{harness:skills}/hmz/SKILL.md"  # `hmz skills add`, renamed over from `.*.new` beside it
     - "{harness:skills}/hmz/reference.md"
@@ -28,6 +50,11 @@ filesystem:
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
   create:
+    - ${XDG_STATE_HOME}/hmz/migration.json
+    - ${XDG_STATE_HOME}/hmz/.migration.json.*.new
+    - ${XDG_STATE_HOME}/hmz/.migration.lock
+    - "{migration:target-parent}/.hmz-migrate-*/**"
+    - "{migration:target}/**"
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
@@ -41,6 +68,9 @@ filesystem:
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
   delete:
+    - ${XDG_STATE_HOME}/hmz/.migration.json.*.new
+    - "{migration:target-parent}/.hmz-migrate-*/**"
+    - "{migration:eligible-source}/**"  # only after the separate cleanup consent
     - "{arg:destination-dir}/.*.new"
     - "{harness:skills}/hmz/SKILL.md"  # `hmz skills remove`, and the folder hmz once empty
     - "{harness:skills}/hmz/reference.md"  # and by `hmz skills add` where it is not needed
@@ -90,6 +120,8 @@ network:
 
 env:
   read:
+    - HUMANIZE_HOME
+    - CI
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME

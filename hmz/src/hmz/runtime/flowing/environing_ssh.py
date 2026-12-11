@@ -68,11 +68,7 @@ _ENV_FAILED = frozenset({126, 127})
 #: How long the one command that learns what a host has may take.
 _PROBE_WITHIN = 60.0
 
-#: What a host is asked when it is first reached, in POSIX sh, as `key=value` lines: its home,
-#: Humanize's state directory there -- once the one an earlier Humanize kept is moved into it,
-#: as :data:`~hmz.coganchor.transport.REMOTE_STATE` says --, its CPUs, memory and GPUs,
-#: `CUDA_VISIBLE_DEVICES` if it is set, and whether each program an environment mixin is served
-#: with (`git`, `bash`) is on its PATH.
+#: A host's current places, resources and available tools.
 PROBE_SCRIPT = rf"""
 printf 'home=%s\n' "$HOME"
 {REMOTE_STATE}printf 'state=%s\n' "$s"

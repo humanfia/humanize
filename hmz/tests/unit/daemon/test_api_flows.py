@@ -753,6 +753,7 @@ def test_a_folderless_workspace_is_never_listed_and_is_made_again_where_it_went(
     mine.mkdir()
     made.mkdir(parents=True)
     monkeypatch.setattr(where, "folderless", _made_for_none)
+    monkeypatch.setattr(where, "owned_folderless", _made_for_none)
     epics = [
         SimpleNamespace(workspace=str(made), began="2026-02-01"),
         SimpleNamespace(workspace=str(mine), began="2026-01-01"),

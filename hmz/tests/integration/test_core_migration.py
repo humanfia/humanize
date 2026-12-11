@@ -1,0 +1,501 @@
+"""Consent and recovery for the migration through the CLI entry point."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+
+from hmz import atomic, config, data, state
+from hmz.cli import main
+from hmz.runtime import epic
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+
+class Terminal(io.StringIO):
+    """A terminal whose input is the user's answers."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    mine = tmp_path / "home"
+    mine.mkdir()
+    temp = tmp_path / "tmp"
+    temp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))
+    monkeypatch.setenv("HOME", str(mine))
+    for variable in (
+        "CI",
+        "HUMANIZE_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+    return mine
+
+
+def put(at: Path, text: str) -> Path:
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.write_text(text, encoding="utf-8")
+    return at
+
+
+def migration(
+    monkeypatch: pytest.MonkeyPatch, answers: str, *argv: str
+) -> tuple[int, str]:
+    stderr = Terminal()
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdin", Terminal(answers))
+        patch.setattr(sys, "stderr", stderr)
+        result = main(list(argv) or ["migrate"])
+    return result, stderr.getvalue()
+
+
+def receipt() -> str:
+    return json.loads((state() / "migration.json").read_text())["phase"]
+
+
+def test_copy_consent_and_later_cleanup_are_separate(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    old = home / ".hmz"
+    settings = put(old / "settings.yaml", "a: 1\ngone: null\n")
+    account = put(old / "providers/local/key/provider.json", "{}")
+    account.chmod(0o600)
+    envs = put(old / "envs/clone/edits", "changes")
+    legacy_shadow = put(home / ".cache/humanize/shadows/index", "old mirror registry")
+    session = put(home / ".cache/humanize/litellm/sessions/session.jsonl", "{}\n")
+    workspace = put(
+        Path(tempfile.gettempdir()) / f"humanize-{os.getuid()}/nofolder/old/edits",
+        "working files",
+    )
+    outside = put(tmp_path / "outside", "outside")
+    account.with_name("outside").symlink_to(outside)
+    copied = data() / "providers/local/key/provider.json"
+
+    result, told = migration(monkeypatch, "yes\nno\n")
+
+    assert result == 0
+    assert f"{str(settings)!r} -> {str(config() / 'settings.toml')!r}" in told
+    assert f"{settings.stat().st_size} bytes" in told
+    assert ", 1 file)" in told
+    assert told.index("Migrate now?") < told.index("Delete these earlier paths?")
+    assert "every machine sharing these paths" in told
+    assert "later to clean up" in told
+    assert receipt() == "copied"
+    assert tomllib.loads((config() / "settings.toml").read_text()) == {"a": 1}
+    assert copied.read_text() == account.read_text()
+    assert copied.stat().st_mode & 0o777 == 0o600
+    assert not copied.with_name("outside").is_symlink()
+    assert settings.exists()
+    assert legacy_shadow.exists()
+
+    result, told = migration(monkeypatch, "yes\n")
+
+    assert result == 0
+    assert "Migration record: copied" in told
+    assert "Migrate now?" not in told
+    assert receipt() == "cleaned"
+    assert not settings.exists()
+    assert not legacy_shadow.exists()
+    assert account.exists()
+    assert envs.exists()
+    assert (state() / "litellm/sessions/session.jsonl").read_text() == "{}\n"
+    assert not session.exists()
+    assert not (home / ".cache/humanize").exists()
+    assert workspace.read_text() == "working files"
+    assert outside.read_text() == "outside"
+
+
+def test_declining_the_automatic_offer_gives_one_hint(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old = put(home / ".hmz/settings.yaml", "a: 1\n")
+    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    with monkeypatch.context() as patch:
+        stderr = Terminal()
+        patch.setattr(sys, "stdin", Terminal("n\n"))
+        patch.setattr(sys, "stderr", stderr)
+        assert main([]) == 0
+        assert stderr.getvalue().count("Run `hmz migrate`") == 1
+        assert receipt() == "declined"
+        stderr.seek(0)
+        stderr.truncate()
+        assert main([]) == 0
+        assert stderr.getvalue() == ""
+    assert old.is_file()
+    assert not (config() / "settings.toml").exists()
+
+    result, told = migration(monkeypatch, "y\nn\n")
+    assert result == 0
+    assert "Migrate now?" in told
+    assert receipt() == "copied"
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_interrupt_keeps_a_verified_file_staged_until_copy_resumes(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    conflict: bool,
+) -> None:
+    old = home / ".hmz"
+    put(old / "history.jsonl", "past\n")
+    first = put(old / "providers/a/one", "first")
+    second = put(old / "providers/a/two", "second")
+    writes = atomic.writes
+
+    def interrupt(
+        at: Path, said: str | bytes | Iterable[bytes], *, mode: int | None = None
+    ) -> None:
+        if at.name == second.name:
+            raise KeyboardInterrupt
+        writes(at, said, mode=mode)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(atomic, "writes", interrupt)
+        result, told = migration(patch, "y\n")
+    assert result == 130
+    assert "Migration interrupted" in told
+    assert receipt() == "copying"
+    assert not (data() / "providers").exists()
+    staged = next(data().glob(".hmz-migrate-*/providers/a/one"))
+    held = staged.stat().st_ino
+    if conflict:
+        put(data() / "providers/current", "current")
+
+    result, told = migration(monkeypatch, "n\n")
+
+    assert result == 0
+    assert "Migration record: copying" in told
+    assert receipt() == "copied"
+    copied = data() / "providers/a"
+    if conflict:
+        assert "already exists" in told
+        assert (data() / "providers/current").read_text() == "current"
+        assert not copied.exists()
+    else:
+        assert (copied / first.name).stat().st_ino == held
+        assert (copied / second.name).read_text() == second.read_text()
+        assert not (data() / "providers").is_symlink()
+    assert first.is_file()
+    assert (state() / "history.jsonl").read_text() == "past\n"
+
+
+def test_destination_appearing_after_publication_was_interrupted(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old = home / ".hmz"
+    put(old / "ai/notes", "earlier notes")
+    put(old / "history.jsonl", "past\n")
+    providers = put(old / "providers/account", "earlier account")
+    put(old / "web-port", "8000")
+    link = os.link
+
+    def interrupt(
+        src: str,
+        dst: str,
+        *,
+        src_dir_fd: int | None = None,
+        dst_dir_fd: int | None = None,
+        follow_symlinks: bool = True,
+    ) -> None:
+        if dst == "history.jsonl":
+            raise KeyboardInterrupt
+        link(
+            src,
+            dst,
+            src_dir_fd=src_dir_fd,
+            dst_dir_fd=dst_dir_fd,
+            follow_symlinks=follow_symlinks,
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "link", interrupt)
+        assert migration(patch, "y\n")[0] == 130
+
+    assert receipt() == "copying"
+    published = data() / "ai"
+    inode = published.stat().st_ino
+    assert not (data() / "providers").exists()
+    current = put(data() / "providers/current", "current account")
+
+    result, told = migration(monkeypatch, "n\n")
+
+    assert result == 0
+    assert receipt() == "copied"
+    assert "already exists" in told
+    assert published.stat().st_ino == inode
+    assert (published / "notes").read_text() == "earlier notes"
+    assert current.read_text() == "current account"
+    assert providers.read_text() == "earlier account"
+    assert not (current.parent / providers.name).exists()
+    assert (state() / "history.jsonl").read_text() == "past\n"
+    assert (state() / "web-port").read_text() == "8000"
+
+
+def test_noninteractive_migrate_reports_once_and_never_takes_piped_consent(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old = put(home / ".hmz/settings.yaml", "a: 1\n")
+    monkeypatch.setattr(sys, "stdin", io.StringIO("yes\nyes\n"))
+    assert main(["migrate"]) == 0
+    seen = capsys.readouterr()
+    assert seen.out == ""
+    assert "Earlier Humanize paths" in seen.err
+    assert "Migrate now?" not in seen.err
+    assert receipt() == "pending"
+    assert main(["migrate"]) == 0
+    assert capsys.readouterr().err == "Migration record: pending.\n"
+    assert old.exists()
+    assert not (config() / "settings.toml").exists()
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+def test_paths_the_plan_keeps_do_not_trigger_migration(
+    home: Path, monkeypatch: pytest.MonkeyPatch, terminal: bool
+) -> None:
+    workspace = put(
+        Path(tempfile.gettempdir()) / f"humanize-{os.getuid()}/nofolder/old/edits",
+        "working files",
+    )
+    old = put(home / ".hmz/history.jsonl", "old prompt\n")
+    current = put(state() / "history.jsonl", "current prompt\n")
+    tty = Terminal()
+    monkeypatch.setattr(
+        sys, "stdin", Terminal("yes\n") if terminal else io.StringIO("yes\n")
+    )
+    monkeypatch.setattr(sys, "stderr", tty)
+    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+
+    assert main([] if terminal else ["migrate"]) == 0
+
+    assert tty.getvalue() == ("" if terminal else "Migration record: pending.\n")
+    assert not json.loads((state() / "migration.json").read_text()).get("found", False)
+    assert workspace.read_text() == "working files"
+    assert old.read_text() == "old prompt\n"
+    assert current.read_text() == "current prompt\n"
+
+
+def test_no_earlier_paths_are_checked_once(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert main(["migrate"]) == 0
+    assert receipt() == "pending"
+    capsys.readouterr()
+
+    # Normal startup uses the completed check. An explicit invocation can discover
+    # paths that became visible since then.
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    with monkeypatch.context() as patch:
+        tty = Terminal()
+        patch.setattr(sys, "stdin", Terminal("yes\n"))
+        patch.setattr(sys, "stderr", tty)
+        assert main([]) == 0
+        assert tty.getvalue() == ""
+    assert not (config() / "settings.toml").exists()
+
+
+@pytest.mark.parametrize("notice_first", [False, True])
+def test_a_new_humanize_home_reopens_the_automatic_check(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    notice_first: bool,
+) -> None:
+    monkeypatch.setattr(sys, "stdin", io.StringIO("yes\n"))
+    assert main(["migrate"]) == 0
+    assert "Earlier Humanize paths" not in capsys.readouterr().err
+
+    old = home / "earlier"
+    provider = put(old / "providers/local/account", "kept")
+    monkeypatch.chdir(home)
+    monkeypatch.setenv("HUMANIZE_HOME", "earlier")
+    if notice_first:
+        assert main(["migrate"]) == 0
+        told = capsys.readouterr().err
+        assert "Earlier Humanize paths were found" in told
+        assert "Migrate now?" not in told
+        assert main(["migrate"]) == 0
+        assert capsys.readouterr().err == "Migration record: pending.\n"
+        assert not (data() / "providers").exists()
+
+    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    with monkeypatch.context() as patch:
+        tty = Terminal()
+        patch.setattr(sys, "stdin", Terminal("yes\nno\n"))
+        patch.setattr(sys, "stderr", tty)
+        assert main([]) == 0
+
+    assert str(old / "providers") in tty.getvalue()
+    assert "Migrate now?" in tty.getvalue()
+    assert receipt() == "copied"
+    assert (data() / "providers/local/account").read_text() == provider.read_text()
+
+
+def test_invalid_settings_and_unreadable_kept_tree_leave_other_files_eligible(
+    home: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = put(home / ".hmz/settings.yaml", "unclosed: [")
+    locked = home / ".hmz/envs/locked"
+    locked.mkdir(parents=True)
+    old_cache = tmp_path / "cache"
+    session = put(old_cache / "humanize/litellm/sessions/example", "session")
+    (home / ".cache").symlink_to(old_cache, target_is_directory=True)
+    locked.chmod(0)
+    try:
+        result, said = migration(monkeypatch, "yes\nyes\n")
+    finally:
+        locked.chmod(0o700)
+
+    assert result == 0
+    assert receipt() == "cleaned"
+    assert "settings could not be converted" in said
+    assert "worktrees and machine-specific environments" in said
+    assert settings.exists()
+    assert locked.exists()
+    assert (state() / "litellm/sessions/example").read_text() == "session"
+    assert not session.exists()
+    assert not (old_cache / "humanize").exists()
+
+
+def test_cleanup_accepts_a_destination_the_current_release_changed(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = put(home / ".hmz/history.jsonl", "old prompt\n")
+    assert migration(monkeypatch, "yes\nno\n")[0] == 0
+    current = state() / original.name
+    with current.open("a") as writing:
+        writing.write("new prompt\n")
+
+    assert migration(monkeypatch, "yes\n")[0] == 0
+
+    assert receipt() == "cleaned"
+    assert not original.exists()
+    assert current.read_text() == "old prompt\nnew prompt\n"
+
+
+def test_interrupted_cleanup_reports_removed_originals_and_the_remainder(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old = home / ".hmz"
+    history = put(old / "history.jsonl", "past\n")
+    first = put(old / "providers/first", "first")
+    second = put(old / "providers/second", "second")
+    assert migration(monkeypatch, "yes\nno\n")[0] == 0
+
+    def interrupt(path: str, *, dir_fd: int | None = None) -> None:
+        assert dir_fd is not None
+        assert path == "providers"
+        first.unlink()
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "rmtree", interrupt)
+        assert migration(patch, "yes\n")[0] == 130
+
+    assert receipt() == "copied"
+    assert not history.exists()
+    assert not first.exists()
+    assert second.exists()
+
+    result, told = migration(monkeypatch, "yes\n")
+
+    assert result == 0
+    assert "original partly removed. Delete the remainder by hand" in told
+    assert "source changed since it was verified" not in told
+    assert receipt() == "cleaned"
+    assert second.exists()
+    assert (data() / "providers/first").read_text() == "first"
+
+    _, status = migration(monkeypatch, "")
+    assert (
+        f"{str(history)!r} -> {str(state() / history.name)!r} - original removed"
+        in status
+    )
+
+
+def test_copied_flow_with_an_existing_project_cannot_resume(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace = home / "project"
+    workspace.mkdir()
+    workspace_runs = epic.under(workspace)
+    name = "20260101T000000.000Z-123abc"
+    old = home / ".hmz/epics" / workspace_runs.name / name
+    began = {
+        "event": "began",
+        "kind": "flow",
+        "flow": "sample",
+        "workspace": str(workspace),
+    }
+    put(old / epic.JOURNAL, json.dumps(began) + "\n").chmod(0o400)
+    journal = put(old / epic.RESUME, '{"t":"call","ref":"sample"}\n')
+    work = put(home / ".hmz/envs/project/clones/sample/work", "edited in the old run")
+    assert epic.picks_up(old)
+
+    result, told = migration(monkeypatch, "yes\nno\n")
+
+    assert result == 0
+    assert "1 run," in told
+    copied = workspace_runs / name
+    assert (copied / epic.JOURNAL).stat().st_mode & 0o777 == 0o400
+    assert (copied / epic.RESUME).read_text() == journal.read_text()
+    assert work.read_text() == "edited in the old run"
+    assert epic.historical(copied)
+    assert "copied as history" in epic.foreign(copied)
+    assert not epic.picks_up(copied)
+
+
+@pytest.mark.parametrize("retained", [False, True])
+def test_legacy_chat_is_copied_as_history_without_exposing_the_old_workdir(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    retained: bool,
+) -> None:
+    workspace = home / "project"
+    workspace.mkdir()
+    old = epic.under(workspace) / "20260101T000000.000Z-123abc"
+    began = {
+        "event": "began",
+        "kind": "chat",
+        "task": "old words",
+        "workspace": str(workspace),
+        "workdir": str(home / ".hmz/envs/old-tree" if retained else workspace),
+    }
+    record = put(old / epic.JOURNAL, json.dumps(began) + "\n")
+
+    result, told = migration(monkeypatch, "y\nn\n")
+
+    assert result == 0
+    assert "copy chats" in told
+    assert record.is_file()
+    (copied,) = epic.chats(workspace)
+    assert copied.name == old.name
+    ran = epic.read(copied)
+    assert ran is not None
+    assert ran.task == "old words"
+    assert epic.historical(copied) == retained

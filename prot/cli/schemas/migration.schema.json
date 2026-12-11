@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Action": {
+      "description": "The operation the plan assigns to a source.",
+      "enum": [
+        "copy",
+        "settings",
+        "run",
+        "chat",
+        "clean",
+        "keep"
+      ],
+      "title": "Action",
+      "type": "string"
+    },
+    "Cleanup": {
+      "description": "What is known about removal of an original.",
+      "enum": [
+        "removing",
+        "removed"
+      ],
+      "title": "Cleanup",
+      "type": "string"
+    },
+    "Item": {
+      "additionalProperties": false,
+      "description": "One source, its destination where relevant, and its copy evidence.",
+      "properties": {
+        "source": {
+          "format": "path",
+          "title": "Source",
+          "type": "string"
+        },
+        "action": {
+          "$ref": "#/$defs/Action"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "format": "path",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "prune": {
+          "anyOf": [
+            {
+              "format": "path",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prune"
+        },
+        "size": {
+          "default": 0,
+          "title": "Size",
+          "type": "integer"
+        },
+        "files": {
+          "default": 0,
+          "title": "Files",
+          "type": "integer"
+        },
+        "omitted": {
+          "default": 0,
+          "title": "Omitted",
+          "type": "integer"
+        },
+        "fingerprint": {
+          "default": "",
+          "title": "Fingerprint",
+          "type": "string"
+        },
+        "inode": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inode"
+        },
+        "cleanup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cleanup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "source",
+        "action"
+      ],
+      "title": "Item",
+      "type": "object"
+    },
+    "Phase": {
+      "description": "The migration's durable checkpoints.",
+      "enum": [
+        "pending",
+        "declined",
+        "copying",
+        "copied",
+        "cleaned"
+      ],
+      "title": "Phase",
+      "type": "string"
+    },
+    "Reason": {
+      "description": "Why a path is retained or eligible for cleanup.",
+      "enum": [
+        "link",
+        "overlap",
+        "workspace",
+        "environment",
+        "unknown",
+        "desktop",
+        "shadows",
+        "lock",
+        "service",
+        "unit_link",
+        "current_service",
+        "unsupported",
+        "unreadable",
+        "bad_settings",
+        "target",
+        "exists",
+        "copy_failed",
+        "source_changed",
+        "partly_removed",
+        "copy_missing",
+        "cleanup_failed"
+      ],
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One receipt shared by processes using this state directory.",
+  "properties": {
+    "version": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "phase": {
+      "$ref": "#/$defs/Phase",
+      "default": "pending"
+    },
+    "found": {
+      "default": false,
+      "title": "Found",
+      "type": "boolean"
+    },
+    "checked_homes": {
+      "default": [],
+      "items": {
+        "format": "path",
+        "type": "string"
+      },
+      "title": "Checked Homes",
+      "type": "array"
+    },
+    "transaction": {
+      "default": "",
+      "pattern": "^([0-9a-f]{32})?$",
+      "title": "Transaction",
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/Item"
+      },
+      "title": "Items",
+      "type": "array"
+    }
+  },
+  "title": "Record",
+  "type": "object"
+}

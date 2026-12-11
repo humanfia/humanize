@@ -215,8 +215,6 @@ def where(name: str) -> Path:
 
 def _mine(name: str) -> Path:
     """The directory of one of the two places flows of your own live."""
-    # This project's are in its own directory, which moves one kept under its old name to
-    # where they are read from.
     return here() / "flows" if name == LOCAL else data() / "flows"
 
 

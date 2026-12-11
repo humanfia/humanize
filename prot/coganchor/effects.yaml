@@ -10,7 +10,6 @@ unit: coganchor
 filesystem:
   read:
     - ${XDG_STATE_HOME}/hmz/shadows/**
-    - ${HOME}/.cache/humanize/shadows/**  # moved once into ${XDG_STATE_HOME}/hmz/shadows
     - "{shelf}/*/coganchor"  # the builds beside this program, copied to other machines
     - "{client:exports}/**"  # an anchor's `fs.*` and S3 objects, within the exports it opens
     - "{fence:readable}/**"  # what a fence lets its program read
@@ -85,7 +84,6 @@ filesystem:
     - "{file}.hmz-fetch"
     - "{file}.hmz-*.tmp"
   delete:
-    - ${HOME}/.cache/humanize/shadows/
     - ${XDG_CACHE_HOME}/hmz/coganchor-*  # untouched for more than 14 days
     - /tmp/hmz/coganchor-*
     - /tmp/hmz-*/coganchor-*

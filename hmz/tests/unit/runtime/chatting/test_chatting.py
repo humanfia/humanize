@@ -1351,47 +1351,6 @@ def test_a_chat_with_no_conversation_kept_is_carried_on_in_a_new_one(
     )
 
 
-def test_a_chat_an_earlier_humanize_wrote_as_the_flow_chat_is_carried_on_once_moved(
-    wired: Wired,
-) -> None:
-    at = epic.under(wired.workspace) / "20260101T000000.000Z-abcdef"
-    at.mkdir(parents=True)
-    written: list[dict[str, Any]] = [
-        {
-            "event": "began",
-            "flow": "chat",
-            "task": "hi",
-            "workspace": str(wired.workspace.resolve()),
-            "resumable": True,
-            "agents": [],
-        },
-        {
-            "event": "opened",
-            "at": "2026-01-01T00:00:01Z",
-            "agent": "x",
-            "backend": "claude",
-            "session": "old",
-            "where": "sessions/claude",
-        },
-        {"event": "ended", "how": "done"},
-    ]
-    (at / epic.JOURNAL).write_text("".join(json.dumps(one) + "\n" for one in written))
-    # Until it is moved it is no chat to carry on, and nothing is written beside its record.
-    with pytest.raises(Refused, match="is not a chat"):
-        _had(wired, Person(), task="go", resume=at)
-    assert [one.name for one in at.iterdir()] == [epic.JOURNAL]
-    # Moved among the chats, as the daemon moves it as it starts, it is a chat as any other.
-    assert epic.migrated() == ([at.name], {})
-    (at,) = epic.chats(wired.workspace)
-
-    _had(wired, Person(), task="go", resume=at)
-
-    assert wired.driver.sessions[0].carried == Kept(
-        HarnessKind.CLAUDE, "old", at / "sessions" / "claude"
-    )
-    assert [one["event"] for one in _events(at)].count("reopened") == 1
-
-
 def test_what_is_not_a_chat_here_is_not_carried_on(wired: Wired) -> None:
     with epic.Epic("ralph", "t", wired.workspace) as flow:
         pass

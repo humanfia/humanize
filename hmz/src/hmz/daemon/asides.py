@@ -478,9 +478,11 @@ def _named(epic: str) -> Any:
 def _recalled(epic: str) -> tuple[FlowSnapshot, Callable[[str], dict[str, Any]]]:
     """An epic written down, as side questions about its sessions are asked."""
     from hmz.model.btw import AgentProgress, FlowSnapshot
-    from hmz.runtime.epic import where
+    from hmz.runtime.epic import historical, where
 
     ran = _named(epic)
+    if historical(ran.at):
+        raise _refused(409, f"{ran.name} was copied as history by hmz migrate.")
     drove = {one.name or one.agent: one for one in ran.agents}
     sessions: dict[str, Any] = {}
     opened: dict[str, int] = {}

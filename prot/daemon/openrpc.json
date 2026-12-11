@@ -4096,7 +4096,7 @@
     {
       "name": "btw.ask",
       "summary": "Ask a side question.",
-      "description": "The first question to aside opens a side conversation on to (`<agent>/<n>`, else 400) about epic/chat; later ones go on in it. Never reaches the epic or chat. Answers aside, to, question, answer. 409 while it is still answering or after a new epic closed it; 502 for an empty answer; 404 for a session the epic did not open.",
+      "description": "The first question to aside opens a side conversation on to (`<agent>/<n>`, else 400) about epic/chat; later ones go on in it. Never reaches the epic or chat. Answers aside, to, question, answer. 409 while it is still answering or after a new epic closed it; 502 for an empty answer; 404 for a session the epic did not open. 409 also for a session in a run or chat that hmz migrate copied as history.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4626,7 +4626,7 @@
     {
       "name": "runs.get",
       "summary": "One epic.",
-      "description": "The EpicRow plus at, whole task, ref, agents (name, role, runs, backend, model, effort, provider), sessions (agent, backend, provider, ident, name, at, flow, parent, record, where, harness), envs, used, params, budget, picked_up, profile_flow, profile_environment, picks_up, foreign, state (what the epic's own flow kept as ctx.state, {} for nothing), calls (tree: flow, task, record, began, ended, how, calls). A backup counts as finished once backed holds the target with at >= ended. Unknown name 404 `There is no epic <name>.`",
+      "description": "The EpicRow plus at, whole task, ref, agents (name, role, runs, backend, model, effort, provider), sessions (agent, backend, provider, ident, name, at, flow, parent, record, where, harness), envs, used, params, budget, picked_up, profile_flow, profile_environment, picks_up (false for an epic copied as history by hmz migrate), foreign, state (what the epic's own flow kept as ctx.state, {} for nothing), calls (tree: flow, task, record, began, ended, how, calls). A backup counts as finished once backed holds the target with at >= ended. Unknown name 404 `There is no epic <name>.`",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6167,7 +6167,7 @@
     {
       "name": "flows.fork",
       "summary": "Copy a flow into the workspace.",
-      "description": "Copies the flow's whole directory, hmz.toml, imported files and skills included, into the workspace's `.hmz/flows/<id>` (an archive lands unpacked); answers said and at. 400 for no such flow, one already there, or a failed copy.",
+      "description": "Copies the flow's whole directory, hmz.toml, imported files and skills included, into the workspace's `.hmz/flows/<id>` (an archive lands unpacked). If that workspace's .hmz is the earlier installation's home, copies to the user's flows instead. Answers said and at. 400 for no such flow, one already there, or a failed copy.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9977,7 +9977,7 @@
     {
       "name": "chat.start",
       "summary": "Start a chat on a chat host, or carry one on.",
-      "description": "Starts the host of slot (`chat:` alone = new) without attaching and starts a chat with agent and task as its first message; answers slot and chat (its name). permission defaults to workspace-write (or the recorded one with resume). With resume (a chat name): carries that chat on, task its next turn, or with task `` holds it open waiting; where a host already holds it, that host's slot is answered and nothing is started. Concurrent calls with one resume are serialised. 400 for empty task without resume, no agent, bad permission, worktree with resume; 404 unknown resume; 409 slot already holding a chat.",
+      "description": "Starts the host of slot (`chat:` alone = new) without attaching and starts a chat with agent and task as its first message; answers slot and chat (its name). permission defaults to workspace-write (or the recorded one with resume). With resume (a chat name): carries that chat on, task its next turn, or with task `` holds it open waiting; where a host already holds it, that host's slot is answered and nothing is started. Concurrent calls with one resume are serialised. 400 for empty task without resume, no agent, bad permission, worktree with resume, or continuing a copied chat whose working directory hmz migrate left in earlier storage; 404 unknown resume; 409 slot already holding a chat.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -10855,7 +10855,7 @@
     {
       "name": "chat.fork",
       "summary": "A new chat that goes on from a copy of a chat's conversation so far.",
-      "description": "A new chat continuing from a copy of the conversation; answers chat. 409 while its turn is open.",
+      "description": "A new chat continuing from a copy of the conversation; answers chat. 409 while its turn is open or for a copied chat whose working directory hmz migrate left in earlier storage.",
       "paramStructure": "by-name",
       "params": [
         {
