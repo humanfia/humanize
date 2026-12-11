@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 import os
-import signal
+import plistlib
+import shlex
 import subprocess
 import sys
 from typing import TYPE_CHECKING
@@ -17,9 +18,11 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz import where
+from hmz.cli.daemon import daemon
 from hmz.model import Refused
 from hmz.reach import local
 from hmz.runtime import Hmz
+from tests.homes import BASES
 from tests.integration.doubles_daemon import (
     hosting,
     login_shell,
@@ -58,6 +61,11 @@ echo "a profile that talks"
 FOO=bar
 PATH="/opt/login/bin:$PATH"
 export FOO PATH
+export HUMANIZE_HOME="$HOME/profile" XDG_RUNTIME_DIR="$HOME"
+export XDG_CONFIG_HOME="$HOME/config" XDG_CACHE_HOME="$HOME/cache"
+export XDG_DATA_DIRS="$HOME/share" XDG_CONFIG_DIRS="$HOME/etc"
+export TMPDIR="$HOME"
+unset XDG_DATA_HOME XDG_STATE_HOME
 """
 
 
@@ -71,15 +79,27 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
         yield at
 
 
-def _served(tmp_path: Path) -> subprocess.Popen[bytes]:
-    """`hmz daemon serve` with no terminal and a bare environment, once it is listening."""
+@pytest.mark.parametrize("usable_runtime", [True, False], ids=["runtime", "temp"])
+def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_environment(
+    workspace: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    usable_runtime: bool,
+) -> None:
+    runtime = os.environ["TMPDIR"] if usable_runtime else str(tmp_path / "missing")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", runtime)
+    monkeypatch.setenv("XDG_CONFIG_DIRS", "/etc/xdg")
+    monkeypatch.setenv("XDG_CACHE_HOME", "")
+    monkeypatch.delenv("HUMANIZE_HOME", raising=False)
+    monkeypatch.delenv("XDG_DATA_DIRS", raising=False)
     bare = {
         "PATH": "/usr/bin:/bin",
         "SHELL": login_shell(tmp_path / "login", profile=LOGIN_PROFILE),
         **{
             name: value
             for name, value in os.environ.items()
-            if name in ("HOME", "TMPDIR") or name.startswith("HUMANIZE_")
+            if name in ("HOME", "TMPDIR")
+            or name.startswith(("HUMANIZE_", "XDG_", "GIT_CONFIG_"))
         },
     }
     served = subprocess.Popen(
@@ -89,34 +109,121 @@ def _served(tmp_path: Path) -> subprocess.Popen[bytes]:
         stdout=subprocess.DEVNULL,
         start_new_session=True,
     )
-    assert until(
-        lambda: (
-            where.held(where.at()).get("pid") == served.pid
-            and (where.at() / where.SOCKET).exists()
-        )
-    )
-    return served
-
-
-def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_environment(
-    workspace: Path, tmp_path: Path
-) -> None:
-    served = _served(tmp_path)
     try:
+        assert until(
+            lambda: (
+                where.held(where.at()).get("pid") == served.pid
+                and (where.at() / where.SOCKET).exists()
+            )
+        )
         with local.attach("sdk", workspace=workspace) as link:
             link.start("@local/environ", "", budget={"cost": 1})
             assert until((workspace / "environ.json").exists)
     finally:
-        served.send_signal(signal.SIGTERM)
+        served.terminate()
         assert served.wait(30) == 0
 
     given = json.loads((workspace / "environ.json").read_text())
+    for name in (*BASES, "XDG_RUNTIME_DIR"):
+        assert given[name] == bare[name]
+    assert "HUMANIZE_HOME" not in given
+    assert given["XDG_CONFIG_DIRS"] == f"{bare['HOME']}/etc"
+    assert given["XDG_DATA_DIRS"] == f"{bare['HOME']}/share"
+    assert given["TMPDIR"] == bare["HOME" if usable_runtime else "TMPDIR"]
     assert given["FOO"] == "bar"
     path = given["PATH"].split(os.pathsep)
     assert path[0] == "/opt/login/bin"
     assert {"/usr/local/bin", "/opt/homebrew/bin"} <= set(path)
     assert "SHLVL" not in given
     assert not any("a profile that talks" in one for one in given.values())
+
+
+@pytest.mark.parametrize("system", ["linux", "darwin"])
+def test_installed_service_keeps_the_installers_locations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, system: str
+) -> None:
+    manager_config = tmp_path / "manager"
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", '/custom/space and "$HOME" \\%n & <config>')
+    monkeypatch.setenv("XDG_CACHE_HOME", "")
+    monkeypatch.delenv("HUMANIZE_HOME", raising=False)
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    expected = {name: os.environ[name] for name in (*BASES, "TMPDIR")}
+    absent = {"HUMANIZE_HOME", "XDG_RUNTIME_DIR"}
+    program = tmp_path / 'hmz=tool ${HOME} %n "quoted"'
+
+    def manager(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        output = (
+            f"XDG_CONFIG_HOME={manager_config}\n"
+            if args[-1] == "show-environment"
+            else ""
+        )
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "platform", system)
+        patch.setattr(sys, "argv", [str(program)])
+        patch.setattr(subprocess, "run", manager)
+        assert daemon(["install"]) == 0
+
+    if system == "linux":
+        unit = (
+            (manager_config / "systemd/user/hmz-daemon.service")
+            .read_text()
+            .splitlines()
+        )
+        start = next(
+            line.removeprefix("ExecStart=")
+            for line in unit
+            if line.startswith("ExecStart=")
+        )
+        assert shlex.split(start) == [
+            "/bin/sh",
+            "-c",
+            'exec "$$0" "$$@"',
+            str(program).replace("%", "%%").replace("$", "$$"),
+            "daemon",
+            "serve",
+        ]
+        assignments = [
+            word
+            for line in unit
+            if line.startswith("Environment=")
+            for word in shlex.split(line.removeprefix("Environment="))
+        ]
+        assert set(assignments) == {
+            f"{key}={value.replace('%', '%%')}" for key, value in expected.items()
+        }
+        assert {
+            name
+            for line in unit
+            if line.startswith("UnsetEnvironment=")
+            for name in line.removeprefix("UnsetEnvironment=").split()
+        } == absent
+    else:
+        job = plistlib.loads(
+            (
+                tmp_path / "Library/LaunchAgents/ai.humanfia.hmz.daemon.plist"
+            ).read_bytes()
+        )
+        argv = job["ProgramArguments"]
+        assert argv[-3:] == [str(program), "daemon", "serve"]
+        # Give the prefix a manager environment in which even the absent keys are set.
+        env = (
+            dict.fromkeys((*expected, *absent), "manager") | job["EnvironmentVariables"]
+        )
+        output = subprocess.check_output(
+            [
+                *argv[:-3],
+                sys.executable,
+                "-c",
+                "import json, os; print(json.dumps(dict(os.environ)))",
+            ],
+            env=env,
+        )
+        given = json.loads(output)
+        assert {key: given[key] for key in expected} == expected
+        assert absent.isdisjoint(given)
 
 
 def test_a_start_flows_check_refuses_is_refused_before_the_host_starts_anything(

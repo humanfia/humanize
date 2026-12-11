@@ -18,6 +18,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from hmz import location_environment
+
 __all__ = ["settles"]
 
 #: How long a login shell is given to say its environment: a profile that hangs or asks
@@ -33,27 +35,26 @@ _OWN = ("PWD", "OLDPWD", "SHLVL", "_")
 
 
 def settles() -> None:
-    """Takes :func:`_environment` as this process's own, as `hmz daemon serve` starts."""
+    """Import the login environment when `hmz daemon serve` starts without a terminal."""
+    if _terminal():
+        return
     taken = _environment()
     os.environ.clear()
     os.environ.update(taken)
+    # tempfile may have cached a directory before the environment changed.
+    tempfile.tempdir = None
 
 
 def _environment() -> dict[str, str]:
-    """The environment a daemon `hmz daemon serve` runs takes.
-
-    This process's own where it has a terminal. Where it has none, the one its user's login
-    shell gives, or this process's own where that shell does not answer in time, with each
-    directory hmz and the CLIs it runs are usually installed to put after `PATH` where it
-    lacks it.
-
-    Returns:
-      The environment, by name.
-    """
+    """The headless daemon's environment, keeping the caller's locations across login."""
     own = dict(os.environ)
-    if _terminal():
-        return own
+    locations = location_environment()
     taken = _login() or own
+    for name, value in locations.items():
+        if value is None:
+            taken.pop(name, None)
+        else:
+            taken[name] = value
     for one in _OWN:
         taken.pop(one, None)
     home = Path(taken.get("HOME") or Path.home())

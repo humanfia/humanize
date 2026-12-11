@@ -49,9 +49,11 @@ route and _NAME_ a secret name, as the concepts of hmz define them.
 	Write, enable and start, or stop, disable and remove, the login service of
 	this machine's daemon (launchd on macOS, a systemd user unit on Linux), and
 	write *hmz daemon: installed* _PATH_ or *hmz daemon: uninstalled* _PATH_ to
-	standard output. Refused on other systems, where the service manager fails,
-	and by *uninstall* where no current service is installed. An earlier
-	systemd unit left at the default path while the manager looks elsewhere
+	standard output. The service starts with the installing caller's locations,
+	including which variables were unset. Refused on other systems, when a
+	location cannot be represented in the service definition, where the service
+	manager fails, and by *uninstall* where no current service is installed.
+	An earlier systemd unit left at the default path while the manager looks elsewhere
 	remains eligible for cleanup through *hmz migrate*.
 
 *secrets*
@@ -103,10 +105,21 @@ route and _NAME_ a secret name, as the concepts of hmz define them.
 # ENVIRONMENT
 
 *SHELL*, *PATH*, *UV_TOOL_BIN_DIR*
-	Read by *serve* from the login shell for the daemon.
+	Without a terminal, *serve* reads the login shell's environment for the
+	daemon and its children, including its PATH.
+
+*HUMANIZE_HOME*, *XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*
+	The daemon and its children keep the caller's values for these locations.
+	A variable unset by the caller stays unset, even if a login profile sets it.
+	*install* records these settings in the service definition.
+
+*TMPDIR*, *TEMP*, *TMP*
+	When *XDG_RUNTIME_DIR* does not name an absolute directory owned by the
+	caller, *serve* keeps the caller's effective temporary directory as *TMPDIR*
+	for itself and its children. *install* records that fallback for the service.
 
 *XDG_CONFIG_HOME*
-	Where *install* writes the systemd unit.
+	The systemd user manager's value selects where *install* writes its unit.
 
 # FILES
 

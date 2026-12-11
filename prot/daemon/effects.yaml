@@ -27,6 +27,7 @@ filesystem:
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_CACHE_HOME}/hmz/**
+    - ${XDG_RUNTIME_DIR}/  # ownership and directory check before importing the login environment
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
@@ -168,6 +169,14 @@ env:
     - "{harness:home-var}"  # each harness's home variable, as its driver's profile names it
     - "{account:variables}"  # the variables the ways in of each harness name, an account's `env`
   write:
+    # The caller's locations, including absent values, when importing the login environment.
+    - HUMANIZE_HOME
+    - XDG_CONFIG_HOME
+    - XDG_DATA_HOME
+    - XDG_STATE_HOME
+    - XDG_CACHE_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR  # the caller's effective temporary directory when the machine directory uses it
     - PATH
     - HUMANIZE_AICHAN_LINK
     - "{account:variables}"  # set from the account; every other of its kind removed
