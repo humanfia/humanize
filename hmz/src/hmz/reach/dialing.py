@@ -42,6 +42,7 @@ _CONNECT = (
 #: csh closes extra descriptors. Its stdin is a private file containing one command:
 #: after startup that command appends the shell's exports to the same descriptor.
 #: The parent holds a separate read offset and keeps both wire descriptors out of csh.
+#: The final exec uses the standard search path because some shells ignore `-p` with `command -v`.
 _THERE = (
     "/bin/sh",
     "-c",
@@ -60,7 +61,8 @@ case ${shell##*/} in
         echo "The login shell did not return its environment." >&2; exit 1
       fi
       printf '%s\n' "$1" >&6 || exit 1
-      exec "$(command -p -v env)" -i /bin/sh -s 3<&0 4>&1 <&5 5<&- 6<&- >&2
+      PATH=$(command -p getconf PATH) || exit 1
+      exec env -i /bin/sh -s 3<&0 4>&1 <&5 5<&- 6<&- >&2
     } 5<"$file" 6<>"$file" ;;
   *) exec "$shell" -lc "$2" 3<&0 4>&1 </dev/null >&2 ;;
 esac""",
