@@ -20,7 +20,9 @@ hmz - Runs AI coding agents on your own machines, as chats, and as epics that ru
 
 With an empty command line, *hmz* opens the terminal interface in the calling
 process, on the current directory as its workspace, on this machine's daemon,
-starting the daemon where none runs. It starts no epic.
+starting the daemon where none runs. It starts no epic. An interactive
+terminal can offer to migrate earlier paths before opening the interface.
+See *hmz-migrate*(1).
 
 *hmz --version* writes *hmz* _VERSION_ and a line feed to standard output.
 *--version* is taken only as the whole command line.
@@ -29,7 +31,7 @@ Where the first argument is a command, every later argument, *-h* and *--help*
 included, is handed to that command unchanged. Any other first argument is a
 usage error. _COMMAND_ is one of: *accounts*, *ai*, *backup*, *btw*,
 *chat*, *daemon*, *daemons*, *env*, *env-drivers*, *epic*, *exec*, *flows*,
-*flowverses*, *harness-drivers*, *help*, *hosts*, *notices*, *nous*, *runs*,
+*flowverses*, *harness-drivers*, *help*, *hosts*, *migrate*, *notices*, *nous*, *runs*,
 *runtimes*, *settings*, *skills*, *update*, *web*, *workspaces*. Each has its page *hmz-*_COMMAND_(1).
 
 *python -m hmz* behaves exactly as *hmz* with the same command line.

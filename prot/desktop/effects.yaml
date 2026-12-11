@@ -36,7 +36,7 @@ filesystem:
     - ${HOME}/Library/Logs/ai.humanfia.hmz/
     - ${LOCALAPPDATA}\ai.humanfia.hmz\logs\
     - /tmp/ai_humanfia_hmz_si.sock
-    - ${HOME}/Library/WebKit/ai.humanfia.hmz/  # renamed from a former directory
+    - ${HOME}/Library/WebKit/ai.humanfia.hmz/
     - ${HOME}/Library/Caches/ai.humanfia.hmz/
     - ${LOCALAPPDATA}\ai.humanfia.hmz\
     - ${ProgramData}\ai.humanfia.hmz\
@@ -45,14 +45,6 @@ filesystem:
     - ${TEMP}\*  # an update's installer, Windows
     - wsl:${HOME}/.local/bin/uv
   delete:
-    # The former directories of release 0.3, renamed to ai.humanfia.hmz before any other file is touched:
-    - ${HOME}/Library/Application Support/ai.humanfia.humanize/
-    - ${HOME}/Library/Logs/ai.humanfia.humanize/
-    - ${HOME}/Library/WebKit/ai.humanfia.humanize/
-    - ${HOME}/Library/Caches/ai.humanfia.humanize/
-    - ${APPDATA}\ai.humanfia.humanize\
-    - ${LOCALAPPDATA}\ai.humanfia.humanize\
-    - ${ProgramData}\ai.humanfia.humanize\
     - /tmp/ai_humanfia_hmz_si.sock
     - ${TMPDIR}/tauri_current_app*
     - ${TMPDIR}/tauri_updated_app*

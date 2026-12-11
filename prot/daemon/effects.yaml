@@ -15,6 +15,14 @@ unit: daemon
 
 filesystem:
   read:
+    - ${HOME}/.cache/humanize/{litellm,shadows}/**  # migration planning
+    - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
+    - ${HOME}/Library/{Application Support,Logs,WebKit,Caches}/ai.humanfia.humanize/
+    - ${HOME}/Library/Application Support/ai.humanfia.humanize/**
+    - ${HOME}/Library/Application Support/ai.humanfia.hmz/
+    - ${TMPDIR}/hmz-????????/
+    - ${TMPDIR}/humanize-{uid}/nofolder/
     - ${XDG_CONFIG_HOME}/hmz/**
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_STATE_HOME}/hmz/**
@@ -22,9 +30,8 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
-    - ${HUMANIZE_HOME}/**  # a home of release 0.3.0 or earlier, moved once
+    - ${HUMANIZE_HOME}/**  # read when checking for earlier homes
     - ${HOME}/.hmz/**
-    - ${HOME}/.cache/humanize/litellm/**
     - ${HOME}/.ssh/config  # and the files it includes; never an identity file
     - "{rpc:source}"  # an ssh config runtimes.discover names as its source, and the files it includes
     - "{harness:home}/**"  # each harness's real home, where its driver's profile says (prot/harnessdriver/effects.yaml names each built-in one's) or its variable moves it: copied into a virtual home, a session forked or carried on
@@ -43,7 +50,7 @@ filesystem:
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
     - ${XDG_DATA_HOME}/hmz/**
-    - ${XDG_STATE_HOME}/hmz/**
+    - ${XDG_STATE_HOME}/hmz/**  # includes the one migration check and its status
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
@@ -65,8 +72,6 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # the ssh env driver's ControlPath directory, where XDG_RUNTIME_DIR leaves too short a socket path
-    - ${HUMANIZE_HOME}/.moved
-    - ${HOME}/.hmz/.moved
     - "{workspace}/**"
   delete:
     - ${XDG_DATA_HOME}/hmz/**
@@ -80,9 +85,6 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
-    - ${HUMANIZE_HOME}/**  # emptied into the home, then removed
-    - ${HOME}/.hmz/**
-    - ${HOME}/.cache/humanize/litellm/
     - "{workspace}/**"  # through a local env
   tmpdir: true
 
@@ -190,6 +192,7 @@ env:
 
 subprocess:
   exec:
+    - systemctl  # --user show-environment, to locate an earlier default-path service
     - ${SHELL}  # -ilc, once, by `hmz daemon serve`
     - /bin/sh
     - "{python}"  # the daemon itself and its flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json)

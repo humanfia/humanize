@@ -88,6 +88,9 @@ its role declares; a skill that cannot be fetched; the daemon's own refusal.
 
 ## Output
 
+Earlier storage can be reported once on standard error. A flow uses current
+storage without prompting for migration. See *hmz-migrate*(1).
+
 Without *--json*, the answer of each turn is written to standard output, and
 the progress of the epic to standard error.
 
