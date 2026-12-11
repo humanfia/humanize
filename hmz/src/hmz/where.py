@@ -18,6 +18,7 @@ import json
 import os
 import re
 import socket
+import stat
 import traceback
 import uuid
 from pathlib import Path
@@ -26,7 +27,7 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz import machine, state
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Iterator
 
 __all__ = [
     "HOSTS",
@@ -38,13 +39,16 @@ __all__ = [
     "at",
     "chat",
     "connects",
+    "earlier_folderless",
     "folderless",
     "held",
     "holds",
     "hosted",
     "hosts",
+    "legacy_folderless",
     "nofolder",
     "now",
+    "owned_folderless",
     "reached",
     "recorded",
     "running",
@@ -101,35 +105,69 @@ _NOFOLDER = "nofolder"
 
 #: The directory 0.2 made for an epic or a chat of no folder, straight in the system's
 #: temporary directory.
-_WAS_NOFOLDER = re.compile(r"hmz-[a-z0-9_]{8}")
+_WAS_NOFOLDER = re.compile(r"hmz-(?![0-9]{8}\Z)[a-z0-9_]{8}")
 
 
 def nofolder() -> str:
     """Makes a folderless workspace: a new directory of its own, for one epic or chat alone."""
     import tempfile
 
-    holding = state().resolve() / _NOFOLDER
+    holding = _folderless_root()
+    if holding.is_symlink() or holding == _legacy_folderless_root():
+        raise PermissionError(
+            f"{holding} is not a current folderless workspace directory"
+        )
     holding.mkdir(mode=0o700, parents=True, exist_ok=True)
     return str(Path(tempfile.mkdtemp(dir=holding)))
 
 
-def folderless(where: str | os.PathLike[str]) -> bool:
-    """Whether a workspace, by its whole path, is folderless.
+def _folderless_root() -> Path:
+    return state().resolve() / _NOFOLDER
 
-    One of these, or one 0.2 or 0.3 made in the temporary directory, which epics recorded then
-    still name.
-    """
+
+def _temporary() -> Path:
     import tempfile
 
+    return Path(tempfile.gettempdir()).resolve()
+
+
+def _legacy_folderless_root() -> Path:
+    return _temporary() / f"humanize-{os.getuid()}" / _NOFOLDER
+
+
+def owned_folderless(where: str | os.PathLike[str]) -> bool:
+    """Whether this release owns the folderless workspace and can recreate or remove it."""
+    root = _folderless_root()
+    return (
+        Path(where).parent == root
+        and not root.is_symlink()
+        and root != _legacy_folderless_root()
+    )
+
+
+def earlier_folderless(where: str | os.PathLike[str]) -> bool:
+    """Whether a recorded path names an earlier release's folderless workspace."""
     one = Path(where)
-    with contextlib.suppress(OSError):
-        if one.parent == state().resolve() / _NOFOLDER:
-            return True
-        temporary = Path(tempfile.gettempdir()).resolve()
-        if one.parent == temporary / f"humanize-{os.getuid()}" / _NOFOLDER:
-            return True
-        return bool(_WAS_NOFOLDER.fullmatch(one.name) and one.parent == temporary)
-    return False
+    return one.parent == _legacy_folderless_root() or (
+        one.parent == _temporary() and bool(_WAS_NOFOLDER.fullmatch(one.name))
+    )
+
+
+def folderless(where: str | os.PathLike[str]) -> bool:
+    """Whether a path is a folderless workspace, including ones from earlier releases."""
+    return owned_folderless(where) or earlier_folderless(where)
+
+
+def legacy_folderless() -> Iterator[Path]:
+    """The earlier release's dedicated workspace root, when it belongs to this user."""
+    root = _legacy_folderless_root()
+    if (
+        not root.parent.is_symlink()
+        and not root.is_symlink()
+        and root.is_dir()
+        and root.stat().st_uid == os.getuid()
+    ):
+        yield root
 
 
 def workspace(where: str | os.PathLike[str] | None = None) -> str:
@@ -397,8 +435,6 @@ def hosts(where: Path) -> Path:
     Raises:
       OSError: Where it is not a directory of this user that nobody else can write.
     """
-    import stat
-
     at = where / HOSTS
     with contextlib.suppress(FileExistsError):
         at.mkdir(mode=0o700)

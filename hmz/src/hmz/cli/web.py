@@ -174,6 +174,11 @@ def web(argv: list[str]) -> int:
     )
     line = parser.parse_args(argv)
 
+    from .migrate import INTERRUPTED, offer
+
+    if offer(terminal=not (line.attached or line.no_open)) == INTERRUPTED:
+        return INTERRUPTED
+
     import webbrowser
 
     from hmz.reach import local

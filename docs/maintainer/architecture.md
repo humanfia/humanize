@@ -170,9 +170,10 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `runtime.tracing` | a backend's logs read back as a trace | `coganchor` |
 | `runtime.watching` | a run as it happens, worked out where the daemon holds it -- who is working, what it has cost -- and told every interface as figures | `coganchor` |
 | `runtime.epic` | what a run writes down | `coganchor`, `runtime.tracing` |
+| `runtime.migration` | the plan, verified copies, and receipt for an earlier installation's storage | `coganchor.settings`, `runtime.epic` |
 | `runtime.exporting` | | `coganchor`, `runtime.epic`, `runtime.telemetry`, `runtime.tracing` |
 | `runtime.backing` | an epic backed up to git repositories | `runtime.epic`, `runtime.exporting`, `runtime.settings` |
-| `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers; and where flows come from: the `hmz.toml` of flows and flowverses, finding, loading and installing them | `coganchor`, `envdrivers`, `flows`, `runtime.envdriving` (which env drivers there are, and the host each runs in), `runtime.epic`, `runtime.telemetry` |
+| `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers; and where flows come from: the `hmz.toml` of flows and flowverses, finding, loading and installing them | `coganchor`, `envdrivers`, `flows`, `runtime.envdriving` (which env drivers there are, and the host each runs in), `runtime.epic`, `runtime.migration`, `runtime.telemetry` |
 | `runtime.runner` | the `hmz exec` line | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings`, `.telemetry` |
 | `runtime.chatting` | a chat: one agent, one conversation | what `runtime.runner` may, and `runtime.runner` |
 | `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `envdrivers`, `reach.daemons`, `rpc`, `flows`, and `runtime.backing`, `.envdriving` (a runtime of a driver that is a package, checked and discovered by the driver imported into this process), `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
@@ -181,7 +182,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `sdk` | the Python API another program calls: a client of a daemon | `daemon`, `flows`, `reach`, `rpc`, `runtime` |
 | `tui` | the terminal interface | `coganchor`, `flows`, `daemon`, `reach.daemons`, `reach.link`, `reach.local`, `reach.routes`, `rpc`, and `runtime.flowing`, `.chatting`, `.epic`, `.exporting`, `.telemetry`, `.watching` |
 | `web` | the page under `web/static/`, and its server: `site.py` serves its files, `bridge.py` bridges `/rpc` and `/dial` to daemons | `daemon`, `reach`, `rpc` |
-| `cli` | every command, each parsing its line and handing it on; `hmz daemon serve` hands it to `daemon.serving.serve`, the daemon process's one entry | `sdk`, `tui`, `web`, `words`, and exactly these modules, each an edge still to be taken away but the first (`CLI_EDGES`): `daemon.serving`, `daemon`, `reach.local`, `reach`, `reach.daemons`, `runtime`, `runtime.flowing.specs`, `trust.secrets`, `flows`, `coganchor`, `coganchor.backends`, `.prices`, `.releases` |
+| `cli` | every command, each parsing its line and handing it on; `hmz daemon serve` hands it to `daemon.serving.serve`, the daemon process's one entry | `runtime.migration`, `sdk`, `tui`, `web`, `words`, and exactly these modules, each an edge still to be taken away but the first (`CLI_EDGES`): `daemon.serving`, `daemon`, `reach.local`, `reach`, `reach.daemons`, `runtime`, `runtime.flowing.specs`, `trust.secrets`, `flows`, `coganchor`, `coganchor.backends`, `.prices`, `.releases` |
 
 Naming a layer covers every module inside it, but in `cli`'s `CLI_EDGES`, which name each
 module alone, and a module's layer is the longest one it is under. `atomic`, `where`, `page`

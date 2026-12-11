@@ -24,7 +24,7 @@ import pytest
 from hmz import cli
 from hmz.sdk.client import Client
 from tests.homes import places
-from tests.integration.doubles_daemon import hosting, project, until
+from tests.integration.doubles_daemon import hosting, project, serve_tcp, until
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -155,20 +155,7 @@ def served(tmp_path: Path) -> Iterator[_Served]:
         # Short, as a socket's path under it must be.
         TMPDIR=tempfile.mkdtemp(prefix="s", dir=os.environ["TMPDIR"]),
     )
-    serving = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "hmz",
-            "daemon",
-            "serve",
-            "--listen",
-            "tcp://127.0.0.1:0",
-        ],
-        env=there,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
+    serving = serve_tcp(there, tmp_path)
     try:
         assert serving.stdout is not None
         # Up before anything else asks for it, or the asking starts a daemon of its own.

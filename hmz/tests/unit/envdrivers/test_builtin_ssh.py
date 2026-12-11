@@ -320,3 +320,19 @@ async def test_a_host_that_does_not_answer_says_why(
 
     assert not said.ok
     assert why in said.message
+
+
+async def test_ssh_config_path_validates_and_reaches_sandbox() -> None:
+    cfg = SSHConfig(
+        name="hpc",
+        host="hpc.example",
+        path=("~/.local/bin", "/opt/modules/node/bin", "~"),
+    )
+    box = await ssh.SSHDriver().open(
+        cfg, OpenRequest(name="r1", runtime="hpc", workdir="/srv/work")
+    )
+    assert box.path == ("~/.local/bin", "/opt/modules/node/bin", "~")
+
+    for bad in ("relative/bin", "/a:/b", "/bad\npath", '/bad"path'):
+        with pytest.raises(pydantic.ValidationError):
+            SSHConfig(name="hpc", host="hpc.example", path=(bad,))

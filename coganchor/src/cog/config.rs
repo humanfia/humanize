@@ -43,6 +43,8 @@ pub struct AnchorConfig {
     pub fence: Option<Fence>,
     /// Directories put first on the agent's `PATH`, where it runs.
     pub paths: Vec<String>,
+    /// Directories put ahead of the target's resolved `PATH` for `--native` (read-only under fence).
+    pub target_paths: Vec<String>,
     /// A native turn's callbacks, carried from the target by a relay there.
     pub relayed: Option<Relayed>,
     pub command: Vec<OsString>,
@@ -120,6 +122,7 @@ impl AnchorConfig {
             installs: args.installs.clone(),
             fence,
             paths: args.paths.clone(),
+            target_paths: args.target_paths.clone(),
             relayed: None,
             command: args.command.clone(),
         };
@@ -228,6 +231,15 @@ pub fn refused(config: &AnchorConfig, harness: &Target, net: &str) -> Result<(),
         if !dir.starts_with('/') || dir.contains(':') {
             return Err(format!(
                 "unsupported path {}; expected an absolute path without a colon",
+                py_repr(dir)
+            ));
+        }
+    }
+    for dir in &config.target_paths {
+        let valid_root = dir.starts_with('/') || dir == "~" || dir.starts_with("~/");
+        if !valid_root || dir.contains([':', '\n', '\r', '\0']) {
+            return Err(format!(
+                "unsupported target-path {}; expected an absolute or ~/ path without a colon",
                 py_repr(dir)
             ));
         }
@@ -427,6 +439,7 @@ mod tests {
             installs: String::new(),
             fence: None,
             paths: Vec::new(),
+            target_paths: Vec::new(),
             relayed: None,
             command: Vec::new(),
         }
@@ -734,10 +747,24 @@ mod tests {
             "--hush=A=B",
             "--project=NAME=relative",
             "--tell=relative",
+            "--target-path=relative",
+            "--target-path=/a:/b",
             "--target=nonsense://x",
             "--harness=nowhere",
         ] {
             AnchorConfig::from_args(&args(&[bad, "claude"])).unwrap_err();
         }
+        let with_target_paths = AnchorConfig::from_args(&args(&[
+            "--target=ssh://box",
+            "--native",
+            "--target-path=~/bin",
+            "--target-path=/opt/tools/bin",
+            "claude",
+        ]))
+        .unwrap();
+        assert_eq!(
+            with_target_paths.target_paths,
+            vec!["~/bin".to_owned(), "/opt/tools/bin".to_owned()]
+        );
     }
 }

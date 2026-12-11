@@ -1522,10 +1522,14 @@ def _carried(resume: Path | None, workspace: Path) -> tuple[Path | None, Ran | N
         continued here: another workspace's.
     """
     from hmz.model import Refused
-    from hmz.runtime.epic import CHATTED, going, journal, read
+    from hmz.runtime.epic import CHATTED, going, historical, journal, read
 
     if resume is None:
         return None, None
+    if historical(resume):
+        raise Refused(
+            f"{resume.name} worked in an earlier directory left in place by hmz migrate"
+        )
     ran = read(resume)
     # One an earlier hmz kept as an epic is no chat until it is moved.
     if ran is None or not ran.chat or journal(resume).name != CHATTED:

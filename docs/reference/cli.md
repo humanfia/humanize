@@ -52,6 +52,7 @@ python -m hmz ...
 | This program | `skills` | Install, list and remove the hmz skill for using the CLI. |
 |  | `help` | Show the help of hmz or of one command. |
 |  | `update` | Update hmz to its newest release. |
+|  | `migrate` | Copy data from earlier Humanize releases and report migration status. |
 | Other commands | `env-drivers` | List, install and remove env drivers. |
 |  | `harness-drivers` | List, install and remove harness drivers. |
 
@@ -59,7 +60,7 @@ python -m hmz ...
 
 `hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](/reference/settings) changes where `hmz update` looks.
 
-`hmz`, `exec`, `web`, `daemon connect` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `update`, `help` and `skills` do not, and neither does a command given `--daemon <name>` for another machine's daemon.
+`hmz`, `exec`, `web`, `daemon connect` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `migrate`, `update`, `help` and `skills` do not, and neither does a command given `--daemon <name>` for another machine's daemon.
 
 When the terminal interface closes, it waits up to 15 seconds for queued backups.
 
@@ -259,7 +260,7 @@ hmz daemon secrets list|generate|rotate|revoke [NAME]
 | `serve` | Runs the daemon in the foreground until SIGINT or SIGTERM. SIGHUP is ignored, so closing the terminal does not stop it. Listens on its socket, configured listeners, and each `--listen`, printing `hmz daemon: listening on <route>` for each. Exits 1 if a daemon already runs. |
 | `connect --stdio` | Bridges standard input and output to this machine's daemon, or to the daemon at `--route`, writing the line `{"hmz":"stdio/1"}` first and then passing NDJSON lines through. `--stdio` is required. For a `tcp` or `p2p` route, the first line of standard input is `{"secret": "…"}`, and the TLS 1.3 connection is made here. |
 | `install` | Installs and starts a per-user login service for `hmz daemon serve` (launchd on macOS, systemd on Linux). Prints `hmz daemon: installed <path>`. Exits 1 on any other system. |
-| `uninstall` | Stops and removes the login service. Prints `hmz daemon: uninstalled <path>`. Exits 1 if none is installed. |
+| `uninstall` | Stops and removes the login service at the manager's current path. Prints `hmz daemon: uninstalled <path>`. Exits 1 if none is installed there. An earlier systemd unit at a different path stays available for cleanup through `hmz migrate`. |
 | `secrets` | Lists, generates, rotates and revokes the named secrets other machines reach this daemon with. A [declared command](#declared-commands): see its entry there. |
 
 | Option | Of | Value | What it does |
@@ -274,6 +275,16 @@ hmz daemon secrets list|generate|rotate|revoke [NAME]
 | `p2p` | Answers p2p connections in the rooms of every secret of the daemon. |
 
 Either listener opens only while the daemon has at least one secret. The installed service runs without `--listen` flags, using only listeners from settings. See [The daemon](/user/daemon), [Connect to other machines](/user/daemons) and [Daemon and wire](/reference/daemon).
+
+## hmz migrate
+
+```text
+hmz migrate
+```
+
+In a terminal, review the earlier paths and their sizes, approve copying, then decide whether to remove the eligible originals. Run the same command after an interruption or to review cleanup later. With input or standard error redirected, or with a nonempty `CI`, the command reports status without asking for consent.
+
+See [Migrating from an earlier release](/reference/files#moving-from-hmz).
 
 ## hmz update
 
@@ -295,7 +306,7 @@ Running daemons continue on the old release until restarted. See [Install and up
 
 ## Declared commands {#declared-commands}
 
-Every command but `exec`, `web`, `daemon` (`daemon secrets` aside), `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skills` are clients of the daemon; a command that asks no daemon to do anything takes no `--daemon`, exits 1 when it refuses, and never exits 3. `hmz skills` asks this machine's daemon only where each harness keeps its skills, and writes the skill itself.
+Every command but `exec`, `web`, `daemon` (`daemon secrets` aside), `migrate`, `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skills` are clients of the daemon; a command that asks no daemon to do anything takes no `--daemon`, exits 1 when it refuses, and never exits 3. `hmz skills` asks this machine's daemon only where each harness keeps its skills, and writes the skill itself.
 
 | Option | What it does |
 | --- | --- |
@@ -5942,6 +5953,7 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--fence` | `JSON` | The fence policy applied to the agent. |
 | `--sandbox` | `auto`, `landlock` or `bwrap` | Under `--plain`, the Linux sandbox backend. The controller gives it, never the `cog` object. |
 | `--path` | `DIR` | A directory put first on the agent's `PATH`, on the machine the agent runs on. Repeatable. |
+| `--target-path` | `DIR` | Under `--native`, a directory put ahead of the target's resolved `PATH` (read-only under a fence). Accepts absolute or `~`/`~/...` paths. Repeatable. |
 | `--callbacks` | | Gives the turn a callback token, `HMZ_CALLBACK` and a directory of its own first on its `PATH`; under `--native`, on the target, through a relay there. The controller gives it, never the `cog` object. |
 | `--cli` | `NAME` | With `--callbacks`, a program of the turn's directory running one of the flow's command lines. Repeatable. The controller gives it. |
 | `--preload` | `VARIABLE` | With `--callbacks`, the variable a Node.js CLI loads the turn's preload through. The controller gives it. |

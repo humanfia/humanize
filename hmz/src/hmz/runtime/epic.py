@@ -52,9 +52,7 @@ directory of its own -- `~/.local/share/hmz/chats/<workspace>/<when>-<which>/`, 
 conversation, and so no flow, params, envs or budget written down. It is the one record that
 is opened again: a chat carried on is the same conversation, and so the same directory, which
 says it was `reopened` rather than beginning twice, and says it was `set` each time something
-of it is. A chat an
-earlier Humanize wrote as an epic of kind `chat` is moved among the chats, as it stands, by
-:func:`migrated`. What a
+of it is. What a
 resumable flow keeps is the engine's journal
 (:mod:`hmz.runtime.flowing.journaling`), written into the epic of the run keeping it; a run
 picking it up is handed a copy of it in an epic of its own, which the engine compacts and goes
@@ -91,7 +89,7 @@ from hmz.model.epics import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
     from hmz.coganchor.agents import AgentBase
     from hmz.coganchor.machines import MachineConfig
@@ -104,6 +102,7 @@ __all__ = [
     "CHATTED",
     "JOURNAL",
     "LOCAL",
+    "MIGRATED",
     "RECORD",
     "RECORDS",
     "RESUME",
@@ -113,8 +112,10 @@ __all__ = [
     "Sub",
     "Uncarried",
     "adopted",
+    "began_record",
     "called",
     "carried",
+    "chat_began",
     "chats",
     "chatted",
     "ending",
@@ -123,9 +124,9 @@ __all__ = [
     "forked",
     "going",
     "harnessed",
+    "historical",
     "journal",
     "logs",
-    "migrated",
     "note",
     "opened",
     "picks_up",
@@ -170,6 +171,7 @@ SESSIONS = "sessions"
 #: The engine's journal of a resumable run: what each flow call kept, and which calls ended.
 #: What `--resume` and `/resume` pick a run up from, kept beside the run it was written by.
 RESUME = "resume.jsonl"
+MIGRATED = "migrated"
 
 #: What a run holds locked for as long as it is going, which is what says it is going: the
 #: journal of a run under way reads exactly as the journal of one somebody stopped, and a
@@ -366,7 +368,7 @@ def picks_up(epic: Path) -> bool:
 
 
 def foreign(epic: Path) -> str:
-    """Why a run imported from another machine cannot be picked up on this one.
+    """Why a recorded run cannot be picked up on this machine.
 
     A run picked up goes on in the workspace it ran in, from where it got to there. So the
     workspace it says has to be here, at that very path, and -- where it is a repository and
@@ -378,6 +380,8 @@ def foreign(epic: Path) -> str:
     Returns:
       Why not, in words, or "" for a run that was not imported or can be picked up here.
     """
+    if historical(epic):
+        return "the run was copied as history by hmz migrate"
     events = _events(epic)
     # The last: a run imported, exported again and imported here is on the commit it was
     # exported from the second time.
@@ -1111,85 +1115,34 @@ def chatted(at: Path) -> bool:
         return record.is_file()
     try:
         with record.open(encoding="utf-8", errors="replace") as lines:
-            for line in lines:
-                try:
-                    said = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(said, dict):
-                    continue
-                began = cast("dict[str, Any]", said)
-                if began.get("event") == "began":
-                    return _kind(began) == CHAT
+            began = began_record(lines)
+            return began is not None and chat_began(began)
     except OSError:
-        pass
-    return False
+        return False
 
 
-def migrated() -> tuple[list[str], dict[str, str]]:
-    """Moves every chat an earlier Humanize wrote as an epic to the chats.
-
-    Each is the directory it was, under `chats/` of the same workspace and by the same name,
-    and its record the file it was, named :data:`CHATTED`: nothing in it is rewritten. One a
-    process holds is left for the next time, as is one whose name a chat already has. A move
-    cut short -- the record renamed and the directory not yet moved -- is finished by the
-    next, and a second one finds nothing to move.
-
-    Returns:
-      The names of the chats moved, in the order their directories sort, and why each one
-      left was, by its name.
-    """
-    moved: list[str] = []
-    left: dict[str, str] = {}
-    kept = data() / "epics"
-    try:
-        workspaces = sorted(kept.iterdir())
-    except OSError:
-        return moved, left
-    for workspace in workspaces:
+def began_record(lines: Iterable[str]) -> dict[str, Any] | None:
+    """Read the first beginning in a run journal."""
+    for line in lines:
         try:
-            # Not what is staged there, which is dotted.
-            found = sorted(
-                one
-                for one in workspace.iterdir()
-                if not one.name.startswith(".") and one.is_dir()
-            )
-        except OSError:
+            said: object = json.loads(line)
+        except ValueError:
             continue
-        for at in found:
-            if at.is_symlink() or not chatted(at):
-                continue
-            into = data() / "chats" / workspace.name / at.name
-            if into.exists():
-                left[at.name] = f"a chat is already at {into}"
-                continue
-            # Held for the move, as a run holds it: one going is never moved under its host.
-            held = _hold(at / _HELD)
-            if held is None:
-                left[at.name] = "it is going"
-                continue
-            own = at / JOURNAL
-            renamed = False
-            try:
-                if own.is_file():
-                    if (at / CHATTED).exists():
-                        left[at.name] = f"it holds both {JOURNAL} and {CHATTED}"
-                        continue
-                    own.rename(at / CHATTED)
-                    renamed = True
-                into.parent.mkdir(parents=True, exist_ok=True)
-                at.rename(into)
-            except OSError as why:
-                left[at.name] = why.strerror or str(why)
-                if renamed:
-                    # As it was, and so an epic to move the next time.
-                    with contextlib.suppress(OSError):
-                        (at / CHATTED).rename(own)
-                continue
-            finally:
-                os.close(held)
-            moved.append(at.name)
-    return moved, left
+        if isinstance(said, dict):
+            began = cast("dict[str, Any]", said)
+            if began.get("event") == "began":
+                return began
+    return None
+
+
+def chat_began(began: Mapping[str, Any]) -> bool:
+    """Whether a run journal began with a chat."""
+    return _kind(began) == CHAT
+
+
+def historical(epic: Path) -> bool:
+    """Whether migration copied this run as history."""
+    return any(one.get("event") == MIGRATED for one in _events(epic))
 
 
 def forked(chat: Path) -> Path:
@@ -1210,6 +1163,10 @@ def forked(chat: Path) -> Path:
         not kept in it -- one its harness kept elsewhere, or none yet -- which leaves
         nothing to copy.
     """
+    if historical(chat):
+        raise ValueError(
+            f"{chat.name} worked in an earlier directory left in place by hmz migrate"
+        )
     ran = read(chat) if (chat / CHATTED).is_file() else None
     if ran is None:
         raise ValueError(f"{chat.name} is not a chat")

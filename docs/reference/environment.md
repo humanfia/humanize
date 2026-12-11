@@ -28,7 +28,7 @@ An empty value counts as unset.
 | Variable | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | Where Humanize keeps its settings, data, state and cache, each in a `hmz` folder. A relative path counts as unset. See [Files on disk](/reference/files). |
-| `HUMANIZE_HOME` | a path | unset | Read only to find the home a release up to 0.3.0 kept in that directory, which is moved into the four directories above before `~/.hmz` is. A relative path is taken from the current directory. See [Files on disk](/reference/files#moving-from-hmz). |
+| `HUMANIZE_HOME` | a path | unset | Names an earlier home to review with `hmz migrate`. Relative paths use the current directory. See [Files on disk](/reference/files#moving-from-hmz). |
 
 Humanize reads no other variable of its own. What earlier releases read from a `HUMANIZE_*` variable is now a key of `settings.toml`, and Humanize hands its own programs what they need on their command line:
 

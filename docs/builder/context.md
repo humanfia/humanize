@@ -268,7 +268,7 @@ import hmz
 flows = hmz.here() / "flows"  # this project's own flows, the @local source
 ```
 
-`hmz.config()`, `hmz.data()`, `hmz.state()`, `hmz.cache()` and `hmz.here()` do not create the directory on disk. An `XDG_*` variable that is empty or not an absolute path counts as unset. The first of them called in a process moves what a release up to 0.3.0 kept in `~/.hmz`, or in the directory `HUMANIZE_HOME` names, into the four directories, once: see [Files on disk](/reference/files#moving-from-hmz). `hmz.machine()` creates its directory with user-only permissions, and raises `PermissionError` if what already exists at that path is not a directory of yours that nobody else can write. Inside a `with hmz.working_in(workspace):` block, `hmz.here()` returns `<workspace>/.hmz` for the current thread.
+`hmz.config()`, `hmz.data()`, `hmz.state()`, `hmz.cache()` and `hmz.here()` do not create the directory on disk. An `XDG_*` variable that is empty or not an absolute path counts as unset. Directory lookup leaves earlier homes untouched. See [Files on disk](/reference/files#moving-from-hmz) for the prompted migration. `hmz.machine()` creates its directory with user-only permissions, and raises `PermissionError` if what already exists at that path is not a directory of yours that nobody else can write. Inside a `with hmz.working_in(workspace):` block, `hmz.here()` returns `<workspace>/.hmz` for the current thread.
 
 These paths always point to the machine running the flow. An agent's working directory lives in its environment, which may be on another machine; access agent files through the environment instead. See [Files on disk](/reference/files) for the directory layout.
 

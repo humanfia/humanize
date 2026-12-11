@@ -2,10 +2,10 @@
 
 The `ssh` put first on `PATH` takes what the real one is told -- its options, the destination,
 the command -- drops the options and the destination, and runs the command here, with `sh`, in
-the other machine's home: its own `HOME`, Humanize's directories and `TMPDIR`. A port it is told to
-forward with `-L` it forwards over TCP, for as long as it runs. A destination with `unreachable`
-in it is one it cannot reach, as `ssh` says so. For every session it writes its pid and what
-it was told to `ssh.log` beside that home.
+the other machine's home: its own `HOME`, Humanize's directories, `TMPDIR` and login shell. A port
+it is told to forward with `-L` it forwards over TCP, for as long as it runs. A destination with
+`unreachable` in it is one it cannot reach, as `ssh` says so. For every session it writes its pid
+and what it was told to `ssh.log` beside that home.
 
 The machine has an `hmz` in `~/.local/bin` which is this one, saying whichever version it is
 said to be installed at, or none, and a `uv` whose `tool install` installs the version asked,
@@ -26,13 +26,15 @@ from typing import TYPE_CHECKING
 
 from tests.homes import places
 
+from .doubles_daemon import login_shell
+
 if TYPE_CHECKING:
     import pytest
 
 _SSH = """#!{python}
 import json, os, socket, subprocess, sys, threading
 
-HOME, PLACES, TMP, LOG = {home!r}, {places!r}, {tmp!r}, {log!r}
+HOME, PLACES, TMP, SHELL, LOG = {home!r}, {places!r}, {tmp!r}, {shell!r}, {log!r}
 TAKES = set("BbcDEeFIiJLlmOopQRSWw")
 
 args, forwards, at = sys.argv[1:], [], 0
@@ -100,7 +102,7 @@ for spec in forwards:
         target=serves, args=(listening, (to, int(to_port))), daemon=True
     ).start()
 
-env = dict(os.environ, HOME=HOME, TMPDIR=TMP, **PLACES)
+env = dict(os.environ, HOME=HOME, TMPDIR=TMP, SHELL=SHELL, **PLACES)
 os.chdir(HOME)
 if not command:
     threading.Event().wait()
@@ -223,6 +225,7 @@ def faked(
     )
     (host.home / ".local" / "bin").mkdir(parents=True)
     host.humanize.mkdir()
+    shell = login_shell(there / "login", profile=f"export PATH={os.defpath}")
     made = tmp_path / "bin"
     made.mkdir()
     for at, script in (
@@ -233,6 +236,7 @@ def faked(
                 home=str(host.home),
                 places=places(host.humanize),
                 tmp=str(host.tmp),
+                shell=shell,
                 log=str(host.log),
             ),
         ),

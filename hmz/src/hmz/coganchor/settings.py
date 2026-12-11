@@ -12,15 +12,12 @@ Here rather than above, because the parts `coganchor` keeps are written by `coga
 interface and a command line write the workspaces through :mod:`hmz.runtime.settings`, which
 writes through this.
 
-TOML rather than the YAML it once was, which a release that finds only `settings.yaml` beside
-where this one is converts once (:func:`_migrates`) and leaves as `settings.yaml.migrated`.
 TOML has no null, so a part set to None is a part taken out.
 """
 
 from __future__ import annotations
 
 import contextlib
-import logging
 import os
 import time
 import tomllib
@@ -32,25 +29,25 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, MutableMapping
     from pathlib import Path
 
-__all__ = ["changes", "number", "read", "reading", "source", "switch", "text", "where"]
-
-log = logging.getLogger(__name__)
+__all__ = [
+    "changes",
+    "from_yaml",
+    "number",
+    "read",
+    "reading",
+    "source",
+    "switch",
+    "text",
+    "where",
+]
 
 #: How long, in seconds, a write waits for another writer to be done before going ahead
 #: without it. A write takes milliseconds, and seconds on a disk busy enough that fsync
 #: queues; this is for a writer that has stopped, not for one that is slow.
 _PATIENCE = 30.0
 
-#: The name the file had while it was YAML, and the one it is left under once converted.
-_FORMER = "settings.yaml"
-_MIGRATED = "settings.yaml.migrated"
-
 #: What a key YAML read as a boolean was written as.
 _KEYS = {True: "on", False: "off"}
-
-#: Each YAML file, by where it is and when it was written, this process has tried to convert
-#: and could not: tried once rather than under the lock on every read, until it is changed.
-_TRIED: set[tuple[Path, int]] = set()
 
 
 def where() -> Path:
@@ -65,8 +62,12 @@ def reading() -> dict[str, Any] | None:
     its change to what the file holds: one somebody left half-edited is not a reason to
     write it back as nothing but that change.
     """
-    _migrates()
-    return _reading()
+    try:
+        return tomllib.loads(where().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
 
 
 def read() -> dict[str, Any]:
@@ -164,18 +165,17 @@ def changes(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
     from tomlkit.exceptions import TOMLKitError
 
     at = where()
-    _migrates()
     with _locked(at):
-        kept, unread = tomlkit.document(), at
+        kept = tomlkit.document()
         try:
             kept = tomlkit.parse(at.read_text(encoding="utf-8"))
             held = kept.unwrap()
         except FileNotFoundError:
-            held, unread = _former(at), at.with_name(_FORMER)
+            held = {}
         except (OSError, ValueError, TOMLKitError):
             held = None
         if held is None:
-            raise OSError(f"{unread} cannot be read: correct or remove it")
+            raise OSError(f"{at} cannot be read: correct or remove it")
         change(held)
         held = _tomlable(held)
         _onto(kept, held)
@@ -183,78 +183,24 @@ def changes(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
     return held
 
 
-def _reading() -> dict[str, Any] | None:
-    """What :func:`reading` reads, without first converting a YAML file left from before.
-
-    Where there is no TOML file yet but a YAML one that could not be converted -- a home
-    nobody may write -- that one is what is read.
-    """
-    at = where()
-    try:
-        said = at.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return _former(at)
-    except (OSError, ValueError):
-        return None
-    try:
-        return tomllib.loads(said)
-    except tomllib.TOMLDecodeError:
-        return None
-
-
-def _former(at: Path) -> dict[str, Any] | None:
-    """What the YAML file beside `at` holds, as TOML can hold it: {} where there is none."""
-    import yaml
-
-    try:
-        said = at.with_name(_FORMER).read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError):
-        return None
-    try:
-        held = yaml.safe_load(said)
-    except yaml.YAMLError:
-        return None
-    if held is None:
-        return {}
-    return _tomlable(cast("dict[str, Any]", held)) if isinstance(held, dict) else None
-
-
-def _migrates() -> None:
-    """Converts the YAML file an earlier release wrote, once, where there is no TOML one yet.
-
-    Under the lock every writer takes, so that two processes starting at once convert it
-    once between them; and moved aside rather than removed, so that nothing a person wrote
-    is lost to a conversion they did not ask for. One that cannot be read as YAML is left
-    where it is, for them to correct -- and until they do, the file reads as unreadable.
-    """
+def from_yaml(said: str) -> str:
+    """Convert a legacy settings document to TOML for an explicitly approved migration."""
     import tomlkit
+    import yaml
+    from tomlkit.exceptions import TOMLKitError
 
-    at = where()
-    former = at.with_name(_FORMER)
-    if at.exists():
-        return
     try:
-        tried = (former, former.stat().st_mtime_ns)
-    except OSError:
-        return
-    if tried in _TRIED:
-        return
-    with _locked(at):
-        if at.exists():
-            return  # converted by another, while this waited
-        held = _former(at)
-        if held is None:
-            _TRIED.add(tried)
-            log.warning("%s cannot be read as YAML: correct or remove it", former)
-            return
-        try:
-            atomic.writes(at, tomlkit.dumps(held), mode=0o600)
-            former.replace(at.with_name(_MIGRATED))
-        except (OSError, ValueError) as why:
-            _TRIED.add(tried)
-            log.warning("%s could not be converted to %s: %s", former, at, why)
+        held: object = yaml.safe_load(said)
+    except (yaml.YAMLError, RecursionError):
+        raise ValueError("invalid YAML settings") from None
+    if held is None:
+        held = {}
+    if not isinstance(held, dict):
+        raise ValueError("YAML settings must be a mapping")  # noqa: TRY004 -- invalid document
+    try:
+        return tomlkit.dumps(_tomlable(held))
+    except (TOMLKitError, TypeError, ValueError, RecursionError) as why:
+        raise ValueError("YAML settings cannot be represented in TOML") from why
 
 
 def _tomlable(held: Any) -> Any:

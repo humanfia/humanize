@@ -150,7 +150,7 @@ def workspace(said: object, *, made: bool = False) -> str:
     if not path.is_absolute():
         raise _refused(400, f"Say the workspace as a whole path, not {said}.")
     if not made and not path.is_dir():
-        if not where.folderless(where.workspace(path)):
+        if not where.owned_folderless(where.workspace(path)):
             raise _refused(404, f"There is no directory {path}.")
         # The machine cleans its temporary directory: a folderless workspace is made again.
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -461,6 +461,7 @@ class _Methods:
         """
         from hmz.runtime import Hmz
         from hmz.runtime.doing.hosting import chat_checked
+        from hmz.runtime.epic import historical
 
         params = call.params
         named = workspace(params["workspace"])
@@ -473,7 +474,13 @@ class _Methods:
             raise _refused(int(checked["code"]), str(checked["why"]))
         # An Ai-chan conversation is carried on by attaching to its slot, and is none of a
         # workspace's chats.
-        resumed = Path(checked["resume"] or "").name
+        carried = checked["resume"]
+        resumed = Path(carried or "").name
+        if carried and historical(Path(carried)):
+            raise _refused(
+                400,
+                f"{resumed} worked in an earlier directory left in place by hmz migrate",
+            )
         if resumed in self._router.links.kept.epics():
             raise _refused(404, f"{resumed} is not a chat of {named}.")
         if not resumed:

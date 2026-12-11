@@ -145,6 +145,7 @@ Set `host` or `alias`. Configured fields override your ssh config.
 | `options` | map | `{}` | Extra ssh options passed as `-o KEYWORD=VALUE`. Cannot include `F`, `HostName`, `User`, `Port`, `IdentityFile`, or `ProxyJump`: use the fields. |
 | `alias` | string | `""` | The `Host` entry imported from an ssh config. `ssh` resolves it through that config. |
 | `config` | string | `""` | Path to the source ssh config file, if not the default. |
+| `path` | list | `[]` | Extra directories put ahead of the host's resolved `PATH` when locating and running native CLIs, each absolute or under `~/`, without `:`. |
 
 ### `docker`
 

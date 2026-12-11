@@ -35,7 +35,7 @@ def test_many_says_a_count_as_english_does(
 
 
 def test_the_commands_are_these() -> None:
-    assert list(COMMANDS) == ["exec", "web", "daemon", "update"]
+    assert list(COMMANDS) == ["exec", "web", "daemon", "update", "migrate"]
     for run, summary in COMMANDS.values():
         assert callable(run)
         assert summary

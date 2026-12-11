@@ -391,6 +391,14 @@ class DriverMachine(SSHMachine):
                     said.anchor, shadow=str(self._mirrors / mirror)
                 ),
             )
+        if box.path and isinstance(said, AnchoredConfig):
+            said = dataclasses.replace(
+                said,
+                anchor=dataclasses.replace(
+                    said.anchor,
+                    target_paths=(*box.path, *said.anchor.target_paths),
+                ),
+            )
         return Placement(self.driver, self.provider, there, said)
 
     def _there(self, path: PurePosixPath) -> PurePosixPath:

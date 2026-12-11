@@ -39,6 +39,7 @@ from tests.integration.doubles_tui import (
     stand_in,
     typed,
     until,
+    wrapped,
 )
 
 #: Every epic here is held by a daemon of the test's own, in this process.
@@ -426,19 +427,13 @@ async def test_a_flowverse_shows_where_it_is_its_flows_versions_and_what_it_skip
 
         # The flowverse: a directory on this machine named in your flows, the flows it
         # lists, and the ref passed over.
-        # Read with the lines joined: the row wraps where its path, as long as the
-        # temporary directory's, happens to end.
         await pilot.press("tab")
-        said = (
+        await wrapped(
+            pilot,
             "fetched · local",
             "named in your flows",
             "2 flows",
             "official is always a flowverse",
-        )
-        await until(
-            pilot,
-            lambda: all(one in " ".join(screen(app).split()) for one in said),
-            f"{said} on the screen",
         )
         app.save_screenshot("flowverses-tab.svg", str(tmp_path))
 
@@ -447,7 +442,7 @@ async def test_a_flowverse_shows_where_it_is_its_flows_versions_and_what_it_skip
         await _onto(pilot, app, "t")
         await pilot.press("enter")
         await shows(pilot, "pair  current", "solo  v1.1.0  points at git", "Skipped")
-        assert "broken" in screen(app)
+        await wrapped(pilot, "broken")
         assert _rows(app) == ["pair", "solo"]
         app.save_screenshot("flowverse-flows.svg", str(tmp_path))
 
@@ -492,12 +487,7 @@ async def test_a_flowverse_shows_where_it_is_its_flows_versions_and_what_it_skip
         await shows(pilot, "where flows are installed and updated from")
         await onto(pilot, "verses")
         await pilot.press("enter")
-        counts = ("fetched", "local", "2 installed", "↑ 1 update")
-        await until(
-            pilot,
-            lambda: all(one in " ".join(screen(app).split()) for one in counts),
-            f"{counts} on the screen",
-        )
+        await wrapped(pilot, "fetched", "local", "2 installed", "↑ 1 update")
         await onto(pilot, "t")
         await pilot.press("enter")
         await shows(pilot, "v1.0.0  ↑ v1.1.0", "Skipped", "enter Versions")

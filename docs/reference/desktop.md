@@ -99,9 +99,7 @@ The app then runs that `hmz`, looks for no other, and installs nothing. On Windo
 
 ### Files of release 0.3
 
-Release 0.3 of the app had the identifier `ai.humanfia.humanize`. When a later app starts, before it reads any of its files, it renames each folder named `ai.humanfia.humanize` that release left to `ai.humanfia.hmz` in the same place: under `~/Library/Application Support`, `~/Library/Logs`, `~/Library/WebKit` and `~/Library/Caches` on macOS, and under `%APPDATA%`, `%LOCALAPPDATA%` and `%ProgramData%` on Windows. Your window placement and the page's stored preferences carry over.
-
-A folder is moved only where nothing is at the new name yet: the two are never merged. A folder that cannot be moved stays where it is, the app says so on its standard error, and it starts afresh beside it.
+Release 0.3 of the app used the identifier `ai.humanfia.humanize`. Desktop startup uses the current app's directories. On macOS, run `hmz migrate` from a terminal to review copying the earlier Application Support directory, including window placement and `config.json`. Earlier web-view data, caches and logs stay where they are. On Windows, earlier data under `%APPDATA%`, `%LOCALAPPDATA%` and `%ProgramData%` stays in place.
 
 On Windows, an update also gives the Start menu and desktop shortcuts it keeps the new identifier, which notifications are shown under.
 

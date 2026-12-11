@@ -10,7 +10,6 @@ unit: coganchor
 filesystem:
   read:
     - ${XDG_STATE_HOME}/hmz/shadows/**
-    - ${HOME}/.cache/humanize/shadows/**  # moved once into ${XDG_STATE_HOME}/hmz/shadows
     - "{shelf}/*/coganchor"  # the builds beside this program, copied to other machines
     - "{client:exports}/**"  # an anchor's `fs.*` and S3 objects, within the exports it opens
     - "{fence:readable}/**"  # what a fence lets its program read
@@ -85,7 +84,6 @@ filesystem:
     - "{file}.hmz-fetch"
     - "{file}.hmz-*.tmp"
   delete:
-    - ${HOME}/.cache/humanize/shadows/
     - ${XDG_CACHE_HOME}/hmz/coganchor-*  # untouched for more than 14 days
     - /tmp/hmz/coganchor-*
     - /tmp/hmz-*/coganchor-*
@@ -154,6 +152,7 @@ env:
     - TMP
     - HOME
     - PATH
+    - SHELL  # native turn target login PATH probe
     - DOCKER_HOST
     - HTTPS_PROXY
     - HTTP_PROXY
@@ -221,6 +220,7 @@ subprocess:
     - srun
     - "{target:argv}"  # the first word of an exec:// target's argv
     - /bin/sh
+    - "${SHELL}"  # -lc, probing the target's login PATH for --native
   ipc:
     - unix://{arg:socket}
     - unix://{env:HMZ_CALLBACK}  # `internal tools|hook|cli` and the preload, the cog's (or a native turn's relay's) socket a callback connection is made to

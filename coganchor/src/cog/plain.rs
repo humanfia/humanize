@@ -68,7 +68,8 @@ impl Plain {
             || !args.tell.is_empty()
             || args.home.is_some()
             || !args.installs.is_empty()
-            || !args.paths.is_empty();
+            || !args.paths.is_empty()
+            || !args.target_paths.is_empty();
         if held_elsewhere {
             return Err(usage(
                 "a plain cog runs its program here as it is: it takes --fence, --sandbox, --map \

@@ -30,7 +30,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from hmz import here
+from hmz import data, here
 from hmz.model.verses import AT, MINE, called, renamed, split
 
 from .manifest import Flow, ManifestError, Ref, Skipped, opened, scan
@@ -633,6 +633,8 @@ def fork(named_: str, into: str | os.PathLike[str] | None = None) -> str:
     import shutil
     import tempfile
 
+    from hmz.runtime.migration import earlier_workspace
+
     from .index import RECORD
     from .manifest import read
 
@@ -646,17 +648,18 @@ def fork(named_: str, into: str | os.PathLike[str] | None = None) -> str:
     if not isinstance(said, Flow):
         raise ValueError(f"{named_} is a {said.type}, not a flow to copy")  # noqa: TRY004
     name = said.id
+    project = here()
     mine_ = (
-        Path(os.path.expanduser(str(into))) if into is not None else here() / "flows"
+        Path(os.path.expanduser(str(into)))
+        if into is not None
+        else (data() if earlier_workspace(project) else project) / "flows"
     )
     for at_, other in held(mine_, mine=True).flows:
         if other.id == name:
             raise ValueError(
                 f"there is already a flow of your own called {name}, at {at_}"
             )
-    # This project's own through its directory, which moves one kept under the name it had
-    # before: a copy made into a new `.hmz/` would hide every flow still in the old one.
-    mine = os.path.expanduser(str(into)) if into is not None else str(here() / "flows")
+    mine = str(mine_)
     at_ = os.path.join(mine, name)
     if os.path.lexists(at_):
         raise ValueError(f"there is already a flow of your own at {at_}")

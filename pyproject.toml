@@ -131,10 +131,13 @@ ignore = [
 "hmz/src/hmz/coganchor/{anchor,argv,policy,proto,remote,statepaths,transport}.py" = ["PTH"]
 "hmz/src/hmz/harnessdrivers/builtin/codex/runtime.py" = ["PTH"]
 # A handle and the client it came off, a session and its agent: each pair is two
-# halves of one object declared in one file, and the underscore keeps the halves
-# out of the package's public surface rather than out of each other's.
+# halves of one object, declared in one file or, for an agent and its sessions, in one
+# package, and the underscore keeps the halves out of the package's public surface
+# rather than out of each other's.
 "hmz/src/hmz/coganchor/remote.py" = ["SLF001"]
 "hmz/src/hmz/coganchor/agents/base.py" = ["SLF001"]
+"hmz/src/hmz/coganchor/agents/session.py" = ["SLF001"]
+"hmz/src/hmz/coganchor/agents/session_process.py" = ["SLF001"]
 "hmz/src/hmz/harnessdrivers/builtin/codex/agent.py" = ["SLF001"]
 "hmz/src/hmz/harnessdrivers/builtin/kimi/kimi_agent.py" = ["SLF001"]
 "hmz/src/hmz/harnessdrivers/builtin/litellm/litellm_agent.py" = ["SLF001"]

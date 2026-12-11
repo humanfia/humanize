@@ -27,6 +27,7 @@ from hmz import where
 from hmz.rpc import Peer, hello
 from tests.homes import places
 
+from .doubles_daemon import serve_tcp
 from .doubles_ssh import Host, faked
 from .doubles_web import PATIENCE, Browser, PagePipe, served, states
 
@@ -269,21 +270,7 @@ def _another(tmp_path: Path) -> Generator[tuple[str, str]]:
     there["TMPDIR"] = there["XDG_RUNTIME_DIR"] = tempfile.mkdtemp(
         prefix="a", dir=os.environ.get("TMPDIR")
     )
-    serving = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "hmz",
-            "daemon",
-            "serve",
-            "--listen",
-            "tcp://127.0.0.1:0",
-        ],
-        env=there,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+    serving = serve_tcp(there, tmp_path, stderr=subprocess.PIPE)
     try:
         # Asked once it holds its directory: a secret asked before then starts a daemon of its
         # own, which this one then finds already running.

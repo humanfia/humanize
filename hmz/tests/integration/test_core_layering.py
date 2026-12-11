@@ -68,6 +68,7 @@ ALLOWED: dict[str, set[str]] = {
     },
     "hmz.runtime.telemetry": {"hmz.runtime.settings"},
     "hmz.runtime.epic": {"hmz.coganchor", "hmz.runtime.tracing"},
+    "hmz.runtime.migration": {"hmz.coganchor.settings", "hmz.runtime.epic"},
     "hmz.runtime.tracing": {"hmz.coganchor"},
     # A run read as it happens, which every frontend draws: the same figures in each of them.
     "hmz.runtime.watching": {"hmz.coganchor"},
@@ -102,6 +103,7 @@ ALLOWED: dict[str, set[str]] = {
         # and each imported into this process, which opens an `-e`'s environment.
         "hmz.runtime.envdriving",
         "hmz.runtime.epic",
+        "hmz.runtime.migration",
         "hmz.runtime.telemetry",
     },
     # A chat: one agent and one conversation, run on the same plumbing an epic is.
@@ -225,7 +227,7 @@ ALLOWED: dict[str, set[str]] = {
     # The command line: a client of the daemon, through the SDK, which opens the terminal
     # interface and serves the page, and says what `hmz.words` says. The modules it names
     # beyond those are `CLI_EDGES`, each named exactly.
-    "hmz.cli": {"hmz.sdk", "hmz.tui", "hmz.web", "hmz.words"},
+    "hmz.cli": {"hmz.runtime.migration", "hmz.sdk", "hmz.tui", "hmz.web", "hmz.words"},
     # What the command line and the terminal interface say: texts, and nothing that runs.
     "hmz.words": set(),
     # A client of a daemon: its socket and JSON-RPC, the flow API's budget, the settings.

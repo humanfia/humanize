@@ -212,36 +212,14 @@ def released(home: _Systemd, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     return unit
 
 
-def test_install_replaces_the_unit_a_released_hmz_left(
+def test_install_keeps_the_unit_a_released_hmz_left(
     home: _Systemd, tmp_path: Path, released: Path
 ) -> None:
     assert daemon(["install"]) == 0
     assert (tmp_path / "cfg/systemd/user/hmz-daemon.service").exists()
-    assert not released.exists()
-    assert not (
-        released.parent / "default.target.wants/hmz-daemon.service"
-    ).is_symlink()
-    assert [step[2] for step in home.ran()] == [
-        "daemon-reload",
-        "enable",
-        "daemon-reload",
-    ]
-
-
-def test_uninstall_removes_the_unit_a_released_hmz_left(
-    home: _Systemd,
-    released: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert daemon(["uninstall"]) == 0
-    assert not released.exists()
-    assert home.ran()[0][2:] == [
-        "disable",
-        "--now",
-        "hmz-daemon.service",
-    ]
-    assert capsys.readouterr().out == f"hmz daemon: uninstalled {released}\n"
-    assert daemon(["uninstall"]) == 1
+    assert released.exists()
+    assert (released.parent / "default.target.wants/hmz-daemon.service").is_symlink()
+    assert [step[2] for step in home.ran()] == ["daemon-reload", "enable"]
 
 
 def test_a_released_unit_is_kept_while_the_install_fails(

@@ -185,6 +185,9 @@ class AnchorConfig:
         lines are found by a CLI whose environment is not this machine's to give: a PATH said
         from here would name this machine's directories, and is not carried there anyway. A
         native CLI held to a fence may also write them.
+      target_paths: Directories put ahead of the target's resolved `PATH` for a native CLI
+        (after `--callbacks` and `paths`), each absolute or `~`/`~/...` without `:`. Read-only
+        under a fence.
     """
 
     target: str = "local"
@@ -210,6 +213,7 @@ class AnchorConfig:
     installs: str = ""
     fence: Fence | None = None
     paths: tuple[str, ...] = ()
+    target_paths: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Refuses what the command line refuses, so both spellings mean the same thing.
@@ -273,6 +277,13 @@ class AnchorConfig:
             if not one.startswith("/") or ":" in one:
                 raise ValueError(
                     f"unsupported path {one!r}; expected an absolute path without a colon"
+                )
+        for one in self.target_paths:
+            valid_root = one == "~" or one.startswith(("/", "~/"))
+            if not valid_root or set(one) & set(":\n\r\0"):
+                raise ValueError(
+                    f"unsupported target-path {one!r}; expected an absolute or ~/ path "
+                    "without a colon"
                 )
         projected = {name for name, _ in self.projects}
         for named, into in self.brings:

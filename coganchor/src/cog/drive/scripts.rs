@@ -75,11 +75,13 @@ impl Spec {
 }
 
 /// Finding the CLI on the target, in POSIX sh (`_FIND_PROGRAM`). `command -v` rather than
-/// `which`; a path is answered with itself where it is executable.
+/// `which`; a path is answered with itself where it is executable. `$1` is the resolved `PATH`
+/// to search, and `$2` is the candidate command or path.
 /// `homes.SCRIPT` and `homes.BACK`, which build and write back a virtual home on the target.
 pub(super) use crate::cog::homes::{BACK, SCRIPT};
 
-pub(super) const FIND_PROGRAM: &str = r##"command -v -- "$1" 2>/dev/null || exit 127"##;
+pub(super) const FIND_PROGRAM: &str =
+    r##"PATH=$1; export PATH; command -v -- "$2" 2>/dev/null || exit 127"##;
 
 /// Making the directory a session's credentials live in on the target (`_MAKE_SESSION`):
 /// `mktemp -d`, made only its owner's again by the `umask` and the `chmod`; BSD's and GNU's
@@ -97,8 +99,35 @@ pub(super) const WRITE_WHOLE: &str = r##"umask 077; mkdir -p "$(dirname -- "$1")
 /// Taking one of them away again, whatever it turned out to be (`_SWEEP`).
 pub(super) const SWEEP: &str = r##"rm -rf -- "$1""##;
 
-/// The `PATH` a command run on the target is given, which is the one `--path` is put ahead of.
-pub(super) const PATH_OF: &str = r##"printf %s "$PATH""##;
+/// The target's inherited `PATH`, login shell `PATH` (probed once via `${SHELL:-/bin/sh} -lc`),
+/// and `HOME`, used to resolve the effective `PATH` for `--native` turns.
+pub(super) const PATH_OF: &str = r##"
+mark=__HMZ_LOGIN_PATH__
+shell=${SHELL:-}
+if [ -z "$shell" ] && command -v getent >/dev/null 2>&1; then
+  shell=$(getent passwd "$(id -un 2>/dev/null || id -u)" 2>/dev/null | cut -d: -f7)
+fi
+case $shell in
+  /*) [ -x "$shell" ] || shell=/bin/sh ;;
+  *) shell=/bin/sh ;;
+esac
+login=
+if [ "$shell" != /bin/sh ] || [ -r "$HOME/.profile" ] || [ -r /etc/profile ]; then
+  probe="exec /bin/sh -c 'printf %s%s%s $mark \"\$PATH\" $mark'"
+  out=$("$shell" -lc "$probe" </dev/null 2>/dev/null || :)
+  case $out in
+    *"$mark"*"$mark"*)
+      rest=${out#*"$mark"}
+      login=${rest%%"$mark"*}
+      ;;
+  esac
+fi
+printf 'inherited=%s\nlogin=%s\nhome=%s\n' "${PATH:-}" "$login" "${HOME:-}"
+"##;
+
+/// Fallback `PATH` and `HOME` probe used when the login shell probe fails or times out.
+pub(super) const SIMPLE_PATH_OF: &str =
+    r##"printf 'inherited=%s\nhome=%s\n' "${PATH:-}" "${HOME:-}""##;
 
 /// Reading one of them back once the CLI is done with it (`_READ_BACK`).
 pub(super) const READ_BACK: &str = r##"cat -- "$1""##;

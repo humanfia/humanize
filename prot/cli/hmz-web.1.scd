@@ -24,6 +24,9 @@ The address carries the key that admits the browser.
 It stops on *SIGINT*, *SIGTERM* or *SIGHUP*, and with *--attached* when standard
 input ends or cannot be read. Stopping it stops no epic.
 
+An interactive invocation without *--attached* or *--no-open* can offer a
+storage migration before serving. See *hmz-migrate*(1).
+
 # OPTIONS
 
 *--port* _PORT_
