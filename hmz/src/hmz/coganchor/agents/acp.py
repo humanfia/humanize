@@ -61,9 +61,10 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor.launch import popen
 
-from .base import AgentBase, SessionBase, _ended, _programs
+from .base import AgentBase, SessionBase, _programs
 from .config import AgentConfig, Unfenced
 from .event import Event, Failed, Saying, Unrecoverable
+from .session import _ended
 from .watchdog import Watchdog
 
 if TYPE_CHECKING:
