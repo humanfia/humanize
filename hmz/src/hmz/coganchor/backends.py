@@ -568,10 +568,6 @@ def speaking() -> dict[str, tuple[str, ...]]:
 
     stamp = stamped()
     if stamp is None:
-        # A YAML file an earlier release left is converted first, where there is one.
-        settings.read()
-        stamp = stamped()
-    if stamp is None:
         # No file is an answer, and a cheap one: nothing has been added.
         _added, _added_at, _declared, _broken = {}, None, {}, {}
         return {}

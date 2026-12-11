@@ -400,10 +400,4 @@ def test_a_chat_to_carry_on_is_a_chat_of_this_workspace_by_its_name(
     # until that one is moved among the chats.
     assert epics.chat(flow.name) is None
     assert epics.chat(old.name) is None
-    from hmz.runtime.epic import migrated
-
-    assert migrated() == ([old.name], {})
-    moved = epics.chat(old.name)
-    assert moved is not None
-    assert moved.parent == chat.parent
     assert Epics(elsewhere).chat(chat.name) is None

@@ -16,10 +16,8 @@ Nothing here imports anything of Humanize's but the accounts' types.
 from __future__ import annotations
 
 import base64
-import errno
 import os
 import re
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -182,44 +180,6 @@ _UNSAID = "as configured"
 #: has stopped -- and the first of those is rare enough to be worth interrupting once in order
 #: to catch the second at all.
 _SILENCE = 900.0
-
-#: What this process has already moved, or found it had nothing to move, so that each is
-#: looked at once (:func:`_settle`).
-_SETTLED: set[tuple[Path, Path]] = set()
-
-
-def _settle(was: Path, now: Path) -> None:
-    """Moves what a release up to 0.3.0 kept at `was` to `now`, once a process. Never raises.
-
-    Never into a `now` that is there: what it holds is what this release has written since,
-    and the two are not merged. A rename, and across devices a copy made beside `now` and
-    renamed to it once it is whole, so that `now` is never seen half there; then the original
-    removed. Anything else that refuses it leaves it where it is.
-    """
-    if (was, now) in _SETTLED:
-        return
-    _SETTLED.add((was, now))
-    if os.path.lexists(now) or not os.path.lexists(was):
-        return
-    try:
-        now.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            # Atomic, and refused where another process has meanwhile made `now` and put
-            # something in it.
-            was.rename(now)
-        except OSError as why:
-            if why.errno != errno.EXDEV:
-                return
-            staged = now.with_name(f".{now.name}.{os.getpid()}")
-            try:
-                shutil.copytree(was, staged, symlinks=True)
-                staged.rename(now)
-            except OSError:
-                shutil.rmtree(staged, ignore_errors=True)
-                return
-            shutil.rmtree(was, ignore_errors=True)
-    except OSError:
-        pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,11 +365,6 @@ class Profile:
         program -- its hooks, the MCP servers it spawns, the helpers it asks -- searched for
         in the directory it works in and every one above it up to the workspace. Empty for a
         CLI that reads none, or one nobody has written down.
-      formerly: What a release before kept somewhere it no longer does, as `(path under the
-        user's own home, path under the directory this process keeps this backend's home
-        in)`: each moved there the first time this process asks for the home -- never into one
-        already there, which would be two of everything, and left where it is if it cannot be
-        moved. Empty for a backend whose home has never moved, which is every CLI's.
     """
 
     name: str
@@ -452,7 +407,6 @@ class Profile:
     installs: str = ""
     hosts: tuple[str, ...] = ()
     launchers: tuple[Launcher, ...] = ()
-    formerly: tuple[tuple[str, str], ...] = ()
 
     def takes(self, effort: str) -> bool:
         """Whether this backend has a word for a rung by that name.
@@ -519,10 +473,6 @@ class Profile:
         Returns:
           The home directory. It may not exist: a backend that has never run has none.
         """
-        if self.formerly and environment is not None:
-            # What is moved is this user's own, to where this process keeps it -- never to
-            # wherever a turn's environment would put a home of its own.
-            self.directory()
         said = environment if environment is not None else os.environ
         moved = said.get(self.home_var) if self.home_var else ""
         # A home of Humanize's own follows the XDG specification, which has a relative value
@@ -534,9 +484,6 @@ class Profile:
         else:
             under = said.get("HOME") if environment is not None else ""
             home = (Path(under) if under else Path.home()) / self.home_dir
-        if environment is None:
-            for was, now in self.formerly:
-                _settle(Path.home() / was, home.parent / now)
         return home
 
     @staticmethod

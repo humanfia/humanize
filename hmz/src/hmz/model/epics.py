@@ -42,7 +42,7 @@ ENDINGS = (RUNNING, "done", "failed", "stopped", UNFINISHED)
 FLOW = "flow"
 
 #: The kind of every chat's record, and of the epic an earlier Humanize wrote for a chat, which
-#: :func:`hmz.runtime.epic.migrated` moves among the chats.
+#: `hmz migrate` copies among the chats.
 CHAT = "chat"
 
 #: What a bundle is called, which says which run it is of rather than when it was written: a

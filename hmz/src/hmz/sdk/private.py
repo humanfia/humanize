@@ -170,10 +170,9 @@ class _Place:
             for kind in _HOMES:
                 (made / kind).mkdir(mode=0o700)
             (made / "tmp").mkdir()
-            # The YAML one too, where it is not converted yet: the private home converts it.
-            for name in ("settings.toml", "settings.yaml"):
-                if (hmz.config() / name).is_file():
-                    shutil.copyfile(hmz.config() / name, made / "config" / name)
+            settings = hmz.config() / "settings.toml"
+            if settings.is_file():
+                shutil.copyfile(settings, made / "config" / settings.name)
             if flows.is_dir():
                 (made / "data" / "flows").symlink_to(flows)
             self._made = made

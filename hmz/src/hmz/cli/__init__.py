@@ -132,6 +132,9 @@ def _executes(argv: list[str]) -> int:
     # run with nobody to ask, and silence is not an answer.
     hmz.reports()
     line = hmz.read(argv)
+    from hmz.runtime.migration import notice
+
+    notice(lambda said: print(said, file=sys.stderr))
     # Only now that the line is known to name a flow: `--help` has already exited inside the
     # reading above, and a line that runs nothing must not pay for a validation library to
     # learn the name of what a run that spent its budget raises.
@@ -365,6 +368,12 @@ def _update(argv: list[str]) -> int:
     return update(argv)
 
 
+def _migrate(argv: list[str]) -> int:
+    from .migrate import migrate
+
+    return migrate(argv)
+
+
 def _line(*, plain: bool = False) -> ArgumentParser:
     """The line `hmz` itself takes, which is how the interface is opened.
 
@@ -423,6 +432,10 @@ def _tui() -> int:
     Returns:
       Zero, once the interface has been closed.
     """
+    from .migrate import INTERRUPTED, offer
+
+    if offer() == INTERRUPTED:
+        return INTERRUPTED
     # Textual reads this once, while it is imported, so the terminal must be prepared before
     # reaching the lazily imported interface below.
     _prepare_textual_terminal()
@@ -471,14 +484,7 @@ def opens() -> int:
     return app.return_code or 0
 
 
-#: Each command, as what carries it out and the line a listing shows it as. Four are for
-#: anybody: running a flow in a directory, serving the
-#: web interface, running, reaching and installing this machine's daemon, and moving Humanize
-#: itself to its newest release -- everything
-#: else Humanize keeps is walked at the prompt rather than typed, or asked of the daemon by a
-#: declared command (`hmz.cli.commands`), a run already held here included, which `hmz` with
-#: no command opens.
-#: There is no command for the terminal interface: naming nothing at all is how it opens.
+#: Commands that read their own line. With no command the terminal interface opens.
 COMMANDS = {
     "exec": (_exec, "run an agent flow in this directory"),
     "web": (_web, "open this machine's epics in a browser on it"),
@@ -487,6 +493,10 @@ COMMANDS = {
         "run, reach and install this machine's daemon, and keep its secrets",
     ),
     "update": (_update, "update hmz to its newest release"),
+    "migrate": (
+        _migrate,
+        "copy data from earlier Humanize releases and report migration status",
+    ),
 }
 
 

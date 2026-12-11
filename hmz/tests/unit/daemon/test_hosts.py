@@ -237,7 +237,7 @@ def test_a_folderless_workspace_is_removed_once_nothing_is_left_of_it(
     def made_for_none(at: str | Path) -> bool:
         return Path(at).parent.name == "nofolder"
 
-    monkeypatch.setattr(where, "folderless", made_for_none)
+    monkeypatch.setattr(where, "owned_folderless", made_for_none)
     mine, made = tmp_path / "mine", tmp_path / "nofolder" / "tmp1"
     mine.mkdir()
     made.mkdir(parents=True)

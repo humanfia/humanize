@@ -53,26 +53,9 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-#: A far-side script leaving `$s` naming Humanize's state directory on a target reached over
-#: ssh or Slurm: `hmz` in that user's XDG state directory, an `XDG_STATE_HOME` that is not
-#: absolute being ignored as the XDG spec says. The `envs/` every release up to 0.3.0 kept
-#: there in its home instead -- `$HUMANIZE_HOME`, a relative one under `$HOME`, or else
-#: `~/.hmz` -- is moved in first, where nothing is at `$s/envs` yet: never
-#: merged into one that is there, and only where `df` puts both on one filesystem, so that the
-#: move is one rename rather than a copy a probe's deadline may cut in half. A move that fails
-#: leaves it where it was. The home it leaves empty goes, and each worktree it held is repaired,
-#: its repository having named it where it was. With `mv -T` where `mv` has it (GNU, busybox),
-#: which is one rename that fails onto a directory something appeared at since it was looked
-#: for, rather than moving the old one into it.
+#: Resolve a reached machine's current state directory.
 REMOTE_STATE = r"""s=${XDG_STATE_HOME:-}; case $s in /*) ;; *) s=$HOME/.local/state;; esac
-s=$s/hmz; o=${HUMANIZE_HOME:-.hmz}; case $o in /*) ;; *) o=$HOME/$o;; esac
-on() { df -P "$1" | awk 'NR == 2 { $2 = $3 = $4 = $5 = ""; print }'; }
-{ [ ! -e "$s/envs" ] && [ -d "$o/envs" ] && mkdir -p "$s" \
-    && [ "$(on "$o/envs")" = "$(on "$s")" ] && { mv -T -- "$o/envs" "$s/envs" \
-      || { [ -e "$s/envs" ] || mv -- "$o/envs" "$s/envs"; }; } \
-    && { rmdir -- "$o"
-      for w in "$s"/envs/*/worktrees/*/; do git -C "$w" worktree repair >/dev/null; done; }
-} 2>/dev/null
+s=$s/hmz
 """
 
 #: What an Apple container's target is spelled with: `apple-container://NAME`, a container of

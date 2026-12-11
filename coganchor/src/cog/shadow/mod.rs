@@ -39,7 +39,7 @@ use crate::cog::router::{Place, Router};
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{Meta, Op, RemoteError};
 
-pub use registry::{FORMERLY, REGISTRY_DIR, UNMIRRORED};
+pub use registry::{REGISTRY_DIR, UNMIRRORED};
 
 use ledger::Ledger;
 

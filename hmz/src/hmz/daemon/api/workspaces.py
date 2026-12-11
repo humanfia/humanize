@@ -43,7 +43,7 @@ def place(workspace: str, *, made: bool = False) -> Path:
             Code.REFUSED, f"Say the workspace as a whole path, not {workspace}."
         )
     if not made and not at.is_dir():
-        if not where.folderless(at.resolve()):
+        if not where.owned_folderless(at.resolve()):
             raise RpcError(Code.NOT_FOUND, f"There is no directory {at}.")
         # The machine cleans its temporary directory: a folderless workspace is made again.
         at.mkdir(mode=0o700, parents=True, exist_ok=True)

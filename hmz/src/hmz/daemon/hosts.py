@@ -829,7 +829,7 @@ def swept(workspace: str, held: Collection[str]) -> None:
     from hmz.runtime.epic import chats, epics
 
     if (
-        where.folderless(workspace)
+        where.owned_folderless(workspace)
         and workspace not in held
         and not epics(workspace)
         and not chats(workspace)

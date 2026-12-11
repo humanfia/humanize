@@ -169,35 +169,12 @@ def _former(said: str) -> Path:
     return at
 
 
-def test_a_yaml_file_from_before_is_converted_once() -> None:
-    former = _former(
-        "a: 1\n"
-        "gone: null\n"
-        "nested:\n  x: {y: [1, 2]}\n  z: null\n"
-        "rows:\n- {p: 1, q: null}\n- {p: 2}\n"
-        "graph:\n  n:\n    on: {fault: m}\n"
-    )
-    former.chmod(0o644)
-    expected = {
-        "a": 1,
-        "nested": {"x": {"y": [1, 2]}},
-        "rows": [{"p": 1}, {"p": 2}],
-        "graph": {"n": {"on": {"fault": "m"}}},
-    }
-    assert settings.read() == expected
-    at = settings.where()
-    assert tomllib.loads(at.read_text(encoding="utf-8")) == expected
-    assert at.stat().st_mode & 0o777 == 0o600
-    assert not former.exists()
-    assert former.with_name("settings.yaml.migrated").read_text(encoding="utf-8")
-    assert former.with_name(".settings.toml.lock").stat().st_mode & 0o777 == 0o600
-
-
-def test_a_yaml_file_from_before_is_converted_by_a_write_too() -> None:
-    _former("a: 1\n")
-    assert settings.changes(lambda held: held.update(b=2)) == {"a": 1, "b": 2}
-    assert settings.read() == {"a": 1, "b": 2}
-    assert settings.where().with_name("settings.yaml.migrated").exists()
+def test_a_yaml_file_from_before_is_left_in_place_by_reads_and_writes() -> None:
+    former = _former("a: 1\n")
+    assert settings.read() == {}
+    assert not settings.where().exists()
+    assert settings.changes(lambda held: held.update(b=2)) == {"b": 2}
+    assert former.read_text() == "a: 1\n"
 
 
 def test_a_toml_file_wins_over_a_yaml_one_beside_it() -> None:
@@ -206,15 +183,6 @@ def test_a_toml_file_wins_over_a_yaml_one_beside_it() -> None:
     assert settings.read() == {"b": 2}
     assert former.exists()
     assert not former.with_name("settings.yaml.migrated").exists()
-
-
-def test_a_yaml_file_that_cannot_be_read_is_left_and_read_as_unreadable() -> None:
-    former = _former("a: [unclosed\n")
-    assert settings.reading() is None
-    with pytest.raises(OSError, match=r"settings\.yaml cannot be read"):
-        settings.changes(lambda held: held.update(b=2))
-    assert former.read_text(encoding="utf-8") == "a: [unclosed\n"
-    assert not settings.where().exists()
 
 
 def test_a_change_of_type_alone_is_written() -> None:
