@@ -111,7 +111,7 @@ async def test_a_target_added_on_the_backup_page_is_written_to_settings(
         await pilot.click("#act-done")
 
         await on(pilot, Adjusts)
-        await shows(pilot, "lab ✔", "On epic end")
+        await wrapped(pilot, "lab ✔", "On epic end")
         await leaves(pilot)
         await shows(pilot, "1 backup target saved")
 

@@ -31,6 +31,7 @@ from hmz.trust import psk
 from hmz.trust.secrets import Secret
 from tests.homes import places
 
+from .doubles_daemon import serve_tcp
 from .doubles_ssh import Host, faked, written
 
 if TYPE_CHECKING:
@@ -482,20 +483,7 @@ def served(tmp_path: Path) -> Iterator[_Served]:
         text=True,
         check=True,
     ).stdout.strip()
-    serving = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "hmz",
-            "daemon",
-            "serve",
-            "--listen",
-            "tcp://127.0.0.1:0",
-        ],
-        env=there,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
+    serving = serve_tcp(there, tmp_path)
     try:
         assert serving.stdout is not None
         said = serving.stdout.readline()

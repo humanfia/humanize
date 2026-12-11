@@ -28,6 +28,14 @@ there is no marker to write.
   `XDG_CACHE_HOME`, `HOME` and `TMPDIR`. A test that writes into your real Humanize directories
   or `~/.hmz` fails the run: `hmz/tests/homes.py`, which the root `conftest.py` loads for both
   trees, sees to it. A scratch script outside `hmz/tests/` and `e2e/` sets them itself.
+- The TCP fixtures use `doubles_daemon.serve_tcp` to run `hmz daemon serve` without a
+  controlling terminal and with a stand-in login shell. The daemon environment test supplies
+  a profile of its own and checks its exports.
+- The simulated SSH host has a stand-in login shell that resets `PATH`. Agent doubles it
+  needs go in that host's `~/.local/bin`.
+- Use `wrapped` to wait for TUI text that can fold around a fixture path. Use
+  `contains_wrapped` to check presence or absence in captured screen text. Both handle breaks
+  within a word or file name.
 - **Never copy a sign-in into a test's home.** Codex's and Claude Code's logins renew
   themselves, and a renewal cancels every other copy of the token: a copy of
   `~/.codex/auth.json` or `~/.claude/.credentials.json` in a container or temporary home signs

@@ -336,6 +336,13 @@ def claude_logged(home: Path, workspace: Path, ident: str, began: float) -> None
     log.write_text("".join(json.dumps(one) + "\n" for one in rows))
 
 
+def install_claude(binaries: Path) -> None:
+    """Put the stand-in `claude` in the given machine's bin directory."""
+    program = binaries / "claude"
+    program.write_text(f"#!{sys.executable}\n{_STAND_IN}")
+    program.chmod(0o755)
+
+
 def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Puts the stand-in `claude` alone on `PATH`, and works in a directory of the test's own.
 
@@ -348,9 +355,7 @@ def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
     binaries = tmp_path / "bin"
     binaries.mkdir()
-    program = binaries / "claude"
-    program.write_text(f"#!{sys.executable}\n{_STAND_IN}")
-    program.chmod(0o755)
+    install_claude(binaries)
     monkeypatch.setenv("PATH", f"{binaries}{os.pathsep}{os.defpath}")
     # And the daemon's chats, stood in for until it serves them.
     Chats().install(monkeypatch)
@@ -532,24 +537,29 @@ async def shows(pilot: Pilot[None], *texts: str) -> str:
     return screen(app)
 
 
-async def wrapped(pilot: Pilot[None], *texts: str) -> None:
-    """Waits until the screen shows every one of `texts`, however a row wraps them.
+def contains_wrapped(drawn: str, *texts: str) -> bool:
+    """Whether every text is present across the screen's row boundaries."""
+    rows = "\n".join(line.strip(" │┃") for line in drawn.splitlines())
+    for text in texts:
+        pattern = "".join(
+            r"\s+" if part.isspace() else r"\n?".join(map(re.escape, part))
+            for part in re.split(r"(\s+)", text)
+        )
+        if re.search(pattern, rows) is None:
+            return False
+    return True
 
-    A row of a list that names an agent is as long as that name, which is random, so words
-    said together may be drawn a line apart, the list's edge between them.
+
+async def wrapped(pilot: Pilot[None], *texts: str) -> None:
+    """Waits for visible text that can wrap between words or within a long word.
 
     Args:
       pilot: What drives the interface.
-      texts: What has to be on the screen, read with every run of white space as one space.
+      texts: The text to match, with whitespace between words and folds within words.
     """
     app = _app(pilot)
-
-    def flat() -> str:
-        # The list's edge, light as a sheet once drew it or heavy as it does now.
-        return " ".join(screen(app).replace("│", " ").replace("┃", " ").split())
-
     try:
-        await until(pilot, lambda: all(one in flat() for one in texts), "it")
+        await until(pilot, lambda: contains_wrapped(screen(app), *texts), "it")
     except AssertionError:
         raise AssertionError(
             f"gave up waiting for {texts!r} on a screen showing:\n{screen(app)}"

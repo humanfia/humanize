@@ -20,7 +20,13 @@ from hmz import where
 from hmz.model import Refused
 from hmz.reach import local
 from hmz.runtime import Hmz
-from tests.integration.doubles_daemon import hosting, project, until, written
+from tests.integration.doubles_daemon import (
+    hosting,
+    login_shell,
+    project,
+    until,
+    written,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -46,14 +52,12 @@ async def environ(task, *, agents, envs, params, ctx):
     Path("environ.json").write_text(json.dumps(dict(os.environ)))
 """
 
-#: A login shell whose profile talks, sets `FOO` and puts a directory on `PATH`, and then
-#: runs the line it was given, as `$SHELL -ilc <line>` does.
-LOGIN = """#!/bin/sh
+#: A login profile that talks, sets `FOO` and puts a directory on `PATH`.
+LOGIN_PROFILE = """
 echo "a profile that talks"
 FOO=bar
 PATH="/opt/login/bin:$PATH"
 export FOO PATH
-exec /bin/sh -c "$2"
 """
 
 
@@ -69,12 +73,9 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
 
 def _served(tmp_path: Path) -> subprocess.Popen[bytes]:
     """`hmz daemon serve` with no terminal and a bare environment, once it is listening."""
-    shell = tmp_path / "login"
-    shell.write_text(LOGIN)
-    shell.chmod(0o755)
     bare = {
         "PATH": "/usr/bin:/bin",
-        "SHELL": str(shell),
+        "SHELL": login_shell(tmp_path / "login", profile=LOGIN_PROFILE),
         **{
             name: value
             for name, value in os.environ.items()
