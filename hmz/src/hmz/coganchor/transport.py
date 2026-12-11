@@ -743,7 +743,19 @@ class Road:
         # One string for ssh, which hands it to the login shell there before anything runs.
         # Quoted whole, so that shell passes the words on rather than acting on them -- and
         # `exec` in front, so the shell becomes the command instead of waiting on it.
-        return [*self.prefix, " ".join(["exec", *(shlex.quote(word) for word in argv)])]
+        line = shlex.join(["exec", *argv])
+        if self.target.scheme == "ssh" and (
+            "\n" in line or "!" in line or any(word.startswith("=") for word in argv)
+        ):
+            # csh expands history and rejects quoted newlines. zsh expands =program.
+            # Fill all three octal digits after \0 so printf %b leaves the next byte alone.
+            escaped = (
+                line.replace("\\", "\\\\").replace("\n", "\\n").replace("!", "\\0041")
+            )
+            line = shlex.join(
+                ["exec", "/bin/sh", "-c", 'eval "$(printf %b "$0")"', escaped]
+            )
+        return [*self.prefix, line]
 
     def run(
         self, argv: Sequence[str], feeding: bytes = b"", timeout: float | None = None

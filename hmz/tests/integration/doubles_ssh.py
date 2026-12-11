@@ -1,7 +1,7 @@
 """A stand-in for `ssh`, and the machine it reaches: this one, under a home of its own.
 
 The `ssh` put first on `PATH` takes what the real one is told -- its options, the destination,
-the command -- drops the options and the destination, and runs the command here, with `sh`, in
+the command -- drops the options and the destination, and runs the command with the account shell in
 the other machine's home: its own `HOME`, Humanize's directories, `TMPDIR` and login shell. A port
 it is told to forward with `-L` it forwards over TCP, for as long as it runs. A destination with
 `unreachable` in it is one it cannot reach, as `ssh` says so. Every time it is run it writes its pid
@@ -16,20 +16,19 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import tomllib
 from dataclasses import dataclass
 from importlib.metadata import version as installed
 from pathlib import Path
-from typing import TYPE_CHECKING
+
+import pytest
 
 from tests.homes import places
 
 from .doubles_daemon import login_shell
-
-if TYPE_CHECKING:
-    import pytest
 
 _SSH = """#!{python}
 import json, os, socket, subprocess, sys, threading
@@ -99,9 +98,10 @@ env = dict(os.environ, HOME=HOME, TMPDIR=TMP, SHELL=SHELL, **PLACES)
 os.chdir(HOME)
 if not command:
     threading.Event().wait()
+argv = [SHELL, "-c", command]
 if not forwards:
-    os.execvpe("sh", ["sh", "-c", command], env)
-sys.exit(subprocess.run(["sh", "-c", command], env=env).returncode)
+    os.execve(argv[0], argv, env)
+sys.exit(subprocess.run(argv, env=env).returncode)
 """
 
 _HMZ = """#!/bin/sh
@@ -196,7 +196,11 @@ class Host:
 
 
 def faked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str | None = None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str | None = None,
+    *,
+    shell: str | None = None,
 ) -> Host:
     """Puts the stand-in `ssh` first on `PATH`, reaching a machine of its own.
 
@@ -204,6 +208,7 @@ def faked(
       tmp_path: The test's own directory.
       monkeypatch: What puts `PATH` back.
       version: What its `hmz` says it is; this one's by default, so nothing is installed.
+      shell: A real account shell to use in place of the isolated stand-in.
 
     Returns:
       The machine.
@@ -218,7 +223,12 @@ def faked(
     )
     (host.home / ".local" / "bin").mkdir(parents=True)
     host.humanize.mkdir()
-    shell = login_shell(there / "login", profile=f"export PATH={os.defpath}")
+    if shell is None:
+        executable = login_shell(there / "login", profile=f"export PATH={os.defpath}")
+    else:
+        executable = shutil.which(shell)
+        if executable is None:
+            pytest.skip(f"{shell} is not installed")
     made = tmp_path / "bin"
     made.mkdir()
     for at, script in (
@@ -229,7 +239,7 @@ def faked(
                 home=str(host.home),
                 places=places(host.humanize),
                 tmp=str(host.tmp),
-                shell=shell,
+                shell=executable,
                 log=str(host.log),
             ),
         ),

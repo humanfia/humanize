@@ -14,7 +14,7 @@ Set run-related variables in the daemon's environment. Flows and agents run insi
 | Process | Environment it has |
 | --- | --- |
 | `hmz`, `hmz exec`, `hmz chat`, `hmz web` | The shell you ran it from. |
-| The daemon | The environment of the first `hmz` that started it. A daemon run by `hmz daemon serve` with no terminal (the service `hmz daemon install` sets up) takes your login shell's environment instead. |
+| The daemon | The environment of the first `hmz` that started it. With no terminal, `hmz daemon serve` reads your login shell's environment, keeping the caller's `HUMANIZE_HOME` and XDG home and runtime directories, including unset variables. The installed service records those locations at installation. |
 | A run and its harnesses | The daemon's, with the changes listed under [Set by Humanize](#set-by-humanize). |
 | Humanize Desktop | Your login shell's (`$SHELL -ilc`), not the one the app was opened with. |
 | A harness on another machine | That machine's, with yours laid over it. See [What crosses to another machine](#what-crosses-to-another-machine). |
@@ -75,7 +75,7 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 | `PATH` | Where Humanize finds harnesses. |
 | `SHELL` | The login shell a daemon started with no terminal queries for its environment. Default: your account's shell, else `/bin/sh`. |
 | `UV_TOOL_BIN_DIR` | Added to the `PATH` of a daemon started with no terminal, along with `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`. |
-| `TMPDIR` | The temporary directory. Where `XDG_RUNTIME_DIR` names no directory of yours, it holds the machine directory, with the daemon's socket and lock, so two `hmz` processes with different `TMPDIR` values reach different daemons. |
+| `TMPDIR` | Where `XDG_RUNTIME_DIR` is unusable, the daemon socket and lock live in the caller's effective temporary directory. A headless daemon and its children keep that directory as `TMPDIR`. The installed service records the same fallback at installation. |
 | `XDG_CONFIG_HOME` | Default `~/.config`. Where Humanize looks for harness configuration and credentials. |
 | `XDG_RUNTIME_DIR` | Where it is an absolute path to a directory you own, holds the machine directory, `hmz`, with the daemon's socket and lock, so two `hmz` processes with different `XDG_RUNTIME_DIR` values reach different daemons. Also the parent directory for shared `ssh` connection sockets. Falls back to the temporary directory if unset. |
 | `DOCKER_HOST` | The Docker daemon for a container target with no endpoint of its own. For a target with an endpoint, `docker` runs without `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS`, `DOCKER_TLS_VERIFY`, and `DOCKER_CERT_PATH`. |

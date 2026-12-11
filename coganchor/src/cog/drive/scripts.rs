@@ -99,7 +99,7 @@ pub(super) const WRITE_WHOLE: &str = r##"umask 077; mkdir -p "$(dirname -- "$1")
 /// Taking one of them away again, whatever it turned out to be (`_SWEEP`).
 pub(super) const SWEEP: &str = r##"rm -rf -- "$1""##;
 
-/// The target's inherited `PATH`, login shell `PATH` (probed once via `${SHELL:-/bin/sh} -lc`),
+/// The target's inherited `PATH`, login shell `PATH` (probed once),
 /// and `HOME`, used to resolve the effective `PATH` for `--native` turns.
 pub(super) const PATH_OF: &str = r##"
 mark=__HMZ_LOGIN_PATH__
@@ -114,12 +114,16 @@ esac
 login=
 if [ "$shell" != /bin/sh ] || [ -r "$HOME/.profile" ] || [ -r /etc/profile ]; then
   probe="exec /bin/sh -c 'printf %s%s%s $mark \"\$PATH\" $mark'"
-  out=$("$shell" -lc "$probe" </dev/null 2>/dev/null || :)
+  case ${shell##*/} in
+    csh|tcsh) out=$(printf '%s\n' "$probe" | "$shell" -l) ;;
+    *) out=$("$shell" -lc "$probe" </dev/null) ;;
+  esac || exit 1
   case $out in
     *"$mark"*"$mark"*)
       rest=${out#*"$mark"}
       login=${rest%%"$mark"*}
       ;;
+    *) exit 1 ;;
   esac
 fi
 printf 'inherited=%s\nlogin=%s\nhome=%s\n' "${PATH:-}" "$login" "${HOME:-}"

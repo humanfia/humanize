@@ -91,9 +91,11 @@ servers:
     protocol: ssh
     description: |
       Route `ssh://[<user>@]<host>[:<port>][?identity=&jump=&option=]`: the stdin/stdout of
-      `hmz daemon connect --stdio` run on that host by `ssh` in batch mode, as
-      `/bin/sh -c 'exec "${SHELL:-/bin/sh}" -lc <q> 3<&0 4>&1 </dev/null >&2'`, `<q>` running
-      `exec hmz daemon connect --stdio <&3 >&4 3<&- 4>&-` with `$HOME/.local/bin` first on `PATH`.
+      `hmz daemon connect --stdio` run on that host by `ssh` in batch mode, with the
+      environment of its login shell (`SHELL`, default `/bin/sh`) and `$HOME/.local/bin` first
+      on `PATH`. Remote commands accept sh-family and csh-family account shells. A csh/tcsh
+      login runs its interactive startup sections. Startup files run separately from the
+      carrier's input and output. A login failure fails the carrier.
       Trusted. A stdio carrier starts after the sync line `{"hmz":"stdio/1"}` LF, everything up to
       it being discarded; none in the first 65536 bytes fails the carrier (`No hmz stdio line came
       within the first 65536 bytes.`). `hmz daemon connect --stdio [--route R]` reaches R (default

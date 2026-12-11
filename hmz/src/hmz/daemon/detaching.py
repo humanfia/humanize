@@ -13,10 +13,14 @@ shell profile adds, so it takes its user's login shell's once as it starts.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+
+from hmz import location_environment
 
 __all__ = ["settles"]
 
@@ -33,27 +37,33 @@ _OWN = ("PWD", "OLDPWD", "SHLVL", "_")
 
 
 def settles() -> None:
-    """Takes :func:`_environment` as this process's own, as `hmz daemon serve` starts."""
+    """Import the login environment when `hmz daemon serve` starts without a terminal."""
+    if _terminal():
+        return
     taken = _environment()
     os.environ.clear()
     os.environ.update(taken)
+    # tempfile may have cached a directory before the environment changed.
+    tempfile.tempdir = None
 
 
 def _environment() -> dict[str, str]:
-    """The environment a daemon `hmz daemon serve` runs takes.
-
-    This process's own where it has a terminal. Where it has none, the one its user's login
-    shell gives, or this process's own where that shell does not answer in time, with each
-    directory hmz and the CLIs it runs are usually installed to put after `PATH` where it
-    lacks it.
-
-    Returns:
-      The environment, by name.
-    """
+    """The headless daemon's environment, keeping the caller's locations across login."""
     own = dict(os.environ)
-    if _terminal():
-        return own
-    taken = _login() or own
+    locations = location_environment()
+    try:
+        taken = _login()
+    except (OSError, ValueError, subprocess.SubprocessError) as why:
+        logging.getLogger(__name__).warning(
+            "Could not read the login environment (%s). Using the inherited environment.",
+            why,
+        )
+        taken = own
+    for name, value in locations.items():
+        if value is None:
+            taken.pop(name, None)
+        else:
+            taken[name] = value
     for one in _OWN:
         taken.pop(one, None)
     home = Path(taken.get("HOME") or Path.home())
@@ -82,8 +92,8 @@ def _terminal() -> bool:
     return True
 
 
-def _login() -> dict[str, str] | None:
-    """The environment this user's login shell gives, or None where it does not in time."""
+def _login() -> dict[str, str]:
+    """The environment this user's login shell gives, between marks around its NUL records."""
     import pwd
 
     shell = os.environ.get("SHELL")
@@ -91,28 +101,39 @@ def _login() -> dict[str, str] | None:
         with contextlib.suppress(KeyError):
             shell = pwd.getpwuid(os.getuid()).pw_shell
     shell = shell or "/bin/sh"
-    script = f"printf %s {_MARK}; command env -0; printf %s {_MARK}"
+    env_program = shutil.which("env", path=os.defpath)
+    if env_program is None:
+        msg = "env is missing from the system search path"
+        raise FileNotFoundError(msg)
+    frame = rf'printf "\0%s\0" {_MARK}'
+    script = f"{frame}; {env_program} -0 && {frame}"
+    if Path(shell).name in ("csh", "tcsh"):
+        argv = [shell, "-l"]
+        line = f"exec /bin/sh -c '{script}'\n".encode()
+    else:
+        # Run env directly in the login shell so its exported functions survive.
+        argv = [shell, "-ilc", script]
+        line = None
     # Into a file rather than a pipe: something the profile started in the background may
     # hold a pipe open long after the shell is gone.
     with tempfile.TemporaryFile() as out:
-        try:
-            subprocess.run(
-                [shell, "-ilc", script],
-                stdin=subprocess.DEVNULL,
-                stdout=out,
-                stderr=subprocess.DEVNULL,
-                timeout=_ANSWERING,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            return None
+        subprocess.run(
+            argv,
+            input=line,
+            stdin=subprocess.DEVNULL if line is None else None,
+            stdout=out,
+            stderr=subprocess.DEVNULL,
+            timeout=_ANSWERING,
+            check=True,
+        )
         out.seek(0)
         said = out.read()
-    mark = _MARK.encode()
+    mark = b"\0" + _MARK.encode() + b"\0"
     start = said.find(mark)
     end = said.find(mark, start + len(mark)) if start >= 0 else -1
     if end < 0:
-        return None
+        msg = f"{shell} returned an incomplete environment"
+        raise ValueError(msg)
     taken: dict[str, str] = {}
     for entry in said[start + len(mark) : end].split(b"\0"):
         name, eq, value = entry.partition(b"=")

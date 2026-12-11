@@ -13,6 +13,7 @@ unit: cli
 
 filesystem:
   read:
+    - ${XDG_RUNTIME_DIR}/  # install checks whether this directory can locate the daemon
     - "{migration:target}/**"
     - "{migration:target-parent}/.hmz-migrate-*/**"
     - ${HUMANIZE_HOME}/**  # migration source paths
@@ -80,7 +81,7 @@ filesystem:
     - "{arg:dir}/hmz/"
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz daemon uninstall`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
-  tmpdir: false
+  tmpdir: true  # install probes the effective temporary directory when the machine directory uses it
 
 network:
   outbound:
@@ -139,7 +140,14 @@ env:
     - TERM_PROGRAM
     - LC_TERMINAL
   write:
-    - TMPDIR  # on the daemon it starts
+    # The installation snapshot, including unsets, passed to the daemon by its service manager.
+    - HUMANIZE_HOME
+    - XDG_CONFIG_HOME
+    - XDG_DATA_HOME
+    - XDG_STATE_HOME
+    - XDG_CACHE_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR  # on a daemon it starts, and the installed service when its machine directory uses it
     - TEXTUAL_DISABLE_KITTY_KEY
 
 subprocess:
@@ -154,7 +162,7 @@ subprocess:
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
-    - stdio:{ssh,wsl.exe}  # `hmz daemon connect --stdio` on the far side
+    - stdio:{ssh,wsl.exe}  # destination login and connect: prot/daemon/effects.yaml
 
 system:
   clock: true

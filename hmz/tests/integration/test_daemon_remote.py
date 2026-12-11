@@ -50,9 +50,11 @@ _OTHER = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
 
 
 @pytest.fixture
-def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
+def host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> Iterator[Host]:
     """The other machine, written down as `box`, with this version of `hmz`."""
-    found = faked(tmp_path, monkeypatch)
+    found = faked(tmp_path, monkeypatch, shell=getattr(request, "param", None))
     written(
         {
             "name": "box",
@@ -145,6 +147,7 @@ def test_a_daemon_that_cannot_be_started_there_says_why(host: Host) -> None:
         remotes.close()
 
 
+@pytest.mark.parametrize("host", [None, "tcsh"], ids=["sh", "tcsh"], indirect=True)
 def test_another_version_there_is_replaced_with_this_one(host: Host) -> None:
     host.installs("1.0.0")
     remotes = Remotes(version="1.2.3")

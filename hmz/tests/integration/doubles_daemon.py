@@ -176,10 +176,13 @@ def until(what: Callable[[], object], seconds: float = PATIENCE) -> bool:
 def login_shell(at: Path, *, profile: str = "") -> str:
     """Write a stand-in login shell and return its path.
 
-    It runs the command from `-ilc <command>` or `-lc <command>` in the test's
-    environment after applying the stand-in profile.
+    It runs `-c <command>` in the test's environment and applies the stand-in
+    profile for `-ilc` and `-lc`.
     """
-    at.write_text(f'#!/bin/sh\n{profile}\nexec /bin/sh -c "$2"\n')
+    at.write_text(
+        f'#!/bin/sh\ncase "$1" in -ilc|-lc)\n{profile}\n;;\nesac\n'
+        'exec /bin/sh -c "$2"\n'
+    )
     at.chmod(0o700)
     return str(at)
 

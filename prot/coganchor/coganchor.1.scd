@@ -290,6 +290,9 @@ against the turn's *cwd* where it has one.
 	mirrors in *mirrors*, both refused unless the far user's alone under
 	*owned=1*; with no *argv*, each command runs here as it is. Values are
 	URL-quoted; *cache* and *mirrors* may not hold *$*, *`*, *"* or *\\*.
+	An ssh target passes command arguments intact through a sh-family or
+	csh-family account shell, including quotes, exclamation marks, leading
+	equals signs and newlines.
 
 *--harness* local|same|_target_
 	Where the harness runs; *same* is the target. Default *local*.
@@ -355,7 +358,8 @@ against the turn's *cwd* where it has one.
 
 *--native*
 	Run the program found on the target's login PATH instead of the harness
-	machine's; requires *--harness local*. The target's login shell is probed
+	machine's; requires *--harness local*. The target's login shell (including
+	csh and tcsh with their interactive login startup sections) is probed
 	once for its PATH and merged after any inherited directories absent from
 	it, falling back to the inherited PATH with common user and system
 	directories (*$HOME/.local/bin*, *$HOME/.cargo/bin*, */opt/homebrew/bin*,
