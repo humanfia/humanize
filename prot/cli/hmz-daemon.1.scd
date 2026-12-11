@@ -106,7 +106,10 @@ route and _NAME_ a secret name, as the concepts of hmz define them.
 
 *SHELL*, *PATH*, *UV_TOOL_BIN_DIR*
 	Without a terminal, *serve* reads the login shell's environment for the
-	daemon and its children, including its PATH.
+	daemon and its children, including its PATH. Csh and tcsh run as login
+	shells with their interactive startup sections. If the shell fails or takes
+	longer than five seconds, *serve* reports the failure on standard error
+	and uses the inherited environment.
 
 *HUMANIZE_HOME*, *XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*
 	The daemon and its children keep the caller's values for these locations.

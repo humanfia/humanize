@@ -106,7 +106,7 @@ The daemon keeps the caller's `HUMANIZE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME
 
 For an installed service, the caller is the shell where you ran `hmz daemon install`. Install from the environment your clients use. To refresh the recorded locations or upgrade an older service definition, uninstall and install the service again from that environment.
 
-Because the login service has no terminal, `hmz daemon serve` reads the environment of your login shell to find coding agent CLIs on your `PATH`. If the shell does not answer within 5 seconds, the daemon keeps its own environment. Either way, it appends any of these directories missing from `PATH`: `~/.local/bin`, `$UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`.
+Because the login service has no terminal, `hmz daemon serve` reads the environment of your login shell to find coding agent CLIs on your `PATH`. A csh or tcsh login reads its rc file and `.login` with `prompt` set, so interactive profile sections run. Sh-family shells export their environment directly, including exported Bash functions. If the shell fails or does not answer within 5 seconds, the daemon reports the failure on standard error and keeps its own environment. Either way, it appends missing directories to `PATH` in this order: `~/.local/bin`, `$UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`.
 
 Restart the daemon after changing your shell profile so agents see the update. Restarting stops every run the daemon holds. The installed service restarts by itself when you stop it with `kill <pid>`; the `pid` is in `daemon.json`, listed below.
 

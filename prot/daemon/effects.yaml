@@ -7,6 +7,8 @@
 # {harness-driver:source} the source `harnessdrivers.install` names;
 # {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+# {route:tmpdir} is TMPDIR or /tmp on the destination of the ssh or WSL stdio carrier
+# in asyncapi.yaml. Its csh login file is unlinked before any exports are written.
 # Env drivers are imported into this process and its flow runners, each process opening
 # environments of a driver importing it: what prot/envdriver/effects.yaml declares of
 # hmz.envdrivers and of Humanize's own drivers is declared here too, as this unit's own.
@@ -15,6 +17,9 @@ unit: daemon
 
 filesystem:
   read:
+    - "{route:tmpdir}/hmz-login.*"
+    - /bin/env  # serve locates the system env utility before querying the login shell
+    - /usr/bin/env
     - ${HOME}/.cache/humanize/{litellm,shadows}/**  # migration planning
     - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
@@ -49,6 +54,7 @@ filesystem:
     - "{env-driver:source}/**"  # a directory or archive `envdrivers.install` names by its path
     - "{harness-driver:source}/**"  # a directory or archive `harnessdrivers.install` names by its path
   write:
+    - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_STATE_HOME}/hmz/**  # includes the one migration check and its status
@@ -62,6 +68,7 @@ filesystem:
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache, and the builds of sdists it makes there
     - "{harness:home}/{harness:kept-paths}"  # a session forked or carried on, not kept in an epic
   create:
+    - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/**
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_STATE_HOME}/hmz/**
@@ -75,6 +82,7 @@ filesystem:
     - /tmp/hmz-ssh-{uid}/  # the ssh env driver's ControlPath directory, where XDG_RUNTIME_DIR leaves too short a socket path
     - "{workspace}/**"
   delete:
+    - "{route:tmpdir}/hmz-login.*"
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
     - ${XDG_CACHE_HOME}/hmz/envdrivers/*/.*/**  # an env driver's dependencies half installed
@@ -156,6 +164,7 @@ env:
     - HOME
     - PATH
     - SHELL
+    - "{login:variable}"  # the exports of the user's login shell, locally or on a stdio destination
     - UV_TOOL_BIN_DIR
     - CUDA_VISIBLE_DEVICES
     - WSL_DISTRO_NAME
@@ -169,6 +178,7 @@ env:
     - "{harness:home-var}"  # each harness's home variable, as its driver's profile names it
     - "{account:variables}"  # the variables the ways in of each harness name, an account's `env`
   write:
+    - "{login:variable}"  # importing the login environment for serve or the destination's connect
     # The caller's locations, including absent values, when importing the login environment.
     - HUMANIZE_HOME
     - XDG_CONFIG_HOME
@@ -202,12 +212,14 @@ env:
 subprocess:
   exec:
     - systemctl  # --user show-environment, to locate an earlier default-path service
-    - ${SHELL}  # -ilc, once, by `hmz daemon serve`
+    - ${SHELL}  # sh-family: -ilc for serve, -lc on a stdio destination; csh/tcsh: -l with a command on stdin
     - /bin/sh
+    - mktemp  # the private file for the csh/tcsh stdio carrier
+    - rm  # unlink that file on its destination
     - "{python}"  # the daemon itself and its flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json)
     - coganchor
     - "{harness:program}"  # each harness's CLI, as its driver's profile names it (prot/harnessdriver/effects.yaml names each built-in one's): started for a turn by the engine, and asked its version
-    - env
+    - env  # serve reads NUL-delimited exports using the system env utility
     - ssh
     - docker
     - container

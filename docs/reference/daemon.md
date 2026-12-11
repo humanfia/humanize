@@ -45,6 +45,8 @@ Grammar rules:
 
 Join parameters with `&`. They apply in the order given. If a host matches a `Host` entry in your SSH configuration, `ssh` resolves it on each connection. `ssh` always runs in batch mode: it never prompts for a password or accepts an unknown host key.
 
+SSH and WSL start `hmz daemon connect --stdio` with the destination's login environment and `~/.local/bin` first on its `PATH`. Sh-family shells run a non-interactive login command. Csh and tcsh read their rc file and `.login` with `prompt` set, including for coganchor's native target PATH probe. The connector sends login profile output to standard error. The client skips any SSH banner before the stdio sync line.
+
 ```text
 unix:
 ssh://alex@build.example.com:2222?identity=~%2F.ssh%2Fid_ed25519&jump=bastion

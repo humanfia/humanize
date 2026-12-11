@@ -1,8 +1,8 @@
 """The environment a daemon and its hosts run in, and what `epic.start` checks before a host.
 
 `hmz daemon serve` is run for real in a session of its own, so with no terminal, as a service
-manager runs it, in a bare environment whose `SHELL` is a stand-in login shell; a flow in a host
-it started writes down the environment it was given.
+manager runs it. A flow in a host it started writes down the environment it was given by a
+stand-in login shell or a real bash or tcsh account.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import json
 import os
 import plistlib
 import shlex
+import shutil
 import subprocess
 import sys
 from typing import TYPE_CHECKING
@@ -79,13 +80,41 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
         yield at
 
 
-@pytest.mark.parametrize("usable_runtime", [True, False], ids=["runtime", "temp"])
+@pytest.mark.parametrize(
+    ("profile", "usable_runtime"),
+    [("sh", True), ("sh", False), ("tcsh", True), ("bash", True)],
+    ids=["sh-runtime", "sh-temp", "tcsh", "bash"],
+)
 def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_environment(
     workspace: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    profile: str,
     usable_runtime: bool,
 ) -> None:
+    if profile == "sh":
+        shell = login_shell(tmp_path / "login", profile=LOGIN_PROFILE)
+    else:
+        shell = shutil.which(profile)
+        if shell is None:
+            pytest.skip(f"{profile} is not installed")
+        home = tmp_path / "home"
+        home.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        if profile == "tcsh":
+            (home / ".cshrc").write_text(
+                'echo "a profile that talks"\nif ( $?prompt ) setenv RC_VALUE bar\n'
+            )
+            (home / ".login").write_text(
+                'setenv FOO "$RC_VALUE"\nset path = ( /opt/login/bin )\n'
+                'setenv XDG_DATA_DIRS "$HOME/share"\nsetenv XDG_CONFIG_DIRS "$HOME/etc"\n'
+                'setenv TMPDIR "$HOME"\n'
+            )
+        else:
+            (home / ".bash_profile").write_text(
+                LOGIN_PROFILE
+                + '\nlogin_function() { printf "from the profile"; }\nexport -f login_function\n'
+            )
     runtime = os.environ["TMPDIR"] if usable_runtime else str(tmp_path / "missing")
     monkeypatch.setenv("XDG_RUNTIME_DIR", runtime)
     monkeypatch.setenv("XDG_CONFIG_DIRS", "/etc/xdg")
@@ -94,7 +123,7 @@ def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_envir
     monkeypatch.delenv("XDG_DATA_DIRS", raising=False)
     bare = {
         "PATH": "/usr/bin:/bin",
-        "SHELL": login_shell(tmp_path / "login", profile=LOGIN_PROFILE),
+        "SHELL": shell,
         **{
             name: value
             for name, value in os.environ.items()
@@ -136,6 +165,11 @@ def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_envir
     assert {"/usr/local/bin", "/opt/homebrew/bin"} <= set(path)
     assert "SHLVL" not in given
     assert not any("a profile that talks" in one for one in given.values())
+    if profile == "bash":
+        answer = subprocess.check_output(
+            [shell, "--noprofile", "--norc", "-c", "login_function"], env=given
+        )
+        assert answer == b"from the profile"
 
 
 @pytest.mark.parametrize("system", ["linux", "darwin"])

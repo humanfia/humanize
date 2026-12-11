@@ -398,6 +398,28 @@ def test_a_native_home_keeps_a_skills_exec_bit_and_writes_back_a_replaced_sign_i
     assert (real / "config.toml").read_text() == "theirs = true\n"
 
 
+def test_a_native_turn_finds_a_program_on_the_targets_tcsh_login_path(
+    far: Fakes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell = shutil.which("tcsh")
+    if shell is None:
+        pytest.skip("tcsh is not installed")
+    monkeypatch.setenv("FAKE_SSH_SHELL", shell)
+    home = far.home / "user's v1!2"
+    home.mkdir()
+    monkeypatch.setenv("FAKE_HOME", str(home))
+    (home / ".cshrc").write_text('if ( $?prompt ) set tools = "$HOME/login bin"\n')
+    (home / ".login").write_text('set path = ( "$tools" $path )\n')
+    program = home / "login bin" / "login-cli"
+    program.parent.mkdir()
+    program.write_text("#!/bin/sh\necho login-ok\n")
+    program.chmod(0o755)
+    settings = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
+    said = Driven(tmp_path, settings).run("login-cli")
+    assert said.returncode == 0, said.stderr
+    assert said.stdout.splitlines() == ["login-ok"]
+
+
 def test_a_native_turn_finds_clis_in_local_bin_login_path_and_target_paths(
     driven: Driven, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

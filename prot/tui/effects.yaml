@@ -134,7 +134,7 @@ subprocess:
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
-    - stdio:{ssh,wsl.exe}  # `hmz daemon connect --stdio` on the far side
+    - stdio:{ssh,wsl.exe}  # destination login and connect: prot/daemon/effects.yaml
 
 system:
   clock: true

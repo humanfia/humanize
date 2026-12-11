@@ -31,8 +31,9 @@ there is no marker to write.
 - The TCP fixtures use `doubles_daemon.serve_tcp` to run `hmz daemon serve` without a
   controlling terminal and with a stand-in login shell. The daemon environment test supplies
   a profile of its own and checks its exports.
-- The simulated SSH host has a stand-in login shell that resets `PATH`. Agent doubles it
-  needs go in that host's `~/.local/bin`.
+- The simulated SSH host's default account shell resets `PATH` at login. Agent doubles it
+  needs go in that host's `~/.local/bin`. Shell-compatibility cases can select an installed
+  account shell to parse the SSH command and run its login profile.
 - Use `wrapped` to wait for TUI text that can fold around a fixture path. Use
   `contains_wrapped` to check presence or absence in captured screen text. Both handle breaks
   within a word or file name.

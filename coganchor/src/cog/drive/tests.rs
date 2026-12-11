@@ -1175,7 +1175,7 @@ fn parse_target_path_accepts_structured_and_plain_outputs() {
 }
 
 #[test]
-fn path_of_script_strips_motd_and_survives_broken_login_shell() {
+fn path_of_script_strips_motd_and_reports_a_broken_login_shell() {
     let dir = tempfile::tempdir().unwrap();
     let noisy_shell = dir.path().join("noisy-sh");
     fs::write(
@@ -1204,7 +1204,7 @@ fn path_of_script_strips_motd_and_survives_broken_login_shell() {
     );
     assert_eq!(parsed.home, dir.path().display().to_string());
 
-    // A failing SHELL still succeeds with empty login PATH and valid inherited/home.
+    // A failed login must reach the caller's fallback and stay out of its success cache.
     let failing_shell = dir.path().join("bad-sh");
     fs::write(&failing_shell, "#!/bin/sh\necho broken >&2\nexit 1\n").unwrap();
     fs::set_permissions(&failing_shell, fs::Permissions::from_mode(0o755)).unwrap();
@@ -1215,11 +1215,7 @@ fn path_of_script_strips_motd_and_survives_broken_login_shell() {
         .env("PATH", "/usr/bin:/bin")
         .output()
         .unwrap();
-    assert!(out.status.success());
-    let parsed = parse_target_path(&String::from_utf8_lossy(&out.stdout));
-    assert_eq!(parsed.inherited, "/usr/bin:/bin");
-    assert_eq!(parsed.login, "");
-    assert_eq!(parsed.home, dir.path().display().to_string());
+    assert!(!out.status.success());
 }
 
 #[test]
