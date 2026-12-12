@@ -193,6 +193,40 @@ def test_a_long_hold_still_eats_the_click_its_lift_makes(
         assert outcome == {"afterLift": True, "afterTap": False}
 
 
+_NO_LIFT_CLICK = """(el, point) => {
+    el.dispatchEvent(new PointerEvent('pointerup', {
+        bubbles: true, cancelable: true, composed: true, pointerType: 'touch',
+        pointerId: 1, isPrimary: true, button: 0, buttons: 0,
+        clientX: point.x, clientY: point.y}))
+    const item = [...document.querySelectorAll('.popover.context [role=menuitem]')]
+        .find((one) => one.textContent.includes('Copy path'))
+    const box = item.getBoundingClientRect()
+    const at = {x: box.x + box.width / 2, y: box.y + box.height / 2}
+    const send = (kind, buttons) => item.dispatchEvent(new PointerEvent(kind, {
+        bubbles: true, cancelable: true, composed: true, pointerType: 'touch',
+        pointerId: 2, isPrimary: true, button: 0, buttons,
+        clientX: at.x, clientY: at.y}))
+    send('pointerdown', 1)
+    send('pointerup', 0)
+    item.click()
+    return Boolean(document.querySelector('.popover.context'))
+}"""
+
+
+def test_a_tap_right_after_a_lift_that_made_no_click_chooses_the_item(
+    project: Path, engine: str
+) -> None:
+    """A lift that makes no click leaves the next press its own click to choose with."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        point = _touch_point(folder)
+        _touch(folder, "pointerdown", point, 1)
+        page.wait_for_timeout(550)
+        expect(page.locator(".popover.context")).to_be_visible()
+        still_open = folder.evaluate(_NO_LIFT_CLICK, point)
+        assert still_open is False
+
+
 def test_a_menu_opened_by_the_keyboard_stands_by_its_thing_focused(
     project: Path, engine: str
 ) -> None:

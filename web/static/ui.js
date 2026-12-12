@@ -258,13 +258,16 @@ function openHeld() {
   const { items, kind } = menus.get(at)
   open(items, { x, y, kind, of: at, keyed: false })
   // The menu opens under the finger: the click its lift makes must not choose an item,
-  // where the browser makes one, and only that click. It stays armed until that finger
-  // lifts, however long the hold goes on.
-  swallow = { pointerId }
+  // where the browser makes one, and only that click. It is armed while that finger is
+  // down; the first press after it lifts is a new gesture, whose click is the user's own.
+  swallow = { pointerId, lifted: false }
 }
 
 document.addEventListener('pointerdown', (event) => {
   release()
+  // A press after the held finger lifted is a new gesture: the lift made its click or none,
+  // and this press's click is the user's own.
+  if (swallow?.lifted) liftSettled()
   if (!['touch', 'pen'].includes(event.pointerType) || event.button !== 0) return
   const target = event.target instanceof Element ? event.target : null
   if (!target || readable(target)) return
@@ -284,7 +287,10 @@ document.addEventListener('pointerup', (event) => {
   if (holding?.pointerId === event.pointerId) release()
   // A little after that finger lifts, its click -- where the browser made one -- is past,
   // and a tap of the user's own must not be eaten.
-  if (swallow?.pointerId === event.pointerId) setTimeout(liftSettled, 150)
+  if (swallow?.pointerId === event.pointerId) {
+    swallow.lifted = true
+    setTimeout(liftSettled, 150)
+  }
 }, true)
 
 document.addEventListener('pointercancel', (event) => {
