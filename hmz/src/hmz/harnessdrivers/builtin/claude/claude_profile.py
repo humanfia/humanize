@@ -156,12 +156,20 @@ PROFILE = Profile(
     # what a gateway in front of that cloud is told to sign nothing with. Foundry's bearer
     # token, which outranks its key. And an Anthropic profile -- `ANTHROPIC_PROFILE`, or
     # the federation variables the `wif` way does not ask for -- which the binary trades
-    # for a token of its own, and which outranks a subscription signed in to.
+    # for a token of its own, and which outranks a subscription signed in to. And every other
+    # choice of model beside `ANTHROPIC_MODEL` -- the default, the families, the small
+    # requests' model, the subagents' and a workflow's -- since a shell's own would otherwise
+    # move an account's turn or its subagents onto models of the shell's choosing.
     ambient=(
         "ANTHROPIC_AWS_BASE_URL",
         "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
         "ANTHROPIC_CONFIG_DIR",
         "ANTHROPIC_CUSTOM_HEADERS",
+        "ANTHROPIC_DEFAULT_FABLE_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
         "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
         "ANTHROPIC_FOUNDRY_BASE_URL",
         "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
@@ -169,6 +177,7 @@ PROFILE = Profile(
         "ANTHROPIC_MODEL",
         "ANTHROPIC_PROFILE",
         "ANTHROPIC_SCOPE",
+        "ANTHROPIC_SMALL_FAST_MODEL",
         "ANTHROPIC_VERTEX_BASE_URL",
         "ANTHROPIC_WORKSPACE_ID",
         "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
@@ -180,6 +189,8 @@ PROFILE = Profile(
         "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
         "CLAUDE_CODE_SKIP_MANTLE_AUTH",
         "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+        "CLAUDE_CODE_SUBAGENT_MODEL",
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
         "CLAUDE_CODE_USE_ANTHROPIC_AWS",
         "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
         "CLAUDE_CODE_USE_BEDROCK",
@@ -187,6 +198,7 @@ PROFILE = Profile(
         "CLAUDE_CODE_USE_GATEWAY",
         "CLAUDE_CODE_USE_MANTLE",
         "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
     ),
     # Where a turn actually goes when it is not going to Anthropic: the
     # `anthropic-gateway` way sets it, and Claude Code sends every request of that turn
