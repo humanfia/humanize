@@ -80,6 +80,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",
@@ -102,6 +104,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",
@@ -126,6 +130,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",
@@ -148,6 +154,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",
@@ -172,6 +180,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",
@@ -196,6 +206,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",
@@ -218,6 +230,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",
@@ -240,6 +254,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",
@@ -264,6 +280,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",
@@ -286,6 +304,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",
@@ -308,6 +328,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",
@@ -330,6 +352,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",
@@ -357,6 +381,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-F",
    "/etc/ssh/cfg",
    "-T",
@@ -391,6 +417,8 @@
   "line": [
    "ssh",
    "-o",
+   "ControlPath=none",
+   "-o",
    "IdentityFile=~/.ssh/id_x",
    "-o",
    "ProxyJump=me@jump:2222",
@@ -422,6 +450,8 @@
   "line": [
    "ssh",
    "-o",
+   "ControlPath=none",
+   "-o",
    "User=\"a b\"",
    "-T",
    "-o",
@@ -450,6 +480,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-o",
    "User=\"a b\"",
    "-T",
@@ -480,6 +512,8 @@
   "line": [
    "ssh",
    "-o",
+   "ControlPath=none",
+   "-o",
    "ProxyCommand=\"ssh -W %h:%p jump\"",
    "-T",
    "-o",
@@ -508,6 +542,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-o",
    "Opt=café",
    "-T",
@@ -538,6 +574,8 @@
   "line": [
    "ssh",
    "-o",
+   "ControlPath=none",
+   "-o",
    "Opt=�",
    "-T",
    "-o",
@@ -566,6 +604,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-o",
    "Opt=x%zz",
    "-T",
@@ -599,6 +639,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-o",
    "Opt=a",
    "-o",
@@ -655,6 +697,8 @@
   "line": [
    "ssh",
    "-o",
+   "ControlPath=none",
+   "-o",
    "Opt=a=b",
    "-T",
    "-o",
@@ -684,6 +728,8 @@
   "line": [
    "ssh",
    "-o",
+   "ControlPath=none",
+   "-o",
    "Opt=x#frag",
    "-T",
    "-o",
@@ -707,6 +753,8 @@
   "owned": false,
   "line": [
    "ssh",
+   "-o",
+   "ControlPath=none",
    "-T",
    "-o",
    "BatchMode=no",

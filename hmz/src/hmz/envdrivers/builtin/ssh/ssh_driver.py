@@ -421,14 +421,14 @@ class SSHDriver:
     async def check(self, config: SSHConfig) -> Check:
         """Asks the host what a run asks it on the way in, with nobody to type a password.
 
-        In a session of its own, so that an `ssh` wanting a password or a host key confirmed
-        has no terminal to ask on, and told never to ask a program instead, so that it fails
-        rather than waits on nobody.
+        Resolves the SSH road in a worker thread because it can run a configuration probe.
+        Runs `ssh` in its own session and disables askpass so authentication and host key
+        prompts fail immediately.
         """
         from hmz.coganchor.transport import Road, Target
 
         try:
-            road = Road.to(Target.parse(config.target()))
+            road = await asyncio.to_thread(Road.to, Target.parse(config.target()))
         except (EnvUnavailable, ValueError) as why:
             return Check(ok=False, message=str(why))
         try:
