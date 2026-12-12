@@ -5,10 +5,12 @@
 use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 use std::time::{Duration, UNIX_EPOCH};
 
-use coganchor::cog::homes::{Home, Options, Virtual, build_with, words};
+use coganchor::cog::homes::{BACK, Home, Options, SCRIPT, Virtual, build_with, words};
 use coganchor::cog::mergers;
 use serde_json::{Value, json};
 
@@ -1168,4 +1170,186 @@ fn codex_rules_link_the_users_own_and_write_humanizes_beside() {
         theirs.join("default.rules")
     );
     assert_eq!(read(&theirs.join("hmz.rules")), "an old one\n");
+}
+
+fn shim(root: &Path, name: &str, body: &str) {
+    let path = root.join("bin").join(name);
+    write(&path, &format!("#!/bin/sh\n{body}\n"));
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn incompatible_cp(root: &Path) {
+    // Same-directory staging works. Across directories, leave a partial copy.
+    shim(
+        root,
+        "cp",
+        r#"[ "$1" = -p ] && [ "$2" = -- ] || exit 2
+case $4 in "${3%/*}/"*) exec /bin/cp "$@" ;; esac
+printf partial > "$4" && chmod 400 "$4"
+echo 'preserving permissions: Operation not supported' >&2
+exit 1"#,
+    );
+}
+
+fn native_script(root: &Path, script: &str) -> Command {
+    let mut cmd = Command::new("/bin/sh");
+    cmd.current_dir(root)
+        .args(["-c", script, "humanize", "-virtual"])
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", root.join("bin").display()),
+        )
+        .env("REAL_HOME", "-real");
+    cmd
+}
+
+fn succeeded(output: Output) {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn assert_copy(source: &Path, dest: &Path, mode: u32) {
+    assert!(!is_link(dest));
+    assert_eq!(fs::read(dest).unwrap(), fs::read(source).unwrap());
+    let metadata = dest.metadata().unwrap();
+    assert_eq!(
+        metadata.modified().unwrap(),
+        source.metadata().unwrap().modified().unwrap()
+    );
+    assert_eq!(metadata.permissions().mode() & 0o7777, mode);
+}
+
+fn check_native_setup(root: &Path, modes: [u32; 3]) {
+    let real = root.join("-real");
+    let at = root.join("-virtual");
+    let mut setup = native_script(root, SCRIPT);
+    setup.args(["REAL_HOME", ".home", ""]);
+    fs::create_dir(&real).unwrap();
+    for mode in [0o600, 0o644, 0o755] {
+        let name = format!("-{mode:o}");
+        let src = real.join(&name);
+        fs::write(&src, b"\0\xffdata").unwrap();
+        timed(&src, 1_000_000);
+        fs::set_permissions(src, fs::Permissions::from_mode(mode)).unwrap();
+        setup.arg(format!("copy={name}="));
+    }
+    symlink("-755", real.join("link")).unwrap();
+    succeeded(setup.arg("copy=link=").output().unwrap());
+    for (name, mode) in ["-600", "-644", "-755"].into_iter().zip(modes) {
+        assert_copy(&real.join(name), &at.join(name), mode);
+    }
+    assert_copy(&real.join("link"), &at.join("link"), modes[2]);
+}
+
+#[test]
+fn native_setup_preserves_modes_when_metadata_can_be_copied() {
+    let tmp = tmp();
+    check_native_setup(&tmp.path, [0o600, 0o644, 0o755]);
+}
+
+#[test]
+fn native_setup_falls_back_to_private_copies() {
+    let tmp = tmp();
+    incompatible_cp(&tmp.path);
+    check_native_setup(&tmp.path, [0o600, 0o600, 0o700]);
+}
+
+#[test]
+fn native_setup_fails_if_a_rewrite_cannot_be_read() {
+    let tmp = tmp();
+    let real = tmp.path.join("-real");
+    fs::create_dir(&real).unwrap();
+    // Opening a socket as a file fails even when the test runs as root.
+    let _socket = UnixListener::bind(real.join("socket")).unwrap();
+    incompatible_cp(&tmp.path);
+    let result = native_script(&tmp.path, SCRIPT)
+        .args(["REAL_HOME", ".home", "", "copy=socket="])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+}
+
+#[test]
+fn native_write_back_preserves_existing_modes_and_restricts_fallback_copies() {
+    let tmp = tmp();
+    let real = tmp.path.join("-real/state");
+    let incoming = tmp.path.join("-virtual/state");
+    write(&tmp.path.join("-virtual.links"), "-real/state\n");
+    for (name, mode) in [
+        ("private", 0o644),
+        ("readonly", 0o644),
+        ("new", 0o644),
+        ("executable", 0o755),
+    ] {
+        let source = incoming.join(name);
+        write(&source, "new bytes");
+        timed(&source, 2_000_000);
+        fs::set_permissions(source, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    for (name, mode) in [("private", 0o600), ("readonly", 0o400)] {
+        let dest = real.join(name);
+        write(&dest, "old bytes");
+        timed(&dest, 1_000_000);
+        fs::set_permissions(dest, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    incompatible_cp(&tmp.path);
+    // Inspect each new staging file before mktemp returns its name to BACK.
+    shim(
+        &tmp.path,
+        "mktemp",
+        r#"file=$(PATH=/usr/bin:/bin mktemp "$@") || exit 1
+find ./-real/state -name "${file##*/}" -type f -perm 0600 -size 0c -print >> created
+printf '%s\n' "$file""#,
+    );
+    // A privileged test runner can write mode 0400. Exercise the same staging failure there.
+    let readonly = real.join("readonly");
+    if fs::File::options().write(true).open(&readonly).is_ok() {
+        shim(
+            &tmp.path,
+            "cat",
+            r#"case ${2-} in */readonly) exit 1 ;; esac
+exec /bin/cat "$@""#,
+        );
+    }
+
+    // The staging file needs owner write permission even with a restrictive caller umask.
+    succeeded(
+        native_script(&tmp.path, &format!("umask 277\n{BACK}"))
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(read(&tmp.path.join("created")).lines().count(), 2);
+    for (name, mode) in [("private", 0o600), ("new", 0o600), ("executable", 0o700)] {
+        assert_copy(&incoming.join(name), &real.join(name), mode);
+    }
+    assert_eq!(read(&readonly), "old bytes");
+    let metadata = readonly.metadata().unwrap();
+    assert_eq!(metadata.permissions().mode() & 0o7777, 0o400);
+    assert_eq!(
+        metadata.modified().unwrap(),
+        UNIX_EPOCH + Duration::from_secs(1_000_000)
+    );
+    assert_eq!(fs::read_dir(real).unwrap().count(), 4);
+}
+
+#[test]
+fn native_write_back_discards_failed_new_files() {
+    for (command, body) in [("mktemp", "exit 1"), ("cat", "printf partial; exit 1")] {
+        let tmp = tmp();
+        write(&tmp.path.join("-virtual.links"), "-real/state\n");
+        write(&tmp.path.join("-virtual/state/new"), "new bytes");
+        incompatible_cp(&tmp.path);
+        shim(&tmp.path, command, &format!("touch attempted\n{body}"));
+
+        succeeded(native_script(&tmp.path, BACK).output().unwrap());
+        assert!(tmp.path.join("attempted").exists(), "{command}");
+        assert_eq!(
+            fs::read_dir(tmp.path.join("-real/state")).unwrap().count(),
+            0,
+            "{command}"
+        );
+    }
 }
