@@ -22,7 +22,7 @@ how much of it a commit gets:
 | `js` | the page's modules, by `node --test` | `web/static/`, or the page's tests in `web/tests/` |
 | `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `pnpm-lock.yaml` |
 | `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, or the workspace's `Cargo.toml` or `Cargo.lock` |
-| `landlock (<kernel>)` | the real Landlock ABI and its path, TCP, signal and abstract Unix socket behaviour in QEMU, on Linux 5.15, 6.8, 6.10 and 6.12 | never: full runs only |
+| `landlock (<kernel>)` | the real Landlock ABI and its path, TCP, signal and abstract Unix socket behaviour in QEMU, on Linux 5.15, 6.8, 6.10 and 6.12 | `coganchor/`, the workspace's `Cargo.toml` or `Cargo.lock`, `prot/coganchor/node.proto`, or its own definition in `suite.yml` |
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | never: full runs only |
 
 In `pr.yml`, `plan` reads the filters written in `suite.yml`: a job runs only where the change
@@ -35,10 +35,11 @@ whose `test_core_ci_filters.py` holds them to the tests.
 
 ## What merges without macOS
 
-macOS, the Landlock kernels and the desktop apps are not in `pr.yml`, so a pull request merges
-after Linux alone passes. `check.yml` runs them on `main` once it merges, and `publish.yml` on
-the tag before it publishes anything, so no release skips them. Where a change is likely to
-break one of them, run `check.yml` on its branch before merging:
+macOS and the desktop apps are not in `pr.yml`, so a pull request merges after Linux alone
+passes. The Landlock kernels run in `pr.yml` with `coganchor` changes. `check.yml` runs all of
+them on `main` once it merges, and `publish.yml` on the tag before it publishes anything, so no
+release skips them. Where a change is likely to break macOS or a desktop app, run `check.yml` on
+its branch before merging:
 
 ```sh
 gh workflow run check.yml --ref <branch>
