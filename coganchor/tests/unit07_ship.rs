@@ -163,8 +163,12 @@ fn installs_once_and_reuses_it() {
     .unwrap();
     let last = line.last().unwrap().to_str().unwrap();
     assert_eq!(last, format!("exec {path} anchor --stdio"));
-    assert_eq!(line[0], "ssh");
-    assert_eq!(line[1..3], ["-F", "/dev/null"]);
+    assert_eq!(
+        line[..5],
+        ["ssh", "-o", "ControlPath=none", "-F", "/dev/null"]
+    );
+    let calls = fs::read_to_string(&world.calls).unwrap();
+    assert!(calls.lines().all(|call| !call.starts_with("-G ")));
     let _ = &world.root;
 }
 

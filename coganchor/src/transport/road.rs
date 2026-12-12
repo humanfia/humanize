@@ -1,11 +1,11 @@
 //! How a command is run on a target. Port of `Road` in `hmz.coganchor.transport`. [Unit 7]
 //!
-//! `ssh` (with connection reuse under a private control directory), `docker exec -i` (with the
+//! `ssh` (with a configured or private control socket for reuse), `docker exec -i` (with the
 //! endpoint, user, variables and wrapper words the target names), `container exec -i`, an
 //! `srun` step sharing a Slurm job's allocation, and for an `exec://` target the argv prefix
 //! it names; `local` has no prefix.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Write};
@@ -13,7 +13,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
@@ -151,16 +151,23 @@ impl Road {
         let words: Vec<String> = match target.scheme.as_str() {
             "local" => Vec::new(),
             "ssh" => {
-                // The target's own options first: ssh keeps the first value it is given for
-                // a setting, so what somebody wrote for this host wins over what hmz assumes.
                 let mut words = vec!["ssh".to_owned()];
                 words.extend(ssh_flags(&target.options));
                 words.extend(SSH_OPTIONS.map(str::to_owned));
-                words.extend(ssh_reuse(&target.options));
+                let reuse_at = words.len();
                 if let Some(port) = target.port.filter(|port| *port != 0) {
                     words.extend(["-p".to_owned(), port.to_string()]);
                 }
-                words.push(target.login());
+                let login = target.login();
+                // OpenSSH keeps the first value. Disabling sharing overrides the target,
+                // while private socket defaults yield to the target's own options.
+                if shared() {
+                    let reuse = ssh_reuse(&target.options, &words[1..], &login);
+                    words.splice(reuse_at..reuse_at, reuse);
+                } else {
+                    words.splice(1..1, reuse_flags(false, ""));
+                }
+                words.push(login);
                 words
             }
             "docker" => {
@@ -309,20 +316,25 @@ impl Road {
 fn wait_within(mut child: std::process::Child, limit: Duration) -> io::Result<Output> {
     use std::io::Read;
     let mut out = child.stdout.take().expect("piped");
-    let mut err = child.stderr.take().expect("piped");
     let reading = std::thread::spawn(move || {
         let mut said = Vec::new();
         let _ = out.read_to_end(&mut said);
         said
     });
-    let erring = std::thread::spawn(move || {
-        let mut said = Vec::new();
-        let _ = err.read_to_end(&mut said);
-        said
+    let erring = child.stderr.take().map(|mut err| {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let _ = err.read_to_end(&mut said);
+            said
+        })
     });
     let started = Instant::now();
     let status = loop {
-        if let Some(status) = child.try_wait()? {
+        // A wrapper can exit while a descendant still holds its output pipes.
+        if let Some(status) = child.try_wait()?
+            && reading.is_finished()
+            && erring.as_ref().is_none_or(|reader| reader.is_finished())
+        {
             break status;
         }
         if started.elapsed() >= limit {
@@ -338,7 +350,9 @@ fn wait_within(mut child: std::process::Child, limit: Duration) -> io::Result<Ou
     Ok(Output {
         status,
         stdout: reading.join().unwrap_or_default(),
-        stderr: erring.join().unwrap_or_default(),
+        stderr: erring
+            .and_then(|reader| reader.join().ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -478,25 +492,109 @@ pub fn shared() -> bool {
     SHARED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The ssh options that let every command to a host ride one connection, worked out once per
-/// process. Port of `transport._reuse`.
-pub fn ssh_reuse(options: &[(String, String)]) -> Vec<String> {
+/// A config dump depends on the ssh binary, home and full ordered invocation.
+#[derive(PartialEq, Eq, Hash)]
+struct ConfigKey {
+    path: Option<OsString>,
+    home: Option<OsString>,
+    flags: Vec<String>,
+    login: String,
+}
+
+/// Reuse decisions from successful config probes in a bounded, short-lived cache.
+fn configured_reuse(flags: &[String], login: &str) -> Option<bool> {
+    const TTL: Duration = Duration::from_secs(60);
+    const MAX_CACHE: usize = 256;
+    static CACHE: LazyLock<Mutex<HashMap<ConfigKey, (Instant, bool)>>> =
+        LazyLock::new(Mutex::default);
+    let key = ConfigKey {
+        path: std::env::var_os("PATH"),
+        home: std::env::var_os("HOME"),
+        flags: flags.to_vec(),
+        login: login.to_owned(),
+    };
+    if let Some((seen, decision)) = CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&key)
+        && seen.elapsed() < TTL
+    {
+        return Some(*decision);
+    }
+    let child = Command::new("ssh")
+        .arg("-G")
+        .args(flags)
+        .args(["--", login])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let dump = wait_within(child, Duration::from_secs(5)).ok()?;
+    if !dump.status.success() {
+        return None;
+    }
+    let decision = reuse_in_dump(&String::from_utf8_lossy(&dump.stdout))?;
+    let mut cache = CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    cache.retain(|_, (seen, _)| seen.elapsed() < TTL);
+    if cache.len() >= MAX_CACHE {
+        cache.clear();
+    }
+    cache.insert(key, (Instant::now(), decision));
+    Some(decision)
+}
+
+/// OpenSSH may omit an unset controlpath or print "none". Both forms have a
+/// hostname and a controlmaster setting, which distinguish a dump from other output.
+fn reuse_in_dump(dump: &str) -> Option<bool> {
+    let mut host = "";
+    let mut master = "";
+    let mut path = "";
+    for line in dump.lines() {
+        if let Some((key, value)) = line.trim().split_once(char::is_whitespace) {
+            match key.to_ascii_lowercase().as_str() {
+                "hostname" => host = value.trim(),
+                "controlmaster" => master = value.trim(),
+                "controlpath" => path = value.trim(),
+                _ => {}
+            }
+        }
+    }
+    if host.is_empty() || master.is_empty() {
+        return None;
+    }
+    Some(!path.is_empty() && !path.eq_ignore_ascii_case("none"))
+}
+
+/// Supply a private socket only when neither the target nor its OpenSSH config selects reuse.
+fn ssh_reuse(options: &[(String, String)], flags: &[String], login: &str) -> Vec<String> {
     static HELD: OnceLock<Vec<String>> = OnceLock::new();
-    let base = HELD.get_or_init(|| {
-        reuse_flags(
-            SHARED.load(std::sync::atomic::Ordering::Relaxed),
-            &std::env::var("XDG_RUNTIME_DIR").unwrap_or_default(),
-        )
-    });
+    let master_disabled = options
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("ControlMaster"))
+        .is_some_and(|(_, value)| {
+            value.eq_ignore_ascii_case("no") || value.eq_ignore_ascii_case("false")
+        });
+    if master_disabled
+        || options
+            .iter()
+            .any(|(key, _)| key.eq_ignore_ascii_case("ControlPath"))
+        || configured_reuse(flags, login) == Some(true)
+    {
+        return Vec::new();
+    }
+    let base = HELD
+        .get_or_init(|| reuse_flags(true, &std::env::var("XDG_RUNTIME_DIR").unwrap_or_default()));
     with_options(base, options)
 }
 
-/// The reuse options for whether connections are shared and an `XDG_RUNTIME_DIR`: none where
-/// they are not, and none where the control directory, `hmz-ssh-<uid>`, is not a directory of
-/// this user's alone.
+/// Disable the control socket when sharing is off. Otherwise supply a private socket where
+/// the control directory, `hmz-ssh-<uid>`, belongs to this user alone.
 pub fn reuse_flags(shared: bool, runtime: &str) -> Vec<String> {
     if !shared {
-        return Vec::new();
+        return vec!["-o".to_owned(), "ControlPath=none".to_owned()];
     }
     let uid = nix::unistd::getuid().as_raw();
     let name = format!("hmz-ssh-{uid}");
@@ -667,6 +765,97 @@ mod tests {
     }
 
     #[test]
+    fn detects_reuse_in_openssh_dumps() {
+        for (master, path, configured) in [
+            ("false", "controlpath /sockets/a b", true),
+            ("auto", "controlpath /sockets/master", true),
+            ("auto", "", false),
+            ("yes", "", false),
+            ("ask", "controlpath none", false),
+            ("autoask", "", false),
+            ("false", "", false),
+            ("no", "controlpath NONE", false),
+            ("FALSE", "controlpath  ", false),
+        ] {
+            let dump = format!("hostname box\ncontrolmaster {master}\n{path}\n");
+            assert_eq!(reuse_in_dump(&dump), Some(configured), "{dump}");
+        }
+        for invalid in [
+            "",
+            "unexpected output",
+            "controlpath /sock",
+            "hostname box",
+            "controlmaster yes",
+        ] {
+            assert_eq!(reuse_in_dump(invalid), None);
+        }
+    }
+
+    #[test]
+    fn explicit_control_options_are_kept_without_the_private_trio() {
+        for option in [
+            "controlPATH=none",
+            "CONTROLMASTER=no",
+            "ControlMaster=FALSE",
+            "ControlPath=/custom",
+        ] {
+            let target = format!("ssh://box?{option}&ControlPersist=7");
+            let prefix = Road::to(&Target::parse(&target).unwrap()).prefix().unwrap();
+            let mut expected = vec!["ssh", "-o", option, "-o", "ControlPersist=7"];
+            expected.extend(SSH_OPTIONS);
+            expected.push("box");
+            assert_eq!(prefix, expected);
+        }
+    }
+
+    #[test]
+    fn target_master_options_get_a_private_socket_without_a_configured_path() {
+        let socket = format!("/hmz-ssh-{}/%C-", nix::unistd::getuid());
+        for master in ["auto", "yes", "ask", "autoask"] {
+            let option = format!("ControlMaster={master}");
+            let target = Target::parse(&format!("ssh://box?F=/dev/null&{option}")).unwrap();
+            let prefix = Road::to(&target).prefix().unwrap();
+            assert_eq!(prefix[4], option.as_str());
+            assert!(prefix.contains(&"ControlPersist=120".into()));
+            assert!(prefix.iter().any(|w| w.to_string_lossy().contains(&socket)));
+        }
+    }
+
+    #[test]
+    fn reads_real_ssh_config_and_retries_after_a_failed_probe() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config");
+        let road = |config: &Path| {
+            Road::to(
+                &Target::parse(&format!("ssh://guest@box:2222?F={}", config.display())).unwrap(),
+            )
+        };
+        let host = road(&file);
+        assert!(
+            host.prefix()
+                .unwrap()
+                .contains(&"ControlMaster=auto".into())
+        );
+        fs::write(&file, "Host box\n  ControlPath /custom/%C\n").unwrap();
+        let prefix = host.prefix().unwrap();
+        assert!(
+            !prefix
+                .iter()
+                .any(|w| w.to_string_lossy().starts_with("Control"))
+        );
+        fs::write(&file, "").unwrap();
+        assert_eq!(host.prefix().unwrap(), prefix, "a valid decision is cached");
+        let master_only = dir.path().join("master_only");
+        fs::write(&master_only, "Host box\n  ControlMaster auto\n").unwrap();
+        let prefix = road(&master_only).prefix().unwrap();
+        assert!(
+            prefix
+                .iter()
+                .any(|w| w.to_string_lossy().starts_with("ControlPath="))
+        );
+    }
+
+    #[test]
     fn quotes_as_shlex_does() {
         assert_eq!(shell_quote(b""), b"''");
         assert_eq!(shell_quote(b"/a/b-c.d"), b"/a/b-c.d");
@@ -767,7 +956,7 @@ mod tests {
 
     #[test]
     fn reuse_is_off_when_said_so() {
-        assert!(reuse_flags(false, "").is_empty());
+        assert_eq!(reuse_flags(false, ""), ["-o", "ControlPath=none"]);
         // Short enough for a socket path, as an XDG_RUNTIME_DIR is.
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let flags = reuse_flags(true, dir.path().to_str().unwrap());

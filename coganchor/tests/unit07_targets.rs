@@ -5,6 +5,7 @@
 //! refusal. The port has to make the same of every one.
 
 use std::ffi::OsString;
+use std::process::Command;
 
 use coganchor::transport::{Road, Target};
 use serde_json::Value;
@@ -110,6 +111,55 @@ fn targets_read_as_python_reads_them() {
         "{} differences:\n{}",
         wrong.len(),
         wrong.join("\n")
+    );
+}
+
+#[test]
+fn unshared_ssh_overrides_target_and_config_control_paths() {
+    coganchor::transport::road::unshared();
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config");
+    std::fs::write(
+        &config,
+        "Host box\n  ControlMaster auto\n  ControlPath /custom/%C\n",
+    )
+    .unwrap();
+    let target = Target::parse(&format!(
+        "ssh://box?F={}&ControlPath=/target",
+        config.display()
+    ))
+    .unwrap();
+    let prefix = Road::to(&target).prefix().unwrap();
+    assert_eq!(
+        &prefix[..7],
+        [
+            "ssh",
+            "-o",
+            "ControlPath=none",
+            "-F",
+            config.to_str().unwrap(),
+            "-o",
+            "ControlPath=/target"
+        ]
+    );
+
+    let dump = Command::new(&prefix[0])
+        .arg("-G")
+        .args(&prefix[1..])
+        .output()
+        .unwrap();
+    assert!(
+        dump.status.success(),
+        "{}",
+        String::from_utf8_lossy(&dump.stderr)
+    );
+    let config = String::from_utf8(dump.stdout).unwrap();
+    assert!(config.lines().any(|line| line == "controlmaster auto"));
+    assert!(
+        config
+            .lines()
+            .filter_map(|line| line.strip_prefix("controlpath "))
+            .all(|path| path.eq_ignore_ascii_case("none"))
     );
 }
 

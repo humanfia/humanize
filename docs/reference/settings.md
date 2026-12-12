@@ -138,7 +138,7 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `sessions_in_epic` | boolean | `true` | `false`: each harness keeps its sessions in its own home, and Humanize keeps none inside the epic. Edited by hand only. |
 | `watchdog` | number of seconds | absent: `900`; `360` for `dsh` | How long a turn may stay silent before the watchdog acts, for every harness. `0` or less turns the watchdog off. A value that is not a number is ignored. Edited by hand only. |
 | `name` | string | your login name, else `somebody` | The name an interface attaches to a daemon under, as `<name>@<kind>`. Edited by hand only. |
-| `ssh_reuse` | boolean | `true` | `true`: every `ssh` Humanize runs to one host shares one connection (`ControlMaster=auto`, `ControlPersist=120`). `false` turns sharing off, also for the `coganchor` a session starts. Edited by hand only. |
+| `ssh_reuse` | boolean | `true` | With `false`, each SSH command opens its own connection, even if the target or SSH config specifies a control socket. With `true`, Humanize honors the host’s configured `ControlPath` and otherwise supplies a private socket with `ControlMaster=auto` and `ControlPersist=120`. Target options take precedence. An explicit target `ControlPath` (including `none`) or `ControlMaster=no` or `false` suppresses the private socket. Edited by hand only. |
 | `coganchor` | string | the build shipped in the package | Path of a `coganchor` binary to run on this machine. Other machines still get the packaged builds. Ignored when it names no file. Edited by hand only. |
 | `spelling` | integer | absent | Format version for environment specs in this file. Every write sets it to `2`. Do not edit. |
 

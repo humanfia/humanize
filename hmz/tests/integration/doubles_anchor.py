@@ -73,13 +73,22 @@ def stall_if(key):
 
 #: ssh's options that take a value; every other `-x` is a switch.
 _SSH = """
-note("ssh")
 args = sys.argv[1:]
+dump = False
 valued = set("BbcDEeFIiJLlmOoPpQRSWw")
 while args and args[0].startswith("-") and len(args[0]) > 1:
     flag = args.pop(0)
+    if flag == "-G":
+        dump = True
     if flag[1] in valued and len(flag) == 2:
         args.pop(0)
+if dump:
+    if real := os.environ.get("FAKE_SSH_CONFIG_READER"):
+        os.execv(real, [real, *sys.argv[1:]])
+    print("hostname", args[0])
+    print("controlmaster false")
+    sys.exit(0)
+note("ssh")
 fail_if_asked("ssh")
 if not args:
     sys.exit(255)
