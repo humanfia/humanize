@@ -106,8 +106,11 @@ test('watchViewport updates root tokens on visualViewport resize and clears them
       scrolled += 1
     },
   }
+  const docListeners = new Map()
   const doc = {
     activeElement: active,
+    addEventListener: (type, fn) => docListeners.set(type, fn),
+    removeEventListener: (type) => docListeners.delete(type),
     documentElement: {
       dataset,
       style: {
@@ -197,6 +200,69 @@ test('watchViewport updates root tokens on visualViewport resize and clears them
   stop()
   assert.equal(vvListeners.size, 0)
   assert.equal(winListeners.size, 0)
+  assert.equal(docListeners.size, 0)
   assert.equal(props.size, 0)
   assert.equal(dataset.keyboard, undefined)
+})
+
+test('watchViewport uses clientHeight when larger than innerHeight and re-syncs after focus settle', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const props = new Map()
+  const dataset = {}
+  const docListeners = new Map()
+  const doc = {
+    activeElement: null,
+    addEventListener: (type, fn) => docListeners.set(type, fn),
+    removeEventListener: (type) => docListeners.delete(type),
+    documentElement: {
+      clientHeight: 852,
+      dataset,
+      style: {
+        setProperty: (k, v) => props.set(k, v),
+        removeProperty: (k) => props.delete(k),
+      },
+    },
+  }
+  const vv = {
+    width: 393,
+    height: 852,
+    offsetTop: 0,
+    offsetLeft: 0,
+    scale: 1,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }
+  const win = {
+    innerWidth: 393,
+    innerHeight: 740,
+    scrollX: 0,
+    scrollY: 0,
+    visualViewport: vv,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }
+
+  const stop = watchViewport(win, doc)
+  assert.equal(dataset.keyboard, undefined)
+
+  // Focus fires before a third-party keyboard finishes resizing visualViewport.
+  docListeners.get('focusin')()
+  assert.equal(dataset.keyboard, undefined)
+
+  // Keyboard finishes animating before the 250ms settle sync fires, even if innerHeight also shrank.
+  win.innerHeight = 420
+  vv.height = 420
+  t.mock.timers.tick(250)
+  assert.equal(dataset.keyboard, 'open')
+  assert.equal(props.get('--vv-height'), '420px')
+  assert.equal(props.get('--vv-bottom'), '432px')
+
+  // Focus leaves and keyboard closes before settle completes.
+  docListeners.get('focusout')()
+  win.innerHeight = 740
+  vv.height = 852
+  t.mock.timers.tick(250)
+  assert.equal(dataset.keyboard, undefined)
+  assert.equal(props.size, 0)
+  stop()
 })

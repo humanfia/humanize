@@ -61,17 +61,19 @@ export function watchViewport(win = window, doc = document) {
   const root = doc.documentElement
   const vv = win.visualViewport
   let wasOpen = false
+  let settleTimer = null
 
   const sync = () => {
     const visual = win.visualViewport
     const scale = visual && visual.scale > 0 ? visual.scale : 1
     const zoomed = Math.abs(scale - 1) > 0.01
-    const { top, bottom, height, open } = viewportInsets(win.innerHeight, visual)
+    const layoutHeight = Math.max(win.innerHeight, root.clientHeight || 0)
+    const { top, bottom, height, open } = viewportInsets(layoutHeight, visual)
     if (top > 0) root.style.setProperty('--vv-top', `${top}px`)
     else root.style.removeProperty('--vv-top')
     if (bottom > 0) root.style.setProperty('--vv-bottom', `${bottom}px`)
     else root.style.removeProperty('--vv-bottom')
-    if (open || top > 0) root.style.setProperty('--vv-height', `${height}px`)
+    if (open) root.style.setProperty('--vv-height', `${height}px`)
     else root.style.removeProperty('--vv-height')
     if (open) root.dataset.keyboard = 'open'
     else delete root.dataset.keyboard
@@ -89,16 +91,31 @@ export function watchViewport(win = window, doc = document) {
     wasOpen = open
   }
 
+  // Third-party iOS keyboards can finish animating after focus without firing a final resize.
+  const settle = () => {
+    sync()
+    if (settleTimer !== null) clearTimeout(settleTimer)
+    settleTimer = setTimeout(() => {
+      settleTimer = null
+      sync()
+    }, 250)
+  }
+
   sync()
   win.addEventListener('resize', sync)
-  win.addEventListener('orientationchange', sync)
+  win.addEventListener('orientationchange', settle)
+  doc.addEventListener('focusin', settle)
+  doc.addEventListener('focusout', settle)
   if (vv) {
     vv.addEventListener('resize', sync)
     vv.addEventListener('scroll', sync)
   }
   return () => {
+    if (settleTimer !== null) clearTimeout(settleTimer)
     win.removeEventListener('resize', sync)
-    win.removeEventListener('orientationchange', sync)
+    win.removeEventListener('orientationchange', settle)
+    doc.removeEventListener('focusin', settle)
+    doc.removeEventListener('focusout', settle)
     if (vv) {
       vv.removeEventListener('resize', sync)
       vv.removeEventListener('scroll', sync)

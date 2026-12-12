@@ -360,7 +360,13 @@ code {
   height: 100vh;
   height: 100dvh;
   padding-top: var(--vv-top);
-  padding-bottom: var(--vv-bottom);
+}
+
+/* On iOS Safari, 100dvh can expand when the bottom toolbar collapses for the keyboard, making
+   `100dvh - var(--vv-bottom)` taller than `visualViewport.height`. Size `.app` directly to the
+   visual viewport while the keyboard is open so the composer always sits above it. */
+:root[data-keyboard='open'] .app {
+  height: calc(var(--vv-top) + var(--vv-height));
 }
 
 /* Folded, the sidebar keeps its column at no width, so that it slides shut and open again rather
@@ -5465,6 +5471,11 @@ details.skipped {
   animation: appear var(--dur-slow) var(--ease);
 }
 
+:root[data-keyboard='open'] .overlay {
+  bottom: auto;
+  height: var(--vv-height);
+}
+
 .dialog-scrim {
   position: fixed;
   inset: 0;
@@ -5942,6 +5953,11 @@ body:has(> .overlay > .dialog-settings) {
 
   :root[data-keyboard='open'] .inspector {
     padding-bottom: 0;
+  }
+
+  :root[data-keyboard='open'] :is(.scrim, .sidebar, .inspector.aichan) {
+    bottom: auto;
+    height: var(--vv-height);
   }
 
   /* Ai-chan's drawer covers the view, closed by its button or Escape. */
