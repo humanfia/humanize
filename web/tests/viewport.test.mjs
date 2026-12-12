@@ -68,6 +68,13 @@ test('viewportInsets does not treat pinch zoom as an open keyboard', () => {
     height: 844,
     open: false,
   })
+  // Small browser chrome / toolbar transitions (< 80px) are not an on-screen keyboard.
+  assert.deepEqual(viewportInsets(844, { height: 804, offsetTop: 0, scale: 1 }), {
+    top: 0,
+    bottom: 0,
+    height: 804,
+    open: false,
+  })
 })
 
 test('visibleBox falls back to layout viewport and uses visualViewport when available', () => {
@@ -120,9 +127,17 @@ test('watchViewport updates root tokens on visualViewport resize and clears them
     addEventListener: (type, fn) => vvListeners.set(type, fn),
     removeEventListener: (type) => vvListeners.delete(type),
   }
+  const scrolledTo = []
   const win = {
     innerWidth: 390,
     innerHeight: 844,
+    scrollX: 0,
+    scrollY: 0,
+    scrollTo: (x, y) => {
+      scrolledTo.push([x, y])
+      win.scrollX = x
+      win.scrollY = y
+    },
     visualViewport: vv,
     addEventListener: (type, fn) => winListeners.set(type, fn),
     removeEventListener: (type) => winListeners.delete(type),
@@ -151,18 +166,31 @@ test('watchViewport updates root tokens on visualViewport resize and clears them
   assert.equal(props.has('--vv-height'), false)
   assert.equal(dataset.keyboard, undefined)
 
-  // Pinch zoom shrinks visualViewport.height without opening the keyboard.
+  // Pinch zoom shrinks visualViewport.height without opening the keyboard or resetting scroll.
   vv.height = 422
   vv.offsetTop = 0
   vv.scale = 2
+  win.scrollX = 120
   vvListeners.get('resize')()
   assert.equal(props.has('--vv-top'), false)
   assert.equal(props.has('--vv-bottom'), false)
   assert.equal(props.has('--vv-height'), false)
   assert.equal(dataset.keyboard, undefined)
+  assert.deepEqual(scrolledTo, [])
+
+  // Returning to 1x on orientationchange clears any stale root scroll offset.
+  vv.scale = 1
+  vv.height = 390
+  win.innerHeight = 390
+  win.scrollX = 240
+  win.scrollY = 12
+  winListeners.get('orientationchange')()
+  assert.deepEqual(scrolledTo, [[0, 0]])
+  assert.equal(win.scrollX, 0)
+  assert.equal(win.scrollY, 0)
 
   // Cleanup removes listeners and tokens.
-  vv.scale = 1
+  win.innerHeight = 844
   vv.height = 480
   vvListeners.get('resize')()
   assert.equal(dataset.keyboard, 'open')

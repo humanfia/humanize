@@ -3,6 +3,9 @@
 // composer's dock, the side panel's sheet and dialogs rise above the keyboard rather than stand
 // behind it. Imports nothing, so it is tested without a browser.
 
+/** Least vertical shrinkage (in CSS pixels) treated as an open on-screen keyboard, above toolbar transitions. */
+const KEYBOARD_MIN = 80
+
 /**
  * How much of the layout viewport is cut off above and below the visual viewport by an on-screen
  * keyboard, in whole CSS pixels, and how tall the visual viewport stands.
@@ -20,7 +23,7 @@ export function viewportInsets(innerHeight, visual) {
   const scale = visual.scale > 0 ? visual.scale : 1
   if (Math.abs(scale - 1) > 0.01) return { top: 0, bottom: 0, height, open: false }
   const shrink = Math.round(innerHeight - visual.height)
-  if (shrink <= 1) return { top: 0, bottom: 0, height, open: false }
+  if (shrink < KEYBOARD_MIN) return { top: 0, bottom: 0, height, open: false }
   const top = Math.min(shrink, Math.max(0, Math.round(visual.offsetTop || 0)))
   const bottom = shrink - top
   return { top, bottom, height, open: true }
@@ -60,7 +63,10 @@ export function watchViewport(win = window, doc = document) {
   let wasOpen = false
 
   const sync = () => {
-    const { top, bottom, height, open } = viewportInsets(win.innerHeight, win.visualViewport)
+    const visual = win.visualViewport
+    const scale = visual && visual.scale > 0 ? visual.scale : 1
+    const zoomed = Math.abs(scale - 1) > 0.01
+    const { top, bottom, height, open } = viewportInsets(win.innerHeight, visual)
     if (top > 0) root.style.setProperty('--vv-top', `${top}px`)
     else root.style.removeProperty('--vv-top')
     if (bottom > 0) root.style.setProperty('--vv-bottom', `${bottom}px`)
@@ -69,6 +75,10 @@ export function watchViewport(win = window, doc = document) {
     else root.style.removeProperty('--vv-height')
     if (open) root.dataset.keyboard = 'open'
     else delete root.dataset.keyboard
+    // iOS Safari can leave a stale root scroll offset after orientationchange or keyboard dismiss.
+    if (!zoomed && typeof win.scrollTo === 'function' && (win.scrollX || (!open && win.scrollY))) {
+      win.scrollTo(0, open ? win.scrollY || 0 : 0)
+    }
     // Once the keyboard has opened, keep the field being typed into inside the shrunken pane.
     if (open && !wasOpen) {
       const active = doc.activeElement
@@ -81,12 +91,14 @@ export function watchViewport(win = window, doc = document) {
 
   sync()
   win.addEventListener('resize', sync)
+  win.addEventListener('orientationchange', sync)
   if (vv) {
     vv.addEventListener('resize', sync)
     vv.addEventListener('scroll', sync)
   }
   return () => {
     win.removeEventListener('resize', sync)
+    win.removeEventListener('orientationchange', sync)
     if (vv) {
       vv.removeEventListener('resize', sync)
       vv.removeEventListener('scroll', sync)

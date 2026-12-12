@@ -271,6 +271,8 @@ body {
 }
 
 html {
+  overflow: hidden;
+  overflow: clip;
   background: var(--paper);
 }
 
@@ -4135,7 +4137,7 @@ table.spending tbody tr:last-child td {
   padding: var(--space-24) var(--space-32) var(--space-32);
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (orientation: landscape) and (max-height: 500px) {
   .thread-column {
     padding-inline: calc(var(--gutter) + var(--safe-left)) calc(var(--gutter) + var(--safe-right));
   }
@@ -5948,11 +5950,17 @@ body:has(> .overlay > .dialog-settings) {
     max-height: none;
     border-top: 0;
     border-radius: 0;
+    clip-path: inset(0 0 0 0);
   }
 
-  /* Shut, the sheet slides down out of the window and Ai-chan's drawer out at its right. */
+  /* Shut, the sheet slides down out of the window and Ai-chan's drawer wipes out at its right
+     without extending past the viewport's right edge on iOS Safari. */
   .eased .inspector {
     transition: transform var(--dur-slow) var(--ease);
+  }
+
+  .eased .inspector.aichan {
+    transition: clip-path var(--dur-slow) var(--ease);
   }
 
   .inspector[hidden]:not(.unsettled) {
@@ -5962,12 +5970,20 @@ body:has(> .overlay > .dialog-settings) {
   }
 
   .inspector.aichan[hidden] {
-    transform: translateX(100%);
+    transform: none;
+    clip-path: inset(0 0 0 100%);
+    pointer-events: none;
   }
 
   .eased .inspector[hidden] {
     transition:
       transform var(--dur-slow) var(--ease),
+      visibility 0s linear var(--dur-slow);
+  }
+
+  .eased .inspector.aichan[hidden] {
+    transition:
+      clip-path var(--dur-slow) var(--ease),
       visibility 0s linear var(--dur-slow);
   }
 
