@@ -101,6 +101,24 @@ impl Road {
             joined.push(b' ');
             joined.extend_from_slice(&shell_quote(word.as_bytes()));
         }
+        if self.target.scheme == "ssh"
+            && (joined.iter().any(|b| matches!(b, b'\n' | b'!'))
+                || argv.iter().any(|word| word.as_bytes().starts_with(b"=")))
+        {
+            // csh expands history and rejects quoted newlines. zsh expands =program.
+            // Fill all three octal digits after \0 so printf %b leaves the next byte alone.
+            let mut escaped = Vec::new();
+            for byte in joined {
+                match byte {
+                    b'\\' => escaped.extend_from_slice(br"\\"),
+                    b'\n' => escaped.extend_from_slice(br"\n"),
+                    b'!' => escaped.extend_from_slice(br"\0041"),
+                    _ => escaped.push(byte),
+                }
+            }
+            joined = br#"exec /bin/sh -c 'eval "$(printf %b "$0")"' "#.to_vec();
+            joined.extend_from_slice(&shell_quote(&escaped));
+        }
         line.push(OsString::from_vec(joined));
         Ok(line)
     }

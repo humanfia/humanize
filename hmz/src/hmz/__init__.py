@@ -19,6 +19,7 @@ __all__ = [
     "data",
     "former_homes",
     "here",
+    "location_environment",
     "machine",
     "scratch",
     "state",
@@ -44,6 +45,8 @@ _BASES = {
     "state": ("XDG_STATE_HOME", ".local/state"),
     "cache": ("XDG_CACHE_HOME", ".cache"),
 }
+
+_RUNTIME = "XDG_RUNTIME_DIR"
 
 #: Where a private daemon of this process keeps each kind of directory, while one is up
 #: (:mod:`hmz.sdk.private`): told to this process alone, rather than in its environment, which
@@ -157,7 +160,7 @@ def machine() -> pathlib.Path:
 
 def _running() -> pathlib.Path | None:
     """`XDG_RUNTIME_DIR`, where it names an absolute directory of this user's, else None."""
-    said = os.environ.get("XDG_RUNTIME_DIR", "")
+    said = os.environ.get(_RUNTIME, "")
     if not os.path.isabs(said):  # noqa: PTH117
         return None
     try:
@@ -167,6 +170,19 @@ def _running() -> pathlib.Path | None:
     if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
         return None
     return pathlib.Path(said)
+
+
+def location_environment() -> dict[str, str | None]:
+    """The caller's daemon locations, with None for each variable it leaves unset.
+
+    When the machine directory uses the temporary directory, pass the effective
+    directory explicitly so a service manager or login profile cannot move it.
+    """
+    names = (_FORMER, _RUNTIME, *(variable for variable, _ in _BASES.values()))
+    locations = {name: os.environ.get(name) for name in names}
+    if _running() is None:
+        locations["TMPDIR"] = tempfile.gettempdir()
+    return locations
 
 
 def scratch(at: str | os.PathLike[str] | None = None) -> pathlib.Path:

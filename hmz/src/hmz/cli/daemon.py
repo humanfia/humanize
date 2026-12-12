@@ -224,7 +224,7 @@ def _service(*, install: bool) -> int:
             if install
             else [["launchctl", "bootout", f"{domain}/{LABEL}"]]
         )
-        text = _plist(_hmz())
+        render = _plist
     elif sys.platform.startswith("linux"):
         from hmz.runtime.migration.systemd import UNIT, configured, unit_path
 
@@ -237,7 +237,7 @@ def _service(*, install: bool) -> int:
             if install
             else [["systemctl", "--user", "disable", "--now", UNIT]]
         )
-        text = _unit(_hmz())
+        render = _unit
     else:
         print("hmz: hmz daemon install runs on macOS and Linux alone", file=sys.stderr)
         return 1
@@ -245,8 +245,15 @@ def _service(*, install: bool) -> int:
         print(f"hmz: no service is installed at {at}", file=sys.stderr)
         return 1
     if install:
-        at.parent.mkdir(parents=True, exist_ok=True)
-        at.write_text(text, encoding="utf-8")
+        from hmz import location_environment
+
+        try:
+            definition = render(_hmz(), location_environment())
+            at.parent.mkdir(parents=True, exist_ok=True)
+            at.write_bytes(definition)
+        except (OSError, ValueError) as why:
+            print(f"hmz: {why}", file=sys.stderr)
+            return 1
     for step in steps:
         try:
             ran = subprocess.run(step, capture_output=True, text=True, check=False)
@@ -277,40 +284,68 @@ def _hmz() -> Path:
     return Path(found or ran).absolute()
 
 
-def _plist(hmz: Path) -> str:
-    """The launchd agent that runs `<hmz> daemon serve` at login and keeps it running."""
-    from xml.sax.saxutils import escape
-
-    return f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>{LABEL}</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>{escape(str(hmz))}</string>
-    <string>daemon</string>
-    <string>serve</string>
-  </array>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>KeepAlive</key>
-  <true/>
-</dict>
-</plist>
-"""
+def _service_argv(hmz: Path, unset: tuple[str, ...] = ()) -> list[str]:
+    """Pass hmz as a literal argument, clearing the named locations for launchd."""
+    command = 'exec "$0" "$@"'
+    if unset:
+        # Only the fixed location variable names enter shell code.
+        command = f"unset {' '.join(unset)} && {command}"
+    return ["/bin/sh", "-c", command, str(hmz), "daemon", "serve"]
 
 
-def _unit(hmz: Path) -> str:
-    """The systemd user unit that runs `<hmz> daemon serve` at login and keeps it running."""
+def _plist(hmz: Path, locations: dict[str, str | None]) -> bytes:
+    """The launchd job, clearing manager values that the installing caller left unset."""
+    import plistlib
+
+    arguments = _service_argv(
+        hmz, tuple(name for name, value in locations.items() if value is None)
+    )
+    environment = {
+        name: value for name, value in locations.items() if value is not None
+    }
+    job = {
+        "Label": LABEL,
+        "ProgramArguments": arguments,
+        "EnvironmentVariables": environment,
+        "RunAtLoad": True,
+        "KeepAlive": True,
+    }
+    # XML normalizes carriage returns and cannot represent some control characters.
+    printable = all(word.isprintable() for word in (*arguments, *environment.values()))
+    fmt = plistlib.FMT_XML if printable else plistlib.FMT_BINARY
+    return plistlib.dumps(job, fmt=fmt, sort_keys=False)
+
+
+def _unit(hmz: Path, locations: dict[str, str | None]) -> bytes:
+    """The systemd user unit, with the installing caller's location assignments and unsets."""
+    import json
+    import re
+
+    def word(value: str) -> str:
+        # systemd accepts double quotes and C escapes. %% is a literal specifier prefix.
+        return json.dumps(value.replace("%", "%%"), ensure_ascii=False)
+
+    directives: list[str] = []
+    for name, value in locations.items():
+        if value is None:
+            directives.append(f"UnsetEnvironment={name}")
+        else:
+            # systemd silently ignores an Environment= assignment with these control bytes.
+            if re.search(r"[\x00-\x08\x0b-\x1f\x7f]", value):
+                msg = f"systemd cannot store the control character in {name}"
+                raise ValueError(msg)
+            directives.append(f"Environment={word(f'{name}={value}')}")
+    environment = "\n".join(directives)
+    # systemd restricts its executable field and expands dollars in command arguments.
+    start = " ".join(word(arg.replace("$", "$$")) for arg in _service_argv(hmz))
     return f"""[Unit]
 Description=hmz daemon
 
 [Service]
-ExecStart="{hmz}" daemon serve
+{environment}
+ExecStart={start}
 Restart=always
 
 [Install]
 WantedBy=default.target
-"""
+""".encode()

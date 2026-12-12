@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz.coganchor.transport import Road, Target
 from hmz.reach import (
     ProcessPipe,
     Route,
@@ -90,23 +91,39 @@ def test_a_unix_route_names_a_socket_by_its_path(unix_echo: Path) -> None:
     pipe.close()
 
 
+@pytest.mark.parametrize("shell", [None, "tcsh"], ids=["sh", "tcsh"])
 def test_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unix_echo: Path
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unix_echo: Path, shell: str | None
 ) -> None:
-    host = doubles_ssh.faked(tmp_path, monkeypatch)
+    host = doubles_ssh.faked(tmp_path, monkeypatch, shell=shell)
     # The `hmz` there is `hmz daemon connect --stdio` as `hmz.reach` makes it: its standard
     # streams spliced to the socket of the daemon of that machine once it has said the sync
     # line, after what a shell there printed first.
     there = host.home / ".local" / "bin" / "hmz"
+    login_check = ""
+    if shell == "tcsh":
+        (host.home / ".cshrc").write_text(
+            'if ( $?prompt ) setenv RC_READ yes\nset path = ( "$HOME/tools" )\n'
+        )
+        (host.home / ".login").write_text(
+            'echo "login banner"\nsetenv LOGIN_READ "$RC_READ"\n'
+            'set path = ( "$HOME/login-bin" $path )\n'
+        )
+        there.unlink()
+        there = host.home / "login-bin" / "hmz"
+        there.parent.mkdir()
+        login_check = '[ "$LOGIN_READ" = yes ] || exit 65\n'
     there.write_text(
         f"#!/bin/sh\n"
         f'[ "$*" = "daemon connect --stdio" ] || exit 64\n'
+        f"{login_check}"
         f"echo 'Welcome to box'\n"
         f"exec {sys.executable} -c "
         f'"from hmz.reach import SYNC, dial, splice, stdio; '
         f"here = stdio(); here.sendall(SYNC); "
         f"splice(here, dial('unix:{unix_echo}'))\"\n"
     )
+    there.chmod(0o755)
     setting("ssh_reuse", value=False)
     pipe = dial("ssh://me@box:2222?identity=~%2Fkey&option=ServerAliveCountMax=2")
     assert trusted(pipe)
@@ -128,8 +145,6 @@ def test_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
     ]
     assert told[told.index("-p") + 1] == "2222"
     assert "me@box" in told
-    assert told[-1].startswith("exec /bin/sh -c ")
-    assert "exec /bin/sh -c" in told[-1].removeprefix("exec /bin/sh -c ")
 
 
 def test_ssh_that_cannot_reach_the_host_fails_with_what_ssh_said(
@@ -141,6 +156,28 @@ def test_ssh_that_cannot_reach_the_host_fails_with_what_ssh_said(
     with pytest.raises(ConnectionError, match="Could not resolve hostname"):
         pipe.recv(1)
     pipe.close()
+
+
+@pytest.mark.parametrize("account", ["sh", "bash", "ksh", "zsh", "csh", "tcsh"])
+def test_ssh_preserves_arguments_read_by_the_account_shell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, account: str
+) -> None:
+    doubles_ssh.faked(tmp_path, monkeypatch, shell=account)
+    road = Road.to(Target.parse("ssh://box"))
+    for words in (
+        ["=sh", "=missing-program"],
+        [
+            "",
+            "v1!2",
+            "!7",
+            "a!0b",
+            "it's $HOME!history",
+            "literal \\041\nand a trailing newline\n",
+        ],
+    ):
+        said = road.run(["/bin/sh", "-c", r'printf "%s\0" "$@"', "sh", *words])
+        assert said.returncode == 0, said.stderr
+        assert said.stdout == b"".join(os.fsencode(word) + b"\0" for word in words)
 
 
 def test_tcp_is_listened_on_and_dialed_untrusted() -> None:

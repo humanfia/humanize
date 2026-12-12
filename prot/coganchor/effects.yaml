@@ -220,7 +220,7 @@ subprocess:
     - srun
     - "{target:argv}"  # the first word of an exec:// target's argv
     - /bin/sh
-    - "${SHELL}"  # -lc, probing the target's login PATH for --native
+    - "${SHELL}"  # --native probes the target's login PATH with -lc, or csh/tcsh -l reading a command
   ipc:
     - unix://{arg:socket}
     - unix://{env:HMZ_CALLBACK}  # `internal tools|hook|cli` and the preload, the cog's (or a native turn's relay's) socket a callback connection is made to

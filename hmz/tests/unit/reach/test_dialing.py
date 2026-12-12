@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import shlex
 import socket
 import subprocess
 import sys
@@ -18,24 +17,6 @@ from hmz.reach import ProcessPipe, Route, SocketPipe, StreamPipe, command, dial
 
 if TYPE_CHECKING:
     from hmz.rpc import Pipe
-
-#: Over ssh and WSL: the login shell of the user, `/bin/sh` standing for it, asked only to run
-#: `/bin/sh`, `~/.local/bin` in front of the `PATH` it gives, and `hmz` connecting on the
-#: carrier handed on as descriptors 3 and 4. What it prints goes to standard error and what it
-#: reads is nothing.
-CONNECT = [
-    "/bin/sh",
-    "-c",
-    'exec "${SHELL:-/bin/sh}" -lc '
-    + shlex.quote(
-        "exec /bin/sh -c "
-        + shlex.quote(
-            'PATH="$HOME/.local/bin:$PATH"; export PATH; '
-            "exec hmz daemon connect --stdio <&3 >&4 3<&- 4>&-"
-        )
-    )
-    + " 3<&0 4>&1 </dev/null >&2",
-]
 
 
 class Road:
@@ -54,12 +35,14 @@ class Road:
 
 
 def test_wsl_runs_connect_in_the_distribution_named_or_the_default() -> None:
-    assert command(Route.parse("wsl")) == ["wsl.exe", "--exec", *CONNECT]
-    assert command(Route.parse("wsl:Ubuntu-22.04"))[:4] == [
+    default = command(Route.parse("wsl"))
+    assert default[:2] == ["wsl.exe", "--exec"]
+    assert command(Route.parse("wsl:Ubuntu-22.04")) == [
         "wsl.exe",
         "-d",
         "Ubuntu-22.04",
         "--exec",
+        *default[2:],
     ]
 
 
@@ -70,7 +53,7 @@ def test_ssh_runs_ssh_in_batch_mode_before_what_the_route_says(
     target = mock.Mock()
     monkeypatch.setattr("hmz.coganchor.transport.Target", target)
     route = Route.parse("ssh://me@box:2222?identity=k&jump=j&option=BatchMode=no")
-    assert command(route)[-3:] == CONNECT
+    assert command(route)[2:] == command(Route.parse("wsl"))[2:]
     target.assert_called_once_with(
         "ssh",
         host="me@box",
@@ -161,7 +144,7 @@ def test_ssh_is_a_trusted_child(monkeypatch: pytest.MonkeyPatch) -> None:
     popen = mock.Mock(return_value=child)
     monkeypatch.setattr(subprocess, "Popen", popen)
     assert trusted(dial("ssh://box"))
-    assert popen.call_args.args[0][-3:] == CONNECT
+    assert popen.call_args.args[0] == command(Route.parse("ssh://box"))
     assert popen.call_args.kwargs["stdin"] == subprocess.PIPE
     assert popen.call_args.kwargs["stdout"] == subprocess.PIPE
     assert popen.call_args.kwargs["stderr"] == subprocess.PIPE

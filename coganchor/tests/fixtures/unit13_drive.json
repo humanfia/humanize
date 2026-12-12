@@ -65,7 +65,7 @@
     "argv": [
      "/bin/sh",
      "-c",
-     "\nmark=__HMZ_LOGIN_PATH__\nshell=${SHELL:-}\nif [ -z \"$shell\" ] && command -v getent >/dev/null 2>&1; then\n  shell=$(getent passwd \"$(id -un 2>/dev/null || id -u)\" 2>/dev/null | cut -d: -f7)\nfi\ncase $shell in\n  /*) [ -x \"$shell\" ] || shell=/bin/sh ;;\n  *) shell=/bin/sh ;;\nesac\nlogin=\nif [ \"$shell\" != /bin/sh ] || [ -r \"$HOME/.profile\" ] || [ -r /etc/profile ]; then\n  probe=\"exec /bin/sh -c 'printf %s%s%s $mark \\\"\\$PATH\\\" $mark'\"\n  out=$(\"$shell\" -lc \"$probe\" </dev/null 2>/dev/null || :)\n  case $out in\n    *\"$mark\"*\"$mark\"*)\n      rest=${out#*\"$mark\"}\n      login=${rest%%\"$mark\"*}\n      ;;\n  esac\nfi\nprintf 'inherited=%s\\nlogin=%s\\nhome=%s\\n' \"${PATH:-}\" \"$login\" \"${HOME:-}\"\n",
+     "\nmark=__HMZ_LOGIN_PATH__\nshell=${SHELL:-}\nif [ -z \"$shell\" ] && command -v getent >/dev/null 2>&1; then\n  shell=$(getent passwd \"$(id -un 2>/dev/null || id -u)\" 2>/dev/null | cut -d: -f7)\nfi\ncase $shell in\n  /*) [ -x \"$shell\" ] || shell=/bin/sh ;;\n  *) shell=/bin/sh ;;\nesac\nlogin=\nif [ \"$shell\" != /bin/sh ] || [ -r \"$HOME/.profile\" ] || [ -r /etc/profile ]; then\n  probe=\"exec /bin/sh -c 'printf %s%s%s $mark \\\"\\$PATH\\\" $mark'\"\n  case ${shell##*/} in\n    csh|tcsh) out=$(printf '%s\\n' \"$probe\" | \"$shell\" -l) ;;\n    *) out=$(\"$shell\" -lc \"$probe\" </dev/null) ;;\n  esac || exit 1\n  case $out in\n    *\"$mark\"*\"$mark\"*)\n      rest=${out#*\"$mark\"}\n      login=${rest%%\"$mark\"*}\n      ;;\n    *) exit 1 ;;\n  esac\nfi\nprintf 'inherited=%s\\nlogin=%s\\nhome=%s\\n' \"${PATH:-}\" \"$login\" \"${HOME:-}\"\n",
      "humanize"
     ],
     "program": null,

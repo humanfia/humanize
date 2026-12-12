@@ -114,11 +114,15 @@ target edge is shared: one edge between a cog's channel and an anchor's carries 
 between them (`coganchor::controller::edges::Shared`), brought up by the first, kept while any
 holds it and closed once none has for the controller's idle time. Each turn rides it in its own
 scope: every request names the turn's scope as its HTTP/2 authority, and the anchor serves it
-from that scope's exports alone, so no turn reaches another's workspace. An edge that closes
-while turns ride it is brought up again by the next way in that order, never an earlier one, and
-every turn on it ends once none is left. `sessions.migrate` copies a turn's state over the edge
-between the two cogs' channels the same way, in a scope of its own (`state.offer`); where the two
-are one cog it opens a channel of its own to it for the copy.
+from that scope's exports alone, so no turn reaches another's workspace. Before dialing a carrier,
+the controller subscribes to edge status on both nodes, and the recovery task inherits those
+subscriptions, so a close reported after the carrier came up wakes it even when it arrives before
+the task first runs. An edge that closes while turns ride it is brought up again by the next way in
+that order, never an earlier one; when a minute has passed since the edge came up, cleanup after the
+close included, recovery starts again from the first. Every turn on it ends once no way is left.
+`sessions.migrate` copies a turn's state over the edge between the two cogs' channels the same way,
+in a scope of its own (`state.offer`); where the two are one cog it opens a channel of its own to it
+for the copy.
 
 A turn reaches back to the flow that started it through its cog, wherever the cog runs it. A
 flow runner opens a callbacks handle per agent (`callbacks.open`) and starts each turn of the

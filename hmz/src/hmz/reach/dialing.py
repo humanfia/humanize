@@ -33,26 +33,42 @@ __all__ = ["OPENING", "command", "dial"]
 #: How long a carrier may take to open before it is given up on.
 OPENING = 30.0
 
-#: What a child reaching the daemon runs there: `hmz daemon connect --stdio`, through the login
-#: shell of the user there, `/bin/sh` where `$SHELL` is not set, with where `uv tool` puts `hmz`
-#: in front of the `PATH` it gives, which that shell may not have. The login shell is asked only
-#: to run `/bin/sh`, which any shell can, and `/bin/sh` the rest. What its profile prints goes
-#: to standard error, and what it reads is nothing, so that no byte of it is taken for a
-#: message or eats one: the carrier is handed on to `hmz` as descriptors 3 and 4.
+#: The carrier is kept on descriptors 3 and 4 while the profile runs. Only hmz gets it.
+_CONNECT = (
+    'PATH="$HOME/.local/bin:$PATH"; export PATH; '
+    "exec hmz daemon connect --stdio <&3 >&4 3<&- 4>&-"
+)
+
+#: csh closes extra descriptors. Its stdin is a private file containing one command:
+#: after startup that command appends the shell's exports to the same descriptor.
+#: The parent holds a separate read offset and keeps both wire descriptors out of csh.
+#: The final exec uses the standard search path because some shells ignore `-p` with `command -v`.
 _THERE = (
     "/bin/sh",
     "-c",
-    'exec "${SHELL:-/bin/sh}" -lc '
-    + shlex.quote(
-        "exec /bin/sh -c "
-        + shlex.quote(
-            'PATH="$HOME/.local/bin:$PATH"; export PATH; '
-            "exec hmz daemon connect --stdio <&3 >&4 3<&- 4>&-"
-        )
-    )
-    # On the command itself, which a shell of the ksh family passes on as it would not
-    # descriptors a bare `exec` opened.
-    + " 3<&0 4>&1 </dev/null >&2",
+    r"""shell=${SHELL:-/bin/sh}
+case ${shell##*/} in
+  csh|tcsh)
+    file=$(command -p mktemp "${TMPDIR:-/tmp}/hmz-login.XXXXXXXXXX") || exit 1
+    trap 'command -p rm -f "$file"' 0
+    printf '%s\n' "exec /bin/sh -c 'echo ready >&0; export -p >&0'" >"$file" || exit 1
+    {
+      command -p rm -f "$file" || exit 1
+      trap - 0
+      IFS= read -r line <&5 || exit 1
+      "$shell" -l <&6 >&2 || exit 1
+      if ! IFS= read -r line <&5 || [ "$line" != ready ]; then
+        echo "The login shell did not return its environment." >&2; exit 1
+      fi
+      printf '%s\n' "$1" >&6 || exit 1
+      PATH=$(command -p getconf PATH) || exit 1
+      exec env -i /bin/sh -s 3<&0 4>&1 <&5 5<&- 6<&- >&2
+    } 5<"$file" 6<>"$file" ;;
+  *) exec "$shell" -lc "$2" 3<&0 4>&1 </dev/null >&2 ;;
+esac""",
+    "sh",
+    _CONNECT,
+    "exec /bin/sh -c " + shlex.quote(_CONNECT),
 )
 
 #: What every `ssh` a route opens is told before anything the route says, since ssh keeps the

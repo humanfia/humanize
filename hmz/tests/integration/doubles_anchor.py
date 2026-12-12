@@ -97,7 +97,8 @@ host, rest = args[0], args[1:]
 env = dict(os.environ, HOME=os.environ["FAKE_HOME"])
 env.pop("XDG_CACHE_HOME", None)
 env.pop("XDG_STATE_HOME", None)
-os.execve("/bin/sh", ["/bin/sh", "-c", " ".join(rest)], env)
+shell = env["SHELL"] = env.get("FAKE_SSH_SHELL", "/bin/sh")
+os.execve(shell, [shell, "-c", " ".join(rest)], env)
 """
 
 #: A swarm of one node, `n1`, that keeps its services as files in `$FAKE_SWARM`, one each,
