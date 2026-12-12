@@ -4,8 +4,9 @@
 // closes them as a desktop app's are closed: by a press elsewhere, Escape, the focus leaving, a
 // scroll that takes away what one stands by, the window sized or left, the page gone elsewhere.
 // The tooltip and a box's completions yield to all of it; and each is put by what opened it
-// here, against the window. Imports nothing, and keeps the chain without a document, so that
-// it is tested without one.
+// here, against the window. Keeps the chain without a document, so that it is tested without one.
+
+import { visibleBox } from './viewport.js'
 
 /**
  * One thing that floats.
@@ -64,22 +65,11 @@ function layerOf(target) {
   return -1
 }
 
-/** Visible viewport bounds in layout-viewport coordinates, clear of an on-screen keyboard. */
-function viewportBox() {
-  const vv = page?.visualViewport
-  if (vv && vv.width > 0 && vv.height > 0) {
-    const top = Math.max(0, vv.offsetTop || 0)
-    const left = Math.max(0, vv.offsetLeft || 0)
-    return { top, bottom: top + vv.height, left, right: left + vv.width }
-  }
-  return { top: 0, bottom: innerHeight, left: 0, right: innerWidth }
-}
-
 /** Whether a thing has a box within the window. */
 function boxed(el) {
   if (!el.getBoundingClientRect) return true
   const box = el.getBoundingClientRect()
-  const vp = viewportBox()
+  const vp = visibleBox()
   return box.width > 0 && box.height > 0 && box.bottom > vp.top && box.right > vp.left && box.top < vp.bottom && box.left < vp.right
 }
 
@@ -302,7 +292,7 @@ export function place(pop, anchor, { align = 'start', up = false, span = false, 
   const under = Math.max(Math.max(box.bottom, also.bottom) + GAP, bar ? bar.bottom + CLEAR : 0)
   if (span) pop.style.width = `${box.width}px`
   pop.style.removeProperty('--room')
-  const vp = viewportBox()
+  const vp = visibleBox()
   // Measured from the window's own edge: where it last stood, or stands before it is placed,
   // the window's far edge may leave it narrower than it is.
   pop.style.left = '0'

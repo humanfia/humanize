@@ -186,15 +186,14 @@
   --dur: 120ms; /* colour, background, border colour, opacity */
   --dur-slow: 200ms; /* an overlay fading in, the drawer sliding */
 
-  /* Safe-area insets for displays with notches or rounded corners, visual-viewport offsets while
-     an on-screen keyboard is open (viewport.js), and the least size of a touch target. */
+  /* Safe-area insets for displays with notches or rounded corners, and visual-viewport offsets
+     while an on-screen keyboard is open (viewport.js). */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --vv-top: 0px;
   --vv-bottom: 0px;
-  --touch: 44px;
 }
 
 /* The controls, the lines and the state fills, in the paper's colours unless a theme says
@@ -6282,20 +6281,15 @@ body:has(> .overlay > .dialog-settings) {
   }
 }
 
-/* Under a finger every interactive control presents a touch target of at least 44 by 44 CSS
-   pixels: tokens scale controls to 44px directly, inputs use at least 16px text so mobile
-   browsers do not auto-zoom on focus, and compact controls keep a 44px hit box via ::after
-   without overlapping adjacent controls. */
+/* Under a finger a small control is taken hold of in a room 40 across and 40 high, whatever
+   size it is drawn at: the room reaches past its edges as far as it falls short of that, and
+   not at all past an edge it is already long enough along. It never reaches over a control
+   beside it: toward one that stands next to it in its line, or that ends the line next to its
+   own, it reaches halfway across what parts the two -- which is said for each line that parts
+   its controls -- and toward anything else, the whole way. */
 @media (pointer: coarse) {
-  :root {
-    --control-h-xs: var(--touch);
-    --control-h-sm: var(--touch);
-    --control-h: var(--touch);
-    --control-h-lg: var(--touch);
-    --row-h: var(--touch);
-    --bar-h: 52px;
-  }
-
+  /* Keep text fields at least 16px so mobile browsers (especially iOS Safari) do not auto-zoom
+     when focused. */
   input:not([type='checkbox'], [type='radio']),
   select,
   textarea,
@@ -6304,85 +6298,15 @@ body:has(> .overlay > .dialog-settings) {
     font-size: max(16px, var(--text));
   }
 
-  details > summary {
-    min-width: var(--touch);
-    min-height: var(--touch);
-  }
-
-  details:not(.fold, .said-more, .ask-block, .ask-more, .ask-json-node) > summary {
-    display: inline-flex;
-    align-items: center;
-  }
-
-  .bar > .icon-btn {
-    margin-block: var(--space-4);
-  }
-
-  .bar-actions .btn,
-  .panel > header .btn,
-  .btn,
-  .tabs button,
-  .verse-tabs button,
-  .epic-view,
-  .segmented button,
-  .chip-btn,
-  .chip-select,
-  .flow-picker,
-  .chat-title,
-  .choice,
-  .path-entry,
-  .complete-item,
-  .settings-nav a,
-  .check {
-    min-height: var(--touch);
-  }
-
-  .icon-btn,
-  .send,
-  .btn,
-  .tabs button,
-  .verse-tabs button,
-  .epic-view,
-  .segmented button,
-  .chip-btn,
-  .flow-picker,
-  .settings-nav a {
-    min-width: var(--touch);
-  }
-
-  .tabs button,
-  .segmented button,
-  .settings-nav a {
-    justify-content: center;
-  }
-
-  .panel-close,
-  .settings-head > .icon-btn {
-    top: var(--space-4);
-    right: calc(var(--space-4) + var(--safe-right));
-  }
-
-  .exo-search {
-    height: auto;
-    min-height: var(--touch);
-  }
-
-  .settings-nav {
-    height: auto;
-    min-height: calc(var(--bar-h) + var(--safe-top));
-    align-items: center;
-    padding-bottom: var(--space-8);
-  }
-
-  :where(.icon-btn, .chip-btn, .flow-picker, .desk-check, .send, .segmented button, .crumb, .ask-dismiss) {
+  :where(.icon-btn, .chip-btn, .flow-picker, .desk-check, .send, .segmented button) {
     position: relative;
   }
 
-  :is(.icon-btn, .chip-btn, .flow-picker, .desk-check, .send, .segmented button, .crumb, .ask-dismiss)::after {
-    --room: min(0px, (100% - var(--touch)) / 2);
+  :is(.icon-btn, .chip-btn, .flow-picker, .desk-check, .send, .segmented button)::after {
+    --room: min(0px, (100% - 40px) / 2);
     content: '';
     position: absolute;
-    inset: var(--room) max(var(--room), -1 * var(--reach-right, var(--touch))) var(--room) max(var(--room), -1 * var(--reach-left, var(--touch)));
+    inset: var(--room) max(var(--room), -1 * var(--reach-right, 40px)) var(--room) max(var(--room), -1 * var(--reach-left, 40px));
   }
 
   :is(.bar, .composer-box) > * {
@@ -6414,17 +6338,18 @@ body:has(> .overlay > .dialog-settings) {
   /* In the sidebar's list one line stands right under another, and a line's menu over the end
      of its own line: there the room reaches across the line and no higher or lower than it. */
   :is(.side-run, .side-folder) > .icon-btn::after {
-    top: 0;
-    bottom: 0;
+    top: calc(-1 * var(--space-4));
+    bottom: calc(-1 * var(--space-4));
   }
 
   .side-run > .icon-btn {
-    --reach-left: var(--touch);
+    --reach-left: 40px;
   }
 
-  /* The chips under a box, where they stand in two rows, keep clean vertical spacing. */
+  /* The chips under a box, where they stand in two rows, stand far enough apart for the room
+     of one row not to reach over the other. */
   .composer .composer-under {
-    row-gap: var(--space-4);
+    row-gap: var(--space-16);
   }
 }
 
@@ -6776,7 +6701,7 @@ input[aria-invalid='true'] {
   height: var(--control-h-sm);
   margin: var(--space-8) 0 0;
   padding: 0 var(--space-8);
-  font: 500 var(--text-sm) / var(--control-h-sm) var(--sans);
+  font: 500 var(--text-sm)/28px var(--sans);
   color: var(--ink-3);
 }
 

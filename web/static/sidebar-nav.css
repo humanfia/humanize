@@ -159,16 +159,6 @@
   padding-bottom: var(--space-6);
 }
 
-@media (pointer: coarse) {
-  .side-top .brand {
-    flex: 0 1 auto;
-    min-width: var(--touch);
-    min-height: var(--touch);
-    justify-content: center;
-    padding-left: 0;
-  }
-}
-
 .side-account {
   flex: 1 1 auto;
   min-width: 0;

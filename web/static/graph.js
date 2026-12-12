@@ -181,11 +181,7 @@ export function graph({ open }) {
     if (!dragged.moving) {
       if (Math.hypot(dx, dy) < SLOP) return
       dragged.moving = true
-      try {
-        canvas.setPointerCapture(event.pointerId)
-      } catch {
-        // Synthetic pointer events have no active browser pointer to capture.
-      }
+      canvas.setPointerCapture(event.pointerId)
       canvas.classList.add('dragging')
       getSelection()?.removeAllRanges()
     }

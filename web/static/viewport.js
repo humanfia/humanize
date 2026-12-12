@@ -1,37 +1,45 @@
 // What an on-screen keyboard leaves of the window: read off `visualViewport` whenever it resizes
 // or scrolls, and kept on the root as `--vv-top`, `--vv-bottom` and `--vv-height` so that the
 // composer's dock, the side panel's sheet and dialogs rise above the keyboard rather than stand
-// behind it (Section 3.4.1.4.4 of protocol/web/web.md). Imports nothing, so it is tested without
-// a browser.
+// behind it. Imports nothing, so it is tested without a browser.
 
 /**
- * How much of the layout viewport is cut off above and below the visual viewport, in whole CSS
- * pixels, and how tall the visual viewport stands.
+ * How much of the layout viewport is cut off above and below the visual viewport by an on-screen
+ * keyboard, in whole CSS pixels, and how tall the visual viewport stands.
+ *
+ * Pinch zoom shrinks `visualViewport.height` too (`scale !== 1`); zoomed viewports report zero
+ * keyboard insets so the page does not pad itself or hide composer controls while zoomed.
  *
  * @param {number} innerHeight The layout viewport's height.
- * @param {{height?: number, offsetTop?: number} | null | undefined} visual `window.visualViewport`.
+ * @param {{height?: number, offsetTop?: number, scale?: number} | null | undefined} visual `window.visualViewport`.
  * @returns {{top: number, bottom: number, height: number, open: boolean}}
  */
 export function viewportInsets(innerHeight, visual) {
   if (!visual || !(visual.height > 0) || !(innerHeight > 0)) return { top: 0, bottom: 0, height: 0, open: false }
-  const top = Math.max(0, Math.round(visual.offsetTop || 0))
   const height = Math.round(visual.height)
-  const bottom = Math.max(0, Math.round(innerHeight - visual.height - (visual.offsetTop || 0)))
-  return { top, bottom, height, open: bottom > 0 }
+  const scale = visual.scale > 0 ? visual.scale : 1
+  if (Math.abs(scale - 1) > 0.01) return { top: 0, bottom: 0, height, open: false }
+  const shrink = Math.round(innerHeight - visual.height)
+  if (shrink <= 1) return { top: 0, bottom: 0, height, open: false }
+  const top = Math.min(shrink, Math.max(0, Math.round(visual.offsetTop || 0)))
+  const bottom = shrink - top
+  return { top, bottom, height, open: true }
 }
 
 /**
  * The bounds of the visible window in layout-viewport coordinates, for placing menus and panels
  * clear of an on-screen keyboard.
  *
- * @param {{innerWidth: number, innerHeight: number, visualViewport?: {width?: number, height?: number, offsetLeft?: number, offsetTop?: number} | null}} [win]
+ * @param {{innerWidth?: number, innerHeight?: number, visualViewport?: {width?: number, height?: number, offsetLeft?: number, offsetTop?: number} | null}} [win]
  * @returns {{top: number, bottom: number, left: number, right: number, width: number, height: number}}
  */
 export function visibleBox(win = typeof window === 'undefined' ? null : window) {
   if (!win) return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }
   const vv = win.visualViewport
   if (!vv || !(vv.width > 0) || !(vv.height > 0)) {
-    return { top: 0, bottom: win.innerHeight, left: 0, right: win.innerWidth, width: win.innerWidth, height: win.innerHeight }
+    const width = win.innerWidth ?? globalThis.innerWidth ?? 0
+    const height = win.innerHeight ?? globalThis.innerHeight ?? 0
+    return { top: 0, bottom: height, left: 0, right: width, width, height }
   }
   const top = Math.max(0, vv.offsetTop || 0)
   const left = Math.max(0, vv.offsetLeft || 0)

@@ -627,9 +627,9 @@
   }
 }
 
-/* Under a finger a tool is taken hold of in at least 44px up and down in a head, as the page's
-   buttons are, and a row's in the row's own height, so that none takes a press meant for the row
-   over or under it. */
+/* Under a finger a tool is taken hold of in more room than it is drawn in, and stands further
+   from the next: 40px up and down in a head, as the page's buttons are, and a row's in the row's
+   own height, so that none takes a press meant for the row over or under it. */
 @media (pointer: coarse) {
   .ch-head,
   .ch-diff-head,
@@ -644,7 +644,7 @@
   .ch-tool::after {
     content: '';
     position: absolute;
-    inset: min(0px, (100% - var(--touch)) / 2) calc(-1 * var(--space-4));
+    inset: calc(-1 * var(--space-8)) calc(-1 * var(--space-4));
   }
 
   .ch-acts .ch-tool::after {

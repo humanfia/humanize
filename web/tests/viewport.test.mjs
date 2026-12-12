@@ -19,17 +19,54 @@ test('viewportInsets reports zero insets when no keyboard occludes the viewport'
 })
 
 test('viewportInsets computes keyboard bottom inset and vertical offset', () => {
-  assert.deepEqual(viewportInsets(844, { height: 520, offsetTop: 0 }), {
+  assert.deepEqual(viewportInsets(844, { height: 520, offsetTop: 0, scale: 1 }), {
     top: 0,
     bottom: 324,
     height: 520,
     open: true,
   })
-  assert.deepEqual(viewportInsets(844, { height: 500, offsetTop: 44 }), {
+  assert.deepEqual(viewportInsets(844, { height: 500, offsetTop: 44, scale: 1 }), {
     top: 44,
     bottom: 300,
     height: 500,
     open: true,
+  })
+  // On iOS Safari the visual viewport can scroll all the way down to a focused composer while open.
+  assert.deepEqual(viewportInsets(844, { height: 500, offsetTop: 344, scale: 1 }), {
+    top: 344,
+    bottom: 0,
+    height: 500,
+    open: true,
+  })
+})
+
+test('viewportInsets does not treat pinch zoom as an open keyboard', () => {
+  // 2x pinch zoom at the top of an 800px window shrinks visualViewport.height to 400.
+  assert.deepEqual(viewportInsets(800, { height: 400, offsetTop: 0, scale: 2 }), {
+    top: 0,
+    bottom: 0,
+    height: 400,
+    open: false,
+  })
+  // Panned while zoomed in also stays clear of keyboard insets.
+  assert.deepEqual(viewportInsets(800, { height: 400, offsetTop: 200, scale: 2 }), {
+    top: 0,
+    bottom: 0,
+    height: 400,
+    open: false,
+  })
+  // Moderate zoom (1.25x) and top rubber-band overscroll at 1x do not trigger keyboard state.
+  assert.deepEqual(viewportInsets(800, { height: 640, offsetTop: 0, scale: 1.25 }), {
+    top: 0,
+    bottom: 0,
+    height: 640,
+    open: false,
+  })
+  assert.deepEqual(viewportInsets(844, { height: 844, offsetTop: -30, scale: 1 }), {
+    top: 0,
+    bottom: 0,
+    height: 844,
+    open: false,
   })
 })
 
@@ -79,6 +116,7 @@ test('watchViewport updates root tokens on visualViewport resize and clears them
     height: 844,
     offsetTop: 0,
     offsetLeft: 0,
+    scale: 1,
     addEventListener: (type, fn) => vvListeners.set(type, fn),
     removeEventListener: (type) => vvListeners.delete(type),
   }
@@ -113,7 +151,18 @@ test('watchViewport updates root tokens on visualViewport resize and clears them
   assert.equal(props.has('--vv-height'), false)
   assert.equal(dataset.keyboard, undefined)
 
+  // Pinch zoom shrinks visualViewport.height without opening the keyboard.
+  vv.height = 422
+  vv.offsetTop = 0
+  vv.scale = 2
+  vvListeners.get('resize')()
+  assert.equal(props.has('--vv-top'), false)
+  assert.equal(props.has('--vv-bottom'), false)
+  assert.equal(props.has('--vv-height'), false)
+  assert.equal(dataset.keyboard, undefined)
+
   // Cleanup removes listeners and tokens.
+  vv.scale = 1
   vv.height = 480
   vvListeners.get('resize')()
   assert.equal(dataset.keyboard, 'open')

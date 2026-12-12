@@ -486,19 +486,7 @@ body:has(> .overlay > .dialog-search-box) {
 }
 
 @media (pointer: coarse) {
-  .search-tabs button,
-  .search-filtering {
-    min-height: var(--touch);
-    min-width: var(--touch);
-    height: auto;
-  }
-
   .dialog-filters select {
     font-size: max(16px, var(--text));
-  }
-
-  .dialog-search-box .search-foot {
-    height: auto;
-    min-height: var(--bar-h);
   }
 }

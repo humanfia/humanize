@@ -316,14 +316,10 @@
   }
 }
 
-/* Under a finger what opens an epic out takes a 44px hit room, and the row's menu aligns with the 44px row. */
+/* Under a finger what opens an epic out takes a wider room still. */
 @media (pointer: coarse) {
-  .icon-btn.side-menu {
-    top: 0;
-  }
-
   .side-flow > .side-toggle::after {
-    inset: calc(-1 * (var(--touch) - 16px) / 2);
+    inset: calc(-1 * var(--space-8));
   }
 }
 
