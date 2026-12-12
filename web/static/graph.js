@@ -230,7 +230,7 @@ export function graph({ open }) {
   new ResizeObserver(() => {
     if (last && across() !== laidAcross) {
       shape = ''
-      fitted = false
+      if (!moved) fitted = false
       draw(...last)
     } else if (!moved) recenter()
   }).observe(canvas)

@@ -62,7 +62,7 @@ export function retitling(shown, chat, { saves = (title) => call('chat.rename', 
   field.addEventListener('keydown', (event) => {
     // The keys are the field's alone: no shortcut of the page, and no dialog's Escape.
     event.stopPropagation()
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.isComposing) {
       event.preventDefault()
       save(true)
     } else if (event.key === 'Escape') {

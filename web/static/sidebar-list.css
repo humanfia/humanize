@@ -6,7 +6,7 @@
    Every colour and font is a token of style.css, and how a row stands is said there. */
 
 .side-scroll {
-  padding: 0 var(--side-gutter) var(--space-12);
+  padding: 0 var(--side-gutter) var(--space-12) calc(var(--side-gutter) + var(--safe-left));
 }
 
 /* Beside the view the rows are as wide as the entries over them whether or not the list

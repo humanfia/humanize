@@ -326,6 +326,16 @@ body:has(> .overlay > .dialog-search-box) {
   }
 }
 
+@media (orientation: landscape) and (max-height: 500px) {
+  .dialog.dialog-search-box {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
 /* A window under 1040 wide leaves no room beside the box for what is said for a moment: it is
    said under the box, in the window's corner, a toast's height and no more. */
 @media (min-width: 861px) and (max-width: 1039px) {
@@ -384,9 +394,32 @@ body:has(> .overlay > .dialog-search-box) {
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (orientation: landscape) and (max-height: 500px) {
+  .dialog-search-box .dialog-head {
+    padding-top: calc(var(--space-16) + var(--safe-top));
+    padding-left: calc(var(--space-24) + var(--safe-left));
+    padding-right: calc(var(--space-16) + var(--safe-right));
+  }
+
+  .search-types {
+    padding-left: calc(var(--space-16) + var(--safe-left));
+    padding-right: calc(var(--space-16) + var(--safe-right));
+  }
+
   .dialog-filters {
     flex-wrap: wrap;
+    padding-left: calc(var(--space-16) + var(--safe-left));
+    padding-right: calc(var(--space-16) + var(--safe-right));
+  }
+
+  .dialog-search-box .search-foot {
+    height: auto;
+    min-height: 40px;
+    padding: var(--space-8) calc(var(--space-16) + var(--safe-right)) calc(var(--space-8) + var(--safe-bottom)) calc(var(--space-24) + var(--safe-left));
+  }
+
+  :root[data-keyboard='open'] .dialog-search-box .search-foot {
+    padding-bottom: var(--space-8);
   }
 
   /* How it went stays one row, which scrolls inside itself where the window is narrower, so
@@ -412,5 +445,48 @@ body:has(> .overlay > .dialog-search-box) {
 
   .search-foot:has(> .search-pages[hidden]) {
     display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .search-types {
+    flex-wrap: wrap;
+  }
+
+  .search-tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .search-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dialog-filters select {
+    flex: 1 1 120px;
+  }
+}
+
+@media (max-width: 430px) {
+  .dialog-search-box .dialog-head {
+    padding-left: calc(var(--gutter) + var(--safe-left));
+    padding-right: calc(var(--space-8) + var(--safe-right));
+  }
+
+  .search-heading,
+  .dialog-search-box .result,
+  .search-action {
+    padding-inline: var(--space-12);
+  }
+
+  .dialog-search-box .search-foot {
+    padding-left: calc(var(--gutter) + var(--safe-left));
+    padding-right: calc(var(--gutter) + var(--safe-right));
+  }
+}
+
+@media (pointer: coarse) {
+  .dialog-filters select {
+    font-size: max(16px, var(--text));
   }
 }
