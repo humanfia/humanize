@@ -281,8 +281,9 @@ def test_a_turn_told_not_to_share_ssh_connections_opens_its_own(
     said = Driven(project, settings).run("/bin/sh", "-c", "true")
 
     assert said.returncode == 0, said.stderr
-    assert far.calls("ssh")
-    assert not any("ControlMaster=auto" in argv for argv in far.calls("ssh"))
+    calls = far.calls("ssh")
+    assert calls
+    assert all(argv[:2] == ["-o", "ControlPath=none"] for argv in calls)
 
 
 def test_a_virtual_home_is_built_on_the_target_and_gone_after_the_turn(

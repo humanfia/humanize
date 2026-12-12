@@ -24,6 +24,7 @@ import pytest
 from hmz.coganchor import binary
 from hmz.coganchor.transport import Road, Target
 from hmz.coganchor.unix import LONGEST
+from tests.homes import setting
 from tests.integration.doubles_anchor import RpcError, controlled, fakes
 
 
@@ -112,14 +113,17 @@ def test_an_ssh_control_directory_not_this_users_alone_is_not_shared() -> None:
     assert "ControlMaster=auto" not in prefix
 
 
-@pytest.mark.parametrize("configured", [True, False])
+@pytest.mark.parametrize(
+    ("host_config", "configured"),
+    [("ControlPath /custom/%C", True), ("ControlMaster auto", False), ("", False)],
+)
 def test_python_and_native_roads_follow_the_hosts_ssh_config(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_config: str, configured: bool
 ) -> None:
     ssh = shutil.which("ssh")
     assert ssh is not None
     config = tmp_path / "ssh config"
-    config.write_text("Host box\n  ControlPath /custom/%C\n" if configured else "")
+    config.write_text(f"Host box\n  {host_config}\n")
     target = Target("ssh", host="guest@box", port=2222, options=(("F", str(config)),))
     python = Road.to(target).prefix
 
@@ -140,6 +144,38 @@ def test_python_and_native_roads_follow_the_hosts_ssh_config(
         else:
             assert len(paths) == 1
             assert f"/hmz-ssh-{os.getuid()}/%C-" in paths[0]
+
+
+def test_disabled_ssh_reuse_overrides_target_and_config_control_paths(
+    tmp_path: Path,
+) -> None:
+    setting("ssh_reuse", value=False)
+    config = tmp_path / "ssh config"
+    config.write_text("Host box\n  ControlMaster auto\n  ControlPath /custom/%C\n")
+    target = Target(
+        "ssh", host="box", options=(("F", str(config)), ("ControlPath", "/target"))
+    )
+    prefix = Road.to(target).prefix
+    assert prefix[:7] == (
+        "ssh",
+        "-o",
+        "ControlPath=none",
+        "-F",
+        str(config),
+        "-o",
+        "ControlPath=/target",
+    )
+
+    dump = subprocess.run(
+        [prefix[0], "-G", *prefix[1:]], check=True, capture_output=True, text=True
+    )
+    lines = dump.stdout.splitlines()
+    assert "controlmaster auto" in lines
+    assert all(
+        line.lower() == "controlpath none"
+        for line in lines
+        if line.startswith("controlpath ")
+    )
 
 
 def test_the_shared_anchors_socket_is_reached_however_long_its_path(long: Path) -> None:

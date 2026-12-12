@@ -114,7 +114,9 @@ def test_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
     assert round_trip(pipe, b"x" * 300_000) == b"x" * 300_000
     pipe.close()
     (told,) = host.told()
-    assert told[:8] == [
+    assert told[:10] == [
+        "-o",
+        "ControlPath=none",
         "-o",
         "BatchMode=yes",
         "-o",

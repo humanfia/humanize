@@ -133,8 +133,6 @@ impl Road {
         let words: Vec<String> = match target.scheme.as_str() {
             "local" => Vec::new(),
             "ssh" => {
-                // The target's own options first: ssh keeps the first value it is given for
-                // a setting, so what somebody wrote for this host wins over what hmz assumes.
                 let mut words = vec!["ssh".to_owned()];
                 words.extend(ssh_flags(&target.options));
                 words.extend(SSH_OPTIONS.map(str::to_owned));
@@ -143,8 +141,14 @@ impl Road {
                     words.extend(["-p".to_owned(), port.to_string()]);
                 }
                 let login = target.login();
-                let reuse = ssh_reuse(&target.options, &words[1..], &login);
-                words.splice(reuse_at..reuse_at, reuse);
+                // OpenSSH keeps the first value. Disabling sharing overrides the target,
+                // while private socket defaults yield to the target's own options.
+                if shared() {
+                    let reuse = ssh_reuse(&target.options, &words[1..], &login);
+                    words.splice(reuse_at..reuse_at, reuse);
+                } else {
+                    words.splice(1..1, reuse_flags(false, ""));
+                }
                 words.push(login);
                 words
             }
@@ -543,19 +547,22 @@ fn reuse_in_dump(dump: &str) -> Option<bool> {
     if host.is_empty() || master.is_empty() {
         return None;
     }
-    Some(
-        (!path.is_empty() && !path.eq_ignore_ascii_case("none"))
-            || !(master.eq_ignore_ascii_case("no") || master.eq_ignore_ascii_case("false")),
-    )
+    Some(!path.is_empty() && !path.eq_ignore_ascii_case("none"))
 }
 
 /// Supply a private socket only when neither the target nor its OpenSSH config selects reuse.
 fn ssh_reuse(options: &[(String, String)], flags: &[String], login: &str) -> Vec<String> {
     static HELD: OnceLock<Vec<String>> = OnceLock::new();
-    if !shared()
-        || options.iter().any(|(key, _)| {
-            key.eq_ignore_ascii_case("ControlPath") || key.eq_ignore_ascii_case("ControlMaster")
-        })
+    let master_disabled = options
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("ControlMaster"))
+        .is_some_and(|(_, value)| {
+            value.eq_ignore_ascii_case("no") || value.eq_ignore_ascii_case("false")
+        });
+    if master_disabled
+        || options
+            .iter()
+            .any(|(key, _)| key.eq_ignore_ascii_case("ControlPath"))
         || configured_reuse(flags, login) == Some(true)
     {
         return Vec::new();
@@ -565,12 +572,11 @@ fn ssh_reuse(options: &[(String, String)], flags: &[String], login: &str) -> Vec
     with_options(base, options)
 }
 
-/// The reuse options for whether connections are shared and an `XDG_RUNTIME_DIR`: none where
-/// they are not, and none where the control directory, `hmz-ssh-<uid>`, is not a directory of
-/// this user's alone.
+/// Disable the control socket when sharing is off. Otherwise supply a private socket where
+/// the control directory, `hmz-ssh-<uid>`, belongs to this user alone.
 pub fn reuse_flags(shared: bool, runtime: &str) -> Vec<String> {
     if !shared {
-        return Vec::new();
+        return vec!["-o".to_owned(), "ControlPath=none".to_owned()];
     }
     let uid = nix::unistd::getuid().as_raw();
     let name = format!("hmz-ssh-{uid}");
@@ -745,9 +751,10 @@ mod tests {
         for (master, path, configured) in [
             ("false", "controlpath /sockets/a b", true),
             ("auto", "controlpath /sockets/master", true),
-            ("auto", "", true),
-            ("yes", "", true),
-            ("ask", "controlpath none", true),
+            ("auto", "", false),
+            ("yes", "", false),
+            ("ask", "controlpath none", false),
+            ("autoask", "", false),
             ("false", "", false),
             ("no", "controlpath NONE", false),
             ("FALSE", "controlpath  ", false),
@@ -771,6 +778,7 @@ mod tests {
         for option in [
             "controlPATH=none",
             "CONTROLMASTER=no",
+            "ControlMaster=FALSE",
             "ControlPath=/custom",
         ] {
             let target = format!("ssh://box?{option}&ControlPersist=7");
@@ -779,6 +787,19 @@ mod tests {
             expected.extend(SSH_OPTIONS);
             expected.push("box");
             assert_eq!(prefix, expected);
+        }
+    }
+
+    #[test]
+    fn target_master_options_get_a_private_socket_without_a_configured_path() {
+        let socket = format!("/hmz-ssh-{}/%C-", nix::unistd::getuid());
+        for master in ["auto", "yes", "ask", "autoask"] {
+            let option = format!("ControlMaster={master}");
+            let target = Target::parse(&format!("ssh://box?F=/dev/null&{option}")).unwrap();
+            let prefix = Road::to(&target).prefix().unwrap();
+            assert_eq!(prefix[4], option.as_str());
+            assert!(prefix.contains(&"ControlPersist=120".into()));
+            assert!(prefix.iter().any(|w| w.to_string_lossy().contains(&socket)));
         }
     }
 
@@ -806,9 +827,9 @@ mod tests {
         );
         fs::write(&file, "").unwrap();
         assert_eq!(host.prefix().unwrap(), prefix, "a valid decision is cached");
-        let empty = dir.path().join("empty");
-        fs::write(&empty, "").unwrap();
-        let prefix = road(&empty).prefix().unwrap();
+        let master_only = dir.path().join("master_only");
+        fs::write(&master_only, "Host box\n  ControlMaster auto\n").unwrap();
+        let prefix = road(&master_only).prefix().unwrap();
         assert!(
             prefix
                 .iter()
@@ -917,7 +938,7 @@ mod tests {
 
     #[test]
     fn reuse_is_off_when_said_so() {
-        assert!(reuse_flags(false, "").is_empty());
+        assert_eq!(reuse_flags(false, ""), ["-o", "ControlPath=none"]);
         // Short enough for a socket path, as an XDG_RUNTIME_DIR is.
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let flags = reuse_flags(true, dir.path().to_str().unwrap());

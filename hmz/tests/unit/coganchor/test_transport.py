@@ -7,6 +7,7 @@ import shlex
 import subprocess
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -357,73 +358,96 @@ def test_an_ssh_road_quotes_one_line_for_the_far_shell() -> None:
     assert shlex.split(line[-1]) == ["exec", "ls", "a b", "$HOME"]
 
 
+@pytest.fixture
+def ssh_dump(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    probe = Mock(return_value=b"hostname box\ncontrolmaster false\n")
+    monkeypatch.setattr(transport, "check_output", probe)
+    return probe
+
+
 @pytest.mark.parametrize(
     ("master", "path", "configured"),
     [
         ("false", "controlpath /sockets/a b", True),
         ("auto", "controlpath /sockets/master", True),
-        ("auto", "", True),
-        ("yes", "", True),
-        ("ask", "controlpath none", True),
+        ("auto", "", False),
+        ("yes", "", False),
+        ("ask", "controlpath none", False),
+        ("autoask", "", False),
         ("false", "", False),
         ("no", "controlpath NONE", False),
         ("FALSE", "controlpath   ", False),
     ],
 )
 def test_ssh_config_selects_reuse(
-    monkeypatch: pytest.MonkeyPatch, master: str, path: str, configured: bool
+    ssh_dump: Mock, master: str, path: str, configured: bool
 ) -> None:
-    dump = f"hostname box\ncontrolmaster {master}\n{path}\n".encode()
-    seen: list[tuple[tuple[str, ...], str]] = []
-
-    def probe(flags: tuple[str, ...], login: str) -> bytes:
-        seen.append((flags, login))
-        return dump
-
-    monkeypatch.setattr(transport, "_ssh_config", probe)
+    ssh_dump.return_value = f"hostname box\ncontrolmaster {master}\n{path}\n".encode()
     target = Target.parse("ssh://guest@box:2222?F=/config&ControlPersist=7")
     prefix = Road.to(target).prefix
     assert "ControlPersist=7" in prefix
     assert ("ControlMaster=auto" in prefix) is not configured
     assert ("ControlPersist=120" in prefix) is not configured
     assert any(w.startswith("ControlPath=") for w in prefix) is not configured
-    assert seen == [
-        (
-            (
-                "-F",
-                "/config",
-                "-o",
-                "ControlPersist=7",
-                "-T",
-                "-o",
-                "BatchMode=no",
-                "-o",
-                "ServerAliveInterval=30",
-                "-p",
-                "2222",
-            ),
-            "guest@box",
-        )
+    assert ssh_dump.call_args.args[0] == [
+        "ssh",
+        "-G",
+        "-F",
+        "/config",
+        "-o",
+        "ControlPersist=7",
+        "-T",
+        "-o",
+        "BatchMode=no",
+        "-o",
+        "ServerAliveInterval=30",
+        "-p",
+        "2222",
+        "--",
+        "guest@box",
     ]
 
 
 @pytest.mark.parametrize(
-    "option", ["controlPATH=none", "CONTROLMASTER=no", "ControlPath=/custom", ""]
+    "option",
+    [
+        "controlPATH=none",
+        "CONTROLMASTER=no",
+        "ControlMaster=FALSE",
+        "ControlPath=/custom",
+    ],
 )
-def test_explicit_control_options_and_disabled_reuse_skip_the_probe(
-    monkeypatch: pytest.MonkeyPatch, option: str
+def test_explicit_path_or_disabled_master_skips_the_probe(
+    ssh_dump: Mock, option: str
 ) -> None:
-    def unexpected(*_: object) -> bytes:
-        pytest.fail("unnecessary ssh -G")
-
-    monkeypatch.setattr(transport, "_ssh_config", unexpected)
-    setting("ssh_reuse", value=bool(option))
-    target = Target.parse(
-        f"ssh://box?{option}&ControlPersist=7" if option else "ssh://box"
-    )
+    target = Target.parse(f"ssh://box?{option}&ControlPersist=7")
     prefix = Road.to(target).prefix
     given = [word for word in prefix if word.lower().startswith("control")]
-    assert given == ([option, "ControlPersist=7"] if option else [])
+    assert given == [option, "ControlPersist=7"]
+    ssh_dump.assert_not_called()
+
+
+@pytest.mark.parametrize("option", ["Compression=yes", "ControlPath=/custom"])
+def test_disabled_reuse_overrides_the_target_without_a_probe(
+    ssh_dump: Mock, option: str
+) -> None:
+    setting("ssh_reuse", value=False)
+    prefix = Road.to(Target.parse(f"ssh://box?{option}")).prefix
+    assert prefix[:5] == ("ssh", "-o", "ControlPath=none", "-o", option)
+    ssh_dump.assert_not_called()
+
+
+@pytest.mark.parametrize("master", ["auto", "yes", "ask", "autoask"])
+def test_target_master_gets_a_private_socket_without_a_configured_path(
+    ssh_dump: Mock, master: str
+) -> None:
+    option = f"ControlMaster={master}"
+    ssh_dump.return_value = f"hostname box\ncontrolmaster {master}\n".encode()
+    prefix = Road.to(Target.parse(f"ssh://box?{option}")).prefix
+    assert prefix[:3] == ("ssh", "-o", option)
+    assert "ControlPersist=120" in prefix
+    assert any(f"/hmz-ssh-{os.getuid()}/%C-" in word for word in prefix)
+    ssh_dump.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -440,17 +464,12 @@ def test_explicit_control_options_and_disabled_reuse_skip_the_probe(
     ],
 )
 def test_unsuccessful_or_incomplete_ssh_config_is_retried(
-    monkeypatch: pytest.MonkeyPatch, first: bytes | Exception
+    ssh_dump: Mock, first: bytes | Exception
 ) -> None:
-    answers = iter([first, b"hostname box\ncontrolmaster ask\n"])
-
-    def probe(*_: object) -> bytes:
-        answer = next(answers)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    monkeypatch.setattr(transport, "_ssh_config", probe)
+    ssh_dump.side_effect = [
+        first,
+        b"hostname box\ncontrolmaster ask\ncontrolpath /custom\n",
+    ]
     target = Target.parse("ssh://box")
     assert "ControlMaster=auto" in Road.to(target).prefix
     assert "ControlMaster=auto" not in Road.to(target).prefix
@@ -458,20 +477,13 @@ def test_unsuccessful_or_incomplete_ssh_config_is_retried(
 
 def test_ssh_config_cache_tracks_the_invocation_and_expires(
     monkeypatch: pytest.MonkeyPatch,
+    ssh_dump: Mock,
 ) -> None:
-    calls = 0
-
-    def probe(*_: object) -> bytes:
-        nonlocal calls
-        calls += 1
-        return b"hostname box\ncontrolmaster false\n"
-
-    monkeypatch.setattr(transport, "_ssh_config", probe)
     monkeypatch.setattr(transport, "monotonic", lambda: 120)
     target = Target.parse("ssh://box:22?F=/a&Compression=yes")
     for _ in range(2):
         Road.to(target)
-    assert calls == 1
+    assert ssh_dump.call_count == 1
     for spec in (
         "ssh://guest@box:22?F=/a&Compression=yes",
         "ssh://box:23?F=/a&Compression=yes",
@@ -479,14 +491,14 @@ def test_ssh_config_cache_tracks_the_invocation_and_expires(
         "ssh://box:22?Compression=yes&F=/a",
     ):
         Road.to(Target.parse(spec))
-    assert calls == 5
+    assert ssh_dump.call_count == 5
     for var in ("PATH", "HOME"):
         monkeypatch.setenv(var, os.environ[var] + "-other")
         Road.to(target)
-    assert calls == 7
+    assert ssh_dump.call_count == 7
     monkeypatch.setattr(transport, "monotonic", lambda: 181)
     Road.to(target)
-    assert calls == 8
+    assert ssh_dump.call_count == 8
 
 
 @pytest.mark.parametrize(

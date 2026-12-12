@@ -254,10 +254,10 @@ class _Turned:
 def offline(stand_in: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Every stand-in above at once, as every unit test runs under them."""
 
-    def ssh_config(_flags: tuple[str, ...], login: str) -> bytes:
-        return f"hostname {login}\ncontrolmaster false\n".encode()
+    def ssh_config(argv: list[str], **_: object) -> bytes:
+        return f"hostname {argv[-1]}\ncontrolmaster false\n".encode()
 
-    monkeypatch.setattr(transport, "_ssh_config", ssh_config)
+    monkeypatch.setattr(transport, "check_output", ssh_config)
     coganchor(stand_in)
     fences_hold(monkeypatch)
     turns_are_processes(monkeypatch)

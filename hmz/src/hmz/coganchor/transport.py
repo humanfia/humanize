@@ -17,8 +17,8 @@ the coganchor controller dials; nothing is run on the far side of it.
 
 Putting `coganchor` on a target is the coganchor controller's, which reaches every target
 itself; what is here is for what runs a command of its own there -- a probe, a log tail, a
-container's own tools. SSH uses the host's configured control socket or, when reuse is
-enabled, a private socket for later commands to share.
+container's own tools. When reuse is enabled, SSH uses the host's configured control socket
+or a private socket for later commands to share.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ import tempfile
 from dataclasses import dataclass
 from functools import cache, lru_cache
 from pathlib import Path
+from subprocess import check_output
 from time import monotonic
 from typing import TYPE_CHECKING
 
@@ -97,8 +98,7 @@ _SSH_OPTIONS = ("-T", "-o", "BatchMode=no", "-o", "ServerAliveInterval=30")
 #: key exchange and an authentication of its own. A turn against a remote target opens several
 #: -- ship the program, start the serving half, and whatever the harness itself needs -- so
 #: this is most of the difference between an anchored turn starting now and starting in a
-#: second. These defaults apply when `ssh_reuse` is on and the host has no reuse options of
-#: its own.
+#: second. These defaults apply when reuse is enabled and the host has no control path.
 _SSH_REUSE = ("-o", "ControlMaster=auto", "-o", "ControlPersist=120")
 
 #: What a control socket's path spends after its directory: `%C`, ssh's 40-digit digest, the
@@ -670,13 +670,16 @@ class Road:
             )
         if target.scheme == "ssh":
             port = ("-p", str(target.port)) if target.port else ()
-            # The target's own options first: ssh keeps the first value it is given for a
-            # setting, so what somebody wrote for this host wins over what Humanize assumes.
             ssh_options = (*ssh_flags(target.options), *_SSH_OPTIONS)
-            reuse = _reuse(target, (*ssh_options, *port))
+            # OpenSSH keeps the first value. Disabling sharing overrides the target,
+            # while private socket defaults yield to the target's own options.
+            if reused():
+                ssh_options += _reuse(target, (*ssh_options, *port))
+            else:
+                ssh_options = ("-o", "ControlPath=none", *ssh_options)
             return cls(
                 target,
-                ("ssh", *ssh_options, *reuse, *port, target.host),
+                ("ssh", *ssh_options, *port, target.host),
                 quotes=True,
             )
         if target.scheme == "docker":
@@ -774,17 +777,6 @@ def reused() -> bool:
     return settings.switch("ssh_reuse", otherwise=True)
 
 
-def _ssh_config(flags: tuple[str, ...], login: str) -> bytes:
-    return subprocess.run(
-        ["ssh", "-G", *flags, "--", login],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        timeout=5,
-        check=True,
-    ).stdout
-
-
 @lru_cache(maxsize=256)
 def _configured_reuse(
     flags: tuple[str, ...],
@@ -794,22 +786,34 @@ def _configured_reuse(
     _minute: int,
 ) -> bool:
     """Cache valid dumps for at most a minute, scoped to the SSH invocation and environment."""
+    dump = check_output(
+        ["ssh", "-G", *flags, "--", login],
+        stdin=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=5,
+    )
     values: dict[bytes, bytes] = {}
-    for line in _ssh_config(flags, login).splitlines():
+    for line in dump.splitlines():
         fields = line.split(None, 1)
         if len(fields) == 2:  # noqa: PLR2004 -- keyword and value
             key, value = fields
             values[key.lower()] = value.strip().lower()
     if not values.get(b"hostname") or not values.get(b"controlmaster"):
         raise ValueError("incomplete ssh -G output")
-    path = values.get(b"controlpath", b"")
-    master = values[b"controlmaster"]
-    return path not in (b"", b"none") or master not in (b"no", b"false")
+    return values.get(b"controlpath", b"") not in (b"", b"none")
 
 
 def _reuse(target: Target, flags: tuple[str, ...]) -> tuple[str, ...]:
-    if not reused() or any(
-        key.lower() in ("controlpath", "controlmaster") for key, _ in target.options
+    master = next(
+        (
+            value.lower()
+            for key, value in target.options
+            if key.lower() == "controlmaster"
+        ),
+        None,
+    )
+    if master in ("no", "false") or any(
+        key.lower() == "controlpath" for key, _ in target.options
     ):
         return ()
     with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
