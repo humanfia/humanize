@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
+import subprocess
 from functools import cache
 from pathlib import Path
 from typing import Any, cast
@@ -213,10 +215,37 @@ def test_every_suite_runs_in_one_shard() -> None:
     assert sorted(placed) == sorted({"unit", *TOPICS})
 
 
-def test_landlock_runs_for_coganchor_changes() -> None:
+def _planned(tmp_path: Path, matched: list[str]) -> dict[str, str]:
+    """Run the suite's plan for a change that only the given filters matched."""
     workflow = yaml.safe_load(SUITE.read_text())
     step = next(s for s in workflow["jobs"]["plan"]["steps"] if s.get("id") == "run")
     script = cast("str", step["run"])
+    output = tmp_path / "github-output"
+    output.touch()
+    env = {
+        **os.environ,
+        "BASE": "",
+        "FULL": "false",
+        "GH_TOKEN": "",
+        "GITHUB_OUTPUT": str(output),
+        "MATCHED": json.dumps(matched),
+        "REPO": "",
+        "RUNNER_TEMP": str(tmp_path),
+        "WORKFLOW": "false",
+    }
+    done = subprocess.run(
+        ["bash", "-c", script],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return dict(line.split("=", 1) for line in output.read_text().splitlines())
 
-    assert "for job in tests js vendor coganchor landlock; do" in script
-    assert re.search(r'\. == "landlock" and hit\("coganchor"\)', script)
+
+def test_coganchor_changes_run_landlock(tmp_path: Path) -> None:
+    jobs = json.loads(_planned(tmp_path, ["coganchor"])["jobs"])
+
+    assert "landlock" in jobs
