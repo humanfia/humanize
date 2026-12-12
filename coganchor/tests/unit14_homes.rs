@@ -1296,6 +1296,14 @@ fn native_write_back_preserves_existing_modes_and_restricts_fallback_copies() {
         fs::set_permissions(dest, fs::Permissions::from_mode(mode)).unwrap();
     }
     incompatible_cp(&tmp.path);
+    // Inspect each new staging file before mktemp returns its name to BACK.
+    shim(
+        &tmp.path,
+        "mktemp",
+        r#"file=$(PATH=/usr/bin:/bin mktemp "$@") || exit 1
+find ./-real/state -name "${file##*/}" -type f -perm 0600 -size 0c -print >> created
+printf '%s\n' "$file""#,
+    );
     // A privileged test runner can write mode 0400. Exercise the same staging failure there.
     let readonly = real.join("readonly");
     if fs::File::options().write(true).open(&readonly).is_ok() {
@@ -1307,7 +1315,13 @@ exec /bin/cat "$@""#,
         );
     }
 
-    succeeded(native_script(&tmp.path, BACK).output().unwrap());
+    // The staging file needs owner write permission even with a restrictive caller umask.
+    succeeded(
+        native_script(&tmp.path, &format!("umask 277\n{BACK}"))
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(read(&tmp.path.join("created")).lines().count(), 2);
     for (name, mode) in [("private", 0o600), ("new", 0o600), ("executable", 0o700)] {
         assert_copy(&incoming.join(name), &real.join(name), mode);
     }
@@ -1319,4 +1333,23 @@ exec /bin/cat "$@""#,
         UNIX_EPOCH + Duration::from_secs(1_000_000)
     );
     assert_eq!(fs::read_dir(real).unwrap().count(), 4);
+}
+
+#[test]
+fn native_write_back_discards_failed_new_files() {
+    for (command, body) in [("mktemp", "exit 1"), ("cat", "printf partial; exit 1")] {
+        let tmp = tmp();
+        write(&tmp.path.join("-virtual.links"), "-real/state\n");
+        write(&tmp.path.join("-virtual/state/new"), "new bytes");
+        incompatible_cp(&tmp.path);
+        shim(&tmp.path, command, &format!("touch attempted\n{body}"));
+
+        succeeded(native_script(&tmp.path, BACK).output().unwrap());
+        assert!(tmp.path.join("attempted").exists(), "{command}");
+        assert_eq!(
+            fs::read_dir(tmp.path.join("-real/state")).unwrap().count(),
+            0,
+            "{command}"
+        );
+    }
 }

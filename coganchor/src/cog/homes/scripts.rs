@@ -87,7 +87,8 @@ printf '%s\n' "$moved"
 /// as `sh -c BACK Humanize AT [WORD...]` once the CLI is done, before `AT` is taken away. Each
 /// link listed in `AT.links` that the CLI replaced is written back to the file it pointed at
 /// -- a directory a file at a time -- by a copy renamed over it, with the mode the one there
-/// had. Skip an existing file if staging fails. New files use the same fallback as [`SCRIPT`].
+/// had. Skip an existing file if staging fails. If a new file's metadata cannot be copied,
+/// stage its bytes in a file created with mode 0600, retaining owner executability and mtime.
 pub const BACK: &str = r#"
 at=$1
 case $at in -*) at=./$at ;; esac
@@ -118,8 +119,9 @@ for g in "$@"; do
       touch -r "$g" -- "$tmp"
   else
     cp -p -- "$g" "$tmp" 2>/dev/null || {
-      rm -f -- "$tmp" && : > "$tmp" && chmod -- 600 "$tmp" &&
-        cat < "$g" > "$tmp" && { [ ! -x "$g" ] || chmod -- u+x "$tmp"; } &&
+      rm -f -- "$tmp" || continue
+      tmp=$(umask 077; mktemp -- "$d/.hmz-back.XXXXXXXX") || continue
+      cat < "$g" > "$tmp" && { [ ! -x "$g" ] || chmod -- u+x "$tmp"; } &&
         touch -r "$g" -- "$tmp"
     }
   fi || { rm -f -- "$tmp"; continue; }
