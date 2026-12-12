@@ -1,6 +1,5 @@
-//! The POSIX shell a native turn settles itself with on the target, byte for byte the
-//! Python's: the `_FIND_PROGRAM` .. `_PACK` of `hmz.coganchor.anchor`, and `SCRIPT`, `BACK` and
-//! `words` of `hmz.coganchor.homes`.
+//! The POSIX shell a native turn runs on the target, ported from `hmz.coganchor.anchor`
+//! and `hmz.coganchor.homes`.
 //!
 //! Each is run as `/bin/sh -c SCRIPT humanize ARG...`, so no argument is ever spliced into the
 //! script's text. `SCRIPT` and `BACK` are `homes`' own, re-exported here.
