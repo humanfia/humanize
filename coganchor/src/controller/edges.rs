@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
-use super::link::{Node, Reach};
+use super::link::{Heard, Node, Reach};
 use super::nodes::Held;
 use super::server::{Fault, locked};
 use crate::net::Secret;
@@ -35,12 +35,61 @@ const RELAY: usize = 4;
 /// from the first state, not the one after the state it was up in.
 const HEALTHY: Duration = Duration::from_secs(60);
 
-/// What an edge brought up through a relay keeps running: the relay itself; and the state it
-/// came up in, the index of [`STATES`].
+/// An established edge with the status subscriptions for its carrier and any relay it uses.
 pub struct Joined {
     pub carrier: Carrier,
     pub relay: Option<Arc<Node>>,
     pub state: usize,
+    status: Status,
+}
+
+/// Both status subscriptions of one carrier attempt, from before it can come up.
+struct Status {
+    key: String,
+    sides: [(Arc<Node>, Heard); 2],
+}
+
+impl Status {
+    fn listen(client: &Arc<Node>, server: &Arc<Node>, edge: &str) -> Self {
+        let key = format!("status:{edge}");
+        let sides = [client, server].map(|node| (Arc::clone(node), node.listen(&key)));
+        Self { key, sides }
+    }
+
+    /// The first close of this carrier, or None if a control channel ended.
+    async fn closed(mut self, carrier: Carrier) -> Option<String> {
+        async fn reason(heard: &mut Heard, carrier: Carrier) -> Option<String> {
+            let mut up = false;
+            while let Some((method, said)) = heard.recv().await {
+                if method == "closed" {
+                    break;
+                }
+                match said["state"].as_str() {
+                    Some("up") => up = said["carrier"] == carrier,
+                    // The other side's close from a previous attempt may still be in transit.
+                    Some("closed") if up => {
+                        return Some(said["why"].as_str().unwrap_or("it closed").to_owned());
+                    }
+                    _ => {}
+                }
+            }
+            None
+        }
+
+        let [(_, client), (_, server)] = &mut self.sides;
+        tokio::select! {
+            why = reason(client, carrier) => why,
+            why = reason(server, carrier) => why,
+        }
+    }
+}
+
+impl Drop for Status {
+    fn drop(&mut self) {
+        for (node, heard) in &mut self.sides {
+            node.unlisten(&self.key, heard);
+        }
+    }
 }
 
 /// Gives both nodes a fresh secret for `edge`.
@@ -138,6 +187,19 @@ pub async fn direct(
     hop: bool,
     from: usize,
 ) -> Result<(Carrier, usize), Vec<String>> {
+    let (carrier, state, ()) = try_direct(client, server, edge, hop, from, || ()).await?;
+    Ok((carrier, state))
+}
+
+/// Arm observation before each attempt and return only the successful attempt's observer.
+async fn try_direct<T>(
+    client: &Arc<Node>,
+    server: &Arc<Node>,
+    edge: &str,
+    hop: bool,
+    from: usize,
+    observe: impl Fn() -> T,
+) -> Result<(Carrier, usize, T), Vec<String>> {
     let mut failures = Vec::new();
     let both_here = client.local && server.local;
     for (index, state) in STATES.iter().enumerate().take(RELAY).skip(from) {
@@ -152,6 +214,7 @@ pub async fn direct(
             failures.push(format!("{state}: {}", fault.message));
             break;
         }
+        let observer = observe();
         let tried = match *state {
             "tcp-back" => attempt(client, server, edge, "client", how, hop).await,
             "p2p" => {
@@ -172,7 +235,7 @@ pub async fn direct(
                     "p2p" => "p2p",
                     _ => "tcp",
                 };
-                return Ok((carrier, index));
+                return Ok((carrier, index, observer));
             }
             Err(fault) => {
                 tracing::info!("edge {edge} not up by {state}: {}", fault.message);
@@ -200,12 +263,14 @@ pub async fn join(
     if from > RELAY {
         return Err(unreachable("every way to it has failed".into()));
     }
-    let failures = match direct(client, server, edge, false, from).await {
-        Ok((carrier, state)) => {
+    let observe = || Status::listen(client, server, edge);
+    let failures = match try_direct(client, server, edge, false, from, observe).await {
+        Ok((carrier, state, status)) => {
             return Ok(Joined {
                 carrier,
                 relay: None,
                 state,
+                status,
             });
         }
         Err(failures) => failures,
@@ -240,6 +305,7 @@ pub async fn join(
             .call("link.splice", json!({"edge_a": a, "edge_b": b}))
             .await?;
         keyed([client, server], edge).await?;
+        let status = observe();
         let (dialled, answered) = tokio::join!(
             client.call(
                 "link.dial",
@@ -252,14 +318,15 @@ pub async fn join(
         );
         dialled?;
         answered?;
-        Ok::<_, Fault>(relay)
-    };
-    match relayed.await {
-        Ok(relay) => Ok(Joined {
+        Ok::<_, Fault>(Joined {
             carrier: "via",
             relay: Some(relay),
             state: RELAY,
-        }),
+            status,
+        })
+    };
+    match relayed.await {
+        Ok(joined) => Ok(joined),
         Err(fault) => {
             let mut all = failures;
             all.push(format!("relay: {}", fault.message));
@@ -309,45 +376,23 @@ pub fn keep(
     edge: String,
     target: String,
     ice_servers: Vec<Value>,
-    joined: Joined,
+    mut joined: Joined,
     failed: impl FnOnce(Fault) + Send + 'static,
 ) -> Kept {
-    let relay = Arc::new(Mutex::new(joined.relay));
+    let relay = Arc::new(Mutex::new(joined.relay.take()));
     let held = Arc::clone(&relay);
     let state_now = Arc::new(AtomicUsize::new(joined.state));
     let telling = Arc::clone(&state_now);
     let rejoining = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let saying = Arc::clone(&rejoining);
-    let key = format!("status:{edge}");
     let keeping = tokio::spawn(async move {
-        let mut state = joined.state;
         let mut since = tokio::time::Instant::now();
         loop {
-            let (mut from_client, mut from_server) = (client.listen(&key), server.listen(&key));
-            let why = loop {
-                let heard = tokio::select! {
-                    heard = from_client.recv() => heard,
-                    heard = from_server.recv() => heard,
-                };
-                match heard {
-                    // A node that ended takes the edge with it.
-                    None => {
-                        failed(Fault::new(502, format!("edge {edge}: a node of it ended")));
-                        return;
-                    }
-                    Some((method, _)) if method == "closed" => {
-                        failed(Fault::new(502, format!("edge {edge}: a node of it ended")));
-                        return;
-                    }
-                    Some((_, said)) if said["state"] == "closed" => {
-                        break said["why"].as_str().unwrap_or("it closed").to_owned();
-                    }
-                    Some(_) => {}
-                }
+            let Some(why) = joined.status.closed(joined.carrier).await else {
+                failed(Fault::new(502, format!("edge {edge}: a node of it ended")));
+                return;
             };
             saying.store(true, Ordering::SeqCst);
-            client.forget(&key);
-            server.forget(&key);
             tracing::info!("edge {edge} closed ({why}); bringing it up again");
             if let Some(gone) = locked(&held).take() {
                 gone.end();
@@ -356,15 +401,15 @@ pub fn keep(
             let from = if since.elapsed() >= HEALTHY {
                 0
             } else {
-                state + 1
+                joined.state + 1
             };
             match join(&client, &server, &edge, &target, &ice_servers, from).await {
                 Ok(again) => {
-                    tracing::info!("edge {edge} up again by {}", STATES[again.state]);
-                    state = again.state;
+                    joined = again;
+                    tracing::info!("edge {edge} up again by {}", STATES[joined.state]);
                     since = tokio::time::Instant::now();
-                    *locked(&held) = again.relay;
-                    telling.store(state, Ordering::SeqCst);
+                    *locked(&held) = joined.relay.take();
+                    telling.store(joined.state, Ordering::SeqCst);
                     saying.store(false, Ordering::SeqCst);
                 }
                 Err(fault) => {

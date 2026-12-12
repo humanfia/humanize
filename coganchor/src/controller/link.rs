@@ -266,6 +266,19 @@ impl Node {
         routes.early.remove(key);
     }
 
+    /// Release this listener without removing a replacement registered under the same key.
+    pub(super) fn unlisten(&self, key: &str, heard: &mut Heard) {
+        let mut routes = locked(&self.routes);
+        heard.close();
+        if routes
+            .live
+            .get(key)
+            .is_some_and(|sender| sender.is_closed())
+        {
+            routes.live.remove(key);
+        }
+    }
+
     /// Its process id, where the controller started it on this machine.
     pub fn pid(&self) -> Option<u32> {
         if !self.local {
