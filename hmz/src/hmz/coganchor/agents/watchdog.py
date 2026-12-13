@@ -387,8 +387,10 @@ class Watchdog:
                 self._holds -= 1
                 if self._holds == 0:
                     # Moved forward rather than restarted: what the backend owes is measured
-                    # from when it last spoke, less whatever of that was spent on us.
-                    over = time.monotonic() - self._held
+                    # from when it last spoke, less whatever of that was spent on us -- which
+                    # is the time since it last spoke, where it spoke while held, and not the
+                    # whole of the hold a second time.
+                    over = time.monotonic() - max(self._held, self._spoke)
                     self._spoke += over
                     self._since += over
 
