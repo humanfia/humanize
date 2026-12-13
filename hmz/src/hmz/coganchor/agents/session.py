@@ -2361,6 +2361,16 @@ class SessionBase(ABC):
         backend that has to end its process between turns reaches for instead -- ending the
         process is not ending the conversation.
         """
+        with self._turn_guard:
+            if self._working and not self._cut and not self._agent._stopped:
+                # A turn under way ends with the conversation: cut off, so that it answers
+                # with what the agent had said rather than failing and being taken again in a
+                # new process that nothing will close. Not where the agent is stopping, which
+                # ends every turn as stopped already, nor where the turn is being cut off for
+                # a reason of its own. A pause before another try is cut short too, so that
+                # the try is not taken.
+                self._cut = "the session was closed"
+                self._waking.set()
         if self._started and not self._ended:
             self._ended = True
             self._fire(Moment.SESSION_END)
