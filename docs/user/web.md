@@ -168,13 +168,15 @@ Click a pane's button in the top bar to open or close it. The browser remembers 
 
 ## Use on narrow windows and touch screens
 
-In windows 860 pixels wide or narrower, such as on a phone, the layout adapts:
+In narrow windows, such as on a phone, the layout adapts to fit the screen without horizontal scrolling:
 
 ![On a phone-sized window, Show sidebar opens the sidebar as a drawer over the page, which is dimmed behind it](/shots/user-web-narrow.svg)
 
-Click **Show sidebar** in the top bar to open the sidebar as an overlay drawer. Select an item, tap the dimmed backdrop, or press <kbd>esc</kbd> to close it. Side panels cover the view, only one overlay stays open at a time, and dialogs fill the window.
+Click **Show sidebar** in the top bar to open the sidebar as an overlay drawer. Select an item, tap the dimmed backdrop, or press <kbd>esc</kbd> to close it. Side panels cover the view, only one overlay stays open at a time, and dialogs fill the window in both portrait and short landscape screens.
 
-Touch devices hide tooltips and always show the age on chat rows.
+On phones and tablets, the page keeps bars, drawers, panels, dialogs, and the message box clear of display notches and home indicators. When an on-screen keyboard opens, the message box, Send button, menus, panels, and dialogs move above it so what you are typing stays visible.
+
+Touch devices expand the tap area around small controls without enlarging the layout, hide tooltips, and always show the age on chat rows.
 
 ## What the browser remembers
 

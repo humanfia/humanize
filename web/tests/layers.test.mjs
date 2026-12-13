@@ -7,11 +7,9 @@ import { afterEach, test } from 'node:test'
 const heard = { document: {}, window: {} }
 const told = []
 globalThis.document = { activeElement: null, addEventListener: (type, fn) => (heard.document[type] = fn) }
-globalThis.window = { dispatchEvent: (event) => told.push(event.detail) }
+globalThis.window = { dispatchEvent: (event) => told.push(event.detail), innerWidth: 1000, innerHeight: 800 }
 globalThis.addEventListener = (type, fn) => (heard.window[type] = fn)
 globalThis.removeEventListener = () => {}
-globalThis.innerWidth = 1000
-globalThis.innerHeight = 800
 /** What waits for the next frame, run as `frame()` says one came. */
 const waiting = []
 globalThis.requestAnimationFrame = (fn) => waiting.push(fn)

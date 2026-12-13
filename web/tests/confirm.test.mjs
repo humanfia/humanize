@@ -102,12 +102,11 @@ globalThis.document = {
   createTextNode: (said) => new Text(said),
   addEventListener: (type, fn) => (heard[type] = fn),
 }
-globalThis.window = { dispatchEvent: () => {} }
+globalThis.window = { dispatchEvent: () => {}, innerWidth: 1000, innerHeight: 800 }
 globalThis.addEventListener = () => {}
 globalThis.removeEventListener = () => {}
 
 globalThis.innerWidth = 1000
-globalThis.innerHeight = 800
 
 const { chain, dismiss, opened } = await import('../static/layers.js')
 const { confirming } = await import('../static/confirm.js')

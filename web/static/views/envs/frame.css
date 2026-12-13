@@ -640,7 +640,7 @@ select.envs-select {
 
   /* The sheet an environment is worked in stands taller than one that is only read. */
   .inspector.envs-wide {
-    height: 80vh;
-    max-height: 80vh;
+    height: min(80vh, calc(var(--vv-height, 100dvh) - var(--bar-h)));
+    max-height: min(80vh, calc(var(--vv-height, 100dvh) - var(--bar-h)));
   }
 }
