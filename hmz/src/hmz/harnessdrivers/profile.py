@@ -16,6 +16,7 @@ Nothing here imports anything of Humanize's but the accounts' types.
 from __future__ import annotations
 
 import base64
+import glob
 import os
 import re
 from dataclasses import dataclass
@@ -83,10 +84,11 @@ class Hooked:
 
 @dataclass(frozen=True, slots=True)
 class Launcher:
-    """One file of a project's own that can make its CLI start a program, and where in it.
+    """One file of a project's own that can make its CLI act on its machine, and where in it.
 
     A hook, an MCP server it spawns, a helper it asks for a key, a plugin it loads: each is a
-    program the CLI starts on the machine the CLI runs on, because a project said so. Which is
+    program the CLI starts on the machine the CLI runs on, because a project said so, as an
+    environment it gives the CLI (Claude Code's `env`) is set on the CLI itself there. Which is
     the work's machine wherever the CLI is too, and some other one wherever it is not -- see
     :mod:`hmz.coganchor.crossing`, which reads these.
 
@@ -362,9 +364,9 @@ class Profile:
         documentation. Empty for a backend nothing is written down about, which such a flow
         then lets reach nothing at all.
       launchers: The files of a project's own this CLI reads that can make it start a
-        program -- its hooks, the MCP servers it spawns, the helpers it asks -- searched for
-        in the directory it works in and every one above it up to the workspace. Empty for a
-        CLI that reads none, or one nobody has written down.
+        program -- its hooks, the MCP servers it spawns, the helpers it asks -- or set its own
+        environment, searched for in the directory it works in and every one above it up to
+        the workspace. Empty for a CLI that reads none, or one nobody has written down.
     """
 
     name: str
@@ -452,13 +454,22 @@ class Profile:
         Returns:
           `logs` with that id written in, spelled the way this backend names it on disk --
           as it is, or in URL-safe base64 with no padding where :attr:`encodes` says so.
+          An ID that cannot name a file component in that spelling has no log glob.
         """
         spelled = (
             base64.urlsafe_b64encode(ident.encode()).decode().rstrip("=")
             if self.encodes
             else ident
         )
-        return tuple(pattern.format(ident=spelled) for pattern in self.logs)
+        if (
+            spelled in {"", ".", ".."}
+            or "\0" in spelled
+            or Path(spelled).name != spelled
+        ):
+            return ()
+        # A literal POSIX backslash needs to match in both pathlib and find -path.
+        literal = glob.escape(spelled).replace("\\", r"[\\]")
+        return tuple(pattern.format(ident=literal) for pattern in self.logs)
 
     def directory(self, environment: Mapping[str, str] | None = None) -> Path:
         """Where this backend keeps its state and its logs, wherever it has been moved to.

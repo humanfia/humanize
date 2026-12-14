@@ -271,6 +271,7 @@ def old_chat(workspace: Path, task: str, **began: Any) -> Path:
             "agent": "NeiKos496",
             "backend": "claude",
             "session": "old",
+            "name": "NeiKos496-claude@local-old",
             "where": f"{SESSIONS}/claude",
         },
         {"event": "ended", "at": "2025-01-01T00:00:02.000Z", "how": "stopped"},

@@ -140,6 +140,7 @@ Call `Hmz().epics.bundled(epic, output=...)` to write an archive and return its 
 
 - The web app uploads imports in chunks and refuses files over 2 GiB.
 - Humanize refuses files that do not end in `.hmzepic`, archives containing multiple epics or symbolic links, and archives missing `manifest.json`.
+- Importing an archive or pulling a backup checks the paths in every epic record before moving session files. Session IDs must be single path components without backslashes or the glob characters `*`, `?`, or `[`. An invalid path stops the import and the error names the record and field. Later exports and backups read the session logs an imported epic brought with it only from inside that epic.
 - The harnesses `opencode`, `mimo` and `cursor-agent` keep their sessions in their own storage, so the archive holds no log files for their sessions. `manifest.json` says so for each such session.
 - Imports are atomic: Humanize imports the entire epic or nothing, and never modifies the `.hmzepic` file.
 - If you open or drop multiple files on Humanize Desktop at once, it imports only the last `.hmzepic` file.

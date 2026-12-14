@@ -50,6 +50,9 @@ use crate::proto::{Meta, Op, RemoteError, hello_fences};
 use crate::sys::ptrace::{self, Regs, SyscallStop};
 use crate::sys::{procfs, syscalls};
 
+/// `hmz.coganchor.backends.SIGNS` classifies this prefix as `sandboxed`.
+const PID_NAMESPACE_REFUSAL: &str = "cannot start the supervisor in this PID namespace";
+
 /// The agent to start.
 #[derive(Clone, Debug)]
 pub struct Launch {
@@ -130,6 +133,8 @@ impl Supervisor {
 
     /// Runs the agent to its end, returning its status (exit code, or 128 plus its signal).
     pub fn run(self) -> io::Result<i32> {
+        procfs::verify_pid_namespace()
+            .map_err(|why| io::Error::new(why.kind(), format!("{PID_NAMESPACE_REFUSAL}: {why}")))?;
         let mut running = Running::new(self)?;
         let ran = running.run();
         let flushed = running.flush_final();
