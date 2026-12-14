@@ -4,11 +4,10 @@
 // anywhere else, or another row opened, shuts it. Only a finger does either: a pointer has the
 // row's menu under its other button.
 
+import { HOLD } from './hold.js'
+
 /** How far a finger moves before what it does is told: a swipe of the row, or a scroll of its list. */
 export const SLOP = 8
-
-/** How long a finger rests on a row before the row's menu opens, in milliseconds. */
-export const HOLD = 500
 
 /**
  * Which way a finger that moved is taken to go: `x`, along the row, which swipes it; `y`, which
@@ -32,6 +31,15 @@ export function restsOpen(offset, width) {
   return width > 0 && -offset > width / 2
 }
 
+/** The rows whose swipes and rests `swiped()` reads, so that no other hold reads them. */
+const managed = new WeakSet()
+
+/** Whether `el` is one of those rows, or inside one. */
+export function manages(el) {
+  for (let at = el; at; at = at.parentElement) if (managed.has(at)) return true
+  return false
+}
+
 /** The row open now, as what shuts it, or null. */
 let shown = null
 
@@ -52,6 +60,7 @@ export function unswiped() {
  * @returns {{shut: () => void}}
  */
 export function swiped(row, tray, { held = () => {} } = {}) {
+  managed.add(row)
   let open = false
   /** The touch followed: where it began, which way it goes, and the timer of its rest. */
   let touch = null

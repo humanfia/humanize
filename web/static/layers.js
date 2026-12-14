@@ -22,6 +22,9 @@
  * @property {HTMLElement|null} [back] What has the focus back as it closes, in place of the anchor.
  * @property {Element|null} [over] What one with no anchor was opened over, a menu at the pointer:
  *   scrolled away, it closes as one whose anchor was.
+ * @property {(target: EventTarget | null) => boolean} [keep] Whether the press that opened it is
+ *   still going and `target` is what it was opened over: a focus move there then does not
+ *   close it.
  * @property {'within'} [escape] `within` where Escape closes it only while the focus is inside
  *   it: one that stands by a whole pane, whose other keys are the pane's own.
  */
@@ -405,8 +408,14 @@ if (page && typeof document !== 'undefined') {
   document.addEventListener('focusin', (event) => {
     drop()
     const at = layerOf(event.target)
+    const top = stack.at(-1)
+    // A press that opened a menu over something may move the focus into what it was opened
+    // over, as a phone's long press does; that focus move is the press's, not a new one, and
+    // the menu keeps the keys, without a ring.
+    const kept = top?.keep?.(event.target)
+    if (kept) (top.node.querySelector('.choice.chosen') || top.node.querySelector('button, a'))?.focus({ preventScroll: true, focusVisible: false })
     strayed = pressing && at < 0 ? layerOf(event.relatedTarget) : -1
-    if (!pressing && event.target !== away) shut(at + 1, NEVER)
+    if (!pressing && event.target !== away && !kept) shut(at + 1, NEVER)
     away = null
   })
   // What a layer stands by scrolled away, it closes rather than chase it. A menu at the pointer

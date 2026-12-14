@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import expect
 
-from e2e.web.doubles_browser import ENGINES, go, opened
+from e2e.web.doubles_browser import ENGINES, go, opened, settled
 from tests.integration.doubles_core import install
 from tests.integration.doubles_web import Browser, served
 
@@ -61,6 +61,419 @@ def _prevented(page: Page, selector: str) -> bool:
             selector,
         )
     )
+
+
+def _touch_point(target: Locator) -> dict[str, float]:
+    """Where the middle of something is, as a pointer sees it, once it has settled."""
+    box = settled(target)
+    return {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2}
+
+
+_TOUCH = """(el, [kind, point, buttons]) => el.dispatchEvent(new PointerEvent(kind, {
+    bubbles: true, cancelable: true, composed: true, pointerType: 'touch',
+    pointerId: 1, isPrimary: true, button: 0, buttons,
+    clientX: point.x, clientY: point.y}))"""
+
+
+def _touch(target: Locator, kind: str, point: dict[str, float], buttons: int) -> None:
+    """Sends one pointer event of a finger's, at a point."""
+    target.evaluate(_TOUCH, [kind, point, buttons])
+
+
+def _long_press(page: Page, target: Locator, hold: int = 550) -> None:
+    """Holds a finger on something, still, as a phone's long press is."""
+    point = _touch_point(target)
+    _touch(target, "pointerdown", point, 1)
+    page.wait_for_timeout(hold)
+    _touch(target, "pointerup", point, 0)
+
+
+def _folder(page: Page, project: Path) -> Locator:
+    """The workspace of the project, in the sidebar, which has a menu of its own."""
+    folder = page.locator(
+        f"[data-hmz=workspace][data-path='{project.resolve()}'] .side-folder"
+    )
+    expect(folder).to_be_visible()
+    settled(folder)
+    return folder
+
+
+def test_a_long_press_opens_what_a_right_click_opens(
+    project: Path, engine: str
+) -> None:
+    """A finger held on a thing opens its menu, as a phone's long press must."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        _long_press(page, folder)
+        menu = page.locator(".popover.context")
+        expect(menu).to_be_visible()
+        expect(menu.locator(".context-head")).to_have_text(str(project.resolve()))
+
+
+def test_a_long_press_that_moves_first_opens_nothing(
+    project: Path, engine: str
+) -> None:
+    """A finger that slides first, as scrolling one does, leaves the menu closed."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        point = _touch_point(folder)
+        _touch(folder, "pointerdown", point, 1)
+        page.wait_for_timeout(100)
+        _touch(folder, "pointermove", {"x": point["x"] + 40, "y": point["y"]}, 1)
+        page.wait_for_timeout(500)
+        expect(page.locator(".popover.context")).to_have_count(0)
+        _touch(folder, "pointerup", point, 0)
+
+
+def test_a_long_press_that_scrolls_first_opens_nothing(
+    project: Path, engine: str
+) -> None:
+    """A finger that scrolls first, as reading a list, leaves the menu closed."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        point = _touch_point(folder)
+        _touch(folder, "pointerdown", point, 1)
+        page.wait_for_timeout(100)
+        folder.evaluate("(el) => el.dispatchEvent(new Event('scroll'))")
+        page.wait_for_timeout(500)
+        expect(page.locator(".popover.context")).to_have_count(0)
+        _touch(folder, "pointerup", point, 0)
+
+
+def test_a_scroll_elsewhere_leaves_the_hold_its_menu(
+    project: Path, engine: str
+) -> None:
+    """A list scrolling elsewhere, as the thread follows an answer, is not the finger's."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        point = _touch_point(folder)
+        _touch(folder, "pointerdown", point, 1)
+        page.locator("[data-hmz=page]").evaluate(
+            "(el) => el.dispatchEvent(new Event('scroll'))"
+        )
+        page.wait_for_timeout(550)
+        expect(page.locator(".popover.context")).to_be_visible()
+        _touch(folder, "pointerup", point, 0)
+
+
+def test_a_scroll_elsewhere_after_the_menu_opens_keeps_its_lift_eaten(
+    project: Path, engine: str
+) -> None:
+    """The swallow is the lift's to settle: a scroll elsewhere does not free the click."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        point = _touch_point(folder)
+        _touch(folder, "pointerdown", point, 1)
+        page.wait_for_timeout(550)
+        expect(page.locator(".popover.context")).to_be_visible()
+        page.locator("[data-hmz=page]").evaluate(
+            "(el) => el.dispatchEvent(new Event('scroll'))"
+        )
+        outcome = folder.evaluate(_LIFT, point)
+        assert outcome == {"afterLift": True, "afterTap": False}
+
+
+_COUNT_MENUS = """() => {
+    window.__menus = new Set()
+    new MutationObserver((records) => {
+        for (const one of records)
+            for (const node of one.addedNodes)
+                if (node.nodeType === 1) {
+                    const menu = node.matches('.popover.context')
+                        ? node : node.querySelector('.popover.context')
+                    if (menu) window.__menus.add(menu)
+                }
+    }).observe(document.body, {childList: true, subtree: true})
+}"""
+
+_FOCUS_AND_CONTEXTMENU = """(el, [x, y]) => {
+    el.focus()
+    el.dispatchEvent(new PointerEvent('contextmenu', {
+        bubbles: true, cancelable: true, composed: true, pointerType: 'touch',
+        pointerId: 1, isPrimary: true, button: 0, buttons: 0,
+        clientX: x, clientY: y}))
+}"""
+
+_LIFT_CLICKS_ITEM = """(el, point) => {
+    el.dispatchEvent(new PointerEvent('pointerup', {
+        bubbles: true, cancelable: true, composed: true, pointerType: 'touch',
+        pointerId: 1, isPrimary: true, button: 0, buttons: 0,
+        clientX: point.x, clientY: point.y}))
+    const item = [...document.querySelectorAll('.popover.context [role=menuitem]')]
+        .find((one) => one.textContent.includes('Copy path'))
+    item.click()
+    return Boolean(document.querySelector('.popover.context'))
+}"""
+
+_TAP_ITEM = """() => {
+    const item = [...document.querySelectorAll('.popover.context [role=menuitem]')]
+        .find((one) => one.textContent.includes('Copy path'))
+    const box = item.getBoundingClientRect()
+    const at = {x: box.x + box.width / 2, y: box.y + box.height / 2}
+    const send = (kind, buttons) => item.dispatchEvent(new PointerEvent(kind, {
+        bubbles: true, cancelable: true, composed: true, pointerType: 'touch',
+        pointerId: 2, isPrimary: true, button: 0, buttons,
+        clientX: at.x, clientY: at.y}))
+    send('pointerdown', 1)
+    send('pointerup', 0)
+    item.click()
+    return Boolean(document.querySelector('.popover.context'))
+}"""
+
+
+def test_a_hold_keeps_its_menu_when_the_press_moves_focus_and_contextmenu(
+    project: Path, engine: str
+) -> None:
+    """The focus a long press moves into the pressed control does not close the hold's menu."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        control = folder.locator(".side-toggle")
+        point = _touch_point(control)
+        page.evaluate(_COUNT_MENUS)
+        _touch(control, "pointerdown", point, 1)
+        menu = page.locator(".popover.context")
+        expect(menu).to_be_visible()
+        # The browser's long press moves the focus to the pressed button, then raises contextmenu;
+        # the menu keeps the focus, without a ring.
+        control.evaluate(_FOCUS_AND_CONTEXTMENU, [point["x"], point["y"]])
+        expect(menu).to_be_visible()
+        first = menu.get_by_role("menuitem").first
+        expect(first).to_be_focused()
+        assert not first.evaluate("(el) => el.matches(':focus-visible')")
+        # The lift's click is eaten; the menu stays, and the next tap chooses its item.
+        assert control.evaluate(_LIFT_CLICKS_ITEM, point) is True
+        expect(menu).to_be_visible()
+        assert control.evaluate(_TAP_ITEM) is False
+        expect(menu).to_have_count(0)
+        assert page.evaluate("window.__menus.size") == 1
+
+
+def test_arrow_down_and_enter_choose_new_epic_after_the_press_moves_focus(
+    project: Path, engine: str
+) -> None:
+    """After the press moves the focus, the menu keeps the keys: ArrowDown then Enter chooses."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        control = folder.locator(".side-toggle")
+        point = _touch_point(control)
+        _touch(control, "pointerdown", point, 1)
+        menu = page.locator(".popover.context")
+        expect(menu).to_be_visible()
+        control.evaluate(_FOCUS_AND_CONTEXTMENU, [point["x"], point["y"]])
+        expect(menu.get_by_role("menuitem").first).to_be_focused()
+        # Lift, wait out the guard, and walk the menu with the keys.
+        _touch(control, "pointerup", point, 0)
+        page.wait_for_timeout(300)
+        page.keyboard.press("ArrowDown")
+        expect(menu.get_by_role("menuitem", name="New epic here")).to_be_focused()
+        page.keyboard.press("Enter")
+        page.wait_for_url(re.compile(r"#/new\?workspace="))
+        expect(menu).to_have_count(0)
+
+
+def test_enter_after_a_lift_that_made_no_click_chooses_the_item(
+    project: Path, engine: str
+) -> None:
+    """A key pressed after a silent lift settles the guard: Enter chooses the focused item."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        control = folder.locator(".side-toggle")
+        point = _touch_point(control)
+        _touch(control, "pointerdown", point, 1)
+        menu = page.locator(".popover.context")
+        expect(menu).to_be_visible()
+        _touch(control, "pointerup", point, 0)
+        page.keyboard.press("Enter")
+        expect(menu).to_have_count(0)
+
+
+def test_a_contextmenu_before_the_hold_timer_completes_the_hold(
+    project: Path, engine: str
+) -> None:
+    """An early contextmenu opens the hold's menu once, and a lift right after keeps it."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        control = folder.locator(".side-toggle")
+        point = _touch_point(control)
+        page.evaluate(_COUNT_MENUS)
+        _touch(control, "pointerdown", point, 1)
+        page.wait_for_timeout(150)
+        control.evaluate(_FOCUS_AND_CONTEXTMENU, [point["x"], point["y"]])
+        # Lifted right after, before the hold's timer would have fired.
+        assert control.evaluate(_LIFT_CLICKS_ITEM, point) is True
+        menu = page.locator(".popover.context")
+        expect(menu).to_be_visible()
+        page.wait_for_timeout(600)
+        expect(menu).to_be_visible()
+        assert control.evaluate(_TAP_ITEM) is False
+        expect(menu).to_have_count(0)
+        assert page.evaluate("window.__menus.size") == 1
+
+
+def test_escape_still_closes_a_hold_menu(project: Path, engine: str) -> None:
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        control = folder.locator(".side-toggle")
+        point = _touch_point(control)
+        _touch(control, "pointerdown", point, 1)
+        menu = page.locator(".popover.context")
+        expect(menu).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(menu).to_have_count(0)
+        _touch(control, "pointerup", point, 0)
+
+
+def test_a_right_click_menu_closes_when_focus_moves_to_the_headings_button(
+    project: Path, engine: str
+) -> None:
+    with served() as site, opened(site, engine=engine) as page:
+        folder = _folder(page, project)
+        folder.click(button="right")
+        menu = page.locator(".popover.context")
+        expect(menu).to_be_visible()
+        folder.locator(".side-sort").focus()
+        expect(menu).to_have_count(0)
+
+
+def test_a_long_press_on_text_keeps_the_browsers_own_menu(
+    project: Path, engine: str
+) -> None:
+    """A finger held on what is read leaves the browser to select and offer its menu."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        go(page, "/new?flow=chat")
+        composer = page.locator("[data-hmz=composer-text]")
+        _long_press(page, composer)
+        expect(page.locator(".popover.context")).to_have_count(0)
+
+
+_LIFT = """(el, point) => new Promise((done) => {
+    el.dispatchEvent(new PointerEvent('pointerup', {
+        bubbles: true, cancelable: true, composed: true, pointerType: 'touch',
+        pointerId: 1, isPrimary: true, button: 0, buttons: 0,
+        clientX: point.x, clientY: point.y}))
+    const item = [...document.querySelectorAll('.popover.context [role=menuitem]')]
+        .find((one) => one.textContent.includes('Copy path'))
+    item.click()
+    const afterLift = Boolean(document.querySelector('.popover.context'))
+    setTimeout(() => {
+        item.click()
+        done({afterLift, afterTap: Boolean(document.querySelector('.popover.context'))})
+    }, 300)
+})"""
+
+
+def test_the_lift_of_a_long_press_does_not_choose_an_item(
+    project: Path, engine: str
+) -> None:
+    """The click a lifting finger makes is eaten; the tap after it is the user's own."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        point = _touch_point(folder)
+        _touch(folder, "pointerdown", point, 1)
+        page.wait_for_timeout(550)
+        expect(page.locator(".popover.context")).to_be_visible()
+        outcome = folder.evaluate(_LIFT, point)
+        assert outcome == {"afterLift": True, "afterTap": False}
+
+
+def test_a_long_hold_still_eats_the_click_its_lift_makes(
+    project: Path, engine: str
+) -> None:
+    """However long the finger stays, the click its lift makes does not choose an item."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        point = _touch_point(folder)
+        _touch(folder, "pointerdown", point, 1)
+        page.wait_for_timeout(2500)
+        expect(page.locator(".popover.context")).to_be_visible()
+        outcome = folder.evaluate(_LIFT, point)
+        assert outcome == {"afterLift": True, "afterTap": False}
+
+
+_NO_LIFT_CLICK = """(el, point) => {
+    el.dispatchEvent(new PointerEvent('pointerup', {
+        bubbles: true, cancelable: true, composed: true, pointerType: 'touch',
+        pointerId: 1, isPrimary: true, button: 0, buttons: 0,
+        clientX: point.x, clientY: point.y}))
+    const item = [...document.querySelectorAll('.popover.context [role=menuitem]')]
+        .find((one) => one.textContent.includes('Copy path'))
+    const box = item.getBoundingClientRect()
+    const at = {x: box.x + box.width / 2, y: box.y + box.height / 2}
+    const send = (kind, buttons) => item.dispatchEvent(new PointerEvent(kind, {
+        bubbles: true, cancelable: true, composed: true, pointerType: 'touch',
+        pointerId: 2, isPrimary: true, button: 0, buttons,
+        clientX: at.x, clientY: at.y}))
+    send('pointerdown', 1)
+    send('pointerup', 0)
+    item.click()
+    return Boolean(document.querySelector('.popover.context'))
+}"""
+
+
+def test_a_tap_right_after_a_lift_that_made_no_click_chooses_the_item(
+    project: Path, engine: str
+) -> None:
+    """A lift that makes no click leaves the next press its own click to choose with."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        point = _touch_point(folder)
+        _touch(folder, "pointerdown", point, 1)
+        page.wait_for_timeout(550)
+        expect(page.locator(".popover.context")).to_be_visible()
+        still_open = folder.evaluate(_NO_LIFT_CLICK, point)
+        assert still_open is False
+
+
+def test_a_click_while_the_finger_rests_chooses_the_item(
+    project: Path, engine: str
+) -> None:
+    """The swallow is for the lift's click; a click while the finger still rests is the user's."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        point = _touch_point(folder)
+        _touch(folder, "pointerdown", point, 1)
+        menu = page.locator(".popover.context")
+        expect(menu).to_be_visible()
+        menu.get_by_role("menuitem", name="Collapse").evaluate("(el) => el.click()")
+        expect(menu).to_have_count(0)
+        _touch(folder, "pointerup", point, 0)
+
+
+def test_a_menu_opened_by_the_keyboard_stands_by_its_thing_focused(
+    project: Path, engine: str
+) -> None:
+    """The menu key opens the menu under the thing, its first item showing the focus ring."""
+    if engine == "webkit":
+        pytest.skip("WebKit raises no contextmenu for the menu key")
+    with served() as site, opened(site, engine=engine) as page:
+        folder = _folder(page, project)
+        folder.locator(".side-toggle").focus()
+        page.keyboard.press("ContextMenu")
+        menu = page.locator(".popover.context")
+        expect(menu).to_be_visible()
+        first = menu.get_by_role("menuitem").first
+        expect(first).to_be_focused()
+        assert first.evaluate("(el) => el.matches(':focus-visible')")
+        box = menu.bounding_box()
+        at = folder.bounding_box()
+        assert box is not None
+        assert at is not None
+        assert box["y"] >= at["y"] + at["height"] or box["y"] + box["height"] <= at["y"]
+
+
+def test_a_long_pressed_menu_fits_a_320_pixel_phone(project: Path, engine: str) -> None:
+    """A menu opened by a held finger is drawn whole within a 320-pixel window."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        go(page, "/new?flow=chat")
+        page.set_viewport_size({"width": 320, "height": 568})
+        page.locator(".bar-side").click()
+        expect(page.locator(".app")).to_have_class(re.compile(r"\bside-open\b"))
+        page.wait_for_timeout(250)
+        folder = _folder(page, project)
+        _long_press(page, folder)
+        menu = page.locator(".popover.context")
+        expect(menu).to_be_visible()
+        _whole(page, menu)
 
 
 def test_a_workdir_says_its_whole_path_on_hover_and_offers_it_on_a_right_click(

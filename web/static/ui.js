@@ -6,9 +6,11 @@
 // of the page, clear of what is typed.
 
 import { h, icon } from './dom.js'
+import { HOLD } from './hold.js'
 import { t } from './i18n.js'
 import { chain, closed, opened, tipping } from './layers.js'
 import { EDGE, GAP, enter, place } from './shell.js'
+import { manages } from './swipe.js'
 
 /** What each thing right-clicked offers, made as it is clicked. */
 const menus = new WeakMap()
@@ -139,13 +141,13 @@ function readable(target) {
  *   `anchor`, the button; `of`, the thing whose menu it is; `x` and `y`, where the pointer
  *   was; `keyed`, whether a key asked for it.
  */
-function open(items, { x = 0, y = 0, kind = '', anchor = null, of = null, back = null, keyed = false }) {
+function open(items, { x = 0, y = 0, kind = '', anchor = null, of = null, back = null, keyed = false, keep = null }) {
   const made = items().filter((one) => one !== null && one !== false && one !== undefined)
   if (!made.length) return false
   const menu = h('div', { class: ['popover context', kind], role: 'menu' })
   // The focus goes back, as it closes, to whatever held it as it opened.
   const held = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
-  const layer = { node: menu, anchor, over: of, back: back ?? (anchor ? null : held), close }
+  const layer = { node: menu, anchor, over: of, back: back ?? (anchor ? null : held), close, keep }
   function close() {
     if (shown !== layer) return
     const within = menu.contains(document.activeElement)
@@ -198,6 +200,17 @@ function open(items, { x = 0, y = 0, kind = '', anchor = null, of = null, back =
   return true
 }
 
+/** Opens what is offered at `target`, where it has a menu of its own. */
+function offer(target, x, y, keyed = false) {
+  // The thing nearest the pointer that has a menu of its own.
+  let at = target
+  while (at && !menus.has(at)) at = at.parentElement
+  if (!at || (readable(target) && String(getSelection()))) return false
+  const box = at.getBoundingClientRect()
+  const { items, kind } = menus.get(at)
+  return open(items, { x: x || box.left + 8, y: y || box.bottom, kind, of: at, keyed })
+}
+
 document.addEventListener('contextmenu', (event) => {
   const target = event.target instanceof Element ? event.target : null
   if (!target) return
@@ -207,18 +220,127 @@ document.addEventListener('contextmenu', (event) => {
     if (!readable(target)) event.preventDefault()
     return
   }
-  // The thing nearest the pointer that has a menu of its own.
-  let at = target
-  while (at && !menus.has(at)) at = at.parentElement
-  if (at && !(readable(target) && String(getSelection()))) {
+  // A hold opens the menu itself, and a phone may raise this event for the same hold:
+  // it must not open the menu a second time. One from the holding pointer that comes before
+  // the timer completes the hold; one from any other pointer, as the menu key on what has
+  // the focus, gives the hold up and answers for its own thing.
+  if (holding) {
+    if (event.pointerId === holding.pointerId) {
+      event.preventDefault()
+      openHeld()
+      return
+    }
+    release()
+  }
+  // The contextmenu the held pointer itself raises is the hold's; another pointer's is its own.
+  if (swallow && event.pointerId === swallow.pointerId) {
     event.preventDefault()
-    const { items, kind } = menus.get(at)
-    open(items, { x: event.clientX, y: event.clientY, kind, of: at, keyed: byKey })
+    return
+  }
+  if (offer(target, event.clientX, event.clientY, byKey)) {
+    event.preventDefault()
     return
   }
   // Nothing to offer here, and nothing to read or write: the browser's menu is no app's.
   if (!readable(target)) event.preventDefault()
 })
+
+// -------------------------------------------------------- a finger held still
+
+// A phone has no right click. A finger held still on a thing opens what a right click
+// opens; moving, scrolling or lifting first gives up, so that scrolling and selecting
+// keep working, and the browser's own menu stays where there is text to read or write.
+const SLOP = 10
+let holding = null
+let swallow = null
+
+function release() {
+  if (!holding) return
+  clearTimeout(holding.timer)
+  holding = null
+}
+
+function liftSettled() {
+  swallow = null
+}
+
+function openHeld() {
+  if (!holding) return
+  const { x, y, pointerId, timer } = holding
+  clearTimeout(timer)
+  holding = null
+  // The press point's thing, as it is now: a list update may have drawn its row anew.
+  let at = document.elementFromPoint(x, y)
+  while (at && !menus.has(at)) at = at.parentElement
+  if (!at) return
+  const { items, kind } = menus.get(at)
+  const made = open(items, { x, y, kind, of: at, keyed: false, keep: (target) => {
+    if (!swallow || !(target instanceof Node)) return false
+    const under = document.elementsFromPoint(x, y).find((one) => !one.closest('.popover.context'))
+    return Boolean(under && (under === target || under.contains(target) || target.contains(under)))
+  } })
+  // The menu opens under the finger: the click its lift makes must not choose an item,
+  // where the browser makes one, and only that click. It is armed while that finger is
+  // down; the first press after it lifts is a new gesture, whose click is the user's own.
+  if (made) swallow = { pointerId, lifted: false }
+}
+
+document.addEventListener('pointerdown', (event) => {
+  release()
+  // A press after the held finger lifted is a new gesture: the lift made its click or none,
+  // and this press's click is the user's own.
+  if (swallow?.lifted) liftSettled()
+  if (!['touch', 'pen'].includes(event.pointerType) || event.button !== 0) return
+  const target = event.target instanceof Element ? event.target : null
+  if (!target || readable(target)) return
+  let at = target
+  while (at && !menus.has(at)) at = at.parentElement
+  if (!at || manages(at)) return
+  holding = { x: event.clientX, y: event.clientY, pointerId: event.pointerId,
+    timer: setTimeout(openHeld, HOLD) }
+}, true)
+
+document.addEventListener('pointermove', (event) => {
+  if (holding?.pointerId !== event.pointerId) return
+  if (Math.hypot(event.clientX - holding.x, event.clientY - holding.y) > SLOP) release()
+}, true)
+
+document.addEventListener('pointerup', (event) => {
+  if (holding?.pointerId === event.pointerId) release()
+  // A little after that finger lifts, its click -- where the browser made one -- is past,
+  // and a tap of the user's own must not be eaten.
+  if (swallow?.pointerId === event.pointerId) {
+    swallow.lifted = true
+    setTimeout(liftSettled, 150)
+  }
+}, true)
+
+document.addEventListener('pointercancel', (event) => {
+  release()
+  if (swallow?.pointerId === event.pointerId) liftSettled()
+}, true)
+document.addEventListener('scroll', (event) => {
+  // A scroll of what is under the finger gives the hold up; a list scrolling elsewhere, as
+  // the thread follows an answer, is not the finger's. The swallow is the lift's to settle.
+  if (holding && event.target instanceof Node && event.target.contains(document.elementFromPoint(holding.x, holding.y))) release()
+}, true)
+window.addEventListener('blur', () => {
+  release()
+  liftSettled()
+})
+
+document.addEventListener('click', (event) => {
+  // Only the click the lifting finger makes is eaten; a click while the finger still rests
+  // is the user's own.
+  if (!swallow?.lifted) return
+  liftSettled()
+  event.stopPropagation()
+  event.preventDefault()
+}, true)
+document.addEventListener('keydown', () => {
+  // A key pressed after the finger lifted settles the guard: the click a key makes is the user's.
+  if (swallow?.lifted) liftSettled()
+}, true)
 
 // ------------------------------------------------------------------ tips
 

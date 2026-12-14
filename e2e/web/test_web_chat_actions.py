@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from e2e.web.doubles_browser import ENGINES, Wire, go, opened, stop
+from e2e.web.doubles_browser import ENGINES, Wire, go, opened, settled, stop
 from tests.integration.doubles_core import AGENT, install, started
 from tests.integration.doubles_web import Browser, served
 
@@ -229,6 +229,156 @@ def test_a_chat_is_renamed_where_its_title_stands(
                 "Renamed in its row"
             )
             expect(title).to_have_text("Renamed in its row")
+
+
+_HOLD_TOUCH = """(el, [x, y]) => el.dispatchEvent(new PointerEvent('pointerdown', {
+    pointerId: 3, pointerType: 'touch', isPrimary: true, bubbles: true,
+    cancelable: true, button: 0, buttons: 1, clientX: x, clientY: y}))"""
+
+_LIFT_TOUCH = """([x, y]) => document.dispatchEvent(new PointerEvent('pointerup', {
+    pointerId: 3, pointerType: 'touch', isPrimary: true, bubbles: true,
+    cancelable: true, button: 0, buttons: 0, clientX: x, clientY: y}))"""
+
+
+def _hold_point(row: Locator) -> tuple[float, float]:
+    box = settled(row)
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+def test_a_hold_after_a_redraw_renames_the_row_that_is_there(
+    project: Path, engine: str
+) -> None:
+    """A list update redraws the row under the finger; the hold opens that row's menu."""
+    with served() as site:
+        name = _chatted(site, "first thing")
+        with opened(site, engine=engine, width=390, height=844, touch=True) as page:
+            go(page, f"/chats/{name}")
+            _sidebar(page, 390)
+            row = _rows(page)
+            expect(row).to_have_count(1)
+            x, y = _hold_point(row)
+            row.evaluate(_HOLD_TOUCH, [x, y])
+            # The list is drawn anew while the finger rests: the row under it is a new node.
+            page.evaluate("() => window.dispatchEvent(new Event('hmz:list'))")
+            menu = page.locator(".popover.context")
+            expect(menu).to_be_visible()
+            # The lift's click is eaten, and the next tap chooses Rename in the menu.
+            page.evaluate(_LIFT_TOUCH, [x, y])
+            page.wait_for_timeout(250)
+            menu.get_by_role("menuitem", name="Rename").click()
+            inline = page.locator("[data-hmz=sidebar] [data-hmz=title-edit]")
+            expect(inline).to_be_focused()
+            expect(inline).to_have_value("first thing")
+
+
+def test_a_scroll_of_the_list_closes_a_menu_opened_after_a_redraw(
+    project: Path, engine: str
+) -> None:
+    """The menu stands over the row there now, so a scroll of the list closes it."""
+    with served() as site:
+        name = _chatted(site, "first thing")
+        with opened(site, engine=engine, width=390, height=844, touch=True) as page:
+            go(page, f"/chats/{name}")
+            _sidebar(page, 390)
+            row = _rows(page)
+            expect(row).to_have_count(1)
+            x, y = _hold_point(row)
+            row.evaluate(_HOLD_TOUCH, [x, y])
+            page.evaluate("() => window.dispatchEvent(new Event('hmz:list'))")
+            menu = page.locator(".popover.context")
+            expect(menu).to_be_visible()
+            page.locator("[data-hmz=sidebar] .side-scroll").evaluate(
+                "(el) => el.dispatchEvent(new Event('scroll'))"
+            )
+            expect(menu).to_have_count(0)
+
+
+def test_a_menu_key_contextmenu_gives_the_hold_up_to_its_own_thing(
+    project: Path, engine: str
+) -> None:
+    """The menu key's contextmenu is the focused thing's, not the held thing's."""
+    if engine == "webkit":
+        pytest.skip("WebKit raises no contextmenu for the menu key")
+    with served() as site:
+        name = _chatted(site, "first thing")
+        with opened(site, engine=engine, width=1280, height=800, touch=True) as page:
+            go(page, f"/chats/{name}")
+            _sidebar(page, 1280)
+            folder = page.locator("[data-hmz=sidebar] .side-folder .side-toggle").first
+            folder.focus()
+            row = _rows(page)
+            expect(row).to_have_count(1)
+            x, y = _hold_point(row)
+            row.evaluate(_HOLD_TOUCH, [x, y])
+            page.wait_for_timeout(100)
+            # The menu key, before the hold's timer: its contextmenu is the folder's.
+            page.keyboard.press("ContextMenu")
+            menu = page.locator(".popover.context")
+            expect(menu).to_be_visible()
+            expect(menu.get_by_role("menuitem", name="Copy path")).to_be_visible()
+            expect(menu.get_by_role("menuitem", name="Rename")).to_have_count(0)
+            # The hold gave up: no chat menu replaces it once its timer would have fired.
+            page.wait_for_timeout(600)
+            expect(menu.get_by_role("menuitem", name="Copy path")).to_be_visible()
+            expect(menu.get_by_role("menuitem", name="Rename")).to_have_count(0)
+            page.keyboard.press("Escape")
+            expect(menu).to_have_count(0)
+            page.evaluate(_LIFT_TOUCH, [x, y])
+
+            # The focus on the held row itself: the menu key's contextmenu is that row's,
+            # opened under it with its first item focused, as on main.
+            row.focus()
+            row.evaluate(_HOLD_TOUCH, [x, y])
+            page.wait_for_timeout(100)
+            page.keyboard.press("ContextMenu")
+            expect(menu).to_be_visible()
+            first = menu.get_by_role("menuitem").first
+            expect(first).to_be_focused()
+            assert first.evaluate("(el) => el.matches(':focus-visible')")
+            box = menu.bounding_box()
+            at = row.bounding_box()
+            assert box is not None
+            assert at is not None
+            assert (
+                box["y"] >= at["y"] + at["height"]
+                or box["y"] + box["height"] <= at["y"]
+            )
+            page.wait_for_timeout(600)
+            expect(menu).to_be_visible()
+            assert page.locator(".popover.context").count() == 1
+
+
+def test_a_menu_key_or_right_click_while_a_hold_rests_opens_its_own_thing(
+    project: Path, engine: str
+) -> None:
+    """While the held finger rests, another pointer's contextmenu is its own target's."""
+    if engine == "webkit":
+        pytest.skip("WebKit raises no contextmenu for the menu key")
+    with served() as site:
+        name = _chatted(site, "first thing")
+        with opened(site, engine=engine, width=1280, height=800, touch=True) as page:
+            go(page, f"/chats/{name}")
+            _sidebar(page, 1280)
+            row = _rows(page)
+            expect(row).to_have_count(1)
+            x, y = _hold_point(row)
+            row.focus()
+            row.evaluate(_HOLD_TOUCH, [x, y])
+            menu = page.locator(".popover.context")
+            expect(menu).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(menu).to_have_count(0)
+            # The finger still rests: the menu key is another pointer's, and opens the
+            # focused row's menu.
+            page.keyboard.press("ContextMenu")
+            expect(menu).to_be_visible()
+            expect(menu.get_by_role("menuitem").first).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(menu).to_have_count(0)
+            # A mouse right-click on the folder heading is its own too, while the finger rests.
+            page.locator("[data-hmz=sidebar] .side-folder").click(button="right")
+            expect(menu).to_be_visible()
+            expect(menu.get_by_role("menuitem", name="Copy path")).to_be_visible()
 
 
 @pytest.mark.parametrize("width", _WIDTHS)

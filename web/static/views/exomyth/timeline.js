@@ -621,6 +621,12 @@ export function timeline(told) {
     const { x, y } = local(event)
     pressed = { x, y, t: tOf(x), dragging: false, gutter: x < gutter && y >= RULER }
     canvas.setPointerCapture(event.pointerId)
+    // A finger's press leaves the pointer where it pressed: what it rests on is taken as what
+    // a mouse is over, so a hold offers the span's whole menu there.
+    if (event.pointerType !== 'mouse') {
+      hover = hit(x, y)
+      draw()
+    }
   })
 
   canvas.addEventListener('pointermove', (event) => {
