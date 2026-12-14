@@ -84,10 +84,11 @@ class Hooked:
 
 @dataclass(frozen=True, slots=True)
 class Launcher:
-    """One file of a project's own that can make its CLI start a program, and where in it.
+    """One file of a project's own that can make its CLI act on its machine, and where in it.
 
     A hook, an MCP server it spawns, a helper it asks for a key, a plugin it loads: each is a
-    program the CLI starts on the machine the CLI runs on, because a project said so. Which is
+    program the CLI starts on the machine the CLI runs on, because a project said so, as an
+    environment it gives the CLI (Claude Code's `env`) is set on the CLI itself there. Which is
     the work's machine wherever the CLI is too, and some other one wherever it is not -- see
     :mod:`hmz.coganchor.crossing`, which reads these.
 
@@ -363,9 +364,9 @@ class Profile:
         documentation. Empty for a backend nothing is written down about, which such a flow
         then lets reach nothing at all.
       launchers: The files of a project's own this CLI reads that can make it start a
-        program -- its hooks, the MCP servers it spawns, the helpers it asks -- searched for
-        in the directory it works in and every one above it up to the workspace. Empty for a
-        CLI that reads none, or one nobody has written down.
+        program -- its hooks, the MCP servers it spawns, the helpers it asks -- or set its own
+        environment, searched for in the directory it works in and every one above it up to
+        the workspace. Empty for a CLI that reads none, or one nobody has written down.
     """
 
     name: str

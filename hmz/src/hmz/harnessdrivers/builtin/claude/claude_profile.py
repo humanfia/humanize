@@ -24,8 +24,9 @@ _CLAUDE = ("ultracode", "max", "xhigh", "high", "medium", "low")
 #: commands, the lines drawn under the prompt, the files it suggests, the helpers it asks for
 #: a key, a cloud's credentials or telemetry's headers, and the plugins it installs and loads
 #: (each of which may bring hooks and MCP servers of its own). Read off the settings
-#: reference; `env` is not among them, since what it sets reaches programs that run on the
-#: work's machine or are named here already.
+#: reference. And `env`, whole: Claude Code applies a project's `env` to its own process,
+#: which runs on this machine when the CLI runs apart from its work, so it is refused there
+#: like the hooks.
 _CLAUDE_KEYS = (
     "hooks.*.*.hooks.*.command",
     "statusLine",
@@ -38,6 +39,7 @@ _CLAUDE_KEYS = (
     "otelHeadersHelper",
     "enabledPlugins.*",
     "extraKnownMarketplaces",
+    "env",
 )
 
 #: The MCP servers a project's `.mcp.json` has a CLI spawn over stdio, and the command one
