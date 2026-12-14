@@ -62,10 +62,12 @@ from hmz.runtime import telemetry
 from hmz.runtime.epic import (
     CHATTED,
     JOURNAL,
+    MANIFEST,
     RESUME,
     SESSIONS,
     TRACES,
     chatted,
+    checked_event_paths,
     journal,
     logs,
     note,
@@ -74,6 +76,7 @@ from hmz.runtime.epic import (
     sessions,
     tree,
     under,
+    where,
 )
 
 if TYPE_CHECKING:
@@ -95,9 +98,6 @@ __all__ = [
     "unpacked",
 ]
 
-
-#: What the archive says about itself.
-MANIFEST = "manifest.json"
 
 #: What a transcript goes in, for the caller that has one to hand in. There is none in a
 #: bundle asked for of a run out of `/epics` or from a command line: a run in that list may be
@@ -218,16 +218,24 @@ def unpacked(epic: Path, into: Path) -> dict[str, Any]:
       The manifest, as it was written there.
 
     Raises:
-      ValueError: For a directory holding no run.
+      ValueError: For a directory holding no run, or a destination outside the backup.
       OSError: Where what is under `into` cannot be written.
     """
     ran = read(epic)
     if ran is None:
         raise ValueError(f"{epic} is not a run")
 
-    def copies(name: str, source: Path, struck: Sequence[str]) -> bool:
-        to = into / name
+    root = into.resolve()
+
+    def destination(name: str) -> Path:
+        to = (root / name).resolve()
+        if not to.is_relative_to(root):
+            raise ValueError(f"{name!r} is outside the backup directory {into}")
         to.parent.mkdir(parents=True, exist_ok=True)
+        return to
+
+    def copies(name: str, source: Path, struck: Sequence[str]) -> bool:
+        to = destination(name)
         # A line at a time, for the reason an archive is: a nine-hour run's log is big. One
         # that goes while it is read is left out, as an archive leaves it.
         try:
@@ -243,8 +251,7 @@ def unpacked(epic: Path, into: Path) -> dict[str, Any]:
         return True
 
     def puts(name: str, data: bytes) -> None:
-        (into / name).parent.mkdir(parents=True, exist_ok=True)
-        (into / name).write_bytes(data)
+        destination(name).write_bytes(data)
 
     return cast("dict[str, Any]", json.loads(_writes(epic, ran, None, copies, puts)))
 
@@ -455,6 +462,7 @@ def _places(
     try:
         fills(beside)
         epic = beside / name
+        _rehomed(epic)
         _settle(epic, beside)
         if not chat and chatted(epic):
             # A chat an earlier hmz kept as an epic is a chat here, its record as it was
@@ -555,14 +563,16 @@ def _settle(epic: Path, beside: Path) -> None:
       epic: The epic, read out of the bundle.
       beside: Somewhere to put what the bundle filed while it is being moved.
     """
+    staged = epic / SESSIONS
+    if not staged.is_dir():
+        return
     filed = beside / f".{SESSIONS}"
-    if (epic / SESSIONS).is_dir():
-        (epic / SESSIONS).rename(filed)
-    _rehomed(epic)
+    staged.rename(filed)
+    root = epic.resolve()
     for one in sessions(epic):
         source = filed / one.name
-        target = (epic / (one.where or f"{SESSIONS}/{one.name}")).resolve()
-        if not source.is_dir() or not target.is_relative_to(epic.resolve()):
+        target = where(epic, one).resolve()
+        if not source.is_dir() or not target.is_relative_to(root):
             continue
         for found in sorted(source.rglob("*")):
             if found.is_file():
@@ -572,7 +582,7 @@ def _settle(epic: Path, beside: Path) -> None:
 
 
 def _rehomed(epic: Path) -> None:
-    """Rewrites each line saying a session stayed in another machine's home to say the epic.
+    """Checks all staged records, rehoming absolute session paths before any files move.
 
     Args:
       epic: The epic, read out of the bundle.
@@ -580,12 +590,16 @@ def _rehomed(epic: Path) -> None:
     for record in records(epic):
         lines = record.read_text(encoding="utf-8", errors="replace").splitlines()
         record.write_text(
-            "".join(f"{_rehome(one)}\n" for one in lines), encoding="utf-8"
+            "".join(f"{_rehome(record, one)}\n" for one in lines), encoding="utf-8"
         )
 
 
-def _rehome(line: str) -> str:
-    """One line of a record, rewritten where it says a session stayed in a CLI's own home."""
+def _rehome(record: Path, line: str) -> str:
+    """One line of a record, rewritten where it says a session stayed in a CLI's own home.
+
+    Raises:
+      ValueError: If the event contains an invalid path field.
+    """
     try:
         said = json.loads(line)
     except ValueError:
@@ -593,12 +607,10 @@ def _rehome(line: str) -> str:
     if not isinstance(said, dict):
         return line
     held = cast("dict[str, Any]", said)
-    if (
-        held.get("event") != "opened"
-        or not Path(str(held.get("where") or "")).is_absolute()
-    ):
+    session = checked_event_paths(record, held, imported=True)
+    if session is None or session.where == held.get("where", ""):
         return line
-    return json.dumps(held | {"where": f"{SESSIONS}/{held.get('backend') or ''}"})
+    return json.dumps(held | {"where": session.where})
 
 
 def logged(epic: Path) -> dict[str, dict[str, Path]]:

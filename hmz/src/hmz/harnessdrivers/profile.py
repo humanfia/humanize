@@ -16,6 +16,7 @@ Nothing here imports anything of Humanize's but the accounts' types.
 from __future__ import annotations
 
 import base64
+import glob
 import os
 import re
 from dataclasses import dataclass
@@ -452,13 +453,22 @@ class Profile:
         Returns:
           `logs` with that id written in, spelled the way this backend names it on disk --
           as it is, or in URL-safe base64 with no padding where :attr:`encodes` says so.
+          An ID that cannot name a file component in that spelling has no log glob.
         """
         spelled = (
             base64.urlsafe_b64encode(ident.encode()).decode().rstrip("=")
             if self.encodes
             else ident
         )
-        return tuple(pattern.format(ident=spelled) for pattern in self.logs)
+        if (
+            spelled in {"", ".", ".."}
+            or "\0" in spelled
+            or Path(spelled).name != spelled
+        ):
+            return ()
+        # A literal POSIX backslash needs to match in both pathlib and find -path.
+        literal = glob.escape(spelled).replace("\\", r"[\\]")
+        return tuple(pattern.format(ident=literal) for pattern in self.logs)
 
     def directory(self, environment: Mapping[str, str] | None = None) -> Path:
         """Where this backend keeps its state and its logs, wherever it has been moved to.
