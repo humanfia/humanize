@@ -246,11 +246,11 @@ impl Road {
         }
     }
 
-    /// Whether [`Road::cache`] and [`Road::mirrors`] have to be checked to be the far side's
-    /// user's alone before anything goes in them: a docker target naming a `user`, and an
-    /// `exec://` target saying `owned=1`.
+    /// Whether [`Road::cache`] has to be checked to be the far side's user's alone before
+    /// coganchor goes in it: every container's, its `/tmp` being shared by all of its users,
+    /// and an `exec://` target's saying `owned=1`.
     pub fn owned(&self) -> bool {
-        (self.target.scheme == "docker" && !self.user().is_empty()) || self.said("owned").is_some()
+        matches!(self.target.scheme.as_str(), "docker" | APPLE) || self.said("owned").is_some()
     }
 
     /// The uid a docker target's `user` names, or "".
