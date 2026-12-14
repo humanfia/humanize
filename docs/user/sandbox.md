@@ -111,7 +111,7 @@ Where the agent's CLI runs decides where the fences run. The flow chooses it for
 
 ### A project's own programs
 
-Projects can configure their CLI to start programs like hooks, MCP servers, plugins, or key helpers. The CLI runs these programs on its own host machine. If the CLI runs on a different machine than the work, it would start the project's programs on a machine that never agreed to run them. Humanize refuses the session and lists the offending files and keys, such as `.codex/config.toml: hooks`. To fix this, install the CLI on the machine with the work so it runs there, or remove those entries from the project.
+Projects can configure their CLI to start programs like hooks, MCP servers, plugins, or key helpers. The CLI runs these programs on its own host machine. If the CLI runs on a different machine than the work, it would start the project's programs on a machine that never agreed to run them. The `env` of Claude Code's project settings counts too: Claude Code applies it to its own process, which runs on the CLI's machine, so a project's `env` is refused there like hooks. Humanize refuses the session and lists the offending files and keys, such as `.codex/config.toml: hooks`. To fix this, install the CLI on the machine with the work so it runs there, or remove those entries from the project.
 
 ## Good to know
 

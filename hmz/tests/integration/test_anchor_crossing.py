@@ -84,8 +84,13 @@ def _supervised(project: Path) -> Placement:
             {"mcpServers": {"db": {"command": "db-mcp", "args": []}}},
             ".mcp.json: mcpServers.*.command",
         ),
+        (
+            ".claude/settings.local.json",
+            {"env": {"EXAMPLE_FLAG": "1"}},
+            ".claude/settings.local.json: env",
+        ),
     ],
-    ids=["hooks", "stdio-mcp"],
+    ids=["hooks", "stdio-mcp", "env"],
 )
 async def test_a_supervised_cli_is_refused_a_project_that_would_start_programs_here(
     project: Path, path: str, content: dict[str, Any], named: str
@@ -106,7 +111,9 @@ async def test_a_supervised_cli_opens_on_a_project_that_starts_nothing(
     project: Path,
 ) -> None:
     (project / "real" / ".claude").mkdir()
-    (project / "real" / ".claude" / "settings.json").write_text('{"model": "opus"}')
+    (project / "real" / ".claude" / "settings.json").write_text(
+        '{"model": "opus", "env": {}}'
+    )
     (project / "real" / ".mcp.json").write_text(
         '{"mcpServers": {"web": {"type": "http", "url": "https://example.com"}}}'
     )

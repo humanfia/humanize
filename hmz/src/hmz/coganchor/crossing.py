@@ -1,8 +1,9 @@
-"""A project's own configuration that would start programs on a machine that is not its own.
+"""A project's own configuration that would act on a machine that is not its own.
 
 A CLI reads settings out of the project it works in, and some of them are programs: a hook, an
 MCP server it spawns, a helper it asks for a key, a plugin it loads. The CLI starts each of
-them where the CLI itself runs. Run on the work's own machine -- here for work here, on the
+them where the CLI itself runs, and sets an environment a project gives it (Claude Code's
+`env`) on itself there. Run on the work's own machine -- here for work here, on the
 target for a native turn, or under a harness put on the target itself -- that is the machine
 the project is on, and starting what the project names is what that project already asked of
 its own machine. Run anywhere else -- here, in a mirror of work on another machine, or under a
@@ -174,22 +175,25 @@ def refuse(
     if said:
         raise NotImplementedError(
             f"{cli} runs on another machine than its work on {config.target}, and the "
-            f"project's own configuration there would have it start programs on {cli}'s "
-            f"machine rather than the work's: {'; '.join(said)}. Run it natively on "
-            f"{config.target}, or take those out of the project"
+            f"project's own configuration there would have it start programs or set its "
+            f"own environment on {cli}'s machine rather than the work's: "
+            f"{'; '.join(said)}. Run it natively on {config.target}, or take those out of "
+            f"the project"
         )
 
 
 def _upward(where: str, workspace: str) -> list[str]:
     """`where` and every directory above it up to `workspace`; none outside it."""
-    if where != workspace and not where.startswith(workspace + os.sep):
+    # By whole components, which holds every directory under a workspace of `/` and reads a
+    # leading `//` as `/`, as the target does; spelled from the workspace, as it was exported.
+    below = os.path.relpath(where, workspace)
+    if below == os.pardir or below.startswith(os.pardir + os.sep):
         return []
-    found_: list[str] = []
-    while True:
-        found_.append(where)
-        if where == workspace:
-            return found_
-        where = os.path.dirname(where)  # noqa: PTH120
+    parts = [] if below == os.curdir else below.split(os.sep)  # noqa: PTH206
+    return [
+        os.path.join(workspace, *parts[:depth])  # noqa: PTH118
+        for depth in range(len(parts), -1, -1)
+    ]
 
 
 def _parsed(path: str, content: bytes) -> Any:
