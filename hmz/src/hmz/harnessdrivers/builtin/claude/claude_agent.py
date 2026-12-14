@@ -2202,6 +2202,7 @@ class ClaudeCodeSession(StreamSessionBase):
           ValueError: If `cwd` is outside the workspace the agent's turns land in.
         """
         import filecmp
+        import glob
 
         from hmz import atomic
         from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
@@ -2225,9 +2226,10 @@ class ClaudeCodeSession(StreamSessionBase):
         assert kept is not None  # noqa: S101 -- Claude's home is always known
         projects = kept / "projects"
         name = f"{self.id}.jsonl"
+        literal = glob.escape(name)
         found: Path | None
         if (recalled := self._recalled_from) is not None:
-            copies = list(recalled.glob(f"projects/*/{name}"))
+            copies = list(recalled.glob(f"projects/*/{literal}"))
             longest = max(copies, key=lambda one: one.stat().st_size, default=None)
             found = None if longest is None else projects / longest.parent.name / name
         else:
@@ -2240,7 +2242,7 @@ class ClaudeCodeSession(StreamSessionBase):
                     if (kept := projects / _project(spelled) / name).is_file()
                 ),
                 None,
-            ) or next(projects.glob(f"*/{name}"), None)
+            ) or next(projects.glob(f"*/{literal}"), None)
         if found is None or not found.is_file():
             raise RuntimeError(f"claude: no conversation {self.id} under {projects}")
         for spelled in run(cwd):

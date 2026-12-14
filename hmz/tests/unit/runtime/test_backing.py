@@ -8,6 +8,7 @@ import socket
 import subprocess
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -95,6 +96,26 @@ def test_an_epic_is_committed_and_pushed_and_says_so(git: Git, ran: Path) -> Non
     assert said is not None
     assert said.backed["lab"]["ok"] is True
     assert said.backed["lab"]["why"] == "manual"
+
+
+def test_a_linked_backup_destination_is_refused_before_cleanup(
+    git: Git, ran: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = machine() / "backup" / LAB.name / backing.where(ran)
+    destination.parent.parent.mkdir(parents=True)
+    destination.parent.symlink_to(tmp_path, target_is_directory=True)
+    cleanup = Mock()
+    monkeypatch.setattr(shutil, "rmtree", cleanup)
+
+    backing.push(ran, [LAB.name], "manual")
+
+    assert backing.wait(10)
+    said = read(ran)
+    assert said is not None
+    assert said.backed[LAB.name]["ok"] is False
+    assert backing.where(ran) in said.backed[LAB.name]["error"]
+    cleanup.assert_not_called()
+    assert not (tmp_path / ran.name).exists()
 
 
 def test_a_push_refused_twice_is_said_with_no_credential_in_it(
