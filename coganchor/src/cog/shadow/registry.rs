@@ -17,7 +17,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::ledger::python_json;
-use super::{from_path, normpath};
+use super::{Root, from_path, normpath};
 use crate::proto::json::{self, to_os};
 
 /// Where mirrors are recorded when nothing says otherwise: Humanize's own state, under
@@ -49,7 +49,7 @@ pub(super) fn prepare_in(
     root: &Path,
     force: bool,
     target: &str,
-) -> io::Result<()> {
+) -> io::Result<Root> {
     let record = registry_entry(registry, root);
     let shown = root.display();
     let previous = recorded_target(&record);
@@ -74,29 +74,17 @@ pub(super) fn prepare_in(
         };
         io::Error::new(kind, format!("{UNMIRRORED} {shown}: {}", strerror(why)))
     };
-    match fs::metadata(root) {
-        Err(_) => fs::create_dir_all(root).map_err(|why| unkept(&why))?,
-        Ok(info) if !info.is_dir() => {
-            return Err(io::Error::new(
-                io::ErrorKind::NotADirectory,
-                format!("{UNMIRRORED} {shown}: shadow root is not a directory"),
-            ));
-        }
-        Ok(_) => {
-            if !force && previous.is_none() {
-                let mut listing = fs::read_dir(root).map_err(|why| unkept(&why))?;
-                if listing.next().is_some() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::AlreadyExists,
-                        format!(
-                            "{shown} already contains files and is not a Humanize mirror. \
-                             Humanize replaces this directory with the target's contents and \
-                             would delete them. Use an empty directory, or pass --force."
-                        ),
-                    ));
-                }
-            }
-        }
+    // Use the same root descriptor for validation and mirror operations.
+    let held = Root::open(root).map_err(|why| unkept(&why))?;
+    if !force && previous.is_none() && !held.is_empty().map_err(|why| unkept(&why))? {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!(
+                "{shown} already contains files and is not a Humanize mirror. \
+                 Humanize replaces this directory with the target's contents and \
+                 would delete them. Use an empty directory, or pass --force."
+            ),
+        ));
     }
     if let Some(parent) = record.parent() {
         fs::create_dir_all(parent).map_err(|why| unkept(&why))?;
@@ -109,7 +97,8 @@ pub(super) fn prepare_in(
     );
     // Whole or not at all: a turn starting in this mirror reads it while another is writing
     // it, and half a record is none -- a mirror refused as somebody else's directory.
-    write_atomically(&record, said.as_bytes()).map_err(|why| unkept(&why))
+    write_atomically(&record, said.as_bytes()).map_err(|why| unkept(&why))?;
+    Ok(held)
 }
 
 /// The target the mirror was last used against, or `None` for one never recorded or whose

@@ -373,6 +373,7 @@ fn answered(plain: &Plain, seat: &Seat) -> Ended {
         argv: plain.command.clone(),
         env,
         cwd,
+        entered: None,
         stdio: seat.stdio,
         terminal: seat.terminal,
     };
