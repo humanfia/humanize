@@ -45,6 +45,9 @@ gh workflow run check.yml --ref <branch>
 ```
 
 A red `check.yml` on `main` is fixed by the next pull request, before anything else merges.
+`alert.yml` opens an issue when the newest `check.yml` run on `main` fails, a job never got a
+runner (re-run it), or the run is cancelled, such as by a job's time limit; when that run passes it
+closes the issue. Only the newest run speaks: one a newer push cancelled stays silent.
 
 ## Caches
 
