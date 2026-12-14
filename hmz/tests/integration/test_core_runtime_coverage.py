@@ -28,6 +28,7 @@ PROT = ROOT / "prot"
 PROGRAMS = {
     ROOT / "hmz" / "src" / "hmz": (
         "daemon",
+        "connector",
         "cli",
         "tui",
         "web",

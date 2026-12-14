@@ -116,39 +116,13 @@ network:
     - git+{settings:backup}  # each backup target
     - ssh://{settings:runtimes}:*  # ssh runtimes and targets, docker ssh endpoints, swarm nodes
     - docker+{settings:runtimes}  # tcp://{host}:{port}, ssh://..., a context, a Unix socket
-    - stun:stun.l.google.com:19302
-    - stun:stun1.l.google.com:19302
-    - stun:stun.cloudflare.com:3478
-    - stun:global.stun.twilio.com:3478
-    - "{settings:ice_servers}"  # STUN and TURN
-    - mqtts://broker.emqx.io:8883
-    - mqtts://broker.hivemq.com:8883
-    - mqtts://test.mosquitto.org:8886
-    - mqtts://broker-cn.emqx.io:8883
-    - udp://router.bittorrent.com:6881
-    - udp://dht.transmissionbt.com:6881
-    - udp://router.utorrent.com:6881
-    - udp://dht.libtorrent.org:25401
-    - udp://{dht:node}:*  # the Mainline DHT nodes the bootstrap nodes lead to
-    - https://delegated-ipfs.dev:443/routing/v1
-    - wss://tracker.openwebtorrent.com:443
-    - wss://tracker.webtorrent.dev:443
-    - wss://tracker.novage.com.ua:443
-    - wss://tracker.peerweb.site:443
-    - wss://relay.damus.io:443
-    - wss://nos.lol:443
-    - wss://relay.primal.net:443
-    - wss://nostr.mom:443
-    - wss://relay.snort.social:443
-    - wss://offchain.pub:443
-    - wss://relay.nostr.net:443
-    - wss://relay.nos.social:443
-    - wss://relay.coinos.io:443
   listen:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock
-    - tcp://{settings:listen}  # TLS-PSK, only while a named secret exists
-    - udp://*:*  # p2p: ICE, DTLS, SCTP, only while a named secret exists
+    - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # the sessions the network connector secured (asyncapi.yaml `ingress`); its network is prot/connector/effects.yaml's
+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock  # the same three, where the machine directory is there
+    - unix://${TMPDIR}/hmz-{uid}/ai-*.sock
+    - unix://${TMPDIR}/hmz-{uid}/ingress.sock
 
 env:
   read:
@@ -217,7 +191,7 @@ subprocess:
     - mktemp  # the private file for the csh/tcsh stdio carrier
     - rm  # unlink that file on its destination
     - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination
-    - "{python}"  # the daemon itself and its flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json)
+    - "{python}"  # the daemon itself and its flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json); and under serve, the network connector, serve's child (prot/connector/effects.yaml)
     - coganchor
     - "{harness:program}"  # each harness's CLI, as its driver's profile names it (prot/harnessdriver/effects.yaml names each built-in one's): started for a turn by the engine, and asked its version
     - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell
@@ -237,9 +211,9 @@ subprocess:
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # a flow runner dials it, says `runners.hello`, and redials once the daemon has gone
-    - "pipe:{python}"  # a flow runner says on a pipe that it runs, or why it could not
+    - "pipe:{python}"  # a flow runner says on a pipe that it runs, or why it could not; serve holds the network connector's standard input, which ends as serve does
     - signal:0  # an env driver's sharing.stale, to a machine's humanize.pid label: whether that process still exists, nothing sent
-    - signal:SIGTERM  # to a flow runner's process group, not gone 20 s after it was closed
+    - signal:SIGTERM  # to a flow runner's process group, not gone 20 s after it was closed; to serve's network connector, as serve ends
     - signal:SIGKILL  # to a flow runner's process group, not gone 20 s after that
     - signal:SIGHUP  # ignored
 

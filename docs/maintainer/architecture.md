@@ -45,6 +45,7 @@ texts), is not in it.
 | `prot/coganchor/` | the `coganchor` program: its command lines (`coganchor.1.scd`), its controller's methods (`openrpc.json`), what its nodes say to each other (`node.proto`) |
 | `prot/cli/` | one man page per command (`hmz.1.scd`, `hmz-<command>.1.scd`) |
 | `prot/web/` | every path `hmz web` serves (`openapi.yaml`) |
+| `prot/connector/` | the network connector, which `hmz daemon serve` runs as its child to listen on the network for the daemon: its effects alone; what it speaks is stated by the `tcp`, `p2p` and `ingress` servers of `prot/daemon/asyncapi.yaml` |
 | `prot/tui/`, `prot/desktop/` | the terminal interface and Humanize Desktop: their effects alone |
 | `prot/flow/` | the flow API `hmz.flows`, which a flow is written against, every public signature in `hmz/**/*.pyi`, and the `hmz.toml` of a ref to a flow, a flowverse or an env driver (`schemas/ref.schema.json`) |
 | `prot/sdk/` | the SDK `hmz.sdk`, a client of the daemon that runs flows, every public signature in `hmz/**/*.pyi` |

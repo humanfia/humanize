@@ -26,30 +26,50 @@ hmz-daemon - run, reach and install this machine's daemon, and keep its secrets
 
 *hmz daemon* takes one of *serve*, *connect*, *install*, *uninstall* and
 *secrets*; anything else is a usage error. _SPEC_ is a listener spec, _ROUTE_ a
-route and _NAME_ a secret name, as the concepts of hmz define them.
+route and _NAME_ a secret name, as the concepts of hmz define them. The daemon
+itself listens only on sockets of this machine. Its connectors carry clients
+from elsewhere to it: *connect --stdio*, and the network connector that *serve*
+runs. A daemon another command starts on demand runs no network connector: other
+machines reach this one over *tcp* or *p2p* only while *serve* runs, by hand or
+as the service *install* writes.
 
 *serve*
-	Runs this machine's daemon in the foreground, listening on its socket, on
-	every listener the setting *listen* names and on every *--listen*, until
-	*SIGINT* or *SIGTERM*; *SIGHUP* is ignored. As each listener opens it writes
-	*hmz daemon: listening on* _ROUTE_ to standard output. Refused where a
-	daemon already runs or it cannot listen. Earlier storage is left in place.
-	A migration notice may be written to the daemon log.
+	Runs this machine's daemon in the foreground until *SIGINT* or *SIGTERM*;
+	*SIGHUP* is ignored. Beside it runs the network connector, a child process
+	writing to the same standard output and error, which ends as *serve* ends,
+	however that ends; where it ends by itself, *serve* stops the daemon and
+	exits 1, for whoever runs *serve* to start both again. Refused where a
+	daemon already runs or its socket cannot be bound. Earlier storage is left
+	in place. A migration notice may be written to the daemon log.
+
+	The network connector listens on each listener the setting *listen* names,
+	opening and closing it as the setting changes, and on each *--listen*, each
+	spec once, and only while the daemon's secrets file holds a secret: it
+	opens them once one is made and closes them once none is left. As each
+	opens it writes *hmz daemon: listening on* _ROUTE_ to standard output; why
+	one is not open it writes to standard error: no secret yet, *p2p* without
+	the *p2p* extra of hmz, or a failure to open it, tried again after 1
+	second, the wait doubling up to 60. An entry of the setting that is not a
+	listener spec is skipped, and said on standard error. A client admitted by
+	TLS under one of the daemon's secrets is carried to the daemon as the
+	device that secret is named, until either ends; rotating or revoking that
+	secret ends it.
 
 *connect --stdio*
-	Carries standard input to the daemon and what the daemon answers to
-	standard output, after the line *{"hmz":"stdio/1"}*, until either side
-	ends, starting this machine's daemon where none runs. It is what an *ssh*
-	or *wsl* route runs. With *--route*, it carries the streams to the daemon
-	that route reaches, speaking the route's TLS itself; for an untrusted route
-	the first line of standard input is *{"secret": "*_SECRET_*"}* and is not
-	carried, and a missing or refused secret exits 1. *SIGINT* exits 130 at once.
+	The stdio connector. Carries standard input to the daemon and what the
+	daemon answers to standard output, after the line *{"hmz":"stdio/1"}*,
+	until either side ends, starting this machine's daemon where none runs. It
+	is what an *ssh* or *wsl* route runs. With *--route*, it carries the streams
+	to the daemon that route reaches, speaking the route's TLS itself; for an
+	untrusted route the first line of standard input is
+	*{"secret": "*_SECRET_*"}* and is not carried, and a missing or refused
+	secret exits 1. *SIGINT* exits 130 at once.
 
 *install*, *uninstall*
 	Write, enable and start, or stop, disable and remove, the login service of
 	this machine's daemon (launchd on macOS, a systemd user unit on Linux), and
 	write *hmz daemon: installed* _PATH_ or *hmz daemon: uninstalled* _PATH_ to
-	standard output. The service starts with the installing caller's locations,
+	standard output. The service runs *serve* with the installing caller's locations,
 	including which variables were unset. Refused on other systems, when a
 	location cannot be represented in the service definition, where the service
 	manager fails, and by *uninstall* where no current service is installed.
@@ -71,7 +91,8 @@ route and _NAME_ a secret name, as the concepts of hmz define them.
 # OPTIONS
 
 *--listen* _SPEC_
-	*serve*: a listener to open beside the socket. Repeatable.
+	*serve*: a listener for its network connector to open beside the
+	setting's; one that is not a listener spec is a usage error. Repeatable.
 
 *--stdio*
 	*connect*: carry standard input and output. Required.
@@ -90,7 +111,7 @@ route and _NAME_ a secret name, as the concepts of hmz define them.
 	written.
 
 *1*
-	A refusal.
+	A refusal; or *serve* whose network connector ended by itself.
 
 *2*
 	Usage error.
@@ -128,6 +149,12 @@ route and _NAME_ a secret name, as the concepts of hmz define them.
 
 _MDIR_/daemon.sock, _MDIR_/daemon.json, _MDIR_/daemon.lock, _MDIR_/daemon.log
 	The daemon's socket and state.
+
+_MDIR_/ingress.sock
+	The daemon's socket the network connector hands each client it secured to.
+
+_DATA_/secrets.json
+	The daemon's secrets, which the network connector reads and never writes.
 
 _CONFIG_/settings.toml
 	The settings *listen*, *daemons* and *ice_servers*.
