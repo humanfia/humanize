@@ -159,6 +159,8 @@ message StatReply {
 }
 
 message Entry {
+  // A single nonempty name, excluding ".", "..", slash and NUL. If any name is invalid,
+  // the cog rejects the entire listing before applying any entry.
   bytes name = 1;
   StatReply stat = 2;
 }
@@ -191,6 +193,7 @@ message SymlinkRequest {
 }
 
 message LinkRequest {
+  // The target follows a final symbolic link in this operand.
   bytes src = 1;
   bytes dst = 2;
 }
@@ -200,6 +203,7 @@ message ReadlinkReply {
 }
 
 message ChmodRequest {
+  // The target follows a final symbolic link in this operand.
   bytes path = 1;
   uint32 mode = 2;
 }
@@ -210,6 +214,7 @@ message TruncateRequest {
 }
 
 message UtimeRequest {
+  // The target follows a final symbolic link in this operand.
   bytes path = 1;
   // An absent time is kept; both absent set both to now.
   optional int64 atime_ns = 2;

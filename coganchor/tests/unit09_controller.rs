@@ -441,6 +441,9 @@ fn cog_turn(native: bool) {
     let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
     std::fs::create_dir(&ws).unwrap();
     std::fs::write(ws.join("said.txt"), b"from the target\n").unwrap();
+    // A command in the workspace can be a link to a program installed on the target. The link
+    // has the program's own name: a multicall build such as uutils runs only under it.
+    std::os::unix::fs::symlink("/bin/cat", ws.join("cat")).unwrap();
     let mut client = Client::connect(&started.socket);
     client.hello();
     // The mirror in a directory of the test's own: the workspace's path is nobody's here.
@@ -457,7 +460,7 @@ fn cog_turn(native: bool) {
         "turns.start",
         json!({
             "cog": cog,
-            "argv": ["sh", "-c", "read x; cat said.txt; echo got $x; echo m > made.txt; exit 4"],
+            "argv": ["sh", "-c", "read x; ./cat said.txt; echo got $x; echo m > made.txt; exit 4"],
         }),
     );
     client.ok(

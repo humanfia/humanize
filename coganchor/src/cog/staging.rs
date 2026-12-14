@@ -126,6 +126,12 @@ impl Staging {
         }
     }
 
+    /// The directory in which staging would create or sweep copies.
+    #[cfg(target_os = "linux")]
+    pub(super) fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// This run's directory, if one has been made.
     pub fn directory(&self) -> Option<&Path> {
         self.at.as_deref()

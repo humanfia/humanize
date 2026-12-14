@@ -143,9 +143,9 @@ pub(crate) const UNREACHED: [i32; 4] = [libc::ENOENT, libc::ENOTDIR, libc::EACCE
 /// Whether this machine opens a descriptor to grant (`O_PATH`, Linux).
 const HAS_O_PATH: bool = cfg!(target_os = "linux");
 
-/// How a directory on the way to a path a fence writes is opened: to search it, never to
-/// read it (`_SEARCH`).
-fn search() -> OFlag {
+/// How a directory on the way to a path a fence writes, or to one of a mirror, is opened: to
+/// search it, never to read it (`_SEARCH`).
+pub(crate) fn search() -> OFlag {
     #[cfg(target_os = "linux")]
     let how = OFlag::O_PATH;
     #[cfg(target_os = "macos")]

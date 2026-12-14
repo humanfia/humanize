@@ -201,7 +201,9 @@ Unless the flow chooses, and in every chat:
 
 So a CLI missing on the runtime does not fail the turn: the CLI runs on this machine instead, except on a Mac (see [Good to know](#good-to-know)). A flow can also ask for the CLI installed on the runtime, or for Humanize's CLI on another machine; such a turn fails rather than moving elsewhere.
 
-When the CLI runs on this machine for work on a runtime, Humanize keeps a local copy of the project at the same path on this machine. That local path must be empty, missing, or an earlier copy from the same host.
+When the CLI runs on this machine for work on a runtime, Humanize keeps a local copy of the project at the same path on this machine. That local path must be empty, missing, or an earlier copy from the same host. Humanize reads and updates the local copy beneath its root. If a mirror lookup would leave the copy through a link, the call fails with `EXDEV` and Humanize sends no filesystem request through that link. The link itself can still be inspected, renamed, or removed. No-follow time and mode changes on a symbolic link run locally. Creating a hard link to the symbolic link itself returns `EOPNOTSUPP`.
+
+The kernel resolves the CLI's own file calls with the CLI's permissions and any configured fence. Do not change the local copy from outside the session while a turn runs.
 
 ## What crosses to the runtime
 

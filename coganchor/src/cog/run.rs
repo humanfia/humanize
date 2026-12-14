@@ -220,7 +220,7 @@ mod supervised {
     use crate::cog::netproxy::NetProxy;
     use crate::cog::policy::head;
     use crate::cog::router::{Layout, Router, RouterConfig};
-    use crate::cog::shadow::{ShadowTree, prepare_shadow_root};
+    use crate::cog::shadow::{Root, ShadowTree, prepare_shadow_root};
     use crate::cog::statepaths;
     use crate::cog::supervisor::{Launch, Options, Supervisor};
     use crate::cog::walls::{Walls, overlay};
@@ -305,7 +305,7 @@ mod supervised {
         // not another machine, and a mirror is not refused for being told it.
         let mut destination = config.target.clone();
         destination.options.clear();
-        prepare_shadow_root(
+        let root = prepare_shadow_root(
             Path::new(&shadow_root),
             config.force,
             &destination.describe(),
@@ -326,6 +326,7 @@ mod supervised {
             home,
             &client,
             router,
+            root,
             &shadow_root,
             &started_in,
             &[redirects, maps].concat(),
@@ -341,6 +342,7 @@ mod supervised {
         home: Option<&Home>,
         client: &Arc<RemoteClient>,
         router: Arc<Router>,
+        root: Root,
         shadow_root: &str,
         started_in: &str,
         redirects: &[(String, String)],
@@ -351,10 +353,13 @@ mod supervised {
         } else {
             None
         };
+        // Shared with every other turn working in the same mirror.
+        let shadow = Arc::new(ShadowTree::new(client.clone(), router.clone(), root));
         // The one directory the mirror cannot be asked about first is the one the agent is
         // started in: the `chdir` happens in the forked child, before anything may talk to the
-        // target. So it is made here and left empty, for the agent's first look to fill in.
-        std::fs::create_dir_all(started_in)?;
+        // target. So it is made here and left empty, for the agent's first look to fill in,
+        // and the child enters what was made.
+        let entered = shadow.make_directory(Path::new(started_in))?;
         let mut env: Vec<(OsString, OsString)> = seat.environ();
         if let Some(home) = home {
             for (name, value) in home.environ() {
@@ -393,6 +398,7 @@ mod supervised {
             argv: agent.argv.clone(),
             env,
             cwd: PathBuf::from(started_in),
+            entered: Some(Arc::new(entered)),
             stdio: seat.stdio,
             terminal: seat.terminal,
         };
@@ -404,12 +410,6 @@ mod supervised {
             fence: walls.as_ref().map(|walls| walls.told.clone()),
             walls,
         };
-        // Shared with every other turn working in the same mirror.
-        let shadow = Arc::new(ShadowTree::new(
-            client.clone(),
-            router.clone(),
-            Path::new(shadow_root),
-        )?);
         tracing::info!(
             "running {} against {}",
             agent.program.display(),
