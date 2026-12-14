@@ -385,6 +385,8 @@ def _commits(target: Target, epic: Path, why: str) -> None:
         into = where(epic)
         for tried in (False, True):
             _fetches(at, target.branch)
+            if not _inside(at, at / into):
+                raise ValueError(f"{into} is not a plain directory in the backup")
             shutil.rmtree(at / into, ignore_errors=True)
             unpacked(epic, at / into)
             _unbacked(journal(at / into))

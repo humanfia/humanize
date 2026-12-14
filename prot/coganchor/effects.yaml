@@ -13,6 +13,7 @@ filesystem:
     - "{shelf}/*/coganchor"  # the builds beside this program, copied to other machines
     - "{client:exports}/**"  # an anchor's `fs.*` and S3 objects, within the exports it opens
     - "{fence:readable}/**"  # what a fence lets its program read
+    - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
     - /proc/*/environ  # `internal tools|hook|cli`, Linux: HMZ_CALLBACK of the nearest process above that has it
     - /proc/*/stat  # the same: each process's parent
   write:

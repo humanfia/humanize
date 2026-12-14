@@ -420,6 +420,7 @@ def _old_chat(workspace: Path, **began: Any) -> Path:
             "agent": "NeiKos496",
             "backend": "claude",
             "session": "old",
+            "name": "NeiKos496-claude@local-old",
             "where": "sessions/claude",
         },
         {"event": "ended", "at": "2026-01-01T00:00:02.000Z", "how": "stopped"},
@@ -476,13 +477,7 @@ def _conversed(one: Epic, ident: str = "s1") -> Path:
     kept = one.path / SESSIONS / "claude"
     kept.mkdir(parents=True, exist_ok=True)
     (kept / f"{ident}.jsonl").write_text(f"what was said in {ident}\n")
-    one.write(
-        "opened",
-        agent="NeiKos496",
-        backend="claude",
-        session=ident,
-        where="sessions/claude",
-    )
+    one.session("NeiKos496", "claude", "", ident)
     return kept
 
 
@@ -549,13 +544,7 @@ def test_a_chat_with_no_conversation_kept_in_it_is_not_forked(
         none.stopped()
     with Epic("", "hi", workspace, kind="chat", agents=[ASSISTANT]) as away:
         # Kept where its harness keeps it, which is none of the chat's.
-        away.write(
-            "opened",
-            agent="NeiKos496",
-            backend="claude",
-            session="s1",
-            where=str(tmp_path / "elsewhere"),
-        )
+        away.session("NeiKos496", "claude", "", "s1", where=tmp_path / "elsewhere")
         away.stopped()
     with Epic("f", "t", workspace) as flow:
         pass
@@ -653,10 +642,12 @@ def test_a_machine_that_cannot_be_profiled_still_runs(
 
 
 def test_a_session_is_written_down_where_it_is_kept(workspace: Path) -> None:
+    opaque = r"team/call\*?[42]"
     with Epic("f", "t", workspace) as one:
         one.session("builder", "claude", "", "s1")
         one.session("builder", "claude", "work", "s2", "s1", harness="self")
         one.session("rev", "codex", "", "s3", where=workspace / "elsewhere")
+        one.session("peer", "acp", "", opaque)
 
     opened = [line for line in _lines(one.journal) if line["event"] == "opened"]
     assert opened[0] == {
@@ -673,6 +664,7 @@ def test_a_session_is_written_down_where_it_is_kept(workspace: Path) -> None:
     assert opened[1]["harness"] == "self"
     assert opened[1]["provider"] == "work"
     assert opened[2]["where"] == str(workspace / "elsewhere")
+    assert epic.opened(one.path)["peer"] == [opaque]
 
 
 class Agent:
@@ -965,7 +957,14 @@ def test_sessions_across_records_read_oldest_first(tmp_path: Path) -> None:
     _journal(
         tmp_path / JOURNAL,
         {"event": "began", "flow": "outer"},
-        {"event": "opened", "agent": "b", "session": "late", "at": "2026-01-02"},
+        {
+            "event": "opened",
+            "agent": "b",
+            "backend": "claude",
+            "name": "b-late",
+            "session": "late",
+            "at": "2026-01-02",
+        },
         {"event": "opened", "agent": "b", "session": ""},
     )
     _journal(
@@ -975,6 +974,7 @@ def test_sessions_across_records_read_oldest_first(tmp_path: Path) -> None:
             "event": "opened",
             "agent": "h",
             "backend": "codex",
+            "name": "h-early",
             "session": "early",
             "at": "2026-01-01",
         },

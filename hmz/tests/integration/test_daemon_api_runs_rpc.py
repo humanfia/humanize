@@ -22,7 +22,7 @@ import pytest
 
 from hmz.daemon.api import backups, chats, files, runs
 from hmz.rpc import PROTOCOL, Call, Dispatcher, Peer, RpcError, admit, hello
-from hmz.runtime.epic import RESUME, Epic, note
+from hmz.runtime.epic import RESUME, Epic, called, note
 from hmz.runtime.epic import chats as written_chats
 from tests.integration.doubles_core import install
 from tests.integration.doubles_daemon import old_chat
@@ -170,7 +170,13 @@ def test_an_epic_says_what_its_flow_kept_and_where_each_session_is(
     name = run["name"]
     at = Path(client.call("runs.get", {"name": name}, timeout=30)["at"])
     note(
-        at, "opened", agent="a", backend="claude", session="s1", where="sessions/claude"
+        at,
+        "opened",
+        agent="a",
+        backend="claude",
+        session="s1",
+        name=called("a", "claude", "", "s1"),
+        where="sessions/claude",
     )
     (at / RESUME).write_text(
         '{"t": "call", "id": 1, "parent": 0, "ref": "@local/ralph"}\n'
