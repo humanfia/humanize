@@ -1611,6 +1611,13 @@ class SessionBase(ABC):
                 stopping = self._fire(
                     Moment.STOP, said=answered.text, prompt=prompt, again=again
                 )
+                if why := self._cutting():
+                    # Cut off while the hook was deciding -- the session closed under it, say:
+                    # the turn ends on the answer it already has, and whatever the hook would
+                    # have sent the agent on with is not sent.
+                    self._short(why, answered.text)
+                    yield answered
+                    return
                 if not (stopping.refused and stopping.because):
                     yield answered
                     return

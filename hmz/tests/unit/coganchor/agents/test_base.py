@@ -679,6 +679,25 @@ def test_closing_a_session_ends_the_pause_before_another_try() -> None:
     assert session.told == ["go"]
 
 
+def test_closing_a_session_while_its_stop_hook_decides_keeps_the_answer() -> None:
+    agent = Scripted()
+    said = heard(agent)
+    session = agent.new()
+
+    def keep_going(occasion: Occasion) -> Verdict:
+        del occasion
+        # Closed while the hook is still deciding whether to send the agent on.
+        session.close()
+        return Verdict(refused=True, because="go on")
+
+    agent.hooks.on(Moment.STOP, keep_going)
+    assert session("start") == "done"
+    assert session.told == ["start"]
+    assert [one.text for one in said if one.kind == "notice"] == [
+        "turn cut off: the session was closed"
+    ]
+
+
 # -- words put in mid-turn -------------------------------------------------------------
 
 
