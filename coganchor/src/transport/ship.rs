@@ -312,27 +312,43 @@ pub fn digest(path: &Path) -> io::Result<String> {
 /// prints where it is. Port of `_installing` and `python_command`'s `owned` checks.
 ///
 /// `cache` is spelled as that machine's shell reads it, `$HOME` and all. Where `owned`, the
-/// cache has to be a directory of the far side's user's alone before anything goes in it.
+/// cache has to be a directory of the far side's user's alone before anything goes in it:
+/// made with mode 0700, so that no inherited default ACL widens it, and refused where it is
+/// somebody else's, or its group or anybody else may write it, rather than tightened. That
+/// is asked of `find`, which such a machine needs, and a `find` that cannot say is a refusal
+/// of its own. One case is left: a cache another user could write at some time may keep what
+/// they put there, which the checks below cannot always tell from this user's own. Such a
+/// cache should be replaced by an empty directory of this user's, 0700, before anybody else
+/// has access.
 ///
 /// A name is only a promise, as `_INSTALL_SOURCE` has it: what arrived and what is already
 /// there are both checked against `size` and `digest` before they are believed (the digest
 /// with `sha256sum` or `shasum` where that machine has one), so a stream cut short or a file
-/// somebody else left under the name is never what runs. A binary already there that checks
+/// somebody else left under the name is never what runs -- in a cache nobody else could ever
+/// write, as above. A binary already there that checks
 /// out is only touched, so the sweep counts it as used, and its input left unread -- with
 /// `touch -c -h`, which sets the time by name, where a plain `touch`, and uutils' with `-c`
 /// alone, opens the file for writing and Linux refuses to run a file anybody has open so
 /// (`Text file busy`); otherwise
-/// it is written under a name of its own, `<file>.hmz-<pid>-1.tmp`
-/// (a fleet coming up installs on one machine by the hundred),
+/// it is written to a file of its own that `mktemp` makes beside it, `<file>.hmz-XXXXXX`
+/// (a fleet coming up installs on one machine by the hundred), created exclusively under a
+/// name nobody can know beforehand -- the install stops where none can be made --
 /// and moved into place, so whoever runs it finds the whole binary or none. Then every
 /// `coganchor-*` nothing has touched in [`KEPT_DAYS`] days goes.
 pub fn installing(cache: &str, digest: &str, size: u64, owned: bool) -> String {
     let mut script = String::from("umask 077; ");
     script += &format!("d=\"{cache}\"; ");
     if owned {
-        script += "mkdir -p \"$d\" && [ -d \"$d\" ] && [ ! -L \"$d\" ] && [ -O \"$d\" ] && \
-                   chmod 700 \"$d\" || \
-                   { echo \"coganchor: $d is not a directory this user owns\" >&2; exit 1; }; ";
+        script += "mkdir -p -m 700 \"$d\" && [ -d \"$d\" ] && [ ! -L \"$d\" ] && \
+                   [ -O \"$d\" ] || \
+                   { echo \"coganchor: $d is not a directory this user owns\" >&2; exit 1; }; \
+                   w=$(find \"$d\" -prune \\( -perm -020 -o -perm -002 \\) -print) || \
+                   { echo \"coganchor: cannot tell who may write $d: find failed\" >&2; \
+                     exit 1; }; \
+                   [ -z \"$w\" ] || \
+                   { echo \"coganchor: $d may be written by others than this user\" >&2; \
+                     exit 1; }; \
+                   chmod 700 \"$d\" || exit 1; ";
     } else {
         script += "mkdir -p \"$d\" || exit 1; ";
     }
@@ -348,7 +364,8 @@ pub fn installing(cache: &str, digest: &str, size: u64, owned: bool) -> String {
     );
     script += &format!(
         "if whole \"$f\" && [ -x \"$f\" ] && touch -c -h \"$f\"; then :; else \
-           t=\"$f.hmz-$$-1.tmp\"; \
+           t=$(mktemp \"$f.hmz-XXXXXX\") || \
+           {{ echo \"coganchor: cannot make a file to install into in $d\" >&2; exit 1; }}; \
            cat > \"$t\" && whole \"$t\" && chmod 700 \"$t\" && mv -f \"$t\" \"$f\" || \
            {{ rm -f \"$t\"; \
               echo \"coganchor: what arrived at $f is not coganchor-{digest}\" >&2; exit 1; }}; \
@@ -443,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cache_somebody_linked_is_refused() {
+    fn a_cache_somebody_linked_or_others_may_write_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let real = dir.path().join("real");
         fs::create_dir(&real).unwrap();
@@ -453,5 +470,11 @@ mod tests {
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains("is not a directory"));
         assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
+        // This user's own, but its group may write it.
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o770)).unwrap();
+        let output = install(&real, b"x", b"x", true);
+        assert!(!output.status.success());
+        assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
+        assert_eq!(fs::metadata(&real).unwrap().mode() & 0o777, 0o770);
     }
 }

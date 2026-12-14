@@ -95,7 +95,7 @@ Pass the environment with `-e`, such as `-e box=local/~/shop` or `-e 'box=ssh@[a
 | `apple-container` | The container's CPUs and memory. Any GPU request is refused because Apple containers have none. | Used |
 | `slurm` | Submitted as `--cpus-per-task`, `--mem` and `--gpus`. | Ignored |
 
-If `image` is `""`, the container uses the saved runtime's image, or `python:3.12-slim` if the runtime sets none. The image needs only `/bin/sh` and no Humanize installation.
+If `image` is `""`, the container uses the saved runtime's image, or `python:3.12-slim` if the runtime sets none. The image needs only `/bin/sh`, the core utilities (`mktemp` among them) and `find`, and no Humanize installation.
 
 See [Runtimes](/user/runtimes) for saved runtimes and fallbacks, and [Environments and runtimes](/reference/environments) for the `-e` syntax.
 
