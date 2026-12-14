@@ -157,6 +157,23 @@ starting itself and is not an interface.
 	errno; a modified file reaches the target before any command runs there
 	and when the turn ends; a change made on the target by anything else is
 	visible no later than the end of the next command the turn runs there.
+	The cog performs mirror I/O beneath the mirror's open root and checks
+	the operands of filesystem requests before sending them. The target
+	resolves program names when it starts a remote command. If a mirror
+	filesystem lookup would leave the mirror, the cog returns EXDEV and
+	sends no request through that link. It can
+	still inspect, unlink, or rename the link entry. A no-follow change to
+	the times or mode of a symbolic link runs locally. A hard link whose
+	source is itself a symbolic link fails with EOPNOTSUPP unless the call
+	asks to follow it. These operations on regular files are replayed.
+	While write-back fails, replayed mutations, uncached directory listings
+	and remote commands fail. A removal skips write-back of its own entry
+	and flushes other dirty files. A refused removal keeps the pending
+	write. A final write-back failure fails the turn.
+	The kernel resolves the agent's native syscalls with the agent's
+	permissions and any configured fence, including attribute reads and
+	watches. Do not change the local copy from outside the session while a
+	turn runs.
 	Losing the target fails only the work that needs the target. Ownership,
 	devices, extended attributes and directory times MAY be left uncarried.
 	A mirrored session needs a harness machine running Linux on x86-64 or
@@ -314,7 +331,9 @@ against the turn's *cwd* where it has one.
 	_path_*:* _why_ where it is not a directory or cannot be made.
 
 *--local-path* _path_
-	Repeatable. A path answered by the harness machine.
+	Repeatable. A path answered by the harness machine and preserved by
+	mirror listings. A directory retained for a local path yields EBUSY
+	to mirror operations if the target lists a file or link in its place.
 
 *--local-exec* _path_
 	Repeatable. A program run on the harness machine.
@@ -331,7 +350,9 @@ against the turn's *cwd* where it has one.
 	it no more than 1 second older than _to_, and a call that could change
 	it reaches _to_ itself; what such a call writes is read back from then
 	on. Directories, links, files over 1 MiB and names ending in *.lock* are
-	never copied.
+	never copied. A mapped file inside the mirror is read in place. A rename
+	or hard link involving a mirror operand uses the native filesystem
+	operation.
 
 *--plain*
 	A plain turn (see *cog* above); takes only *--fence*, *--sandbox*,

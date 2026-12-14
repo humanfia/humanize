@@ -82,7 +82,7 @@ filesystem:
     - ${HOME}/**/  # missing directories of ~ a fence permits writing, mode 0700
     - "{arg:socket}"
     - "{arg:listen}"  # `anchor --listen unix:PATH` or `cog --listen unix:PATH`, mode 0600
-    - "{file}.hmz-fetch"
+    - "{file:parent}/.*.hmz-fetch"  # a fetch written aside, under a name of its own, then renamed over the file
     - "{file}.hmz-*.tmp"
   delete:
     - ${XDG_CACHE_HOME}/hmz/coganchor-*  # untouched for more than 14 days
@@ -110,6 +110,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/cog.sock
     - "{arg:record}.*.tmp"
     - "{file}.hmz-*.tmp"
+    - "{file:parent}/.*.hmz-fetch"  # a fetch's own file written aside, where it could not be renamed
     - "{client:exports}/**"  # an anchor's `fs.*`
   tmpdir: true
 
