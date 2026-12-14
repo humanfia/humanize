@@ -160,8 +160,10 @@ starting itself and is not an interface.
 	Losing the target fails only the work that needs the target. Ownership,
 	devices, extended attributes and directory times MAY be left uncarried.
 	A mirrored session needs a harness machine running Linux on x86-64 or
-	aarch64, and fails before the agent runs with *a mirrored session needs
-	Linux on x86-64 or aarch64* otherwise.
+	aarch64 with */proc* mounted for the cog's PID namespace, and fails before
+	the agent runs with *a mirrored session needs Linux on x86-64 or aarch64*
+	on an unsupported platform or *cannot start the supervisor in this PID
+	namespace:* _why_ if the cog cannot verify the mount.
 
 	A plain turn (the turn option *plain*) runs its program on this machine
 	as it is, no target and no mirror, held as *--plain* holds it below, in
@@ -179,11 +181,12 @@ starting itself and is not an interface.
 	loopback proxy passing only the fence's hosts as every client's proxy.
 	Given *--map* or *--redirect*, every path the program and everything it
 	starts name that one of them answers is replaced by its answer before the
-	call runs, and a call whose path cannot be replaced fails with EIO; this
-	needs Linux on x86-64 or aarch64 and a kernel that lets the cog trace the
-	program, and fails before the program runs with *coganchor cog: nothing
-	could supervise it:* _why_ and status 1 otherwise. Whatever the program
-	started that still runs when the program ends is killed then.
+	call runs, and a call whose path cannot be replaced fails with EIO.
+	The turn fails before the program runs with *coganchor cog: nothing
+	could supervise it:* _why_ and status 1 unless the cog runs on x86-64 or
+	aarch64 Linux, can trace the program, and can verify that */proc* belongs
+	to its PID namespace. Whatever the program started that still runs when
+	the program ends is killed then.
 
 Every failure that ends a mode with status 1 writes *hmz:* _reason_ and a line
 feed to standard error. Log lines go to standard error as _YYYY-MM-DD
@@ -430,8 +433,11 @@ against the turn's *cwd* where it has one.
 	anything under the turn makes a callback connection of the kind its name
 	says to the socket *HMZ_CALLBACK* names, found in its own environment or,
 	where that has none, in that of the nearest process above it that has
-	one: *tools* carries its standard input to the connection and the
-	connection to its standard output, as they come, until either ends;
+	one. Before searching its ancestors on Linux, the callback program verifies
+	that */proc* belongs to its PID namespace and exits 1 with the reason on
+	standard error if verification fails. *tools* carries its
+	standard input to the connection and the connection to its standard
+	output, as they come, until either ends;
 	*hook* sends its standard input as one line and writes the line it is
 	answered with to standard output; *cli* sends
 	{"name": _name_, "argv": [_word_, ...]} and exits with the *code* of the {"code", "out", "err"} it

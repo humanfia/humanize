@@ -247,9 +247,12 @@ pub fn cli(args: CliArgs) -> i32 {
 /// A connection to the turn's cog, `kind` said; `None`, having said why on standard error,
 /// where there is no turn to reach or it cannot be reached.
 fn connected(kind: &str) -> Option<UnixStream> {
-    let Some(said) = std::env::var_os(VARIABLE).or_else(above) else {
-        eprintln!("coganchor internal {kind}: no turn to call back: {VARIABLE} is not set");
-        return None;
+    let said = match std::env::var_os(VARIABLE).map_or_else(above, Ok) {
+        Ok(said) => said,
+        Err(why) => {
+            eprintln!("coganchor internal {kind}: no turn to call back: {why}");
+            return None;
+        }
     };
     let said = said.to_string_lossy().into_owned();
     let Some((token, socket)) = endpoint(&said) else {
@@ -280,18 +283,22 @@ fn endpoint(said: &str) -> Option<(&str, &str)> {
 
 /// `HMZ_CALLBACK` of the nearest process above this one that has it: what a program started
 /// by a CLI that hands its children an environment of its own choosing finds its turn by.
-fn above() -> Option<OsString> {
-    let mut pid = parent(std::process::id())?;
+fn above() -> Result<OsString, String> {
+    #[cfg(target_os = "linux")]
+    crate::sys::procfs::verify_pid_namespace().map_err(|why| {
+        format!("the ancestor search for {VARIABLE} cannot start in this PID namespace: {why}")
+    })?;
+    let mut pid = std::process::id();
     for _ in 0..64 {
-        if pid <= 1 {
-            return None;
+        let Some(ppid) = parent(pid).filter(|&ppid| ppid > 1) else {
+            break;
+        };
+        if let Some(found) = environ_of(ppid).and_then(|env| variable_in(&env)) {
+            return Ok(found);
         }
-        if let Some(found) = environ_of(pid).and_then(|env| variable_in(&env)) {
-            return Some(found);
-        }
-        pid = parent(pid)?;
+        pid = ppid;
     }
-    None
+    Err(format!("{VARIABLE} is not set"))
 }
 
 /// The value of `HMZ_CALLBACK` in an environment block, `NAME=VALUE` entries each ended by a
