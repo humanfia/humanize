@@ -11,6 +11,10 @@ filesystem:
   read:
     - ${XDG_STATE_HOME}/hmz/shadows/**
     - "{shelf}/*/coganchor"  # the builds beside this program, copied to other machines
+    - ${XDG_CACHE_HOME}/hmz/coganchor-*  # on a target, through its carrier program: a build already there and one just written, read whole to check their size and, where a hash tool exists, their SHA-256 digest prefix
+    - /tmp/hmz/coganchor-*  # in a container
+    - /tmp/hmz-*/coganchor-*  # in a docker container naming a user
+    - "{target:cache}/coganchor-*"  # an exec:// target's `cache`
     - "{client:exports}/**"  # an anchor's `fs.*` and S3 objects, within the exports it opens
     - "{fence:readable}/**"  # what a fence lets its program read
     - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
@@ -84,6 +88,10 @@ filesystem:
     - "{arg:listen}"  # `anchor --listen unix:PATH` or `cog --listen unix:PATH`, mode 0600
     - "{file}.hmz-fetch"
     - "{file}.hmz-*.tmp"
+    - ${XDG_CACHE_HOME}/hmz/coganchor-*.hmz-*  # on a target, through its carrier program: the build, in a file mktemp makes beside its name, moved into place once it checks out
+    - /tmp/hmz/coganchor-*.hmz-*  # in a container
+    - /tmp/hmz-*/coganchor-*.hmz-*  # in a docker container naming a user
+    - "{target:cache}/coganchor-*.hmz-*"  # an exec:// target's `cache`
   delete:
     - ${XDG_CACHE_HOME}/hmz/coganchor-*  # untouched for more than 14 days
     - /tmp/hmz/coganchor-*
@@ -221,6 +229,7 @@ subprocess:
     - srun
     - "{target:argv}"  # the first word of an exec:// target's argv
     - /bin/sh
+    - mktemp  # on a target, run by /bin/sh: the installer's staging file beside a build's name
     - "${SHELL}"  # --native probes the target's login PATH with -lc, or csh/tcsh -l reading a command
   ipc:
     - unix://{arg:socket}
