@@ -5,7 +5,8 @@
 # {flowverse:url} the url of a flowverse's hmz.toml or of a ref to a flowverse; {ref:url} the url of a ref
 # (`type = "ref"`) to a flow, an env driver or a harness driver; {env-driver:source} the source `envdrivers.install` names;
 # {harness-driver:source} the source `harnessdrivers.install` names;
-# {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
+# {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names;
+# {rpc:runtime} a runtime `runtimes.check` is given unsaved.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # {route:tmpdir} is TMPDIR or /tmp on the destination of the ssh or WSL stdio carrier
 # in asyncapi.yaml. Its csh login file is unlinked before any exports are written.
@@ -59,6 +60,9 @@ filesystem:
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`
     - "{env-driver:source}/**"  # a directory or archive `envdrivers.install` names by its path
     - "{harness-driver:source}/**"  # a directory or archive `harnessdrivers.install` names by its path
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
+    - ${TMPDIR}/hmz-ssh-{uid}/  # the same
+    - /tmp/hmz-ssh-{uid}/  # the same
   write:
     - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
@@ -134,6 +138,7 @@ network:
     - "{uv:index}"  # by `uv`: an index its own configuration names
     - git+{settings:backup}  # each backup target
     - ssh://{settings:runtimes}:*  # ssh runtimes and targets, docker ssh endpoints, swarm nodes
+    - ssh://{rpc:runtime}:*  # an ssh runtime runtimes.check is given unsaved, by the ssh env driver's check
     - docker+{settings:runtimes}  # tcp://{host}:{port}, ssh://..., a context, a Unix socket
   listen:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
@@ -235,8 +240,9 @@ subprocess:
     - "pipe:{python}"  # a flow runner says on a pipe that it runs, or why it could not; serve holds the network connector's standard input, which ends as serve does
     - signal:0  # an env driver's sharing.stale, to a machine's humanize.pid label: whether that process still exists, nothing sent
     - signal:SIGTERM  # to a flow runner's process group, not gone 20 s after it was closed; to serve's network connector, as serve ends
-    - signal:SIGKILL  # to a flow runner's process group, not gone 20 s after that
+    - signal:SIGKILL  # to a flow runner's process group, not gone 20 s after that; to the ssh env driver's check's ssh, where it outlives its time or is cancelled
     - signal:SIGHUP  # ignored
+    - pipe:ssh  # the ssh env driver's check's output, read; and `ssh -G`'s, which connection sharing reads
 
 system:
   clock: true
