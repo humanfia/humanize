@@ -11,7 +11,7 @@ __all__ = ["KEPT", "SENT"]
 
 #: What is sent, in the words the question is asked in and the words `/settings` repeats. This
 #: is the promise: whatever is not on this list does not leave the machine, and the scrubbing
-#: of :mod:`hmz.runtime.telemetry` is what keeps the list true rather than the list being what
+#: of :mod:`hmz.telemetry` is what keeps the list true rather than the list being what
 #: the scrubbing came to.
 SENT = (
     "the error and where in Humanize it occurred",

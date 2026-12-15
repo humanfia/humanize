@@ -230,7 +230,7 @@ class Hmz:
           on: a run with nobody at a terminal is a run with nobody to ask, and silence is not
           an answer.
         """
-        from hmz.runtime import telemetry
+        from hmz import telemetry
 
         return telemetry.start()
 
