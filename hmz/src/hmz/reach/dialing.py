@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
     from hmz.rpc.pipe import Pipe
 
-__all__ = ["OPENING", "command", "dial"]
+__all__ = ["OPENING", "command", "dial", "ssh_prefix"]
 
 #: How long a carrier may take to open before it is given up on.
 OPENING = 30.0
@@ -71,11 +71,6 @@ esac""",
     "exec /bin/sh -c " + shlex.quote(_CONNECT),
 )
 
-#: What every `ssh` a route opens is told before anything the route says, since ssh keeps the
-#: first value it is given: batch mode, so that it asks for no password and accepts no host key
-#: it does not know, and as long to connect as any carrier has to open.
-_BATCH = (("BatchMode", "yes"), ("ConnectTimeout", str(int(OPENING))))
-
 #: What no destination handed to `ssh` may hold: a space, a second line or a NUL.
 _UNSAYABLE = frozenset(" \t\n\r\0")
 
@@ -101,17 +96,35 @@ def command(route: Route) -> list[str]:
         distro = ["-d", route.name] if route.name else []
         return ["wsl.exe", *distro, "--exec", *_THERE]
     if route.kind == "ssh":
-        from hmz.coganchor.transport import Road, Target
+        from hmz.reach import ssh
 
-        login = f"{route.user}@{route.host}" if route.user else route.host
-        if login.startswith("-") or _UNSAYABLE & set(login):
-            # A destination ssh would read as an option, or as more than one line.
-            raise ValueError(f"{route} cannot be reached from here.")
-        target = Target(
-            "ssh", host=login, port=route.port or 0, options=(*_BATCH, *route.options)
-        )
-        return Road.to(target).line(_THERE)
+        return [*ssh_prefix(route), ssh.remote(_THERE)]
     raise ValueError(f"{route} is not run as a command.")
+
+
+def ssh_prefix(route: Route, connecting: float = OPENING) -> tuple[str, ...]:
+    """What goes in front of a command to have it run on the host of an `ssh` route.
+
+    Args:
+      route: An `ssh` route.
+      connecting: How long, in seconds, `ssh` may take to connect.
+
+    Returns:
+      `ssh` told before anything the route says, since ssh keeps the first value it is given:
+      batch mode, so that it asks for no password and accepts no host key it does not know,
+      and `connecting` to connect; then the user, port, identity file, proxy jump and options
+      the route names. `hmz.reach.ssh.remote` gives the one string that follows it.
+
+    Raises:
+      ValueError: For a destination ssh would read as an option, or as more than one line.
+    """
+    from hmz.reach import ssh
+
+    login = f"{route.user}@{route.host}" if route.user else route.host
+    if login.startswith("-") or _UNSAYABLE & set(login):
+        raise ValueError(f"{route} cannot be reached from here.")
+    told = (("BatchMode", "yes"), ("ConnectTimeout", str(int(connecting))))
+    return ssh.prefix(login, route.port or 0, (*told, *route.options))
 
 
 def dial(

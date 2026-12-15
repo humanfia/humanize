@@ -173,12 +173,11 @@ def _starts(at: Path, sock: Path, record: Path) -> None:
 
     from hmz import settings
     from hmz.coganchor import binary
+    from hmz.reach import ssh
 
     servers = settings.read().get("ice_servers")
     told = json.dumps({"ice_servers": servers if isinstance(servers, list) else []})
-    line = binary.controller(
-        sock, record, ssh_reuse=settings.switch("ssh_reuse", otherwise=True)
-    )
+    line = binary.controller(sock, record, ssh_reuse=ssh.reused())
     log_at = at / LOG
     try:
         offset = log_at.stat().st_size
@@ -260,7 +259,7 @@ def _dials(mdir: Path | None) -> Dial:
     def dial(told: Callable[[_Told], None]) -> _Peer:
         import socket
 
-        from hmz.coganchor import unix
+        from hmz.reach import unix
         from hmz.rpc.peer import Peer
         from hmz.rpc.pipe import SocketPipe
 

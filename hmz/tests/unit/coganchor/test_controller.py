@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import binary, controller
+from hmz.reach import ssh
 from hmz.rpc import RpcError
 from tests.homes import setting
 
@@ -434,10 +435,12 @@ def test_ensure_starts_one_where_none_runs(
     assert starts.told == [b'{"ice_servers": []}\n']
 
 
-def test_ensure_hands_on_the_settings(tmp_path: Path, starts: type[FakeStart]) -> None:
+def test_ensure_hands_on_the_settings(
+    tmp_path: Path, starts: type[FakeStart], monkeypatch: pytest.MonkeyPatch
+) -> None:
     servers = [{"urls": "stun:stun.example:3478"}]
     setting("ice_servers", value=servers)
-    setting("ssh_reuse", value=False)
+    monkeypatch.setattr(ssh, "reused", lambda: False)
     controller.ensure(tmp_path)
     assert starts.lines[0][1:3] == ["--no-ssh-reuse", "controller"]
     assert json.loads(starts.told[0]) == {"ice_servers": servers}

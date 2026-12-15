@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
     from types import TracebackType
 
-    from hmz.coganchor.transport import Road
     from hmz.reach import Route
     from hmz.rpc import Call, Kind, Pipe
 
@@ -601,10 +600,9 @@ _CHECKED = (
     "exit 1; }; }"
 )
 
-#: What `ssh` is told for the probe and the install before what the route says, since ssh
-#: keeps the first value it is given: nothing is asked of anybody, since nobody is at a
-#: terminal to answer.
-_UNASKED = (("BatchMode", "yes"), ("ConnectTimeout", "20"))
+#: How long, in seconds, `ssh` may take to connect for the probe and the install, which ask
+#: nobody anything, since nobody is at a terminal to answer.
+_CONNECTING = 20.0
 
 #: How long, in seconds, asking a host what it has may take.
 _PROBING = 60.0
@@ -673,24 +671,6 @@ def said(lines: Sequence[str]) -> dict[str, str]:
 def _last(lines: Sequence[str], otherwise: str) -> str:
     """The last line said, or what is said otherwise."""
     return next((line for line in reversed(lines) if line.strip()), otherwise).strip()
-
-
-def _road(route: Route) -> Road:
-    """How a command is run on the host of an `ssh` route, asking nobody anything.
-
-    Raises:
-      ValueError: For a destination `ssh` would read as an option or as more than one.
-    """
-    from hmz.coganchor.transport import Road, Target
-    from hmz.reach import command
-
-    command(route)
-    login = f"{route.user}@{route.host}" if route.user else route.host
-    return Road.to(
-        Target(
-            "ssh", host=login, port=route.port or 0, options=(*_UNASKED, *route.options)
-        )
-    )
 
 
 #: Where a client's notifications wait for its listener: each `(method, params)`, then None.
@@ -1249,8 +1229,11 @@ class _Remote:
         Raises:
           _Failed: If there is none it can use, saying why.
         """
+        from hmz.reach import ssh
+        from hmz.reach.dialing import ssh_prefix
+
         try:
-            on = _road(route)
+            on = ssh_prefix(route, _CONNECTING)
         except ValueError as why:
             raise _Failed(str(why)) from why
         found = self._probed(on)
@@ -1274,7 +1257,7 @@ class _Remote:
         self._tells(INSTALLING, wanted)
         lines: list[str] = []
         script = _INSTALL.format(wanted=named, checked="" if pinned else _CHECKED)
-        installing = self._started(on.line(["sh", "-c", script]))
+        installing = self._started([*on, ssh.remote(["sh", "-c", script])])
         for line in _lines(installing, _INSTALLING):
             lines.append(line)
             if line.strip():
@@ -1318,8 +1301,15 @@ class _Remote:
                 self._declined = True
                 raise _Failed(missing)
 
-    def _probed(self, on: Road) -> dict[str, str]:
-        probing = self._started(on.line(["sh", "-c", _PROBE]))
+    def _probed(self, on: tuple[str, ...]) -> dict[str, str]:
+        """What the probe says of the host, run over `ssh` there behind the prefix `on`.
+
+        Raises:
+          _Failed: If it did not answer, saying why.
+        """
+        from hmz.reach import ssh
+
+        probing = self._started([*on, ssh.remote(["sh", "-c", _PROBE])])
         lines = list(_lines(probing, _PROBING))
         if probing.wait() != 0 or "daemon" not in said(lines):
             raise _Failed(_last(lines, f"{self.name} did not answer."))
