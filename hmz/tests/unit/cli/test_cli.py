@@ -92,12 +92,12 @@ def test_the_summaries_are_of_every_command_those_that_read_their_own_line_first
     found = summaries()
     assert list(found)[: len(COMMANDS)] == list(COMMANDS)
     assert found["exec"] == "run an agent flow in this directory"
-    assert found["daemons"] == "list, add and remove the daemons of other machines"
+    assert found["remote"] == "list, add and remove the daemons of other machines"
     assert found["help"] == "show the help of hmz or of one command"
 
     # A name in both is routed to the first, and is listed as it.
-    monkeypatch.setitem(COMMANDS, "daemons", (main, "an older daemons"))
-    assert summaries()["daemons"] == "an older daemons"
+    monkeypatch.setitem(COMMANDS, "remote", (main, "an older remote"))
+    assert summaries()["remote"] == "an older remote"
 
 
 @pytest.mark.parametrize("argv", [["bogus"], ["--version", "extra"], ["-x"], ["Exec"]])

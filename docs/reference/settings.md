@@ -175,7 +175,7 @@ Any other value reads as the default. `TEXTUAL_THEME` and `NO_COLOR` override `t
 
 ### `daemons` {#daemons}
 
-Add remote daemons with `/settings daemons` or `hmz daemons add`. The app and browser page keep their own lists. See [Connect to other machines](/user/daemons).
+Add remote daemons with `/settings daemons` or `hmz remote add`. The app and browser page keep their own lists. See [Connect to other machines](/user/daemons).
 
 | Key | Type | Meaning |
 | --- | --- | --- |
@@ -304,7 +304,7 @@ When the file is read, Humanize fixes two kinds of mistakes in it and logs each 
 
 ## `runtimes`
 
-Saved machines under `runtimes.<driver>.<name>`. `<driver>` is the id of any env driver but `local`: Humanize's own `ssh`, `docker`, `swarm`, `apple-container` and `slurm`, or one installed as a package. Every driver's runtimes are the same table: the fields of the driver's own `Config`, plus Humanize's `workdir` and `fallback`. The driver's `Config` checks its fields, through the host the driver runs in, when a runtime is written, checked or used. `hmz runtimes drivers` and the daemon's `runtimes.drivers` give each driver's fields as a JSON Schema. A driver's runtimes are kept, never used, while it is not installed. `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. An entry that is not a table, or whose `workdir` or `fallback` is invalid, is ignored. The fields `harness` and `affinity`, which earlier releases saved, are ignored if present and dropped on the next write. See [Runtimes: servers, containers and clusters](/user/runtimes) and [Environments and runtimes](/reference/environments).
+Saved machines under `runtimes.<driver>.<name>`. `<driver>` is the id of any env driver but `local`: Humanize's own `ssh`, `docker`, `swarm`, `apple-container` and `slurm`, or one installed as a package. Every driver's runtimes are the same table: the fields of the driver's own `Config`, plus Humanize's `workdir` and `fallback`. The driver's `Config` checks its fields, through the host the driver runs in, when a runtime is written, checked or used. `hmz runtime drivers` and the daemon's `runtimes.drivers` give each driver's fields as a JSON Schema. A driver's runtimes are kept, never used, while it is not installed. `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. An entry that is not a table, or whose `workdir` or `fallback` is invalid, is ignored. The fields `harness` and `affinity`, which earlier releases saved, are ignored if present and dropped on the next write. See [Runtimes: servers, containers and clusters](/user/runtimes) and [Environments and runtimes](/reference/environments).
 
 Every runtime has these fields:
 

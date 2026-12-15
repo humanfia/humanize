@@ -232,7 +232,7 @@ Read `prefer`, `agents`, `permission`, `env`, `title` and `archived` from the la
 
 ## Notices
 
-The daemon raises a notice when an epic or chat changes state. `hmz notices list` and `hmz notices follow` print them: see the [CLI reference](/reference/cli#hmz-notices). [Notifications](/user/notifications) describes how each interface displays them.
+The daemon raises a notice when an epic or chat changes state. `hmz notice list` and `hmz notice follow` print them: see the [CLI reference](/reference/cli#hmz-notice). [Notifications](/user/notifications) describes how each interface displays them.
 
 ### Kinds
 
@@ -265,6 +265,6 @@ A chat never raises `stopped` or `listening`. An epic that runs out of budget ra
 ### Rules
 
 - The daemon keeps the latest 200 notices. Pass the last `id` you saw to `--after` to resume from there.
-- `hmz notices follow` that falls too far behind follows again from the last notice it printed.
+- `hmz notice follow` that falls too far behind follows again from the last notice it printed.
 - State from before the daemon started is not noticed, and each question is noticed once.
 - The daemon does not filter by kind. Each interface chooses which kinds to show.

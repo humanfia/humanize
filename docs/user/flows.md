@@ -190,11 +190,11 @@ Every command takes `--json` and prints its full help with `-h`. See [Command-li
 ### Manage folders
 
 ```bash
-hmz workspaces list              # every folder Humanize knows, the current one first
-hmz workspaces add ~/code/app    # add a folder before anything runs in it
-hmz workspaces forget ~/code/old # forget a folder's settings and flow set-ups
-hmz workspaces browse ~/code     # list folders on the daemon's machine
-hmz workspaces complete '~/co'   # complete a partly typed path
+hmz workspace list              # every folder Humanize knows, the current one first
+hmz workspace add ~/code/app    # add a folder before anything runs in it
+hmz workspace forget ~/code/old # forget a folder's settings and flow set-ups
+hmz workspace browse ~/code     # list folders on the daemon's machine
+hmz workspace complete '~/co'   # complete a partly typed path
 ```
 
 ## Good to know

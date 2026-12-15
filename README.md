@@ -99,7 +99,7 @@ with `hmz env-drivers install`.
 Or teach your coding agents the `hmz` command line, as a skill in each one's own folder:
 
 ```sh
-hmz skills add
+hmz skill add
 ```
 
 Agents run with approvals bypassed, so start in a scratch repository. The

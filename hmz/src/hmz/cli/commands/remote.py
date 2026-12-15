@@ -1,4 +1,4 @@
-"""`hmz daemons`: the daemons of other machines this machine keeps, which `--daemon` names.
+"""`hmz remote`: the daemons of other machines this machine keeps, which `--daemon` names.
 
 The one group of commands that asks no daemon anything to do its work: what it lists and
 writes is the registry of remote daemons, kept on this machine by whoever reaches
@@ -201,7 +201,7 @@ _DAEMON = (
 
 COMMANDS = (
     Command(
-        "daemons",
+        "remote",
         "list, add and remove the daemons of other machines",
         says="The daemons of other machines this machine can reach, "
         "each kept under a name with its routes. Give a name to "
@@ -211,9 +211,9 @@ COMMANDS = (
                 "list",
                 "list this machine's daemon and the daemons of other machines",
                 examples=(
-                    Example("hmz daemons list", "list the daemons"),
+                    Example("hmz remote list", "list the daemons"),
                     Example(
-                        "hmz daemons list --json | jq -r '.daemons[].name'",
+                        "hmz remote list --json | jq -r '.daemons[].name'",
                         "print the names `--daemon` takes",
                     ),
                 ),
@@ -240,7 +240,7 @@ COMMANDS = (
                         "whether a secret is kept for it",
                     ),
                 ),
-                see=("daemons add", "daemons show"),
+                see=("remote add", "remote show"),
                 run=_list,
             ),
             Command(
@@ -265,38 +265,38 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz daemons add gpu ssh://gpu-box",
+                        "hmz remote add gpu ssh://gpu-box",
                         "add the host `gpu-box` of your SSH config as the daemon `gpu`",
                     ),
                     Example(
-                        "hmz daemons add gpu ssh://me@10.0.0.7:2222 "
+                        "hmz remote add gpu ssh://me@10.0.0.7:2222 "
                         "tcp://10.0.0.7:41817",
                         "add a daemon reached over ssh first, then over a TCP port, "
                         "typing its secret at the prompt",
                     ),
                     Example(
                         "ssh gpu-box hmz daemon secrets generate laptop | "
-                        "hmz daemons add far p2p",
+                        "hmz remote add far p2p",
                         "add a daemon reached peer to peer, its secret made on its "
                         "machine over ssh",
                     ),
                     Example(
-                        "hmz daemons add wsl wsl",
+                        "hmz remote add wsl wsl",
                         "add the default WSL distribution as the daemon `wsl`",
                     ),
                 ),
                 prints="The one word `Added`, or `Saved` with `--replace`.",
                 output=_DAEMON,
-                see=("daemons show",),
+                see=("remote show",),
                 run=_add,
             ),
             Command(
-                "remove",
+                "rm",
                 "forget how to reach one daemon",
                 args=(_NAME,),
                 examples=(
                     Example(
-                        "hmz daemons remove gpu",
+                        "hmz remote rm gpu",
                         "remove the daemon `gpu` from the list; nothing on its "
                         "machine changes",
                     ),
@@ -305,7 +305,7 @@ COMMANDS = (
                 output=(
                     Field("name", "string", "the name of the daemon that was removed"),
                 ),
-                see=("daemons list",),
+                see=("remote list",),
                 run=_remove,
             ),
             Command(
@@ -322,11 +322,11 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz daemons show gpu",
+                        "hmz remote show gpu",
                         "print the routes kept for the daemon `gpu`",
                     ),
                     Example(
-                        "hmz daemons show gpu --connect",
+                        "hmz remote show gpu --connect",
                         "check that the daemon `gpu` can be reached, and print "
                         "its version",
                     ),
@@ -347,7 +347,7 @@ COMMANDS = (
                         "with `--connect`; null otherwise",
                     ),
                 ),
-                see=("daemons list",),
+                see=("remote list",),
                 run=_show,
             ),
         ),

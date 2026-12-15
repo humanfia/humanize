@@ -1,4 +1,4 @@
-"""`hmz skills`: the skill written from the commands, into the folders a harness reads."""
+"""`hmz skill`: the skill written from the commands, into the folders a harness reads."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from hmz.sdk.client import Client
 if TYPE_CHECKING:
     from pathlib import Path
 
-SKILLS = tree.commands()["skills"]
+SKILLS = tree.commands()["skill"]
 
 
 def _released(monkeypatch: pytest.MonkeyPatch, number: str) -> None:
@@ -41,7 +41,7 @@ def _harness(name: str, *folders: Path, installed: bool = False) -> Any:
 
 @pytest.fixture
 def daemon(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
-    """This machine's daemon, as `hmz skills` reaches it: what `Client.local` hands out."""
+    """This machine's daemon, as `hmz skill` reaches it: what `Client.local` hands out."""
     client = mock.Mock()
     monkeypatch.setattr(Client, "local", mock.Mock(return_value=client))
     return client
@@ -83,7 +83,7 @@ def test_the_skill_is_written_for_each_installed_harness(
     claude = home / ".claude/skills/hmz/SKILL.md"
     opencode = home / ".config/opencode/skills/hmz/SKILL.md"
 
-    assert main(["skills", "add"]) == 0
+    assert main(["skill", "add"]) == 0
 
     assert capsys.readouterr().out == (
         f"Installed for claude: {claude}\nInstalled for opencode: {opencode}\n"
@@ -97,7 +97,7 @@ def test_the_skill_is_written_for_each_installed_harness(
     }
     assert claude.read_text(encoding="utf-8") == opencode.read_text(encoding="utf-8")
 
-    assert main(["skills", "add", "--json"]) == 0
+    assert main(["skill", "add", "--json"]) == 0
     assert _said(capsys) == {
         "version": "1.2.3",
         "written": [
@@ -111,7 +111,7 @@ def test_the_skill_is_written_for_a_harness_named_and_into_a_folder_given(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     shared = home / ".agents/skills"
-    argv = ["skills", "add", "--for", "codex-code", "--dir", str(shared), "--json"]
+    argv = ["skill", "add", "--for", "codex-code", "--dir", str(shared), "--json"]
 
     assert main(argv) == 0
 
@@ -131,7 +131,7 @@ def test_the_skill_is_written_for_a_harness_named_and_into_a_folder_given(
     [
         (
             ["--for", "nobody"],
-            "There is no harness named nobody. `hmz skills list` prints the names.",
+            "There is no harness named nobody. `hmz skill list` prints the names.",
         ),
         (
             ["--for", "litellm"],
@@ -145,18 +145,18 @@ def test_the_skill_is_written_for_a_harness_named_and_into_a_folder_given(
 def test_a_harness_with_nowhere_to_write_is_refused(
     home: Path, argv: list[str], message: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["skills", "add", *argv]) == 1
+    assert main(["skill", "add", *argv]) == 1
 
-    assert capsys.readouterr().err == f"hmz skills add: {message}\n"
+    assert capsys.readouterr().err == f"hmz skill add: {message}\n"
     assert list(home.iterdir()) == []
 
 
-@pytest.mark.parametrize("verb", ["add", "list", "remove"])
+@pytest.mark.parametrize("verb", ["add", "list", "rm"])
 def test_a_folder_named_by_nothing_is_no_folder(
     home: Path, verb: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as raised:
-        main(["skills", verb, "--dir", ""])
+        main(["skill", verb, "--dir", ""])
 
     assert raised.value.code == tree.UNREAD
     assert "--dir" in capsys.readouterr().err
@@ -170,11 +170,11 @@ def test_a_folder_reached_by_two_names_is_written_once(
     (home / ".agents/skills").symlink_to(home / ".codex/skills")
     argv = ["--for", "codex", "--dir", str(home / ".agents/skills"), "--json"]
 
-    assert main(["skills", "add", *argv]) == 0
+    assert main(["skill", "add", *argv]) == 0
     (written,) = _said(capsys)["written"]
     assert written["harness"] == "codex"
 
-    assert main(["skills", "remove", "--yes", *argv]) == 0
+    assert main(["skill", "rm", "--yes", *argv]) == 0
     assert len(_said(capsys)["removed"]) == 1
 
 
@@ -186,7 +186,7 @@ def test_adding_with_no_harness_installed_is_refused(
         for one in daemon.harnesses.skills.return_value
     ]
 
-    assert main(["skills", "add", "--json"]) == 1
+    assert main(["skill", "add", "--json"]) == 1
 
     assert _said(capsys) == {
         "error": {
@@ -209,16 +209,16 @@ def test_a_skill_hmz_did_not_write_is_neither_replaced_nor_removed(
         "it is.\n"
     )
 
-    assert main(["skills", "add"]) == 1
-    assert capsys.readouterr().err == f"hmz skills add: {refusal}"
+    assert main(["skill", "add"]) == 1
+    assert capsys.readouterr().err == f"hmz skill add: {refusal}"
     # Refused before anything was written, the harness before it included.
     assert not (home / ".claude").exists()
 
-    assert main(["skills", "remove", "--for", "opencode", "--yes"]) == 1
-    assert capsys.readouterr().err == f"hmz skills remove: {refusal}"
+    assert main(["skill", "rm", "--for", "opencode", "--yes"]) == 1
+    assert capsys.readouterr().err == f"hmz skill rm: {refusal}"
 
     # Unnamed, it is not hmz's to remove, and nothing is.
-    assert main(["skills", "remove", "--yes"]) == 0
+    assert main(["skill", "rm", "--yes"]) == 0
     assert capsys.readouterr().out == "No hmz skill is installed.\n"
     assert (theirs / "SKILL.md").read_text(encoding="utf-8").endswith("mine\n")
 
@@ -226,15 +226,15 @@ def test_a_skill_hmz_did_not_write_is_neither_replaced_nor_removed(
 def test_the_list_says_where_each_harness_reads_and_what_is_there(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["skills", "add", "--for", "claude", "--for", "codex"]) == 0
+    assert main(["skill", "add", "--for", "claude", "--for", "codex"]) == 0
     foreign = home / ".config/opencode/skills/hmz"
     foreign.mkdir(parents=True)
     (foreign / "notes.txt").write_text("mine", encoding="utf-8")
     _released(monkeypatch, "1.3.0")
-    assert main(["skills", "add", "--for", "claude"]) == 0
+    assert main(["skill", "add", "--for", "claude"]) == 0
     capsys.readouterr()
 
-    assert main(["skills", "list", "--json"]) == 0
+    assert main(["skill", "list", "--json"]) == 0
 
     assert _said(capsys) == {
         "version": "1.3.0",
@@ -266,14 +266,14 @@ def test_the_list_says_where_each_harness_reads_and_what_is_there(
         ],
     }
 
-    assert main(["skills", "list", "--dir", str(home / "none")]) == 0
+    assert main(["skill", "list", "--dir", str(home / "none")]) == 0
     assert capsys.readouterr().out == f"-  {home / 'none'}  Not installed\n"
 
     # A harness named twice, by whichever of its names, is one harness.
-    assert main(["skills", "list", "--for", "codex", "--for", "codex-code"]) == 0
+    assert main(["skill", "list", "--for", "codex", "--for", "codex-code"]) == 0
     assert capsys.readouterr().out.count("\n") == 1
 
-    assert main(["skills", "list"]) == 0
+    assert main(["skill", "list"]) == 0
     assert capsys.readouterr().out == (
         f"claude                 {home / '.claude/skills'}           Current\n"
         f"codex (not installed)  {home / '.codex/skills'}            Older\n"
@@ -282,12 +282,12 @@ def test_the_list_says_where_each_harness_reads_and_what_is_there(
 
     # A folder harnesses share is listed once the skill is in it, and is nobody's own.
     shared = home / ".agents/skills"
-    assert main(["skills", "add", "--dir", str(shared)]) == 0
+    assert main(["skill", "add", "--dir", str(shared)]) == 0
     capsys.readouterr()
-    assert main(["skills", "list"]) == 0
+    assert main(["skill", "list"]) == 0
     last = capsys.readouterr().out.splitlines()[-1]
     assert last.split() == ["-", str(shared), "Current"]
-    assert main(["skills", "remove", "--yes", "--json"]) == 0
+    assert main(["skill", "rm", "--yes", "--json"]) == 0
     removed = _said(capsys)["removed"]
     assert {"harness": None, "path": str(shared / "hmz/SKILL.md")} in removed
 
@@ -295,13 +295,13 @@ def test_the_list_says_where_each_harness_reads_and_what_is_there(
 def test_removing_takes_what_add_wrote_and_leaves_what_is_beside_it(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["skills", "add", "--for", "claude", "--for", "codex"]) == 0
+    assert main(["skill", "add", "--for", "claude", "--for", "codex"]) == 0
     claude = home / ".claude/skills/hmz"
     codex = home / ".codex/skills/hmz"
     (codex / "notes.txt").write_text("mine", encoding="utf-8")
     capsys.readouterr()
 
-    assert main(["skills", "remove", "--yes", "--json"]) == 0
+    assert main(["skill", "rm", "--yes", "--json"]) == 0
 
     assert _said(capsys) == {
         "removed": [
@@ -324,23 +324,23 @@ class _Terminal(io.StringIO):
 def test_removing_asks_first(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["skills", "add", "--for", "claude", "--for", "codex"]) == 0
+    assert main(["skill", "add", "--for", "claude", "--for", "codex"]) == 0
     claude = home / ".claude/skills/hmz"
     codex = home / ".codex/skills/hmz"
     capsys.readouterr()
 
     # Nobody to ask, and a document to answer with, are both nobody asked.
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
-    assert main(["skills", "remove"]) == 1
+    assert main(["skill", "rm"]) == 1
     assert capsys.readouterr().err == (
-        "hmz skills remove: Nobody is at a terminal to ask; run it again with `-y`.\n"
+        "hmz skill rm: Nobody is at a terminal to ask; run it again with `-y`.\n"
     )
     monkeypatch.setattr("sys.stdin", _Terminal("n\ny\n"))
-    assert main(["skills", "remove", "--json"]) == 1
+    assert main(["skill", "rm", "--json"]) == 1
     assert _said(capsys)["error"]["message"].startswith("Nobody is at a terminal")
     assert claude.exists()
 
-    assert main(["skills", "remove"]) == 0
+    assert main(["skill", "rm"]) == 0
 
     said = capsys.readouterr()
     assert said.err == f"Remove {claude}? [y/N] Remove {codex}? [y/N] "
@@ -374,10 +374,10 @@ def test_the_skill_says_what_the_commands_declare(
         ),
     )
     runs = Command("runs", "Close", commands=(_fake("list", ("runs.list",)),))
-    held = {"chat": chat, "runs": runs, "help": _fake("help", ()), "skills": SKILLS}
+    held = {"chat": chat, "runs": runs, "help": _fake("help", ()), "skill": SKILLS}
     monkeypatch.setattr(tree, "commands", lambda: held)
 
-    assert main(["skills", "show"]) == 0
+    assert main(["skill", "show"]) == 0
 
     text = capsys.readouterr().out
     assert text.startswith("---\nname: hmz\ndescription: ")
@@ -390,13 +390,13 @@ def test_the_skill_says_what_the_commands_declare(
         "- `hmz runs COMMAND ...`: Close\n"
         "  - `hmz runs list`: Open\n"
         "- `hmz help`: Open\n"
-        "- `hmz skills COMMAND ...`: "
+        "- `hmz skill COMMAND ...`: "
     ) in text
     assert "  - `2`: the command line could not be read\n" in text
     assert text.count("`--daemon`, never exit with status 3") == 1
     assert (
-        "when they refuse: `hmz skills add`, `hmz skills list`, `hmz skills remove`, "
-        "`hmz skills show`\n"
+        "when they refuse: `hmz skill add`, `hmz skill list`, `hmz skill rm`, "
+        "`hmz skill show`\n"
     ) in text
     # A job is written where there is a command for each of its steps, and only there.
     assert text.endswith(
@@ -412,8 +412,8 @@ def test_the_skill_says_what_the_commands_declare(
     )
     assert "List the runs" not in text
 
-    monkeypatch.setattr(tree, "commands", lambda: {"skills": SKILLS})
-    assert main(["skills", "show"]) == 0
+    monkeypatch.setattr(tree, "commands", lambda: {"skill": SKILLS})
+    assert main(["skill", "show"]) == 0
     text = capsys.readouterr().out
     assert "hmz help --json" not in text
     assert "Common sequences" not in text
@@ -425,9 +425,9 @@ def test_a_skill_too_long_for_one_file_keeps_its_commands_beside_it(
     many = Command(
         "many", "Back", commands=tuple(_fake(f"n{at}", ()) for at in range(600))
     )
-    monkeypatch.setattr(tree, "commands", lambda: {"many": many, "skills": SKILLS})
+    monkeypatch.setattr(tree, "commands", lambda: {"many": many, "skill": SKILLS})
 
-    assert main(["skills", "show", "--json"]) == 0
+    assert main(["skill", "show", "--json"]) == 0
 
     card, reference = _said(capsys)["files"]
     assert (card["name"], reference["name"]) == ("SKILL.md", "reference.md")
@@ -437,16 +437,16 @@ def test_a_skill_too_long_for_one_file_keeps_its_commands_beside_it(
     assert "hmz many n599" not in card["text"]
     assert "  - `hmz many n599`: Open\n" in reference["text"]
 
-    assert main(["skills", "add", "--for", "claude"]) == 0
+    assert main(["skill", "add", "--for", "claude"]) == 0
     skill = home / ".claude/skills/hmz"
     assert sorted(one.name for one in skill.iterdir()) == ["SKILL.md", "reference.md"]
 
     # Written again by an hmz of fewer commands, it is one file again; and removed whole.
-    monkeypatch.setattr(tree, "commands", lambda: {"skills": SKILLS})
-    assert main(["skills", "add", "--for", "claude"]) == 0
+    monkeypatch.setattr(tree, "commands", lambda: {"skill": SKILLS})
+    assert main(["skill", "add", "--for", "claude"]) == 0
     assert [one.name for one in skill.iterdir()] == ["SKILL.md"]
     (skill / "reference.md").write_text("old", encoding="utf-8")
-    assert main(["skills", "remove", "--for", "claude", "-y"]) == 0
+    assert main(["skill", "rm", "--for", "claude", "-y"]) == 0
     assert not skill.exists()
 
 
@@ -455,7 +455,7 @@ def test_a_folder_given_alone_asks_no_daemon(
 ) -> None:
     folder = home / "skills"
 
-    assert main(["skills", "add", "--dir", str(folder)]) == 0
+    assert main(["skill", "add", "--dir", str(folder)]) == 0
 
     assert capsys.readouterr().out == f"Installed: {folder / 'hmz/SKILL.md'}\n"
     daemon.harnesses.skills.assert_not_called()
@@ -467,7 +467,7 @@ def test_a_daemon_not_reached_is_a_refusal(
     gone = mock.Mock(side_effect=ConnectionRefusedError("refused"))
     monkeypatch.setattr(Client, "local", gone)
 
-    assert main(["skills", "list", "--json"]) == 1
+    assert main(["skill", "list", "--json"]) == 1
 
     assert _said(capsys) == {
         "error": {"code": 503, "message": "the daemon cannot be reached: refused"}

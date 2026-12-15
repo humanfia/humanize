@@ -50,7 +50,7 @@ UNTYPED = {
     ),
     "epic.aside": (
         "which side conversation a frontend has open is state of a frontend that stays; a "
-        "command that ends holds none, and `hmz btw` asks a side question through `btw.ask`"
+        "command that ends holds none, and `hmz aside` asks a side question through `btw.ask`"
     ),
     "epic.unaside": (
         "closes a side conversation of the frontend that opened it, which a command that "
@@ -65,7 +65,7 @@ UNTYPED = {
     ),
     "accounts.login": (
         "hands back the command a harness's own sign-in runs, for a frontend holding a "
-        "terminal to run: `/settings` in hmz runs it, and `hmz accounts add` makes an "
+        "terminal to run: `/settings` in hmz runs it, and `hmz account add` makes an "
         "account out of answers alone"
     ),
     "nous.check": (

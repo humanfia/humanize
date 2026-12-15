@@ -276,7 +276,7 @@ COMMANDS = (
                     Field("failed[].why", "string", "why it would not answer"),
                 ),
                 methods=("nous.scan",),
-                see=("nous list", "accounts models"),
+                see=("nous list", "account models"),
                 run=_scan,
             ),
             Command(

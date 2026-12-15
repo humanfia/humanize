@@ -1,4 +1,4 @@
-"""`hmz workspaces`: the folders a daemon knows as workspaces, and its machine's folders to pick."""
+"""`hmz workspace`: the folders a daemon knows as workspaces, and its machine's folders to pick."""
 
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ _KNOWN = (
 
 COMMANDS = (
     Command(
-        "workspaces",
+        "workspace",
         "list, add and forget workspaces, and browse the daemon's folders",
         says="A workspace is a folder on the daemon's machine that epics "
         "run in and chats belong to. These commands list the "
@@ -114,9 +114,9 @@ COMMANDS = (
                 "list",
                 "list the workspaces",
                 examples=(
-                    Example("hmz workspaces list", "list the workspaces"),
+                    Example("hmz workspace list", "list the workspaces"),
                     Example(
-                        "hmz workspaces list --json "
+                        "hmz workspace list --json "
                         "| jq -r '.workspaces[] | select(.running) | .path'",
                         "print the paths of the workspaces with an epic running, "
                         "with jq",
@@ -128,7 +128,7 @@ COMMANDS = (
                 "comes first, then the running ones, then the most recent.",
                 output=_KNOWN,
                 methods=("workspaces.list",),
-                see=("workspaces add", "workspaces forget"),
+                see=("workspace add", "workspace forget"),
                 run=_list,
             ),
             Command(
@@ -144,11 +144,11 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz workspaces add .",
+                        "hmz workspace add .",
                         "add the current directory as a workspace",
                     ),
                     Example(
-                        "hmz workspaces add ~/code/app --json | jq -r .kept",
+                        "hmz workspace add ~/code/app --json | jq -r .kept",
                         "add the folder ~/code/app as a workspace and print its "
                         "absolute path as JSON",
                     ),
@@ -159,7 +159,7 @@ COMMANDS = (
                     *_KNOWN,
                 ),
                 methods=("workspaces.add",),
-                see=("workspaces browse", "workspaces list"),
+                see=("workspace browse", "workspace list"),
                 run=_add,
             ),
             Command(
@@ -171,18 +171,18 @@ COMMANDS = (
                 args=(
                     Arg(
                         ("folder",),
-                        "the workspace, as `hmz workspaces list` prints it; the "
+                        "the workspace, as `hmz workspace list` prints it; the "
                         "folder need not exist any more",
                         metavar="PATH",
                     ),
                 ),
                 examples=(
                     Example(
-                        "hmz workspaces forget ~/code/old",
+                        "hmz workspace forget ~/code/old",
                         "forget the workspace ~/code/old",
                     ),
                     Example(
-                        "hmz workspaces forget . --json",
+                        "hmz workspace forget . --json",
                         "forget the current directory's set-up and print the "
                         "workspaces left as JSON",
                     ),
@@ -190,14 +190,14 @@ COMMANDS = (
                 prints="One word saying it was forgotten.",
                 output=_KNOWN,
                 methods=("workspaces.forget",),
-                see=("workspaces list", "flows setup"),
+                see=("workspace list", "flows setup"),
                 run=_forget,
             ),
             Command(
                 "browse",
                 "list the folders in a directory of the daemon's machine",
                 says="Lists one directory of the machine the daemon runs on, to "
-                "find the folder to give `hmz workspaces add` or `-w`. With "
+                "find the folder to give `hmz workspace add` or `-w`. With "
                 "`--env`, lists a directory of the machine a runtime is on.",
                 args=(
                     Arg(
@@ -218,16 +218,16 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz workspaces browse",
+                        "hmz workspace browse",
                         "list the folders in the home directory of the daemon's "
                         "machine",
                     ),
                     Example(
-                        "hmz workspaces browse ~/code --files --hidden",
+                        "hmz workspace browse ~/code --files --hidden",
                         "list the folders and files in ~/code, hidden ones included",
                     ),
                     Example(
-                        "hmz workspaces browse /srv --env ssh@box",
+                        "hmz workspace browse /srv --env ssh@box",
                         "list the folders in /srv on the machine of the ssh runtime "
                         "`box`",
                     ),
@@ -252,7 +252,7 @@ COMMANDS = (
                     Field("more", "integer", "how many entries were left out"),
                 ),
                 methods=("paths.list",),
-                see=("workspaces complete", "workspaces add"),
+                see=("workspace complete", "workspace add"),
                 run=_browse,
             ),
             Command(
@@ -267,12 +267,12 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz workspaces complete '~/co'",
+                        "hmz workspace complete '~/co'",
                         "list the folders whose path starts with `~/co`",
                     ),
                     Example(
-                        "hmz workspaces complete /srv/ --json",
-                        "print the completions of `/srv/` as a JSON list",
+                        "hmz workspace complete /srv/ --json",
+                        "print the completions of `/srv/` as one JSON document",
                     ),
                 ),
                 prints="Prints one folder per line that the typed text could "
@@ -286,7 +286,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("paths.complete",),
-                see=("workspaces browse", "workspaces add"),
+                see=("workspace browse", "workspace add"),
                 run=_complete,
             ),
         ),

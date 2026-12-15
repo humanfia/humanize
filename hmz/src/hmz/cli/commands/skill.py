@@ -1,4 +1,4 @@
-"""`hmz skills`: the skill of using `hmz`, written where a harness reads its user's skills.
+"""`hmz skill`: the skill of using `hmz`, written where a harness reads its user's skills.
 
 One skill, and the only one Humanize ever installs: a folder `hmz` holding a `SKILL.md` that
 tells a coding agent how to use this command line. What it says is read off the commands'
@@ -39,8 +39,10 @@ NAME: Final = "hmz"
 _CARD: Final = "SKILL.md"
 _REFERENCE: Final = "reference.md"
 
-#: What in a skill's front matter says `hmz skills add` wrote it, and which hmz did. Both
-#: under `metadata`, which is where the Agent Skills format keeps what is not its own.
+#: What in a skill's front matter says `hmz skill add` wrote it, and which hmz did. Both
+#: under `metadata`, which is where the Agent Skills format keeps what is not its own. The
+#: mark is the command's old spelling, which every release writes, so that a skill an earlier
+#: release wrote stays hmz's own: a mark, not a command to run.
 _BY: Final = "written-by"
 _MARK: Final = "hmz skills add"
 _VERSION: Final = "hmz-version"
@@ -356,7 +358,7 @@ def _places(call: Call, *, installed: bool) -> list[_Place]:
         if harness is None:
             raise Refused(
                 t(
-                    "There is no harness named {name}. `hmz skills list` prints the names.",
+                    "There is no harness named {name}. `hmz skill list` prints the names.",
                     name=name,
                 )
             )
@@ -406,7 +408,7 @@ def _state(card: Path, version: str) -> tuple[str, str | None]:
     """What is where the skill goes, and the version of hmz that wrote it where one did.
 
     Returns:
-      `absent` for nothing there, `foreign` for anything `hmz skills add` did not write,
+      `absent` for nothing there, `foreign` for anything `hmz skill add` did not write,
       else `current` for a skill of this version and `older` for one of any other.
     """
     import yaml
@@ -579,14 +581,14 @@ def path(said: str) -> Path:
 
 _DIR: Final = Arg(
     ("--dir",),
-    "a skills folder to use instead of any harness's own; the skill is the folder `hmz` "
-    "inside it",
+    "a skills folder to use, besides the folders of the harnesses `--for` names; without "
+    "`--for`, no harness's own is used; the skill is the folder `hmz` inside it",
     metavar="PATH",
     kind=path,
 )
 _FOR: Final = Arg(
     ("--for",),
-    "only this harness, by the name `hmz skills list` prints",
+    "only this harness, by the name `hmz skill list` prints",
     metavar="HARNESS",
     many=True,
 )
@@ -600,7 +602,7 @@ _WROTE: Final = Field("version", "string", "the version of hmz the skill is writ
 
 COMMANDS = (
     Command(
-        "skills",
+        "skill",
         "install, list and remove the hmz skill for using the CLI",
         says="The hmz skill is a `SKILL.md` telling a harness how to use the `hmz` "
         "command line. `hmz` installs no other skill and changes none of yours.",
@@ -614,7 +616,7 @@ COMMANDS = (
                 args=(
                     Arg(
                         ("--for",),
-                        "install for this harness only, by the name `hmz skills list` "
+                        "install for this harness only, by the name `hmz skill list` "
                         "prints (such as claude or codex), whether or not it is "
                         "installed",
                         metavar="HARNESS",
@@ -624,15 +626,15 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz skills add",
+                        "hmz skill add",
                         "install the skill for every harness installed on this machine",
                     ),
                     Example(
-                        "hmz skills add --for claude --for codex",
+                        "hmz skill add --for claude --for codex",
                         "install the skill for Claude Code and Codex only",
                     ),
                     Example(
-                        "hmz skills add --dir ~/.agents/skills",
+                        "hmz skill add --dir ~/.agents/skills",
                         "install the skill into the skills folder several harnesses "
                         "share",
                     ),
@@ -653,7 +655,7 @@ COMMANDS = (
                         "same text",
                     ),
                 ),
-                see=("skills list", "skills show"),
+                see=("skill list", "skill show"),
                 methods=("harnesses.skills",),
                 run=_add,
                 local=True,
@@ -664,12 +666,12 @@ COMMANDS = (
                 args=(_FOR, _DIR),
                 examples=(
                     Example(
-                        "hmz skills list",
+                        "hmz skill list",
                         "show where each harness keeps its skills and whether the hmz "
                         "skill is there",
                     ),
                     Example(
-                        "hmz skills list --json | jq -r "
+                        "hmz skill list --json | jq -r "
                         "'.harnesses[] | select(.state == \"older\") | .harness'",
                         "print the harnesses whose hmz skill was written by another "
                         "version of hmz",
@@ -721,25 +723,25 @@ COMMANDS = (
                         "where there is none",
                     ),
                 ),
-                see=("skills add", "skills remove"),
+                see=("skill add", "skill rm"),
                 methods=("harnesses.skills",),
                 run=_list,
                 local=True,
             ),
             Command(
-                "remove",
-                "remove the hmz skill that `hmz skills add` wrote",
-                says="Removes the hmz skill wherever `hmz skills add` wrote it, or "
-                "from the harnesses named. Asks first unless `--yes` is given. Never "
-                "removes a skill `hmz` did not write.",
+                "rm",
+                "remove the hmz skill that `hmz skill add` wrote",
+                says="Removes the hmz skill from every folder `hmz skill list` lists, or the "
+                "places named. Asks unless `--yes` is given; never removes a skill `hmz` did "
+                "not write.",
                 args=(_FOR, _DIR, YES),
                 examples=(
                     Example(
-                        "hmz skills remove",
+                        "hmz skill rm",
                         "remove the hmz skill from every harness, asking first",
                     ),
                     Example(
-                        "hmz skills remove --for codex --yes",
+                        "hmz skill rm --for codex --yes",
                         "remove the hmz skill from Codex without asking",
                     ),
                 ),
@@ -751,18 +753,18 @@ COMMANDS = (
                         "removed[].path", "string", "the path of the `SKILL.md` removed"
                     ),
                 ),
-                see=("skills list", "skills add"),
+                see=("skill list", "skill add"),
                 methods=("harnesses.skills",),
                 run=_remove,
                 local=True,
             ),
             Command(
                 "show",
-                "print the `SKILL.md` that `hmz skills add` would write",
+                "print the `SKILL.md` that `hmz skill add` would write",
                 examples=(
-                    Example("hmz skills show", "print the skill without installing it"),
+                    Example("hmz skill show", "print the skill without installing it"),
                     Example(
-                        "hmz skills show --json | jq -r '.files[].name'",
+                        "hmz skill show --json | jq -r '.files[].name'",
                         "print the names of the files the skill is made of",
                     ),
                 ),
@@ -782,7 +784,7 @@ COMMANDS = (
                     ),
                     Field("files[].text", "string", "the file's whole text"),
                 ),
-                see=("skills add",),
+                see=("skill add",),
                 run=_show,
                 local=True,
             ),

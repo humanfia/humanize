@@ -69,7 +69,7 @@ On your own machine, add it by its MagicDNS name, or by its Tailscale address wh
 off, and type the secret when asked:
 
 ```sh
-hmz daemons add studio tcp://studio.tailnet-name.ts.net:41817
+hmz remote add studio tcp://studio.tailnet-name.ts.net:41817
 ```
 
 Write the port: a `tcp` route has no default one. The secret is still needed: Tailscale decides
@@ -157,20 +157,20 @@ Run `hmz daemon secrets` on the machine you want to reach, as in [Make a secret]
 
 | Command | What it does |
 | --- | --- |
-| `hmz daemons list` | Lists this machine's daemon as `local`, then each machine you added. |
-| `hmz daemons add NAME ROUTE...` | Adds a machine by its routes, tried in order. If any route is `tcp` or `p2p`, asks for the secret: typed unseen at a terminal, or read as one line from standard input. |
-| `hmz daemons show NAME --connect` | Prints the machine's routes, connects, and prints its hmz version. Exits with status 3 if it cannot be reached. |
-| `hmz daemons remove NAME` | Forgets the machine. Nothing on it changes. |
+| `hmz remote list` | Lists this machine's daemon as `local`, then each machine you added. |
+| `hmz remote add NAME ROUTE...` | Adds a machine by its routes, tried in order. If any route is `tcp` or `p2p`, asks for the secret: typed unseen at a terminal, or read as one line from standard input. |
+| `hmz remote show NAME --connect` | Prints the machine's routes, connects, and prints its hmz version. Exits with status 3 if it cannot be reached. |
+| `hmz remote rm NAME` | Forgets the machine. Nothing on it changes. |
 
 ```sh
-hmz daemons add devbox ssh://devbox
-hmz daemons add server tcp://server.example:41817 p2p
-hmz runtimes list --daemon devbox
+hmz remote add devbox ssh://devbox
+hmz remote add server tcp://server.example:41817 p2p
+hmz runtime list --daemon devbox
 ```
 
-A secret is never taken on the command line, where other users of the machine could read it. Add `--daemon NAME` to a command that asks a daemon, such as `hmz runtimes`, to ask that machine's daemon instead of the local one. The command connects over the machine's routes. It does not install `hmz` on a machine that has none: if `hmz` is missing on an SSH machine, connect to it once from the app or the terminal interface first. See the [CLI reference](/reference/cli#hmz-daemons).
+A secret is never taken on the command line, where other users of the machine could read it. Add `--daemon NAME` to a command that asks a daemon, such as `hmz runtime`, to ask that machine's daemon instead of the local one. The command connects over the machine's routes. It does not install `hmz` on a machine that has none: if `hmz` is missing on an SSH machine, connect to it once from the app or the terminal interface first. See the [CLI reference](/reference/cli#hmz-remote).
 
-The commands that write settings take `--daemon` more than once, which is **Batch apply** from the command line: `hmz settings set …`, `hmz settings forget`, `hmz nous set`, `hmz runtimes add` and `hmz runtimes import` write the same thing to each machine named, in order, and keep going past one that refuses or cannot be reached. Each machine gets a line saying `Saved.` or why it failed; with `--json`, one `daemons` list holds an entry per machine. The command exits with 3 if any machine could not be reached, else 2 if the line could not be read, else 1 if any refused.
+The commands that write settings take `--daemon` more than once, which is **Batch apply** from the command line: `hmz settings set …`, `hmz settings forget`, `hmz nous set`, `hmz runtime add` and `hmz runtime import` write the same thing to each machine named, in order, and keep going past one that refuses or cannot be reached. Each machine gets a line saying `Saved.` or why it failed; with `--json`, one `daemons` list holds an entry per machine. The command exits with 3 if any machine could not be reached, else 2 if the line could not be read, else 1 if any refused.
 
 ```sh
 hmz settings set details on --daemon local --daemon devbox
@@ -188,7 +188,7 @@ A `p2p` route needs no address. Your machine and the daemon find each other thro
 
 ## Good to know
 
-- The desktop app, each browser, and the terminal each keep a separate machine list. The terminal stores its list under the `daemons` key in `settings.toml`; `hmz daemons` and `--daemon` use that same list.
+- The desktop app, each browser, and the terminal each keep a separate machine list. The terminal stores its list under the `daemons` key in `settings.toml`; `hmz remote` and `--daemon` use that same list.
 - Machine names must start with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. The name `local` is reserved.
 - SSH connections never prompt. Hosts that require a password or have an unknown host key fail.
 - A route that is `tcp` or `p2p` and has no secret is refused: `<route> needs the secret of the daemon it reaches.`

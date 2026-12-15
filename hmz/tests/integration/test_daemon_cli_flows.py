@@ -1,4 +1,4 @@
-"""`hmz flows`, `hmz flowverses` and `hmz workspaces`, asked of a real daemon over its socket.
+"""`hmz flows`, `hmz flowverses` and `hmz workspace`, asked of a real daemon over its socket.
 
 A flow the test writes into its project, and a flowverse that is a git repository on this
 disk holding one flow and pointing at another kept in a repository of several, tagged: listed,
@@ -339,7 +339,7 @@ def test_a_set_up_is_saved_shown_again_and_forgotten_with_the_workspace(
         "  -p about=cats -p rounds=4 -p budget.cost=5.0 --profile-flow",
     ]
 
-    assert _text(capsys, "workspaces", "forget", ".") == "Forgotten\n"
+    assert _text(capsys, "workspace", "forget", ".") == "Forgotten\n"
     assert _json(capsys, "flows", "list")["flow"] == ""
     assert _json(capsys, "flows", "show", "@local/tells")["remembered"]["budget"] == {}
 
@@ -549,37 +549,37 @@ def test_a_workspace_is_added_listed_and_forgotten_and_a_folder_browsed_to(
     (other / ".hidden").mkdir()
     (other / "notes.txt").write_text("")
 
-    assert _text(capsys, "workspaces", "list") == f"{workspace}  0  0  -\n"
-    assert _text(capsys, "workspaces", "add", str(other)) == f"{other}\n"
-    known = _json(capsys, "workspaces", "list")
+    assert _text(capsys, "workspace", "list") == f"{workspace}  0  0  -\n"
+    assert _text(capsys, "workspace", "add", str(other)) == f"{other}\n"
+    known = _json(capsys, "workspace", "list")
     assert known["here"] == str(workspace)
     assert [(one["path"], one["here"]) for one in known["workspaces"]] == [
         (str(workspace), True),
         (str(other), False),
     ]
-    assert cli.main(["workspaces", "add", str(tmp_path / "nowhere")]) == 1
+    assert cli.main(["workspace", "add", str(tmp_path / "nowhere")]) == 1
     assert capsys.readouterr().err.startswith(
-        "hmz workspaces add: There is no directory "
+        "hmz workspace add: There is no directory "
     )
 
-    left = _json(capsys, "workspaces", "forget", str(other))
+    left = _json(capsys, "workspace", "forget", str(other))
     assert [one["path"] for one in left["workspaces"]] == [str(workspace)]
 
-    assert _text(capsys, "workspaces", "browse", str(other)) == f"{other}/inner/\n"
+    assert _text(capsys, "workspace", "browse", str(other)) == f"{other}/inner/\n"
     assert _text(
-        capsys, "workspaces", "browse", str(other), "--files", "--hidden"
+        capsys, "workspace", "browse", str(other), "--files", "--hidden"
     ).splitlines() == [f"{other}/.hidden/", f"{other}/inner/", f"{other}/notes.txt"]
-    found = _json(capsys, "workspaces", "browse", str(other))
+    found = _json(capsys, "workspace", "browse", str(other))
     assert found["whole"] == str(other)
     assert found["entries"] == [{"name": "inner", "dir": True}]
     assert found["more"] == 0
-    assert cli.main(["workspaces", "browse", str(tmp_path / "nowhere")]) == 1
+    assert cli.main(["workspace", "browse", str(tmp_path / "nowhere")]) == 1
     assert "cannot be read" in capsys.readouterr().err
 
-    assert _text(capsys, "workspaces", "complete", f"{other}/in") == (
+    assert _text(capsys, "workspace", "complete", f"{other}/in") == (
         f"{other}/inner/\n"
     )
-    assert _json(capsys, "workspaces", "complete", f"{other}/") == {
+    assert _json(capsys, "workspace", "complete", f"{other}/") == {
         "paths": [f"{other}/inner/"]
     }
 

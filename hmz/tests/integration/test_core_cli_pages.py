@@ -68,8 +68,6 @@ UNPAGED = frozenset({"internal"})
 #: commands of one group that two pages share. A page whose command the code has already takes it
 #: over too.
 AHEAD: dict[str, dict[str, tuple[str, ...]]] = {
-    "account": {"": ("accounts",)},
-    "aside": {"": ("btw",)},
     "daemon": {"": ("daemon",)},
     "driver": {"env": ("env-drivers",), "harness": ("harness-drivers",)},
     "epic": {"On a host": ("epic",), "Kept by the daemon": ("runs",)},
@@ -87,13 +85,8 @@ AHEAD: dict[str, dict[str, tuple[str, ...]]] = {
             "flowverses remove",
         )
     },
-    "notice": {"": ("notices",)},
-    "remote": {"": ("daemons",)},
     "run": {"": ("exec",)},
-    "runtime": {"": ("runtimes",)},
     "secret": {"": ("daemon secrets",)},
-    "skill": {"": ("skills",)},
-    "workspace": {"": ("workspaces",)},
 }
 
 #: The new summary of each page of `AHEAD` that keeps none of the summaries it takes over.

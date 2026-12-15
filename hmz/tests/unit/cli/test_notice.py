@@ -1,4 +1,4 @@
-"""`hmz notices`: the notices a daemon keeps listed, and new ones printed as they arrive."""
+"""`hmz notice`: the notices a daemon keeps listed, and new ones printed as they arrive."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def test_notices_are_listed_a_line_each_in_the_pages_words(
         8,
     )
 
-    assert main(["notices", "list"]) == 0
+    assert main(["notice", "list"]) == 0
 
     assert capsys.readouterr().out == (
         f"7  {_when()}  Question  e1  Which day?\n"
@@ -90,7 +90,7 @@ def test_the_list_is_narrowed_by_kind_and_says_the_newest_whatever_it_shows(
 ) -> None:
     notices.kept.return_value = ([_notice(7, "asked"), _notice(8, "failed")], 9)
 
-    line = ["notices", "list", "--after", "6", "--kind", "asked", "--kind", "stopped"]
+    line = ["notice", "list", "--after", "6", "--kind", "asked", "--kind", "stopped"]
     assert main([*line, "--json"]) == 0
 
     said = json.loads(capsys.readouterr().out)
@@ -117,16 +117,16 @@ def test_with_nothing_kept_after_the_newest_it_is_still_said(
 ) -> None:
     notices.kept.return_value = ([], 41)
 
-    assert main(["notices", "list", "--after", "41", "--json"]) == 0
+    assert main(["notice", "list", "--after", "41", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"notices": [], "last": 41}
 
-    assert main(["notices", "list"]) == 0
+    assert main(["notice", "list"]) == 0
     assert capsys.readouterr().out == ""
 
 
 def test_a_kind_that_is_none_is_a_line_that_cannot_be_read(notices: mock.Mock) -> None:
     with pytest.raises(SystemExit) as unread:
-        main(["notices", "list", "--kind", "finished"])
+        main(["notice", "list", "--kind", "finished"])
 
     assert unread.value.code == 2
     notices.kept.assert_not_called()
@@ -144,7 +144,7 @@ def test_following_prints_each_notice_until_it_is_interrupted(
         _notice(7, "asked", text="Which day?"), _notice(8, "failed", text="no key")
     )
 
-    assert main(["notices", "follow", "--after", "6"]) == 130
+    assert main(["notice", "follow", "--after", "6"]) == 130
 
     assert capsys.readouterr().out == (
         f"7  {_when()}  Question  e1  Which day?\n8  {_when()}  Failed  e1  no key\n"
@@ -159,7 +159,7 @@ def test_following_as_json_is_a_document_a_line_of_the_kinds_wanted(
         _notice(7, "asked", text="Which day?"), _notice(8, "failed", text="no key")
     )
 
-    assert main(["notices", "follow", "--kind", "failed", "--json"]) == 130
+    assert main(["notice", "follow", "--kind", "failed", "--json"]) == 130
 
     (line,) = capsys.readouterr().out.splitlines()
     assert json.loads(line)["id"] == 8
@@ -174,6 +174,6 @@ def test_following_a_daemon_that_went_ends_as_a_daemon_unreached(
         "the session with the daemon has ended"
     )
 
-    assert main(["notices", "follow"]) == 3
+    assert main(["notice", "follow"]) == 3
 
-    assert "hmz notices follow: " in capsys.readouterr().err
+    assert "hmz notice follow: " in capsys.readouterr().err
