@@ -11,7 +11,7 @@ export type OS = 'macos' | 'windows' | 'linux'
 
 export const REPO = 'https://github.com/humanfia/humanize'
 export const RELEASES = `${REPO}/releases/latest`
-export const INSTALL = 'uv tool install hmz'
+export const INSTALL = "uv tool install --python '>=3.13' hmz"
 
 /** The platform this browser runs on, or null where it does not say or where Humanize is not
  *  installed: a phone or a tablet. An iPad says it is a Mac, but a Mac has no touch screen. */
