@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize daemon",
-    "version": "4.1.0",
+    "version": "4.2.0",
     "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method; list answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
@@ -6088,6 +6088,138 @@
       "x-hmz-reach": {
         "scope": "workspace",
         "workspace": "workspace"
+      },
+      "x-hmz-writes": false
+    },
+    {
+      "name": "flows.parse",
+      "summary": "Read -a and -e as a run reads them, starting nothing.",
+      "description": "Each agents and envs item is one -a or -e value as `hmz exec` takes it, several comma-separated roles each. Answers agents [{role, harness, provider, model, effort, cli, nous}] and envs [{role, driver, provider, workdir}] in the order written, each resolved as a run in the workspace resolves it on the daemon's machine (workspace, as a whole path, adds the env and harness drivers its `.hmz` holds, and may name no directory, adding none; absent, the home directory's): a virtual nous to the agent it starts at, a CLI by its installed profile, a runtime's saved workdir where none is written. Refused 400 with the sentence `hmz exec` prints after `hmz exec: error: `: a role written twice, a CLI nothing drives, a runtime nobody saved.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "agents",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "name": "envs",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "parsed",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agents",
+            "envs"
+          ],
+          "properties": {
+            "agents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "role",
+                  "harness",
+                  "provider",
+                  "model",
+                  "effort",
+                  "cli",
+                  "nous"
+                ],
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "harness": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "effort": {
+                    "type": "string"
+                  },
+                  "cli": {
+                    "type": "string"
+                  },
+                  "nous": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "envs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "role",
+                  "driver",
+                  "provider",
+                  "workdir"
+                ],
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "driver": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "workdir": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "any"
       },
       "x-hmz-writes": false
     },

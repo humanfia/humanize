@@ -569,6 +569,63 @@ def test_a_check_reaches_no_other_machine_and_takes_specs_as_text() -> None:
     assert targets.value.message == "backup is a list of backup target names."
 
 
+def test_specs_are_read_as_a_run_reads_them_field_by_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pathlib import PurePosixPath
+
+    from hmz.model import AgentSpecError
+    from hmz.model.kinds import AgentSpec, EnvSpec, HarnessKind
+    from hmz.runtime.flowing import specs
+
+    told: list[list[str]] = []
+
+    def agents(values: list[str]) -> list[AgentSpec]:
+        told.append(values)
+        if "twice" in values:
+            raise AgentSpecError("-a 'twice': coder is given twice")
+        return [
+            AgentSpec("coder", HarnessKind.CLAUDE, "work", "opus", "high", "claude")
+        ]
+
+    def envs(values: list[str]) -> list[EnvSpec]:
+        told.append(values)
+        return [EnvSpec("box", EnvDriverKind.SSH, "gpu", PurePosixPath("/srv"))]
+
+    monkeypatch.setattr(specs, "parse_agents", agents)
+    monkeypatch.setattr(specs, "parse_envs", envs)
+
+    said = flows.parsed(
+        {"agents": ["coder=claude@work/opus:high"], "envs": ["box=ssh@gpu/srv"]}
+    )
+    assert told == [["coder=claude@work/opus:high"], ["box=ssh@gpu/srv"]]
+    assert said == {
+        "agents": [
+            {
+                "role": "coder",
+                "harness": "claude",
+                "provider": "work",
+                "model": "opus",
+                "effort": "high",
+                "cli": "claude",
+                "nous": "",
+            }
+        ],
+        "envs": [
+            {"role": "box", "driver": "ssh", "provider": "gpu", "workdir": "/srv"}
+        ],
+    }
+    with pytest.raises(RpcError) as refused:
+        flows.parsed({"agents": ["twice"]})
+    assert (refused.value.code, refused.value.message) == (
+        Code.REFUSED,
+        "-a 'twice': coder is given twice",
+    )
+    with pytest.raises(RpcError) as untyped:
+        flows.parsed({"envs": [3]})
+    assert untyped.value.message == "envs is what each -e was given, as text."
+
+
 def test_backends_say_which_may_be_picked_unasked_and_what_each_is_missing() -> None:
     def nothing(*_: str) -> tuple[()]:
         return ()
