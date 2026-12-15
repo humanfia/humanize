@@ -138,6 +138,8 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.coganchor",
         "hmz.envdrivers",
         "hmz.flows",
+        # The hosts of an ssh config, which the ssh driver discovers as machines.
+        "hmz.reach.sshconfig",
         "hmz.rpc",
     },
     "hmz.runtime.doing": {
@@ -207,6 +209,8 @@ ALLOWED: dict[str, set[str]] = {
         # The daemons of other machines written down here, which this interface reaches, and
         # the calls a batch apply carries to them.
         "hmz.reach.daemons",
+        # The hosts of the ssh config, offered as daemons.
+        "hmz.reach.sshconfig",
         "hmz.rpc",
         # Every text it says, which is the page's.
         "hmz.words",
@@ -288,8 +292,6 @@ EDGES: dict[str, set[str]] = {
     # The ssh line a route is reached by, as the anchor's is: `Road`, `Target`.
     "hmz.reach": {"hmz.coganchor.transport"},
     "hmz.reach.daemons": {
-        # The hosts of the ssh config, offered and brought in as daemons.
-        "hmz.coganchor.machines.sshconfig",
         # The daemons written down in the settings, and the ICE servers a p2p route meets by.
         "hmz.coganchor.settings",
         # The ssh line the `hmz` on a route's host is probed and installed over: `Road`,
@@ -332,8 +334,6 @@ EDGES: dict[str, set[str]] = {
         "hmz.coganchor.backends",
         "hmz.coganchor.harnessed",
         "hmz.coganchor.providers",
-        # The hosts of the ssh config, offered as daemons.
-        "hmz.coganchor.machines.sshconfig",
         # `Hmz`, the one object every sheet reaches a store through, in this process.
         "hmz.daemon",
         # An `-e` read and spelled as the runtime does it, and where a flowverse is kept and
