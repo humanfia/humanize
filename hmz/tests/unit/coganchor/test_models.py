@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 
 from hmz.coganchor import backends, launch, models
-from hmz.model.accounts import Model
+from hmz.model.accounts import STALE, Model
 from hmz.places import machine
 
 if TYPE_CHECKING:
@@ -166,7 +166,7 @@ def test_a_kept_list_that_cannot_be_read_offers_nothing(said: str) -> None:
     ("asked", "stale"),
     [
         (datetime.timedelta(days=1), False),
-        (models.STALE + datetime.timedelta(minutes=1), True),
+        (STALE + datetime.timedelta(minutes=1), True),
     ],
 )
 def test_stale_after_a_week(asked: datetime.timedelta, stale: bool) -> None:
@@ -180,24 +180,6 @@ def test_stale_after_a_week(asked: datetime.timedelta, stale: bool) -> None:
 def test_an_unreadable_moment_is_stale(asked: object) -> None:
     _kept("codex", {"asked": asked, "models": []})
     assert models.stale("codex")
-
-
-@pytest.mark.parametrize(
-    ("ago", "overdue"),
-    [
-        (datetime.timedelta(days=1), False),
-        (models.STALE + datetime.timedelta(minutes=1), True),
-    ],
-)
-def test_a_moment_as_asked_is_overdue_after_a_week(
-    ago: datetime.timedelta, overdue: bool
-) -> None:
-    assert models.overdue(_stamp(datetime.datetime.now(datetime.UTC) - ago)) is overdue
-
-
-@pytest.mark.parametrize("when", ["", "yesterday"])
-def test_never_or_an_unreadable_moment_is_overdue(when: str) -> None:
-    assert models.overdue(when)
 
 
 def test_ask_refuses_a_backend_there_is_not(backend: Callable[..., Ran]) -> None:
