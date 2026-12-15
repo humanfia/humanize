@@ -422,7 +422,7 @@
           "$ref": "#/components/errors/Cancelled"
         }
       ],
-      "description": "Answers a handle unique within the controller, the session's until `callbacks.close` or the session's end. Every line a callback connection of a turn started with it sends (`turns.start` `callbacks`) is called for, of this session, as `callbacks.call`, whichever session started the turn."
+      "description": "Answers a handle unique within the controller and across controllers, the session's until `callbacks.close` or the session's end. Every line a callback connection of a turn started with it sends (`turns.start` `callbacks`) is called for, of this session, as `callbacks.call`, whichever session started the turn."
     },
     {
       "name": "callbacks.close",

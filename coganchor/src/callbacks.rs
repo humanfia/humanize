@@ -10,7 +10,8 @@
 //!
 //! `tools` relays the CLI's tool protocol, one JSON object a line, between its standard input
 //! and output and the connection. `hook` sends the one call a CLI's hook table writes on its
-//! standard input as one line, and writes the one line it is answered with. `cli` is one run of
+//! standard input as one line, and writes the one line it is answered with -- or, for a
+//! `PreToolUse` call that line does not answer, a refusal of the tool. `cli` is one run of
 //! a command line: it sends `{"name": NAME, "argv": [WORD, ...]}`, reads
 //! `{"code": N, "out": TEXT, "err": TEXT}` back, prints it and exits with it.
 //!
@@ -48,28 +49,93 @@ pub fn tools() -> i32 {
     0
 }
 
+/// The hook event a flow gates these CLIs' tools at: they wait on it before running a tool,
+/// and run the tool where the hook says nothing.
+const GATED: &str = "PreToolUse";
+
+/// What the agent is told of a tool call refused for want of the flow's answer.
+const UNANSWERED: &str =
+    "No answer came from the flow's PreToolUse hook, so this tool call is refused.";
+
 /// `coganchor internal hook`: 0 once the answer, if any, is written; 1 where the turn cannot
-/// be reached. Never 2, which these CLIs read as the hook itself refusing the tool.
+/// be reached. A `PreToolUse` call is answered with a refusal of the tool instead, and 0,
+/// where the turn cannot be reached, the connection closes without a line, or the line is no
+/// answer to it: a gate that could not be asked has not let the tool through. Never 2, which
+/// these CLIs read as the hook itself refusing the tool.
 pub fn hook() -> i32 {
     let mut said = Vec::new();
     let _ = std::io::stdin().lock().read_to_end(&mut said);
-    let Some(mut held) = connected("hook") else {
-        return 1;
+    let answered = connected("hook").and_then(|mut held| {
+        let mut line = String::new();
+        held.write_all(&one_line(&said))
+            .and_then(|()| held.write_all(b"\n"))
+            .and_then(|()| {
+                let _ = held.shutdown(Shutdown::Write);
+                BufReader::new(&held).read_line(&mut line)
+            })
+            .ok()
+            .map(|_| line)
+    });
+    let line = if gated(&said) {
+        answered
+            .filter(|line| answers(line))
+            .unwrap_or_else(refused)
+    } else {
+        let Some(line) = answered else {
+            return 1;
+        };
+        line
     };
-    let mut line = String::new();
-    let exchanged = held
-        .write_all(&one_line(&said))
-        .and_then(|()| held.write_all(b"\n"))
-        .and_then(|()| {
-            let _ = held.shutdown(Shutdown::Write);
-            BufReader::new(&held).read_line(&mut line)
-        });
-    if exchanged.is_err() {
-        return 1;
-    }
     let _ = std::io::stdout().lock().write_all(line.as_bytes());
     let _ = std::io::stdout().flush();
     0
+}
+
+/// Whether what a hook table wrote is a call about [`GATED`].
+fn gated(said: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(said).is_ok_and(|call| {
+        call.get("hook_event_name")
+            .and_then(serde_json::Value::as_str)
+            == Some(GATED)
+    })
+}
+
+/// Whether `line` is one of the answers a flow's gate gives a call about [`GATED`], which these
+/// CLIs read as it was meant: `{}`, or `hookSpecificOutput` alone, naming the event, with a
+/// refusal -- `permissionDecision` `deny` and a `permissionDecisionReason` -- an
+/// `additionalContext`, or both, each of them text.
+fn answers(line: &str) -> bool {
+    let Ok(serde_json::Value::Object(answer)) = serde_json::from_str(line) else {
+        return false;
+    };
+    if answer.is_empty() {
+        return true;
+    }
+    let Some(serde_json::Value::Object(specific)) = answer.get("hookSpecificOutput") else {
+        return false;
+    };
+    let text = |key: &str| specific.get(key).and_then(serde_json::Value::as_str);
+    let refused =
+        text("permissionDecision") == Some("deny") && text("permissionDecisionReason").is_some();
+    let told = text("additionalContext").is_some();
+    // No key but the ones counted, each of its kind.
+    let named = 1 + 2 * usize::from(refused) + usize::from(told);
+    answer.len() == 1
+        && text("hookEventName") == Some(GATED)
+        && (refused || told)
+        && specific.len() == named
+}
+
+/// A call about [`GATED`] refused, as these CLIs read a hook's refusal: one line.
+fn refused() -> String {
+    let refusal = serde_json::json!({
+        "hookSpecificOutput": {
+            "hookEventName": GATED,
+            "permissionDecision": "deny",
+            "permissionDecisionReason": UNANSWERED,
+        },
+    });
+    format!("{refusal}\n")
 }
 
 /// What a hook table wrote, as the one line the connection carries a message on: written
@@ -259,7 +325,9 @@ fn connected(kind: &str) -> Option<UnixStream> {
         eprintln!("coganchor internal {kind}: {VARIABLE} is not <token>:<socket>");
         return None;
     };
-    let mut held = match UnixStream::connect(socket) {
+    // From inside its directory where the path is too long for an address: safe here, before
+    // any thread of this program starts.
+    let mut held = match crate::node::attach::connect(std::path::Path::new(socket)) {
         Ok(held) => held,
         Err(why) => {
             eprintln!("coganchor internal {kind}: {socket}: {why}");

@@ -17,7 +17,7 @@ subscription: a :class:`Turn` or an :class:`Exec`, shaped like `subprocess.Popen
 The one call the controller makes of a session is `callbacks.call`: a line a program under a
 turn sent back over the cog (`coganchor(1)`, `--callbacks`), for the callbacks handle the turn
 was started with. :meth:`Controller.serving` opens such a handle for what answers those lines,
-each answered on a thread of its own.
+each answered on a thread of its own, and only where it came on the session that opened it.
 """
 
 from __future__ import annotations
@@ -433,8 +433,10 @@ class Controller:
         self._early: dict[str, tuple[_Peer, list[tuple[str, dict[str, Any]]]]] = {}
         #: Subscriptions whose session ended before anybody took them.
         self._gone: set[str] = set()
-        #: What answers each callbacks handle's calls, by the handle.
-        self._answering: dict[str, Answering] = {}
+        #: What answers each callbacks handle's calls, by the session it was opened on and the
+        #: handle: a handle is its session's alone, and one of an earlier session -- of a
+        #: controller that has ended, say -- may share its name with one of a later session.
+        self._answering: dict[tuple[_Peer, str], Answering] = {}
         #: What the controller said to `session.hello`.
         self.hello: dict[str, Any] = {}
         self._peer: _Peer = self._opens()
@@ -516,7 +518,7 @@ class Controller:
     def _told(self, held: list[_Peer], told: _Told) -> None:
         """Hands a notification to the holder of the subscription it names, and a call on."""
         if told.method == "callbacks.call" and getattr(told, "id", None) is not None:
-            self._called(cast("Any", told))
+            self._called(held[0], cast("Any", told))
             return
         sub = told.params.get("sub")
         if not isinstance(sub, str) or not held:
@@ -556,13 +558,16 @@ class Controller:
                 return
             self._listeners[sub] = (peer, listener)
 
-    def _called(self, call: Any) -> None:
-        """Answers one `callbacks.call`, on a thread of its own: the reader never waits."""
+    def _called(self, peer: _Peer, call: Any) -> None:
+        """Answers one `callbacks.call`, on a thread of its own: the reader never waits.
+
+        Only a handle opened on `peer`, the session the call came on, answers it.
+        """
         from hmz.rpc.errors import RpcError as Refused
 
         params = cast("dict[str, Any]", call.params)
         with self._lock:
-            answering = self._answering.get(str(params.get("callbacks")))
+            answering = self._answering.get((peer, str(params.get("callbacks"))))
 
         def answer() -> None:
             if answering is None:
@@ -590,27 +595,39 @@ class Controller:
         return Served(self, answering)
 
     def open_callbacks(self, answering: Answering) -> tuple[_Peer, str]:
-        """Opens a callbacks handle on the session open now, answered by `answering`."""
+        """Opens a callbacks handle on the session open now, answered by `answering`.
+
+        Returns:
+          That session and the handle, answered for the calls that session carries alone,
+          until :meth:`close_callbacks` or the session's end.
+
+        Raises:
+          OSError: If the controller could not be reached.
+          RpcError: If it refused.
+          Closed: If the session dropped under the call.
+        """
         peer = self._session()
-        said = self.call("callbacks.open", {})
+        said = peer.call("callbacks.open", {})
         handle = str(said["callbacks"])
         with self._lock:
-            self._answering[handle] = answering
+            # A session that closed under the call took the handle with it.
+            if peer.closed:
+                raise Closed("the session closed as its callbacks handle was opened")
+            self._answering[peer, handle] = answering
         return peer, handle
 
-    def close_callbacks(self, handle: str, *, there: bool = True) -> None:
-        """Ends a callbacks handle here, and at the controller where `there` says so.
+    def close_callbacks(self, peer: _Peer, handle: str) -> None:
+        """Ends a callbacks handle :meth:`open_callbacks` opened, here and on its session.
 
         Args:
+          peer: The session it was opened on, the only one told: another may hold a handle
+            of the same name. One that has closed took the handle with it.
           handle: The handle.
-          there: Whether the session it is of is still open, and to be told; one that has
-            closed took the handle with it.
         """
         with self._lock:
-            self._answering.pop(handle, None)
-        if there:
-            with contextlib.suppress(RpcError, Closed, OSError):
-                self.call("callbacks.close", {"callbacks": handle})
+            self._answering.pop((peer, handle), None)
+        with contextlib.suppress(RpcError, Closed, OSError):
+            peer.call("callbacks.close", {"callbacks": handle})
 
     def subscription(self, sub: str) -> Subscription:
         """A subscription, read as a queue."""
@@ -619,8 +636,10 @@ class Controller:
         return held
 
     def _dropped(self, peer: _Peer) -> None:
-        """Ends every subscription of a session that closed."""
+        """Ends every subscription and callbacks handle of a session that closed."""
         with self._lock:
+            for key in [key for key in self._answering if key[0] is peer]:
+                del self._answering[key]
             ending: list[Listener] = []
             for sub, (of, listener) in list(self._listeners.items()):
                 if of is peer:
@@ -1088,11 +1107,8 @@ class Served:
         """
         with self._lock:
             held = self._held
-            if held is not None and held[0].closed:
-                # Gone with the session it was of: forgotten here too.
-                self._controller.close_callbacks(held[1], there=False)
-                held = None
-            if held is None:
+            # One of a session that has closed went with that session: another is opened.
+            if held is None or held[0].closed:
                 held = self._held = self._controller.open_callbacks(self._answering)
             return held[1]
 
@@ -1101,7 +1117,7 @@ class Served:
         with self._lock:
             held, self._held = self._held, None
         if held is not None:
-            self._controller.close_callbacks(held[1], there=not held[0].closed)
+            self._controller.close_callbacks(*held)
 
 
 def _last(method: str, params: dict[str, Any]) -> bool:

@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use serde_json::{Value, json};
 
+mod common;
+
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
 
 /// How long a turn is given to say what a test waits for.
@@ -26,6 +28,13 @@ impl Machine {
     fn new() -> Machine {
         let dir = tempfile::tempdir().unwrap();
         let runtime = std::fs::canonicalize(dir.path()).unwrap();
+        Machine { _dir: dir, runtime }
+    }
+
+    /// One whose cog's socket has a path longer than a Unix socket address holds.
+    fn deep() -> Machine {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = common::deep(dir.path());
         Machine { _dir: dir, runtime }
     }
 
@@ -225,7 +234,7 @@ fn a_turns_callbacks_come_back_to_its_channel() {
     let script = "\
         tix go --help; echo \"tix=$?\"; \
         printf '%s\\n' '{\"id\":1}' '{\"id\":2}' | coganchor internal tools; \
-        printf '{\\n \"hook_event_name\": \"PreToolUse\"\\n}\\n' | coganchor internal hook; \
+        printf '{\\n \"hook_event_name\": \"Notification\"\\n}\\n' | coganchor internal hook; \
         echo \"hook=$?\"; \
         case \"$PATH\" in \"$(dirname \"$(command -v coganchor)\")\":*) echo first;; esac";
     a.plain("one", script, json!({"cli": ["tix"]}));
@@ -235,7 +244,7 @@ fn a_turns_callbacks_come_back_to_its_channel() {
         out,
         "a \"tix\" [\"go\",\"--help\"]\ntix=3\n\
          a {\"id\":1}\na {\"id\":2}\n\
-         a {\"hook_event_name\":\"PreToolUse\"}\nhook=0\n\
+         a {\"hook_event_name\":\"Notification\"}\nhook=0\n\
          first\n"
     );
     let kinds: Vec<&str> = called
@@ -244,6 +253,116 @@ fn a_turns_callbacks_come_back_to_its_channel() {
         .collect();
     assert_eq!(kinds, ["cli", "tools", "tools", "hook"]);
     assert!(called.iter().all(|one| one["turn"] == "one"));
+    a.close();
+}
+
+/// A `PreToolUse` call as a CLI's hook table makes one.
+const PRE_TOOL_USE: &str = "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\"}";
+
+/// What `coganchor internal hook` writes for a `PreToolUse` call in the turn `turn` of
+/// `channel`, whose callbacks are answered `answer`; it must exit 0.
+fn gated(channel: &mut Channel, turn: &str, answer: Value) -> String {
+    let script = format!("echo '{PRE_TOOL_USE}' | coganchor internal hook; echo \"hook=$?\"");
+    channel.plain(turn, &script, json!({}));
+    let (out, exited, called) = channel.ended(turn, &|_| answer.clone());
+    assert_eq!(exited["exit_code"], 0, "{exited}");
+    assert_eq!(called.len(), 1, "{called:?}");
+    out.strip_suffix("hook=0\n")
+        .unwrap_or_else(|| panic!("{out:?}"))
+        .to_owned()
+}
+
+/// Asserts `out` is the one line a refusal of the tool is, as these CLIs read it: a reason and
+/// nothing else.
+fn assert_refused(out: &str) {
+    assert!(out.ends_with('\n') && out.lines().count() == 1, "{out:?}");
+    let refusal: Value = serde_json::from_str(out).unwrap_or_else(|_| panic!("{out:?}"));
+    let reason = refusal["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(!reason.is_empty(), "{refusal}");
+    assert_eq!(
+        refusal,
+        json!({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }})
+    );
+}
+
+#[test]
+fn a_pre_tool_use_call_whose_turn_cannot_be_reached_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let nowhere = format!("{}:{}", "0".repeat(64), dir.path().join("s").display());
+    let mut hook = Command::new(BIN)
+        .args(["internal", "hook"])
+        .env("HMZ_CALLBACK", nowhere)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = hook.stdin.take().unwrap();
+    stdin.write_all(PRE_TOOL_USE.as_bytes()).unwrap();
+    drop(stdin);
+    let ran = hook.wait_with_output().unwrap();
+    assert_eq!(ran.status.code(), Some(0));
+    assert_refused(&String::from_utf8(ran.stdout).unwrap());
+}
+
+#[test]
+fn a_pre_tool_use_call_answered_no_line_is_refused_and_a_gates_answer_is_passed_as_it_is() {
+    let machine = Machine::new();
+    let mut a = machine.attach();
+    // The flow's answer without a line: the cog closes the connection having written nothing.
+    assert_refused(&gated(&mut a, "nothing", json!({})));
+    // Each answer a gate gives, written as Python's `json.dumps` writes it.
+    let answers = [
+        "{}",
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"run the tests"}}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"never \"rm\"\ncaf\u00e9"}}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"not that","additionalContext":"run the tests"}}"#,
+    ];
+    for (n, line) in answers.into_iter().enumerate() {
+        let out = gated(&mut a, &format!("t{n}"), json!({"line": line}));
+        assert_eq!(out, format!("{line}\n"));
+    }
+    a.close();
+}
+
+#[test]
+fn a_pre_tool_use_call_answered_with_no_answer_is_refused() {
+    let machine = Machine::new();
+    let mut a = machine.attach();
+    let lines = [
+        "not JSON",
+        "null",
+        "[]",
+        r#"{"decision":"approve"}"#,
+        r#"{"hookSpecificOutput":[]}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"x"}}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse"}}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"x"}}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":true,"permissionDecisionReason":"x"}}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"}}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":5}}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":null}}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"x","additionalContext":null}}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"x","updatedInput":{}}}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"x"},"continue":true}"#,
+    ];
+    for (n, line) in lines.into_iter().enumerate() {
+        assert_refused(&gated(&mut a, &format!("t{n}"), json!({"line": line})));
+    }
+    a.close();
+}
+
+#[test]
+fn a_callback_reaches_a_cog_whose_socket_path_is_too_long_for_an_address() {
+    let machine = Machine::deep();
+    let mut a = machine.attach();
+    assert_eq!(gated(&mut a, "deep", json!({"line": "{}"})), "{}\n");
     a.close();
 }
 

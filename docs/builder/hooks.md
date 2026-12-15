@@ -209,6 +209,7 @@ See [Test a flow](/builder/testing).
 - An unhandled exception in a hook aborts the turn and is raised by `run`. Catch expected errors inside the hook.
 - A hook runs in the flow's context: it can run another agent, inspect an environment, or call a subflow while the harness waits.
 - The harness waits at most 900 seconds for `on_pre_tool_use`, `on_permission_request`, `on_notification`, `on_subagent_start` and `on_subagent_stop`, then continues as if no hook were attached. `on_ask_user` and the four moments around a turn (session start, prompt submit, stop, session end) have no time limit.
+- On `claude` and `qwen`, when the answer of `on_pre_tool_use` cannot reach the harness, for example because the connection to the flow was lost, the tool is refused and the agent is told that no answer came. This differs from a time limit: Humanize's 900-second limit above is unchanged, the CLI may impose a shorter deadline, and a timeout can still leave an otherwise permitted call unblocked. A hook that returns `PreToolUseHookResult()` lets the tool run.
 - Attach `on_pre_tool_use`, `on_permission_request`, and `on_ask_user` before the turn starts. Where they change how the harness launches, attaching them mid-turn only takes effect on the next turn. Other hooks take effect immediately for the rest of the current turn.
 - Subflows have their own agents. Your hooks never fire for a subflow's sessions, and its hooks never fire for yours.
 - An exhausted budget ends the turn even if a stop hook requests another round. See [Budgets in a flow](/builder/budgets).

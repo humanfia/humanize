@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use serde_json::{Value, json};
 
+mod common;
+
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
 
 fn b64(data: &[u8]) -> String {
@@ -58,6 +60,11 @@ impl Drop for Started {
 }
 
 fn start(dir: &Path, idle: &str, stdin: &str) -> Result<Started, String> {
+    start_in(dir, dir, idle, stdin)
+}
+
+/// As [`start`], with `runtime` as the `XDG_RUNTIME_DIR` its shared anchor and cog listen under.
+fn start_in(dir: &Path, runtime: &Path, idle: &str, stdin: &str) -> Result<Started, String> {
     let socket = dir.join("run").join("c.sock");
     let record = dir.join("c.json");
     // To a file: the controller keeps its standard error, which a pipe would wait on.
@@ -69,7 +76,7 @@ fn start(dir: &Path, idle: &str, stdin: &str) -> Result<Started, String> {
         .arg(&record)
         .args(["--idle", idle])
         // The machine directory, where a shared anchor listens, is the test's own.
-        .env("XDG_RUNTIME_DIR", dir)
+        .env("XDG_RUNTIME_DIR", runtime)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(std::fs::File::create(&errors).unwrap())
@@ -88,7 +95,7 @@ fn start(dir: &Path, idle: &str, stdin: &str) -> Result<Started, String> {
             pid: pid.parse().unwrap(),
             socket,
             record,
-            machine: dir.join("hmz"),
+            machine: runtime.join("hmz"),
         }),
         _ => Err(std::fs::read_to_string(&errors).unwrap_or_default()),
     }
@@ -690,6 +697,32 @@ fn a_turns_callbacks_are_called_of_the_session_holding_their_handle() {
     assert_eq!(twice["error"]["code"], 404, "{twice}");
 }
 
+/// A handle a client holds from one controller names no handle of another, such as one started
+/// after the first ended: a turn started with it is refused, never called back of whoever holds
+/// a handle of the same name.
+#[test]
+fn a_handle_of_one_controller_names_none_of_another() {
+    let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    let started: Vec<Started> = dirs
+        .iter()
+        .map(|dir| start(dir.path(), "600", "").unwrap())
+        .collect();
+    let mut handles = Vec::new();
+    let mut clients = Vec::new();
+    for one in &started {
+        let mut client = Client::connect(&one.socket);
+        client.hello();
+        handles.push(client.ok("callbacks.open", json!({}))["callbacks"].clone());
+        clients.push(client);
+    }
+    assert_ne!(handles[0], handles[1]);
+    let stale = clients[1].call(
+        "turns.start",
+        json!({"argv": ["true"], "callbacks": handles[0]}),
+    );
+    assert_eq!(stale["error"]["code"], 404, "{stale}");
+}
+
 #[test]
 fn a_callback_whose_session_has_gone_closes_its_connection() {
     let dir = tempfile::tempdir().unwrap();
@@ -750,13 +783,66 @@ fn a_harness_elsewhere_calls_its_tools_back() {
 #[test]
 fn a_native_turn_calls_back_through_its_relay_on_the_target() {
     let dir = tempfile::tempdir().unwrap();
-    let started = start(dir.path(), "600", "").unwrap();
-    let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
+    called_back_natively(dir.path(), dir.path());
+}
+
+/// The same where the cog's socket has a path too long for an address.
+#[test]
+fn a_native_turn_calls_back_to_a_cog_whose_socket_path_is_too_long_for_an_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = common::deep(dir.path());
+    called_back_natively(dir.path(), &runtime);
+}
+
+/// Starts the shared anchor of the machine directory under `runtime`, as `attach anchor` would,
+/// with `own` as its own `XDG_RUNTIME_DIR`, where it makes the sockets of its edges.
+fn anchor_in(runtime: &Path, own: &Path) {
+    use std::os::unix::fs::DirBuilderExt as _;
+    let machine = runtime.join("hmz");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&machine)
+        .unwrap();
+    let done = Command::new(BIN)
+        .arg("anchor")
+        .arg("--listen")
+        .arg(format!("unix:{}", machine.join("anchor.sock").display()))
+        .arg("--record")
+        .arg(machine.join("anchor.json"))
+        .args(["--idle", "600"])
+        .env("XDG_RUNTIME_DIR", own)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&done.stdout);
+    assert!(
+        said.starts_with("listening "),
+        "{said}{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+}
+
+/// A native turn's command lines, tools and hook, called back through its relay, with the shared
+/// cog under `runtime`.
+fn called_back_natively(dir: &Path, runtime: &Path) {
+    // The turn's edge is the cog's to the shared anchor, which listens for it on a socket of its
+    // machine directory: one under `runtime` could be too long for an address, and the edge
+    // carried over TCP instead. So the anchor is started first, where the controller looks for
+    // it, keeping its machine directory under as short a directory as a temporary one can be.
+    let edges = tempfile::Builder::new()
+        .prefix("")
+        .rand_bytes(2)
+        .tempdir()
+        .unwrap();
+    anchor_in(runtime, edges.path());
+    let started = start_in(dir, runtime, "600", "").unwrap();
+    let ws = std::fs::canonicalize(dir).unwrap().join("ws");
     std::fs::create_dir(&ws).unwrap();
     let mut client = Client::connect(&started.socket);
     client.hello();
     let handle = client.ok("callbacks.open", json!({}))["callbacks"].clone();
     let script = "tix go; echo \"tix=$?\"; echo '{\"id\":3}' | coganchor internal tools; \
+                  echo '{\"hook_event_name\":\"PreToolUse\"}' | coganchor internal hook; \
                   case \"$HMZ_CALLBACK\" in *:*/hmz.*/s) echo relayed;; esac";
     let turn = client.ok(
         "turns.start",
@@ -767,14 +853,23 @@ fn a_native_turn_calls_back_through_its_relay_on_the_target() {
             "clis": ["tix"],
         }),
     );
-    let (out, exited, called) = answering(&mut client, &turn["sub"], &flow);
+    // A refusal the flow gives, written out as it was given: the hook reached the flow.
+    let refused = r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"not here"}}"#;
+    let answer = |asked: &Value| {
+        if asked["kind"] == "hook" {
+            return json!({"line": refused});
+        }
+        flow(asked)
+    };
+    let (out, exited, called) = answering(&mut client, &turn["sub"], &answer);
     assert_eq!(
-        out, "\"tix\" [\"go\"]\ntix=3\necho {\"id\":3}\nrelayed\n",
+        out,
+        format!("\"tix\" [\"go\"]\ntix=3\necho {{\"id\":3}}\n{refused}\nrelayed\n"),
         "{exited}"
     );
     assert_eq!(exited["exit_code"], 0, "{exited}");
     let kinds: Vec<&Value> = called.iter().map(|one| &one["kind"]).collect();
-    assert_eq!(kinds, [&json!("cli"), &json!("tools")]);
+    assert_eq!(kinds, [&json!("cli"), &json!("tools"), &json!("hook")]);
 }
 
 /// The pids of the `coganchor attach <kind>` processes the controller `pid` runs.

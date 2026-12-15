@@ -462,16 +462,26 @@ against the turn's *cwd* where it has one.
 	says to the socket *HMZ_CALLBACK* names, found in its own environment or,
 	where that has none, in that of the nearest process above it that has
 	one. Before searching its ancestors on Linux, the callback program verifies
-	that */proc* belongs to its PID namespace and exits 1 with the reason on
-	standard error if verification fails. *tools* carries its
+	that */proc* belongs to its PID namespace; if verification fails, it
+	writes the reason to standard error and cannot connect. *tools* carries its
 	standard input to the connection and the connection to its standard
 	output, as they come, until either ends;
 	*hook* sends its standard input as one line and writes the line it is
 	answered with to standard output; *cli* sends
 	{"name": _name_, "argv": [_word_, ...]} and exits with the *code* of the {"code", "out", "err"} it
 	is answered with, having written *out* to standard output and *err* to
-	standard error. Each exits 1 where it cannot connect or is answered
-	nothing. Under *--native* the directory is made on the target, by
+	standard error. Each exits 1 where it cannot connect, and *hook* and *cli*
+	where the connection fails. Where it closes without a line, *hook* writes
+	nothing and exits 0, and *cli*, as for a line that is not
+	{"code", "out", "err"}, exits 1. For a call whose *hook_event_name* is
+	*PreToolUse*, *hook* exits 0 in every case, and where it cannot connect,
+	the connection fails or closes without a line, or the line is not *{}*
+	or an object holding only *hookSpecificOutput* (*hookEventName*
+	*PreToolUse* with *permissionDecision* *deny* and a string
+	*permissionDecisionReason*, a string *additionalContext*, or both), it
+	writes instead {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+	"permissionDecision": "deny", "permissionDecisionReason": _reason_}} and a
+	line feed. Under *--native* the directory is made on the target, by
 	*coganchor internal relay* run there beside the program as a command of
 	the turn's own with the program the target's anchor serves from
 	(*node.proto*, *HelloReply.exe*): it binds a socket in the directory,
