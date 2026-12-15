@@ -16,6 +16,7 @@
 //! for macOS as well.
 
 pub mod anchor;
+mod beneath;
 pub mod callbacks;
 pub mod cli;
 pub mod client;
