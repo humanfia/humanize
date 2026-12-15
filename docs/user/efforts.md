@@ -13,7 +13,9 @@ Effort sets how hard a model thinks before it answers. It is the last part of an
 
 Each harness uses its own words for effort. Humanize passes your chosen word directly to the harness without translating it.
 
-Harder efforts think longer, use more output tokens, and cost more. Easier efforts answer sooner and cost less. Set `auto`, or omit the effort, to run at the harness's default (restoring it after an override). Every harness accepts `auto`, which the app calls **Default**.
+Harder efforts think longer, use more output tokens, and cost more. Easier efforts answer sooner and cost less. Omitting effort when you configure an agent uses the harness default. Choose `auto` (**Default** in the app) to restore that default after an override. Every harness accepts `auto`.
+
+In a session, `session.effort = ""` inherits the agent's effort. If the agent uses `low` and the harness defaults to `medium`, setting `session.effort` to `"high"`, `"auto"`, then `""` before successive turns runs them at `high`, `medium`, then `low`. DeepSeek Harness (`dsh`) restarts its runtime and resumes the same conversation when the model or effort changes.
 
 A model may support only a subset of its harness's efforts. Humanize queries the harness and offers only the supported values.
 

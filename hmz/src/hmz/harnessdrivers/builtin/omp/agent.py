@@ -131,10 +131,6 @@ class OhMyPiSession(PiSession):
         first prompt is written, which is the moment there is a process to ask.
         """
         config = self._turn_config
-        if (
-            self._id is not None or self._forked_from is not None
-        ) and self._default is None:
-            self._overridden = True
         argv = [_COMMAND, "--mode", "rpc", "--model", config.model]
         self._thinking(argv)
         if self._id is not None:
@@ -150,7 +146,10 @@ class OhMyPiSession(PiSession):
             argv += ["--approval-mode", _UNATTENDED]
         return argv
 
-    _DEFAULT_QUERY: ClassVar[bool] = False
+    def _state_query(self) -> str:
+        if self._id is None:
+            return json.dumps({"type": "get_state", "id": _NAMING}) + "\n"
+        return ""
 
     def _stale(self) -> bool:
         return self._startup_changed()
@@ -170,8 +169,6 @@ class OhMyPiSession(PiSession):
     def _restarted(self) -> None:
         """Forgets what the last process was told of, which this one has not been."""
         super()._restarted()
-        if not self._learn and self._level == "inherit" and not self._overridden:
-            self._at = "inherit"
         self._hosting, self._framed, self._chunking = (), False, None
         with self._hosted:
             self._serving.clear()
@@ -218,8 +215,6 @@ class OhMyPiSession(PiSession):
             ]
             told = {"type": "set_host_tools", "id": _HOSTING, "tools": tools}
             line = json.dumps(told) + "\n" + line
-        if not ticket and (self._id or self._named_as) is None:
-            line = json.dumps({"type": "get_state", "id": _NAMING}) + "\n" + line
         if ticket or self._framed:
             return line
         self._framed = True
@@ -382,11 +377,10 @@ class OhMyPiSession(PiSession):
                     named := cast("dict[str, Any]", data).get("sessionId")
                 ):
                     self._named = str(named)
-                    if not self._at and not self._forked_from:
-                        self._remember_default(cast("dict[str, Any]", data))
                     if self._id is None:
                         # The run's from here, whether or not the turn lands.
                         self._tells(self._named)
+                yield from super()._event(said)
             case "agent_end":
                 # Terminal unless it says it is not: retrying, compacting or answering a
                 # reminder of its own is omp still at work on the turn, and `yielded` -- which

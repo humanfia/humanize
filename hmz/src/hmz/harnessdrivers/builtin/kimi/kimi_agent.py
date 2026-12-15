@@ -789,43 +789,54 @@ class _AppServer:
             self._aliases[model] = named
         return named
 
-    def default_thinking(self, model: str, workspace: str) -> str:
-        """Ask a fresh session on `model` what thinking level Kimi resolves for it."""
-        if model in self._defaults:
-            return self._defaults[model]
+    def create(self, model: str, workspace: str) -> str:
+        """Open a session on the chosen model with its own default thinking level."""
         created = self.call(
             "POST",
             "/sessions",
             {"workspace_root": workspace, "agent_config": {"model": model}},
         )
-        probe = (
-            str(cast("dict[str, Any]", created).get("id") or "")
-            if isinstance(created, dict)
-            else ""
+        if isinstance(created, dict) and (
+            session := cast("dict[str, Any]", created).get("id")
+        ):
+            return str(session)
+        raise Unrecoverable(
+            1, self._argv, "", f"Kimi did not open a session for {model}"
         )
-        if not probe:
-            raise Unrecoverable(
-                1, self._argv, "", f"Kimi did not open a session for {model}"
-            )
+
+    def profile(
+        self, session: str, settings: dict[str, Any], *, fresh: bool = False
+    ) -> None:
+        """Apply a profile. Only a fresh, unoverridden reply says what auto means."""
+        route = f"/sessions/{session}/profile"
         try:
-            held = self.call(
-                "POST",
-                f"/sessions/{probe}/profile",
-                {"agent_config": {"model": model}},
-            )
-        finally:
-            with contextlib.suppress(Failed, ValueError):
-                self.call("POST", f"/sessions/{probe}:delete", {})
-        level = _thinking_of(held)
-        if not level:
+            held = self.call("POST", route, {"agent_config": settings})
+        except Failed as refused:
+            # A route refusal carries its own envelope. Transport errors are retryable.
+            if str(refused.stderr).startswith(f"{route}: "):
+                _unheld(settings, refused.stderr, self._argv)
+            raise
+        _unheld(settings, held, self._argv)
+        if fresh and "thinking" not in settings and (level := _thinking_of(held)):
+            self._defaults[settings["model"]] = level
+
+    def default_thinking(self, model: str, workspace: str) -> str:
+        """Probe an unknown model outside the saved conversation, then discard the probe."""
+        if model not in self._defaults:
+            probe = self.create(model, workspace)
+            try:
+                self.profile(probe, {"model": model}, fresh=True)
+            finally:
+                with contextlib.suppress(Failed, ValueError):
+                    self.call("POST", f"/sessions/{probe}:delete", {})
+        if model not in self._defaults:
             raise Unrecoverable(
                 1,
                 self._argv,
                 "",
                 f"Kimi did not report a default thinking level for {model}",
             )
-        self._defaults[model] = level
-        return level
+        return self._defaults[model]
 
     def hold(self) -> bool:
         """Says a turn is running on it, so that it is not retired out from under the turn.
@@ -1635,27 +1646,30 @@ class KimiCodeCLISession(SessionBase):
             or self._agent._answering().ask is not None
         )
 
-    def _applied(
-        self,
-        server: _AppServer,
-        profile: dict[str, Any],
-        *,
-        fresh: bool,
-    ) -> dict[str, Any]:
-        """Resolve automatic thinking only when a saved profile can carry another level."""
-        if "thinking" in profile or fresh:
-            return profile
-        if (
-            "thinking" not in self._profile
-            and self._profile.get("model") == profile["model"]
-            and server is self._profiled
+    def _configure(
+        self, server: _AppServer, session: str, profile: dict[str, Any], *, fresh: bool
+    ) -> None:
+        """Remember the requested profile separately from the level sent to restore it."""
+        previous = self._profile if server is self._profiled else {}
+        if profile == previous and "goal_objective" not in profile:
+            return
+        model = profile["model"]
+        applied = profile
+        if fresh and "thinking" in profile and model not in server._defaults:
+            server.profile(session, {"model": model}, fresh=True)
+        elif (
+            not fresh
+            and "thinking" not in profile
+            and (previous.get("model") != model or "thinking" in previous)
         ):
-            return profile
-        return profile | {
-            "thinking": server.default_thinking(
-                str(profile["model"]), self._workspace()
-            )
-        }
+            applied = profile | {
+                "thinking": server.default_thinking(model, self._workspace())
+            }
+
+        # A failed request may have changed the daemon's state before it failed.
+        self._profiled = None
+        server.profile(session, applied, fresh=fresh)
+        self._profile, self._profiled = profile, server
 
     def _submit(
         self,
@@ -1713,14 +1727,7 @@ class KimiCodeCLISession(SessionBase):
                     session = (
                         self._fork(self._forked_from)
                         if self._forked_from is not None
-                        else server.call(
-                            "POST",
-                            "/sessions",
-                            {
-                                "workspace_root": self._workspace(),
-                                "agent_config": {"model": turn["model"]},
-                            },
-                        )["id"]
+                        else server.create(turn["model"], self._workspace())
                     )
                     # The run's from here, as the daemon names it: setting the session up,
                     # prompting it and pursuing a goal in it may each fail yet, and what the
@@ -1739,38 +1746,7 @@ class KimiCodeCLISession(SessionBase):
                 # pursued is not published before anybody is there to hear it.
                 updates = _Updates(server._base, server._token, session, self._stepped)
                 profile = turn | ({"goal_objective": prompt} if goal else {})
-                if goal or profile != self._profile or server is not self._profiled:
-                    route = f"/sessions/{session}/profile"
-                    model = str(profile["model"])
-                    if (
-                        fresh
-                        and "thinking" in profile
-                        and model not in server._defaults
-                    ):
-                        probed = server.call(
-                            "POST", route, {"agent_config": {"model": model}}
-                        )
-                        if level := _thinking_of(probed):
-                            server._defaults[model] = level
-                    applied = self._applied(server, profile, fresh=fresh)
-                    # A rejected profile may already have changed the session's model.
-                    self._profile, self._profiled = {}, None
-                    try:
-                        held = server.call("POST", route, {"agent_config": applied})
-                    except Failed as refused:
-                        # Only the route's own refusal, in its envelope: a status, or a
-                        # daemon gone, is the transport and is tried again as one.
-                        if str(refused.stderr).startswith(f"{route}: "):
-                            _unheld(applied, refused.stderr, server._argv)
-                        raise
-                    _unheld(applied, held, server._argv)
-                    if (
-                        fresh
-                        and "thinking" not in applied
-                        and (level := _thinking_of(held))
-                    ):
-                        server._defaults[model] = level
-                    self._profile, self._profiled = profile, server
+                self._configure(server, session, profile, fresh=fresh)
                 # The last turn before this one, so that what is read back is this prompt's
                 # turns and whatever the daemon goes on to run of it.
                 since = self._latest(server, session)

@@ -67,7 +67,7 @@ _REQUEST_SECONDS = 180.0
 #: The profile the runtime is started under: the SDK's own, which is `dsh-base` -- the
 #: harness's whole default composition -- with the JSON-RPC server put in front of it.
 #: Humanize applies its composition (:func:`_composed`) after the profile's own layers,
-#: followed by a reset patch when resuming at the adapter's default effort.
+#: including the reset plugin when resuming at the adapter's default effort.
 _PROFILE = "sdk"
 _PATCH = "humanize.patch.yml"
 
@@ -490,7 +490,7 @@ class DshSession(SessionBase):
         self._reaper: weakref.finalize[..., Any] | None = None
         #: The composition the live runtime was started from, so that an agent reconfigured
         #: mid-session is noticed as one whose runtime was built the old way.
-        self._runtime_composition: str | None = None
+        self._runtime_composition: list[dict[str, Any]] | None = None
         # User configuration is read at launch, just as the native runtime reads it.
         self._runtime_skilled: tuple[dict[str, Any] | None, str | None] = (None, None)
         #: Where the composition the live runtime was started from is written, for as long
@@ -720,7 +720,9 @@ class DshSession(SessionBase):
         toolbox = self._agent.toolbox
         offered = toolbox.names()
 
-        def composed(skilled: tuple[dict[str, Any] | None, str | None]) -> str:
+        def composed(
+            skilled: tuple[dict[str, Any] | None, str | None],
+        ) -> list[dict[str, Any]]:
             return _composed(
                 config,
                 way,
@@ -811,21 +813,31 @@ class DshSession(SessionBase):
             # the patch and runtime. Later edits belong to the next runtime, not this turn.
             skilled = self._skilled(written)
             composition = composed(skilled)
-            (Path(written.name) / _PATCH).write_text(composition, encoding="utf-8")
+            directory = Path(written.name)
             if self._lodge(skilled[1]):
-                (Path(written.name) / _BRIDGE).write_text(_BRIDGING, encoding="utf-8")
-            reset: list[str] = []
+                (directory / _BRIDGE).write_text(_BRIDGING, encoding="utf-8")
+            # Only the launch patch needs the resume hook. The settings we
+            # compare between turns stay the same when a fresh session gains an id.
+            rows = composition.copy()
             if self._id is not None and not effort and way not in _GATEWAYS:
-                plugin = Path(written.name) / "humanize-effort.mjs"
+                plugin = directory / "humanize-effort.mjs"
                 plugin.write_text(_RESET_EFFORT, encoding="utf-8")
                 row = {
                     "id": "humanize-effort",
                     "name": str(plugin),
                     "config": {"sessionId": self._id},
                 }
-                patch = Path(written.name) / "effort.patch.yml"
-                patch.write_text(yaml.safe_dump([{"insert": [row]}]), encoding="utf-8")
-                reset = ["--patch", str(patch)]
+                rows.append({"insert": [row]})
+            patch = directory / _PATCH
+            patch.write_text(
+                yaml.dump(
+                    rows,
+                    Dumper=_CordisDumper,
+                    sort_keys=False,
+                    default_flow_style=False,
+                ),
+                encoding="utf-8",
+            )
             # The bundled runtime under the SDK's own profile with Humanize's patch over it,
             # wrapped in whatever `spawned` puts in front of it and in `env -u` where
             # credentials have to be dropped. Resolved here rather than by the SDK, which
@@ -840,8 +852,7 @@ class DshSession(SessionBase):
                         "--profile",
                         _PROFILE,
                         "--patch",
-                        str(Path(written.name) / _PATCH),
-                        *reset,
+                        str(patch),
                     ],
                     self.cwd,
                 )
@@ -1224,7 +1235,7 @@ def _composed(
     lodged: str | None = None,
     *,
     fenced: bool = False,
-) -> str:
+) -> list[dict[str, Any]]:
     """What one agent's runtime is told over the SDK's own profile, as a patch.
 
     Only what Humanize has to say: a row of `dsh-base` addressed by its id, either switched
@@ -1248,7 +1259,7 @@ def _composed(
         `danger-full-access` whatever preset its home's settings pick (:data:`_PINNED`).
 
     Returns:
-      The patch to write out and hand the runtime with `--patch`, as YAML.
+      The rows to write to the runtime's `--patch` file.
     """
     rows: list[dict[str, Any]] = []
     if fenced:
@@ -1352,9 +1363,7 @@ def _composed(
             },
         }
         rows.append({"insert": [provider]})
-    return yaml.dump(
-        rows, Dumper=_CordisDumper, sort_keys=False, default_flow_style=False
-    )
+    return rows
 
 
 def native_ready(where: str | os.PathLike[str]) -> bool:

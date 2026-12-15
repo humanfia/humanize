@@ -270,8 +270,9 @@ class DevinSession(StreamSessionBase):
         self._last_update_raw: tuple[int, int, int, int] | None = None
         self._turn_config, self._turn_effort = agent.config, ""
         self._serving_model: str = ""
-        # The opening level and whether we changed it, keyed by Devin's model option.
-        self._levels: dict[str, tuple[str, bool]] = {}
+        # A load can report our own override, including after switching away and back.
+        self._defaults: dict[str, str] = {}
+        self._overridden: set[str] = set()
         self._refused: str | None = None
         self._launched: tuple[object, ...] | None = None
         self._requested: tuple[object, ...] = ()
@@ -411,8 +412,18 @@ class DevinSession(StreamSessionBase):
         loaded: bool,
     ) -> None:
         """Sets mode and model, then overrides only a `thought_level` that auto can restore."""
-        current_opened = opened
-        if self._turn_config.fence is not None and _needs_bypass(current_opened):
+
+        def select(option: str, value: str) -> dict[str, Any]:
+            return self._settle(
+                proc,
+                self._ask(
+                    "session/set_config_option",
+                    {"sessionId": session_id, "configId": option, "value": value},
+                ),
+                refused=Unrecoverable,
+            )
+
+        if self._turn_config.fence is not None and _needs_bypass(opened):
             self._settle(
                 proc,
                 self._ask(
@@ -420,61 +431,40 @@ class DevinSession(StreamSessionBase):
                     {"sessionId": session_id, "modeId": "bypass"},
                 ),
             )
-        model, available = _option(current_opened, "model")
+        model, available = _option(opened, "model")
         wanted = self._turn_config.model
-        if loaded and (
-            target_model := _model_option_to_set(model, available or [], wanted)
-        ):
-            updated = self._settle(
-                proc,
-                self._ask(
-                    "session/set_config_option",
-                    {
-                        "sessionId": session_id,
-                        "configId": "model",
-                        "value": target_model,
-                    },
-                ),
-                refused=Unrecoverable,
-            )
-            current_opened = updated
-            model = _option(updated, "model")[0] or target_model
+        if loaded and (target := _model_option_to_set(model, available or [], wanted)):
+            # Only the response to the switch can describe the new model's options.
+            opened = select("model", target)
+            model = _option(opened, "model")[0] or target
         model = model or wanted
-        current, choices = _option(current_opened, "thought_level")
-        # A later session/load can echo our override, even after switching away and back.
-        initial, changed = self._levels.get(model, (current, False))
-        effort = self._turn_effort or (initial if changed else "")
-        if effort:
-            if choices is not None and effort not in choices:
-                raise Unrecoverable(
-                    1,
-                    self._command(),
-                    "",
-                    f"invalid value {effort!r} for config option 'thought_level'",
-                )
-            if not initial:
-                raise Unrecoverable(
-                    1,
-                    self._command(),
-                    "",
-                    f"Devin did not report the initial 'thought_level' for {model!r}",
-                )
-            if current != effort:
-                self._levels[model] = initial, True
-                self._settle(
-                    proc,
-                    self._ask(
-                        "session/set_config_option",
-                        {
-                            "sessionId": session_id,
-                            "configId": "thought_level",
-                            "value": effort,
-                        },
-                    ),
-                    refused=Unrecoverable,
-                )
-        if initial:
-            self._levels[model] = initial, bool(effort and effort != initial)
+        current, choices = _option(opened, "thought_level")
+        if current:
+            self._defaults.setdefault(model, current)
+        initial = self._defaults.get(model)
+        effort = self._turn_effort or (initial if model in self._overridden else None)
+        if not effort:
+            return
+        if choices is not None and effort not in choices:
+            raise Unrecoverable(
+                1,
+                self._command(),
+                "",
+                f"invalid value {effort!r} for config option 'thought_level'",
+            )
+        if not initial:
+            raise Unrecoverable(
+                1,
+                self._command(),
+                "",
+                f"Devin did not report the initial 'thought_level' for {model!r}",
+            )
+        if current != effort:
+            # The setting may be persisted even if the reply never arrives.
+            self._overridden.add(model)
+            select("thought_level", effort)
+        if effort == initial:
+            self._overridden.discard(model)
 
     def _ask(self, method: str, params: dict[str, Any]) -> int:
         """Writes one JSON-RPC request during handshake/setup."""

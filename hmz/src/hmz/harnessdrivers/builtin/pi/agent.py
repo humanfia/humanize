@@ -33,6 +33,7 @@ import tempfile
 import threading
 import urllib.parse
 import uuid
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -57,7 +58,7 @@ from hmz.harnessdrivers.engine import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator, Mapping
+    from collections.abc import Iterator, Mapping
 
     from pydantic import BaseModel
 
@@ -172,7 +173,6 @@ _DECLARED = "humanize-"
 #: What the command asking a new process for its commands is sent under, so that its answer
 #: is told from an answer to anything else.
 _LISTING = "hmz-commands"
-_DEFAULT = "hmz-default"
 
 #: What the command a native turn is served by -- a `bash`, a `compact` -- is sent under. Its
 #: answer is the whole of that turn: neither starts a run, so no `agent_settled` follows it.
@@ -485,15 +485,16 @@ class PiSession(StreamSessionBase):
         #: number for the model it ran on, and by the kind each token went on.
         self._spent = 0
         self._costing = Usage()
-        #: Last accepted level and this turn's request.
+        #: A saved session replays the last level, even when opened on another model.
+        self._defaults: dict[str, str] = {}
+        self._at: str | None = None  # unknown until the process or a setter confirms it
         self._turn_config = agent.config
-        self._at, self._level = "", ""
-        self._default: tuple[str, str] | None = None
-        self._learn = False
-        self._overridden = False
+        self._level: str | None = (
+            ""  # None needs a lookup, "" leaves a fresh default alone
+        )
         self._deferred = ""
         self._gate = threading.Lock()
-        self._waiting: list[str] | None = None
+        self._waiting: deque[str] | None = None
         #: The model and fence are fixed when the process starts.
         self._model: str | None = None
         self._inside: Fence | None = None
@@ -539,9 +540,8 @@ class PiSession(StreamSessionBase):
     ) -> SessionBase:
         """A fork on the same model already knows its default, even if that is no level."""
         child = super().fork(into=into, cwd=cwd)
-        if isinstance(child, PiSession):
-            child._default = self._default  # noqa: SLF001
-            child._overridden = self._overridden  # noqa: SLF001
+        if self._answered_at is None and isinstance(child, PiSession):
+            child._defaults = self._defaults.copy()  # noqa: SLF001
         return child
 
     def _command(self) -> list[str]:
@@ -616,36 +616,32 @@ class PiSession(StreamSessionBase):
             argv += ["--extension", str(self._extension())]
         return argv
 
-    _DEFAULT_QUERY: ClassVar[bool] = True
+    @property
+    def _fresh(self) -> bool:
+        return self._id is None and self._forked_from is None
 
     def _thinking(self, argv: list[str]) -> None:
-        """Open fresh without --thinking to read the default first; probe on saved/forked."""
-        fresh = self._id is None and self._forked_from is None
-        self._learn = fresh and self._default is None
-        if self._learn:
+        """Learn a new conversation's default in place. Saved ones can replay an override."""
+        if self._fresh:
             return
-        saved = self._forked_from or (
-            self._id and (self._overridden or self._model != self._turn_config.model)
-        )
-        if saved and not self._level and self._default is None:
+        if self._level is None:
             self._level = self._default_level([*argv, "--no-session"])
-            self._default = self._turn_config.model, self._level
-        if cli := self._cli_level(self._level):
-            self._overridden = True
-            argv += ["--thinking", cli]
+            self._defaults[self._turn_config.model] = self._level
+        if level := self._cli_level(self._level):
+            argv += ["--thinking", level]
 
     def _cli_level(self, level: str) -> str:
-        """Level that can be passed via `--thinking`, or empty for RPC-only reset tokens."""
         return level
 
     def _state_level(self, data: dict[str, Any]) -> str | None:
         return data.get("thinkingLevel") or None
 
-    def _remember_default(self, data: dict[str, Any]) -> None:
-        level = self._state_level(data)
-        if isinstance(level, str) and self._model is not None:
-            self._default = self._model, level
-            self._at = level
+    def _reported_level(self, reply: dict[str, Any]) -> str | None:
+        data = reply.get("data")
+        if reply.get("success") is not True or not isinstance(data, dict):
+            return None
+        level = self._state_level(cast("dict[str, Any]", data))
+        return level if isinstance(level, str) else None
 
     def _default_level(self, argv: list[str]) -> str:
         """Ask the same CLI and model without the conversation's recorded override."""
@@ -675,9 +671,12 @@ class PiSession(StreamSessionBase):
             assert proc.stdout is not None  # noqa: S101
             assert proc.stdin is not None  # noqa: S101
             # An early exit can close stdin first. Drain the CLI's diagnostic below.
-            with contextlib.suppress(OSError, ValueError):
+            try:
                 proc.stdin.write('{"type":"get_state"}\n')
                 proc.stdin.flush()
+            except (OSError, ValueError):
+                with contextlib.suppress(OSError, ValueError):
+                    proc.stdin.close()
             complaints: list[str] = []
             with Watchdog(self, riding=lambda: proc) as watch:
                 for line in proc.stdout:
@@ -689,11 +688,10 @@ class PiSession(StreamSessionBase):
                         continue
                     if said.get("command") != "get_state":
                         continue
-                    data = said.get("data")
-                    if said.get("success") is True and isinstance(data, dict):
-                        level = self._state_level(cast("dict[str, Any]", data))
-                        if isinstance(level, str):
-                            return level
+                    if level := self._reported_level(said):
+                        if self._cutting():
+                            raise Failed(1, argv, "", self._cutting())
+                        return level
                     why = said.get("error") or "missing default thinking level"
                     raise Failed(1, argv, str(why), "")
                 raise Failed(proc.wait() or 1, argv, "", "".join(complaints))
@@ -823,21 +821,23 @@ class PiSession(StreamSessionBase):
         if not ticket and self._wanted and not self._listed and self._LIST:
             self._listed = True
             line = json.dumps({"type": self._LIST, "id": _LISTING}) + "\n" + line
-        prefix = ""
-        if not ticket and self._learn:
-            self._learn = False
-            if self._DEFAULT_QUERY:
-                prefix = json.dumps({"type": "get_state", "id": _DEFAULT}) + "\n"
-        if not ticket and (level := self._level) and level != self._at:
-            if self._cli_level(level):
-                self._overridden = True
+        if ticket:
+            return line
+        # A fresh process tells us its default before we change it. Omp also
+        # needs this call on a fork to learn the id it was given.
+        query = self._state_query()
+        if self._level and self._level != self._at:
             self._deferred = line
-            return (
-                prefix
-                + json.dumps({"type": "set_thinking_level", "level": level})
-                + "\n"
-            )
-        return prefix + line
+            return query or self._setting()
+        return query + line
+
+    def _state_query(self) -> str:
+        return '{"type":"get_state","id":"hmz-default"}\n' if self._fresh else ""
+
+    def _setting(self) -> str:
+        # The process can persist the new level and die before acknowledging it.
+        self._at = None
+        return json.dumps({"type": "set_thinking_level", "level": self._level}) + "\n"
 
     def _say(self, text: str, ticket: str = "") -> None:
         super()._say(text, ticket)
@@ -845,15 +845,11 @@ class PiSession(StreamSessionBase):
             self._release_steers()
 
     def _release_steers(self) -> None:
-        """The prompt must reach the conversation before its first steer."""
+        """Only release a steer once its prompt has reached the conversation."""
         with self._gate:
-            waiting = list(self._waiting or ())
-            for i, text in enumerate(waiting):
-                try:
-                    self._steer(text)
-                except BaseException:
-                    self._waiting = waiting[i:]
-                    raise
+            while self._waiting:
+                self._steer(self._waiting[0])
+                self._waiting.popleft()
             self._waiting = None
 
     def interject(self, text: str) -> None:
@@ -883,40 +879,37 @@ class PiSession(StreamSessionBase):
         # user saying it, and the words are what both ends have to go on.
         self.steering(text, ticket=text)
         try:
-            self._send(json.dumps({"type": "steer", "message": text}) + "\n")
+            self._write_line(json.dumps({"type": "steer", "message": text}) + "\n")
         except BaseException:
             self.unsteered(text)  # nothing is coming back for a word that never went in
             raise
 
-    @contextlib.contextmanager
-    def _taking(self) -> Generator[None]:
-        """Hold this logical turn's settings and unsent steers across retry attempts."""
-        with super()._taking():
-            self._turn_config = self._agent.config
-            self._level = self.effort
-            if self._default and self._default[0] != self._turn_config.model:
-                self._default = None
-            with self._gate:
-                self._waiting = []
-            try:
-                yield
-            finally:
-                with self._gate:
-                    self._waiting = None
-
-    def _stream(
-        self, prompt: str, *, schema: type[BaseModel] | None = None
+    def _tries(
+        self,
+        prompt: str,
+        *,
+        schema: type[BaseModel] | None = None,
+        at: str = "",
+        deadline: float | None = None,
     ) -> Iterator[Event]:
-        """The turn, knowing which thread is taking it for as long as it does."""
+        """Snapshot after submit hooks, once per prompt including all its retries."""
+        self._turn_config = self._agent.config
+        self._level = self.effort
+        model = self._turn_config.model
+        if (
+            not self._level
+            and not self._fresh
+            and (self._at != "" or self._model != model)
+        ):
+            self._level = self._defaults.get(model)
         self._reading = threading.get_ident()
-        if not self._level and self._default:
-            self._level = self._default[1]
         with self._gate:
-            if self._waiting is None:
-                self._waiting = []
+            self._waiting = deque()
         try:
-            yield from super()._stream(prompt, schema=schema)
+            yield from super()._tries(prompt, schema=schema, at=at, deadline=deadline)
         finally:
+            with self._gate:
+                self._waiting = None
             self._deferred = ""
             self._reading = 0
 
@@ -927,9 +920,15 @@ class PiSession(StreamSessionBase):
         what the turn said -- since that thread is the one pi's answer would be read on, and
         there the process is ended at once, as it always was.
         """
-        proc = self._proc
+        # Capture the target while this cut still belongs to the running turn.
+        with self._turn_guard:
+            if not self._cutting():
+                return
+            lookup, proc = self._underway, self._proc
+        if lookup is not None:
+            ended(lookup)
+            return
         if proc is None:
-            self._ends_command()
             return
         if proc.poll() is None and threading.get_ident() != self._reading:
             self._aborted.clear()
@@ -946,8 +945,7 @@ class PiSession(StreamSessionBase):
         """Restart on a model or fence change, or when no reset level can be sent."""
         config = self._turn_config
         changed = self._model != config.model or self._inside != config.fence
-        reset = bool(self._at) and not self._level
-        return self._model is not None and (changed or reset)
+        return self._model is not None and (changed or self._level is None)
 
     def _restarted(self) -> None:
         """Forgets the turn the last process was in the middle of, which this one is not."""
@@ -955,9 +953,36 @@ class PiSession(StreamSessionBase):
         self._said, self._failed, self._spent, self._costing = "", None, 0, Usage()
         self._stop, self._halting = "", False
         self._reaching, self._calling = set(), {}
-        self._at = "" if self._learn else self._cli_level(self._level)
+        # An RPC-only reset still has to clear the level the CLI just restored.
+        self._at = "" if self._fresh else self._cli_level(self._level or "")
         self._deferred = ""
         self._listed = False
+
+    def _write_line(self, line: str) -> None:
+        """Send a required line without counting another answer or hiding a broken pipe."""
+        with self._writing:
+            proc = self._proc
+            if proc is None or proc.stdin is None:
+                raise RuntimeError("the agent is no longer listening")
+            try:
+                proc.stdin.write(line)
+                proc.stdin.flush()
+            except (OSError, ValueError) as gone:
+                raise RuntimeError(str(gone)) from gone
+
+    def _continue_prompt(self) -> Iterator[Event]:
+        """Advance from get_state to the setter, or from its acceptance to the prompt."""
+        if not self._deferred or self._halting:
+            return
+        try:
+            if self._level != self._at:
+                self._write_line(self._setting())
+            else:
+                self._write_line(self._deferred)
+                self._deferred = ""
+                self._release_steers()
+        except RuntimeError as gone:
+            yield Event(kind="failed", text=str(gone))
 
     def _read(self, line: str) -> Iterator[Event]:
         """Reads one line pi wrote, as the things it says the agent did.
@@ -991,10 +1016,11 @@ class PiSession(StreamSessionBase):
           command nobody is waiting on.
         """
         match said.get("type"):
-            case "response" if said.get("id") == _DEFAULT:
-                data = said.get("data")
-                if said.get("success") is True and isinstance(data, dict):
-                    self._remember_default(cast("dict[str, Any]", data))
+            case "response" if said.get("command") == "get_state":
+                if self._fresh and (level := self._reported_level(said)):
+                    self._defaults[self._turn_config.model] = level
+                    self._at = self._cli_level(level)
+                yield from self._continue_prompt()
             case "response" if said.get("id") == _LISTING:
                 if said.get("success") is not False:
                     data = cast("dict[str, Any]", said.get("data") or {})
@@ -1004,18 +1030,12 @@ class PiSession(StreamSessionBase):
             case "response" if said.get("command") == "abort":
                 self._aborted.set()
             case "response" if said.get("command") == "set_thinking_level":
-                pending, self._deferred = self._deferred, ""
                 if said.get("success") is not True:
                     error = said.get("error") or f"thinking level {self._level} refused"
                     yield Event(kind="failed", text=str(error))
-                elif pending:
+                else:
                     self._at = self._level
-                    if not self._halting:
-                        try:
-                            self._send(pending)
-                            self._release_steers()
-                        except (BrokenPipeError, OSError, RuntimeError) as err:
-                            yield Event(kind="failed", text=str(err))
+                    yield from self._continue_prompt()
             case "response" if said.get("success") is False:
                 # A command pi would not take. The one that matters is the prompt: a turn that
                 # was never started is a failed turn, and there is no `agent_settled` coming.
