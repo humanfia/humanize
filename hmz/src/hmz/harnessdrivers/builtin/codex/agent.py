@@ -613,23 +613,6 @@ def sandboxing(fence: Fence | None, service_tier: str = "default") -> dict[str, 
     return {"serviceTier": service} | (_WRITING if fence.writes else _READING)
 
 
-def _thinking(effort: str) -> dict[str, str]:
-    """How hard to think, as a turn carries it -- or nothing at all, where there is no rung.
-
-    An agent at no rung is one Humanize says nothing to Codex about, so the key is left out
-    rather than sent empty: `effort: ""` is a value the app server reads as a rung it does not
-    have, where an absent key is the model run at whatever its own default is. Which is what
-    an agent asked for at `auto` means.
-
-    Args:
-      effort: The rung, in Codex's own wording, or "" for no rung at all.
-
-    Returns:
-      The one key to merge into the turn, or an empty mapping.
-    """
-    return {"effort": effort} if effort else {}
-
-
 def turning(settings: Mapping[str, Any]) -> dict[str, Any]:
     """The same settings, less the ones only a thread call takes.
 
@@ -1057,7 +1040,12 @@ class _AppServer:
             # Codex's logs says what drove it rather than what the layer driving it was once
             # called.
             self.call(
-                "initialize", {"clientInfo": {"name": "humanize", "version": "0"}}
+                "initialize",
+                {
+                    "clientInfo": {"name": "humanize", "version": "0"},
+                    # Required for turn/start.collaborationMode to clear an override.
+                    "capabilities": {"experimentalApi": True},
+                },
             )
             self._write({"jsonrpc": "2.0", "method": "initialized", "params": {}})
             with contextlib.suppress(Failed):
@@ -2527,6 +2515,8 @@ class CodexSession(SessionBase):
         #: The model this conversation was moved to by a `/model` of a chat, or None for the
         #: agent's own.
         self._model: str | None = None
+        self._overridden_on: _AppServer | None = None
+        self._default_effort: str | None = None
         #: Codex's own skills for this conversation's workspace, by name, as `skills/list`
         #: last said them; None until asked, and again whenever a conversation opens.
         self._listed: dict[str, _Skill] | None = None
@@ -2866,6 +2856,28 @@ class CodexSession(SessionBase):
             self._adopt(thread)  # a turn has landed, so the session is open
             yield Event(kind="result", text=said, tokens=spent, spent=costing)
 
+    def _thinking(self, server: _AppServer) -> dict[str, Any]:
+        """An omitted or null turn/start.effort keeps the previous override."""
+        model, effort = self.model, self.effort
+        if effort:
+            self._overridden_on = server
+        elif self._overridden_on is server:
+            effort = self._default_effort
+            if not effort:
+                # A null effort in the mode's settings clears the override. Codex
+                # picks the model default, even for a model absent from model/list.
+                settings = {
+                    "model": model,
+                    "reasoning_effort": None,
+                    # null injects the mode's built-in instructions on 0.153.4.
+                    "developer_instructions": "",
+                }
+                return {
+                    "model": model,
+                    "collaborationMode": {"mode": "default", "settings": settings},
+                }
+        return {"model": model, "effort": effort} if effort else {"model": model}
+
     def _served_on(
         self,
         server: _AppServer,
@@ -2894,14 +2906,15 @@ class CodexSession(SessionBase):
                     "input": self._inputs(served.line, text)
                     if served.native
                     else [text],
-                    "model": self.model,
-                    **_thinking(self.effort),
+                    **self._thinking(server),
                 }
                 if schema is not None:
                     started["outputSchema"] = strict(schema.model_json_schema())
                 while True:
                     try:
                         yield from server.turn(started | turned, self._running)
+                        if "collaborationMode" in started:
+                            self._overridden_on = None
                         break
                     except Unrecoverable:
                         raise
@@ -3075,17 +3088,16 @@ class CodexSession(SessionBase):
 
             def opening(settings: dict[str, Any]) -> tuple[str, dict[str, Any]]:
                 opened = {"cwd": self._workspace(), "model": self.model, **settings}
-                return str(
-                    server.call(
-                        # Forked rather than started, for a session cut from another: the
-                        # server loads that thread and answers with a thread of its own
-                        # holding what it had got to, which is this session.
-                        "thread/fork",
-                        {"threadId": self._forked_from, **opened},
-                    )["thread"]["id"]
-                    if self._forked_from is not None
-                    else server.call("thread/start", opened)["thread"]["id"]
-                ), settings
+                if self._forked_from is None:
+                    result = server.call("thread/start", opened)
+                else:
+                    result = server.call(
+                        "thread/fork", {"threadId": self._forked_from, **opened}
+                    )
+                # A configured workspace effort is already in the opening reply.
+                self._overridden_on = None
+                self._default_effort = result.get("reasoningEffort")
+                return str(result["thread"]["id"]), settings
 
             started, settings = self._under(server, opening)
             server.holding(started, settings, self)
@@ -3099,7 +3111,13 @@ class CodexSession(SessionBase):
             return thread
 
         def resuming(settings: dict[str, Any]) -> dict[str, Any]:
-            server.call("thread/resume", {"threadId": thread, **settings})
+            # Naming the model also keeps a cold resume from restoring the saved effort.
+            result = server.call(
+                "thread/resume", {"threadId": thread, "model": self.model, **settings}
+            )
+            # A live rejoin echoes our last override.
+            if self._overridden_on is not server:
+                self._default_effort = result.get("reasoningEffort")
             return settings
 
         # Said again on the way back in: a thread picked up is picked up under the settings it
@@ -3174,6 +3192,7 @@ class CodexSession(SessionBase):
                 server.call(
                     "thread/goal/set", {"threadId": thread, "objective": objective}
                 )
+                thinking = self._thinking(server)
                 # Bracketed and said as a turn is, for whoever is watching: a goal is turns
                 # of the model the server starts itself, and they reach for things too.
                 watched = bool(self._agent._watchers)
@@ -3186,13 +3205,14 @@ class CodexSession(SessionBase):
                                 {
                                     "threadId": thread,
                                     "input": [{"type": "text", "text": objective}],
-                                    "model": self.model,
-                                    **_thinking(self.effort),
+                                    **thinking,
                                     **self._turned(server),
                                 },
                                 self._spends,
                                 self._heard if watched else None,
                             )
+                            if "collaborationMode" in thinking:
+                                self._overridden_on = None
                             break
                         except Unrecoverable:
                             raise
