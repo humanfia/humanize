@@ -51,6 +51,13 @@ Each bubblewrap fence sees only its own processes in `/proc`. If the machine blo
 bubblewrap is unavailable. With `auto`, the session can run only if Landlock can enforce the
 permission. With `bwrap` pinned, Humanize refuses the session.
 
+Each bubblewrap fence also drops every capability, so the agent and the commands it runs hold
+none, even when Humanize runs as root, as it does in some containers. If Humanize runs as root
+and the machine keeps bubblewrap from dropping them, for example with a seccomp profile that
+refuses `capset`, bubblewrap is unavailable, and a command refused there says
+`bubblewrap did not drop the fence's capabilities`. Allow `capset` in that profile. For any
+other user, bubblewrap does not start on such a machine at all.
+
 ## Cut the network
 
 Give a role no network in a flow to restrict its connections (`network=False`, see [Skills and permissions](/builder/skills)). You cannot set this for a chat. The agent can then reach only its model and sign-in hosts, plus what its account points it at: a gateway endpoint, or the cloud hosts of an account on Bedrock, Vertex or Foundry. The fence refuses all other connections, including package indexes, web pages, and hosts named in commands.
