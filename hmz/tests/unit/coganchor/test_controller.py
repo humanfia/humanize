@@ -9,6 +9,7 @@ import json
 import os
 import signal
 import subprocess
+from concurrent.futures import Future
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -222,6 +223,66 @@ def test_a_dropped_session_is_opened_again_on_the_next_call() -> None:
     assert held.targets_check("local:") == {"hostname": "h"}
     assert len(dial.peers) == 2
     assert dial.peer.calls[0][0] == "session.hello"
+
+
+def numbered(peer: FakePeer, _: dict[str, Any]) -> dict[str, Any]:
+    """`callbacks.open` answered `callbacks-<n>`, counted from 1 on each session.
+
+    Each session stands for a controller started anew, which names its handles from 1 again.
+    """
+    opened = sum(method == "callbacks.open" for method, _ in peer.calls)
+    return {"callbacks": f"callbacks-{opened}"}
+
+
+def called(peer: FakePeer, handle: str) -> str:
+    """The line a `callbacks.call` of `handle` that came on `peer` is answered with."""
+    answered: Future[dict[str, Any]] = Future()
+    peer.serve(
+        SimpleNamespace(
+            id=1,
+            method="callbacks.call",
+            params={
+                "callbacks": handle,
+                "turn": "turn-1",
+                "kind": "hook",
+                "line": "{}",
+            },
+            answer=answered.set_result,
+            fail=answered.set_exception,
+        )
+    )
+    return answered.result(timeout=10)["line"]
+
+
+def test_a_handle_name_given_again_is_answered_on_its_own_session() -> None:
+    held, dial = opened(callbacks_open=numbered)
+    stale = held.serving(lambda kind, line: "stale")
+    assert stale.handle() == "callbacks-1"
+    first = dial.peer
+    first.close()
+    live = held.serving(lambda kind, line: "live")
+    assert live.handle() == "callbacks-1"
+
+    assert stale.handle() == "callbacks-2"
+
+    assert called(dial.peer, "callbacks-1") == "live"
+    with pytest.raises(RpcError) as refused:
+        called(first, "callbacks-1")
+    assert refused.value.code == 404
+
+
+def test_closing_a_stale_handle_leaves_the_live_one_of_its_name() -> None:
+    held, dial = opened(callbacks_open=numbered)
+    stale = held.serving(lambda kind, line: "stale")
+    stale.handle()
+    dial.peer.close()
+    live = held.serving(lambda kind, line: "live")
+    live.handle()
+
+    stale.close()
+
+    assert called(dial.peer, "callbacks-1") == "live"
+    assert ("callbacks.close", {"callbacks": "callbacks-1"}) not in dial.peer.calls
 
 
 def test_procs_run_is_shaped_as_subprocess_run() -> None:

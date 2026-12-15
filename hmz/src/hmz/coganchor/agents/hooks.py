@@ -584,12 +584,12 @@ class Gate:
 
     A CLI takes a hook as a program to run, so there is a program -- `coganchor internal hook`,
     the one a turn that takes callbacks finds first on its PATH (`coganchor(1)`,
-    `--callbacks`), which does nothing but carry the one call to the cog, and the cog to this
-    process (:mod:`hmz.coganchor.agents.callbacks`) -- and what answers is the flow's own
-    :class:`Hooks`: the same callables a turn fires from its own thread, fired from the CLI's
-    instead (:meth:`answer`). Which is the whole of the difference this makes -- the CLI is
-    *waiting* for the answer, so a refusal stops the tool rather than describing one that has
-    already run.
+    `--callbacks`), which carries the one call to the cog, and the cog to this process
+    (:mod:`hmz.coganchor.agents.callbacks`), refusing the tool where no answer comes back --
+    and what answers is the flow's own :class:`Hooks`: the same callables a turn fires from
+    its own thread, fired from the CLI's instead (:meth:`answer`). Which is the whole of the
+    difference this makes -- the CLI is *waiting* for the answer, so a refusal stops the tool
+    rather than describing one that has already run.
 
     Scoped to the run and to nothing else. Every table this is written into is one the CLI was
     told about on its own command line or through a file of ours, for the length of one run:

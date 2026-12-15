@@ -53,6 +53,9 @@ pub(crate) fn b64(data: &[u8]) -> String {
 pub struct Controller {
     idle: Duration,
     ids: AtomicU64,
+    /// Random, and this controller's alone: what its callbacks handles carry, so that a handle a
+    /// client still holds from a controller that has ended names none of a later one's.
+    instance: String,
     activity: Mutex<Activity>,
     sessions: Mutex<Vec<Weak<Session>>>,
     ice_servers: Vec<Value>,
@@ -79,6 +82,7 @@ impl Controller {
             idle,
             ice_servers,
             ids: AtomicU64::new(1),
+            instance: hex::encode(rand::random::<[u8; 8]>()),
             activity: Mutex::new(Activity {
                 open: 0,
                 since: Instant::now(),
@@ -764,7 +768,9 @@ impl Session {
     fn callbacks(self: &Arc<Self>, p: &Params) -> Result<Value, Fault> {
         if p.method == "callbacks.open" {
             p.only(&[])?;
-            let handle = self.controller.next("callbacks");
+            let handle = self
+                .controller
+                .next(&format!("callbacks-{}", self.controller.instance));
             locked(&self.handles).insert(handle.clone());
             locked(&self.controller.callbacks).insert(handle.clone(), Arc::downgrade(self));
             return Ok(serde_json::json!({"callbacks": handle}));
