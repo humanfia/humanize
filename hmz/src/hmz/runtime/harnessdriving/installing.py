@@ -116,14 +116,18 @@ def remove(said: str) -> bool:
       ValueError: For a project source or a driver without an install record.
       OSError: If it will not go.
     """
-    copies = installed(said)
+    copies = [at for at in installed(said) if at.parent == user()]
     if not copies:
         found = harnesses().find(said)
         if found is None and project("harness-driver", said):
             raise ValueError(
                 f"{said} has no installed copy to remove. Project sources stay in place."
             )
-        if found is not None and found.installed is None:
+        if (
+            found is not None
+            and found.installed is None
+            and found.origin != "flowverse"
+        ):
             raise ValueError(
                 f"{said} is {_whose(found)}, not installed: it cannot be removed here"
             )
