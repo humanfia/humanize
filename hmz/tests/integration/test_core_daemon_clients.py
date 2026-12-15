@@ -8,6 +8,7 @@ which leaves nothing behind in this machine's daemon directory and goes as the e
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -19,15 +20,22 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from jsonschema import Draft7Validator, Draft202012Validator
+from referencing import Registry
+from referencing.jsonschema import DRAFT7
 
 from hmz import where
 from hmz.flows import (
+    CostExceeded,
+    DurationExceeded,
+    EnvCommandFailed,
     HarnessKind,
+    HarnessThrottled,
     OutworlderAway,
 )
 from hmz.sdk import Hmz, Refused, fakes
 from hmz.sdk.client import Client
-from tests.integration.doubles_core import install, write_flow
+from tests.integration.doubles_core import AGENT, install, write_flow
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -61,6 +69,85 @@ async def fails(task, *, agents, envs, params, ctx):
 """
 
 
+#: Raises the flow API's class its task names, carrying what that class carries; or refuses
+#: the epic itself, for a spent budget.
+RAISES = """
+import os
+
+from hmz.flows import (
+    AgentCollection,
+    CostExceeded,
+    EnvCollection,
+    EnvCommandFailed,
+    FlowCancelled,
+    FlowParams,
+    HarnessThrottled,
+    flow,
+)
+from hmz.sdk import Refused
+
+
+class Both(Refused, CostExceeded):
+    pass
+
+
+class Nameless(type):
+    @property
+    def __name__(cls):
+        raise ValueError("no name")
+
+
+class Mute(HarnessThrottled, metaclass=Nameless):
+    def __str__(self):
+        raise ValueError("no words")
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
+async def raises(task, *, agents, envs, params, ctx):
+    if task == "mute":
+        raise Mute("unsaid")
+    if task == "both":
+        raise Both("refused and spent")
+    if task == "cancelled":
+        raise FlowCancelled("a call outlived its caller")
+    if task == "interrupted":
+        raise KeyboardInterrupt
+    if task == "undecodable":
+        raise HarnessThrottled("cannot open " + os.fsdecode(bytes([255])))
+    if task == "decline":
+        raise Refused("declined") from CostExceeded("over")
+    if task == "wait":
+        raise Refused("try again later") from HarnessThrottled("too many requests")
+    if task == "cost":
+        error = CostExceeded("its turn's own cost is spent")
+        error.own = True
+    elif task == "make":
+        error = EnvCommandFailed("make exited 17")
+        error.returncode = 17
+    else:
+        error = HarnessThrottled(f"too many requests for {task}")
+    raise error
+"""
+
+#: A flow whose role asks for a skill there is none of: refused before it is called.
+UNSKILLED = """
+from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, flow
+
+
+class Reviewer(Agent):
+    skills = ("nowhere-to-be-found",)
+
+
+class Agents(AgentCollection):
+    reviewer: Reviewer
+
+
+@flow(agents=Agents, envs=EnvCollection, params=FlowParams)
+async def unskilled(task, *, agents, envs, params, ctx):
+    return task
+"""
+
+
 #: A flow on fakes: asks its coder once and returns an object of its own, or raises.
 FAKED = """
 from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, flow
@@ -82,6 +169,39 @@ async def faked(task, *, agents, envs, params, ctx):
         raise KeyError(said)
     return Made(said)
 """
+
+
+#: The lines of an epic's record, as prot states them.
+RECORD = (
+    Path(__file__).resolve().parents[3] / "prot/daemon/schemas/epic-record.schema.json"
+)
+
+#: The daemon's methods, as prot states them: what an epic's `ended` message and a host's
+#: status are held to.
+DOCUMENT = Path(__file__).resolve().parents[3] / "prot/daemon/openrpc.json"
+
+
+def _conforms(said: object, where: str) -> None:
+    """Holds what the daemon said to a schema of its OpenRPC document, by its pointer."""
+    document = json.loads(DOCUMENT.read_text("utf-8"))
+    registry: Registry[Any] = Registry[Any]().with_resource(
+        "urn:hmz:daemon", DRAFT7.create_resource(document)
+    )
+    validator: Any = Draft7Validator(
+        {"$ref": f"urn:hmz:daemon#{where}"}, registry=registry
+    )
+    validator.validate(said)
+
+
+def _recorded(epic: Path) -> list[dict[str, Any]]:
+    """Each line of an epic's record, every one held to the schema prot states it by."""
+    schema: Any = Draft202012Validator(json.loads(RECORD.read_text("utf-8")))
+    lines = [
+        json.loads(one) for one in (epic / "epic.jsonl").read_text("utf-8").splitlines()
+    ]
+    for one in lines:
+        schema.validate(one)
+    return lines
 
 
 def _until(what: Callable[[], object], seconds: float = 30.0) -> bool:
@@ -124,6 +244,8 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     at = install(tmp_path, monkeypatch)
     write_flow(at / ".hmz" / "flows", "waits", WAITS)
     write_flow(at / ".hmz" / "flows", "fails", FAILS)
+    write_flow(at / ".hmz" / "flows", "raises", RAISES)
+    write_flow(at / ".hmz" / "flows", "unskilled", UNSKILLED)
     return at
 
 
@@ -143,6 +265,153 @@ def test_an_epic_of_specs_is_held_on_an_exec_slot_and_returns_what_its_end_says(
 def test_an_epic_that_fails_raises_what_its_host_said(project: Path) -> None:
     with pytest.raises(RuntimeError, match="no luck"):
         Hmz(project).run("@local/fails:fails", "luck", budget={"cost": 1}).run()
+
+
+@pytest.mark.usefixtures("daemon")
+@pytest.mark.parametrize(
+    ("flow", "task", "budget", "raised", "how", "carried"),
+    [
+        (
+            "@local/waits:waits",
+            "luck",
+            {"duration": 0.5, "graceful": False},
+            DurationExceeded,
+            "stopped",
+            {"own": False},
+        ),
+        (
+            "@local/raises:raises",
+            "cost",
+            {"cost": 1},
+            CostExceeded,
+            "stopped",
+            {"own": True},
+        ),
+        (
+            "@local/raises:raises",
+            "make",
+            {"cost": 1},
+            EnvCommandFailed,
+            "failed",
+            {"returncode": 17},
+        ),
+        ("@local/raises:raises", "luck", {"cost": 1}, HarnessThrottled, "failed", {}),
+    ],
+)
+def test_an_epic_raises_the_flow_api_class_it_ended_with_and_writes_it_down(
+    project: Path,
+    flow: str,
+    task: str,
+    budget: dict[str, Any],
+    raised: type[Exception],
+    how: str,
+    carried: dict[str, Any],
+) -> None:
+    hmz = Hmz(project)
+    run = hmz.run(flow, task, budget=budget)
+
+    with pytest.raises(raised):
+        run.run()
+    assert type(run.raised) is raised
+    assert {name: getattr(run.raised, name) for name in carried} == carried
+    assert run.epic is not None
+    ran = hmz.epics.read(run.epic)
+    assert ran is not None
+    assert (ran.how, ran.error) == (how, raised.__name__)
+    assert _recorded(ran.at)[-1] == {
+        "event": "ended",
+        "at": ran.ended,
+        "how": how,
+        "error": raised.__name__,
+    }
+
+
+@pytest.mark.usefixtures("daemon")
+@pytest.mark.parametrize(
+    ("flow", "task", "agents", "how", "error", "fields"),
+    [
+        (
+            "@local/raises:raises",
+            "make",
+            {},
+            "failed",
+            "EnvCommandFailed",
+            {"returncode": 17},
+        ),
+        # A flow's own class that will not say its name nor its words: ended all the same.
+        ("@local/raises:raises", "mute", {}, "failed", "HarnessThrottled", {}),
+        # Words no line can carry as they are: carried escaped.
+        ("@local/raises:raises", "undecodable", {}, "failed", "HarnessThrottled", {}),
+        # A call that outlived its caller is a failure of the flow API, not a stop.
+        ("@local/raises:raises", "cancelled", {}, "failed", "FlowCancelled", {}),
+        ("@local/raises:raises", "interrupted", {}, "stopped", "", {}),
+        # A refusal that is a spent budget too is a refusal first, everywhere it is said.
+        ("@local/raises:raises", "both", {}, "refused", "", {}),
+        # Refused by the flow: for a spent budget, no class a refusal is named by; for
+        # another class of the flow API, that class.
+        ("@local/raises:raises", "decline", {}, "refused", "", {}),
+        ("@local/raises:raises", "wait", {}, "refused", "HarnessThrottled", {}),
+        (
+            "@local/unskilled:unskilled",
+            "look",
+            {"reviewer": AGENT},
+            "refused",
+            "FlowDefinitionError",
+            {},
+        ),
+    ],
+)
+def test_an_epics_end_is_told_and_said_as_the_daemons_contract_states(
+    project: Path,
+    flow: str,
+    task: str,
+    agents: dict[str, str],
+    how: str,
+    error: str,
+    fields: dict[str, Any],
+) -> None:
+    with (
+        Client.local() as client,
+        client.epics.attach(str(project), slot="exec:") as attached,
+    ):
+        attached.start(flow, task, agents=agents, budget={"cost": 1})
+        while (told := attached.next(30)) is not None and told.get("type") != "ended":
+            pass
+        assert told is not None
+        status = attached.status()
+
+    _conforms(told, "/components/schemas/Message")
+    _conforms(status["ended"], "/components/schemas/Status/properties/ended")
+    for ended in (told, status["ended"]):
+        assert (ended["how"], ended["error"], ended["fields"]) == (how, error, fields)
+    # Its own record says the same, in its own words: a stop or a spent budget stopped,
+    # anything else failed.
+    ran = Hmz(project).epics.read(status["ended"]["epic"])
+    assert ran is not None
+    assert (ran.how, ran.error) == (
+        "stopped" if how in ("stopped", "budget") else "failed",
+        error,
+    )
+
+
+@pytest.mark.usefixtures("daemon")
+def test_an_epic_the_engine_refused_is_refused_and_written_down_as_what_refused_it(
+    project: Path,
+) -> None:
+    hmz = Hmz(project)
+    run = hmz.run(
+        "@local/unskilled:unskilled",
+        "look",
+        agents={"reviewer": AGENT},
+        budget={"cost": 1},
+    )
+
+    with pytest.raises(Refused, match="nowhere-to-be-found"):
+        run.run()
+    assert run.epic is not None
+    ran = hmz.epics.read(run.epic)
+    assert ran is not None
+    assert (ran.how, ran.error) == ("failed", "FlowDefinitionError")
 
 
 @pytest.mark.usefixtures("daemon")
@@ -194,6 +463,24 @@ def test_hmz_exec_follows_its_epic_to_the_end_and_says_what_failed(
 
     assert ran.returncode == 1, ran.stderr
     assert "ValueError: no luck" in ran.stderr
+
+
+@pytest.mark.usefixtures("daemon")
+def test_hmz_exec_says_what_a_flow_api_failure_was_and_exits_one(
+    project: Path,
+) -> None:
+    ran = subprocess.run(
+        _exec("@local/raises:raises", "luck"),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert ran.returncode == 1, ran.stderr
+    assert "HarnessThrottled: too many requests for luck" in ran.stderr
+    assert "Traceback" not in ran.stderr
 
 
 def test_hmz_exec_with_no_daemon_to_be_had_says_so(

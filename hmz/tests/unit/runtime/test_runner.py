@@ -1089,7 +1089,9 @@ def test_the_engine_refusing_once_the_flow_was_called_is_raised_as_it_was(
         _runner(workspace=tmp_path).run("t")
 
 
-@pytest.mark.parametrize("why", [FlowCancelled("stop"), BudgetExceeded("spent")])
+@pytest.mark.parametrize(
+    "why", [asyncio.CancelledError(), KeyboardInterrupt(), BudgetExceeded("spent")]
+)
 def test_a_run_stopped_or_out_of_budget_ends_stopped(
     why: BaseException, engine_: Flowing, tmp_path: Path
 ) -> None:
@@ -1307,7 +1309,7 @@ def test_a_flow_called_inside_the_run_is_written_in_a_record_of_its_own(
     ("raised", "how"),
     [
         (RuntimeError("x"), "failed"),
-        (FlowCancelled("x"), "stopped"),
+        (FlowCancelled("x"), "failed"),
         (BudgetExceeded("x"), "stopped"),
         (asyncio.CancelledError(), "stopped"),
     ],

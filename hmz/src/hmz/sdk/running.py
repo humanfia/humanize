@@ -904,6 +904,9 @@ class Run:
     def start(self) -> None:
         """Attaches to a new exec slot, sets away or claims its roles, and starts the epic.
 
+        What it raises, the run ends with -- unless the epic's end came first, which stands,
+        and nothing is raised.
+
         Raises:
           Refused: If `epic.start` was refused.
           RuntimeError: If it has already been started.
@@ -929,13 +932,26 @@ class Run:
             self._asks(client).start(
                 task=self._task, idem=_key(), **self._runner.started
             )
-        except BaseException:
+        except BaseException as refused:
             with self._lock:
-                client, self._client = self._client, None
-            if client is not None:
-                client.close()
-            if fakes is not None:
-                fakes.close()
+                began, client = self._over, self._client
+                if not began:
+                    self._client = None
+                    self._over, self._raised = True, refused
+            if began:
+                # Its end came before the answer did: the epic began, and its end stands.
+                if isinstance(refused, Exception):
+                    return
+                raise
+            # Over, as far as this run can follow it: what refused it is what it raised, and
+            # nothing waits on.
+            try:
+                if client is not None:
+                    client.close()
+                if fakes is not None:
+                    fakes.close()
+            finally:
+                self._ended.set()
             raise
         threading.Thread(target=self._follows, daemon=True, name="hmz-run").start()
 
@@ -1195,56 +1211,73 @@ class Run:
             return
 
     def _ended_as(self, message: dict[str, Any]) -> None:
-        """Takes the `ended` record: what the epic returned or raised."""
-        how, why = str(message.get("how") or ""), str(message.get("why") or "")
-        with self._lock:
-            client, named = self._client, self._epic
-        if client is not None and not named:
-            # Named by the `run` snapshot that follows; asked now, before letting go.
-            with contextlib.suppress(Refused, TimeoutError):
-                said = self._asks(client).status(wait=_ANSWERING)
-                with self._lock:
-                    self._epic = str(said.get("epic") or "")
+        """Takes the `ended` record: what the epic returned, or the exception its end names."""
         fakes = self._runner.fakes
         ended = fakes.ended() if fakes is not None else None
         if ended is not None:
             # In this process: the very object the flow returned or raised.
-            self._ends(*ended)
+            raised, result = ended
+        else:
+            how, why = str(message.get("how") or ""), str(message.get("why") or "")
+            raised = _raised(message, how, why)
+            result = message.get("result") if how == "done" else None
+        # Taken first, so that nothing asked while it is let go of -- a start that lost its
+        # answer meanwhile -- is taken in its place.
+        if not self._takes(raised, result):
             return
-        raised: BaseException | None = None
-        if how == "stopped":
-            raised = asyncio.CancelledError()
-        elif how == "budget":
-            from hmz.flows import BudgetExceeded
-
-            raised = BudgetExceeded(why)
-        elif how == "refused":
-            raised = Refused(why, code=409)
-        elif how != "done":
-            raised = RuntimeError(why)
-        self._ends(raised, message.get("result") if how == "done" else None)
+        try:
+            with self._lock:
+                client, named = self._client, self._epic
+            if client is not None and not named:
+                # Named by the `run` snapshot that follows; asked now, before letting go.
+                with contextlib.suppress(Refused, TimeoutError):
+                    said = self._asks(client).status(wait=_ANSWERING)
+                    with self._lock:
+                        self._epic = str(said.get("epic") or "")
+        finally:
+            self._over_with()
 
     def _ends(self, raised: BaseException | None, result: Any) -> None:
         """Says how the epic ended, and lets go of the daemon once its backups are done."""
+        if self._takes(raised, result):
+            self._over_with()
+
+    def _takes(self, raised: BaseException | None, result: Any) -> bool:
+        """Takes how the epic ended, unless an end was taken already: whether this one was."""
         with self._lock:
             if self._over:
-                return
+                return False
             self._over = True
             self._raised, self._result = raised, result
-            client, name = self._client, self._epic
-        # A private daemon goes before the end is said, its home and its epic with it.
-        if self._runner.fakes is not None:
-            self._lets_go()
-            self._runner.fakes.close()
-        elif client is not None:
-            # Attached while it is backed up, so that its host waits for the backups too.
-            threading.Thread(
-                target=self._lingers,
-                args=(client, name),
-                daemon=True,
-                name="hmz-backing",
-            ).start()
-        self._ended.set()
+        return True
+
+    def _over_with(self) -> None:
+        """Lets go of the daemon once the epic's backups are done, and says it ended.
+
+        Said however letting go goes: the end taken is what it ended with.
+        """
+        try:
+            with self._lock:
+                client, name = self._client, self._epic
+            # A private daemon goes before the end is said, its home and its epic with it.
+            if self._runner.fakes is not None:
+                self._lets_go()
+                self._runner.fakes.close()
+            elif client is not None:
+                # Attached while it is backed up, so that its host waits for the backups too.
+                lingering = threading.Thread(
+                    target=self._lingers,
+                    args=(client, name),
+                    daemon=True,
+                    name="hmz-backing",
+                )
+                try:
+                    lingering.start()
+                except RuntimeError:
+                    # No thread to wait for the backups on: let go of the daemon now.
+                    self._lets_go()
+        finally:
+            self._ended.set()
 
     def _lingers(self, client: Client, name: str) -> None:
         """Stays attached until the epic's backups are done, or for so long, and lets go."""
@@ -1293,6 +1326,43 @@ class Run:
         # Let go of before its end came: it ended, for this run, as a stopped one does.
         self._ends(asyncio.CancelledError(), None)
         self._lets_go()
+
+
+def _raised(message: dict[str, Any], how: str, why: str) -> BaseException | None:
+    """What an epic raised, as its `ended` record says it.
+
+    The class of the flow API the end names, with the fields it carried, where the end is of
+    that branch: the limit a budget ran out of, a harness's failing, and -- as a refusal's
+    cause -- what refused it. An end that names none of its branch -- an older runner's
+    budget, a flow's failing nothing names -- as its kind, or as words alone; and a crash as
+    words alone, whatever it names.
+    """
+    if how == "done":
+        return None
+    if how == "stopped":
+        return asyncio.CancelledError()
+    from hmz.flows import BudgetExceeded, FlowException
+    from hmz.flows.errors import remade
+
+    error, said = str(message.get("error") or ""), message.get("fields")
+    fields = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
+    if how == "budget":
+        made = remade(error, why, within=BudgetExceeded, said=fields)
+        return made or BudgetExceeded(why)
+    # A failure's class, or the one that refused an epic before its flow was called: either
+    # outside `BudgetExceeded`, which only a budget's end names.
+    made = (
+        remade(error, why, within=FlowException, said=fields)
+        if how in ("failed", "refused")
+        else None
+    )
+    if isinstance(made, BudgetExceeded):
+        made = None
+    if how == "refused":
+        refused = Refused(why, code=409)
+        refused.__cause__ = made
+        return refused
+    return RuntimeError(why) if made is None else made
 
 
 def _key() -> str:

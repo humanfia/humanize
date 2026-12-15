@@ -147,6 +147,7 @@ def _ran(said: dict[str, Any]) -> Ran:
         spent=_spent(said.get("spent")),
         backup=tuple(str(one) for one in said.get("backup") or ()),
         backed=_backed(said.get("backed")),
+        error=str(said.get("error") or ""),
     )
 
 

@@ -217,6 +217,8 @@ class Ran(NamedTuple):
         "".
       updated: When its record was last written.
       ai: Whether the first event marks this as an Ai-chan conversation.
+      error: The exception class of the flow API it ended with, by name -- the limit a
+        budget ran out of, a harness that was throttled -- or "" for none.
     """
 
     at: Path
@@ -253,6 +255,7 @@ class Ran(NamedTuple):
     adopted: str = ""
     updated: str = ""
     ai: bool = False
+    error: str = ""
 
     @property
     def chat(self) -> bool:

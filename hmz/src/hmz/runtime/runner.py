@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     import pydantic
 
     from hmz.coganchor.agents import AgentBase, SessionBase
-    from hmz.flows import Budget, EnvError, FlowParams, Usage
+    from hmz.flows import Budget, EnvError, FlowException, FlowParams, Usage
     from hmz.model.epics import Drove
     from hmz.runtime.flowing import (
         AgentDriver,
@@ -766,13 +766,12 @@ class Runner:
           BaseException: Whatever the flow raised, as it raised it.
         """
         from hmz.flows import (
-            BudgetExceeded,
-            FlowCancelled,
             FlowDefinitionError,
             FlowException,
             ParamsError,
             RequirementError,
         )
+        from hmz.flows.errors import named
         from hmz.runtime.flowing import local_env, open_outworlder, run_flow
 
         from .backing import Keeping
@@ -870,14 +869,22 @@ class Runner:
                         recorder=recorder,
                         pools=self._pool_sources(noticed),
                     )
-                except (RequirementError, ParamsError, FlowDefinitionError) as why:
+                except BaseException as why:
+                    # Written down as its end is said: stopped for one stopped or spent,
+                    # failed for any other, named alike.
+                    how, typed, within = ending(why)
+                    epic.raised("" if typed is None else named(typed, within))
+                    if how in ("stopped", "budget"):
+                        epic.stopped()
                     # Refused by the engine before the flow was called: the drivers do not
                     # meet what it declares, or a skill a role names is not to be had.
-                    if not recorder.started:
+                    elif (
+                        isinstance(
+                            why, RequirementError | ParamsError | FlowDefinitionError
+                        )
+                        and not recorder.started
+                    ):
                         raise Refused(str(why)) from why
-                    raise
-                except (asyncio.CancelledError, FlowCancelled, BudgetExceeded):
-                    epic.stopped()
                     raise
                 finally:
                     spent(epic, recorder.finished())
@@ -1101,17 +1108,13 @@ class Recorder:
         )
 
     def left(self, call: LiveCall, error: BaseException | None) -> None:
-        """A flow call ended, which closes its record."""
-        from hmz.flows import BudgetExceeded, FlowCancelled
-
+        """A flow call ended, which closes its record: as an epic's end says it (:func:`ending`)."""
         from .epic import Sub
 
         record = self._records.pop(id(call), None)
         if not isinstance(record, Sub):
             return
-        stopped = isinstance(
-            error, asyncio.CancelledError | FlowCancelled | BudgetExceeded
-        )
+        stopped = error is not None and ending(error)[0] in ("stopped", "budget")
         record.ended(
             None if error is None else type(error), "stopped" if stopped else ""
         )
@@ -1331,6 +1334,42 @@ async def closed(drivers: Iterable[AgentDriver | EnvDriver | None]) -> None:
             continue
         with contextlib.suppress(Exception):
             await driver.close()
+
+
+def ending(
+    error: BaseException,
+) -> tuple[str, BaseException | None, type[FlowException]]:
+    """How an exception ends an epic: one reading, for its end said and its records alike.
+
+    The first of these it is: `stopped` -- cancelled, interrupted or stopped from outside;
+    `refused`; `budget`; `failed`, any other exception of the flow API; and `crashed`,
+    anything else. A flow's own exception that is two of them is the first. Asks nothing of
+    the exception itself: what its end names is read off what is returned
+    (:func:`hmz.flows.errors.named`, :func:`hmz.flows.errors.fields`).
+
+    Args:
+      error: What ended the epic.
+
+    Returns:
+      How, as an epic's end says it; the exception of the flow API the end names -- a
+      refusal's by the one outside `BudgetExceeded` it was raised from -- or None; and the
+      branch it is named within.
+    """
+    from hmz.coganchor.agents import Stopped
+    from hmz.flows import BudgetExceeded
+    from hmz.flows import FlowException as Flow
+
+    if isinstance(error, asyncio.CancelledError | KeyboardInterrupt | Stopped):
+        return "stopped", None, Flow
+    if isinstance(error, Refused):
+        cause = error.__cause__
+        typed = isinstance(cause, Flow) and not isinstance(cause, BudgetExceeded)
+        return "refused", cause if typed else None, Flow
+    if isinstance(error, BudgetExceeded):
+        return "budget", error, BudgetExceeded
+    if isinstance(error, Flow):
+        return "failed", error, Flow
+    return "crashed", None, Flow
 
 
 def spent(epic: Epic, usage: Usage) -> None:

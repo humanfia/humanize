@@ -14,9 +14,11 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.daemon import linked
+from hmz.flows import CostExceeded
 from hmz.model import Refused
 from hmz.reach import local
 from hmz.runtime import Holding, Host
+from hmz.sdk import Hmz
 from tests.integration.doubles_daemon import (
     ASKS,
     PATIENCE,
@@ -38,6 +40,18 @@ if TYPE_CHECKING:
 pytestmark = [
     pytest.mark.timeout(90),
 ]
+
+#: Spends its turn's own cost, as a turn cut short does.
+COSTS = """
+from hmz.flows import AgentCollection, CostExceeded, EnvCollection, FlowParams, flow
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams, name="costs")
+async def costs(task, *, agents, envs, params, ctx):
+    spent = CostExceeded(f"{task}: its turn's own cost is spent")
+    spent.own = True
+    raise spent
+"""
 
 
 @pytest.fixture
@@ -181,3 +195,20 @@ def test_a_refusal_reads_the_same_through_the_daemon_as_in_this_process(
     finally:
         here.close()
         host.close()
+
+
+def test_an_end_crosses_from_a_runner_of_its_own_as_the_flow_api_class_it_raised(
+    workspace: Path,
+) -> None:
+    written(workspace, "costs", COSTS)
+    hmz = Hmz(workspace)
+    run = hmz.run("./costs", "spending", budget={"cost": 1})
+
+    with pytest.raises(CostExceeded, match="spending: its turn's own cost is spent"):
+        run.run()
+    assert isinstance(run.raised, CostExceeded)
+    assert run.raised.own is True
+    assert run.epic is not None
+    ran = hmz.epics.read(run.epic)
+    assert ran is not None
+    assert (ran.how, ran.error) == ("stopped", "CostExceeded")

@@ -117,9 +117,10 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | --- | --- |
 | finished | returns the flow's return value |
 | was stopped | raises `asyncio.CancelledError` |
-| ran out of budget | raises `hmz.flows.BudgetExceeded` |
-| was refused at the start | raises `Refused` with code 409 |
-| failed, or its daemon went away | raises `RuntimeError` |
+| ran out of budget | raises the limit's `BudgetExceeded`: `DurationExceeded`, `CostExceeded` or `OutputTokensExceeded` |
+| was refused, at the start or by the flow as it ran | raises `Refused` with code 409 |
+| failed with an exception of `hmz.flows` | raises that class, such as `HarnessThrottled` |
+| failed otherwise, crashed, or its daemon went away | raises `RuntimeError` |
 
 Because the daemon holds the epic, the epic appears in the app and continues even if your program exits.
 
