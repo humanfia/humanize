@@ -277,8 +277,9 @@ subprocess:
     - unix://${TMPDIR}/hmz-{uid}/cog.sock
     - signal:SIGUSR1  # `attach anchor` and `attach cog`, to the pid of anchor.json or cog.json: a node of another build, told to drain
     - signal:{client:sig}  # `turn.signal`, to a turn's program or its process group
-    - signal:SIGKILL  # to a turn's program and its process group as it is stopped (`turn.stop`) or its channel ends, and what a plain turn left behind in its group
+    - signal:SIGKILL  # to a turn's program and its process group as it is stopped (`turn.stop`) or its channel ends, what a plain turn left behind in its group, and the process group of the bubblewrap probing whether it holds a fence, once that bubblewrap has ended
     - fd:{info-fd}  # bubblewrap's --info-fd
+    - fd:{arg:report}  # `internal fence --relay --report`: why the relay starts nothing, to the wrapper outside
 
 system:
   clock: true

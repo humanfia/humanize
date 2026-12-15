@@ -312,8 +312,11 @@ pub struct FenceArgs {
     #[arg(long, value_name = "JSON")]
     pub policy: Option<String>,
     /// Run as bubblewrap's PID 1, carrying loopback through DIR if given.
-    #[arg(long, value_name = "DIR", num_args = 0..=1)]
+    #[arg(long, value_name = "DIR", num_args = 0..=1, requires = "report")]
     pub relay: Option<Option<String>>,
+    /// (--relay) The descriptor to say on why the program is not started.
+    #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
+    pub report: Option<i32>,
     /// What puts the fence up on Linux: auto, landlock or bwrap.
     #[arg(long, value_name = "BACKEND")]
     pub sandbox: Option<String>,

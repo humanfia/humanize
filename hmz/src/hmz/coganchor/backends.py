@@ -1061,6 +1061,12 @@ _CANNOT_RUN = (126, 127)
 _SIGNALLED = 128
 _SIGNALS = 64
 
+#: What coganchor exits with where it could not put a fence up, as a shell does for a command
+#: it could not run; and what it says where bubblewrap left the fence capabilities, or the
+#: fence could not tell: the machine's sandbox, not a CLI that is missing.
+_UNFENCED = 126
+_UNCAPPED = re.compile(r"the fence's capabilities")
+
 #: How much of the end of a stream is read for what a turn failed with. Long enough for the
 #: last few lines of a protocol, and short enough that the transcript in front of them cannot
 #: supply a word the failure did not: an agent asked to write a rate limiter says `rate limit`
@@ -1093,11 +1099,6 @@ def trouble(
       One of :data:`FAULTS`, or "" for a failure nothing here recognises -- which is a turn
       tried again exactly as it always was, rather than one guessed at.
     """
-    if status in _CANNOT_RUN:
-        return "missing"
-    if status < 0 or _SIGNALLED < status <= _SIGNALLED + _SIGNALS:
-        return "killed"
-    profile = named(backend)
     # The end of each: what a turn failed with is the last thing it said, and the megabyte of
     # transcript in front of that is where a false reading would come from -- an agent asked
     # to write a rate limiter says `rate limit` in prose.
@@ -1107,6 +1108,13 @@ def trouble(
         ]
         for one in (*said, journal)
     ]
+    if status == _UNFENCED and any(_UNCAPPED.search(held) for held in streams):
+        return "sandboxed"
+    if status in _CANNOT_RUN:
+        return "missing"
+    if status < 0 or _SIGNALLED < status <= _SIGNALLED + _SIGNALS:
+        return "killed"
+    profile = named(backend)
     # This backend's own signatures across every stream before any of the shared ones, rather
     # than both together: a CLI that has a sentence of its own for a failure knows better than
     # a word that happens to be in the same line -- dsh says `needs a DeepSeek API key`, and a

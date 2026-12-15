@@ -69,8 +69,8 @@ pub fn main(args: FenceArgs) -> i32 {
         );
         return exit::USAGE;
     }
-    if let Some(through) = &args.relay {
-        return crate::fence::relay::main(through.as_deref(), &argv);
+    if let (Some(through), Some(report)) = (&args.relay, args.report) {
+        return crate::fence::relay::main(through.as_deref(), report, &argv);
     }
     let asked = Sandbox::of(args.sandbox.as_deref());
     let policy = args.policy.unwrap_or_default();
@@ -362,9 +362,16 @@ pub(crate) fn unable_with(net: bool, what: &str, asked: Sandbox) -> Option<Strin
             Sandbox::Auto => format!("{landlock}, or {bwrap}"),
         }
     };
-    Some(format!(
-        "this machine cannot fence a {what}: it needs {needs}"
-    ))
+    let mut why = format!("this machine cannot fence a {what}: it needs {needs}");
+    // A bubblewrap that starts and still holds no fence, its relay having said why.
+    if asked != Sandbox::Landlock
+        && !cfg!(target_os = "macos")
+        && let Some(refused) = crate::fence::bubblewrap::refused(net)
+    {
+        why.push_str("; here, ");
+        why.push_str(refused);
+    }
+    Some(why)
 }
 
 /// The proxy, where the network is cut, stopped however `put_up` ends (the Python's
