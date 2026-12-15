@@ -20,7 +20,7 @@ three, the network has exactly one gate -- a proxy that passes a connection only
 the backend cannot run without.
 
 What cannot be fenced is refused rather than run wider. A Linux host with no backend that
-starts -- a kernel older than 5.13 or booted without Landlock, or older than 6.7 where the
+starts -- a kernel older than 6.2 or booted without Landlock, or older than 6.7 where the
 network is to be cut, and no bubblewrap -- or a Mac already inside a sandbox of its own
 enforces nothing, and :func:`enforceable` is what says so before a session is opened, having
 asked the controller (`fence.able`).
@@ -37,7 +37,10 @@ service is the same. Where the network is cut on Linux, TCP is cut by port rathe
 address: the proxy's port is reachable on any address, which is reachable by number only,
 there being no name resolution left inside the fence to find one. And where it is cut on a
 Mac, Seatbelt cannot tell loopback from every address when a socket is bound: a program
-inside may listen on every address, though it still connects to nothing but the proxy.
+inside may listen on every address, though it still connects to nothing but the proxy. Nor
+does Landlock govern a path's metadata: what may only be read, or not be reached at all, can
+still have its mode, owner, times and extended attributes changed, and what may not be
+reached its metadata read, as far as the user may.
 """
 
 from __future__ import annotations
@@ -76,6 +79,7 @@ __all__ = [
     "WRITE",
     "Fence",
     "able",
+    "bubblewrap_needs",
     "chosen",
     "enforceable",
     "inside",
@@ -1019,8 +1023,9 @@ def enforceable(*, net: bool) -> bool:
       holds the network as well as the filesystem; on Linux, whether Landlock is here -- at an
       ABI that governs TCP where `net` is asked for, with the socket filter that shuts every
       other protocol loadable beside it, and a supervisor able to keep a listener on loopback
-      -- or bubblewrap starts here, with a network namespace of its own where `net` is asked
-      for. False where there is no `coganchor` for this machine, or it could not say.
+      -- or bubblewrap can create a PID namespace and mount a fresh `/proc` in it, plus
+      a network namespace where `net` is asked for. False where there is no `coganchor`
+      for this machine, or it could not say.
     """
     try:
         fs, cuts = able(chosen())
@@ -1109,6 +1114,13 @@ def _sandbox() -> dict[str, Any]:
     return cast("dict[str, Any]", said) if isinstance(said, dict) else {}
 
 
+def bubblewrap_needs(*, net: bool) -> str:
+    """What bubblewrap needs on either machine, including network isolation if requested."""
+    return "bubblewrap (bwrap) with a private PID namespace and a fresh /proc mount" + (
+        ", plus a private network namespace" if net else ""
+    )
+
+
 def needs(*, net: bool) -> str:
     """What a host that cannot put a fence up needs, as a refusal says it.
 
@@ -1131,11 +1143,9 @@ def needs(*, net: bool) -> str:
     landlock = (
         "Landlock ABI 4 (Linux 6.7 or later) and seccomp to cut the network"
         if net
-        else "Landlock (Linux 5.13 or later, with landlock in its lsm= list)"
+        else "Landlock ABI 3 (Linux 6.2 or later, with landlock in its lsm= list)"
     )
-    bwrap = "a bubblewrap (bwrap) that starts here" + (
-        ", with a network namespace of its own" if net else ""
-    )
+    bwrap = bubblewrap_needs(net=net)
     return {LANDLOCK: landlock, BWRAP: bwrap}.get(chosen(), f"{landlock}, or {bwrap}")
 
 

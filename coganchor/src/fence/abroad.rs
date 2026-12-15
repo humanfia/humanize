@@ -23,8 +23,9 @@ pub const HOME: &str = "~/";
 
 /// The command line running `argv` (or `program`, where it is on this machine) inside the
 /// fence the `EXEC` request's `fence` rules draw around this machine's own paths: the
-/// exports, this user's home, this machine's minimum. `EPERM` where this machine cannot hold
-/// it; `EIO` where the rules are malformed.
+/// exports, this user's home, this machine's minimum; `None` where that fence is open, the
+/// command started as it is. `EPERM` where this machine cannot hold it; `EIO` where the rules
+/// are malformed.
 ///
 /// A program named by `programs` is looked up on this process's own `PATH`: the request's
 /// environment is not handed down here.
@@ -33,17 +34,11 @@ pub fn fenced(
     program: Option<&OsString>,
     said: &Value,
     exports: &ExportTable,
-) -> Result<Vec<OsString>, RemoteError> {
+    sandbox: Option<&str>,
+) -> Result<Option<Vec<OsString>>, RemoteError> {
     let empty = Map::new();
     let said = said.as_object().unwrap_or(&empty);
     let net = said.get("online") == Some(&Value::Bool(false));
-    if let Some(why) = wrap::unable(net, "command") {
-        let refused = RemoteError::new(libc::EPERM, why);
-        return Err(match argv.first() {
-            Some(first) => refused.with_filename(first.to_string_lossy()),
-            None => refused,
-        });
-    }
     let mut run = argv.first().cloned().unwrap_or_default();
     if let Some(program) = program.filter(|one| !one.is_empty()) {
         run = if Path::new(program).exists() {
@@ -71,13 +66,24 @@ pub fn fenced(
     };
     let mut held = drawn(said, &workdirs, &home, &read, &[])
         .map_err(|why| RemoteError::new(libc::EIO, why))?;
+    // An open fence holds nothing, so it needs nothing to put it up.
+    if held.open() {
+        return Ok(None);
+    }
+    if let Some(why) = wrap::unable_with(net, "command", crate::fence::Sandbox::of(sandbox)) {
+        let refused = RemoteError::new(libc::EPERM, why);
+        return Err(match argv.first() {
+            Some(first) => refused.with_filename(first.to_string_lossy()),
+            None => refused,
+        });
+    }
     if truthy(said, "write") {
         ready(&held, &home);
     }
     if !held.tmp.is_empty() && !scratch(&held) {
         held.tmp = String::new();
     }
-    Ok(wrap::command(&held, &line))
+    Ok(Some(wrap::command(&held, &line, sandbox)))
 }
 
 /// A list of strings out of what was said, or a refusal of one that is not.

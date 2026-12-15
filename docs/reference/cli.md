@@ -5965,6 +5965,6 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
 | `--policy` | `fence` | `JSON` or `@PATH` | The fence policy, or a file holding it. |
-| `--relay` | `fence` | `DIR` | Carries loopback through this directory inside a network namespace. |
+| `--relay` | `fence` | optional `DIR` | Runs as PID 1 in a bubblewrap fence, forwarding signals and reaping children. With `DIR`, also carries loopback across the network namespace. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |

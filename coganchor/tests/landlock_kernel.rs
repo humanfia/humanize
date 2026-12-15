@@ -30,6 +30,9 @@ mod linux {
     const CHILD: &str = "HMZ_LANDLOCK_MATRIX_CHILD";
     const EXPECTED: &str = "HMZ_LANDLOCK_MATRIX_ABI";
     const PATIENCE: Duration = Duration::from_secs(20);
+    /// The kernel's first ABI with `LANDLOCK_ACCESS_FS_TRUNCATE`. Below it a file that may only
+    /// be read can still be emptied, so no fence on paths may be held with Landlock.
+    const TRUNCATE_ABI: u32 = 3;
 
     pub fn run() {
         if env::var_os(CHILD).is_some() {
@@ -47,7 +50,12 @@ mod linux {
         );
         println!("landlock kernel matrix: ABI {actual}");
 
-        paths();
+        if actual < TRUNCATE_ABI {
+            landlock_paths_are_refused();
+        } else {
+            paths();
+            scopes(actual);
+        }
         if actual < 4 {
             landlock_network_is_refused();
         } else {
@@ -57,7 +65,6 @@ mod linux {
             );
             network();
         }
-        scopes(actual);
         println!("LANDLOCK-MATRIX PASS ABI {actual}");
     }
 
@@ -67,6 +74,8 @@ mod linux {
         let outside = root.path().join("outside");
         fs::create_dir(&inside).expect("an inside directory");
         fs::create_dir(&outside).expect("an outside directory");
+        let kept = outside.join("kept");
+        fs::write(&kept, b"kept").expect("a file outside");
         let policy = policy(&inside, true, &[]);
         let done = fenced(&policy)
             .args(["path"])
@@ -75,6 +84,35 @@ mod linux {
             .output()
             .expect("the path check runs");
         passed("path", &done);
+        assert_eq!(
+            fs::read(&kept).expect("the file outside"),
+            b"kept",
+            "a file that may only be read was changed"
+        );
+    }
+
+    /// What cannot keep a file that may only be read from being truncated is not said to hold
+    /// paths, and a fence pinned to it is refused rather than held without that.
+    fn landlock_paths_are_refused() {
+        let able = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+            .args(["internal", "able", "--sandbox=landlock"])
+            .output()
+            .expect("the capability check runs");
+        let said: serde_json::Value =
+            serde_json::from_slice(&able.stdout).expect("what this machine can fence");
+        assert_eq!(said["fs"], false, "Landlock was said to hold paths: {said}");
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let done = fenced(&policy(root.path(), true, &[]))
+            .args(["true"])
+            .output()
+            .expect("the path refusal runs");
+        assert_eq!(done.status.code(), Some(126), "{done:?}");
+        let stderr = String::from_utf8_lossy(&done.stderr);
+        assert!(
+            stderr.contains(&format!("Landlock ABI {TRUNCATE_ABI}")),
+            "path refusal said: {stderr}"
+        );
+        println!("landlock kernel matrix: paths are refused before ABI {TRUNCATE_ABI}");
     }
 
     fn landlock_network_is_refused() {
@@ -165,14 +203,46 @@ mod linux {
     }
 
     fn child_path(inside: &str, outside: &str) -> Result<(), String> {
-        fs::write(std::path::Path::new(inside).join("written"), b"inside")
-            .map_err(|why| format!("write inside: {why}"))?;
+        let written = std::path::Path::new(inside).join("written");
+        fs::write(&written, b"inside").map_err(|why| format!("write inside: {why}"))?;
+        // Written over, which truncates it: what may be written may be emptied too.
+        fs::write(&written, b"again").map_err(|why| format!("write over inside: {why}"))?;
         match fs::write(std::path::Path::new(outside).join("written"), b"outside") {
-            Err(why) if why.kind() == io::ErrorKind::PermissionDenied => Ok(()),
-            Err(why) => Err(format!(
-                "write outside failed with {why}, not permission denied"
-            )),
-            Ok(()) => Err("the fence allowed a write outside".into()),
+            Err(why) if why.kind() == io::ErrorKind::PermissionDenied => {}
+            Err(why) => {
+                return Err(format!(
+                    "write outside failed with {why}, not permission denied"
+                ));
+            }
+            Ok(()) => return Err("the fence allowed a write outside".into()),
+        }
+        // Nor emptied, by either way that needs no Landlock right to write it: truncating it
+        // through its path, and opening it to read with `O_TRUNC`.
+        let kept =
+            std::ffi::CString::new(format!("{outside}/kept")).map_err(|why| why.to_string())?;
+        // SAFETY: `kept` is NUL-terminated and alive for the call.
+        refused("truncate outside", unsafe {
+            libc::truncate(kept.as_ptr(), 0)
+        })?;
+        // SAFETY: as above; a descriptor opened is left to the exit that follows.
+        refused("open outside with O_TRUNC", unsafe {
+            libc::open(
+                kept.as_ptr(),
+                libc::O_RDONLY | libc::O_TRUNC | libc::O_CLOEXEC,
+            )
+        })
+    }
+
+    /// That a call which returned `done` was refused with permission denied.
+    fn refused(what: &str, done: libc::c_int) -> Result<(), String> {
+        if done >= 0 {
+            return Err(format!("the fence allowed {what}"));
+        }
+        let why = io::Error::last_os_error();
+        if why.kind() == io::ErrorKind::PermissionDenied {
+            Ok(())
+        } else {
+            Err(format!("{what} failed with {why}, not permission denied"))
         }
     }
 
