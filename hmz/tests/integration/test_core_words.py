@@ -49,7 +49,7 @@ SAID_THROUGH_T = (
     "hmz/src/hmz/tui/pick",
     "hmz/src/hmz/tui/envs",
     "hmz/src/hmz/tui/monitoring",
-    "hmz/src/hmz/tui/exomyth.py",
+    "hmz/src/hmz/tui/exomyth",
 )
 
 #: What is held to more than that: no literal text reaches the screen of these but through

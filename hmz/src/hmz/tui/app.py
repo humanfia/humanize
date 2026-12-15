@@ -757,7 +757,7 @@ class Humanize(_Flows):
         Args:
           named: The epic, by its name, or "" where its host has written none yet.
         """
-        from .exomyth import Exomyth
+        from .exomyth.screen import Exomyth
 
         if not named:
             self.show(t("The epic has not been written yet."), "dim")
