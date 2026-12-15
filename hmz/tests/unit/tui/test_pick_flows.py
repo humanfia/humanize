@@ -15,7 +15,6 @@ import pytest
 from pydantic import BaseModel
 from pydantic.json_schema import GenerateJsonSchema
 
-import hmz.daemon
 import hmz.model
 import hmz.runtime.flowing
 from hmz.flows import Budget, Graceful
@@ -23,7 +22,6 @@ from hmz.model import SpecError
 from hmz.model.flows import AgentRole, EnvRole
 from hmz.rpc import RpcError
 from hmz.tui.pick import flowsetup, placing
-from tests.unit.tui import doubles_u14 as doubles
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -61,7 +59,7 @@ _DECLARED: dict[str, dict[str, Any]] = {
         "agents": [_agent("coder"), _agent("you", auto=True), _agent("reviewer")],
         "envs": [_env("box"), _env("here", auto=True)],
         "params": _schema(_Params),
-        "remembered": {"budget": {"cost": 2, "graceful": False}},
+        "remembered": {},
     },
     "talk": {
         "name": "talk",
@@ -98,14 +96,6 @@ class _Daemon:
 
     def close(self) -> None:
         return None
-
-
-@pytest.fixture
-def store(monkeypatch: pytest.MonkeyPatch) -> doubles.Hmz:
-    """The workspace's own store, in place of Humanize's."""
-    held = doubles.Hmz()
-    monkeypatch.setattr(hmz.daemon, "Hmz", held)
-    return held
 
 
 @pytest.fixture(autouse=True)
@@ -154,7 +144,6 @@ def test_a_flow_is_asked_of_the_daemon_once_until_it_is_let_go_of(
     daemon: _Daemon,
 ) -> None:
     flowsetup.declared_of("loop")
-    flowsetup.budget_of("loop")
     flowsetup.params_model("loop")
     assert daemon.asked == ["loop"]
 
@@ -227,28 +216,6 @@ def test_why_not_says_the_first_line_of_what_the_daemon_refused_it_with(
 
 def test_why_not_a_flow_not_on_offer_says_so() -> None:
     assert flowsetup.why_not("gone") == "gone is not a flow on offer here."
-
-
-def test_budget_of_reads_back_what_was_kept() -> None:
-    assert flowsetup.budget_of("loop") == Budget(cost=2, graceful=False)
-
-
-@pytest.mark.parametrize("kept", [None, {}, {"graceful": True}, {"cost": -1}])
-def test_budget_of_is_none_for_nothing_or_no_budget(
-    daemon: _Daemon, store: doubles.Hmz, kept: dict[str, Any] | None
-) -> None:
-    daemon.declared["loop"]["remembered"] = {"budget": kept}
-
-    assert flowsetup.budget_of("loop") is None
-    assert flowsetup.budget_of("gone") is None
-
-
-def test_budget_of_a_flow_the_daemon_says_nothing_of_is_the_workspaces(
-    store: doubles.Hmz,
-) -> None:
-    store.settings.budgets["/my/flow.py"] = {"cost": 3}
-
-    assert flowsetup.budget_of("/my/flow.py") == Budget(cost=3)
 
 
 def test_placed_says_nothing_of_a_spec_that_reads(

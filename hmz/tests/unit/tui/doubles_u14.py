@@ -8,16 +8,6 @@ from typing import Any, Self
 
 
 @dataclass
-class Settings:
-    """The settings store: a budget per flow."""
-
-    budgets: dict[str, Any] = field(default_factory=dict[str, Any])
-
-    def budget(self, flow: str) -> Any:
-        return self.budgets.get(flow)
-
-
-@dataclass
 class Daemon:
     """Another machine's daemon, reached: packs an epic, takes a file, reads one in.
 
@@ -96,14 +86,3 @@ class Daemons:
 
     def remotes(self, **_: object) -> Remotes:
         return self.reach
-
-
-@dataclass
-class Hmz:
-    """`hmz.daemon.Hmz`, holding only the stores the menu reaches; calling it is making it."""
-
-    settings: Settings = field(default_factory=Settings)
-    accounts: Any = None
-
-    def __call__(self) -> Hmz:
-        return self

@@ -30,6 +30,7 @@ import secrets
 import time
 import webbrowser
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 from weakref import WeakKeyDictionary
 
@@ -55,7 +56,6 @@ from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
-    from pathlib import Path
 
     from textual import events
     from textual.app import App, ComposeResult
@@ -1032,7 +1032,7 @@ def _made(app: App[None]) -> Side:
             asks=host._asks,
             daemon=daemon,
             workspace=lambda: (
-                host._afar[1] if host._afar is not None else str(host.hmz.workspace)
+                host._afar[1] if host._afar is not None else str(Path.cwd())
             ),
             faces=lambda: list(host._faces.items()) if epic() else [],
             face=lambda hashed: host._link.asked(

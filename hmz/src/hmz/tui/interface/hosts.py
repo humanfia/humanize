@@ -185,9 +185,7 @@ class _Hosts(_Prompt):
             return remote(remotes(), afar[0], afar[1], slot, figures=True)
         from hmz.reach.local import attach
 
-        return attach(
-            "tui", workspace=there or self.hmz.workspace, slot=slot, figures=True
-        )
+        return attach("tui", workspace=there or Path.cwd(), slot=slot, figures=True)
 
     def _forgets(self) -> None:
         """Forgets everything one host said, for another to say how its own runs stand.
