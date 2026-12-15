@@ -222,7 +222,7 @@ report how opening goes with `req.progress`, and anything else with `logging`, n
   somewhere else is refused. hmz's own drivers, modules of hmz named whole, put nothing on it.
 - `dependencies` are installed with `uv pip install --target` into a site of the driver's own
   under `~/.cache/hmz/envdrivers/<id>/`, once per set of requirements and Python. `uv` must be
-  on the daemon's `PATH`. `hmz env-drivers install` prepares them. If missing, they are
+  on the daemon's `PATH`. `hmz driver env install` prepares them. If missing, they are
   installed when the active package is first loaded.
 - One instance of your class lives in each such process, and every one of its methods is
   called on one event loop of hmz's, on a thread of its own: a lock or a subprocess your
@@ -849,9 +849,9 @@ Install it, then name it on `-e`. A path to a directory or archive starts with `
 `/`:
 
 ```sh
-hmz env-drivers install ./drivers/dexec
-hmz env-drivers install ./drivers/skybox
-hmz env-drivers list
+hmz driver env install ./drivers/dexec
+hmz driver env install ./drivers/skybox
+hmz driver env list
 ```
 
 ```text
@@ -949,7 +949,7 @@ driver nobody has installed, or a mixin its driver does not serve, is refused wi
 
 A project can keep sources in `.hmz/envdrivers/`. Listing reads their manifests and
 shows them as skipped. Review the code before running
-`hmz env-drivers install ./.hmz/envdrivers/ID`. This installs an independent copy
+`hmz driver env install ./.hmz/envdrivers/ID`. This installs an independent copy
 for all projects. It must contain no symbolic links or local dependency references.
 Reinstall after edits and restart any process that loaded the previous copy.
 
@@ -957,22 +957,22 @@ Active drivers are found in three places. Of two drivers of one id, the nearer w
 
 | Place | Where | How it gets there |
 | --- | --- | --- |
-| `user` | `~/.local/share/hmz/envdrivers/` | `hmz env-drivers install` of a path or URL. |
-| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/` | `hmz env-drivers install @<verse>/<id>`. |
+| `user` | `~/.local/share/hmz/envdrivers/` | `hmz driver env install` of a path or URL. |
+| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/` | `hmz driver env install @<verse>/<id>`. |
 | `builtin` | Inside hmz | Shipped with it. |
 
-`hmz env-drivers install` takes:
+`hmz driver env install` takes:
 
 | Source | Example |
 | --- | --- |
-| A directory | `hmz env-drivers install ./sandbox-driver` |
-| An archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) | `hmz env-drivers install ./sandbox-driver.tar.gz` |
-| A git repository | `hmz env-drivers install git+https://github.com/alex/sandbox-driver@v1.0.0` |
-| An archive's URL | `hmz env-drivers install https://example.com/sandbox-driver.tar.gz` |
-| A flowverse's entry | `hmz env-drivers install @team/sandbox --version v1.0.0` |
+| A directory | `hmz driver env install ./sandbox-driver` |
+| An archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) | `hmz driver env install ./sandbox-driver.tar.gz` |
+| A git repository | `hmz driver env install git+https://github.com/alex/sandbox-driver@v1.0.0` |
+| An archive's URL | `hmz driver env install https://example.com/sandbox-driver.tar.gz` |
+| A flowverse's entry | `hmz driver env install @team/sandbox --version v1.0.0` |
 
 Installing copies the driver in place of one installed under the same id, with
-its dependencies; `hmz env-drivers remove <id>` takes it away. Neither runs while an epic is going.
+its dependencies; `hmz driver env rm <id>` takes it away. Neither runs while an epic is going.
 
 To publish one in a flowverse, put the driver's directory, or a ref to it naming its
 repository, in the flowverse's `flows` directory beside its flows:

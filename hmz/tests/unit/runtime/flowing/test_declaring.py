@@ -650,7 +650,7 @@ def test_a_found_drivers_own_takes_only_the_mixins_it_serves(toys: None) -> None
         (
             "nope",
             (
-                "no env driver nope is installed; install it with hmz env-drivers "
+                "no env driver nope is installed; install it with hmz driver env "
                 "install, or name one of cpu, "
             ),
         ),

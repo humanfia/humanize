@@ -50,7 +50,7 @@ hmz chat start -e ssh@build-box/~/shop "what does checkout do?"
 | `slurm/lustre/alex/shop` | A job on the cluster this machine submits to, with the cluster's defaults. |
 | `slurm@hpc/lustre/alex/shop` | A job asked for as the runtime saved as `hpc` says. |
 
-The driver is any there is: the six above, and any other one installed as a package (see `hmz env-drivers`), named by its `id`. One there is none of is refused, listing those there are. Without `@<runtime>`, a driver means this machine only where its package says `here-default = true` (`local`, `docker`, `swarm`, `apple-container` and `slurm` do); any other one needs a runtime saved for it. `local` takes no runtime at all.
+The driver is any there is: the six above, and any other one installed as a package (see `hmz driver env`), named by its `id`. One there is none of is refused, listing those there are. Without `@<runtime>`, a driver means this machine only where its package says `here-default = true` (`local`, `docker`, `swarm`, `apple-container` and `slurm` do); any other one needs a runtime saved for it. `local` takes no runtime at all.
 
 Invalid specs stop `hmz run` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
 
@@ -96,7 +96,7 @@ A flow naming a driver nobody installed, or two drivers at once, or a mixin or p
 | `apple-container` | A container of Apple's `container` tool on this Mac: a small Linux virtual machine. No GPUs. | When the run opens its environments | When the run closes it |
 | `slurm` | A job of one task on one node, submitted with `sbatch`. The workdir must be on a filesystem shared by this machine and every node. | When the run opens its environments | Cancelled with `scancel` when the run closes it |
 
-Any other driver installed (`hmz env-drivers list`) is listed by its id, and creates and removes
+Any other driver installed (`hmz driver env list`) is listed by its id, and creates and removes
 what its package says. One shipped as a package replaces Humanize's own of the same id. See
 [Env drivers](/builder/env-drivers).
 
@@ -169,7 +169,7 @@ Set `host` or `alias`. Configured fields override your ssh config.
 
 If you set `container`, do not set `image`, `runtime`, `run_args`, `name_prefix`, `cpus`, `memory`, `gpus`, `gpu_memory`, or `max_containers`.
 
-These fields are the `Config` of the `docker` env driver package Humanize ships, which `hmz env-drivers list` shows as `builtin`. Its runtimes are read from `runtimes.docker.<name>` as before.
+These fields are the `Config` of the `docker` env driver package Humanize ships, which `hmz driver env list` shows as `builtin`. Its runtimes are read from `runtimes.docker.<name>` as before.
 
 Run `docker inspect` to view the resource labels on a container Humanize starts. Each is set only when the environment was given that resource. Humanize reads these labels to total the resources a runtime has allocated:
 

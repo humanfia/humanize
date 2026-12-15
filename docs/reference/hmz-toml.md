@@ -154,11 +154,11 @@ wrote and one you wrote by hand into `~/.local/share/hmz/flows/` are alike, so b
 
 Inside a flowverse, a ref of `of = "env-driver"` is listed among its drivers under the id its
 URL ends in, which must match `[a-z][a-z0-9-]*`, with versions as a ref to a flow has them.
-Given to `hmz env-drivers install`, it is followed once.
+Given to `hmz driver env install`, it is followed once.
 
 ### A ref to a harness driver
 
-A ref of `of = "harness-driver"`, given to `hmz harness-drivers install`, is followed once.
+A ref of `of = "harness-driver"`, given to `hmz driver harness install`, is followed once.
 Flowverses do not list harness drivers yet: inside one, it is skipped with the reason.
 
 ## `env-driver`
@@ -204,16 +204,16 @@ here-default = false
 | `here-default` | boolean | no | Whether `-e <role>=<id>/<path>`, naming no runtime, is a machine on this one that no runtime has to be saved for, opened with the driver's defaults. Default `false`. |
 | `address` | string | no | A Python regular expression the whole of `<address>` in `-e <role>=<id>@[<address>]/<path>` must match, for a machine nobody saved a runtime for. The object must then implement `hmz.envdrivers.CanAddress`. Absent: brackets after the id are refused. |
 
-`hmz env-drivers list` reads metadata. Asking for runtime schemas can import active drivers.
+`hmz driver env list` reads metadata. Asking for runtime schemas can import active drivers.
 Project sources under `.hmz/envdrivers/` appear as skipped. Run
-`hmz env-drivers install ./.hmz/envdrivers/ID` to activate a copy.
+`hmz driver env install ./.hmz/envdrivers/ID` to activate a copy.
 
 ### Where drivers are found
 
 | Place | Path |
 | --- | --- |
-| `user` | `~/.local/share/hmz/envdrivers/`. `hmz env-drivers install` puts one given by a path or a URL in `<id>/` here. |
-| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/`. `hmz env-drivers install @<verse>/<id>` puts one the flowverse lists in `<id>/` here. |
+| `user` | `~/.local/share/hmz/envdrivers/`. `hmz driver env install` puts one given by a path or a URL in `<id>/` here. |
+| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/`. `hmz driver env install @<verse>/<id>` puts one the flowverse lists in `<id>/` here. |
 | `builtin` | Shipped in the `hmz` package. |
 
 An id is answered by the first place in that order that holds one; the ones it hides are listed
@@ -226,7 +226,7 @@ and `__pycache__`. The copy must contain no symbolic links or local dependency
 references. The data directory itself may be a symlink. Reinstall after editing
 the source and restart processes that already loaded the old copy.
 
-`hmz env-drivers install` installs `dependencies` with `uv pip install --target` for the Python
+`hmz driver env install` installs `dependencies` with `uv pip install --target` for the Python
 Humanize runs on, into `~/.cache/hmz/envdrivers/<id>/<digest>/site/`, where `<digest>` is of the
 requirements and that Python. They are installed before the driver is copied into place; if
 that fails, nothing is installed. `uv` must be on the daemon's `PATH`.
@@ -276,16 +276,16 @@ environment = true
 | `environment` | boolean | no | Whether its turns work in an environment. `false`: it starts no program, its turns are given no `env`, and its sessions are opened in the run's own workspace. Default `true`. |
 | `order` | integer | no | Where the harness is offered among the harnesses, lower first; harnesses of one order are offered by id. Humanize's own give theirs in tens below 1000. Default `1000`. |
 
-`hmz harness-drivers list` attempts to load active and shadowed drivers on the daemon's
+`hmz driver harness list` attempts to load active and shadowed drivers on the daemon's
 machine. The install and remove responses also include this list. Project sources under
 `.hmz/harnessdrivers/` are listed as skipped from their manifests alone. Run
-`hmz harness-drivers install ./.hmz/harnessdrivers/ID` to activate a copy.
+`hmz driver harness install ./.hmz/harnessdrivers/ID` to activate a copy.
 
 ### Where harness drivers are found
 
 | Place | Path |
 | --- | --- |
-| `user` | `~/.local/share/hmz/harnessdrivers/`. `hmz harness-drivers install` puts one given by a path or a URL in `<id>/` here. |
+| `user` | `~/.local/share/hmz/harnessdrivers/`. `hmz driver harness install` puts one given by a path or a URL in `<id>/` here. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harnessdrivers/`. Flowverses do not list harness drivers yet. |
 | `builtin` | Shipped in the `hmz` package. |
 
@@ -295,7 +295,7 @@ taken, and an entry naming a name an earlier or nearer driver answers to is skip
 harness Humanize ships is a `builtin` driver, so one of a nearer place under its id drives it
 instead; one that will not load hides nothing, the next of its id being driven in its place.
 
-`hmz harness-drivers install` installs `dependencies` as an env driver's are, into
+`hmz driver harness install` installs `dependencies` as an env driver's are, into
 `~/.cache/hmz/harnessdrivers/<id>/<digest>/site/`, which goes last on the module path of the
 process the driver is imported into. A driver built into Humanize is the exception: its
 `dependencies` are Humanize's extra of its id (`hmz[dsh]`), installed with Humanize and never

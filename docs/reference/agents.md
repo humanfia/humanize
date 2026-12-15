@@ -57,7 +57,7 @@ Append `:auto` if a model name ends with `:` followed by a word, as in the fifth
 
 Each harness name matches its installed command; `dsh` and `litellm` are Python packages with no command. Restrict a flow role to one harness using its role type. See the [CLI reference](/reference/cli) for flags.
 
-Every harness is a harness driver: each below is one of Humanize's own, a package under [`hmz/src/hmz/harnessdrivers/builtin/<harness>/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin) (`cursor_agent/` for `cursor-agent`) holding its `hmz.toml`, its profile, its agent and config, and the capabilities it has. They are offered in the order their `hmz.toml` files give, the order of this table. Use `hmz harness-drivers install ./.hmz/harnessdrivers/NAME` to activate a project driver. The installed copy can override a built-in harness by id. Listing attempts to load active and shadowed drivers. See [Harness drivers](/builder/harness-drivers).
+Every harness is a harness driver: each below is one of Humanize's own, a package under [`hmz/src/hmz/harnessdrivers/builtin/<harness>/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin) (`cursor_agent/` for `cursor-agent`) holding its `hmz.toml`, its profile, its agent and config, and the capabilities it has. They are offered in the order their `hmz.toml` files give, the order of this table. Use `hmz driver harness install ./.hmz/harnessdrivers/NAME` to activate a project driver. The installed copy can override a built-in harness by id. Listing attempts to load active and shadowed drivers. See [Harness drivers](/builder/harness-drivers).
 
 | Harness | Product | Aliases | Role type | Install |
 | --- | --- | --- | --- | --- |

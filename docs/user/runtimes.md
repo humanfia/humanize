@@ -77,7 +77,7 @@ Click **Batch apply** to copy the runtimes on this page to other daemons. See [S
 
 ### Env drivers
 
-The **Env drivers** page of Settings lists every env driver the daemon has: its name and id, where it was found (**Built in**, **Installed** or from a **Flowverse**), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env driver**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an `https://` archive, or `@<verse>/<id>` out of a flowverse, with an optional **Version** -- and click **Install**. Click **Remove** on an installed one to remove it; built-ins have no remove button. `hmz env-drivers` does the same from the command line; see [Env drivers](/builder/env-drivers) to write one.
+The **Env drivers** page of Settings lists every env driver the daemon has: its name and id, where it was found (**Built in**, **Installed** or from a **Flowverse**), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env driver**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an `https://` archive, or `@<verse>/<id>` out of a flowverse, with an optional **Version** -- and click **Install**. Click **Remove** on an installed one to remove it; built-ins have no remove button. `hmz driver env` does the same from the command line; see [Env drivers](/builder/env-drivers) to write one.
 
 ### Browse server directories
 
@@ -157,24 +157,24 @@ Each value is read by the type the driver's schema gives its field. Repeat a fie
 ### Env drivers
 
 Each driver, such as `docker` or `ssh`, is an env driver package: a folder whose `hmz.toml`
-says `type = "env-driver"`. Humanize ships its own (`hmz env-drivers list` shows `ssh` as
+says `type = "env-driver"`. Humanize ships its own (`hmz driver env list` shows `ssh` as
 `builtin`; it also reads the hosts `hmz runtime discover ssh` lists from your SSH config, and checks
 an SSH host), and you can add others, such as one for a cloud sandbox service:
 
 ```sh
-hmz env-drivers list
-hmz env-drivers install ./e2b-driver
-hmz env-drivers install @team/e2b
-hmz env-drivers remove e2b
+hmz driver env list
+hmz driver env install ./e2b-driver
+hmz driver env install @team/e2b
+hmz driver env rm e2b
 ```
 
-`hmz env-drivers list` shows Humanize's own as `builtin`; `docker` is one of them. For the
+`hmz driver env list` shows Humanize's own as `builtin`; `docker` is one of them. For the
 same id, a user driver takes precedence over a flowverse driver, then a built-in. Project
-sources are listed as skipped. Run `hmz env-drivers install ./.hmz/envdrivers/ID` before
-asking for a schema or adding a runtime. Reinstall after editing the source. `hmz env-drivers install` also installs the
+sources are listed as skipped. Run `hmz driver env install ./.hmz/envdrivers/ID` before
+asking for a schema or adding a runtime. Reinstall after editing the source. `hmz driver env install` also installs the
 Python packages the driver depends on, with `uv`. See
 [env-driver](/reference/hmz-toml#env-driver) and the
-[CLI reference](/reference/cli#hmz-env-drivers).
+[CLI reference](/reference/cli#hmz-driver-env).
 
 ## Fall back to another runtime
 

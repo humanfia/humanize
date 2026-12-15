@@ -105,8 +105,8 @@ class ScratchDriver:
 Review the driver and install it from the project folder. The active drivers are shown below.
 
 ```sh
-hmz env-drivers install ./.hmz/envdrivers/scratch
-hmz env-drivers list
+hmz driver env install ./.hmz/envdrivers/scratch
+hmz driver env list
 ```
 
 ```text
@@ -241,7 +241,7 @@ The `EnvUnavailable` your `open` raised reached you in its own words, and the ru
 
 - Wrote an env driver package: an `hmz.toml` with `type = "env-driver"`, and a class with a
   `config`, `open`, `close` and `check`.
-- Installed a copy from the project with `hmz env-drivers install`.
+- Installed a copy from the project with `hmz driver env install`.
 - Saved a runtime of it and checked it with `hmz runtime check`.
 - Ran a flow in an environment your driver brought up and took down.
 

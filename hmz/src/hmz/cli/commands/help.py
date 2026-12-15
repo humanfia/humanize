@@ -48,6 +48,7 @@ GROUPS: Final = (
             "account",
             "nous",
             "runtime",
+            "driver",
         ),
     ),
     ("Daemons", ("daemon", "remote", "secret", "web")),

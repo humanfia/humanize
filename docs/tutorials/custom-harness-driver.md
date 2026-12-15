@@ -172,8 +172,8 @@ Review the code before installing it. Humanize can import it when returning the 
 result. The following output shows the active drivers.
 
 ```sh
-hmz harness-drivers install ./.hmz/harnessdrivers/parrot
-hmz harness-drivers list
+hmz driver harness install ./.hmz/harnessdrivers/parrot
+hmz driver harness list
 ```
 
 ```text
@@ -201,7 +201,7 @@ The installed `parrot` has origin `user`. The project source appears separately 
 skipped entries. Show the active driver with this command.
 
 ```sh
-hmz harness-drivers show parrot
+hmz driver harness show parrot
 ```
 
 ```text
@@ -314,7 +314,7 @@ hmz run: error: ask-parrot: 'coder' requires parrot, but got codex
 
 A role typed plain `Agent` takes any harness, `parrot` included.
 
-After editing `parrot_driver.py`, run `hmz harness-drivers install ./.hmz/harnessdrivers/parrot`
+After editing `parrot_driver.py`, run `hmz driver harness install ./.hmz/harnessdrivers/parrot`
 again. Restart the daemon to pick up the new code if it already loaded the old copy.
 
 ## What you did
@@ -323,7 +323,7 @@ again. Restart the daemon to pick up the new code if it already loaded the old c
 - Described a harness driver for it in `.hmz/harnessdrivers/parrot/hmz.toml`.
 - Wrote the driver: a profile, an agent, a config, and a session that builds one command per
   turn and reads the session's id back.
-- Checked with `hmz harness-drivers list` and `show` that Humanize finds it.
+- Checked with `hmz driver harness list` and `show` that Humanize finds it.
 - Ran a flow whose role only `parrot` can fill, two turns in one session.
 
 ## Next
