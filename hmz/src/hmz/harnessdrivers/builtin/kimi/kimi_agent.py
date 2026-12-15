@@ -90,7 +90,7 @@ from hmz.harnessdrivers.engine import (
     say,
     signalled,
 )
-from hmz.model.accounts import SWARM
+from hmz.model.accounts import AUTO, SWARM
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -612,6 +612,8 @@ class _AppServer:
         self._argv = argv
         #: What each model a profile named is called here (:meth:`alias`), as first asked.
         self._aliases: dict[str, str] = {}
+        #: The default thinking level Kimi resolved for each model alias on a fresh session.
+        self._defaults: dict[str, str] = {}
         self._stopping = threading.Lock()
         self._stopped = False
         #: How many turns are running on it, and whether its agent has started another in its
@@ -784,8 +786,46 @@ class _AppServer:
                 shown = [one for one in listed if one.get("display_name") == model]
                 if len(shown) == 1 and isinstance(alias := shown[0].get("model"), str):
                     named = alias
-        self._aliases[model] = named
+            self._aliases[model] = named
         return named
+
+    def default_thinking(self, model: str, workspace: str) -> str:
+        """Ask a fresh session on `model` what thinking level Kimi resolves for it."""
+        if model in self._defaults:
+            return self._defaults[model]
+        created = self.call(
+            "POST",
+            "/sessions",
+            {"workspace_root": workspace, "agent_config": {"model": model}},
+        )
+        probe = (
+            str(cast("dict[str, Any]", created).get("id") or "")
+            if isinstance(created, dict)
+            else ""
+        )
+        if not probe:
+            raise Unrecoverable(
+                1, self._argv, "", f"Kimi did not open a session for {model}"
+            )
+        try:
+            held = self.call(
+                "POST",
+                f"/sessions/{probe}/profile",
+                {"agent_config": {"model": model}},
+            )
+        finally:
+            with contextlib.suppress(Failed, ValueError):
+                self.call("POST", f"/sessions/{probe}:delete", {})
+        level = _thinking_of(held)
+        if not level:
+            raise Unrecoverable(
+                1,
+                self._argv,
+                "",
+                f"Kimi did not report a default thinking level for {model}",
+            )
+        self._defaults[model] = level
+        return level
 
     def hold(self) -> bool:
         """Says a turn is running on it, so that it is not retired out from under the turn.
@@ -1543,13 +1583,12 @@ class KimiCodeCLISession(SessionBase):
         config = self._agent.config
         fence = config.fence
         effort = self.effort
+        level = effort.removeprefix(SWARM)
         turn: dict[str, Any] = {
             "model": config.model,
-            # The effort where there is one, and the width beside it. An agent at no effort
-            # sends neither: Kimi then runs the model at its own thinking level, where a
-            # `thinking` of "" is a level it has no word for. A fleet is a width rather than
-            # an effort, so it is asked for only where an effort said so.
-            **({"thinking": effort.removeprefix(SWARM)} if effort else {}),
+            # A new session binds the chosen model at its default. An existing one needs
+            # an explicit level to clear an override, even when changing models.
+            **({"thinking": level} if level and level != AUTO else {}),
             "swarm_mode": effort.startswith(SWARM),
         }
         if fence is not None:
@@ -1596,6 +1635,28 @@ class KimiCodeCLISession(SessionBase):
             or self._agent._answering().ask is not None
         )
 
+    def _applied(
+        self,
+        server: _AppServer,
+        profile: dict[str, Any],
+        *,
+        fresh: bool,
+    ) -> dict[str, Any]:
+        """Resolve automatic thinking only when a saved profile can carry another level."""
+        if "thinking" in profile or fresh:
+            return profile
+        if (
+            "thinking" not in self._profile
+            and self._profile.get("model") == profile["model"]
+            and server is self._profiled
+        ):
+            return profile
+        return profile | {
+            "thinking": server.default_thinking(
+                str(profile["model"]), self._workspace()
+            )
+        }
+
     def _submit(
         self,
         prompt: str,
@@ -1639,6 +1700,8 @@ class KimiCodeCLISession(SessionBase):
                 while not server.hold():
                     server = self._agent.server
                 holding = server
+                turn["model"] = server.alias(str(turn["model"]))
+                fresh = self._id is None and self._forked_from is None
                 # A session of its own per attempt while this one is unopened: an opening turn that
                 # failed leaves the daemon holding a conversation nothing landed in, and resuming
                 # that one would be resuming a turn that never happened.
@@ -1651,7 +1714,12 @@ class KimiCodeCLISession(SessionBase):
                         self._fork(self._forked_from)
                         if self._forked_from is not None
                         else server.call(
-                            "POST", "/sessions", {"workspace_root": self._workspace()}
+                            "POST",
+                            "/sessions",
+                            {
+                                "workspace_root": self._workspace(),
+                                "agent_config": {"model": turn["model"]},
+                            },
                         )["id"]
                     )
                     # The run's from here, as the daemon names it: setting the session up,
@@ -1670,22 +1738,38 @@ class KimiCodeCLISession(SessionBase):
                 # Listened to before the goal is set, so that the frame saying it is being
                 # pursued is not published before anybody is there to hear it.
                 updates = _Updates(server._base, server._token, session, self._stepped)
-                profile = (
-                    turn
-                    | {"model": server.alias(str(turn["model"]))}
-                    | ({"goal_objective": prompt} if goal else {})
-                )
+                profile = turn | ({"goal_objective": prompt} if goal else {})
                 if goal or profile != self._profile or server is not self._profiled:
                     route = f"/sessions/{session}/profile"
+                    model = str(profile["model"])
+                    if (
+                        fresh
+                        and "thinking" in profile
+                        and model not in server._defaults
+                    ):
+                        probed = server.call(
+                            "POST", route, {"agent_config": {"model": model}}
+                        )
+                        if level := _thinking_of(probed):
+                            server._defaults[model] = level
+                    applied = self._applied(server, profile, fresh=fresh)
+                    # A rejected profile may already have changed the session's model.
+                    self._profile, self._profiled = {}, None
                     try:
-                        held = server.call("POST", route, {"agent_config": profile})
+                        held = server.call("POST", route, {"agent_config": applied})
                     except Failed as refused:
                         # Only the route's own refusal, in its envelope: a status, or a
                         # daemon gone, is the transport and is tried again as one.
                         if str(refused.stderr).startswith(f"{route}: "):
-                            _unheld(profile, refused.stderr, server._argv)
+                            _unheld(applied, refused.stderr, server._argv)
                         raise
-                    _unheld(profile, held, server._argv)
+                    _unheld(applied, held, server._argv)
+                    if (
+                        fresh
+                        and "thinking" not in applied
+                        and (level := _thinking_of(held))
+                    ):
+                        server._defaults[model] = level
                     self._profile, self._profiled = profile, server
                 # The last turn before this one, so that what is read back is this prompt's
                 # turns and whatever the daemon goes on to run of it.
@@ -1950,6 +2034,17 @@ def _items(turn: Mapping[str, Any]) -> list[dict[str, Any]]:
         for one in cast("list[Any]", turn.get("items") or [])
         if isinstance(one, dict)
     ]
+
+
+def _thinking_of(said: object) -> str:
+    """The thinking level a profile response reported on `agent.thinking`, or empty."""
+    agent: object = (
+        cast("dict[str, Any]", said).get("agent") if isinstance(said, dict) else None
+    )
+    if not isinstance(agent, dict):
+        return ""
+    thinking = cast("dict[str, Any]", agent).get("thinking")
+    return thinking.strip() if isinstance(thinking, str) else ""
 
 
 def _unheld(profile: Mapping[str, Any], said: object, argv: list[str]) -> None:

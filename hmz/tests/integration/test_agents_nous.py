@@ -429,6 +429,16 @@ def test_an_effort_is_carried_down_the_ladder_of_the_cli_taking_over(
     assert stood_in.effort == carried
 
 
+@pytest.mark.parametrize("level", ["low", "max"])
+def test_only_swarm_backends_keep_the_prefix(places: Standins, level: str) -> None:
+    agent = ClaudeCodeAgent(CLAUDE).stand_in(f"kimi/stand-in:swarm{level}")
+    assert agent is not None
+    for cli, expected in [("claude", level), ("kimi", f"swarm{level}")]:
+        target = agent.stand_in(f"{cli}/other")
+        assert target is not None
+        assert target.effort == expected
+
+
 def test_a_fault_with_no_edge_fails_the_graph(places: Standins) -> None:
     nous.put(
         Nous(
