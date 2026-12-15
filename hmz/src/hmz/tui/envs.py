@@ -58,7 +58,9 @@ from textual.widgets.option_list import Option
 from hmz.words import t
 
 from . import humanfia
-from .pick import Action, Form, Key, Popup, Question, Sheet, handed_over
+from .pick.accounts import handed_over
+from .pick.form import Form, Question
+from .pick.sheet import Action, Key, Popup, Sheet
 from .shell import Zone
 
 if TYPE_CHECKING:

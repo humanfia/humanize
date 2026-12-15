@@ -226,7 +226,7 @@ def test_the_app_asks_each_param_as_a_field_of_its_type(world: World) -> None:
 async def test_the_terminal_asks_them_on_one_sheet(world: World) -> None:
     from hmz.tui.dropdown import Dropdown
     from hmz.tui.flows import Flows
-    from hmz.tui.pick import Configures
+    from hmz.tui.pick.flowsetup import Configures
 
     _written(world)
     async with world.tui(size=(100, 32)) as (app, pilot):

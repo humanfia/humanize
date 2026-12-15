@@ -30,15 +30,9 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import flows, humanfia
-from hmz.tui.pick import (
-    LOCAL_DAEMON,
-    bad,
-    declaration,
-    declared_of,
-    forget_declared,
-    iffy,
-    why_not,
-)
+from hmz.tui.pick.calls import LOCAL_DAEMON
+from hmz.tui.pick.flowsetup import declaration, declared_of, forget_declared, why_not
+from hmz.tui.pick.marks import bad, iffy
 from hmz.tui.shell import Hints, View
 from hmz.words import t
 

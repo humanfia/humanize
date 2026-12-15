@@ -277,7 +277,8 @@ def test_a_machine_is_added_over_ssh(world: World) -> None:
 
 @pytest.mark.usefixtures("_named")
 async def test_a_machine_is_added_in_the_terminal(world: World) -> None:
-    from hmz.tui.pick import Acts, Daemoning
+    from hmz.tui.pick.daemons import Daemoning
+    from hmz.tui.pick.sheet import Acts
     from hmz.tui.settings import Adjusts
 
     with _devbox(world, _LISTENS + 2) as devbox:

@@ -27,7 +27,9 @@ from e2e.docs.conftest import AGENT, MODEL
 from e2e.web.doubles_browser import go
 from hmz.coganchor import prices
 from hmz.tui.flows import Flows
-from hmz.tui.pick import Configures, Confirms, Leaves
+from hmz.tui.pick.flowsetup import Configures
+from hmz.tui.pick.form import Confirms
+from hmz.tui.pick.questions import Leaves
 from tests.homes import setting
 from tests.integration.doubles_tui import on, onto, shows, until
 

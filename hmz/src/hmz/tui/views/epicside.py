@@ -47,19 +47,11 @@ from hmz.model.board import FLOW
 from hmz.tui import humanfia
 from hmz.tui.dropdown import Value
 from hmz.tui.monitoring import BoardSeen, Entry, details
-from hmz.tui.pick import (
-    _APART_MARK,
-    _STEPS,
-    LOCAL_DAEMON,
-    Action,
-    Drop,
-    Form,
-    Popup,
-    Question,
-    _popup,
-    _rpc,
-    chatting,
-)
+from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
+from hmz.tui.pick.form import _STEPS, Form, Question
+from hmz.tui.pick.marks import _APART_MARK, Drop
+from hmz.tui.pick.runs import chatting
+from hmz.tui.pick.sheet import Action, Popup, _popup
 from hmz.tui.shell import View, hinting
 from hmz.words import t
 

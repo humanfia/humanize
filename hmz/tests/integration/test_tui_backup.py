@@ -19,7 +19,8 @@ from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic, chats, epics, read
 from hmz.tui import Humanize
 from hmz.tui.flows import Flows
-from hmz.tui.pick import Backing, Does, Epics, Targets
+from hmz.tui.pick.backups import Backing, Targets
+from hmz.tui.pick.epics import Does, Epics
 from hmz.tui.settings import Adjusts
 from hmz.tui.stored import Stored
 from tests.homes import QUIET

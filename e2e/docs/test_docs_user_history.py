@@ -30,7 +30,8 @@ from hmz import where
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic
 from hmz.tui.epic import Graph, SessionRead
-from hmz.tui.pick import Does, Epics, RemoteEpics
+from hmz.tui.pick.epics import Does, Epics
+from hmz.tui.pick.remote import RemoteEpics
 from tests.homes import homed
 from tests.integration.doubles_ssh import faked
 from tests.integration.doubles_tui import on, onto, shows, typed

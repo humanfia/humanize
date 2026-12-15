@@ -9,9 +9,6 @@ take rather than the letters they are, so that a language whose letters are two 
 keeps the column of values a column.
 """
 
-# The page is a mixin of `pick`'s, and what it shares is that module's own.
-# pyright: reportPrivateUsage=false
-
 from __future__ import annotations
 
 import textwrap
@@ -28,19 +25,10 @@ from hmz.words import t
 
 from . import humanfia
 from .dropdown import Value
-from .pick import (
-    _DOT,
-    _DROPS,
-    LOCAL_DAEMON,
-    Action,
-    Drop,
-    Key,
-    Pages,
-    _chip,
-    _rpc,
-    _shade,
-    bad,
-)
+from .pick.calls import LOCAL_DAEMON, _rpc
+from .pick.marks import _DOT, _DROPS, Drop, _chip, _shade, bad
+from .pick.pages import Pages
+from .pick.sheet import Action, Key
 
 __all__ = ["Spends"]
 

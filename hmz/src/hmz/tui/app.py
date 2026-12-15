@@ -67,7 +67,7 @@ from textual.widgets.option_list import Option
 from hmz import telemetry
 from hmz.daemon import Hmz
 from hmz.model.accounts import written as effort_written
-from hmz.model.agents import NativeCommand, read_back, written
+from hmz.model.agents import NativeCommand, Runs, read_back, written
 from hmz.model.btw import Btw, FlowSnapshot, Left
 from hmz.model.chat import resolve
 from hmz.model.figures import short
@@ -94,53 +94,47 @@ from .monitoring import (
     place_key,
 )
 from .noticing import Noticed, local
-from .pick import (
-    _UNREACHED,  # pyright: ignore[reportPrivateUsage]
+from .pick.accounts import asks
+from .pick.agents import Held, opens_on, reads, settled
+from .pick.aichan import (
     AI_NEW,
-    DETACHES,
-    FOLLOWS,
-    LOCAL_DAEMON,
-    RESUMES,
-    STOPS,
     AiAsked,
     AiChanNew,
     AiChans,
-    Chosen,
-    Declared,
-    Epics,
-    Held,
-    Installs,
-    Leaves,
-    RemoteEpics,
-    Reports,
-    Runs,
-    _rpc,  # pyright: ignore[reportPrivateUsage]
-    agents_here,
     ai_chan,
     ai_scope,
+    nous_named,
+)
+from .pick.calls import (
+    _UNREACHED,
+    LOCAL_DAEMON,
+    _rpc,
+    agents_here,
     asking,
-    asks,
-    budget_from,
     daemon_names,
-    declaration,
-    declared_of,
-    forget_declared,
     keeps_here,
     kept_here,
     let_go,
-    named_as,
-    nous_named,
-    opened_in,
-    opens_on,
-    params_model,
-    params_of,
-    ran_of,
     reached,
-    reads,
     remotes,
     sets_up_here,
-    settled,
 )
+from .pick.epics import Epics
+from .pick.flowsetup import (
+    Chosen,
+    Declared,
+    budget_from,
+    declaration,
+    declared_of,
+    forget_declared,
+    named_as,
+    params_model,
+    params_of,
+)
+from .pick.questions import DETACHES, STOPS, Installs, Leaves, Reports
+from .pick.remote import FOLLOWS, RemoteEpics
+from .pick.runs import RESUMES, ran_of
+from .pick.runtimes import opened_in
 from .selecting import Choices, Transcript
 from .settings import MOVED, Adjusts, page_of
 from .settings import PAGES as _PAGES
@@ -380,7 +374,7 @@ def _remembered_of(said: Declaration | str) -> dict[str, Any]:
     """What a workspace last set a flow up with, as `flows.get` answered it, or nothing.
 
     Args:
-      said: What the daemon said the flow declares (:func:`hmz.tui.pick.declaration`), or
+      said: What the daemon said the flow declares (:func:`hmz.tui.pick.flowsetup.declaration`), or
         why it would not say.
     """
     return {} if isinstance(said, str) else dict(said.remembered or {})

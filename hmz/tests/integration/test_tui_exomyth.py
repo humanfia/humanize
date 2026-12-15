@@ -13,7 +13,7 @@ from hmz.runtime.epic import Epic
 from hmz.runtime.tracing.timeline import VERSION, Timeline
 from hmz.tui import Humanize
 from hmz.tui.exomyth import Exomyth
-from hmz.tui.pick import Does, Epics
+from hmz.tui.pick.epics import Does, Epics
 from tests.integration.doubles_tui import (
     SIZE,
     claude_logged,
