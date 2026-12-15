@@ -16,6 +16,7 @@ holds, is the runtime's (:mod:`hmz.runtime.flowing.verses`); this is only how th
 from __future__ import annotations
 
 import re
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -27,12 +28,15 @@ __all__ = [
     "FLOWS",
     "INDEX",
     "INSTALLED",
+    "KEPT",
     "LOCAL",
     "MINE",
     "NAMED",
     "OFFICIAL",
     "USER",
     "called",
+    "downloaded",
+    "kept_at",
     "plain",
     "renamed",
     "split",
@@ -53,6 +57,10 @@ MINE = (LOCAL, USER)
 
 #: The directory of Humanize's data directory the flows of your own are kept in.
 FLOWS = "flows"
+
+#: The directory of Humanize's data directory every flowverse is kept in, each in one of its
+#: own, named for it.
+KEPT = "flowverses"
 
 #: The two directories a flowverse's own directory holds: what was fetched of it, and the flows
 #: installed out of it. Beside each other rather than one inside the other, so that a fetch,
@@ -83,6 +91,30 @@ def tilded(at: Path, home: Path) -> str:
     if home.is_absolute() and at.is_relative_to(home) and at != home:
         return f"~/{at.relative_to(home).as_posix()}"
     return str(at)
+
+
+def kept_at(name: str) -> PurePosixPath:
+    """Where one flowverse is kept, in Humanize's data directory.
+
+    What was fetched of it, and what was installed out of it.
+
+    Raises:
+      ValueError: If the name is not one a flowverse may have -- a name is a directory, and
+        one that climbs out of this one is not a name.
+    """
+    if not NAMED.match(name):
+        raise ValueError(
+            f"{name!r} is not a flowverse name: letters, digits, dot, dash and underscore, "
+            "starting with a letter or a digit"
+        )
+    return PurePosixPath(KEPT, name)
+
+
+def downloaded(url: str) -> str:
+    """The name an archive downloaded from a URL is kept under: its own, which says its kind."""
+    from urllib.parse import unquote, urlsplit
+
+    return PurePosixPath(unquote(urlsplit(url).path)).name
 
 
 def called(verse: str, flow: str) -> str:

@@ -317,8 +317,8 @@ fn turns_on_a_terminal_and_with_a_directory_of_their_own() {
 #[test]
 fn turns_held_to_different_fences_run_side_by_side() {
     #[cfg(target_os = "linux")]
-    if coganchor::fence::landlock::abi() < 1 {
-        eprintln!("skipped: no Landlock");
+    if !coganchor::fence::landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
         return;
     }
     #[cfg(target_os = "macos")]

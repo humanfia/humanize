@@ -110,13 +110,14 @@ def _fetched(one: Flowverse) -> str:
     or the archive downloaded. Said of this machine's flowverses alone, and "" for one never
     fetched and for one read where it stands on this machine, which nothing fetches.
     """
-    from hmz.model.verses import INDEX
-    from hmz.runtime.flowing.verses import downloaded, where
+    from hmz.model.verses import INDEX, downloaded, kept_at
+    from hmz.places import data
 
     try:
-        kept = where(one.name) / INDEX
+        relative = kept_at(one.name)
     except ValueError:
         return ""
+    kept = data() / relative / INDEX
     source = one.source or flows.source_of(one.url)
     if source == flows.GIT:
         stamped = [kept / ".git" / "FETCH_HEAD", kept / ".git" / "HEAD"]

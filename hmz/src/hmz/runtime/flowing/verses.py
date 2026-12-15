@@ -52,11 +52,14 @@ from typing import IO, TYPE_CHECKING, Literal
 
 from hmz.model.verses import (
     INDEX,
+    KEPT,
     LOCAL,
     MINE,
     NAMED,
     OFFICIAL,
     USER,
+    downloaded,
+    kept_at,
     plain,
     tilded,
 )
@@ -90,7 +93,6 @@ __all__ = [
     "clone",
     "described",
     "download",
-    "downloaded",
     "edited",
     "fetch",
     "flowverses",
@@ -184,7 +186,7 @@ class Flowverse:
 
 def under() -> Path:
     """Where every flowverse is kept, which is one directory of Humanize's data directory."""
-    return data() / "flowverses"
+    return data() / KEPT
 
 
 def holds(one: Flowverse) -> Path:
@@ -199,18 +201,13 @@ def holds(one: Flowverse) -> Path:
 
 
 def where(name: str) -> Path:
-    """The directory one flowverse is kept in: what was fetched of it, and what was installed.
+    """The directory one flowverse is kept in, in this machine's data directory.
 
     Raises:
-      ValueError: If the name is not one a flowverse may have -- a name is a directory, and
-        one that climbs out of this one is not a name.
+      ValueError: If the name is not one a flowverse may have.
     """
-    if not NAMED.match(name):
-        raise ValueError(
-            f"{name!r} is not a flowverse name: letters, digits, dot, dash and underscore, "
-            "starting with a letter or a digit"
-        )
-    return under() / name
+    kept = kept_at(name)
+    return data() / kept
 
 
 def _mine(name: str) -> Path:
@@ -296,13 +293,6 @@ def _of(name: str, url: str, base: Path, *, ref: Path | None = None) -> Flowvers
     return Flowverse(
         name, url, at, fetched=at.exists(), fixed=False, kind="path", ref=ref
     )
-
-
-def downloaded(url: str) -> str:
-    """The name an archive downloaded from a URL is kept under: its own, which says its kind."""
-    from urllib.parse import unquote, urlsplit
-
-    return PurePosixPath(unquote(urlsplit(url).path)).name
 
 
 def flowverses() -> list[Flowverse]:

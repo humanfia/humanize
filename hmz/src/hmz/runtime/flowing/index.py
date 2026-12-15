@@ -49,7 +49,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 import semver
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from hmz.model.verses import INSTALLED, MINE, plain
+from hmz.model.verses import INSTALLED, MINE, downloaded, plain
 from hmz.model.verses import called as _called
 
 from .manifest import (
@@ -69,7 +69,6 @@ from .manifest import (
 from .verses import (
     TAGS,
     described,
-    downloaded,
     named,
     problem,
     standing,

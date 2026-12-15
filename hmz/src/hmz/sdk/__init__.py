@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from hmz.model import Refused
-    from hmz.runtime.flowing.spi import Ask
+    from hmz.model.asks import Ask
     from hmz.sdk import faking as fakes
     from hmz.sdk.accounts import Accounts
     from hmz.sdk.envdrivers import EnvDrivers
@@ -65,7 +65,7 @@ __all__ = [
 #: `Hmz` needs rather than every layer Humanize has.
 _WRITTEN = {
     "Accounts": "hmz.sdk.accounts",
-    "Ask": "hmz.runtime.flowing.spi",
+    "Ask": "hmz.model.asks",
     "EnvDrivers": "hmz.sdk.envdrivers",
     "Epics": "hmz.sdk.epics",
     "Flows": "hmz.sdk.flows",

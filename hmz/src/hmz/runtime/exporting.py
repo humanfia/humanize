@@ -12,7 +12,7 @@ executable that actually took the turns. One archive. An epic written before ses
 kept holds links instead, and those are followed to the files behind them.
 
 **What it carries is the user's. What it never carries is a credential.**
-:mod:`hmz.runtime.telemetry` promises that nothing anybody typed, nothing an agent said and nothing
+:mod:`hmz.telemetry` promises that nothing anybody typed, nothing an agent said and nothing
 out of any file leaves the machine on Humanize's initiative. A bundle is the opposite errand --
 somebody is sending their run on purpose, prompts and output and all, because a report of a bug
 without the run in it is a report nobody can develop against -- so the contents are theirs to send.
@@ -20,7 +20,7 @@ Credentials are nobody's to send. Every byte written here goes through :func:`pl
 values of every account's variables struck out literally, the shapes the vendors mint keys in struck
 out by pattern, and anything signed into a URL taken out the way a flowverse's own URL is taken
 apart before it is shown. A token in a bundle is a token in an issue tracker, forever. The
-patterns are :func:`hmz.runtime.telemetry.scrubbed`'s, so that what a report never carries and
+patterns are :func:`hmz.telemetry.scrubbed`'s, so that what a report never carries and
 what a bundle never carries are one list of credentials rather than two that drift apart.
 
 Less what the run is read by. `input_tokens` is how these backends write down what a turn
@@ -56,9 +56,9 @@ import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz import telemetry
 from hmz.coganchor import backends
 from hmz.model.epics import BUNDLE
-from hmz.runtime import telemetry
 from hmz.runtime.epic import (
     CHATTED,
     JOURNAL,

@@ -79,7 +79,7 @@ def __getattr__(name: str) -> object:
     Raises:
       AttributeError: If nothing here is called that, as for any other module. It is also
         what sends Python looking for a module of that name beside this one, which is how
-        `from hmz.runtime import telemetry` goes on being the reporter rather than this.
+        `from hmz.runtime import settings` goes on being that module rather than this.
     """
     from importlib import import_module
 

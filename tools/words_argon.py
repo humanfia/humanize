@@ -13,9 +13,10 @@ what it is for exactly one. What a text is in another language the interfaces sp
 beside it by hand, under that language's tag (`"zh-Hans"`, `"zh-Hant"`), and kept as it is
 here: a text rewritten with `--redo` wants those read again.
 
-    ARGON_API_KEY=… uv run python tools/words_argon.py hmz/src/hmz/words/argon/devices.json
+    export ARGON_API_URL=… ARGON_MODEL=… ARGON_API_KEY=…
+    uv run python tools/words_argon.py hmz/src/hmz/words/argon/devices.json
 
-The key is read from the environment and written nowhere.
+The endpoint, the model and the key are read from the environment; the key is written nowhere.
 """
 
 from __future__ import annotations
@@ -29,8 +30,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GUI = ROOT / "web/static/i18n/en.json"
-URL = os.environ.get("ARGON_API_URL", "https://inference-api.nvidia.com/v1")
-MODEL = os.environ.get("ARGON_MODEL", "gcp/google/gemini-4-argon")
+URL_VAR = "ARGON_API_URL"
+MODEL_VAR = "ARGON_MODEL"
 
 #: How many of the page's own texts the model is shown, the same ones every time.
 _SHOWN = 160
@@ -68,7 +69,7 @@ def asked(entries: list[dict[str, str]]) -> list[str]:
         {"wants": entry["wants"], "where": entry.get("where", "")} for entry in entries
     ]
     body = {
-        "model": MODEL,
+        "model": os.environ[MODEL_VAR],
         "temperature": 0,
         "messages": [
             {"role": "system", "content": _VOICE},
@@ -82,7 +83,7 @@ def asked(entries: list[dict[str, str]]) -> list[str]:
         ],
     }
     request = urllib.request.Request(  # noqa: S310 -- the address is https, or what was asked for
-        URL.rstrip("/") + "/chat/completions",
+        os.environ[URL_VAR].rstrip("/") + "/chat/completions",
         data=json.dumps(body).encode(),
         headers={
             "Authorization": f"Bearer {os.environ['ARGON_API_KEY']}",
@@ -105,6 +106,10 @@ def main(argv: list[str]) -> int:
     if not paths or "ARGON_API_KEY" not in os.environ:
         print(__doc__, file=sys.stderr)
         return 2
+    for name in (URL_VAR, MODEL_VAR):
+        if not os.environ.get(name):
+            print(f"{name} is not set", file=sys.stderr)
+            return 2
     for path in paths:
         kept = json.loads(path.read_text(encoding="utf-8"))
         wanting = [entry for entry in kept["entries"] if redo or not entry.get("text")]
@@ -124,7 +129,7 @@ def main(argv: list[str]) -> int:
             ]
             for (entry, form, _), text in zip(batch, asked(wanted), strict=True):
                 entry[form] = text
-        kept["model"] = MODEL
+        kept["model"] = os.environ[MODEL_VAR]
         path.write_text(
             json.dumps(kept, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
         )

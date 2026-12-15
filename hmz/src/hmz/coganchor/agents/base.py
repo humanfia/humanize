@@ -980,19 +980,20 @@ class AgentBase(ABC):
             raise Unfenced(
                 f"{name} cannot be held to its permission: it is supervised on this "
                 "machine, which has no Landlock"
-                + ("" if fence.online else " ABI 4 and seccomp to cut the network")
+                + (
+                    " ABI 3"
+                    if fence.online
+                    else " ABI 4 and seccomp to cut the network"
+                )
             )
 
     def _reached(self, anchor: AnchorConfig, fence: Fence) -> None:
         """Refuses a target that cannot fence the commands run on it, asked once per target.
 
-        The target's own answer, which it gives at the handshake: a Linux machine without
-        Landlock -- a kernel before 5.13 or booted without it, a container whose seccomp
-        profile refuses the calls -- or older than 6.7 where the network is to be cut, cannot,
-        nor can a Mac already inside a sandbox, and neither can one running a Humanize from
-        before fences, which says nothing. A target
-        that could is remembered for the life of this process; one that could not is asked
-        again, being a machine somebody may yet fix.
+        The target reports its own capabilities at the handshake. It needs Landlock or
+        bubblewrap on Linux, or Seatbelt on a Mac. A target running a version from
+        before fences reports no capability and is refused. Remember a positive answer
+        for the life of this process and ask again after a refusal in case the machine changed.
 
         Args:
           anchor: What reaches it.
@@ -1003,6 +1004,7 @@ class AgentBase(ABC):
           OSError: If it cannot be reached at all.
         """
         from hmz.coganchor import check
+        from hmz.coganchor.fence import bubblewrap_needs
         from hmz.coganchor.paths import hello_fences
 
         net = not fence.online
@@ -1012,16 +1014,15 @@ class AgentBase(ABC):
         if not hello_fences(check(anchor), net=net):
             raise Unfenced(
                 f"{self._id}: {anchor.target} cannot fence the commands the agent runs "
-                "there: it needs Seatbelt on a Mac, or Landlock (Linux 5.13 or later, not "
+                "there: it needs Seatbelt on a Mac, or Landlock (Linux 6.2 or later, not "
                 "refused by a container's seccomp profile)"
                 + (
                     ", at ABI 4 (Linux 6.7) with seccomp, to cut the network"
                     if net
                     else ""
                 )
-                + ", or a bubblewrap that starts there"
-                + (" with a network namespace of its own" if net else "")
-                + "; grant the agent everything, or run it where it can be fenced"
+                + f", or {bubblewrap_needs(net=net)}. You can grant the agent "
+                "everything, or run it where it can be fenced"
             )
         _FENCING.add(key)
 
