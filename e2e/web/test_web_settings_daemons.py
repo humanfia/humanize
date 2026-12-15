@@ -244,7 +244,7 @@ def test_a_daemon_is_reached_over_tcp_and_p2p_with_its_secret(
         expect(form.locator("#daemon-address")).to_have_count(0)
         kinds.get_by_role("button", name="TCP", exact=True).click()
         expect(about.locator("h3")).to_have_text("Reach over TCP")
-        expect(about).to_contain_text("hmz daemon secrets generate")
+        expect(about).to_contain_text("hmz secret create")
         # With only Local, the page says so, and what its secrets are.
         expect(page.locator("[data-hmz=daemons-none]")).to_contain_text("Only Local")
         expect(page.locator("[data-hmz=daemons-about]")).to_contain_text(

@@ -533,7 +533,7 @@ COMMANDS = {
     "web": (_web, "open this machine's epics in a browser on it"),
     "daemon": (
         _daemon,
-        "run, reach and install this machine's daemon, and keep its secrets",
+        "run, reach and install this machine's daemon",
     ),
     "update": (_update, "update hmz to its newest release"),
     "migrate": (

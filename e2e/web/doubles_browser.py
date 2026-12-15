@@ -390,7 +390,7 @@ class Another:
         }
 
 
-#: A secret, as `hmz daemon secrets generate` says it.
+#: A secret, as `hmz secret create` says it.
 _SECRET = re.compile(r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}")
 
 
@@ -430,7 +430,7 @@ def another(under: Path) -> Generator[Another]:
             assert time.monotonic() < ending
             time.sleep(0.1)
         made = subprocess.run(
-            [sys.executable, "-m", "hmz", "daemon", "secrets", "generate", "web"],
+            [sys.executable, "-m", "hmz", "secret", "create", "web"],
             env=there,
             capture_output=True,
             text=True,

@@ -2,7 +2,7 @@
 
 This machine's daemon is the test's own, started by the first command that asks it. The other
 machine is `hmz daemon serve` under a home of its own, listening on a TCP port of loopback once
-`hmz daemon secrets generate` made it a secret: kept in the registry under a name with that
+`hmz secret create` made it a secret: kept in the registry under a name with that
 secret, read from standard input, and asked by that name with `--daemon` and with
 `Client.named` until the secret is revoked.
 """
@@ -129,13 +129,13 @@ class _Served:
     secret: str
 
     def secrets(self, *line: str) -> subprocess.CompletedProcess[str]:
-        """One `hmz daemon secrets` command, asked of it over its socket."""
+        """One `hmz secret` command, asked of it over its socket."""
         return _secrets(self.env, *line)
 
 
 def _secrets(env: dict[str, str], *line: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-m", "hmz", "daemon", "secrets", *line],
+        [sys.executable, "-m", "hmz", "secret", *line],
         env=env,
         capture_output=True,
         text=True,
@@ -171,7 +171,7 @@ def served(tmp_path: Path) -> Iterator[_Served]:
                 (Path(mine) / one).exists() for one in ("daemon.json", "daemon.sock")
             )
         )
-        made = _secrets(there, "generate", "laptop", "--json")
+        made = _secrets(there, "create", "laptop", "--json")
         assert made.returncode == 0, made.stderr
         secret = json.loads(made.stdout)["secret"]
         said = serving.stdout.readline()
@@ -235,7 +235,7 @@ def test_another_daemon_is_kept_with_its_secret_and_asked_by_its_name(
         Client.named("nowhere")
 
     # Its secrets are managed over its socket alone, never over the route of one.
-    assert cli.main(["daemon", "secrets", "list", "--daemon", "lab", "--json"]) == 1
+    assert cli.main(["secret", "list", "--daemon", "lab", "--json"]) == 1
     assert json.loads(capsys.readouterr().out) == {
         "error": {"code": 403, "message": "Secrets are managed over a trusted route."}
     }

@@ -224,7 +224,7 @@ A connection that fails or ends gives its reason as a sentence. The most common 
 | `hmz <version> on <host> is too old to be reached: it has no daemon command.` | The `hmz` on the host of an `ssh` route has no `hmz daemon connect`, and the app would use it as it is |
 | `The latest release of hmz is too old to be reached: it has no daemon command.` | A development build installed the latest release on the host, found it has no `hmz daemon connect`, and removed it again |
 | `<route> did not open within 30 seconds.` | The connection or its TLS took too long |
-| `<name> did not accept this secret.` | The daemon has no such secret: it was mistyped, rotated or revoked. Ask for a new one with `hmz daemon secrets generate` |
+| `<name> did not accept this secret.` | The daemon has no such secret: it was mistyped, rotated or revoked. Ask for a new one with `hmz secret create` |
 | `TLS with <name> failed: <why>` | The TLS handshake failed for another reason |
 | `The daemon closed it.` | The daemon ended the connection without saying why. Otherwise the reason is the last line its process wrote to standard error |
 

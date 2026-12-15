@@ -44,7 +44,7 @@ const CARRIERS = {
 /** What a carrier opened with a secret needs of the other machine, said beside the form. */
 const SECRET_NEEDS = () =>
   pieces('The other machine makes a secret: run {command} there and paste it here. Its daemon has to listen for this carrier.', {
-    command: h('code', { class: 'mono' }, 'hmz daemon secrets generate <name>'),
+    command: h('code', { class: 'mono' }, 'hmz secret create <name>'),
   })
 
 /**

@@ -194,7 +194,7 @@ Each item is a listener spec, which the network connector of `hmz daemon serve`,
 | `tcp://<address>:<port>` | TCP, under TLS with a secret |
 | `p2p` | The signalling rooms of every secret; requires the `p2p` extra |
 
-Port `0` selects any free port. Invalid specs are skipped and said on the standard error of `hmz daemon serve`. A listener opens only while the daemon has at least one secret; make one with `hmz daemon secrets generate <name>`. Of a `listen` v0.3.0 wrote, only the `tcp` items are kept. See [The daemon](/user/daemon).
+Port `0` selects any free port. Invalid specs are skipped and said on the standard error of `hmz daemon serve`. A listener opens only while the daemon has at least one secret; make one with `hmz secret create <name>`. Of a `listen` v0.3.0 wrote, only the `tcp` items are kept. See [The daemon](/user/daemon).
 
 ### `ice_servers` {#ice-servers}
 

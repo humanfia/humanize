@@ -99,14 +99,14 @@ listen = ["tcp://0.0.0.0:41817", "p2p"]
 
 ## Named secrets
 
-An untrusted session proves it holds one of the daemon's named secrets. Make them on the daemon's machine, one for each client or person, with `hmz daemon secrets`:
+An untrusted session proves it holds one of the daemon's named secrets. Make them on the daemon's machine, one for each client or person, with `hmz secret`:
 
 | Command | Does |
 | --- | --- |
-| `hmz daemon secrets list` | Lists every secret's name, when it was made and when it was last used. |
-| `hmz daemon secrets generate <name>` | Makes a secret and prints it once. Fails if the name is taken: `There is already a secret <name>; rotate it instead.` |
-| `hmz daemon secrets rotate <name>` | Replaces the secret, prints the new one once, and closes the sessions that used the old one. |
-| `hmz daemon secrets revoke <name>` | Deletes the secret and closes its sessions. |
+| `hmz secret list` | Lists every secret's name, when it was made and when it was last used. |
+| `hmz secret create <name>` | Makes a secret and prints it once. Fails if the name is taken: `There is already a secret <name>; rotate it instead.` |
+| `hmz secret rotate <name>` | Replaces the secret, prints the new one once, and closes the sessions that used the old one. |
+| `hmz secret revoke <name>` | Deletes the secret and closes its sessions. |
 
 | Rule | Value |
 | --- | --- |

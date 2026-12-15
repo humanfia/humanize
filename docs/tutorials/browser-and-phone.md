@@ -108,7 +108,7 @@ Or run `hmz daemon serve` in a terminal you leave open, and go on in another. A 
 Make a secret for the computer that runs `hmz web`, named for it:
 
 ```sh
-hmz daemon secrets generate studio
+hmz secret create studio
 ```
 
 Copy the secret it prints, 8 groups of 4 letters and digits joined by `-`. It is shown only once. The listener opens once the secret exists.
@@ -135,7 +135,7 @@ The computer running `hmz web` connects to `devbox`, not your phone, so `devbox`
 - Reached the page from your phone through a forwarded port.
 - Navigated with the sidebar drawer on a small screen.
 - Allowed system notifications and saw the dot that marks an unread chat.
-- Added a second machine with a secret from `hmz daemon secrets generate` and switched between daemons.
+- Added a second machine with a secret from `hmz secret create` and switched between daemons.
 
 ## Next
 

@@ -31,7 +31,7 @@ from hmz.reach.daemons import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-#: A secret, as a daemon's `hmz daemon secrets generate` prints one.
+#: A secret, as a daemon's `hmz secret create` prints one.
 _SECRET = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
 
 

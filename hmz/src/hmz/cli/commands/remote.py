@@ -275,8 +275,7 @@ COMMANDS = (
                         "typing its secret at the prompt",
                     ),
                     Example(
-                        "ssh gpu-box hmz daemon secrets generate laptop | "
-                        "hmz remote add far p2p",
+                        "ssh gpu-box hmz secret create laptop | hmz remote add far p2p",
                         "add a daemon reached peer to peer, its secret made on its "
                         "machine over ssh",
                     ),

@@ -208,7 +208,7 @@ hmz daemon serve --listen tcp://0.0.0.0:41817
 ```
 
 ```sh
-hmz daemon secrets generate shop-client
+hmz secret create shop-client
 ```
 
 Then, on your machine, hand the script the secret it printed:

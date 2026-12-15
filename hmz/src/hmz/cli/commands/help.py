@@ -21,8 +21,6 @@ from hmz.cli import tree
 from hmz.cli.tree import Arg, Command, Example, Field
 from hmz.words import t
 
-from .secrets import DAEMON
-
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
@@ -52,7 +50,7 @@ GROUPS: Final = (
             "runtime",
         ),
     ),
-    ("Daemons", ("daemon", "remote", "web")),
+    ("Daemons", ("daemon", "remote", "secret", "web")),
     ("This program", ("skill", "help", "update", "migrate")),
 )
 
@@ -227,10 +225,6 @@ def _refuses(message: str) -> NoReturn:
     raise tree.Unread(message)
 
 
-#: The commands that read their own line, with the declared commands under them.
-_UNDER: Final = {"daemon": DAEMON}
-
-
 def _reads(name: str) -> Callable[[list[str]], int] | None:
     """What reads the line of a command that reads its own; None for a declared one."""
     from hmz import cli
@@ -295,11 +289,6 @@ def _help(call: Call) -> int | None:
         if _reads(words[0]) is None:
             path, command, rest = tree.named(words)
             found = path, command
-        elif rest and words[0] in _UNDER:
-            # A declared command under one that reads its own line: `daemon secrets`.
-            path, command, rest = tree.named(words, _UNDER)
-            found = (path, command) if len(path) > 1 else None
-            rest = rest if found is not None else words[1:]
         if rest:
             _refuses(t("no command named {name}", name=rest[0]))
     if call.json:
