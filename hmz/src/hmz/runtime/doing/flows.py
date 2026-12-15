@@ -256,7 +256,7 @@ class Flowverses:
         """Who named one: `builtin`, `workspace` or `user`, "" for your own two.
 
         `builtin` for `official`, `workspace` for one a ref in this project's `.hmz/flows`
-        names, `user` for any other -- one in your own flows, `flowverses add`'s or your own
+        names, `user` for any other -- one in your own flows, `hmz flowverse add`'s or your own
         hand's, and one nothing names any more.
         """
         with _within(self._workspace):

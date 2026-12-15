@@ -1,4 +1,8 @@
-"""`hmz flows`: the flows on offer in a workspace, what one declares, and an epic of one checked."""
+"""`hmz flow`: the flows on offer in a workspace, what one declares, and an epic of one checked.
+
+Its `install` and `rm` are declared beside the flowverses they install flows out of
+(`hmz.cli.commands.flowverse`), and listed here after its own commands.
+"""
 
 from __future__ import annotations
 
@@ -20,6 +24,8 @@ from hmz.cli.tree import (
     workspace,
 )
 from hmz.words import t
+
+from .flowverse import INSTALLING
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -613,14 +619,15 @@ _DECLARED = (
 
 COMMANDS = (
     Command(
-        "flows",
-        "list flows, show what one declares, check and set up an epic",
+        "flow",
+        "list flows, show what one declares, check and set up an epic, and install flows",
         says="A flow is what an epic runs. These commands list the flows "
         "on offer in a workspace, show what one declares, list the "
         "harnesses that can fill its roles, check an epic before it "
-        "starts, save a workspace's set-up of a flow, and copy a "
-        "flow into a workspace to change it. Flows are installed "
-        "with `hmz flowverses`.",
+        "starts, save a workspace's set-up of a flow, copy a "
+        "flow into a workspace to change it, and install and remove flows out of "
+        "the flowverses `hmz flowverse` lists. Flows cannot be installed or removed "
+        "while an epic is running.",
         commands=(
             Command(
                 "list",
@@ -628,11 +635,11 @@ COMMANDS = (
                 args=(WORKSPACE,),
                 examples=(
                     Example(
-                        "hmz flows list",
+                        "hmz flow list",
                         "list the flows on offer in the current directory",
                     ),
                     Example(
-                        "hmz flows list -w ~/code/app --json | jq -r '.flows[].name'",
+                        "hmz flow list -w ~/code/app --json | jq -r '.flows[].name'",
                         "print the names of the flows on offer in the folder "
                         "~/code/app, with jq",
                     ),
@@ -686,7 +693,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("flows.list",),
-                see=("flows show", "flowverses install"),
+                see=("flow show", "flow install"),
                 run=_list,
             ),
             Command(
@@ -697,20 +704,20 @@ COMMANDS = (
                 "role `-e ROLE=ENV`, each param `-p KEY=VALUE`, and the "
                 "budget at least one of `-p budget.cost=USD`, `-p "
                 "budget.duration=TIME` and `-p budget.output_tokens=N`. `hmz "
-                "flows backends` lists the harnesses and models.",
+                "flow backends` lists the harnesses and models.",
                 args=(
                     Arg(
-                        ("name",), "the name of the flow, as `hmz flows list` prints it"
+                        ("name",), "the name of the flow, as `hmz flow list` prints it"
                     ),
                     WORKSPACE,
                 ),
                 examples=(
                     Example(
-                        "hmz flows show ralph_loop",
+                        "hmz flow show ralph_loop",
                         "show what the flow `ralph_loop` declares",
                     ),
                     Example(
-                        "hmz flows show ralph_loop --json | jq -r "
+                        "hmz flow show ralph_loop --json | jq -r "
                         "'.agents[] | select(.required and (.auto | not)) | .name'",
                         "print the names of the agent roles of `ralph_loop` that "
                         "need an agent, with jq",
@@ -724,7 +731,7 @@ COMMANDS = (
                 "run` line to fill in.",
                 output=_DECLARED,
                 methods=("flows.get",),
-                see=("flows backends", "flows check", "flows list"),
+                see=("flow backends", "flow check", "flow list"),
                 run=_show,
             ),
             Command(
@@ -738,12 +745,12 @@ COMMANDS = (
                 "environment can be put on.",
                 examples=(
                     Example(
-                        "hmz flows backends",
+                        "hmz flow backends",
                         "list every harness, account and model that can fill an "
                         "agent role",
                     ),
                     Example(
-                        "hmz flows backends --json | jq -r '.clis | keys[]'",
+                        "hmz flow backends --json | jq -r '.clis | keys[]'",
                         "print the names of the installed harnesses, with jq",
                     ),
                 ),
@@ -808,7 +815,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("flows.backends",),
-                see=("flows show", "flows check"),
+                see=("flow show", "flow check"),
                 run=_backends,
             ),
             Command(
@@ -823,7 +830,7 @@ COMMANDS = (
                 args=(
                     Arg(
                         ("flow",),
-                        "the flow: a name `hmz flows list` prints, or a path or ref "
+                        "the flow: a name `hmz flow list` prints, or a path or ref "
                         "as `hmz run -f` takes one",
                     ),
                     *_SET_UP,
@@ -836,13 +843,13 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz flows check ralph_loop -a coder=claude/claude-opus-5:high "
+                        "hmz flow check ralph_loop -a coder=claude/claude-opus-5:high "
                         "-p budget.cost=5",
                         "check an epic of `ralph_loop` with one agent and a cost "
                         "limit of five dollars",
                     ),
                     Example(
-                        "hmz flows check stateful_ralph --resume -p budget.cost=5 --json "
+                        "hmz flow check stateful_ralph --resume -p budget.cost=5 --json "
                         "| jq .names",
                         "check resuming `stateful_ralph` as `hmz run --resume` would, and "
                         "print the agent filling each role as JSON",
@@ -857,7 +864,7 @@ COMMANDS = (
                     Field(
                         "declared",
                         "object",
-                        "what the flow declares, with the fields `hmz flows show "
+                        "what the flow declares, with the fields `hmz flow show "
                         "--json` prints",
                     ),
                     Field(
@@ -880,7 +887,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("flows.check",),
-                see=("flows show", "flows backends", "flows setup"),
+                see=("flow show", "flow backends", "flow setup"),
                 run=_check,
             ),
             Command(
@@ -894,20 +901,20 @@ COMMANDS = (
                 "limit.",
                 args=(
                     Arg(
-                        ("flow",), "the name of the flow, as `hmz flows list` prints it"
+                        ("flow",), "the name of the flow, as `hmz flow list` prints it"
                     ),
                     *_SET_UP,
                     WORKSPACE,
                 ),
                 examples=(
                     Example(
-                        "hmz flows setup ralph_loop -a coder=claude/claude-opus-5:high "
+                        "hmz flow setup ralph_loop -a coder=claude/claude-opus-5:high "
                         "-p budget.cost=5",
                         "save that `ralph_loop` runs in this folder with one agent "
                         "and a cost limit of five dollars",
                     ),
                     Example(
-                        "hmz flows setup ralph_loop -w ~/code/app -a coder=codex/gpt-5 "
+                        "hmz flow setup ralph_loop -w ~/code/app -a coder=codex/gpt-5 "
                         "-p budget.duration=2h --backup none",
                         "save the set-up of `ralph_loop` for the folder ~/code/app, "
                         "with a time limit and no backup",
@@ -916,7 +923,7 @@ COMMANDS = (
                 prints="One line saying the set-up was saved.",
                 output=_DECLARED,
                 methods=("flows.get", "flows.setup"),
-                see=("flows show", "flows check", "workspace forget"),
+                see=("flow show", "flow check", "workspace forget"),
                 run=_setup,
             ),
             Command(
@@ -927,17 +934,17 @@ COMMANDS = (
                 args=(
                     Arg(
                         ("flow",),
-                        "the name of the flow to copy, as `hmz flows list` prints it",
+                        "the name of the flow to copy, as `hmz flow list` prints it",
                     ),
                     WORKSPACE,
                 ),
                 examples=(
                     Example(
-                        "hmz flows fork ralph_loop",
+                        "hmz flow fork ralph_loop",
                         "copy the flow `ralph_loop` into the current directory",
                     ),
                     Example(
-                        "hmz flows fork ralph_loop -w ~/code/app --json | jq -r .at",
+                        "hmz flow fork ralph_loop -w ~/code/app --json | jq -r .at",
                         "copy `ralph_loop` into the folder ~/code/app and print "
                         "where the copy is, with jq",
                     ),
@@ -948,9 +955,10 @@ COMMANDS = (
                     Field("at", "string", "the path of the copy"),
                 ),
                 methods=("flows.fork",),
-                see=("flows list", "flows show"),
+                see=("flow list", "flow show"),
                 run=_fork,
             ),
+            *INSTALLING,
         ),
     ),
 )

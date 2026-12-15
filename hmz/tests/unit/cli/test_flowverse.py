@@ -1,4 +1,4 @@
-"""`hmz flowverses`: the flowverses listed, one shown, and flows installed and removed."""
+"""`hmz flowverse`: the flowverses listed, one shown, and flows installed and removed."""
 
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ def test_the_flowverses_and_what_is_installed_are_listed_under_headings(
         ),
     )
 
-    assert main(["flowverses", "list"]) == 0
+    assert main(["flowverse", "list"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "Flowverses",
@@ -99,7 +99,7 @@ def test_the_flowverses_and_what_is_installed_are_listed_under_headings(
         "  /w/.hmz/flows/odd  /u/odd names a flowverse odd already",
     ]
 
-    assert main(["flowverses", "list", "--json"]) == 0
+    assert main(["flowverse", "list", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == ANSWER
 
 
@@ -108,7 +108,7 @@ def test_nothing_installed_is_said_where_it_would_be_listed(
 ) -> None:
     verses.list.return_value = _kept()
 
-    assert main(["flowverses", "list"]) == 0
+    assert main(["flowverse", "list"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "Flowverses",
@@ -163,7 +163,7 @@ def test_a_flowverse_is_shown_a_version_a_line(
         skipped=(Said(at="flows/x", why="unreadable"),),
     )
 
-    assert main(["flowverses", "show", "team"]) == 0
+    assert main(["flowverse", "show", "team"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "team  https://x/team  user",
@@ -180,7 +180,7 @@ def test_a_flowverse_is_shown_a_version_a_line(
     ]
     verses.get.assert_called_once_with("team", str(Path.cwd()))
 
-    assert main(["flowverses", "show", "team", "--json"]) == 0
+    assert main(["flowverse", "show", "team", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"name": "team"}
 
 
@@ -193,7 +193,7 @@ def test_a_flowverse_listing_nothing_says_why(
 ) -> None:
     verses.get.return_value = _index(url="", fetched=fetched)
 
-    assert main(["flowverses", "show", "team"]) == 0
+    assert main(["flowverse", "show", "team"]) == 0
 
     assert capsys.readouterr().out.splitlines() == ["team  local  user", says]
 
@@ -203,7 +203,7 @@ def test_a_flowverse_that_is_none_says_why(
 ) -> None:
     verses.get.return_value = _index(error="/srv/x has no hmz.toml")
 
-    assert main(["flowverses", "show", "team"]) == 0
+    assert main(["flowverse", "show", "team"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "team  https://x/team  user",
@@ -214,17 +214,21 @@ def test_a_flowverse_that_is_none_says_why(
 @pytest.mark.parametrize(
     ("line", "change", "given"),
     [
-        (["add", "git+https://x/f"], "add", ("git+https://x/f", None)),
-        (["add", "/srv/f.zip", "--name", "team"], "add", ("/srv/f.zip", "team")),
-        (["fetch", "team"], "fetch", ("team",)),
-        (["install", "@team/review"], "install", ("@team/review", None)),
+        (["flowverse", "add", "git+https://x/f"], "add", ("git+https://x/f", None)),
         (
-            ["install", "@team/review", "--version", "v1.1.0"],
+            ["flowverse", "add", "/srv/f.zip", "--name", "team"],
+            "add",
+            ("/srv/f.zip", "team"),
+        ),
+        (["flowverse", "fetch", "team"], "fetch", ("team",)),
+        (["flow", "install", "@team/review"], "install", ("@team/review", None)),
+        (
+            ["flow", "install", "@team/review", "--version", "v1.1.0"],
             "install",
             ("@team/review", "v1.1.0"),
         ),
-        (["remove", "team", "-y"], "remove", ("team",)),
-        (["uninstall", "@team/review", "--yes"], "uninstall", ("@team/review",)),
+        (["flowverse", "rm", "team", "-y"], "remove", ("team",)),
+        (["flow", "rm", "@team/review", "--yes"], "uninstall", ("@team/review",)),
     ],
 )
 def test_a_change_says_what_the_daemon_said_it_did(
@@ -238,11 +242,11 @@ def test_a_change_says_what_the_daemon_said_it_did(
         said="done it", answer={"said": "done it"} | ANSWER
     )
 
-    assert main(["flowverses", *line]) == 0
+    assert main(line) == 0
     assert capsys.readouterr().out == "done it\n"
     getattr(verses, change).assert_called_once_with(*given, workspace=str(Path.cwd()))
 
-    assert main(["flowverses", *line, "--json"]) == 0
+    assert main([*line, "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"said": "done it"} | ANSWER
 
 
@@ -250,11 +254,11 @@ def test_a_change_says_what_the_daemon_said_it_did(
     ("line", "change", "asks"),
     [
         (
-            ["remove", "team"],
+            ["flowverse", "rm", "team"],
             "remove",
             "Remove team and every flow installed out of it? [y/N] ",
         ),
-        (["uninstall", "ralph"], "uninstall", "Uninstall ralph? [y/N] "),
+        (["flow", "rm", "ralph"], "uninstall", "Uninstall ralph? [y/N] "),
     ],
 )
 def test_removing_asks_first_and_takes_only_a_yes(
@@ -268,18 +272,18 @@ def test_removing_asks_first_and_takes_only_a_yes(
     getattr(verses, change).return_value = _kept(said="gone")
 
     _typed(monkeypatch, "n\n")
-    assert main(["flowverses", *line]) == 1
+    assert main(line) == 1
     said = capsys.readouterr()
     assert said.out == ""
-    assert said.err == f"{asks}hmz flowverses {line[0]}: Nothing was changed.\n"
+    assert said.err == f"{asks}hmz {' '.join(line[:2])}: Nothing was changed.\n"
     getattr(verses, change).assert_not_called()
 
     _typed(monkeypatch, "Yes\n")
-    assert main(["flowverses", *line]) == 0
+    assert main(line) == 0
     said = capsys.readouterr()
     assert said.out == "gone\n"
     assert said.err == asks
-    getattr(verses, change).assert_called_once_with(line[1], workspace=str(Path.cwd()))
+    getattr(verses, change).assert_called_once_with(line[2], workspace=str(Path.cwd()))
 
 
 def test_nobody_at_a_terminal_is_not_asked_and_nothing_is_removed(
@@ -289,16 +293,16 @@ def test_nobody_at_a_terminal_is_not_asked_and_nothing_is_removed(
 ) -> None:
     _typed(monkeypatch, "y\n", terminal=False)
 
-    assert main(["flowverses", "remove", "team"]) == 1
+    assert main(["flowverse", "rm", "team"]) == 1
 
     said = capsys.readouterr()
     assert said.out == ""
     assert said.err == (
-        "hmz flowverses remove: Nobody is at a terminal to ask; run it again with `-y`.\n"
+        "hmz flowverse rm: Nobody is at a terminal to ask; run it again with `-y`.\n"
     )
 
     _typed(monkeypatch, "y\n")
-    assert main(["flowverses", "uninstall", "ralph", "--json"]) == 1
+    assert main(["flow", "rm", "ralph", "--json"]) == 1
 
     said = capsys.readouterr()
     assert json.loads(said.out) == {

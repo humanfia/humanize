@@ -67,41 +67,26 @@ UNPAGED = frozenset({"internal"})
 #: over too.
 AHEAD: dict[str, dict[str, tuple[str, ...]]] = {
     "driver": {"env": ("env-drivers",), "harness": ("harness-drivers",)},
-    "flow": {
-        "list, show, backends, check, setup, fork": ("flows",),
-        "install": ("flowverses install",),
-        "rm": ("flowverses uninstall",),
-    },
-    "flowverse": {
-        "": (
-            "flowverses list",
-            "flowverses show",
-            "flowverses add",
-            "flowverses fetch",
-            "flowverses remove",
-        )
-    },
 }
 
 #: The new summary of each page of `AHEAD` that keeps none of the summaries it takes over.
 #: Those it takes over are held as they are, in `TAKEN_NAMES`.
 AHEAD_NAMES = {
     "driver": "list, install and remove env drivers and harness drivers",
-    "flow": "list flows, show what one declares, check and set up an epic, and install flows",
-    "flowverse": "list, add, fetch and remove the flowverses flows are installed from",
 }
 
 #: The summaries the pages of `AHEAD_NAMES` take over, as the code lists them until then.
 TAKEN_NAMES = {
     "env-drivers": "list, install and remove env drivers",
-    "flows": "list flows, show what one declares, check and set up an epic",
-    "flowverses": "add flowverses and install, update and uninstall their flows",
     "harness-drivers": "list, install and remove harness drivers",
 }
 
 
 #: An option at the start of a term line of OPTIONS, as scdoc sets it in bold.
 _OPTION = re.compile(r"\*(-{1,2}[A-Za-z0-9][\w-]*)\*")
+
+#: The title of a part of OPTIONS that names commands of its page's group: `install`, `list, show`.
+_COMMANDS_TITLE = re.compile(r"[a-z][a-z-]*(?:, [a-z][a-z-]*)*")
 
 
 def _commands() -> list[str]:
@@ -388,30 +373,6 @@ def test_a_page_ahead_of_its_code_is_so_until_its_command_is_written() -> None:
     )
 
 
-def _split() -> list[str]:
-    """The groups at the top of the code that pages of `AHEAD` take over command by command."""
-    return sorted({_head(line) for line in _lines() if " " in line})
-
-
-@pytest.mark.parametrize("name", _split())
-def test_a_group_split_between_pages_is_taken_over_whole(
-    name: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    taken = {line.split()[1] for line in _lines() if _head(line) == name}
-    named = set[str]().union(
-        *(
-            _parts(page)[part]
-            for page, parts in AHEAD.items()
-            for part, lines in parts.items()
-            if any(_head(line) == name for line in lines)
-        )
-    )
-
-    assert name not in cli.COMMANDS, "a group read by a line of its own"
-    assert taken == {one.name for one in tree.commands()[name].commands}
-    assert named == _accepted(name, monkeypatch)
-
-
 @pytest.mark.parametrize("name", _paged())
 def test_a_page_has_the_sections_of_every_page_in_order(name: str) -> None:
     text = _page(name).read_text("utf-8")
@@ -473,6 +434,35 @@ def test_a_part_of_a_page_ahead_names_exactly_the_options_of_what_it_takes_over(
     )
 
     assert _parts(name).get(part) == taken
+
+
+@pytest.mark.parametrize("name", _held())
+def test_a_page_parted_by_its_commands_names_the_options_of_each_in_its_part(
+    name: str,
+) -> None:
+    """Each part of OPTIONS titled by commands of the page's group names their options.
+
+    Titled `install` or `list, show`, each part names exactly the options of the commands its
+    title names, and every command of the group is in one part. A page parted by prose, such
+    as `epic`'s "On a host", is held by its options as a whole.
+    """
+    declared = tree.commands()
+    under = (
+        {one.name: one for one in declared[name].commands} if name in declared else {}
+    )
+    parts = _parts(name)
+    # A title of commands is written as they are typed, lower case; one of prose is not.
+    if not any(_COMMANDS_TITLE.fullmatch(title) for title in parts):
+        return
+    named = [word for title in parts for word in title.split(", ")]
+
+    assert sorted(named) == sorted(under), "a part of no command, or a command in none"
+    for title, options in parts.items():
+        taken = set[str]().union(
+            *(_declared((name, word), under[word]) for word in title.split(", "))
+        )
+
+        assert options == taken, f"## {title}"
 
 
 @pytest.mark.skipif(SCDOC is None, reason="scdoc is not installed")

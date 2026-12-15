@@ -142,8 +142,8 @@ project or `~/.local/share/hmz/flows/`. The flowverse is named after the directo
 `hmz.toml`, or the archive's name without its extension. The name matches
 `[A-Za-z0-9][A-Za-z0-9._-]*` and is not `official`, `local` or `user`. When two refs give one
 name, your user ref takes precedence over the project's. Within each folder the
-shallower ref wins. `hmz flowverses list` prints the other ref and the reason under `skipped`.
-`hmz flowverses add` writes `<name>/hmz.toml` of this kind into `~/.local/share/hmz/flows/`.
+shallower ref wins. `hmz flowverse list` prints the other ref and the reason under `skipped`.
+`hmz flowverse add` writes `<name>/hmz.toml` of this kind into `~/.local/share/hmz/flows/`.
 
 Each flowverse is listed with its `origin`: `builtin` for `official`, `workspace` for one a
 ref in the project's `.hmz/flows/` names, and `user` for any other. A ref `add`
@@ -321,7 +321,7 @@ Every place is searched the same way, all the way down:
 | [The places harness drivers are found in](#where-harness-drivers-are-found) | `harness-driver` | Skipped with the reason. |
 
 An entry whose `hmz.toml` cannot be read, does not validate, or has an `id` an earlier entry of
-the same place already has, is skipped. `hmz flows list` and `hmz flowverses show` print what
+the same place already has, is skipped. `hmz flow list` and `hmz flowverse show` print what
 was skipped and why.
 
 ## Archives

@@ -1,4 +1,4 @@
-"""`hmz flows`: the flows listed, one shown, the backends, and an epic checked and set up."""
+"""`hmz flow`: the flows listed, one shown, the backends, and an epic checked and set up."""
 
 from __future__ import annotations
 
@@ -88,14 +88,14 @@ def test_the_flows_are_listed_in_columns_for_the_directory_stood_in(
         answer={"flows": [], "flow": "tells", "running": []},
     )
 
-    assert main(["flows", "list"]) == 0
+    assert main(["flow", "list"]) == 0
 
     assert capsys.readouterr().out == (
         "tells         local  Tells a story.\n@team/review  team   Reviews.\n"
     )
     flows.list.assert_called_once_with(str(tmp_path))
 
-    assert main(["flows", "list", "-w", "~/app", "--json"]) == 0
+    assert main(["flow", "list", "-w", "~/app", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "flows": [],
         "flow": "tells",
@@ -109,7 +109,7 @@ def test_no_flow_on_offer_is_said_beside_the_empty_list(
 ) -> None:
     flows.list.return_value = Said(flows=(), answer={"flows": []})
 
-    assert main(["flows", "list"]) == 0
+    assert main(["flow", "list"]) == 0
     said = capsys.readouterr()
     assert said.out == ""
     assert said.err == (
@@ -117,7 +117,7 @@ def test_no_flow_on_offer_is_said_beside_the_empty_list(
         "Install one from a flowverse.\n"
     )
 
-    assert main(["flows", "list", "--json"]) == 0
+    assert main(["flow", "list", "--json"]) == 0
     said = capsys.readouterr()
     assert json.loads(said.out) == {"flows": []}
     assert said.err == ""
@@ -178,7 +178,7 @@ def test_a_flow_is_shown_with_a_line_that_starts_it(
         },
     )
 
-    assert main(["flows", "show", "tells"]) == 0
+    assert main(["flow", "show", "tells"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "tells",
@@ -223,7 +223,7 @@ def test_a_flow_that_declares_nothing_says_none_and_answers_whole_as_json(
 ) -> None:
     flows.get.return_value = _declared(description="")
 
-    assert main(["flows", "show", "tells", "-w", "/w"]) == 0
+    assert main(["flow", "show", "tells", "-w", "/w"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "tells",
         "ref        tells:tells",
@@ -239,7 +239,7 @@ def test_a_flow_that_declares_nothing_says_none_and_answers_whole_as_json(
     ]
     flows.get.assert_called_once_with("tells", "/w")
 
-    assert main(["flows", "show", "tells", "--json"]) == 0
+    assert main(["flow", "show", "tells", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"name": "tells"}
 
 
@@ -260,7 +260,7 @@ def test_the_backends_are_written_as_an_agent_is(
         answer={"clis": {}, "installable": {}, "envs": []},
     )
 
-    assert main(["flows", "backends"]) == 0
+    assert main(["flow", "backends"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "Installed",
@@ -275,7 +275,7 @@ def test_the_backends_are_written_as_an_agent_is(
         "  ssh",
     ]
 
-    assert main(["flows", "backends", "--json"]) == 0
+    assert main(["flow", "backends", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "clis": {},
         "installable": {},
@@ -288,7 +288,7 @@ def test_no_harness_installed_is_said_where_they_would_be_listed(
 ) -> None:
     flows.backends.return_value = Said(clis={}, installable={}, envs=(), answer={})
 
-    assert main(["flows", "backends"]) == 0
+    assert main(["flow", "backends"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "Installed",
@@ -309,7 +309,7 @@ def test_an_epic_is_checked_with_what_the_line_sets_it_up_with(
         answer={"flow": "tells"},
     )
     line = [
-        "flows", "check", "tells", "-a", "coder=claude/opus:high, rev=codex/gpt",
+        "flow", "check", "tells", "-a", "coder=claude/opus:high, rev=codex/gpt",
         "-e", "box=ssh@box/srv", "-p", "rounds=4", "-p", "budget.cost=5",
         "--profile-flow", "--resume", "--backup", "origin",
     ]  # fmt: skip
@@ -349,7 +349,7 @@ def test_a_line_that_says_nothing_leaves_everything_to_the_daemon(
         ref="r", names={}, budget=None, backup=(), unreadable="", answer={"flow": "x"}
     )
 
-    assert main(["flows", "check", "x", "-w", "/w", "--backup", "none"]) == 0
+    assert main(["flow", "check", "x", "-w", "/w", "--backup", "none"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "An epic set up like this can start.",
@@ -371,7 +371,7 @@ def test_a_line_that_says_nothing_leaves_everything_to_the_daemon(
         backup=[],
     )
 
-    assert main(["flows", "check", "x", "--json"]) == 0
+    assert main(["flow", "check", "x", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"flow": "x"}
 
 
@@ -394,16 +394,16 @@ def test_a_line_that_cannot_be_read_is_a_usage_error_and_asks_nothing(
     options: list[str],
     wrong: str,
 ) -> None:
-    assert main(["flows", "check", "tells", *options]) == 2
+    assert main(["flow", "check", "tells", *options]) == 2
 
     said = capsys.readouterr()
     assert said.out == ""
     assert said.err == (
-        f"hmz flows check: {wrong}\nRun `hmz flows check --help` for help.\n"
+        f"hmz flow check: {wrong}\nRun `hmz flow check --help` for help.\n"
     )
     flows.check.assert_not_called()
 
-    assert main(["flows", "setup", "tells", *options, "--json"]) == 2
+    assert main(["flow", "setup", "tells", *options, "--json"]) == 2
 
     said = capsys.readouterr()
     assert json.loads(said.out) == {"error": {"code": 400, "message": wrong}}
@@ -418,10 +418,10 @@ def test_a_param_that_cannot_be_read_is_said_as_its_reader_says_it(
 
     specs.budget.side_effect = SpecError("-p budget.cost: not a number")
 
-    assert main(["flows", "check", "tells", "-p", "budget.cost=lots"]) == 2
+    assert main(["flow", "check", "tells", "-p", "budget.cost=lots"]) == 2
 
     assert capsys.readouterr().err.splitlines()[0] == (
-        "hmz flows check: -p budget.cost: not a number"
+        "hmz flow check: -p budget.cost: not a number"
     )
     flows.check.assert_not_called()
 
@@ -448,7 +448,7 @@ def test_a_set_up_is_saved_for_the_folder_named(
         "unknown": "1",
     }
 
-    line = ["flows", "setup", "tells", "-w", "/w", "-a", "coder=claude/opus"]
+    line = ["flow", "setup", "tells", "-w", "/w", "-a", "coder=claude/opus"]
     assert main([*line, "-p", "budget.cost=5", "--profile-environment"]) == 0
 
     assert capsys.readouterr().out == (
@@ -482,12 +482,12 @@ def test_a_flow_is_forked_into_the_folder_and_says_where(
 ) -> None:
     flows.fork.return_value = Said(said="copied tells to /w/x", at="/w/x")
 
-    assert main(["flows", "fork", "tells"]) == 0
+    assert main(["flow", "fork", "tells"]) == 0
     assert capsys.readouterr().out == "copied tells to /w/x\n"
     flows.fork.assert_called_once_with(str(tmp_path), "tells")
 
     (tmp_path / "sub").mkdir()
-    assert main(["flows", "fork", "tells", "-w", "sub", "--json"]) == 0
+    assert main(["flow", "fork", "tells", "-w", "sub", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "said": "copied tells to /w/x",
         "at": "/w/x",

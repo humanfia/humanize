@@ -13,7 +13,7 @@ installed, and never what runs.
 A flowverse is named by a ref to it: an `hmz.toml` of `type = "ref"` whose `[ref]` holds
 `of = "flowverse"` and its `url`, in a directory of your own flows -- this project's
 `.hmz/flows` or the one in your home -- whose directory's name is the flowverse's.
-`hmz flowverses add` writes one into the one in your home; one of a name already taken is
+`hmz flowverse add` writes one into the one in your home; one of a name already taken is
 passed over, with why.
 
 What a flow is called says which flowverse it is of. Humanize's own are said bare, by the
@@ -339,7 +339,7 @@ def origin(one: Flowverse) -> Literal["builtin", "workspace", "user", ""]:
     Returns:
       `builtin` for `official`; `workspace` for one a ref to a flowverse in this project's
       `.hmz/flows` names; `user` for every other -- one in your own flows, whether
-      `flowverses add` wrote it or you did, which nothing tells apart, and one nothing names
+      `hmz flowverse add` wrote it or you did, which nothing tells apart, and one nothing names
       any more; "" for your own two, which no ref names.
     """
     if one.name in MINE:

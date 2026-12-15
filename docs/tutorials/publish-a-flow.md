@@ -201,8 +201,8 @@ To install, update, or switch versions, press <kbd>enter</kbd> on the flowverse,
 Or from the command line:
 
 ```sh
-hmz flowverses add git+https://github.com/alex/flowverse --name team
-hmz flowverses install @team/review --version v0.1.0
+hmz flowverse add git+https://github.com/alex/flowverse --name team
+hmz flow install @team/review --version v0.1.0
 ```
 
 ![In the terminal: /flow lists @team/review at v0.1.0 with v0.2.0 available; Browse Flowverses opens the flowverses, then team, then the releases of review, and enter on v0.2.0 installs it](/shots/tutorials-publish-a-flow-terminal.svg)

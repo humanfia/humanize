@@ -270,7 +270,7 @@ COMMANDS = (
                     *_KEPT,
                 ),
                 methods=("envdrivers.install",),
-                see=("env-drivers list", "env-drivers remove", "flowverses show"),
+                see=("env-drivers list", "env-drivers remove", "flowverse show"),
                 run=_install,
             ),
             Command(
