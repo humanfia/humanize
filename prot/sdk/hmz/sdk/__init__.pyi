@@ -495,10 +495,10 @@ class EnvDrivers:
     """The env drivers of a workspace and its daemon's machine (`envdrivers.*`).
 
     An env driver is a directory or archive whose root `hmz.toml` says
-    `type = "env-driver"`, found in `.hmz/envdrivers` of the workspace (`local`), the user
-    drivers (`user`), those installed out of a flowverse (`flowverse`) and those shipped in
-    hmz (`builtin`); an id is answered by the nearest. Every member raises `OSError` where the
-    daemon cannot be reached or started.
+    `type = "env-driver"`. An id resolves in order to a user driver (`user`), one installed
+    from a flowverse (`flowverse`) or one shipped in hmz (`builtin`). A project source
+    under `.hmz/envdrivers` requires `install` first. Reinstall after editing the source.
+    Every member raises `OSError` where the daemon cannot be reached or started.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
@@ -528,18 +528,19 @@ class EnvDrivers:
         """Remove the nearest installed copy of `id`, or `@<verse>/<id>`'s; return whether one was.
 
         Raises:
-            Refused: A driver of the workspace or shipped in hmz; 409 while an epic is going.
+            Refused: A project source or a driver without an install record.
+                Also refused with 409 while an epic is going.
         """
 
 class HarnessDrivers:
     """The harness drivers of a workspace and its daemon's machine (`harnessdrivers.*`).
 
     A harness driver drives one coding agent CLI. A harness driver package is a directory or
-    archive whose root `hmz.toml` says `type = "harness-driver"`, found in
-    `.hmz/harnessdrivers` of the workspace (`local`), the user harness drivers (`user`),
-    those installed out of a flowverse (`flowverse`) and those shipped in hmz (`builtin`); a
-    name is answered by the nearest. Every member raises `OSError` where the daemon cannot be
-    reached or started.
+    archive whose root `hmz.toml` says `type = "harness-driver"`. Names resolve in order to
+    user drivers (`user`), drivers installed from a flowverse (`flowverse`) and those shipped
+    in hmz (`builtin`). Project sources under `.hmz/harnessdrivers` require `install` first.
+    Reinstall after edits. Listing can import active and shadowed drivers on the daemon.
+    Every member raises `OSError` where the daemon cannot be reached or started.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
@@ -554,8 +555,9 @@ class HarnessDrivers:
 
         `source` is an absolute path to a directory or archive on the daemon's machine,
         `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, installed into the user
-        harness drivers. An installed one of the same id is replaced. Installing copies files
-        and runs `uv pip install --target`; it executes no file of the driver. Returns it.
+        harness drivers. An installed one of the same id is replaced. The daemon
+        attempts to load the installed driver and the other active and shadowed packages
+        when building its response. Returns the installed package.
 
         Raises:
             Refused: No harness driver there, `@<verse>/<id>`, a `requires-python` excluding
@@ -567,7 +569,8 @@ class HarnessDrivers:
         """Remove the user's installed copy of `id`; return whether there was one.
 
         Raises:
-            Refused: A driver of the workspace or shipped in hmz; 409 while an epic is going.
+            Refused: A project source or a driver without an install record.
+                Also refused with 409 while an epic is going.
         """
 
 class Accounts:
@@ -960,7 +963,7 @@ class EnvDriverInstall:
 class EnvDriverRecord:
     """One env driver.
 
-    `origin` is `local`, `user`, `flowverse` or `builtin`; `verse` is its flowverse or `""`;
+    `origin` is `user`, `flowverse` or `builtin`; `verse` is its flowverse or `""`;
     `at` its directory or archive and `site` the directory its dependencies are installed in,
     `""` for none, both on the daemon's machine; `object` is `<module>:<attr>`; `pool` is
     `accelerated`, `compute` or `none`; `installed` is `None` for one no install put there;
@@ -997,7 +1000,7 @@ class HarnessDriverInstall:
 class HarnessDriverPackage:
     """One harness driver.
 
-    `name` is the product it drives; `origin` is `local`, `user`, `flowverse` or `builtin`;
+    `name` is the product it drives; `origin` is `user`, `flowverse` or `builtin`;
     `verse` is its flowverse or `""`; `at` its directory or archive and `site` the directory
     its dependencies are installed in, `""` for none, both on the daemon's machine; `object`
     is `<module>:<attr>`; `aliases` every other name `-a` may call it; `agent_mixins` the

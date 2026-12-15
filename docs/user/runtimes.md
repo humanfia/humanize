@@ -77,7 +77,7 @@ Click **Batch apply** to copy the runtimes on this page to other daemons. See [S
 
 ### Env drivers
 
-The **Env drivers** page of Settings lists every env driver the daemon has: its name and id, where it was found (**Built in**, **Installed**, out of a **Flowverse**, or the **Workspace**'s own `.hmz/envdrivers`), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env driver**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an `https://` archive, or `@<verse>/<id>` out of a flowverse, with an optional **Version** -- and click **Install**. Click **Remove** on an installed one to remove it; a built-in one, or a workspace's, has none. `hmz env-drivers` does the same from the command line; see [Env drivers](/builder/env-drivers) to write one.
+The **Env drivers** page of Settings lists every env driver the daemon has: its name and id, where it was found (**Built in**, **Installed** or from a **Flowverse**), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env driver**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an `https://` archive, or `@<verse>/<id>` out of a flowverse, with an optional **Version** -- and click **Install**. Click **Remove** on an installed one to remove it; built-ins have no remove button. `hmz env-drivers` does the same from the command line; see [Env drivers](/builder/env-drivers) to write one.
 
 ### Browse server directories
 
@@ -168,9 +168,10 @@ hmz env-drivers install @team/e2b
 hmz env-drivers remove e2b
 ```
 
-`hmz env-drivers list` shows Humanize's own as `builtin`; `docker` is one of them. A driver in
-your project's `.hmz/envdrivers/` hides one of the same id that you installed, which hides one
-from a flowverse, which hides Humanize's own. `hmz env-drivers install` also installs the
+`hmz env-drivers list` shows Humanize's own as `builtin`; `docker` is one of them. For the
+same id, a user driver takes precedence over a flowverse driver, then a built-in. Project
+sources are listed as skipped. Run `hmz env-drivers install ./.hmz/envdrivers/ID` before
+asking for a schema or adding a runtime. Reinstall after editing the source. `hmz env-drivers install` also installs the
 Python packages the driver depends on, with `uv`. See
 [env-driver](/reference/hmz-toml#env-driver) and the
 [CLI reference](/reference/cli#hmz-env-drivers).

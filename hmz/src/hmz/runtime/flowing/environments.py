@@ -87,10 +87,11 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
             # A directory here, as the run's own workspace is: one place, opened one way.
             return _here_env(Path(spec.workdir).expanduser(), found)
         return _driver_env(spec, role, found)
-    raise EnvUnavailable(
-        f"there is no env driver {spec.driver}: install one, or put one in "
-        ".hmz/envdrivers of the workspace"
-    )
+    from hmz.runtime.envdriving.finding import project
+
+    if sources := project("env-driver", spec.driver):
+        raise EnvUnavailable(sources[0].why)
+    raise EnvUnavailable(f"there is no env driver {spec.driver}")
 
 
 def _package(driver: str) -> Driver | None:

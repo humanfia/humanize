@@ -166,8 +166,6 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
     """
     from hmz.places import working_in
 
-    # The whole answer is the workspace's: a harness driver in its `.hmz/harnessdrivers/` is
-    # a CLI installed there, and the daemon stands in no workspace of its own to find it in.
     with working_in(hmz.workspace):
         return _declared(hmz, name)
 
@@ -353,8 +351,6 @@ def backends(hmz: Any, here: Any = None) -> dict[str, Any]:
     from hmz.places import working_in
 
     here = hmz if here is None else here
-    # Which CLIs are installed is asked where one would be opened: a harness driver of the
-    # workspace's own, in its `.hmz/harnessdrivers/`, is one only there.
     with working_in(here.workspace):
         return _backends_of(hmz, here)
 
@@ -479,8 +475,9 @@ def parsed(said: Mapping[str, Any]) -> dict[str, Any]:
     """Reads `-a` and `-e` as a run in a workspace reads them on this machine, starting nothing.
 
     Each is resolved as `hmz exec` resolves it there: a virtual nous to the agent it starts
-    at, a CLI by its profile, a runtime's saved directory where the spec writes none, and the
-    workspace's own env and harness drivers beside every other.
+    at, a CLI by its profile, a runtime's saved directory where the spec writes none.
+    Only active drivers are used. A project-only env or harness driver is refused with
+    an install command for its source in the named workspace.
 
     Args:
       said: `agents` and `envs`, each a list of what one `-a` or `-e` was given; and

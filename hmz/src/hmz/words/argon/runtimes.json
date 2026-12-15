@@ -576,9 +576,9 @@
    "text": "where an environment naming it with no directory works, or empty"
   },
   {
-   "wants": "`hmz runtimes`: where it was found: builtin, local, user or flowverse",
+   "wants": "`hmz runtimes`: where it was found: builtin, user or flowverse",
    "where": "description of an argument or a JSON field in --help, lower case start, no full stop",
-   "text": "where it was found: builtin, local, user or flowverse"
+   "text": "where it was found: builtin, user or flowverse"
   },
   {
    "wants": "`hmz runtimes`: whether `hmz runtimes discover` finds runtimes of it",

@@ -121,7 +121,7 @@ def _driver(at: str) -> tuple[Field, ...]:
         f(
             "origin",
             "string",
-            "where it was found: `local`, `user`, `flowverse` or `builtin`",
+            "where it was found: `user`, `flowverse` or `builtin`",
         ),
         f(
             "verse",
@@ -177,9 +177,9 @@ COMMANDS = (
         "list, install and remove env drivers",
         says="An env driver opens the environments of one kind, the `docker` "
         "of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml "
-        'says `type = "env-driver"`, found in this project\'s .hmz/envdrivers, '
-        "your own, those installed from a flowverse and Humanize's own, the "
-        "nearest first. These commands list them, show one, install one with "
+        'says `type = "env-driver"`. Your own take precedence over those '
+        "installed from a flowverse and then Humanize's own. Install project "
+        "drivers before use. These commands list them, show one, install one with "
         "the Python packages it depends on, and remove one. Env drivers cannot be "
         "installed or removed while an epic is running.",
         commands=(

@@ -187,7 +187,7 @@ hmz workspaces complete '~/co'   # complete a partly typed path
 
 ## Good to know
 
-- Flows are Python code, and Humanize loads the code of every installed flow to list it. Only install flows from repositories you trust.
+- Listing flows reads their manifests. Showing, checking or running a flow can import its Python code. Use flows only from sources you trust.
 - Fetching updates the list of available versions without changing your installed flows, and overwrites any local changes in the clone of a git flowverse.
 - You cannot uninstall a flow while another installed flow depends on it. Uninstall the dependent flow first.
 - In the app and from `hmz flowverses`, installing, switching, uninstalling and removing a flowverse are refused while an epic is running on the machine: `An epic is running: flows change once none is.`

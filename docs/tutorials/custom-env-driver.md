@@ -1,6 +1,6 @@
 ---
 title: Plug in your own env driver
-description: Write a small env driver that gives each environment a fresh directory of its own, put it in a workspace, check it, and run a flow in it.
+description: Write a small env driver that gives each environment a fresh directory of its own, install it, check it, and run a flow in it.
 ---
 
 # Plug in your own env driver
@@ -22,7 +22,7 @@ command and write a file in the directory it brought up.
 ## 1. Create the driver package
 
 A driver is a directory with an `hmz.toml` at its root and a Python module beside it. Put it
-under `.hmz/envdrivers/` of your project, where Humanize looks for the project's own drivers:
+under `.hmz/envdrivers/` of your project. You will install it after writing the module.
 
 ```sh
 cd ~/shop
@@ -100,11 +100,12 @@ class ScratchDriver:
 | `check(config)` | Says whether a runtime is usable, without bringing anything up. |
 | `EnvUnavailable` | The error a driver raises when no machine can be had. A flow catches it as it catches any environment's failure. |
 
-## 3. See that Humanize finds it
+## 3. Install and check the driver
 
-From the project folder, list the env drivers:
+Review the driver and install it from the project folder. The active drivers are shown below.
 
 ```sh
+hmz env-drivers install ./.hmz/envdrivers/scratch
 hmz env-drivers list
 ```
 
@@ -113,13 +114,15 @@ Env drivers
   apple-container  builtin
   docker           builtin
   local            builtin
-  scratch          local
+  scratch          user     current
   slurm            builtin
   ssh              builtin
   swarm            builtin
 ```
 
-`scratch` is there, found in the project (`local`), beside the drivers Humanize ships.
+The installed copy of `scratch` has origin `user`. The project source appears separately
+under skipped entries. Reinstall after editing it, then restart the daemon if it already
+loaded the old copy.
 
 ## 4. Save and check a runtime
 
@@ -238,7 +241,7 @@ The `EnvUnavailable` your `open` raised reached you in its own words, and the ru
 
 - Wrote an env driver package: an `hmz.toml` with `type = "env-driver"`, and a class with a
   `config`, `open`, `close` and `check`.
-- Put it in `.hmz/envdrivers/` of a project, where Humanize found it.
+- Installed a copy from the project with `hmz env-drivers install`.
 - Saved a runtime of it and checked it with `hmz runtimes check`.
 - Ran a flow in an environment your driver brought up and took down.
 

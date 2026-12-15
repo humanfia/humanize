@@ -1,7 +1,7 @@
 """An env driver package, opened by an `-e`, imported into this process, worked in for real.
 
 The driver is a package the test writes into the workspace's `.hmz/envdrivers/`: an `hmz.toml`
-and a module, found as any project's driver is, imported into this process and called on a
+and a module, installed into the user's data directory, imported into this process and called on a
 loop of its own there. Its
 runtimes say which way its machines are reached -- this machine itself (`local`); an
 `exec://` target whose prefix is a script of the test's that runs what it is handed under a
@@ -18,6 +18,7 @@ import contextlib
 import os
 import platform
 import shlex
+import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -43,7 +44,7 @@ from hmz.flows import (
     ShellEnvMixin,
 )
 from hmz.places import state
-from hmz.runtime.envdriving import loaded
+from hmz.runtime.envdriving import install, loaded, user
 from hmz.runtime.envdriving.finding import named
 from hmz.runtime.envdriving.hosting import hosted
 from hmz.runtime.flowing.declaring import env_roles, pool_roles
@@ -235,6 +236,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
     (package / "hmz.toml").write_text(MANIFEST)
     (package / "fake_driver.py").write_text(MODULE)
     monkeypatch.chdir(ws)
+    installed = install(str(package))
     yield ws
     found = named("fake")
     if found is not None:
@@ -244,7 +246,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
     loaded.forget()
     sys.modules.pop("fake_driver", None)
     with contextlib.suppress(ValueError):
-        sys.path.remove(str(package.absolute()))
+        sys.path.remove(str(installed.root))
 
 
 def _prefix(tmp_path: Path) -> Path:
@@ -291,6 +293,48 @@ def _spec(runtime: str, workdir: Path) -> EnvSpec:
     return spec
 
 
+def test_only_the_installed_env_driver_can_supply_a_schema(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz.daemon.api.envdrivers import listed
+    from hmz.runtime.doing.runtimes import Runtimes
+
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / ".hmz" / "envdrivers" / "fake"
+    source.mkdir(parents=True)
+    (source / "hmz.toml").write_text(MANIFEST)
+    module = source / "fake_driver.py"
+    marker = tmp_path / "imported"
+    module.write_text(
+        MODULE
+        + f"\nfrom pathlib import Path\nPath({str(marker)!r}).write_text('first')\n"
+    )
+    listed()
+    assert "fake" not in {one.id for one in Runtimes().drivers()}
+    assert not marker.exists()
+
+    install(str(source))
+    module.write_text(module.read_text().replace("'first'", "'edited'"))
+    assert not marker.exists()
+    active = next(one for one in Runtimes().drivers() if one.id == "fake")
+    assert active.source == "user"
+    assert active.schema is not None
+    assert active.schema["title"] == "FakeConfig"
+    assert marker.read_text() == "first"
+    install(str(source))
+    # A process that already loaded the driver keeps its classes until restart.
+    subprocess.run(
+        [
+            sys.executable,
+            "-Pc",
+            "from hmz.runtime.doing.runtimes import Runtimes; Runtimes().drivers()",
+        ],
+        check=True,
+        timeout=60,
+    )
+    assert marker.read_text() == "edited"
+
+
 async def test_a_driver_is_called_in_this_process_on_a_loop_of_its_own(
     workspace: Path, tmp_path: Path
 ) -> None:
@@ -315,14 +359,14 @@ async def test_a_driver_is_called_in_this_process_on_a_loop_of_its_own(
         if "hmz.envdrivers" in " ".join(one.cmdline())
     ]
     # After hmz and what it depends on, never ahead of them.
-    at = sys.path.index(str((workspace / ".hmz" / "envdrivers" / "fake").absolute()))
+    at = sys.path.index(str(user() / "fake"))
     assert at > sys.path.index(str(Path(hmz.__file__).parents[1]))
 
 
 async def test_a_driver_whose_module_is_imported_from_elsewhere_is_refused(
     workspace: Path,
 ) -> None:
-    package = workspace / ".hmz" / "envdrivers" / "fake"
+    package = user() / "fake"
     (package / "hmz.toml").write_text(
         MANIFEST.replace("fake_driver:FakeDriver", "json:JSONDecoder")
     )

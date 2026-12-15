@@ -27,7 +27,7 @@ class HarnessDrivers:
     """The harness drivers of a workspace and of this machine, as its daemon finds them.
 
     Args:
-      workspace: The workspace whose `.hmz/harnessdrivers` is one of the places, or None for
+      workspace: Workspace whose `.hmz/harnessdrivers` sources are listed as skipped, or None for
         the directory being run in.
     """
 
@@ -86,7 +86,7 @@ class HarnessDrivers:
           Whether there was one to remove.
 
         Raises:
-          Refused: For a package of the workspace or built in; 409 while an epic is going.
+          Refused: For an uninstalled package; 409 while an epic is going.
           OSError: If the daemon cannot be reached.
         """
         from hmz.sdk.flows import _session  # pyright: ignore[reportPrivateUsage]
