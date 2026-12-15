@@ -268,11 +268,22 @@ class Run:
 
     @property
     def raised(self) -> BaseException | None:
-        """`None` until the epic ends, then by its ending.
+        """`None` until the epic ends, then by its ending and the exception it names.
 
-        `done`: `None`. `stopped`: `asyncio.CancelledError`. `budget`: the
-        `BudgetExceeded` for the limit. `refused`: `Refused`. `failed`, `crashed`, or a
-        daemon lost for good: `RuntimeError` (`the daemon went away` for the last).
+        `done`: `None`. `stopped`: `asyncio.CancelledError`, for an epic cancelled,
+        interrupted or stopped from outside. `refused`: `Refused` (409),
+        its `__cause__` the exception class of `hmz.flows` outside `BudgetExceeded` the
+        refusal was raised from -- what refused the epic before its flow was called, or
+        what the flow refused it for -- where its ending names one, made as `failed`'s is.
+        `budget`: the `BudgetExceeded` for the limit its ending names (`DurationExceeded`,
+        `CostExceeded`, `OutputTokensExceeded`), or `BudgetExceeded` where it names none,
+        as an older runner's does. `failed`: the exception class of `hmz.flows` outside
+        `BudgetExceeded` its ending names, the most derived one the flow's exception is an
+        instance of (`HarnessThrottled`, `EnvCommandFailed`, `FlowCancelled`, ...).
+        Either is made with the ending's `why` as its message, `own` and `returncode` set
+        as the ending carried them; a command's `stdout` and `stderr` are not carried.
+        `failed` naming none, `crashed`, or a daemon lost for good: `RuntimeError` (`the
+        daemon went away` for the last).
         """
 
     @property
@@ -303,10 +314,17 @@ class Run:
         """
 
     def start(self) -> None:
-        """Start the epic and return once it started or was refused.
+        """Start the epic and return once the daemon took the start or refused it.
+
+        Where the daemon refuses the start or cannot be reached, the run ends with what
+        `start` raises: `running` is `False` and `raised` that exception -- unless the
+        epic's end came before the answer did, which stands, and `start` returns. One the
+        epic refuses once it began -- before its flow ran, or its flow as it ran -- ends it
+        as `refused` (see `raised`).
 
         Raises:
             Refused: The epic was refused.
+            OSError: The daemon cannot be reached or started.
             RuntimeError: Called a second time.
         """
 
@@ -338,7 +356,10 @@ class Ask:
     errors: tuple[dict[str, Any], ...] = ()
 
 class Refused(ValueError):  # noqa: N818
-    """An epic or request refused before anything of it ran.
+    """An epic or request refused: before anything of it ran, or, for an epic, by its flow.
+
+    An epic's flow may raise it as it runs, after work of the epic was done; its end says
+    `refused` then too (`Run.raised`).
 
     `str()` is the one sentence why (the daemon error's `message`); a causing exception
     is its `__cause__`. `code`: 400 a value refused, 403 out of reach, 404 not found,
@@ -1547,8 +1568,9 @@ class Ran(tuple[Any, ...]):
     """An epic as the daemon reads it, a named tuple.
 
     `at` is its directory on the daemon's machine; `ended` and `how` are `""` while going
-    or abandoned; `spent` has `cost`, `output_tokens` and `seconds`, or is `None`;
-    `backed` is as `Backups.state` says it.
+    or abandoned; `error` is the exception class of `hmz.flows` it ended with, by name, as
+    `Run.raised` reads one, `""` for none; `spent` has `cost`, `output_tokens` and
+    `seconds`, or is `None`; `backed` is as `Backups.state` says it.
     """
 
     at: Path
@@ -1572,6 +1594,7 @@ class Ran(tuple[Any, ...]):
     spent: dict[str, Any] | None
     backup: tuple[str, ...]
     backed: dict[str, dict[str, Any]]
+    error: str
     @property
     def name(self) -> str: ...
 
