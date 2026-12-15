@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import plistlib
 import re
+import subprocess
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.coganchor.agents import Occasion
+    from hmz.coganchor.launch import Launch
 
 
 @pytest.fixture(autouse=True)
@@ -1382,6 +1384,47 @@ def test_a_live_conversation_is_forked_from_the_mirror_it_was_had_in(
     moved = _transcript(home, tmp_path / "mirror" / "other").with_name(name)
     assert moved.read_text() == "the word is papaya\n"
     assert not (home / "projects" / "-far-other").exists()
+
+
+@pytest.mark.parametrize(("native", "harness"), [(True, "local"), (False, "ssh://gpu")])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_the_version_probe_runs_where_claude_runs(
+    spawner: Spawner,
+    claude: _Claude,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    native: bool,
+    harness: str,
+    enabled: bool,
+) -> None:
+    probes: list[Launch] = []
+
+    def probe(argv: Launch, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        probes.append(argv)
+        assert kwargs["cwd"] is None
+        assert kwargs["env"]["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "0"
+        return subprocess.CompletedProcess(argv, 0, "2.1.339 (Claude Code)")
+
+    switch = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
+    if enabled:
+        monkeypatch.setenv(switch, "0")
+    else:
+        monkeypatch.delenv(switch, raising=False)
+    monkeypatch.setattr(driver, "run", probe)
+    agent, _ = _shadowed(tmp_path, native=native, harness=harness)
+    agent.new("/far/desk")("go")
+    (started,) = spawner.started
+    assert started.environ[switch] == ("0" if enabled else "1")
+    if not enabled:
+        assert probes == []
+        return
+    (checked,) = probes
+    assert checked == ["claude", "--version"]
+    assert checked.cog is not None
+    assert started.launch is not None
+    assert checked.cog == started.launch["cog"]
+    assert checked.cog["target"] == "ssh://box"
+    assert checked.cog.get("harness", "local") == harness
 
 
 @pytest.mark.parametrize(

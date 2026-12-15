@@ -14,6 +14,7 @@ import os
 import platform
 import plistlib
 import re
+import subprocess
 import threading
 import uuid
 from collections import Counter
@@ -34,6 +35,7 @@ from hmz.harnessdrivers.engine import (
     NativeCommand,
     Question,
     StreamSessionBase,
+    Unrecoverable,
     Unserved,
     Usage,
     Watchdog,
@@ -41,7 +43,10 @@ from hmz.harnessdrivers.engine import (
     answers,
     arriving,
     prices,
+    run,
 )
+
+from .background import Background
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -100,18 +105,21 @@ _WEB_TOOLS = ("WebSearch", "WebFetch")
 #: call was made under is what pairs the one that started with the result that ends it.
 _FLEET = ("Task", "Agent")
 
-#: What keeps a turn's work inside the turn. Claude sends a subagent or a command to the
-#: background when it likes and ends the turn at once, saying it will wait for them -- and the
-#: `result` that ends it is the turn Humanize is holding over, so what the agent went on to
-#: find would land after its flow had read the answer and moved on. Set, the same subagents
-#: run, several to one message as before, and the turn ends when they have. And a turn the
-#: provider refuses stays refused on the model asked for, rather than Claude answering it
-#: quietly on another: Humanize falls back only where `agent.spec` says a turn may move to.
+#: The CLI normally backgrounds work. A flow opts in to waiting for it only
+#: through an explicit false value in the account or inherited environment.
+_BACKGROUND = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
+_ENABLED = frozenset({"0", "false", "no", "off"})
+
+#: One fixed limit across successive replies and tasks, from the first held
+#: answer. A stop request can succeed without causing Claude to reply.
+BACKGROUND_WAIT = 7800.0
+BACKGROUND_CLEANUP = 15.0
+
+#: Humanize falls back only where `agent.spec` says a turn may move to.
 #: And a fresh session remembers nothing of the last: the `projects/` it shares with the run's
 #: other sessions keeps transcripts to resume, not notes Claude would read into the next one.
 _TURN_ENV = {
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
-    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
     "CLAUDE_CODE_NO_MODEL_FALLBACK": "1",
 }
 
@@ -722,6 +730,7 @@ class ClaudeCodeSession(StreamSessionBase):
         #: each: Claude ends one by answering that call, and what comes back names no tool,
         #: so what it was is remembered here until it does.
         self._fleet: dict[str, str] = {}
+        self._detached: dict[str, str] = {}
         #: Which of the flow's own callbacks the process now up was told about, by the names
         #: it was told them under, so that a session whose offer changes between two turns is
         #: answered by starting one that was told what this turn is offering.
@@ -760,6 +769,8 @@ class ClaudeCodeSession(StreamSessionBase):
         #: What the agent itself has said in words this turn, an agent it started aside: the
         #: answer of a turn Claude cut short, whose result carries none.
         self._worded: list[str] = []
+        self._switch = "1"
+        self._background: Background | None = None
 
     def _holding(self) -> list[str]:
         """Which conversation this process is to be holding: this one, or a fork of another.
@@ -786,6 +797,61 @@ class ClaudeCodeSession(StreamSessionBase):
         """What the turn runs with, plus :data:`_TURN_ENV`, which nothing else outranks."""
         return {**super()._environment(), **_TURN_ENV}
 
+    def _launch_environment(self) -> dict[str, str]:
+        """The engine always builds a full environment because we add _TURN_ENV."""
+        environ = super()._environ()
+        assert environ is not None  # noqa: S101
+        return environ
+
+    def _environ(self) -> dict[str, str]:
+        """Set the switch in the launch environment the engine composed for this account."""
+        environ = self._launch_environment()
+        environ[_BACKGROUND] = self._switch
+        return environ
+
+    def _background_switch(self) -> str:
+        """The engine applies account overrides to inherited variables before we decide."""
+        value = self._launch_environment().get(_BACKGROUND, "")
+        return value if value.lower() in _ENABLED else "1"
+
+    def _check_version(self) -> None:
+        """Probe through the same provider, home and target as the process we will start."""
+        why = "could not read the Claude Code version"
+        try:
+            argv, environ, home = self._spawning(["claude", "--version"])
+            try:
+                probe = run(
+                    argv,
+                    env=environ,
+                    cwd=None if self._agent.anchor is not None else self._workspace(),
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=True,
+                    stdin=subprocess.DEVNULL,
+                )
+            finally:
+                if home is not None:
+                    home.drop()
+        except (OSError, subprocess.SubprocessError, UnicodeError) as error:
+            why += f" ({type(error).__name__})"
+        else:
+            version = re.fullmatch(
+                r"(\d{1,5})\.(\d{1,5})\.(\d{1,5})(?: \(Claude Code\))?",
+                probe.stdout.strip(),
+            )
+            if version:
+                if tuple(map(int, version.groups())) >= (2, 1, 339):
+                    return
+                why = f"Claude Code {'.'.join(version.groups())} is too old"
+        raise Unrecoverable(
+            1,
+            ["claude", "--version"],
+            "",
+            f"{why}. For background tasks, use Claude Code 2.1.339 or later with a "
+            "readable --version, or set CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1.",
+        )
+
     def _command(self) -> list[str]:
         """Builds the ``claude --print`` that reads turns from stdin and says events on stdout.
 
@@ -799,6 +865,12 @@ class ClaudeCodeSession(StreamSessionBase):
         if self._proc is None or self._proc.poll() is not None:
             self._forbidding = self._policy()
             self._refuses()
+            self._switch = self._background_switch()
+            if self._switch != "1":
+                if isinstance(self._agent, ClaudeCodeAgent):
+                    self._agent.check_background(self._check_version)
+                else:
+                    self._check_version()
         # Kept for the process it starts, as the offer below is: what its `system/init` says
         # it is running at is read against what it was told (:meth:`_declined`).
         self._launching = self._mode()
@@ -810,6 +882,8 @@ class ClaudeCodeSession(StreamSessionBase):
             "--output-format",
             "stream-json",
             "--verbose",
+            # Also gives us the runId of a task completion delivered mid-reply.
+            *(["--replay-user-messages"] if self._switch != "1" else []),
             *(
                 # A message arrives whole when the block it is a part of has finished, and a
                 # tool call's block is not finished until the whole of what it was called
@@ -1060,13 +1134,17 @@ class ClaudeCodeSession(StreamSessionBase):
             # answer is told apart from that of a turn Claude starts by itself.
             self._ticket = said["uuid"] = str(uuid.uuid4())
             self._answering = True
+            if self._switch != "1":
+                self._background = Background(self._detached)
         return json.dumps(said) + "\n"
 
     def _restarted(self) -> None:
         """Forgets what the last process had spent, which the new one has not counted."""
         self._counted, self._fed, self._seen = {}, Counter(), {}
+        self._messages.clear()
         # And whatever was under the turn the last process was taking: it went with it.
         self._fleet = {}
+        self._detached.clear()
         self._reaching, self._announced, self._worded = {}, set(), []
         self._answering = False
         self._ticket, self._lifecycle, self._ours, self._merged = "", False, None, False
@@ -1174,6 +1252,8 @@ class ClaudeCodeSession(StreamSessionBase):
         on another one runs on it from its next turn, unless the process was already moved
         to it over the control protocol (:meth:`_remodel`).
         """
+        if self._proc is not None and self._switch != self._background_switch():
+            return True
         if self._at is not None and self._at != self.effort:
             return True
         if self._modeled is not None and self._modeled != self._agent.config.model:
@@ -1303,13 +1383,18 @@ class ClaudeCodeSession(StreamSessionBase):
         self._seen[named] = before | counted
         if risen.total:
             self._fed.update(rises)
+            if self._background is not None:
+                self._background.streaming[model or self._agent.config.model] += int(
+                    risen.total
+                )
             self._spends(risen, turn=asked)
 
-    def _settle(self, risen: Usage) -> Usage:
+    def _settle(self, risen: Usage, *, holding: bool = False) -> Usage:
         """Adds whatever the turn's own total says was spent beyond what was counted live.
 
         Args:
           risen: What the turn cost, by kind, as the `result` states it.
+          holding: A subagent's message may still be arriving across this result.
 
         Returns:
           The same, with what its requests past a long-context line were counted live at
@@ -1324,12 +1409,41 @@ class ClaudeCodeSession(StreamSessionBase):
             }
         )
         tiered = {kind: tokens for kind, tokens in self._fed.items() if ">" in kind}
-        self._fed, self._seen = Counter(), {}
+        if holding:
+            # A live subagent may already have been metered but still be missing
+            # from modelUsage. Keep that credit and its message high-water mark.
+            self._fed = Counter(
+                {
+                    kind: rest
+                    for kind, count in self._fed.items()
+                    if ">" not in kind and (rest := count - int(said.get(kind, 0))) > 0
+                }
+            )
+        else:
+            self._fed, self._seen = Counter(), {}
         # Not a turn of the model: the requests it is settling up for have each been counted
         # already, and counting this as one more would put a turn in the average that never
         # happened.
         self._spends(owed, turn=False)
         return Usage(risen, hour=risen.hour, tiered=tiered)
+
+    def _charge(
+        self, said: dict[str, Any], *, holding: bool = False
+    ) -> tuple[dict[str, int], Usage]:
+        """Meter each reply now. Report the sum once on the turn's last answer."""
+        tokens, risen = self._spent(said)
+        cost = self._settle(risen, holding=holding)
+        work = self._background
+        if work is not None:
+            # Keep only live usage that the CLI has yet to include in a result.
+            # A cut may be the last thing we hear from a streaming child.
+            work.streaming -= tokens
+            work.tokens.update(tokens)
+            work.usage = work.usage + cost
+            if not holding:
+                tokens, work.tokens = work.tokens, Counter()
+                cost, work.usage = work.usage, Usage()
+        return tokens, cost
 
     def _running(self, running: str) -> str:
         """What to say where Claude is running another model than the one it was told.
@@ -1717,6 +1831,100 @@ class ClaudeCodeSession(StreamSessionBase):
         self._shut()
         raise Failed(status or 1, ["claude"], "", complained)
 
+    def _hold(self, work: Background) -> None:
+        """Arm the deadline just once. Only idle waiting gets watchdog credit."""
+        with work.guard:
+            if work.timer is None:
+                work.timer = self._timer(
+                    BACKGROUND_WAIT, lambda: self._due(work), across_rounds=True
+                )
+                work.timer.start()
+            if work.waiting and self._watching is not None:
+                work.quiet.close()
+                work.quiet.enter_context(self._watching.held())
+
+    def _due(self, work: Background) -> None:
+        """Ask all remaining tasks to stop, even when the watchdog is off."""
+        with work.guard:
+            if self._background is not work or self._cutting():
+                return
+            if self._watching is not None:
+                work.quiet.enter_context(self._watching.held())
+            work.cleanup = self._timer(BACKGROUND_CLEANUP, lambda: self._overdue(work))
+            work.cleanup.start()
+            lines = work.stops()
+        # A blocked stdin must never keep the cleanup timer from breaking the read.
+        if lines:
+            self._send(lines)
+
+    def _overdue(self, work: Background) -> None:
+        """Break the blocked read on this attempt only. Never retry a timed-out prompt."""
+        with work.guard:
+            if self._background is not work or self._cutting():
+                return
+            work.overdue = True
+            super()._cuts()
+
+    def close(self) -> None:
+        """Do not retry the prompt when closing the session breaks a held read."""
+        if (
+            self._background is not None
+            and self._background.timer is not None
+            and not self._cutting()
+            and not self._agent.stopped
+        ):
+            self.interrupt(why="the session was closed")
+        super().close()
+
+    def _attempt(self, prompt: str, schema: type[BaseModel] | None) -> Iterator[Event]:
+        """Tie the hold to this stream, including all exits through cuts and failures."""
+        try:
+            yield from super()._stream(prompt, schema=schema)
+        except (subprocess.CalledProcessError, OSError, ValueError) as error:
+            work = self._background
+            if not (work and work.timer) or self._wedged:
+                raise
+            if not self._cut:
+                # Retrying the original prompt after Claude has already answered
+                # could repeat its side effects and launch the same tasks twice.
+                if isinstance(error, Failed) and not isinstance(error, Unrecoverable):
+                    raise Unrecoverable(
+                        error.returncode,
+                        error.cmd,
+                        error.output,
+                        error.stderr,
+                        fault=error.fault,
+                        fix=error.fix,
+                    ) from error
+                raise
+            # The reader normally reconstructs a cut answer from streamed text.
+            # It cannot see the replies Claude has already charged to this turn.
+            yield Event(
+                kind="result",
+                text="\n".join(self._sofar).strip(),
+                tokens=work.tokens + work.streaming,
+                spent=work.usage + _usage(self._fed),
+            )
+        finally:
+            if work := self._background:
+                with work.guard:
+                    self._background = None
+                    if work.timer is not None:
+                        work.timer.cancel()
+                    if work.cleanup is not None:
+                        work.cleanup.cancel()
+                work.quiet.close()
+                if work.outstanding:
+                    # A ceiling, failure or abandoned stream must not let this
+                    # process answer a different turn with its late notifications.
+                    self._shut()
+                if work.cleanup is not None and work.timer is not None:
+                    # No late stop requests on a reused stream. EOF during
+                    # cleanup is a failed wait, even before the grace runs out.
+                    work.timer.join()
+                    if (work.overdue or work.outstanding) and not self._cutting():
+                        raise Unrecoverable(1, ["claude"], "", work.timeout())
+
     def _stream(
         self, prompt: str, *, schema: type[BaseModel] | None = None
     ) -> Iterator[Event]:
@@ -1745,9 +1953,11 @@ class ClaudeCodeSession(StreamSessionBase):
             return
         began = False
         try:
-            for event in super()._stream(prompt, schema=schema):
+            for event in self._attempt(prompt, schema):
                 began = True
                 yield event
+        except Unrecoverable:
+            raise
         except Failed as failed:
             if self._draining is not None:
                 self._draining.join(timeout=DRAIN_SECONDS)
@@ -1759,7 +1969,7 @@ class ClaudeCodeSession(StreamSessionBase):
                 yield Event(kind="notice", text=refused)
             if not isinstance(self._agent, ClaudeCodeAgent):
                 raise
-            yield from super()._stream(prompt, schema=schema)
+            yield from self._attempt(prompt, schema)
 
     def _read(self, line: str) -> Iterator[Event]:
         """Reads one event Claude wrote, as the things it says the agent did.
@@ -1784,6 +1994,28 @@ class ClaudeCodeSession(StreamSessionBase):
             said: dict[str, Any] = json.loads(line)
         except json.JSONDecodeError:
             return  # not ours: Claude prints the odd plain line among the JSON
+        work = self._background
+        if work is not None:
+            if said.get("type") == "system":
+                with work.guard:
+                    launched = work.system(said)
+                    if work.cleanup is None and (
+                        not work.waiting
+                        or said.get("subtype") == "init"
+                        or said.get("status") == "requesting"
+                    ):
+                        work.quiet.close()
+                    # A reply can start more work during the bounded cleanup.
+                    lines = work.stops() if work.cleanup is not None else ""
+                if lines:
+                    self._send(lines)
+                if launched and (agent := self._fleet.pop(launched, "")):
+                    yield Event(kind="subagent-ends", text=agent, whose=launched)
+            elif said.get("type") == "user" and said.get("isReplay"):
+                work.delivered(said)
+                # An echo may precede its command_lifecycle. It neither starts
+                # an autonomous turn nor delivers a second tool result.
+                return
         if said.get("type") in ("stream_event", "assistant", "user") and (
             self._ours is False or (self._lifecycle and self._ours is None)
         ):
@@ -1889,6 +2121,24 @@ class ClaudeCodeSession(StreamSessionBase):
                         fault="contended",
                     )
                 return
+            if work is not None:
+                with work.guard:
+                    ours = work.answered(said)
+                    failed = ours and (_ceiling(said) or _result_failure(said))
+                    lines = work.stops() if failed else ""
+                if work.outstanding and not failed:
+                    # Keep the original answer open. A word taken during the
+                    # wait is folded into this same answer by command_lifecycle.
+                    self._charge(said, holding=True)
+                    self._worded.clear()
+                    self._ours = True
+                    self._hold(work)
+                    return
+                if work.outstanding:
+                    if lines:
+                        self._send(lines)
+                    with self._writing:
+                        self._owed, self._folded = 1, 0
             self._ours = None
             self._answering = False
             worded, self._worded = "\n".join(self._worded).strip(), []
@@ -1899,8 +2149,7 @@ class ClaudeCodeSession(StreamSessionBase):
                 # Claude has emitted `subtype: success` with `is_error: true`, so neither
                 # field is sufficient alone. The remaining reasons also guard a malformed
                 # success result that arrives while Claude is still asking to use a tool.
-                tokens, risen = self._spent(said)
-                risen = self._settle(risen)
+                tokens, risen = self._charge(said)
                 yield Event(
                     kind="failed",
                     text=failure,
@@ -1910,14 +2159,20 @@ class ClaudeCodeSession(StreamSessionBase):
                 return
             if self._named is not None:
                 self._adopt(self._named)  # a turn has landed, so the session is open
-            tokens, risen = self._spent(said)
-            risen = self._settle(risen)
+            tokens, risen = self._charge(said)
             # The turn is over, so what it reached for is nothing the next one has to know
             # about: a session takes thousands of turns, and these would grow with all of them.
             self._reaching, self._announced = {}, set()
+            answer = str(said.get("result") or "")
+            if (
+                work is not None
+                and self._shaping is not None
+                and said.get("structured_output") is not None
+            ):
+                answer = json.dumps(said["structured_output"])
             yield Event(
                 kind="result",
-                text=worded if cut else str(said.get("result") or ""),
+                text=worded if cut else answer,
                 tokens=tokens,
                 spent=risen,
                 cut=cut,
@@ -1935,6 +2190,8 @@ class ClaudeCodeSession(StreamSessionBase):
                     yield Event(kind="reasoning", text=part["thinking"])
                 elif part.get("type") == "tool_use":
                     marked = str(part.get("id") or "")
+                    if work is not None and not said.get("parent_tool_use_id"):
+                        work.called(marked, str(part.get("name") or ""))
                     if marked and marked in self._announced:
                         # Said as the model reached for it, rather than here where the whole
                         # of what it reached with has finally arrived. Saying it again would
@@ -1958,6 +2215,10 @@ class ClaudeCodeSession(StreamSessionBase):
                 if part.get("type") != "tool_result":
                     continue
                 marked = str(part.get("tool_use_id") or "")
+                if work is not None and not part.get("is_error"):
+                    with work.guard:
+                        if work.launched(marked, said):
+                            continue
                 if was := self._fleet.pop(marked, ""):
                     yield Event(kind="subagent-ends", text=was, whose=marked)
 
@@ -2296,7 +2557,17 @@ class ClaudeCodeAgent(AgentBase):
         #: The accounts found to forbid `bypassPermissions`, by name: one refusal is the whole
         #: cost of finding out, rather than one per process started.
         self._declining: set[str] = set()
+        self._versions: set[str] = set()
+        self._probing = threading.Lock()
         self._noting = threading.Lock()
+
+    def check_background(self, probe: Callable[[], None]) -> None:
+        """Check only the first opted-in launch on each account of this agent."""
+        account = self.node().name
+        with self._probing:
+            if account not in self._versions:
+                probe()
+                self._versions.add(account)
 
     def declines(self) -> bool:
         """Whether the account this agent is on now is known to forbid `bypassPermissions`."""

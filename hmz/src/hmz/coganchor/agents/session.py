@@ -626,6 +626,7 @@ class SessionBase(ABC):
         #: running, and what it was raised for is not the next turn's to suffer. Read and
         #: written under :attr:`_turn_guard`, with what a turn opens and closes on.
         self._nth_turn = 0
+        self._wait_until: float | None = None
         self._turn_guard = threading.RLock()
         #: What each turn of this conversation may spend, where it has been told something
         #: other than what its agent was configured with, and None where it has not.
@@ -1115,13 +1116,24 @@ class SessionBase(ABC):
         clock, self._clock = self._clock, None
         if clock is not None:
             clock.cancel()
-        # A daemon, because it is the turn's rather than the run's: an interpreter on its way
-        # out must not wait on the clock of a turn nobody is reading any more.
-        self._clock = threading.Timer(
-            after, self._checks, kwargs={"landed": landed, "turn": self._nth_turn}
+        self._clock = self._timer(
+            after, functools.partial(self._checks, landed=landed, turn=self._nth_turn)
         )
-        self._clock.daemon = True
         self._clock.start()
+
+    def _timer(
+        self, after: float, callback: Callable[[], None], *, across_rounds: bool = False
+    ) -> threading.Timer:
+        """A cancellable timer, optionally sharing one deadline across Stop hook rounds."""
+        if across_rounds:
+            now = time.monotonic()
+            if self._wait_until is None:
+                self._wait_until = now + after
+            after = max(0.0, self._wait_until - now)
+        timer = threading.Timer(after, callback)
+        # An interpreter on its way out must not wait on a turn nobody is reading.
+        timer.daemon = True
+        return timer
 
     def _budgeted(self) -> None:
         """Closes it, whichever way the turn went, so no clock outlives the turn it was for.
@@ -1451,6 +1463,7 @@ class SessionBase(ABC):
         """
         with self._turn_guard:
             self._nth_turn += 1
+            self._wait_until = None
             self._over = self._cut = ""
             self._waking.clear()
             self._wedged = False
