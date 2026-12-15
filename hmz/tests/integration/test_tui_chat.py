@@ -29,7 +29,7 @@ from hmz.tui import Humanize
 from hmz.tui.chats import Resumes
 from hmz.tui.envs.pages import Envs
 from hmz.tui.flows.menu import Flows
-from hmz.tui.monitoring import Monitoring
+from hmz.tui.monitoring.screen import Monitoring
 from tests.homes import QUIET
 from tests.integration.doubles_tui import (
     MODEL,

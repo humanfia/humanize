@@ -55,14 +55,8 @@ from hmz.tui import humanfia, own
 from hmz.tui.complete import flow_names
 from hmz.tui.flows.menu import VERSES
 from hmz.tui.keyboard import reads_long_reports
-from hmz.tui.monitoring import (
-    Drawn,
-    Monitoring,
-    Placed,
-    declared_places,
-    needs,
-    place_key,
-)
+from hmz.tui.monitoring.model import Drawn, Placed, declared_places, needs, place_key
+from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.noticing import Noticed, local
 from hmz.tui.pick.accounts import asks
 from hmz.tui.pick.agents import settled
@@ -101,7 +95,7 @@ if TYPE_CHECKING:
     from textual.app import ComposeResult
 
     from hmz.tui.complete import Command
-    from hmz.tui.monitoring import BoardSeen
+    from hmz.tui.monitoring.model import BoardSeen
 
 
 # Once, and before any terminal is read: an input method commits what was composed as one key
