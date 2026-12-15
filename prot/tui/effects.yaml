@@ -20,6 +20,7 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/prices.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
     - ${TMPDIR}/hmz-{uid}/prices.json
+    - ${HOME}/.ssh/config  # and the files it includes
     - "{user:archive}"  # a .hmzepic the user names
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # under its lock

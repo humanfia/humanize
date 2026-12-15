@@ -207,7 +207,7 @@ def chosen() -> Path | None:
     Returns:
       Its path, or None where the setting is unset, empty or names nothing.
     """
-    from hmz.coganchor import settings
+    from hmz import settings
 
     said = settings.text(VARIABLE)
     if not said:

@@ -151,7 +151,7 @@ def scans() -> None:
     On a thread of its own, one harness at a time, so that nothing the daemon serves waits
     on it; the setting `scan_harnesses` set to `false` turns it off.
     """
-    from hmz.coganchor import settings
+    from hmz import settings
 
     if not settings.switch(SCAN, otherwise=True):
         return

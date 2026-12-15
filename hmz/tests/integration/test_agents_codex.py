@@ -27,9 +27,9 @@ from hmz.coganchor.agents import (
     Question,
     Verdict,
 )
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.places import config
 from tests.homes import setting
 from tests.integration.doubles_agents import (
