@@ -10,6 +10,8 @@ from . import Family
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from hmz.model.kinds import AgentSpec, EnvSpec
+
 __all__ = [
     "Account",
     "AgentRole",
@@ -22,6 +24,7 @@ __all__ = [
     "Forked",
     "Model",
     "Offered",
+    "Parsed",
     "Running",
 ]
 
@@ -154,6 +157,16 @@ class Checked:
 
 
 @dataclass(frozen=True)
+class Parsed:
+    """`-a` and `-e` read as a run reads them, each resolved on the daemon's machine."""
+
+    agents: tuple[AgentSpec, ...]
+    envs: tuple[EnvSpec, ...]
+    answer: dict[str, Any]
+    """Everything the daemon answered."""
+
+
+@dataclass(frozen=True)
 class Model:
     """One model a harness runs."""
 
@@ -255,6 +268,7 @@ class Flows(Family):
         "flows.backends",
         "flows.setup",
         "flows.check",
+        "flows.parse",
         "flows.params",
         "flows.fork",
     )
@@ -419,6 +433,56 @@ class Flows(Family):
             said["budget"],
             tuple(said["backup"]),
             said["unreadable"],
+            dict(said),
+        )
+
+    def parse(
+        self,
+        agents: Sequence[str] = (),
+        envs: Sequence[str] = (),
+        *,
+        workspace: str | None = None,
+    ) -> Parsed:
+        """Reads `-a` and `-e` as `hmz exec` reads them in a workspace, starting nothing.
+
+        Args:
+          agents: What each `-a` was given: `<role>=<spec>`, several comma-separated.
+          envs: What each `-e` was given, likewise.
+          workspace: The workspace, whose own env and harness drivers are read beside every
+            other; None for the home directory's.
+
+        Raises:
+          hmz.sdk.Refused: 400, with what `hmz exec` prints after `hmz exec: error: `.
+        """
+        from pathlib import PurePosixPath
+
+        from hmz.model.kinds import AgentSpec, EnvDriverKind, EnvSpec, HarnessKind
+
+        said = self._call(
+            "flows.parse", workspace=workspace, agents=list(agents), envs=list(envs)
+        )
+        return Parsed(
+            tuple(
+                AgentSpec(
+                    one["role"],
+                    HarnessKind(one["harness"]),
+                    one["provider"],
+                    one["model"],
+                    one["effort"],
+                    one["cli"],
+                    one["nous"],
+                )
+                for one in said["agents"]
+            ),
+            tuple(
+                EnvSpec(
+                    one["role"],
+                    EnvDriverKind(one["driver"]),
+                    one["provider"],
+                    PurePosixPath(one["workdir"]),
+                )
+                for one in said["envs"]
+            ),
             dict(said),
         )
 

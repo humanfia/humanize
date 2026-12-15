@@ -117,6 +117,7 @@ def test_each_family_names_the_methods_it_calls() -> None:
         "flows.backends",
         "flows.setup",
         "flows.check",
+        "flows.parse",
         "flows.params",
         "flows.fork",
     )
