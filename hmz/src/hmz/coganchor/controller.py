@@ -140,7 +140,7 @@ def ensure(mdir: Path | None = None) -> Path:
     no failure either: that one is the controller.
 
     Args:
-      mdir: The machine directory, or None for this user's (:func:`hmz.machine`).
+      mdir: The machine directory, or None for this user's (:func:`hmz.places.machine`).
 
     Returns:
       The socket it listens on.
@@ -157,7 +157,7 @@ def ensure(mdir: Path | None = None) -> Path:
 
 
 def _machine() -> Path:
-    from hmz import machine
+    from hmz.places import machine
 
     return machine()
 

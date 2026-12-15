@@ -16,8 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import config, data, where
+from hmz import where
 from hmz.coganchor.fence import BWRAP, able
+from hmz.places import config, data
 from hmz.rpc import PROTOCOL, Peer
 from hmz.rpc.pipe import SocketPipe
 from tests.homes import QUIET

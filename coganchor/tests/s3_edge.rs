@@ -161,10 +161,16 @@ async fn put_get_head_and_ranges() {
     assert_eq!(head.header("x-amz-meta-mtime-ns"), Some(mtime_ns.as_str()));
     assert!(head.header("etag").is_some());
 
-    // Rewritten without a mode, the file keeps the one it had.
-    edge.put("a/b.txt", b"again", &[]).await;
+    // Rewritten without a mode, the file keeps the one it had; given a time, it lands with it.
+    let at = [("x-amz-meta-mtime-ns", "1600000000123456789")];
+    edge.put("a/b.txt", b"again", &at).await;
     assert_eq!(fs::read(&landed).unwrap(), b"again");
-    assert_eq!(fs::metadata(&landed).unwrap().mode() & 0o7777, 0o700);
+    let info = fs::metadata(&landed).unwrap();
+    assert_eq!(info.mode() & 0o7777, 0o700);
+    assert_eq!(
+        info.mtime() * 1_000_000_000 + info.mtime_nsec(),
+        1_600_000_000_123_456_789
+    );
 
     let missing = edge.get("a/none", &[]).await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
@@ -173,6 +179,23 @@ async fn put_get_head_and_ranges() {
         missing.header("x-errno"),
         Some(libc::ENOENT.to_string().as_str())
     );
+    // A key ending in `/` names a directory, whatever is there: it is no object.
+    let slashed = edge.get("a/b.txt/", &[]).await;
+    assert_eq!(slashed.status, StatusCode::NOT_FOUND, "{}", slashed.text());
+    assert_eq!(
+        slashed.header("x-errno"),
+        Some(libc::EISDIR.to_string().as_str())
+    );
+    // Metadata that says nothing is refused, its errno said as every other.
+    let malformed = edge
+        .put("a/c.txt", b"x", &[("x-amz-meta-mode", "rw-")])
+        .await;
+    assert_eq!(malformed.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        malformed.header("x-errno"),
+        Some(libc::EINVAL.to_string().as_str())
+    );
+    assert!(!dir.path().join("a/c.txt").exists());
     assert!(leftovers(&dir.path().join("a")).is_empty());
 }
 
@@ -327,7 +350,7 @@ async fn multipart_lands_whole_or_not_at_all() {
     assert_eq!(fs::read(dir.path().join("big")).unwrap(), b"first-second");
     assert!(leftovers(dir.path()).is_empty());
 
-    // Aborted: nothing of it lands, and no part is left behind.
+    // Aborted: nothing of it lands, and no part is left behind, one sent again included.
     let url = CreateMultipartUpload::new(&b, None, "big").sign(HOUR);
     let created = edge
         .send(Method::POST, url.as_str(), &[], Bytes::new())
@@ -336,9 +359,11 @@ async fn multipart_lands_whole_or_not_at_all() {
         .unwrap()
         .upload_id()
         .to_owned();
-    let url = b.upload_part(None, "big", 1, &id).sign(HOUR);
-    edge.send(Method::PUT, url.as_str(), &[], Bytes::from_static(b"torn"))
-        .await;
+    for _ in 0..2 {
+        let url = b.upload_part(None, "big", 1, &id).sign(HOUR);
+        edge.send(Method::PUT, url.as_str(), &[], Bytes::from_static(b"torn"))
+            .await;
+    }
     assert_eq!(leftovers(dir.path()).len(), 1);
     let url = b.abort_multipart_upload(None, "big", &id).sign(HOUR);
     let aborted = edge

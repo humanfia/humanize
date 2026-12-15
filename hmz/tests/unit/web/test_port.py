@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from hmz import state
+from hmz.places import state
 from hmz.web import kept_port
 
 

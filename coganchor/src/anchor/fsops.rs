@@ -1,28 +1,40 @@
-//! The filesystem operations, carried out here on real paths. Port of
+//! The filesystem operations, carried out here beneath the exports. Port of
 //! `hmz.coganchor.serve.fsops`. [Unit 1]
 //!
-//! Each takes a request's metadata, resolves its virtual paths through the [`ExportTable`],
-//! and returns the reply's metadata or this machine's exact errno. An operating-system error
-//! names the real path it concerns, as Python's `OSError.filename` does; a request that is
+//! Each takes a request's metadata, resolves its virtual paths beneath the exports
+//! (`ExportTable::walk`), acts through the descriptors that leaves and never through a path
+//! again, and returns the reply's metadata or this machine's exact errno. An operating-system
+//! error names the real path it concerns, as Python's `OSError.filename` does; a request that is
 //! itself wrong (a missing key, a value of the wrong type, a relative path) is `EINVAL`
 //! "malformed {op} request: ...", as the Python server's `KeyError`/`TypeError`/`ValueError`
 //! branch spells it.
+//!
+//! A final symbolic link is the entry itself to `stat`, `readlink`, `mkdir`, `rmdir`, `unlink`,
+//! `rename` and `symlink`; `listdir`, `truncate`, a read and a write act on what it names, inside
+//! the export. `chmod`, `utime` and `link`'s `src` refuse it with `EOPNOTSUPP`: a client cannot
+//! say there whether it means the link or what the link names, so it resolves the links it means
+//! to follow itself, and a link found there was not one it saw.
 
-use std::ffi::{CString, OsString};
-use std::fs::{self, File};
-use std::io::{self, Read, Write};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::ffi::{CString, OsStr, OsString};
+use std::fs::File;
+use std::io;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use nix::errno::Errno;
+use nix::fcntl::{AtFlags, OFlag, openat, readlinkat, renameat};
+use nix::sys::stat::{Mode, UtimensatFlags, fchmod, fstat, fstatat, futimens, mkdirat, utimensat};
+use nix::sys::time::TimeSpec;
+use nix::unistd::{UnlinkatFlags, ftruncate, linkat, symlinkat, unlinkat};
 use serde_json::Value;
 
-use crate::anchor::{ExportTable, Outbox, Sink};
+use crate::anchor::ExportTable;
+use crate::anchor::exports::{Reached, normalise, normpath};
+use crate::beneath::{Last, Stat, entries};
 use crate::meta;
 use crate::proto::json::{from_os, to_os};
-use crate::proto::{CHUNK_SIZE, Frame, Meta, Op, RemoteError, Stream};
+use crate::proto::{Meta, Op, RemoteError};
 
 /// Why an operation failed, before it is spelled for the wire.
 enum Fail {
@@ -50,39 +62,14 @@ impl From<RemoteError> for Fail {
     }
 }
 
-/// An `io::Error` as the wire carries it, naming `path`.
-fn os(error: io::Error, path: &Path) -> Fail {
-    Fail::Os(RemoteError::from_io(
-        &error,
-        Some(&from_os(path.as_os_str())),
-    ))
+/// An errno as the wire carries it, naming `real`.
+fn named(errno: Errno, real: &str) -> RemoteError {
+    RemoteError::from_io(&io::Error::from(errno), Some(real))
 }
 
-/// Rename `src` to `dst` in one step, failing with `EEXIST` where `dst` is already there.
-fn rename_noreplace(src: &Path, dst: &Path) -> Result<(), Fail> {
-    let (from, to) = (c_path(src)?, c_path(dst)?);
-    #[cfg(target_os = "macos")]
-    let status = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
-    #[cfg(not(target_os = "macos"))]
-    let status = unsafe {
-        libc::syscall(
-            libc::SYS_renameat2,
-            libc::AT_FDCWD,
-            from.as_ptr(),
-            libc::AT_FDCWD,
-            to.as_ptr(),
-            libc::RENAME_NOREPLACE,
-        )
-    };
-    if status != 0 {
-        return Err(last(src));
-    }
-    Ok(())
-}
-
-/// The last OS error, naming `path`.
-fn last(path: &Path) -> Fail {
-    os(io::Error::last_os_error(), path)
+/// An errno as a failure, naming `real`.
+fn os(errno: Errno, real: &str) -> Fail {
+    Fail::Os(named(errno, real))
 }
 
 /// Reading a request's fields the way the Python server's lambdas do.
@@ -136,15 +123,12 @@ impl Request<'_> {
         }
     }
 
-    /// The real path a field names.
-    fn real(&self, key: &str, exports: &ExportTable) -> Result<PathBuf, Fail> {
-        // `resolve`'s one `EINVAL` is a relative path, which is the request's fault.
-        exports
-            .resolve(self.str(key)?)
-            .map_err(|error| match error.errno {
-                libc::EINVAL => Fail::Malformed(error.strerror),
-                _ => Fail::Os(error),
-            })
+    /// What the path a field names reaches beneath the exports, as `last` says.
+    fn reach(&self, key: &str, exports: &ExportTable, last: Last) -> Result<Reached, Fail> {
+        let said = self.str(key)?;
+        // A relative path is the request's fault.
+        normalise(said).map_err(Fail::Malformed)?;
+        Ok(exports.walk(said, last)?)
     }
 }
 
@@ -157,11 +141,6 @@ fn int(value: &Value, key: &str) -> Result<i64, Fail> {
     }
 }
 
-fn c_path(path: &Path) -> Result<CString, Fail> {
-    CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| Fail::Malformed("embedded null byte".into()))
-}
-
 /// Carries out one short operation (everything but `read`, `write`, `exec`, `signal`,
 /// `connect` and `hello`), returning the reply's metadata.
 pub fn run(op: Op, request: &Meta, exports: &ExportTable) -> Result<Meta, RemoteError> {
@@ -170,90 +149,130 @@ pub fn run(op: Op, request: &Meta, exports: &ExportTable) -> Result<Meta, Remote
 
 fn short(op: Op, m: &Request, t: &ExportTable) -> Result<Meta, Fail> {
     match op {
-        Op::Stat => describe(&m.real("path", t)?, None),
-        Op::Listdir => listdir(&m.real("path", t)?),
+        Op::Stat => {
+            let at = m.reach("path", t, Last::Entry)?;
+            describe(&at.dir, &at.name, &at.real, None)
+        }
+        Op::Listdir => listdir(&m.reach("path", t, Last::Directory)?),
         Op::Mkdir => {
-            let real = m.real("path", t)?;
-            let mode = m.int_or("mode", 0o777)? as u32;
-            if m.flag("parents") {
-                makedirs(&real, mode)?;
-            } else {
-                fs::DirBuilder::new()
-                    .mode(mode)
-                    .create(&real)
-                    .map_err(|e| os(e, &real))?;
+            let parents = m.flag("parents");
+            let at = match m.reach("path", t, Last::Entry) {
+                // `os.makedirs(path, mode, exist_ok=True)`: what is missing above is made first,
+                // as the umask allows.
+                Err(Fail::Os(error)) if parents && error.errno == libc::ENOENT => None,
+                at => Some(at?),
+            };
+            let mode = Mode::from_bits_truncate(m.int_or("mode", 0o777)? as libc::mode_t);
+            let path = m.str("path")?;
+            let at = match at {
+                Some(at) => at,
+                None => {
+                    t.walk(&above(path), Last::MakeDirs)?;
+                    m.reach("path", t, Last::Entry)?
+                }
+            };
+            match mkdirat(&at.dir, at.name.as_os_str(), mode) {
+                // No error where it is a directory already, a link to one inside the export
+                // among them; one a link leads out of the export to is refused as that.
+                Err(Errno::EEXIST) if parents => match t.walk(path, Last::Directory) {
+                    Ok(_) => {}
+                    Err(error) if error.errno == libc::EXDEV => return Err(Fail::Os(error)),
+                    Err(_) => return Err(os(Errno::EEXIST, &at.real)),
+                },
+                made => made.map_err(|errno| os(errno, &at.real))?,
             }
             Ok(Meta::new())
         }
         Op::Rmdir => {
-            let real = m.real("path", t)?;
-            fs::remove_dir(&real).map_err(|e| os(e, &real))?;
+            let at = m.reach("path", t, Last::Entry)?;
+            unlinkat(&at.dir, at.name.as_os_str(), UnlinkatFlags::RemoveDir)
+                .map_err(|errno| os(errno, &at.real))?;
             Ok(Meta::new())
         }
         Op::Unlink => {
-            let real = m.real("path", t)?;
-            fs::remove_file(&real).map_err(|e| os(e, &real))?;
+            let at = m.reach("path", t, Last::Entry)?;
+            unlinkat(&at.dir, at.name.as_os_str(), UnlinkatFlags::NoRemoveDir)
+                .map_err(|errno| os(errno, &at.real))?;
             Ok(Meta::new())
         }
         Op::Rename => {
-            let (src, dst) = (m.real("src", t)?, m.real("dst", t)?);
+            let (src, dst) = (
+                m.reach("src", t, Last::Entry)?,
+                m.reach("dst", t, Last::Entry)?,
+            );
             // Only a `replace` that is there and false asks for `RENAME_NOREPLACE`.
             if m.0.contains_key("replace") && !m.flag("replace") {
                 rename_noreplace(&src, &dst)?;
             } else {
-                fs::rename(&src, &dst).map_err(|e| os(e, &src))?;
+                renameat(
+                    &src.dir,
+                    src.name.as_os_str(),
+                    &dst.dir,
+                    dst.name.as_os_str(),
+                )
+                .map_err(|errno| os(errno, &src.real))?;
             }
             Ok(Meta::new())
         }
         Op::Symlink => {
             let target = m.str("target")?;
-            let real = m.real("path", t)?;
-            std::os::unix::fs::symlink(to_os(target), &real)
-                .map_err(|e| os(e, Path::new(&to_os(target))))?;
+            let at = m.reach("path", t, Last::Entry)?;
+            symlinkat(to_os(target).as_os_str(), &at.dir, at.name.as_os_str())
+                .map_err(|errno| os(errno, target))?;
             Ok(Meta::new())
         }
         Op::Link => {
-            let (src, dst) = (m.real("src", t)?, m.real("dst", t)?);
-            let (c_src, c_dst) = (c_path(&src)?, c_path(&dst)?);
-            // As `os.link` does: a link to a symbolic link is a link to what it names.
-            let done = unsafe {
-                libc::linkat(
-                    libc::AT_FDCWD,
-                    c_src.as_ptr(),
-                    libc::AT_FDCWD,
-                    c_dst.as_ptr(),
-                    libc::AT_SYMLINK_FOLLOW,
-                )
-            };
-            if done != 0 {
-                return Err(last(&src));
-            }
+            let (src, dst) = (
+                m.reach("src", t, Last::Entry)?,
+                m.reach("dst", t, Last::Entry)?,
+            );
+            unfollowed(&src)?;
+            linkat(
+                &src.dir,
+                src.name.as_os_str(),
+                &dst.dir,
+                dst.name.as_os_str(),
+                AtFlags::empty(),
+            )
+            .map_err(|errno| os(errno, &src.real))?;
             Ok(Meta::new())
         }
         Op::Readlink => {
-            let real = m.real("path", t)?;
-            let target = fs::read_link(&real).map_err(|e| os(e, &real))?;
-            Ok(meta! {"target" => from_os(target.as_os_str())})
+            let at = m.reach("path", t, Last::Entry)?;
+            let target =
+                readlinkat(&at.dir, at.name.as_os_str()).map_err(|errno| os(errno, &at.real))?;
+            Ok(meta! {"target" => from_os(&target)})
         }
         Op::Chmod => {
-            let real = m.real("path", t)?;
-            let mode = (m.int("mode")? as u32) & 0o7777;
-            fs::set_permissions(&real, fs::Permissions::from_mode(mode))
-                .map_err(|e| os(e, &real))?;
+            let at = m.reach("path", t, Last::Entry)?;
+            let mode = Mode::from_bits_truncate((m.int("mode")? & 0o7777) as libc::mode_t);
+            unfollowed(&at)?;
+            chmod(&at, mode).map_err(|errno| os(errno, &at.real))?;
             Ok(Meta::new())
         }
         Op::Truncate => {
-            let real = m.real("path", t)?;
+            let at = m.reach("path", t, Last::Referent)?;
             let size = m.int("size")?;
-            let path = c_path(&real)?;
-            if unsafe { libc::truncate(path.as_ptr(), size as libc::off_t) } != 0 {
-                return Err(last(&real));
-            }
+            truncate(&at, size).map_err(|errno| os(errno, &at.real))?;
             Ok(Meta::new())
         }
         Op::Utime => {
-            let real = m.real("path", t)?;
-            utime(&real, m.maybe_int("atime_ns")?, m.maybe_int("mtime_ns")?)?;
+            let at = m.reach("path", t, Last::Entry)?;
+            let (atime, mtime) = (m.maybe_int("atime_ns")?, m.maybe_int("mtime_ns")?);
+            unfollowed(&at)?;
+            // Both `None` is "now"; one `None` keeps that time as it stands.
+            let (atime, mtime) = match (atime, mtime) {
+                (None, None) => (TimeSpec::UTIME_NOW, TimeSpec::UTIME_NOW),
+                (atime, mtime) => (or_kept(atime), or_kept(mtime)),
+            };
+            utimensat(
+                &at.dir,
+                at.name.as_os_str(),
+                &atime,
+                &mtime,
+                UtimensatFlags::NoFollowSymlink,
+            )
+            .map_err(|errno| os(errno, &at.real))?;
             Ok(Meta::new())
         }
         _ => Err(Fail::Os(RemoteError::new(
@@ -263,155 +282,190 @@ fn short(op: Op, m: &Request, t: &ExportTable) -> Result<Meta, Fail> {
     }
 }
 
-/// What a path is, as `stat.S_IS*` sorts the mode a non-following stat gave.
-fn kind(info: &fs::Metadata) -> &'static str {
-    let is = info.file_type();
-    if is.is_dir() {
+/// The virtual directory `path` is in.
+fn above(path: &str) -> String {
+    let path = normpath(path);
+    match path.rfind('/') {
+        Some(0) | None => "/".into(),
+        Some(at) => path[..at].into(),
+    }
+}
+
+/// `EOPNOTSUPP` where `at` is itself a symbolic link: an operation that cannot say whether it
+/// means the link or what it names leaves it alone (see the module's own documentation).
+fn unfollowed(at: &Reached) -> Result<(), Fail> {
+    match fstatat(&at.dir, at.name.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW) {
+        Ok(info) if Stat(info).is_link() => Err(os(Errno::EOPNOTSUPP, &at.real)),
+        Ok(_) => Ok(()),
+        Err(errno) => Err(os(errno, &at.real)),
+    }
+}
+
+/// Rename `src` to `dst` in one step, failing with `EEXIST` where `dst` is already there.
+fn rename_noreplace(src: &Reached, dst: &Reached) -> Result<(), Fail> {
+    let c_name = |name: &OsStr| {
+        CString::new(name.as_bytes()).map_err(|_| Fail::Malformed("embedded null byte".into()))
+    };
+    let (from, to) = (c_name(&src.name)?, c_name(&dst.name)?);
+    let (from_dir, to_dir) = (src.dir.as_raw_fd(), dst.dir.as_raw_fd());
+    #[cfg(target_os = "macos")]
+    let status = unsafe {
+        libc::renameatx_np(
+            from_dir,
+            from.as_ptr(),
+            to_dir,
+            to.as_ptr(),
+            libc::RENAME_EXCL,
+        )
+    };
+    #[cfg(not(target_os = "macos"))]
+    let status = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            from_dir,
+            from.as_ptr(),
+            to_dir,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if status != 0 {
+        return Err(Fail::Os(RemoteError::from_io(
+            &io::Error::last_os_error(),
+            Some(&src.real),
+        )));
+    }
+    Ok(())
+}
+
+/// Sets the mode of the entry `at` reaches, never through a link. Linux cannot change a mode
+/// through a descriptor opened for the path alone, so it goes through that descriptor's
+/// `/proc/self/fd` link, as the C library's `fchmodat(AT_SYMLINK_NOFOLLOW)` does; without
+/// `/proc`, `EOPNOTSUPP`.
+#[cfg(target_os = "linux")]
+fn chmod(at: &Reached, mode: Mode) -> nix::Result<()> {
+    let flags = OFlag::O_PATH | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    let fd = openat(&at.dir, at.name.as_os_str(), flags, Mode::empty())?;
+    if Stat(fstat(&fd)?).is_link() {
+        return Err(Errno::EOPNOTSUPP);
+    }
+    let held = format!("/proc/self/fd/{}", fd.as_raw_fd());
+    match nix::sys::stat::fchmodat(
+        nix::fcntl::AT_FDCWD,
+        held.as_str(),
+        mode,
+        nix::sys::stat::FchmodatFlags::FollowSymlink,
+    ) {
+        Err(Errno::ENOENT) => Err(Errno::EOPNOTSUPP),
+        done => done,
+    }
+}
+
+/// Sets the mode of the entry `at` reaches, never through a link.
+#[cfg(not(target_os = "linux"))]
+fn chmod(at: &Reached, mode: Mode) -> nix::Result<()> {
+    nix::sys::stat::fchmodat(
+        &at.dir,
+        at.name.as_os_str(),
+        mode,
+        nix::sys::stat::FchmodatFlags::NoFollowSymlink,
+    )
+}
+
+/// `truncate(2)` of the regular file `at` reaches, through a descriptor of its own.
+fn truncate(at: &Reached, size: i64) -> nix::Result<()> {
+    let info = Stat(fstatat(
+        &at.dir,
+        at.name.as_os_str(),
+        AtFlags::AT_SYMLINK_NOFOLLOW,
+    )?);
+    if info.is_dir() {
+        return Err(Errno::EISDIR);
+    }
+    if !info.is_file() {
+        return Err(Errno::EINVAL);
+    }
+    let flags = OFlag::O_WRONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
+    let file = openat(&at.dir, at.name.as_os_str(), flags, Mode::empty())?;
+    ftruncate(&file, size as libc::off_t)
+}
+
+/// A time to set, or `UTIME_OMIT` to keep the one there.
+fn or_kept(ns: Option<i64>) -> TimeSpec {
+    ns.map_or(TimeSpec::UTIME_OMIT, |ns| {
+        TimeSpec::new(
+            ns.div_euclid(1_000_000_000) as _,
+            ns.rem_euclid(1_000_000_000) as _,
+        )
+    })
+}
+
+/// What an entry is, as `stat.S_IS*` sorts the mode a non-following stat gave.
+fn kind(info: &Stat) -> &'static str {
+    if info.is_dir() {
         "dir"
-    } else if is.is_symlink() {
+    } else if info.is_link() {
         "link"
-    } else if is.is_file() {
+    } else if info.is_file() {
         "file"
     } else {
         "other"
     }
 }
 
-fn mtime_ns(info: &fs::Metadata) -> i64 {
-    info.mtime() * 1_000_000_000 + info.mtime_nsec()
-}
-
-/// The wire's description of one path, not following a final symbolic link: `{kind, mode,
-/// size, mtime_ns}`, with `name` for a directory entry and `target` for a link.
-fn describe(real: &Path, name: Option<String>) -> Result<Meta, Fail> {
-    let info = fs::symlink_metadata(real).map_err(|e| os(e, real))?;
+/// The wire's description of the entry `name` in `dir`, not following a final symbolic link:
+/// `{kind, mode, size, mtime_ns}`, with `name` for a directory entry and `target` for a link.
+fn describe(dir: &OwnedFd, name: &OsStr, real: &str, listed: Option<String>) -> Result<Meta, Fail> {
+    let info =
+        Stat(fstatat(dir, name, AtFlags::AT_SYMLINK_NOFOLLOW).map_err(|errno| os(errno, real))?);
     let mut entry = meta! {
         "kind" => kind(&info),
         "mode" => info.mode(),
         "size" => info.size(),
-        "mtime_ns" => mtime_ns(&info),
+        "mtime_ns" => info.mtime_ns(),
     };
-    if let Some(name) = name {
-        entry.insert("name".into(), Value::from(name));
+    if let Some(listed) = listed {
+        entry.insert("name".into(), Value::from(listed));
     }
-    if info.file_type().is_symlink() {
-        let target = fs::read_link(real).map_err(|e| os(e, real))?;
-        entry.insert("target".into(), Value::from(from_os(target.as_os_str())));
+    if info.is_link() {
+        let target = readlinkat(dir, name).map_err(|errno| os(errno, real))?;
+        entry.insert("target".into(), Value::from(from_os(&target)));
     }
     Ok(entry)
 }
 
 /// A whole directory in one reply, in the order the directory gives it, with what a client
 /// needs to answer `stat` and `getdents` from its mirror without asking again.
-fn listdir(real: &Path) -> Result<Meta, Fail> {
-    let mut entries = Vec::new();
-    for item in fs::read_dir(real).map_err(|e| os(e, real))? {
-        let item = item.map_err(|e| os(e, real))?;
+fn listdir(at: &Reached) -> Result<Meta, Fail> {
+    let failed = |error: io::Error| Fail::Os(RemoteError::from_io(&error, Some(&at.real)));
+    let mut listed = Vec::new();
+    for name in entries(&at.dir).map_err(failed)? {
+        let name = name.map_err(failed)?;
         // An entry that vanished between reading the directory and looking at it is skipped.
-        if let Ok(entry) = describe(&item.path(), Some(from_os(&item.file_name()))) {
-            entries.push(Value::Object(entry));
+        if let Ok(entry) = describe(&at.dir, &name, &at.real, Some(from_os(&name))) {
+            listed.push(Value::Object(entry));
         }
     }
-    let info = fs::metadata(real).map_err(|e| os(e, real))?;
+    let info = Stat(fstat(&at.dir).map_err(|errno| os(errno, &at.real))?);
     Ok(meta! {
-        "entries" => entries,
+        "entries" => listed,
         "mode" => info.mode(),
-        "mtime_ns" => mtime_ns(&info),
+        "mtime_ns" => info.mtime_ns(),
     })
 }
 
-/// `os.makedirs(path, mode, exist_ok=True)`: the directories above made as the umask allows,
-/// this one with `mode`, and no error if it is already a directory.
-fn makedirs(real: &Path, mode: u32) -> Result<(), Fail> {
-    if let Some(parent) = real.parent()
-        && !parent.as_os_str().is_empty()
-        && !parent.exists()
-    {
-        fs::create_dir_all(parent).map_err(|e| os(e, parent))?;
-    }
-    match fs::DirBuilder::new().mode(mode).create(real) {
-        Ok(()) => Ok(()),
-        Err(_) if real.is_dir() => Ok(()),
-        Err(error) => Err(os(error, real)),
-    }
-}
-
-/// Sets a path's times, following links; both `None` is "now", and one `None` keeps that
-/// time as it stands.
-fn utime(real: &Path, atime_ns: Option<i64>, mtime_ns_said: Option<i64>) -> Result<(), Fail> {
-    let path = c_path(real)?;
-    let done = if atime_ns.is_none() && mtime_ns_said.is_none() {
-        unsafe { libc::utimensat(libc::AT_FDCWD, path.as_ptr(), std::ptr::null(), 0) }
-    } else {
-        let info = fs::metadata(real).map_err(|e| os(e, real))?;
-        let atime = atime_ns.unwrap_or(info.atime() * 1_000_000_000 + info.atime_nsec());
-        let mtime = mtime_ns_said.unwrap_or(mtime_ns(&info));
-        let times = [timespec(atime), timespec(mtime)];
-        unsafe { libc::utimensat(libc::AT_FDCWD, path.as_ptr(), times.as_ptr(), 0) }
-    };
-    if done != 0 {
-        return Err(last(real));
-    }
-    Ok(())
-}
-
-fn timespec(ns: i64) -> libc::timespec {
-    libc::timespec {
-        tv_sec: ns.div_euclid(1_000_000_000) as libc::time_t,
-        tv_nsec: ns.rem_euclid(1_000_000_000) as _,
-    }
-}
-
-/// `read`: streams the file as `CHUNK`s on `Data`, then replies `{size, mode, mtime_ns}`.
-///
-/// The reply describes the file as it was when opened, whatever happens to it while it is
-/// being sent.
-pub fn read(
-    id: u64,
-    request: &Meta,
-    exports: &ExportTable,
-    outbox: &dyn Outbox,
-) -> Result<(), RemoteError> {
-    stream_file(id, &Request(request), exports, outbox).map_err(|fail| fail.into_remote(Op::Read))
-}
-
-fn stream_file(id: u64, m: &Request, t: &ExportTable, outbox: &dyn Outbox) -> Result<(), Fail> {
-    let real = m.real("path", t)?;
-    let mut file = File::open(&real).map_err(|e| os(e, &real))?;
-    let info = file.metadata().map_err(|e| os(e, &real))?;
+/// The file a [`Last::Referent`] walk reached, open for reading, what it was as it was opened,
+/// and its real path; `EISDIR` for a directory.
+pub(crate) fn open_read(at: Reached) -> Result<(File, Stat, String), RemoteError> {
+    let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    let fd = openat(&at.dir, at.name.as_os_str(), flags, Mode::empty())
+        .map_err(|errno| named(errno, &at.real))?;
+    let info = Stat(fstat(&fd).map_err(|errno| named(errno, &at.real))?);
     if info.is_dir() {
         // Python's `open` refuses a directory outright; read(2) would only say so later.
-        return Err(os(io::Error::from_raw_os_error(libc::EISDIR), &real));
+        return Err(named(Errno::EISDIR, &at.real));
     }
-    // Whole chunks of `CHUNK_SIZE` until the last, as Python's `read(CHUNK_SIZE)` gives them;
-    // each buffer sized for what the file is expected to still hold.
-    let mut left = info.size();
-    loop {
-        let want = left.clamp(1, CHUNK_SIZE as u64);
-        let mut chunk = Vec::with_capacity(want as usize);
-        (&mut file)
-            .take(CHUNK_SIZE as u64)
-            .read_to_end(&mut chunk)
-            .map_err(|e| os(e, &real))?;
-        if chunk.is_empty() {
-            break;
-        }
-        let whole = chunk.len() == CHUNK_SIZE;
-        left = left.saturating_sub(chunk.len() as u64);
-        outbox
-            .send(Frame::chunk(id, Stream::Data, chunk))
-            .map_err(|e| Fail::Os(RemoteError::new(libc::EIO, e.0)))?;
-        if !whole {
-            break;
-        }
-    }
-    let reply = meta! {
-        "size" => info.size(),
-        "mode" => info.mode(),
-        "mtime_ns" => mtime_ns(&info),
-    };
-    let _ = outbox.send(Frame::reply(id, reply, Vec::new()));
-    Ok(())
+    Ok((File::from(fd), info, at.real))
 }
 
 /// Distinguishes concurrent writers within one process: `--listen` serves every connection
@@ -419,208 +473,133 @@ fn stream_file(id: u64, m: &Request, t: &ExportTable, outbox: &dyn Outbox) -> Re
 /// writing the same path.
 static WRITERS: AtomicU64 = AtomicU64::new(0);
 
-/// `write`: a sink taking the file's content (the request's body first), replying with the
-/// written file's `stat` once the client sends `END`.
-///
-/// Content lands on a sibling temporary file that is renamed over the target, so a torn
-/// connection never leaves a half-written file behind. A symbolic link at the target is
-/// followed, matching the write the client already made to its own copy.
-pub fn write(
-    id: u64,
-    request: &Meta,
-    body: &[u8],
-    exports: &ExportTable,
-    outbox: Arc<dyn Outbox>,
-) -> Result<Box<dyn Sink>, RemoteError> {
-    let m = Request(request);
-    let mut writer =
-        FileWriter::open(&m, exports, id, outbox).map_err(|f| f.into_remote(Op::Write))?;
-    if !body.is_empty() {
-        writer.feed(Stream::Data, body)?;
-    }
-    Ok(Box::new(writer))
+/// Where a write lands beneath its export, as a [`Last::Landing`] walk reaches it: the directory
+/// holding the file it replaces, held open, and the file's name there. A symbolic link at the
+/// path is followed, inside the export alone as every link on the way is, matching the write
+/// the client already made to its own copy; the directories missing on the way are made.
+pub(crate) struct Landing {
+    dir: OwnedFd,
+    name: OsString,
+    /// Its real path, what an error about it names.
+    real: String,
 }
 
-struct FileWriter {
-    id: u64,
-    real: PathBuf,
-    temp: PathBuf,
-    mode: Option<i64>,
-    file: Option<File>,
-    outbox: Arc<dyn Outbox>,
-    done: bool,
-}
-
-impl FileWriter {
-    fn open(
-        m: &Request,
-        t: &ExportTable,
-        id: u64,
-        outbox: Arc<dyn Outbox>,
-    ) -> Result<FileWriter, Fail> {
-        let real = landing(m.real("path", t)?);
-        let mode = m.maybe_int("mode")?;
-        let parent = parent_of(&real);
-        fs::create_dir_all(&parent).map_err(|e| os(e, &parent))?;
-        let temp = sibling_temp(&real);
-        let file = File::create(&temp).map_err(|e| os(e, &temp))?;
-        Ok(FileWriter {
-            id,
-            real,
-            temp,
-            mode,
-            file: Some(file),
-            outbox,
-            done: false,
-        })
-    }
-
-    fn finish(&mut self) -> Result<Meta, Fail> {
-        drop(self.file.take());
-        let mode = match self.mode {
-            Some(mode) => Some(mode as u32),
-            None => fs::metadata(&self.real).ok().map(|i| i.mode()),
-        };
-        if let Some(mode) = mode {
-            fs::set_permissions(&self.temp, fs::Permissions::from_mode(mode & 0o7777))
-                .map_err(|e| os(e, &self.temp))?;
+impl Landing {
+    /// The landing a [`Last::Landing`] walk reached.
+    pub(crate) fn at(at: Reached) -> Landing {
+        Landing {
+            dir: at.dir,
+            name: at.name,
+            real: at.real,
         }
-        fs::rename(&self.temp, &self.real).map_err(|e| os(e, &self.temp))?;
-        describe(&self.real, None)
     }
 
-    fn abort(&mut self) {
-        drop(self.file.take());
-        let _ = fs::remove_file(&self.temp);
-    }
-}
-
-impl Sink for FileWriter {
-    fn feed(&mut self, _stream: Stream, body: &[u8]) -> Result<(), RemoteError> {
-        let Some(file) = self.file.as_mut() else {
-            return Ok(());
-        };
-        file.write_all(body)
-            .map_err(|e| RemoteError::from_io(&e, Some(&from_os(self.temp.as_os_str()))))
-    }
-
-    fn end(&mut self, _stream: Stream) -> Result<(), RemoteError> {
-        if self.done {
-            return Ok(());
-        }
-        self.done = true;
-        match self.finish() {
-            Ok(reply) => {
-                let _ = self.outbox.send(Frame::reply(self.id, reply, Vec::new()));
-                Ok(())
-            }
-            Err(fail) => {
-                self.abort();
-                Err(fail.into_remote(Op::Write))
+    /// A temporary file of its own beside the landing, `<name>.hmz-<pid>-<n>.tmp`, made where
+    /// nothing is (`n` is unique within this process): its name, and the file, open to write.
+    pub(crate) fn spare(&self) -> Result<(OsString, File), RemoteError> {
+        let flags =
+            OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        loop {
+            let seq = WRITERS.fetch_add(1, Ordering::Relaxed);
+            let mut temp = self.name.clone();
+            temp.push(format!(".hmz-{}-{seq}.tmp", std::process::id()));
+            match openat(
+                &self.dir,
+                temp.as_os_str(),
+                flags,
+                Mode::from_bits_truncate(0o666),
+            ) {
+                Ok(fd) => return Ok((temp, File::from(fd))),
+                Err(Errno::EEXIST) => continue,
+                Err(errno) => return Err(named(errno, &self.beside(&temp))),
             }
         }
     }
 
-    fn is_done(&self) -> bool {
-        self.done
-    }
-
-    fn shutdown(&mut self) {
-        if self.file.is_some() {
-            self.abort();
-        }
-    }
-}
-
-impl Drop for FileWriter {
-    fn drop(&mut self) {
-        self.shutdown();
-    }
-}
-
-/// Where a write to `real` lands: the file a symbolic link there names, else `real` itself.
-pub(crate) fn landing(real: PathBuf) -> PathBuf {
-    if fs::symlink_metadata(&real).is_ok_and(|i| i.file_type().is_symlink()) {
-        realpath(&real)
-    } else {
-        real
-    }
-}
-
-/// The directory `real` is in, `/` for a path with none.
-pub(crate) fn parent_of(real: &Path) -> PathBuf {
-    match real.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
-        _ => PathBuf::from("/"),
-    }
-}
-
-/// A fresh temporary sibling of `real`, `<real>.hmz-<pid>-<n>.tmp`, that content lands on
-/// before it is renamed over `real`; `n` is unique within this process.
-pub(crate) fn sibling_temp(real: &Path) -> PathBuf {
-    let seq = WRITERS.fetch_add(1, Ordering::Relaxed);
-    let mut temp = OsString::from(real.as_os_str());
-    temp.push(format!(".hmz-{}-{seq}.tmp", std::process::id()));
-    PathBuf::from(temp)
-}
-
-/// `os.path.realpath`, not strict: every symbolic link on the way followed, and what does not
-/// exist (or loops) kept as it is spelled.
-fn realpath(path: &Path) -> PathBuf {
-    let mut resolved = PathBuf::from("/");
-    let mut pending: Vec<OsString> = components(path);
-    pending.reverse();
-    let mut hops = 0;
-    while let Some(part) = pending.pop() {
-        match part.as_bytes() {
-            b"." => {}
-            b".." => {
-                resolved.pop();
+    /// Lands `file`, written as the temporary `temp`: gives it `mode`, else the mode of the
+    /// file it replaces, and `mtime_ns` where given, and renames it over the landing; a
+    /// temporary that cannot land is removed. What the landing is now.
+    pub(crate) fn commit(
+        &self,
+        temp: &OsStr,
+        file: File,
+        mode: Option<u32>,
+        mtime_ns: Option<i64>,
+    ) -> Result<Stat, RemoteError> {
+        let failed = |errno: Errno| named(errno, &self.beside(temp));
+        let mode = mode.or_else(|| {
+            fstatat(
+                &self.dir,
+                self.name.as_os_str(),
+                AtFlags::AT_SYMLINK_NOFOLLOW,
+            )
+            .ok()
+            .map(|info| Stat(info).mode())
+        });
+        let landed = (|| {
+            if let Some(mode) = mode {
+                fchmod(
+                    &file,
+                    Mode::from_bits_truncate((mode & 0o7777) as libc::mode_t),
+                )?;
             }
-            _ => {
-                let next = resolved.join(&part);
-                match fs::read_link(&next) {
-                    Ok(target) if hops < 40 => {
-                        hops += 1;
-                        if target.is_absolute() {
-                            resolved = PathBuf::from("/");
-                        }
-                        let mut more = components(&target);
-                        more.reverse();
-                        pending.extend(more);
-                    }
-                    _ => resolved = next,
-                }
+            if mtime_ns.is_some() {
+                futimens(&file, &TimeSpec::UTIME_OMIT, &or_kept(mtime_ns))?;
             }
+            drop(file);
+            renameat(&self.dir, temp, &self.dir, self.name.as_os_str())
+        })();
+        if let Err(errno) = landed {
+            self.discard(temp);
+            return Err(failed(errno));
         }
+        fstatat(
+            &self.dir,
+            self.name.as_os_str(),
+            AtFlags::AT_SYMLINK_NOFOLLOW,
+        )
+        .map(Stat)
+        .map_err(|errno| named(errno, &self.real))
     }
-    resolved
-}
 
-fn components(path: &Path) -> Vec<OsString> {
-    path.as_os_str()
-        .as_bytes()
-        .split(|b| *b == b'/')
-        .filter(|s| !s.is_empty())
-        .map(|s| OsString::from_vec(s.to_vec()))
-        .collect()
+    /// Removes the temporary `temp`, which was not landed.
+    pub(crate) fn discard(&self, temp: &OsStr) {
+        let _ = unlinkat(&self.dir, temp, UnlinkatFlags::NoRemoveDir);
+    }
+
+    /// The temporary `temp` beside the landing, open to read.
+    pub(crate) fn reopen(&self, temp: &OsStr) -> Result<File, RemoteError> {
+        let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        openat(&self.dir, temp, flags, Mode::empty())
+            .map(File::from)
+            .map_err(|errno| named(errno, &self.beside(temp)))
+    }
+
+    /// A temporary's real path, for what an error about it names.
+    pub(crate) fn beside(&self, temp: &OsStr) -> String {
+        let name = from_os(&self.name);
+        let at = self.real.strip_suffix(name.as_str()).unwrap_or(&self.real);
+        format!("{at}{}", from_os(temp))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::io::Write;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+    use std::path::Path;
 
-    use crate::proto::{Kind, ProtocolError};
+    use serde_json::json;
 
-    #[derive(Default)]
-    struct Caught(Mutex<Vec<Frame>>);
-
-    impl Outbox for Caught {
-        fn send(&self, frame: Frame) -> Result<(), ProtocolError> {
-            self.0.lock().unwrap().push(frame);
-            Ok(())
-        }
+    /// Writes `data` where a write of `path` lands, as `fs.write` and S3 do.
+    fn land(t: &ExportTable, path: &str, data: &[u8], mode: Option<u32>) -> Stat {
+        let landing = Landing::at(t.walk(path, Last::Landing).unwrap());
+        let (temp, mut file) = landing.spare().unwrap();
+        file.write_all(data).unwrap();
+        landing.commit(&temp, file, mode, None).unwrap()
     }
 
     fn table(real: &Path) -> ExportTable {
@@ -630,6 +609,10 @@ mod tests {
 
     fn req(pairs: Value) -> Meta {
         pairs.as_object().unwrap().clone()
+    }
+
+    fn mtime_ns(info: &fs::Metadata) -> i64 {
+        info.mtime() * 1_000_000_000 + info.mtime_nsec()
     }
 
     #[test]
@@ -769,57 +752,20 @@ mod tests {
     }
 
     #[test]
-    fn reads_in_chunks() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("big"), vec![7u8; CHUNK_SIZE + 10]).unwrap();
-        let t = table(dir.path());
-        let caught = Caught::default();
-        read(4, &req(serde_json::json!({"path": "/w/big"})), &t, &caught).unwrap();
-        let frames = caught.0.lock().unwrap();
-        assert_eq!(frames.len(), 3);
-        assert_eq!(frames[0].body.len(), CHUNK_SIZE);
-        assert_eq!(frames[1].body.len(), 10);
-        assert_eq!(frames[2].kind, Kind::Rsp);
-        assert_eq!(frames[2].meta["size"], CHUNK_SIZE as u64 + 10);
-        let dir_read = read(5, &req(serde_json::json!({"path": "/w"})), &t, &caught).unwrap_err();
-        assert_eq!(dir_read.errno, libc::EISDIR);
-    }
-
-    #[test]
-    fn writes_through_a_temporary_and_a_link() {
+    fn writes_land_through_a_temporary_and_a_link() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("old"), b"x").unwrap();
         fs::set_permissions(dir.path().join("old"), fs::Permissions::from_mode(0o640)).unwrap();
-        std::os::unix::fs::symlink("deep/new", dir.path().join("link")).unwrap();
+        symlink("deep/new", dir.path().join("link")).unwrap();
         let t = table(dir.path());
-        let caught = Arc::new(Caught::default());
-        let mut sink = write(
-            1,
-            &req(serde_json::json!({"path": "/w/old", "mode": null})),
-            b"ab",
-            &t,
-            caught.clone(),
-        )
-        .unwrap();
-        sink.feed(Stream::Data, b"cd").unwrap();
-        sink.end(Stream::Data).unwrap();
-        assert!(sink.is_done());
+        assert_eq!(land(&t, "/w/old", b"abcd", None).size(), 4);
         assert_eq!(fs::read(dir.path().join("old")).unwrap(), b"abcd");
         assert_eq!(
             fs::metadata(dir.path().join("old")).unwrap().mode() & 0o7777,
             0o640
         );
-        assert_eq!(caught.0.lock().unwrap()[0].meta["size"], 4);
 
-        let mut sink = write(
-            2,
-            &req(serde_json::json!({"path": "/w/link", "mode": 0o600})),
-            b"",
-            &t,
-            caught.clone(),
-        )
-        .unwrap();
-        sink.end(Stream::Data).unwrap();
+        land(&t, "/w/link", b"", Some(0o600));
         assert!(dir.path().join("deep/new").is_file());
         assert!(
             fs::symlink_metadata(dir.path().join("link"))
@@ -827,21 +773,141 @@ mod tests {
                 .file_type()
                 .is_symlink()
         );
-
-        let mut torn = write(
-            3,
-            &req(serde_json::json!({"path": "/w/torn"})),
-            b"zz",
-            &t,
-            caught.clone(),
-        )
-        .unwrap();
-        torn.shutdown();
         let left: Vec<_> = fs::read_dir(dir.path())
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
         assert!(!left.iter().any(|n| n.to_string_lossy().ends_with(".tmp")));
-        assert!(!dir.path().join("torn").exists());
+    }
+
+    /// Everything under `dir`, links not followed: each path below it, its kind, mode, times
+    /// and content.
+    fn snapshot(dir: &Path) -> BTreeMap<String, (u32, i64, Vec<u8>)> {
+        let mut seen = BTreeMap::new();
+        let mut pending = vec![dir.to_path_buf()];
+        while let Some(at) = pending.pop() {
+            let info = fs::symlink_metadata(&at).unwrap();
+            let body = if info.is_dir() {
+                pending.extend(fs::read_dir(&at).unwrap().map(|e| e.unwrap().path()));
+                Vec::new()
+            } else {
+                fs::read(&at).unwrap()
+            };
+            seen.insert(
+                at.display().to_string(),
+                (info.mode(), mtime_ns(&info), body),
+            );
+        }
+        seen
+    }
+
+    /// An export holding links out of it, absolute and relative: what would go through them is
+    /// refused before anything is done, and the directory they name is left as it was, while
+    /// links that stay inside the export lead on, however they are spelled.
+    #[test]
+    fn links_out_of_an_export_lead_nowhere() {
+        let base = tempfile::tempdir().unwrap();
+        let (w, outside) = (base.path().join("w"), base.path().join("outside"));
+        fs::create_dir_all(w.join("sub")).unwrap();
+        fs::create_dir_all(outside.join("keep")).unwrap();
+        fs::write(outside.join("secret"), b"secret").unwrap();
+        fs::write(w.join("f"), b"f").unwrap();
+        fs::write(w.join("sub/g"), b"g").unwrap();
+        symlink(&outside, w.join("out")).unwrap();
+        symlink("../outside", w.join("up")).unwrap();
+        symlink("sub", w.join("in")).unwrap();
+        symlink(w.join("sub"), w.join("inabs")).unwrap();
+        let before = snapshot(&outside);
+        let t = table(&w);
+        let go = |op, v: Value| run(op, &req(v), &t);
+        let out = |result: Result<Meta, RemoteError>| result.unwrap_err().errno;
+        for via in ["/w/out", "/w/up"] {
+            let at = |name: &str| format!("{via}/{name}");
+            assert_eq!(
+                out(go(Op::Stat, json!({"path": at("secret")}))),
+                libc::EXDEV
+            );
+            assert_eq!(out(go(Op::Listdir, json!({"path": via}))), libc::EXDEV);
+            // Where a read or a write would land.
+            for last in [Last::Referent, Last::Landing] {
+                let walked = t.walk(&at("new"), last).err().unwrap();
+                assert_eq!(walked.errno, libc::EXDEV);
+            }
+            for (op, request) in [
+                (Op::Mkdir, json!({"path": at("made")})),
+                (Op::Mkdir, json!({"path": at("a/b"), "parents": true})),
+                (Op::Mkdir, json!({"path": via, "parents": true})),
+                (Op::Symlink, json!({"target": "x", "path": at("l")})),
+                (Op::Unlink, json!({"path": at("secret")})),
+                (Op::Rmdir, json!({"path": at("keep")})),
+                (Op::Rename, json!({"src": "/w/f", "dst": at("f")})),
+                (Op::Rename, json!({"src": at("secret"), "dst": "/w/taken"})),
+                (Op::Link, json!({"src": "/w/f", "dst": at("h")})),
+                (Op::Link, json!({"src": at("secret"), "dst": "/w/h"})),
+                (Op::Chmod, json!({"path": at("secret"), "mode": 0o777})),
+                (Op::Truncate, json!({"path": at("secret"), "size": 0})),
+                (Op::Utime, json!({"path": at("secret")})),
+            ] {
+                assert_eq!(out(go(op, request.clone())), libc::EXDEV, "{request}");
+            }
+        }
+        assert_eq!(snapshot(&outside), before);
+        // The links are the export's own entries, as any other.
+        assert_eq!(
+            go(Op::Stat, json!({"path": "/w/out"})).unwrap()["kind"],
+            "link"
+        );
+        go(Op::Unlink, json!({"path": "/w/up"})).unwrap();
+        assert_eq!(snapshot(&outside), before);
+
+        for via in ["/w/in", "/w/inabs"] {
+            let g = go(Op::Stat, json!({"path": format!("{via}/g")})).unwrap();
+            assert_eq!(g["size"], 1);
+        }
+        land(&t, "/w/in/new", b"n", None);
+        go(Op::Rename, json!({"src": "/w/f", "dst": "/w/in/f"})).unwrap();
+        go(Op::Link, json!({"src": "/w/in/f", "dst": "/w/inabs/h"})).unwrap();
+        assert_eq!(fs::read(w.join("sub/new")).unwrap(), b"n");
+        let (f, h) = (w.join("sub/f"), w.join("sub/h"));
+        assert_eq!(
+            fs::metadata(f).unwrap().ino(),
+            fs::metadata(h).unwrap().ino()
+        );
+    }
+
+    /// `link`, `chmod` and `utime` cannot say whether they mean a final link or what it names:
+    /// a link there is refused, and neither the link nor what it names changes.
+    #[test]
+    fn a_final_link_is_refused_where_the_request_cannot_say() {
+        let dir = tempfile::tempdir().unwrap();
+        let (f, l) = (dir.path().join("f"), dir.path().join("l"));
+        fs::write(&f, b"f").unwrap();
+        fs::set_permissions(&f, fs::Permissions::from_mode(0o640)).unwrap();
+        symlink("f", &l).unwrap();
+        let t = table(dir.path());
+        let go = |op, v: Value| run(op, &req(v), &t);
+        let stamps = || {
+            let (file, link) = (fs::metadata(&f).unwrap(), fs::symlink_metadata(&l).unwrap());
+            (file.mode(), mtime_ns(&file), mtime_ns(&link))
+        };
+        let before = stamps();
+        for (op, request) in [
+            (Op::Link, json!({"src": "/w/l", "dst": "/w/h"})),
+            (Op::Chmod, json!({"path": "/w/l", "mode": 0o600})),
+            (
+                Op::Utime,
+                json!({"path": "/w/l", "mtime_ns": 1_000_000_000}),
+            ),
+            (Op::Utime, json!({"path": "/w/l"})),
+        ] {
+            let refused = go(op, request.clone()).unwrap_err();
+            assert_eq!(refused.errno, libc::EOPNOTSUPP, "{request}");
+        }
+        assert_eq!(stamps(), before);
+        assert!(fs::symlink_metadata(dir.path().join("h")).is_err());
+        // What the link names, asked for by its own name, is linked.
+        go(Op::Link, json!({"src": "/w/f", "dst": "/w/h"})).unwrap();
+        let h = fs::symlink_metadata(dir.path().join("h")).unwrap();
+        assert_eq!(h.ino(), fs::metadata(&f).unwrap().ino());
     }
 }

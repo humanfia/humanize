@@ -921,10 +921,6 @@ fn paths_are_spelled_as_pythons_os_path() {
     assert_eq!(normpath("a/../../b"), "../b");
     assert_eq!(normpath("//a"), "//a");
     assert_eq!(normpath("///a"), "/a");
-    assert_eq!(dirname("/a/b"), "/a");
-    assert_eq!(dirname("/a"), "/");
-    assert_eq!(dirname("a"), "");
-    assert_eq!(dirname("/a//b"), "/a");
     assert_eq!(join("/a", "b"), "/a/b");
     assert_eq!(join("/a/", "/b"), "/b");
     assert!(covers("/a", "/a") && covers("/a", "/a/b") && covers("/a/", "/a/b"));

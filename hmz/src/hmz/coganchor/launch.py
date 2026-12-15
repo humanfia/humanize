@@ -161,7 +161,7 @@ def spawnable(argv: Sequence[str]) -> list[str]:
         spec["cog"] = cog
     # The controller this process reaches, whatever the spawned process's environment says:
     # an SDK may hand it another `TMPDIR`, or none.
-    from hmz import machine
+    from hmz.places import machine
 
     spec["machine"] = str(machine())
     return [sys.executable, "-m", "hmz.coganchor.launch", json.dumps(spec)]
@@ -665,9 +665,9 @@ def main(argv: Sequence[str]) -> int:
     (spec,) = argv
     said = json.loads(spec)
     if isinstance(at := said.get("machine"), str):
-        import hmz
+        from hmz import places
 
-        hmz._INSTEAD["machine"] = Path(at)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        places._INSTEAD["machine"] = Path(at)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     cog = said.get("cog")
     if cog is not None and "token-file" in cog:
         # Named by the file :func:`spawnable` kept it in; the controller is told the secret

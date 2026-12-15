@@ -20,7 +20,8 @@ from typing import cast
 
 from packaging.version import InvalidVersion, Version
 
-from hmz import atomic, machine
+from hmz import atomic
+from hmz.places import machine
 
 __all__ = ["SOURCE", "STALE", "WHENCE", "fetch", "latest", "newer", "refresh", "where"]
 

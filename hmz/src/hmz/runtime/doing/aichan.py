@@ -26,7 +26,6 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 import pydantic
 
-from hmz import machine
 from hmz.flows import (
     Permission,
     ReflectiveCommand,
@@ -35,6 +34,7 @@ from hmz.flows import (
     deny,
     read_only,
 )
+from hmz.places import machine
 
 if TYPE_CHECKING:
     import socket

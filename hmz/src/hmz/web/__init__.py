@@ -41,7 +41,7 @@ _PORTS = range(1, 65536)
 
 def _port_file() -> Path:
     """`<state>/web-port`, the port the last `hmz web` of this home listened on."""
-    from hmz import state
+    from hmz.places import state
 
     return state() / "web-port"
 
@@ -193,7 +193,7 @@ def serve(
         _keeps(site.port)
         shown(site.address)
         if opened is not None:
-            from hmz import machine
+            from hmz.places import machine
 
             page = machine() / f"web-{site.port}.html"
             # Before it is written: one stopped while writing it leaves none behind either.

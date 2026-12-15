@@ -21,7 +21,7 @@ In ten minutes, you install `hmz`, chat with a coding agent, install a flow, and
 Install `hmz`:
 
 ```sh
-uv tool install hmz
+uv tool install --python '>=3.13' hmz
 ```
 
 Verify the installation:

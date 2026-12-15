@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cli, config, where
+from hmz import cli, where
 from hmz.coganchor.fence import BWRAP, able
+from hmz.places import config
 from hmz.reach import local
 from hmz.sdk import Refused
 from hmz.sdk.client import Client

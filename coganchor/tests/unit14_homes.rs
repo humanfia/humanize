@@ -14,6 +14,8 @@ use coganchor::cog::homes::{BACK, Home, Options, SCRIPT, Virtual, build_with, wo
 use coganchor::cog::mergers;
 use serde_json::{Value, json};
 
+mod common;
+
 fn s(one: &str) -> String {
     one.to_owned()
 }
@@ -1174,8 +1176,8 @@ fn codex_rules_link_the_users_own_and_write_humanizes_beside() {
 
 fn shim(root: &Path, name: &str, body: &str) {
     let path = root.join("bin").join(name);
-    write(&path, &format!("#!/bin/sh\n{body}\n"));
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir_all(path.parent().expect("a parent")).expect("made");
+    common::write_executable(&path, &format!("#!/bin/sh\n{body}\n"));
 }
 
 fn incompatible_cp(root: &Path) {

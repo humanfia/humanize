@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-from hmz import data, here
+from hmz.places import data, here
 from hmz.runtime.envdriving.finding import Installed, record, verses
 from hmz.runtime.flowing.manifest import (
     FILE,
@@ -112,9 +112,7 @@ def user() -> Path:
 
 def builtin() -> Path:
     """Humanize's own harness drivers, shipped in the package: one not there holds none."""
-    import hmz
-
-    return Path(hmz.__file__).parent / "harnessdrivers" / "builtin"
+    return Path(__file__).parents[2] / "harnessdrivers" / "builtin"
 
 
 def places() -> list[tuple[Origin, Path, str]]:

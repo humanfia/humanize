@@ -16,7 +16,7 @@ import pytest
 import yaml
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from hmz import state
+from hmz.places import state
 from hmz.web import is_origin, kept_port, serve
 from tests.integration.doubles_daemon import WAITS, written
 from tests.integration.doubles_web import PATIENCE, Browser, served
