@@ -14,7 +14,6 @@ of its topic, or of the page's node tests lists that document.
 from __future__ import annotations
 
 import ast
-import json
 import re
 from functools import cache
 from pathlib import Path
@@ -29,8 +28,10 @@ ROOT = Path(__file__).resolve().parents[3]
 #: The tests of every topic, and the doubles they share.
 HERE = Path(__file__).parent
 
-#: The workflow that holds the filters, and the shards the `tests` job runs them in.
+#: The workflow that holds the filters, and the file that holds the shards the `tests` job runs
+#: them in.
 SUITE = ROOT / ".github/workflows/suite.yml"
+SHARDS = ROOT / ".github/test-shards.yml"
 
 #: The topics, as `hmz/tests/integration/test_<topic>_*.py` names them.
 TOPICS = tuple(sorted({p.name.split("_")[1] for p in HERE.glob("test_*_*.py")}))
@@ -212,11 +213,9 @@ def test_every_topic_has_a_filter_and_every_filter_a_topic() -> None:
 
 
 def test_every_suite_runs_in_one_shard() -> None:
-    written = re.search(
-        r"""'(\[\[".*?\]\]) as \$shards""", SUITE.read_text(), re.DOTALL
-    )
-    assert written, "suite.yml names no shards"
-    shards = cast("list[list[str]]", json.loads(written.group(1)))
+    shards = yaml.safe_load(SHARDS.read_text())["shards"]
+    # `plan` reads a shard's suites as the keys of a map of their times.
+    assert all(isinstance(shard, dict) for shard in shards), "a shard is not a map"
     placed = [suite for shard in shards for suite in shard]
 
     assert sorted(placed) == sorted({"unit", *TOPICS})

@@ -185,6 +185,20 @@ struct State {
     ledger: Option<Ledger>,
 }
 
+impl Root {
+    /// Makes `local` a directory beneath this root and returns it held open.
+    pub(super) fn make_directory(&self, local: &Path) -> io::Result<OwnedFd> {
+        let local = from_path(local);
+        self.make_dirs(&local).map_err(|why| {
+            if escapes(&why) {
+                io::Error::other(format!("{local} leads out of the mirror"))
+            } else {
+                why
+            }
+        })
+    }
+}
+
 /// The mirror one turn works in.
 pub struct ShadowTree {
     remote: Arc<dyn Remote>,
@@ -269,14 +283,7 @@ impl ShadowTree {
     /// it held open: the one an agent is started in, made before anything may be asked, and
     /// entered by its descriptor. Never out of the mirror.
     pub fn make_directory(&self, local: &Path) -> io::Result<OwnedFd> {
-        let local = from_path(local);
-        self.root.make_dirs(&local).map_err(|why| {
-            if escapes(&why) {
-                io::Error::other(format!("{local} leads out of the mirror"))
-            } else {
-                why
-            }
-        })
+        self.root.make_directory(local)
     }
 
     /// Returns the followed name. Only creation may accept an absent final entry.
