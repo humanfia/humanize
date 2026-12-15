@@ -22,6 +22,11 @@
 //! can pass signals on to the program and collect orphans. The wrapper outside waits for
 //! bubblewrap and knows the relay only by the outer PID bubblewrap reports.
 //!
+//! No fence holds a capability. bubblewrap drops them all for a caller who is not root, but
+//! keeps a caller of uid 0 its own unless told otherwise, so every fence tells it to drop them
+//! all, and the relay refuses to start the program where any is left. What the relay says as it
+//! refuses is said back on a pipe, for the wrapper to refuse the fence with.
+//!
 //! Where the network is cut the program gets a network namespace of its own, whose loopback is
 //! the only interface it has; what still has to cross that edge -- the proxy that is the one
 //! way out, and a port a CLI serves itself to its driver at -- is carried across it by
@@ -43,6 +48,7 @@ use crate::fence::policy::{NONE, PROC, READ, under};
 
 const PID_NAMESPACE: [&str; 2] = ["--unshare-pid", "--as-pid-1"];
 const PROCFS: [&str; 2] = ["--proc", PROC];
+const NO_CAPABILITIES: [&str; 2] = ["--cap-drop", "ALL"];
 
 /// Where `bwrap` is looked for where it is not on the `PATH`.
 pub const PLACES: [&str; 3] = ["/usr/bin/bwrap", "/usr/local/bin/bwrap", "/bin/bwrap"];
@@ -64,36 +70,151 @@ fn runnable(path: &Path) -> bool {
         .is_ok_and(|held| held.is_file() && held.permissions().mode() & 0o111 != 0)
 }
 
-/// Whether bubblewrap starts here, cutting the network too where `net`; asked of it once.
+/// Whether bubblewrap holds a fence here, cutting the network too where `net`; asked of it
+/// once.
 ///
-/// By starting it: a `bwrap` that is installed is not one that starts, on a kernel that lends
-/// no unprivileged user namespace, in a container whose seccomp profile refuses one, or inside
-/// a fence already -- Landlock forbids the mounts it is made of.
+/// By putting one up, around the relay a fence's program is started beneath: a `bwrap` that
+/// is installed is not one that starts, on a kernel that lends no unprivileged user namespace,
+/// in a container whose seccomp profile refuses one, or inside a fence already -- Landlock
+/// forbids the mounts it is made of. Nor does one older than 0.2.0, which knows neither
+/// `--as-pid-1` nor `--cap-drop`. And one that starts but leaves its fence a capability, as it
+/// does a caller of uid 0 that may not drop them, holds nothing: the relay starts nothing
+/// there, and says why ([`refused`]).
 pub fn available(net: bool) -> bool {
-    static FS: OnceLock<bool> = OnceLock::new();
-    static NET: OnceLock<bool> = OnceLock::new();
-    *(if net { &NET } else { &FS }).get_or_init(|| cfg!(target_os = "linux") && probe(net))
+    held(net).is_ok()
 }
 
-fn probe(net: bool) -> bool {
-    let Some(bwrap) = program() else {
-        return false;
+/// Why bubblewrap, which starts here, holds no fence: what the relay said as it refused to
+/// start anything in the one [`available`] put up. `None` where it holds one, or does not start.
+pub fn refused(net: bool) -> Option<&'static str> {
+    held(net).as_ref().err()?.as_deref()
+}
+
+/// What putting a fence up here came to, for each of `net`: nothing, or what the relay said.
+fn held(net: bool) -> &'static Result<(), Option<String>> {
+    static FS: OnceLock<Result<(), Option<String>>> = OnceLock::new();
+    static NET: OnceLock<Result<(), Option<String>>> = OnceLock::new();
+    (if net { &NET } else { &FS }).get_or_init(|| probe(net))
+}
+
+#[cfg(target_os = "linux")]
+fn probe(net: bool) -> Result<(), Option<String>> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+
+    let (Some(bwrap), Ok(relay)) = (program(), crate::transport::ship::myself()) else {
+        return Err(None);
     };
+    let (heard, report) = report_pipe().map_err(|_| None)?;
+    let told = report.as_raw_fd();
     let mut line = std::process::Command::new(&bwrap);
     line.args(["--ro-bind", "/", "/", "--die-with-parent"])
         .args(PID_NAMESPACE)
-        .args(PROCFS);
+        .args(PROCFS)
+        .args(NO_CAPABILITIES);
     if net {
         line.arg("--unshare-net");
     }
     line.arg("--")
-        .arg(&bwrap)
-        .arg("--version")
+        .args(relay_line(
+            &relay,
+            told,
+            None,
+            &[bwrap.clone().into_os_string(), "--version".into()],
+        ))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .process_group(0);
+    // SAFETY: fcntl is async-signal-safe.
+    unsafe {
+        line.pre_exec(move || {
+            // Only this child may inherit the descriptor the relay says why on.
+            if libc::fcntl(told, libc::F_SETFD, 0) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let ran = {
+        let _forking = crate::fence::seat::forking();
+        line.spawn()
+    }
+    .and_then(|mut child| {
+        use nix::errno::Errno;
+        use nix::sys::signal::{Signal, killpg};
+        use nix::sys::wait::{Id, WaitPidFlag, waitid};
+
+        // What bubblewrap left in its group ends with it -- one that dies putting a fence up
+        // can leave the namespace it was making behind, blocked for good -- before it is
+        // collected, while the group's number is still its own.
+        let pid = nix::unistd::Pid::from_raw(child.id() as libc::pid_t);
+        let ended = WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT;
+        while waitid(Id::Pid(pid), ended) == Err(Errno::EINTR) {}
+        let _ = killpg(pid, Signal::SIGKILL);
+        child.wait()
+    });
+    drop(report);
+    let why =
+        refusal(heard).map_err(|why| Some(format!("cannot read what the relay said: {why}")))?;
+    if !why.is_empty() {
+        return Err(Some(why));
+    }
+    match ran {
+        Ok(status) if status.success() => Ok(()),
+        _ => Err(None),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn probe(_: bool) -> Result<(), Option<String>> {
+    Err(None)
+}
+
+/// The relay, as bubblewrap is told to start it: `relay` saying why it starts nothing on
+/// `report`, carrying loopback through `through` where the network is cut, and starting `argv`.
+#[cfg(target_os = "linux")]
+fn relay_line(
+    relay: &Path,
+    report: RawFd,
+    through: Option<&str>,
+    argv: &[OsString],
+) -> Vec<OsString> {
+    let mut said: Vec<OsString> = vec![
+        relay.into(),
+        "internal".into(),
+        "fence".into(),
+        "--report".into(),
+        report.to_string().into(),
+        "--relay".into(),
+    ];
+    said.extend(through.map(OsString::from));
+    said.push("--".into());
+    said.extend(argv.iter().cloned());
+    said
+}
+
+/// A pipe for the relay to say why it starts nothing on: the end read, and the end it writes.
+/// Neither blocks: what is read is read once bubblewrap has ended, and a bubblewrap that dies
+/// putting a fence up can leave the namespace it was making behind, blocked for good, holding
+/// a copy of the other end.
+#[cfg(target_os = "linux")]
+fn report_pipe() -> nix::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
+    use nix::fcntl::OFlag;
+    nix::unistd::pipe2(OFlag::O_CLOEXEC | OFlag::O_NONBLOCK)
+}
+
+/// What the relay said on `heard` by the time bubblewrap ended: all it says, having ended
+/// first, read as far as there is anything to read.
+#[cfg(target_os = "linux")]
+fn refusal(heard: std::os::fd::OwnedFd) -> io::Result<String> {
+    use std::io::Read;
+
+    let mut held = Vec::new();
+    match std::fs::File::from(heard).read_to_end(&mut held) {
+        Err(why) if why.kind() != io::ErrorKind::WouldBlock => Err(why),
+        _ => Ok(String::from_utf8_lossy(&held).into_owned()),
+    }
 }
 
 /// Refuse a missing carve-out, or one whose host path cannot name the same entry in
@@ -350,6 +471,7 @@ pub fn command(
         info.to_string().into(),
     ];
     said.extend(PID_NAMESPACE.map(OsString::from));
+    said.extend(NO_CAPABILITIES.map(OsString::from));
     if !fence.online {
         said.push("--unshare-net".into());
     }
@@ -417,23 +539,22 @@ pub(crate) fn put_up(
     } else {
         None
     };
-    let ours = std::env::current_exe().map_err(|why| spelled(&why))?;
-    let mut inner: Vec<OsString> = vec![
-        ours.as_os_str().into(),
-        "internal".into(),
-        "fence".into(),
-        "--relay".into(),
-    ];
+    let ours = crate::transport::ship::myself().map_err(|why| spelled(&why))?;
     let mut walled = walled.granting(&[ours.to_string_lossy().into_owned()], &[], &[], &[]);
     let mut bridges = Vec::new();
     if let (Some(port), Some(through)) = (port, &through) {
         walled = walled.granting(&[], std::slice::from_ref(&through.path), &[], &[]);
         bridges =
             relay::outside(&through.path, port, &fence.listen).map_err(|why| spelled(&why))?;
-        inner.push(through.path.clone().into());
     }
-    inner.push("--".into());
-    inner.extend(argv.iter().cloned());
+    // What the relay says why it starts nothing on, read once bubblewrap has ended.
+    let (heard, report) = report_pipe().map_err(|errno| spelled(&errno.into()))?;
+    let inner = relay_line(
+        &ours,
+        report.as_raw_fd(),
+        through.as_ref().map(|one| one.path.as_str()),
+        argv,
+    );
     // Do not resolve host PIDs or hand bubblewrap a descriptor for the host's procfs,
     // even through a link.
     let written: Vec<_> = walled
@@ -448,7 +569,8 @@ pub(crate) fn put_up(
     reached.retain(|(at, _)| !under(at, PROC));
     let (info, said) =
         nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC).map_err(|errno| spelled(&errno.into()))?;
-    let handed: Vec<RawFd> = std::iter::once(said.as_raw_fd())
+    let handed: Vec<RawFd> = [said.as_raw_fd(), report.as_raw_fd()]
+        .into_iter()
         .chain(
             reached
                 .iter()
@@ -474,7 +596,7 @@ pub(crate) fn put_up(
     unsafe {
         command.pre_exec(move || {
             blocked.thread_block()?;
-            // Only this child may inherit the mount descriptors and info pipe.
+            // Only this child may inherit the mount descriptors and both pipes.
             for fd in &handed {
                 if libc::fcntl(*fd, libc::F_SETFD, 0) < 0 {
                     return Err(std::io::Error::last_os_error());
@@ -487,6 +609,7 @@ pub(crate) fn put_up(
     let spawned = command.spawn();
     drop(forking);
     drop(said);
+    drop(report);
     drop(reached);
     let child = match spawned {
         Ok(child) => child,
@@ -509,6 +632,11 @@ pub(crate) fn put_up(
     }
     drop(proxy);
     drop(through);
+    // A relay that started nothing said why: no fence was put up, and whoever asked says so.
+    let why = refusal(heard).map_err(|why| format!("cannot read what the relay said: {why}"))?;
+    if !why.is_empty() {
+        return Err(why);
+    }
     // A `bwrap` that never said it started the program put no fence up: it said why.
     Ok(if init.is_some() {
         status

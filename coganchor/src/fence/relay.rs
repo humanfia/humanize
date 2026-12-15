@@ -1,6 +1,8 @@
-//! PID 1 in a bubblewrap fence. The relay closes inherited mount descriptors, passes
-//! signals to the program, collects orphans and exits with the program. When the
-//! network is cut it also carries loopback across the network namespace.
+//! PID 1 in a bubblewrap fence. The relay closes inherited mount descriptors, refuses to
+//! start the program while it holds any capability, passes signals to the program, collects
+//! orphans and exits with the program. When the network is cut it also carries loopback
+//! across the network namespace. Where it starts nothing it says why on a descriptor the
+//! wrapper outside handed it, and the wrapper says it as whoever asked for the fence does.
 //!
 //! A fence that cuts the network under bubblewrap puts the program in a network namespace of
 //! its own, whose loopback reaches nothing outside it. Two things still have to cross that
@@ -24,7 +26,7 @@
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::thread;
@@ -256,53 +258,144 @@ fn descriptors() -> io::Result<Vec<libc::c_int>> {
         .collect()
 }
 
-/// Start as PID 1, before opening any sockets or starting any threads.
+/// Start as PID 1, before opening any sockets or starting any threads, keeping `report`; or
+/// say why the program cannot be started.
 #[cfg(target_os = "linux")]
-fn init() -> io::Result<()> {
+fn init(report: RawFd) -> Result<(), String> {
+    let unstarted = |why: io::Error| format!("cannot start the relay: {why}");
+    let inherited = |fd: libc::c_int| fd > libc::STDERR_FILENO && fd != report;
     // bubblewrap passes the descriptors it mounted from on to us. Close them before
     // anything else runs, so none is left in /proc/1/fd.
+    let spans = match u32::try_from(report) {
+        Ok(kept) if kept > 2 => [(3, kept - 1), (kept + 1, u32::MAX)],
+        _ => [(3, u32::MAX), (1, 0)],
+    };
     // SAFETY: only inherited descriptors above standard error are open at this point.
     unsafe {
-        if libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32) != 0 {
+        let closed = spans.iter().all(|&(low, high)| {
+            low > high || libc::syscall(libc::SYS_close_range, low, high, 0u32) == 0
+        });
+        if !closed {
             if let Ok(open) = descriptors() {
-                for fd in open.into_iter().filter(|&fd| fd > libc::STDERR_FILENO) {
+                for fd in open.into_iter().filter(|&fd| inherited(fd)) {
                     libc::close(fd);
                 }
             } else {
                 // A path-by-path fence can hide /proc entirely.
                 let limit = libc::sysconf(libc::_SC_OPEN_MAX);
                 if limit < 0 {
-                    return Err(io::Error::last_os_error());
+                    return Err(unstarted(io::Error::last_os_error()));
                 }
-                for fd in 3..limit {
-                    libc::close(fd as libc::c_int);
+                for fd in (3..limit)
+                    .map(|fd| fd as libc::c_int)
+                    .filter(|&fd| inherited(fd))
+                {
+                    libc::close(fd);
                 }
             }
         }
         // Changing AppArmor profiles on exec can clear bubblewrap's --die-with-parent.
         if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0 {
-            return Err(io::Error::last_os_error());
+            return Err(unstarted(io::Error::last_os_error()));
         }
     }
-    Ok(())
+    uncapped()
+}
+
+/// Refuse to start the program while this process holds a capability. Every fence tells
+/// bubblewrap to drop them all, but where dropping them is refused with EPERM, as a seccomp
+/// profile can refuse it, bubblewrap goes on with a caller of uid 0's own. The kernel holds
+/// the ambient set within both the permitted and the inheritable one, so it is empty with
+/// them. The bounding set is not asked for: bubblewrap leaves it whole for a caller of uid 0,
+/// and for anyone else drops only the capabilities it was built knowing of; `no_new_privs`,
+/// which it always sets, keeps an exec from raising anything out of it.
+#[cfg(target_os = "linux")]
+fn uncapped() -> Result<(), String> {
+    let [effective, permitted, inheritable] =
+        capabilities().map_err(|why| format!("cannot read the fence's capabilities: {why}"))?;
+    if effective | permitted | inheritable == 0 {
+        return Ok(());
+    }
+    Err(format!(
+        "bubblewrap did not drop the fence's capabilities (effective {effective:#x}, \
+         permitted {permitted:#x}, inheritable {inheritable:#x})"
+    ))
+}
+
+/// This process's effective, permitted and inheritable capabilities, as `capget` says them.
+#[cfg(target_os = "linux")]
+fn capabilities() -> io::Result<[u64; 3]> {
+    /// `_LINUX_CAPABILITY_VERSION_3`: each set in two halves of 32 bits, the low one first.
+    const VERSION: u32 = 0x2008_0522;
+    #[repr(C)]
+    struct Header {
+        version: u32,
+        pid: libc::c_int,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Half {
+        effective: u32,
+        permitted: u32,
+        inheritable: u32,
+    }
+    let mut header = Header {
+        version: VERSION,
+        pid: 0,
+    };
+    let mut halves = [Half::default(); 2];
+    // SAFETY: this version fills two halves, and `halves` holds two.
+    if unsafe { libc::syscall(libc::SYS_capget, &raw mut header, halves.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let [low, high] = halves;
+    let whole = |low: u32, high: u32| (u64::from(high) << 32) | u64::from(low);
+    Ok([
+        whole(low.effective, high.effective),
+        whole(low.permitted, high.permitted),
+        whole(low.inheritable, high.inheritable),
+    ])
+}
+
+/// The pipe the wrapper handed this process to say why on, taken: one it holds above the
+/// standard streams, or `None` where `report` names none.
+fn reporting(report: RawFd) -> Option<OwnedFd> {
+    let mut held = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: fstat only writes what it says of the descriptor into `held`.
+    let piped = report > libc::STDERR_FILENO
+        && unsafe { libc::fstat(report, held.as_mut_ptr()) } == 0
+        // SAFETY: fstat said it, filling `held` in.
+        && unsafe { held.assume_init() }.st_mode & libc::S_IFMT == libc::S_IFIFO;
+    // SAFETY: an open pipe handed to this process for this alone, owned from here on.
+    piped.then(|| unsafe { OwnedFd::from_raw_fd(report) })
+}
+
+/// Says on `report` why the program is not started, for the wrapper outside to say as whoever
+/// asked for the fence does, and exits as a fence that cannot be put up does.
+fn refused(report: OwnedFd, why: &str) -> i32 {
+    let _ = std::fs::File::from(report).write_all(why.as_bytes());
+    exit::UNFENCED
 }
 
 /// `coganchor internal fence --relay`: reap orphans and forward signals inside the
 /// namespace. Its exit takes every remaining process with it. Where the network is cut,
-/// also carry loopback across the namespace's edge through `directory`.
-pub fn main(directory: Option<&str>, argv: &[OsString]) -> i32 {
+/// also carry loopback across the namespace's edge through `directory`. Where the program
+/// cannot be started, say why on `report` ([`refused`]).
+pub fn main(directory: Option<&str>, report: RawFd, argv: &[OsString]) -> i32 {
+    let Some(report) = reporting(report) else {
+        eprintln!("hmz internal fence: --report {report} is not a pipe this process holds");
+        return exit::USAGE;
+    };
     #[cfg(target_os = "linux")]
-    if let Err(why) = init() {
-        eprintln!("hmz internal fence: cannot start the relay: {why}");
-        return exit::UNFENCED;
+    if let Err(why) = init(report.as_raw_fd()) {
+        return refused(report, &why);
     }
     let bridges = match directory.map(inside).transpose() {
         Ok(bridges) => bridges.unwrap_or_default(),
-        Err(why) => {
-            eprintln!("hmz internal fence: cannot relay loopback: {why}");
-            return exit::UNFENCED;
-        }
+        Err(why) => return refused(report, &format!("cannot relay loopback: {why}")),
     };
+    // Set up: there is nothing to say on it, and the program is not to hold it.
+    drop(report);
     let mut program = std::process::Command::new(&argv[0]);
     program.args(&argv[1..]);
     use nix::sys::signal::SigSet;
