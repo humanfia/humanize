@@ -11,10 +11,10 @@
 # filters below it: a package's unit tests when the package or its tests changed, a topic when
 # a package it runs or its tests changed, everything when what all the tests share changed, and
 # a job when its own definition in this file changed -- not wherever this file changed. The
-# tests run in four shards a system, which .github/test-shards.yml balances by the time of each
-# suite, a package or a topic at a time inside one, so none leans on another's; the organisation
-# runs at most 20 jobs at once and 5 of them on macOS. `e2e` runs real agents, and the web page in
-# real browsers, and is never run here. docs/maintainer/ci.md has the rest.
+# tests run in four shards on Linux and three on macOS, which .github/test-shards.yml balances by
+# the time of each suite, a package or a topic at a time inside one, so none leans on another's;
+# the organisation runs at most 20 jobs at once and 5 of them on macOS. `e2e` runs real agents,
+# and the web page in real browsers, and is never run here. docs/maintainer/ci.md has the rest.
 #
 # Caches: a run on `main` writes them, and every pull request, merge queue and tag reads them,
 # as GitHub scopes a cache to the branch that wrote it and the default branch. Each is keyed by
@@ -288,8 +288,8 @@ jobs:
               changed+=('*')
             fi
           fi
-          # Every suite is in one shard, which the file balances.
-          shards=$(yq -o=json '[.shards[] | keys]' "$shards_file")
+          # Every suite is in one shard of a system, which the file balances.
+          shards=$(yq -o=json '.shards | map_values(map(keys))' "$shards_file")
           jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" --argjson full "$FULL" \
             --argjson shards "$shards" \
             '$ARGS.positional as $changed
@@ -299,10 +299,10 @@ jobs:
              picked("unit") as $packages
              | picked("integration") as $topics
              | ((if $packages == [] then [] else ["unit"] end) + $topics) as $suites
-             | ($suites - ($shards | flatten)) as $lost
-             | if $lost != [] then error("in no shard: \($lost | join(", "))") else . end
              | (if $full then ["ubuntu-latest", "macos-latest"] else ["ubuntu-latest"] end) as $systems
-             | "tests=\([$systems[] as $os | $shards[] | map(select(. as $s | $suites | index($s)))
+             | ([$systems[] as $os | $suites - ($shards[$os] | flatten)] | flatten) as $lost
+             | if $lost != [] then error("in no shard: \($lost | join(", "))") else . end
+             | "tests=\([$systems[] as $os | $shards[$os][] | map(select(. as $s | $suites | index($s)))
                  | select(. != []) | {os: $os, suites: join(" ")}] | tojson)",
                "packages=\($packages | join(" "))",
                "systems=\($systems | tojson)",

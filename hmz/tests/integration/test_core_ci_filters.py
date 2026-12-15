@@ -212,10 +212,12 @@ def test_every_topic_has_a_filter_and_every_filter_a_topic() -> None:
     assert filtered == set(TOPICS)
 
 
-def test_every_suite_runs_in_one_shard() -> None:
-    shards = yaml.safe_load(SHARDS.read_text())["shards"]
-    # `plan` reads a shard's suites as the keys of a map of their times.
-    assert all(isinstance(shard, dict) for shard in shards), "a shard is not a map"
-    placed = [suite for shard in shards for suite in shard]
+def test_every_suite_runs_in_one_shard_of_each_system() -> None:
+    systems = yaml.safe_load(SHARDS.read_text())["shards"]
+    assert set(systems) == {"ubuntu-latest", "macos-latest"}, "the systems of a run"
+    for system, shards in systems.items():
+        # `plan` reads a shard's suites as the keys of a map of their times.
+        assert all(isinstance(shard, dict) for shard in shards), f"{system}: not maps"
+        placed = [suite for shard in shards for suite in shard]
 
-    assert sorted(placed) == sorted({"unit", *TOPICS})
+        assert sorted(placed) == sorted({"unit", *TOPICS}), system

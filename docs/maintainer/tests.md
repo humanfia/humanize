@@ -22,7 +22,7 @@ there is no marker to write.
   `coganchor/tests/`, and run with `cargo test -p coganchor`.
 - A new directory under `hmz/tests/unit/` needs a `unit-<package>` filter in the `plan` job of
   `.github/workflows/suite.yml`. A new topic needs an `integration-<topic>` filter there and a
-  place in one of the shards of `.github/test-shards.yml`.
+  place in one shard of each system in `.github/test-shards.yml`.
   `hmz/tests/integration/test_core_ci_filters.py` fails when either is missing, or when a
   topic's filter leaves out a package its tests import.
 - Every test runs with its own `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
