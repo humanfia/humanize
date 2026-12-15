@@ -35,19 +35,19 @@ answer to (:mod:`~hmz.flows.agents`, :mod:`~hmz.flows.envs`, :mod:`~hmz.flows.de
 the moments a hook is hung on (:mod:`~hmz.flows.hooks`), the context an outworlder is shown
 and the face it is asked in (:mod:`~hmz.flows.asking`, :mod:`~hmz.flows.faces`), and
 everything a flow can catch (:mod:`~hmz.flows.errors`), with the reflective tools a role
-hands its agent, which are :mod:`hmz.coganchor.faking`'s own -- one type each, whichever side
+hands its agent, which are :mod:`hmz.model.reflective`'s own -- one type each, whichever side
 holds it. The objects a flow is handed are the runtime's, and answer to these
 structurally. Four things here hand their call to the engine when it is made: :func:`flow`,
 :func:`load`, :func:`current_env` and `Outworlder.new`, through the `Engine` protocol
 :mod:`~hmz.flows.engine` declares and the runtime's engine registers itself against, imported
 by name the first time it is needed if nothing imported it yet -- so this imports nothing
-above it, and importing it costs pydantic and nothing of Humanize's own but that one light
-module, `hmz.model`, and `hmz.places`, which `hmz` hands through.
+above it, and importing it costs pydantic and nothing of Humanize's own but `hmz.model` and
+`hmz.places`, which `hmz` hands through.
 """
 
 from __future__ import annotations
 
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
+from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 
 from .agents import (
     HARNESS_AGENTS,
