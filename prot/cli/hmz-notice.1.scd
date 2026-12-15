@@ -1,14 +1,14 @@
-hmz-notices(1)
+hmz-notice(1)
 
 # NAME
 
-hmz-notices - list and follow what this daemon tells you about your epics and chats
+hmz-notice - list and follow what this daemon tells you about your epics and chats
 
 # SYNOPSIS
 
-*hmz notices list* [*--after* _ID_] [*--kind* _KIND_]...
+*hmz notice list* [*--after* _ID_] [*--kind* _KIND_]...
 
-*hmz notices follow* [*--after* _ID_] [*--kind* _KIND_]...
+*hmz notice follow* [*--after* _ID_] [*--kind* _KIND_]...
 
 Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 
@@ -61,6 +61,6 @@ None.
 # EXAMPLES
 
 ```
-hmz notices list --after 41 --kind failed --kind asked --json
-hmz notices follow --after "$(hmz notices list --json | jq .last)"
+hmz notice list --after 41 --kind failed --kind asked --json
+hmz notice follow --after "$(hmz notice list --json | jq .last)"
 ```

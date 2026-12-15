@@ -1,20 +1,20 @@
-hmz-workspaces(1)
+hmz-workspace(1)
 
 # NAME
 
-hmz-workspaces - list, add and forget workspaces, and browse the daemon's folders
+hmz-workspace - list, add and forget workspaces, and browse the daemon's folders
 
 # SYNOPSIS
 
-*hmz workspaces list*
+*hmz workspace list*
 
-*hmz workspaces add* _PATH_
+*hmz workspace add* _PATH_
 
-*hmz workspaces forget* _PATH_
+*hmz workspace forget* _PATH_
 
-*hmz workspaces browse* [_PATH_] [*--files*] [*--hidden*] [*--env* _ENV_]
+*hmz workspace browse* [_PATH_] [*--files*] [*--hidden*] [*--env* _ENV_]
 
-*hmz workspaces complete* _TYPED_
+*hmz workspace complete* _TYPED_
 
 Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 
@@ -47,7 +47,7 @@ the current directory. With *--env*, the _PATH_ of *browse* is sent as written.
 
 *--env* _ENV_
 	*browse*: the env whose machine is browsed, _DRIVER_[*@*_PROVIDER_] as
-	*-e* of *hmz exec*(1) writes it.
+	*-e* of *hmz-run*(1) writes it.
 
 *--json*, *--daemon* _NAME_, *--no-color*
 	As every declared command takes them (see *hmz*(1)).
@@ -71,6 +71,6 @@ None.
 # EXAMPLES
 
 ```
-hmz workspaces add ~/project
-hmz workspaces browse /srv --env ssh@gpu-box
+hmz workspace add ~/project
+hmz workspace browse /srv --env ssh@gpu-box
 ```

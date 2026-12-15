@@ -18,7 +18,7 @@ hmz-chat - start chats with an agent, send messages, and manage them
 
 *hmz chat* *rename* _CHAT_ _TITLE_ | *fork* _CHAT_ | *archive* _CHAT_ | *unarchive* _CHAT_
 
-*hmz chat delete* _CHAT_ [*-y*]
+*hmz chat rm* _CHAT_ [*-y*]
 
 *hmz chat stop* _CHAT_
 
@@ -69,7 +69,7 @@ agent in a workspace. Every command has the daemon do what it does; *say*,
 *fork*
 	Make a new chat that goes on from the chat's turns, and write its id.
 
-*delete*
+*rm*
 	Delete the chat and its harness sessions, asking first.
 
 *stop*
@@ -151,7 +151,7 @@ agent in a workspace. Every command has the daemon do what it does; *say*,
 	*show*, *harness show*: also what was said and done, from the logs.
 
 *-y*, *--yes*
-	*delete*: delete without asking.
+	*rm*: delete without asking.
 
 *--to* _TARGET_
 	*backup*: a backup target. Repeatable.
@@ -169,7 +169,7 @@ agent in a workspace. Every command has the daemon do what it does; *say*,
 	failing.
 
 *1*
-	The daemon or the command refused, or *delete* was not answered yes; of
+	The daemon or the command refused, or *rm* was not answered yes; of
 	*start* and *say*, the turn failed.
 
 *2*
@@ -198,6 +198,6 @@ _MDIR_/daemon.sock
 hmz chat start -a claude/claude-haiku-4-5 "What does charge() do?"
 id=$(hmz chat start --json -a codex/gpt-5.2:high "Fix the failing test" | jq -r .chat)
 hmz chat say --events "$id" "Now run the linter"
-hmz chat delete --yes "$id"
+hmz chat rm --yes "$id"
 hmz chat harness adopt claude 7c1d0f5e
 ```

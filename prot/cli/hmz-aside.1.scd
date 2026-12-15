@@ -1,28 +1,28 @@
-hmz-btw(1)
+hmz-aside(1)
 
 # NAME
 
-hmz-btw - ask side questions of a session of an epic or chat
+hmz-aside - ask side questions of a session of an epic or chat
 
 # SYNOPSIS
 
-*hmz btw ask* _QUESTION_ [*--to* _SESSION_] [*--aside* _NAME_] [*-w* _DIR_]
+*hmz aside ask* _QUESTION_ [*--to* _SESSION_] [*--aside* _NAME_] [*-w* _DIR_]
 \[*--epic* _NAME_ | *--chat* _NAME_]
 
-*hmz btw sessions* *--epic* _NAME_ | *--chat* _NAME_
+*hmz aside sessions* *--epic* _NAME_ | *--chat* _NAME_
 
-*hmz btw list* [*-w* _DIR_] [*--epic* _NAME_ | *--chat* _NAME_]
+*hmz aside list* [*-w* _DIR_] [*--epic* _NAME_ | *--chat* _NAME_]
 
-*hmz btw show* _ASIDE_ [*-w* _DIR_] [*--epic* _NAME_ | *--chat* _NAME_]
+*hmz aside show* _ASIDE_ [*-w* _DIR_] [*--epic* _NAME_ | *--chat* _NAME_]
 
-*hmz btw leave* _ASIDE_ | *--all* [*-w* _DIR_]
+*hmz aside leave* _ASIDE_ | *--all* [*-w* _DIR_]
 
 Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) on side questions: questions asked
-of a session of an epic or a chat in a side conversation, without disturbing
+A group of declared commands (see *hmz*(1)) on asides: side conversations in
+which questions are asked of a session of an epic or a chat without disturbing
 it. Giving both *--epic* and *--chat*, and *sessions* with neither or *leave*
 with both or neither of _ASIDE_ and *--all*, is refused with status 1 before
 the daemon is asked. Without *--epic* or *--chat*, the daemon takes the epic in
@@ -91,5 +91,5 @@ None.
 Ask the coder of a chat why it chose its approach:
 
 ```
-hmz btw ask "why this approach?" --chat fix-login
+hmz aside ask "why this approach?" --chat fix-login
 ```

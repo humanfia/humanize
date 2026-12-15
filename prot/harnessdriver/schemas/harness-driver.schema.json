@@ -40,7 +40,7 @@
         "description": "A PEP 508 requirement without a local file or path reference."
       },
       "default": [],
-      "description": "What the driver's modules import beyond the standard library and hmz: installed into a site of the driver's own, put last on the module path of the process that drives the CLI, after hmz's own; installed by hmz harness-drivers install, or by the first turn of the driver."
+      "description": "What the driver's modules import beyond the standard library and hmz: installed into a site of the driver's own, put last on the module path of the process that drives the CLI, after hmz's own; installed by hmz driver harness install, or by the first turn of the driver."
     },
     "requires-python": {
       "type": "string",

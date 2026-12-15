@@ -1,29 +1,29 @@
-hmz-daemons(1)
+hmz-remote(1)
 
 # NAME
 
-hmz-daemons - list, add and remove the daemons of other machines
+hmz-remote - list, add and remove the daemons of other machines
 
 # SYNOPSIS
 
-*hmz daemons list*
+*hmz remote list*
 
-*hmz daemons add* _NAME_ _ROUTE_... [*--replace*]
+*hmz remote add* _NAME_ _ROUTE_... [*--replace*]
 
-*hmz daemons remove* _NAME_
+*hmz remote rm* _NAME_
 
-*hmz daemons show* _NAME_ [*--connect*]
+*hmz remote show* _NAME_ [*--connect*]
 
 Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 
 # DESCRIPTION
 
 A group of declared commands (see *hmz*(1)) on the registry: the daemons of
-other machines, kept in the settings file of this machine and read and written
-in the calling process. *list*, *add*, *remove* and *show* without *--connect*
-reach no daemon, and *--daemon* changes nothing they do. This machine's daemon
-is named *local*, with the one route *unix:* and no secret, and is never
-written to the registry.
+other machines, the remotes, kept in the settings file of this machine and read
+and written in the calling process. *--daemon* changes nothing any of them
+does: *list*, *add*, *rm* and *show* reach no daemon, and *show --connect*
+reaches the one _NAME_ names. This machine's daemon is named *local*, with the
+one route *unix:* and no secret, and is never written to the registry.
 
 *list*
 	This machine's daemon, then each daemon of the registry in order.
@@ -38,7 +38,7 @@ written to the registry.
 	registry that cannot be written (*500*). With *--replace* and an empty
 	secret, the secret already kept is kept.
 
-*remove*
+*rm*
 	Forget the daemon. Refused for a name not kept (*404*) and for *local*
 	(*400*).
 
@@ -46,8 +46,8 @@ written to the registry.
 	The daemon kept under _NAME_, *local* among them; a name not kept is refused
 	(*404*).
 
-The *--daemon* _NAME_ of every declared command names, absent, empty or
-*local*, this machine's daemon, and otherwise the daemon the registry keeps
+The *--daemon* _NAME_ of every other declared command that takes it names,
+absent, empty or *local*, this machine's daemon, and otherwise the daemon the registry keeps
 under _NAME_, reached over its routes with its secret; a name not kept is
 refused (*404*).
 
@@ -78,7 +78,10 @@ None.
 # FILES
 
 _CONFIG_/settings.toml
-	The registry, read by every command and written by *add* and *remove*.
+	The registry, its key *daemons*: read by *list*, *add*, *rm*, *show* of a
+	_NAME_ other than *local*, and the *--daemon* _NAME_ of every other declared
+	command that takes it, where _NAME_ is neither empty nor *local*; written by
+	*add* and *rm*.
 
 # EXAMPLES
 
@@ -86,6 +89,6 @@ Keep the daemon of *box*, typing its secret at the prompt, then ask it for its
 epics:
 
 ```
-hmz daemons add box tcp://box:7443
-hmz runs list --daemon box
+hmz remote add box tcp://box:7443
+hmz epic list --daemon box
 ```

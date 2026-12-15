@@ -1,18 +1,18 @@
-hmz-hosts(1)
+hmz-host(1)
 
 # NAME
 
-hmz-hosts - list and close the hosts this daemon holds epics and chats in
+hmz-host - list and close the hosts this daemon holds epics and chats in
 
 # SYNOPSIS
 
-*hmz hosts list* [*--running*]
+*hmz host list* [*--running*]
 
-*hmz hosts open* [*-w* _DIR_] [*--slot* _SLOT_]
+*hmz host open* [*-w* _DIR_] [*--slot* _SLOT_]
 
-*hmz hosts detach* [*-w* _DIR_] [*--slot* _SLOT_]
+*hmz host detach* [*-w* _DIR_] [*--slot* _SLOT_]
 
-*hmz hosts stop* [*-w* _DIR_] [*--slot* _SLOT_]
+*hmz host stop* [*-w* _DIR_] [*--slot* _SLOT_]
 
 Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 
@@ -73,6 +73,6 @@ _MDIR_/daemon.sock
 # EXAMPLES
 
 ```
-hmz hosts list --running
-hmz hosts stop -w ~/project --slot exec:2
+hmz host list --running
+hmz host stop -w ~/project --slot exec:2
 ```

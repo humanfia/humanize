@@ -130,7 +130,7 @@ class Hmz:
         """
 
     def read(self, argv: list[str]) -> Line:
-        """Parse `argv` as the options and task of `hmz exec` (see `hmz-exec(1)`).
+        """Parse `argv` as the options and task of `hmz run` (see `hmz-run(1)`).
 
         Imports no flow. Help writes to stdout and raises `SystemExit(0)`; an invalid
         line writes usage and the error to stderr and raises `SystemExit(2)`.
@@ -358,7 +358,7 @@ class Flows:
 
     Bare names search user and installed flows. A workspace flow needs
     `@local/<id>`. The daemon's separate `flows.parse` call reads only agent and
-    environment specs and loads no flow. Use `Hmz.read` to parse an exec line.
+    environment specs and loads no flow. Use `Hmz.read` to parse an `hmz run` line.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...

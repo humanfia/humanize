@@ -6101,7 +6101,7 @@
     {
       "name": "flows.parse",
       "summary": "Read -a and -e as a run reads them, starting nothing.",
-      "description": "Each agents and envs item is one -a or -e value as `hmz exec` takes it, several comma-separated roles each. Accepts no flow name, path or repository ref and loads no flow. Answers agents [{role, harness, provider, model, effort, cli, nous}] and envs [{role, driver, provider, workdir}] in the order written, each resolved as a run in the workspace resolves it on the daemon's machine: a virtual nous to the agent it starts at, a CLI by its installed profile, a runtime's saved workdir where none is written. The workspace is a whole path that need not exist and defaults to the home directory. Only active drivers are used. A project-only env or harness driver is refused with an install command naming its source in that workspace. Refused 400 with the sentence `hmz exec` prints after `hmz exec: error: `: a role written twice, a CLI nothing drives, a runtime nobody saved.",
+      "description": "Each agents and envs item is one -a or -e value as `hmz run` takes it, several comma-separated roles each. Accepts no flow name, path or repository ref and loads no flow. Answers agents [{role, harness, provider, model, effort, cli, nous}] and envs [{role, driver, provider, workdir}] in the order written, each resolved as a run in the workspace resolves it on the daemon's machine: a virtual nous to the agent it starts at, a CLI by its installed profile, a runtime's saved workdir where none is written. The workspace is a whole path that need not exist and defaults to the home directory. Only active drivers are used. A project-only env or harness driver is refused with an install command naming its source in that workspace. Refused 400 with the sentence `hmz run` prints after `hmz run: error: `: a role written twice, a CLI nothing drives, a runtime nobody saved.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6233,7 +6233,7 @@
     {
       "name": "flows.params",
       "summary": "Check what a flow is set up with against its own params class.",
-      "description": "Reads params through the flow's own params class, its validators and all, as hmz exec -p does, starting nothing and writing nothing. Answers params as the class writes them back. Refused 400 with the first error, as `<field>: <message>` or the message alone for one of the whole; 404 for a flow not on offer or that will not load, as flows.get. Names the flow as flows.get does.",
+      "description": "Reads params through the flow's own params class, its validators and all, as hmz run -p does, starting nothing and writing nothing. Answers params as the class writes them back. Refused 400 with the first error, as `<field>: <message>` or the message alone for one of the whole; 404 for a flow not on offer or that will not load, as flows.get. Names the flow as flows.get does.",
       "paramStructure": "by-name",
       "params": [
         {

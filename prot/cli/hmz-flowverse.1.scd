@@ -1,24 +1,20 @@
-hmz-flowverses(1)
+hmz-flowverse(1)
 
 # NAME
 
-hmz-flowverses - add flowverses and install, update and uninstall their flows
+hmz-flowverse - list, add, fetch and remove the flowverses flows are installed from
 
 # SYNOPSIS
 
-*hmz flowverses list*
+*hmz flowverse list*
 
-*hmz flowverses show* _NAME_
+*hmz flowverse show* _NAME_
 
-*hmz flowverses add* _URL_ [*--name* _NAME_]
+*hmz flowverse add* _URL_ [*--name* _NAME_]
 
-*hmz flowverses fetch* _NAME_
+*hmz flowverse fetch* _NAME_
 
-*hmz flowverses remove* _NAME_ [*-y*]
-
-*hmz flowverses install* _FLOW_ [*--version* _VERSION_]
-
-*hmz flowverses uninstall* _FLOW_ [*-y*]
+*hmz flowverse rm* _NAME_ [*-y*]
 
 Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 
@@ -32,7 +28,9 @@ elsewhere. A _URL_ is *git+*_URL_[*@*_REF_][*#*_DIR_], an *https://* URL of an
 archive, or a directory or archive on the daemon's machine; one beginning
 *./* or *../* is sent as an absolute path read against the current directory,
 any other as written. Every form sends the current directory, whole, as the
-workspace: the refs to flowverses in its _.hmz/flows_ name flowverses too.
+workspace: the refs to flowverses in its _.hmz/flows_ name flowverses too. A
+flow is installed out of a flowverse by *hmz flow install*, and uninstalled by
+*hmz flow rm* (see *hmz-flow*(1)).
 
 A flow the flowverse holds has one version, *current*. A ref to a flow is listed by
 the last part of its _DIR_, else its repository's or archive's name; its
@@ -74,32 +72,18 @@ fetched to list them.
 	repositories were asked for. Each Git source, including its ref and
 	subdirectory, has its own clone.
 
-*remove*
+*rm*
 	Remove the ref, what was fetched and every flow installed out
-	of it, asking first.
-
-*install*
-	Install _FLOW_, or update it to the default version, or switch it to
-	*--version*. A Git source includes the optional *@*_REF_ and *#*_DIR_.
-	Changing either on a flow, or on the flowverse holding it, requires
-	uninstalling and reinstalling the flow. The refusal names both sources
-	without login details. For updates, omit *@*_REF_ on a ref to a flow
-	and publish version tags instead.
-
-*uninstall*
-	Uninstall _FLOW_, asking first.
+	of it, asking first. Refused while an epic is going on the daemon's
+	machine.
 
 # OPTIONS
 
 *--name* _NAME_
 	*add*: the name; by default the name _URL_ ends in.
 
-*--version* _VERSION_
-	*install*: the version, a tag, the ref or *current*; the default by
-	default.
-
 *-y*, *--yes*
-	*remove*, *uninstall*: do not ask.
+	*rm*: do not ask.
 
 *--json*, *--daemon* _NAME_, *--no-color*
 	As every declared command takes them (see *hmz*(1)).
@@ -122,7 +106,7 @@ None.
 On the daemon's machine:
 
 _${XDG_DATA_HOME}/hmz/flows/NAME/hmz.toml_
-	The ref to a flowverse *add* writes and *remove* deletes. A ref to a flowverse in
+	The ref to a flowverse *add* writes and *rm* deletes. A ref to a flowverse in
 	_.hmz/flows_ of the workspace or anywhere under this directory names a
 	flowverse after its directory too.
 
@@ -133,6 +117,7 @@ _${XDG_DATA_HOME}/hmz/flowverses/NAME/_
 # EXAMPLES
 
 ```
-hmz flowverses add git+https://github.com/acme/flows --name team
-hmz flowverses install @team/review --version v1.2.0
+hmz flowverse add git+https://github.com/acme/flows --name team
+hmz flowverse show team
+hmz flowverse fetch team
 ```
