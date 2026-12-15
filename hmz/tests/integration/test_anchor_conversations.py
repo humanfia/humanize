@@ -1,6 +1,6 @@
 """A session kept on a container's work, carried on by a later run: its CLI runs here.
 
-Each run is a real `python -m hmz exec` whose work is a docker container -- the fake `docker`,
+Each run is a real `python -m hmz run` whose work is a docker container -- the fake `docker`,
 which runs what it is sent on this machine -- with its harness asked for on this machine, the
 machine of the flow's `LocalEnv` role: the stand-in `claude` runs here, in a mirror of the
 container's work that each run makes for itself, and keeping its conversations where one
@@ -22,7 +22,7 @@ from hmz.coganchor.machines import store
 from hmz.coganchor.providers import redirect
 from hmz.model import machines
 from tests.integration.doubles_anchor import fakes
-from tests.integration.doubles_core import AGENT, hmz_exec, install, started, write_flow
+from tests.integration.doubles_core import AGENT, hmz_run, install, started, write_flow
 
 if TYPE_CHECKING:
     import subprocess
@@ -77,7 +77,7 @@ pytestmark = pytest.mark.skipif(
 def _remembers(
     tmp_path: Path, work: Path, *argv: str
 ) -> subprocess.CompletedProcess[str]:
-    return hmz_exec(
+    return hmz_run(
         "-f",
         str(tmp_path / "flows" / "remembers"),
         "-a",

@@ -85,7 +85,6 @@ AHEAD: dict[str, dict[str, tuple[str, ...]]] = {
             "flowverses remove",
         )
     },
-    "run": {"": ("exec",)},
     "secret": {"": ("daemon secrets",)},
 }
 
@@ -279,8 +278,8 @@ def _accepted(name: str, monkeypatch: pytest.MonkeyPatch) -> set[str]:
             "--version",
         }
     if name in cli.COMMANDS:
-        # `hmz exec` asks about error reports before it reads its line; the line alone is wanted.
-        reads = Hmz().read if name == "exec" else cli.COMMANDS[name][0]
+        # `hmz run` asks about error reports before it reads its line; the line alone is wanted.
+        reads = Hmz().read if name == "run" else cli.COMMANDS[name][0]
         return set(_options(_built(monkeypatch, lambda: reads([]))))
     if " " in name:
         return set(_declared(*_found(name)))

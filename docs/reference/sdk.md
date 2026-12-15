@@ -69,7 +69,7 @@ class Hmz:
 | --- | --- | --- |
 | `run(flow, task, *, ...)` | `Run` | Has the daemon check an epic without starting it. See [Hmz.run](#hmz-run). |
 | `runner(flow, *, ...)` | `Runner` | Runs the same check without `task` and `outworlder`. Returns a `Runner`, whose contents are internal. |
-| `read(argv)` | `Line` | Parses an `hmz exec` argument list (without `exec`). Loads no flow. The daemon reads `-a` and `-e` for this workspace, and is started if none runs; a line with neither reaches no daemon. Raises `SystemExit(2)` if argparse rejects the line or an `-a`, `-e` or `-p` value cannot be read, and `OSError` if the daemon cannot be reached. |
+| `read(argv)` | `Line` | Parses an `hmz run` argument list (without `run`). Loads no flow. The daemon reads `-a` and `-e` for this workspace, and is started if none runs; a line with neither reaches no daemon. Raises `SystemExit(2)` if argparse rejects the line or an `-a`, `-e` or `-p` value cannot be read, and `OSError` if the daemon cannot be reached. |
 | `exec(argv)` | what the flow returned | Calls `read(argv)`, `run(...)`, then `Run.run()`. Draws nothing and installs no signal handlers. |
 | `installed()` | dict of name to tuple of `Model` | Backends installed on the daemon's machine, mapped to the models they last reported for its own sign-in: an empty tuple for a backend never queried. |
 | `installable()` | dict of name to tuple of `Model` | Optional backends with an installed binary but a missing Python extra on the daemon's machine. |
@@ -110,10 +110,10 @@ This machine's daemon holds the epic, starting first if needed. If you pass a dr
 | `profile_flow` | Sample the flow's Python code while running, like `--profile-flow`. |
 | `profile_environment` | Profile programs started by agents, like `--profile-environment`. |
 | `resume` | `False` starts fresh. `True` resumes the newest epic of this flow here that no epic resumed yet, saved progress and is not running. An epic's name, or its directory, resumes that specific epic. An epic is resumed once: the epic that resumes it claims it as it begins, and a run that finds it resumed already ends refused. Under a finite cost, what the epic's line spent counts against `budget.cost` (`Run.budget`). |
-| `outworlder` | [Driver](#ask) that answers `Outworlder` roles. `None` marks all such roles away, as in `hmz exec`. |
+| `outworlder` | [Driver](#ask) that answers `Outworlder` roles. `None` marks all such roles away, as in `hmz run`. |
 | `backup` | Backup target names for the epic. Empty means none. `None` uses the settings defaults. |
 
-Raises `OSError` if the daemon is unreachable. Raises `Refused` with the same message as `hmz exec` for pre-start refusals, plus:
+Raises `OSError` if the daemon is unreachable. Raises `Refused` with the same message as `hmz run` for pre-start refusals, plus:
 
 | Condition | Message |
 | --- | --- |
@@ -267,7 +267,7 @@ class Refused(ValueError):
     data: dict[str, Any]
 ```
 
-Raised when a run or a daemon/host request is refused before execution, and when an epic's flow raises it as it runs, after work of the epic was done. `str(error)` matches the `hmz exec` message. `code` is 0 for a refusal made in this process, else the daemon's error code: 400 for a request that is wrong (such as a missing budget), 409 for host refusals, and 503 where what is needed cannot be reached now. `data` holds any extra error fields, or `{}`.
+Raised when a run or a daemon/host request is refused before execution, and when an epic's flow raises it as it runs, after work of the epic was done. `str(error)` matches the `hmz run` message. `code` is 0 for a refusal made in this process, else the daemon's error code: 400 for a request that is wrong (such as a missing budget), 409 for host refusals, and 503 where what is needed cannot be reached now. `data` holds any extra error fields, or `{}`.
 
 ## Flows {#flows}
 

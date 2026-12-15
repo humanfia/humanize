@@ -169,7 +169,7 @@ Press <kbd>enter</kbd> on an environment row to see its kind, target, workdir, g
 
 ## From the command line
 
-`hmz exec` prints the run as it goes: a line when an agent starts, its tool calls, its answer, and the turn's spend and duration.
+`hmz run` prints the run as it goes: a line when an agent starts, its tool calls, its answer, and the turn's spend and duration.
 
 ![What hmz exec prints for the same run: each agent's turn in order, with the tokens it spent and the time it took](/shots/user-watch-a-run-exec.svg)
 

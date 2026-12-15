@@ -1,6 +1,6 @@
 """A run profiled: the flow's own Python, the programs its agents start, or both.
 
-Each run is a real `python -m hmz exec` of `ralph_loop`, for one round, driving the stand-in
+Each run is a real `python -m hmz run` of `ralph_loop`, for one round, driving the stand-in
 `claude`; what it wrote down is read back, and laid out, through `hmz.sdk.Hmz.epics`.
 """
 
@@ -15,7 +15,7 @@ import pytest
 
 from hmz.runtime.tracing.profile import FLOW_PROFILE, PROFILE, read
 from hmz.sdk import Hmz
-from tests.integration.doubles_core import AGENT, TOKENS, hmz_exec, install
+from tests.integration.doubles_core import AGENT, TOKENS, hmz_run, install
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -90,7 +90,7 @@ def test_what_a_run_was_asked_to_profile_is_written_and_laid_out(
     bystander = subprocess.Popen(["sleep", "60"])
     try:
         # One round: the first turn spends every token the run may.
-        ran = hmz_exec(
+        ran = hmz_run(
             "-f",
             "ralph_loop",
             "-a",

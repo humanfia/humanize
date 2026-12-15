@@ -1,7 +1,7 @@
-"""`hmz exec`: a flow run from the command line, with the SDK's daemon client mocked.
+"""`hmz run`: a flow run from the command line, with the SDK's daemon client mocked.
 
 What the line itself may say -- which flags, which values -- is the SDK's to read
-(`Hmz.read`); what is here is what `hmz exec` does with what was read, and with how the epic
+(`Hmz.read`); what is here is what `hmz run` does with what was read, and with how the epic
 its daemon held ended.
 """
 
@@ -96,10 +96,10 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     return held
 
 
-def test_exec_runs_the_flow_the_line_names(
+def test_hmz_run_runs_the_flow_the_line_names(
     runtime: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["exec", "-f", "ralph_loop", "do the thing"]) == 0
+    assert main(["run", "-f", "ralph_loop", "do the thing"]) == 0
     runtime.reports.assert_called_once_with()
     runtime.read.assert_called_once_with(["-f", "ralph_loop", "do the thing"])
     runtime.run.assert_called_once_with(
@@ -124,7 +124,7 @@ def test_what_the_host_printed_is_put_on_stdout(
 ) -> None:
     runtime.run.return_value = _Running(lambda run: run.printing[0]("answered"))
 
-    assert main(["exec", "x"]) == 0
+    assert main(["run", "x"]) == 0
     assert capsys.readouterr() == ("answered\n", "")
 
 
@@ -136,7 +136,7 @@ def test_a_daemon_that_cannot_be_reached_is_said_and_exits_one(
     getattr(runtime, asked).side_effect = OSError("no socket")
 
     with pytest.raises(SystemExit) as raised:
-        main(["exec", "x"])
+        main(["run", "x"])
     assert raised.value.code == 1
     assert capsys.readouterr().err == "hmz: the daemon cannot be reached: no socket\n"
 
@@ -147,7 +147,7 @@ def test_a_daemon_of_another_version_is_said_as_it_refused(
     runtime.run.side_effect = OSError(errno.EADDRINUSE, "held by an older Humanize")
 
     with pytest.raises(SystemExit) as raised:
-        main(["exec", "x"])
+        main(["run", "x"])
     assert raised.value.code == 1
     assert capsys.readouterr().err == "hmz: held by an older Humanize\n"
 
@@ -161,9 +161,9 @@ def test_what_the_run_notices_is_said_aside(
     running = _Running(notices)
     running.blind = "the agent cannot read this"
     runtime.run.return_value = running
-    assert main(["exec", "x"]) == 0
+    assert main(["run", "x"]) == 0
     # What the check answered is the host's to say, as a notice: said here too, it is twice.
-    assert capsys.readouterr().err == "hmz exec: moved to docker\n"
+    assert capsys.readouterr().err == "hmz run: moved to docker\n"
 
 
 def test_a_line_that_cannot_be_read_exits_as_the_reading_does(
@@ -171,7 +171,7 @@ def test_a_line_that_cannot_be_read_exits_as_the_reading_does(
 ) -> None:
     runtime.read.side_effect = SystemExit(2)
     with pytest.raises(SystemExit) as raised:
-        main(["exec", "--bogus"])
+        main(["run", "--bogus"])
     assert raised.value.code == 2
     runtime.run.assert_not_called()
 
@@ -181,7 +181,7 @@ def test_an_interrupt_before_the_run_exits_without_a_traceback(
 ) -> None:
     runtime.read.side_effect = KeyboardInterrupt
     with pytest.raises(SystemExit) as raised:
-        main(["exec", "x"])
+        main(["run", "x"])
     assert raised.value.code == 128 + signal.SIGINT
 
 
@@ -190,9 +190,9 @@ def test_a_flow_refused_before_it_runs_is_a_bad_line(
 ) -> None:
     runtime.run.side_effect = Refused("no flow called nope")
     with pytest.raises(SystemExit) as raised:
-        main(["exec", "-f", "nope", "x"])
+        main(["run", "-f", "nope", "x"])
     assert raised.value.code == 2
-    assert capsys.readouterr().err == "hmz exec: error: no flow called nope\n"
+    assert capsys.readouterr().err == "hmz run: error: no flow called nope\n"
 
 
 def test_an_environment_refused_once_asked_is_a_bad_line(
@@ -203,9 +203,9 @@ def test_an_environment_refused_once_asked_is_a_bad_line(
 
     runtime.run.return_value = _Running(refuses)
     with pytest.raises(SystemExit) as raised:
-        main(["exec", "x"])
+        main(["run", "x"])
     assert raised.value.code == 2
-    assert capsys.readouterr().err == "hmz exec: error: box is unreachable\n"
+    assert capsys.readouterr().err == "hmz run: error: box is unreachable\n"
 
 
 def test_a_spent_budget_is_the_end_of_the_run_not_a_crash(
@@ -215,8 +215,8 @@ def test_a_spent_budget_is_the_end_of_the_run_not_a_crash(
         raise BudgetExceeded("cost 5 spent")
 
     runtime.run.return_value = _Running(spends)
-    assert main(["exec", "x"]) == 0
-    assert capsys.readouterr().err == "hmz exec: stopped -- cost 5 spent\n"
+    assert main(["run", "x"]) == 0
+    assert capsys.readouterr().err == "hmz run: stopped -- cost 5 spent\n"
 
 
 def test_a_flow_that_fails_is_said_as_its_host_said_it_and_exits_one(
@@ -226,7 +226,7 @@ def test_a_flow_that_fails_is_said_as_its_host_said_it_and_exits_one(
         raise RuntimeError("FlowError: the flow broke")
 
     runtime.run.return_value = _Running(fails)
-    assert main(["exec", "x"]) == 1
+    assert main(["run", "x"]) == 1
     assert capsys.readouterr().err == "FlowError: the flow broke\n"
 
 
@@ -241,7 +241,7 @@ def test_somebody_stopping_the_line_is_not_a_failure(
 
     runtime.run.return_value = _Running(stops)
     with pytest.raises(SystemExit):
-        main(["exec", "x"])
+        main(["run", "x"])
 
 
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
@@ -251,7 +251,7 @@ def test_a_signal_stops_the_run_and_exits_as_the_signal_would(
     running = _Running(lambda run: signal.raise_signal(signum))
     runtime.run.return_value = running
     with pytest.raises(SystemExit) as raised:
-        main(["exec", "x"])
+        main(["run", "x"])
     assert raised.value.code == 128 + signum
     assert running.stopped.wait(5)
 
@@ -268,7 +268,7 @@ def test_a_run_that_fails_because_a_signal_stopped_it_exits_as_the_signal(
 
     runtime.run.return_value = _Running(stopped)
     with pytest.raises(SystemExit) as raised:
-        main(["exec", "x"])
+        main(["run", "x"])
     assert raised.value.code == 128 + signal.SIGTERM
 
 
@@ -281,7 +281,7 @@ def test_a_signal_somebody_chose_to_ignore_stays_ignored(
     )
     was = signal.signal(signal.SIGHUP, signal.SIG_IGN)
     try:
-        assert main(["exec", "x"]) == 0
+        assert main(["run", "x"]) == 0
     finally:
         signal.signal(signal.SIGHUP, was)
     assert seen == [signal.SIG_IGN]
@@ -293,7 +293,7 @@ def test_json_keeps_stdout_for_objects(
 ) -> None:
     runtime.read.return_value = SimpleNamespace(**{**vars(_LINE), "as_json": True})
     runtime.run.return_value = _Running(lambda run: run.printing[0]("a stray line"))
-    assert main(["exec", "--json", "x"]) == 0
+    assert main(["run", "--json", "x"]) == 0
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "a stray line\n"
@@ -326,20 +326,20 @@ def test_an_epic_whose_backups_are_done_is_left_at_once(
     running = runtime.run.return_value = _Running()
     running.epic = "20261117T000000.000Z-abcdef"
 
-    assert main(["exec", "x"]) == 0
+    assert main(["run", "x"]) == 0
     assert capsys.readouterr().err == ""
     assert running.closed.is_set()
 
 
-def test_exec_waits_for_the_backups_of_its_epic(
+def test_hmz_run_waits_for_the_backups_of_its_epic(
     runtime: mock.Mock, capsys: pytest.CaptureFixture[str], backing: list[bool]
 ) -> None:
     backing.extend([False, True])
     running = runtime.run.return_value = _Running()
     running.epic = "20261117T000000.000Z-abcdef"
 
-    assert main(["exec", "x"]) == 0
-    assert capsys.readouterr().err == "hmz exec: backing the epic up\n"
+    assert main(["run", "x"]) == 0
+    assert capsys.readouterr().err == "hmz run: backing the epic up\n"
     assert running.closed.is_set()
 
 
@@ -350,9 +350,9 @@ def test_a_backup_not_done_in_time_is_left_saying_so(
     running = runtime.run.return_value = _Running()
     running.epic = "20261117T000000.000Z-abcdef"
 
-    assert main(["exec", "x"]) == 0
+    assert main(["run", "x"]) == 0
     assert capsys.readouterr().err == (
-        "hmz exec: backing the epic up\n"
-        "hmz exec: a backup took longer than 1s and was left; "
+        "hmz run: backing the epic up\n"
+        "hmz run: a backup took longer than 1s and was left; "
         "`hmz backup run EPIC` sends it again\n"
     )

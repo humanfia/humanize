@@ -15,7 +15,7 @@ Every epic records a trace by default. Flow calls come from the epic record, and
 
 Two profiling switches add sampling data to the trace:
 
-| Switch | Flag of `hmz exec` | What it adds |
+| Switch | Flag of `hmz run` | What it adds |
 | --- | --- | --- |
 | Profile flow | `--profile-flow` | Call stacks of the flow's Python code, sampled every 1 ms. Shows as a `python` process under the flow. |
 | Profile environment | `--profile-environment` | Programs the agents start, sampled every 50 ms. Each program shows as a process with one row per thread. |
@@ -44,10 +44,10 @@ On **New epic**, tick **Profile flow**, **Profile environment** or both, then st
 
 ### From the command line {#profile-from-the-command-line}
 
-Pass `--profile-flow` or `--profile-environment` to `hmz exec`:
+Pass `--profile-flow` or `--profile-environment` to `hmz run`:
 
 ```sh
-hmz exec -f rlar \
+hmz run -f rlar \
   -a actor=claude/claude-haiku-4-5 -a reviewer=claude/claude-haiku-4-5 \
   -p budget.output_tokens=20000 \
   --profile-flow --profile-environment \
@@ -204,7 +204,7 @@ Traces read session logs from `agy`, `claude`, `codex`, `dsh`, `grok`, `kimi`, `
 ## Good to know
 
 - Only epics have Exomyth. Chats do not.
-- The app and terminal remember the two profiling switches per flow and folder. `hmz exec` ignores those saved settings and profiles only when you pass the flags.
+- The app and terminal remember the two profiling switches per flow and folder. `hmz run` ignores those saved settings and profiles only when you pass the flags.
 - The flow profile is written when the epic ends. The environment profile is written as each program runs.
 - The environment profile holds only programs started after the epic began. A program already running when the epic starts, and anything that program starts later, is left out.
 - An unreadable agent log omits that agent without failing the trace.

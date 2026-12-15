@@ -1,4 +1,4 @@
-"""Running an installed loop with `hmz exec` on a real harness, and reading what it left.
+"""Running an installed loop with `hmz run` on a real harness, and reading what it left.
 
 Each flow test runs the real command line in a child process, in the `workspace` repository,
 on the cheapest model of whichever signed-in CLI is here -- Claude Code first, else Codex --
@@ -90,11 +90,11 @@ def run(
     *,
     minutes: int = MINUTES,
 ) -> list[dict[str, Any]]:
-    """Runs `flow` on `TASK` in `workspace` with `hmz exec --json`, and returns its events.
+    """Runs `flow` on `TASK` in `workspace` with `hmz run --json`, and returns its events.
 
     Fails the test where the command line does not exit 0.
     """
-    argv = [sys.executable, "-m", "hmz", "exec", "--json", "-f", flow]
+    argv = [sys.executable, "-m", "hmz", "run", "--json", "-f", flow]
     for role, spec in agents.items():
         argv += ["-a", f"{role}={spec}"]
     argv += [

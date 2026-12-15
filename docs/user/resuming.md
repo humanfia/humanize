@@ -52,17 +52,17 @@ When the screen shows a chat, as it does when `hmz` opens with no flow on it, `/
 
 ## From the command line
 
-Add `--resume` to `hmz exec` in the directory where the earlier epic ran:
+Add `--resume` to `hmz run` in the directory where the earlier epic ran:
 
 ```sh
-hmz exec -f stateful_ralph -a agent=claude/claude-haiku-4-5 -p budget.output_tokens=300 --resume "Add a discount code to checkout"
+hmz run -f stateful_ralph -a agent=claude/claude-haiku-4-5 -p budget.output_tokens=300 --resume "Add a discount code to checkout"
 ```
 
 ![hmz exec --resume carrying on until its new budget is spent](/shots/user-resuming-exec.svg)
 
-`--resume` takes no value. It resumes the newest epic of the `-f` flow in this directory that no epic resumed yet, saved state, and is not running. The new epic uses the agents, environments, params, and budget from your new command line, not the earlier ones. Without `--resume`, `hmz exec` starts from the beginning.
+`--resume` takes no value. It resumes the newest epic of the `-f` flow in this directory that no epic resumed yet, saved state, and is not running. The new epic uses the agents, environments, params, and budget from your new command line, not the earlier ones. Without `--resume`, `hmz run` starts from the beginning.
 
-If the flow is not resumable, or the epic cannot be picked up, `hmz exec` exits with status 2 before starting any agent.
+If the flow is not resumable, or the epic cannot be picked up, `hmz run` exits with status 2 before starting any agent.
 
 ![hmz exec refusing --resume for a flow that is not resumable](/shots/user-resuming-refused.svg)
 
@@ -106,7 +106,7 @@ When `/resume` or `Resume epic` cannot run, it shows one of these messages:
 | `An epic cannot be resumed while a flow is running; press ctrl+c twice to stop it first.` | An epic is running. See [Stop a run](/user/stopping). In `/epics` the message is `a flow is running; press ctrl+c twice to stop it before resuming another`. |
 | `/resume takes no arguments: it resumes the last epic here; use /epics to choose another epic` | You passed an argument to `/resume`. |
 
-On the command line, `hmz exec --resume` prints `hmz exec: error: <flow> does not support resuming, so there is no run to resume`, `hmz exec: error: <flow> has no run to resume here: none saved any progress`, or, where the newest epic of a line is still running, `hmz exec: error: <flow> has no run to resume here: <epic>, the newest epic of its line, is still going`.
+On the command line, `hmz run --resume` prints `hmz run: error: <flow> does not support resuming, so there is no run to resume`, `hmz run: error: <flow> has no run to resume here: none saved any progress`, or, where the newest epic of a line is still running, `hmz run: error: <flow> has no run to resume here: <epic>, the newest epic of its line, is still going`.
 
 ## Good to know
 

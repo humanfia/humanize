@@ -217,10 +217,10 @@ In `hmz`, run `/flow @local/tested`. The configuration sheet shows one row per a
 
 ### From the command line
 
-Pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz exec` for each `Env` role. If you omit a required role, the run fails before starting.
+Pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz run` for each `Env` role. If you omit a required role, the run fails before starting.
 
 ```sh
-hmz exec -f @local/tested -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
@@ -229,7 +229,7 @@ hmz exec -f @local/tested -a coder=claude/claude-haiku-4-5 \
 Provide the `reports` directory to run the flow:
 
 ```sh
-hmz exec -f @local/tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
+hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 

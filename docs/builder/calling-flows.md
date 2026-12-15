@@ -100,7 +100,7 @@ function = "__init__:review"
 Run it from the command line:
 
 ```sh
-hmz exec -f @local/shipped:shipped -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f @local/shipped:shipped -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
 ![The output of hmz exec for the shipped flow: one turn taken inside goal, then a second conversation taken inside review](/shots/builder-calling-flows-exec.svg)
@@ -125,7 +125,7 @@ If a flow is defined in the same file, it is already a flow object. You can awai
 
 ## Name the flow
 
-Pass a flow ref to `load`. `hmz exec -f` accepts the same forms, except `:review`.
+Pass a flow ref to `load`. `hmz run -f` accepts the same forms, except `:review`.
 
 | Ref | What it names |
 | --- | --- |

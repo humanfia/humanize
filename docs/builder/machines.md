@@ -179,10 +179,10 @@ Run the flow and open its epic. You see two sessions under the single agent, and
 
 ### From the command line
 
-Run the flow with `hmz exec` to see the move printed as a second conversation:
+Run the flow with `hmz run` to see the move printed as a second conversation:
 
 ```sh
-hmz exec -f @local/plan_then_build -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'Add a discount code to checkout'
+hmz run -f @local/plan_then_build -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'Add a discount code to checkout'
 ```
 
 ![The command's output: the agent reads a file and gives its plan, then the line "conversation 2 of 2", an edit, a test run and the final answer](/shots/builder-machines-exec.svg)

@@ -1,6 +1,6 @@
 """Flame chase (flowbench: flame_chase) -- two agents take turns on the same task.
 
-    hmz exec -f flame_chase -a first_chaser=claude/claude-opus-5:high \
+    hmz run -f flame_chase -a first_chaser=claude/claude-opus-5:high \
         -a second_chaser=codex/gpt-5.6-sol:high -p budget.cost=10 "the task"
 
 Each turn is a fresh session, so the two share nothing but the repository. The budget ends it

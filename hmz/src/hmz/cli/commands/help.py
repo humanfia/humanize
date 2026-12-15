@@ -37,7 +37,7 @@ USAGE: Final = ("hmz [COMMAND] [ARGS...]", "hmz --version")
 #: the one place a command is put in a group; one named in none is listed under `REST`, so
 #: that a command nobody has placed is still a command anybody can find.
 GROUPS: Final = (
-    ("Chats and epics", ("chat", "exec", "epic", "host")),
+    ("Chats and epics", ("chat", "run", "epic", "host")),
     ("Past work and backups", ("runs", "backup")),
     ("Environments", ("env",)),
     ("Questions and notices", ("aside", "ai", "notice")),

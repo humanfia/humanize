@@ -516,7 +516,7 @@ class Hosts:
         self._lock = threading.Lock()
         self._held: dict[tuple[str, str], Hosted] = {}
         self._starting: dict[tuple[str, str], Future[Hosted]] = {}
-        #: Every slot of a chat or an `hmz exec` whose host has gone, which is not started again.
+        #: Every slot of a chat or an `hmz run` whose host has gone, which is not started again.
         self._gone: set[tuple[str, str]] = set()
         #: How each host that has gone stood as it went, until `left` is asked.
         self._left: dict[tuple[str, str], dict[str, Any]] = {}
@@ -553,7 +553,7 @@ class Hosts:
             return self._held.get((workspace, slot))
 
     def gone(self, workspace: str, slot: str) -> bool:
-        """Whether the host of a chat's or an `hmz exec`'s slot has gone, not to come back."""
+        """Whether the host of a chat's or an `hmz run`'s slot has gone, not to come back."""
         with self._lock:
             return (workspace, slot) in self._gone
 
@@ -623,7 +623,7 @@ class Hosts:
     def left(self) -> dict[tuple[str, str], dict[str, Any]]:
         """How each host that went since this was last asked stood as it went, asked once.
 
-        A host goes as soon as it is idle, an `hmz exec`'s right after its epic ends: how it
+        A host goes as soon as it is idle, an `hmz run`'s right after its epic ends: how it
         stood then is what the notice of that epic is made of, which no status asked of the
         hosts still held would say.
 
@@ -642,7 +642,7 @@ class Hosts:
         has gone.
 
         Raises:
-          RpcError: 409 for a chat or an `hmz exec` whose host has gone, or an Ai-chan host
+          RpcError: 409 for a chat or an `hmz run` whose host has gone, or an Ai-chan host
             that refused its start; 404 for an `ai:` slot of no conversation; and 503 where
             the host could not be started.
         """

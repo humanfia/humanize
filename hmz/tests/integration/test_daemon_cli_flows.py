@@ -203,7 +203,7 @@ def test_a_flow_of_the_project_is_listed_and_shown_well_enough_to_start_it(
     assert "  about   string   required" in shown
     assert shown[-2:] == [
         "Start the flow",
-        "  hmz exec -f @local/tells -p about=VALUE -p budget.cost=USD TASK",
+        "  hmz run -f @local/tells -p about=VALUE -p budget.cost=USD TASK",
     ]
 
     declared = _json(capsys, "flows", "show", "@local/tells")

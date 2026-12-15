@@ -1,15 +1,15 @@
 ---
 title: Events and records
-description: Look up every event of the hmz exec --json stream, every message of an attached epic, every event of an epic's and a chat's record on disk, and every notice the daemon raises.
+description: Look up every event of the hmz run --json stream, every message of an attached epic, every event of an epic's and a chat's record on disk, and every notice the daemon raises.
 ---
 
 # Events and records
 
-Read a run in four places: the `hmz exec --json` stream while an epic runs, the messages of an attached epic, the record on disk, and the notices the daemon raises when a run ends or asks for input.
+Read a run in four places: the `hmz run --json` stream while an epic runs, the messages of an attached epic, the record on disk, and the notices the daemon raises when a run ends or asks for input.
 
 ## The event stream
 
-`hmz exec --json` writes NDJSON to standard output, flushing one JSON object per event as it happens. See [The command line](/user/command-line) for usage and [CLI](/reference/cli) for flags.
+`hmz run --json` writes NDJSON to standard output, flushing one JSON object per event as it happens. See [The command line](/user/command-line) for usage and [CLI](/reference/cli) for flags.
 
 ![The kind, agent and first words of each event of one run, printed by jq](/shots/reference-events-kinds.svg)
 
@@ -56,7 +56,7 @@ The keys of `spent` are `input`, `output`, `cache_read`, `cache_write` and `reas
 - Nothing else reaches standard output. What the flow prints goes to standard error.
 - The stream has no object for the end of the epic. The exit status says how it ended.
 - Nobody is at the prompt: a question is answered at once, and its `asks` event is still written.
-- This stream is `hmz exec --json`. `hmz chat start` and `hmz chat say` print one document with `--json`, and the host's history records with `--events`: see the [CLI reference](/reference/cli#hmz-chat).
+- This stream is `hmz run --json`. `hmz chat start` and `hmz chat say` print one document with `--json`, and the host's history records with `--events`: see the [CLI reference](/reference/cli#hmz-chat).
 
 ## Messages of an attached epic
 

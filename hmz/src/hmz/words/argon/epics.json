@@ -16,9 +16,9 @@
    "text": "start an epic on the daemon and return at once"
   },
   {
-   "wants": "paragraph for `hmz epic start`: Starts a flow as a new epic held by the daemon, and returns as soon as it has started; the epic runs on without this command. Roles, environments, params and the budget are written as `hmz exec` takes them. Questions the epic asks wait for `hmz epic answer`, unless `--away` is given. `--slot exec:` gives it a host of its own, beside any other epic of the workspace. `--follow` stays and writes the epic as `hmz epic attach` does, and exits with status 1 where the epic failed. -- keep every `{name}` in braces and everything in backticks exactly; up to 90 words",
+   "wants": "paragraph for `hmz epic start`: Starts a flow as a new epic held by the daemon, and returns as soon as it has started; the epic runs on without this command. Roles, environments, params and the budget are written as `hmz run` takes them. Questions the epic asks wait for `hmz epic answer`, unless `--away` is given. `--slot exec:` gives it a host of its own, beside any other epic of the workspace. `--follow` stays and writes the epic as `hmz epic attach` does, and exits with status 1 where the epic failed. -- keep every `{name}` in braces and everything in backticks exactly; up to 90 words",
    "where": "paragraph of --help",
-   "text": "Starts a flow as a new epic held by the daemon, and returns as soon as it has started; the epic runs on without this command. Roles, environments, params and the budget are written as `hmz exec` takes them. Questions the epic asks wait for `hmz epic answer`, unless `--away` is given. `--slot exec:` gives it a host of its own, beside any other epic of the workspace. `--follow` stays and writes the epic as `hmz epic attach` does, and exits with status 1 where the epic failed."
+   "text": "Starts a flow as a new epic held by the daemon, and returns as soon as it has started; the epic runs on without this command. Roles, environments, params and the budget are written as `hmz run` takes them. Questions the epic asks wait for `hmz epic answer`, unless `--away` is given. `--slot exec:` gives it a host of its own, beside any other epic of the workspace. `--follow` stays and writes the epic as `hmz epic attach` does, and exits with status 1 where the epic failed."
   },
   {
    "wants": "what `hmz epic start` prints as text: One line naming the epic's number, workspace and slot. With `--follow`, that line and then what `hmz epic attach` prints. -- keep every `{name}` in braces and everything in backticks exactly",
@@ -51,9 +51,9 @@
    "text": "a param of the flow, or a limit of the budget as `budget.cost=5`, `budget.duration=30m` or `budget.output_tokens=200k`"
   },
   {
-   "wants": "the `--resume` argument of `hmz epic start`: pick up the epic `hmz exec --resume` would: the newest of its line in the workspace; keep the backticks",
+   "wants": "the `--resume` argument of `hmz epic start`: pick up the epic `hmz run --resume` would: the newest of its line in the workspace; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "pick up the epic `hmz exec --resume` would: the newest of its line in the workspace"
+   "text": "pick up the epic `hmz run --resume` would: the newest of its line in the workspace"
   },
   {
    "wants": "the `--resume-from EPIC` argument of `hmz epic start`: pick up this epic, named as `hmz runs list` prints it -- keep every `{name}` in braces and everything in backticks exactly",
@@ -121,9 +121,9 @@
    "text": "start it on a new slot beside other epics, with nobody to ask, and write its messages as JSON lines until it ends"
   },
   {
-   "wants": "what the example line `hmz epic start stateful_ralph --resume -p budget.duration=1h` does: resume `stateful_ralph` here as `hmz exec --resume` would, with an hour more -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "what the example line `hmz epic start stateful_ralph --resume -p budget.duration=1h` does: resume `stateful_ralph` here as `hmz run --resume` would, with an hour more -- keep every `{name}` in braces and everything in backticks exactly",
    "where": "what an example line does, lower case start, no full stop",
-   "text": "resume `stateful_ralph` here as `hmz exec --resume` would, with an hour more"
+   "text": "resume `stateful_ralph` here as `hmz run --resume` would, with an hour more"
   },
   {
    "wants": "JSON field `run` (integer) of `hmz epic start --json`: the epic's number on its host",
@@ -156,9 +156,9 @@
    "text": "Writes what the epic has done so far and then what it does, until it ends. Leaving with Ctrl-C does not stop the epic. Exits with status 1 where the epic failed. With `--json`, writes one JSON object a line, each a message of the host told apart by its `type`."
   },
   {
-   "wants": "what `hmz epic attach` prints as text: What each agent does on standard error and each answer on standard output, as `hmz exec` prints them, with the questions asked and how the epic ended. -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "what `hmz epic attach` prints as text: What each agent does on standard error and each answer on standard output, as `hmz run` prints them, with the questions asked and how the epic ended. -- keep every `{name}` in braces and everything in backticks exactly",
    "where": "sentence(s) in the Output section of --help",
-   "text": "What each agent does on standard error and each answer on standard output, as `hmz exec` prints them, with the questions asked and how the epic ended."
+   "text": "What each agent does on standard error and each answer on standard output, as `hmz run` prints them, with the questions asked and how the epic ended."
   },
   {
    "wants": "the `--no-replay` argument of `hmz epic attach`: write only what happens from now on, not what the epic has done",

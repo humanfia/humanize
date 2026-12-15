@@ -23,7 +23,7 @@ from hmz.tui.exomyth.screen import Exomyth
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.epics import Does, Epics
 from hmz.tui.pick.runs import Exporting, ImportingEpic
-from tests.integration.doubles_core import hmz_exec, write_flow
+from tests.integration.doubles_core import hmz_run, write_flow
 from tests.integration.doubles_tui import (
     OWN,
     SIZE,
@@ -127,7 +127,7 @@ async def test_a_run_ended_is_listed_with_its_task_and_what_it_came_to(
 async def test_a_run_another_process_holds_is_listed_as_still_going(
     workspace: Path,
 ) -> None:
-    # Held as `hmz exec` holds the run it goes with, which no host here speaks for.
+    # Held as `hmz run` holds the run it goes with, which no host here speaks for.
     with Epic(OWN, "elsewhere", workspace):
         async with Humanize().run_test(size=SIZE) as pilot:
             await opened(pilot)
@@ -191,7 +191,7 @@ async def test_a_run_of_a_flow_given_by_its_path_is_picked_up_from_epics(
     # On offer nowhere: a directory of its own, named by its path when it ran, which the
     # daemon loads by that path as the run is picked up.
     flow = write_flow(tmp_path / "elsewhere", "writes", WRITES)
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f", flow, "-a", "coder=claude/claude-x", "-p", "budget.cost=1", "make it so"
     )
     assert ran.returncode == 0, ran.stderr

@@ -30,7 +30,7 @@ python -m hmz ...
 | About | Command | What it does |
 | --- | --- | --- |
 | Chats and epics | `chat` | Start chats with an agent, send messages, and manage them. |
-|  | `exec` | Run an agent flow in this directory. |
+|  | `run` | Run an agent flow in this directory. |
 |  | `epic` | Start, follow and steer an epic held by this daemon. |
 |  | `host` | List and close the hosts this daemon holds epics and chats in. |
 | Past work and backups | `runs` | List, read back, export and import epics, and total their spend. |
@@ -60,7 +60,7 @@ python -m hmz ...
 
 `hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](/reference/settings) changes where `hmz update` looks.
 
-`hmz`, `exec`, `web`, `daemon connect` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `migrate`, `update` and `help` do not, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--daemon <name>` for another machine's daemon.
+`hmz`, `run`, `web`, `daemon connect` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `migrate`, `update` and `help` do not, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--daemon <name>` for another machine's daemon.
 
 When the terminal interface closes, it waits up to 15 seconds for queued backups.
 
@@ -68,22 +68,22 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 
 | Status | Meaning |
 | --- | --- |
-| `0` | The command succeeded. For `exec`, the flow returned or spent its budget. For `web` and `daemon serve`, a signal stopped it. |
+| `0` | The command succeeded. For `run`, the flow returned or spent its budget. For `web` and `daemon serve`, a signal stopped it. |
 | `1` | Execution failed: the daemon is unreachable or incompatible, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, a socket could not be listened on, or the network connector of `daemon serve` ended by itself. |
-| `2` | Usage error, or a refusal before start. `exec` and `chat` write `hmz exec: error: <reason>` or `hmz chat: error: <reason>`. |
+| `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. |
 | `3` | A [declared command](#declared-commands) could not reach the daemon, or got no answer in time. |
 | `126` | `coganchor internal fence` could not put the fence up. |
 | `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
-| `129` | `exec` or `chat` ended on SIGHUP. |
-| `130` | `exec` or `chat` ended on SIGINT, or a [declared command](#declared-commands), or `daemon connect --stdio` was interrupted with Ctrl+C. |
-| `143` | `exec` or `chat` ended on SIGTERM. |
+| `129` | `run` or `chat` ended on SIGHUP. |
+| `130` | `run` or `chat` ended on SIGINT, or a [declared command](#declared-commands), or `daemon connect --stdio` was interrupted with Ctrl+C. |
+| `143` | `run` or `chat` ended on SIGTERM. |
 
 ## Output streams
 
 | Stream | What goes there |
 | --- | --- |
 | stdout | Machine-readable output: help, version, turn answers, the NDJSON stream, listing lines, addresses, secrets, paths. |
-| stderr | Progress, spinners and diagnostics. Diagnostics start with `hmz: ` or the command's name, such as `hmz exec: `. |
+| stderr | Progress, spinners and diagnostics. Diagnostics start with `hmz: ` or the command's name, such as `hmz run: `. |
 
 Two stdout lines contain secrets: the `hmz web` address (which carries the page key) and the secret `hmz daemon secrets generate` or `rotate` prints. Every other printed URL has its credentials removed. No command takes a secret on its command line: `hmz remote add` asks for one on a terminal, and otherwise reads it as one line of standard input.
 
@@ -98,12 +98,12 @@ The first matching rule sets colour per stream:
 
 Spinners and the live clock require both a terminal and escapes. `FORCE_COLOR` does not enable them.
 
-## hmz exec
+## hmz run
 
 Run one flow in the current directory as a new epic, to completion, with no interface. The command answers any flow question immediately with nothing or with its defaults.
 
 ```text
-hmz exec -f FLOW [-a ROLE=SPEC[,...]]... [-e ROLE=SPEC[,...]]... [-p KEY=VALUE[,...]]...
+hmz run -f FLOW [-a ROLE=SPEC[,...]]... [-e ROLE=SPEC[,...]]... [-p KEY=VALUE[,...]]...
          [--profile-flow] [--profile-environment] [--resume] [--json]
          [--backup NAME]... [--] TASK
 ```
@@ -125,8 +125,8 @@ Pass `-f`, a budget, and a single `TASK` argument. Put options in any order, bef
 Choose either no backups or named backup targets:
 
 ```text
-hmz exec -f FLOW --backup none TASK
-hmz exec -f FLOW --backup lab --backup home TASK
+hmz run -f FLOW --backup none TASK
+hmz run -f FLOW --backup lab --backup home TASK
 ```
 
 ### Flow names
@@ -141,7 +141,7 @@ hmz exec -f FLOW --backup lab --backup home TASK
 | `./PATH[:KEY]`, `/PATH[:KEY]`, `~/PATH[:KEY]` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one, loaded from disk. Relative paths must start with `./`. |
 | `git+URL[@REV][#SUBDIR][:KEY]` | A flow loaded from a git repository. |
 
-`hmz exec` never installs a flow. Use `@local/ID` or a path for a workspace flow, even when it is the only match. Trust project flows, paths and git references as you would a Python program. See [Find and install flows](/user/flows).
+`hmz run` never installs a flow. Use `@local/ID` or a path for a workspace flow, even when it is the only match. Trust project flows, paths and git references as you would a Python program. See [Find and install flows](/user/flows).
 
 ### Agent specs
 
@@ -189,7 +189,7 @@ Keys starting with `budget.` set the budget. At least one of the first three is 
 | `budget.graceful` | `true` or `false` (also `1`, `yes`, `on`, `0`, `no`, `off`): whether limits stop the run gracefully. |
 | `budget.graceful.<limit>` | The same, for one limit: `budget.graceful.cost=off`. |
 
-When a budget stops a run, `hmz exec` prints `hmz exec: stopped -- <reason>` to stderr and exits 0. See [Budgets](/user/budgets).
+When a budget stops a run, `hmz run` prints `hmz run: stopped -- <reason>` to stderr and exits 0. See [Budgets](/user/budgets).
 
 ### Output
 
@@ -220,7 +220,7 @@ See [Events and records](/reference/events).
 | The budget is spent | Prints one line on stderr. | `0` |
 | The flow fails or crashes | Prints the exception or traceback on stderr. | `1` |
 | The daemon cannot be reached | `hmz: the daemon cannot be reached: <why>` | `1` |
-| The line is refused before start | `hmz exec: error: <reason>` | `2` |
+| The line is refused before start | `hmz run: error: <reason>` | `2` |
 | SIGINT, SIGTERM or SIGHUP | Stops and unwinds the epic, waiting for completion. | `130`, `143`, `129` |
 | A second SIGINT | Forces the epic, closes open turns, and exits immediately. | `130` |
 
@@ -306,7 +306,7 @@ Running daemons continue on the old release until restarted. See [Install and up
 
 ## Declared commands {#declared-commands}
 
-Every command but `exec`, `web`, `daemon` (`daemon secrets` aside), `migrate`, `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--daemon`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
+Every command but `run`, `web`, `daemon` (`daemon secrets` aside), `migrate`, `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--daemon`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
 
 | Option | What it does |
 | --- | --- |
@@ -1720,7 +1720,7 @@ hmz env list [options]
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 
 | Example | What it does |
@@ -1762,7 +1762,7 @@ hmz env ls [PATH] [options]
 | --- | --- |
 | `PATH` | The directory to list, relative to the environment's working directory, or absolute. Default `.`. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -1795,7 +1795,7 @@ hmz env stat PATH [options]
 | --- | --- |
 | `PATH` | A path in the environment, relative to its working directory, or absolute. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -1828,7 +1828,7 @@ hmz env read PATH [options]
 | `--offset N` | The byte to start reading at. |
 | `--length N` | How many bytes to read, at most 1048576. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -1862,7 +1862,7 @@ hmz env find [NAME] [options]
 | `NAME` | Print only the paths that contain this text, whatever its case; when not given, every path. |
 | `--limit N` | The most files the environment lists; 20000 when not given. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -1894,7 +1894,7 @@ hmz env search QUERY [options]
 | `--glob GLOB` | Search only the files whose path matches this glob, such as `*.py`. |
 | `--limit N` | The most matches to print; 2000 when not given. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -1928,7 +1928,7 @@ hmz env write PATH [options]
 | `--from FILE` | A file of this machine to read what is written from; when not given, standard input. |
 | `--if-match ETAG` | Write only if the file's etag is still this one, as `hmz env read --json` printed it; an empty value, `--if-match ''`, writes only if there is no file yet. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -1960,7 +1960,7 @@ hmz env mkdir PATH [options]
 | --- | --- |
 | `PATH` | A path in the environment, relative to its working directory, or absolute. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -1987,7 +1987,7 @@ hmz env mv PATH TO [options]
 | `PATH` | A path in the environment, relative to its working directory, or absolute. |
 | `TO` | The path to move it to. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2015,7 +2015,7 @@ hmz env rm PATH [options]
 | `PATH` | A path in the environment, relative to its working directory, or absolute. |
 | `-y, --yes` | Do it without asking first. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2047,7 +2047,7 @@ hmz env exec [ARGV...] [options]
 | `ARGV` | The command and its arguments, after `--`. |
 | `--seconds N` | How long the command may run before it is stopped, from 1 to 3600 seconds; 120 when not given. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ROLE` | The role of the environment to run in, as `hmz env list` prints it; when not given, the first role of the flow. |
 
@@ -2079,7 +2079,7 @@ hmz env git status [options]
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2118,7 +2118,7 @@ hmz env git diff [PATHS...] [options]
 | `PATHS` | The files to show, relative to the top of the repository; when none is given, every changed file. |
 | `--staged` | Show what is staged instead of what is not. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2149,7 +2149,7 @@ hmz env git log [options]
 | --- | --- |
 | `--limit N` | The most commits to list; 50 when not given. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2182,7 +2182,7 @@ hmz env git stage [PATHS...] [options]
 | `PATHS` | The paths to act on, relative to the top of the repository as `hmz env git status` prints them. |
 | `-A, --all` | Act on every changed path instead of naming paths. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2210,7 +2210,7 @@ hmz env git unstage [PATHS...] [options]
 | `PATHS` | The paths to act on, relative to the top of the repository as `hmz env git status` prints them. |
 | `-A, --all` | Act on every changed path instead of naming paths. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2239,7 +2239,7 @@ hmz env git discard [PATHS...] [options]
 | `-A, --all` | Act on every changed path instead of naming paths. |
 | `-y, --yes` | Do it without asking first. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2272,7 +2272,7 @@ hmz env git commit --message TEXT [options]
 | `--amend` | Amend the commit checked out instead of adding a new one. |
 | `-a, --all` | Stage every change first, untracked files included, then commit. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2299,7 +2299,7 @@ hmz env git snapshots [options]
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2327,7 +2327,7 @@ hmz env git rewind REF [options]
 | `REF` | The snapshot to rewind to, a ref as `hmz env git snapshots` prints it. |
 | `-y, --yes` | Do it without asking first. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2360,7 +2360,7 @@ hmz env term open [options]
 | `--cols N` | How many columns wide the terminal is; when not given, the width of this terminal. |
 | `--rows N` | How many rows high the terminal is; when not given, the height of this terminal. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2390,7 +2390,7 @@ hmz env term list [options]
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2423,7 +2423,7 @@ hmz env term close TERM [options]
 | --- | --- |
 | `TERM` | The terminal's id, as `hmz env term list` prints it. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
+| `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
 | `--env ENV` | Which environment of the host to work in, by id, chain or role as `hmz env list` prints them; when not given, the first open environment. |
 
@@ -2635,7 +2635,7 @@ hmz epic status [options]
 
 ### hmz epic start
 
-Starts a flow as a new epic held by the daemon, and returns as soon as it has started; the epic runs on without this command. Roles, environments, params and the budget are written as `hmz exec` takes them. Questions the epic asks wait for `hmz epic answer`, unless `--away` is given. `--slot exec:` gives it a host of its own, beside any other epic of the workspace. `--follow` stays and writes the epic as `hmz epic attach` does, and exits with status 1 where the epic failed.
+Starts a flow as a new epic held by the daemon, and returns as soon as it has started; the epic runs on without this command. Roles, environments, params and the budget are written as `hmz run` takes them. Questions the epic asks wait for `hmz epic answer`, unless `--away` is given. `--slot exec:` gives it a host of its own, beside any other epic of the workspace. `--follow` stays and writes the epic as `hmz epic attach` does, and exits with status 1 where the epic failed.
 
 ```text
 hmz epic start FLOW [TASK] [options]
@@ -2648,7 +2648,7 @@ hmz epic start FLOW [TASK] [options]
 | `-a, --agents ROLE=SPEC` | What an agent role runs, as `&lt;harness>[@&lt;account>]/&lt;model>[:&lt;effort>]` or a nous name. May be given more than once. |
 | `-e, --envs ROLE=SPEC` | Where an environment role is, as `&lt;driver>[@&lt;runtime>][/&lt;directory>]`. May be given more than once. |
 | `-p, --params KEY=VALUE` | A param of the flow, or a limit of the budget as `budget.cost=5`, `budget.duration=30m` or `budget.output_tokens=200k`. May be given more than once. |
-| `--resume` | Pick up the epic `hmz exec --resume` would: the newest of its line in the workspace. |
+| `--resume` | Pick up the epic `hmz run --resume` would: the newest of its line in the workspace. |
 | `--resume-from EPIC` | Pick up this epic, named as `hmz runs list` prints it. |
 | `--backup NAME` | A backup target the epic goes to, in place of the defaults. May be given more than once. |
 | `--no-backup` | Back the epic up to no target. |
@@ -2665,7 +2665,7 @@ hmz epic start FLOW [TASK] [options]
 | --- | --- |
 | `hmz epic start goal 'fix the failing test' -a worker=claude/claude-haiku-4-5:low -p budget.cost=2` | Start the flow `goal` in the current directory and return. |
 | `hmz epic start goal 'fix it' -p budget.cost=2 --slot exec: --away --follow --json` | Start it on a new slot beside other epics, with nobody to ask, and write its messages as JSON lines until it ends. |
-| `hmz epic start stateful_ralph --resume -p budget.duration=1h` | Resume `stateful_ralph` here as `hmz exec --resume` would, with an hour more. |
+| `hmz epic start stateful_ralph --resume -p budget.duration=1h` | Resume `stateful_ralph` here as `hmz run --resume` would, with an hour more. |
 
 One line naming the epic's number, workspace and slot. With `--follow`, that line and then what `hmz epic attach` prints.
 
@@ -2698,7 +2698,7 @@ hmz epic attach [options]
 | `hmz epic attach` | Follow the epic of this directory. |
 | `hmz epic attach --slot exec:1f2e --no-replay --json \| jq -c 'select(.type == "asked")'` | Print each question an epic on another slot asks from now on. |
 
-What each agent does on standard error and each answer on standard output, as `hmz exec` prints them, with the questions asked and how the epic ended.
+What each agent does on standard error and each answer on standard output, as `hmz run` prints them, with the questions asked and how the epic ended.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
@@ -3075,7 +3075,7 @@ hmz flows show NAME [options]
 | `hmz flows show ralph_loop` | Show what the flow `ralph_loop` declares. |
 | `hmz flows show ralph_loop --json \| jq -r '.agents[] \| select(.required and (.auto \| not)) \| .name'` | Print the names of the agent roles of `ralph_loop` that need an agent, with jq. |
 
-The flow's name and description, its ref, whether it is resumable, each agent role with the harnesses installed that can fill it and what it may touch, each environment role, each param with its type, default and description, the options this folder last set it up with, and an `hmz exec` line to fill in.
+The flow's name and description, its ref, whether it is resumable, each agent role with the harnesses installed that can fill it and what it may touch, each environment role, each param with its type, default and description, the options this folder last set it up with, and an `hmz run` line to fill in.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
@@ -3143,7 +3143,7 @@ Under Installed, one line per harness, account and model, written as `-a` takes 
 
 ### hmz flows check
 
-Takes the options `hmz exec` takes and checks everything `hmz exec` checks before an epic starts: the flow, each role and what fills it, the params, the budget, the epic to resume and the backup targets. Starts no agent and no environment, and does not check whether an environment can be reached.
+Takes the options `hmz run` takes and checks everything `hmz run` checks before an epic starts: the flow, each role and what fills it, the params, the budget, the epic to resume and the backup targets. Starts no agent and no environment, and does not check whether an environment can be reached.
 
 ```text
 hmz flows check FLOW [options]
@@ -3151,20 +3151,20 @@ hmz flows check FLOW [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `FLOW` | The flow: a name `hmz flows list` prints, or a path or ref as `hmz exec -f` takes one. |
+| `FLOW` | The flow: a name `hmz flows list` prints, or a path or ref as `hmz run -f` takes one. |
 | `-a, --agents ROLE=AGENT` | The agent for one agent role, as `HARNESS[@ACCOUNT]/MODEL[:EFFORT]` or the name of a nous. May be given more than once. |
-| `-e, --envs ROLE=ENV` | The environment for one environment role, as `hmz exec -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`. May be given more than once. |
+| `-e, --envs ROLE=ENV` | The environment for one environment role, as `hmz run -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`. May be given more than once. |
 | `-p, --params KEY=VALUE` | One param of the flow, or one limit of the budget as `budget.cost=5`, `budget.duration=1h` or `budget.output_tokens=200k`. May be given more than once. |
 | `--profile-flow` | Profile the flow's own Python code during the epic. |
 | `--profile-environment` | Profile the programs the epic's agents start. |
 | `--backup NAME` | A backup target the epic is backed up to; `none` for no backup; the default targets when not given. May be given more than once. |
-| `--resume` | Check resuming the epic `hmz exec --resume` would pick up instead of starting a new one. |
+| `--resume` | Check resuming the epic `hmz run --resume` would pick up instead of starting a new one. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
 
 | Example | What it does |
 | --- | --- |
 | `hmz flows check ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5` | Check an epic of `ralph_loop` with one agent and a cost limit of five dollars. |
-| `hmz flows check stateful_ralph --resume -p budget.cost=5 --json \| jq .names` | Check resuming `stateful_ralph` as `hmz exec --resume` would, and print the agent filling each role as JSON. |
+| `hmz flows check stateful_ralph --resume -p budget.cost=5 --json \| jq .names` | Check resuming `stateful_ralph` as `hmz run --resume` would, and print the agent filling each role as JSON. |
 
 A line saying the epic can start, then the flow's ref, the agent filling each role, the budget and the backup targets, and any limit of the budget that cannot be enforced.
 
@@ -3190,7 +3190,7 @@ hmz flows setup FLOW [options]
 | --- | --- |
 | `FLOW` | The name of the flow, as `hmz flows list` prints it. |
 | `-a, --agents ROLE=AGENT` | The agent for one agent role, as `HARNESS[@ACCOUNT]/MODEL[:EFFORT]` or the name of a nous. May be given more than once. |
-| `-e, --envs ROLE=ENV` | The environment for one environment role, as `hmz exec -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`. May be given more than once. |
+| `-e, --envs ROLE=ENV` | The environment for one environment role, as `hmz run -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`. May be given more than once. |
 | `-p, --params KEY=VALUE` | One param of the flow, or one limit of the budget as `budget.cost=5`, `budget.duration=1h` or `budget.output_tokens=200k`. May be given more than once. |
 | `--profile-flow` | Profile the flow's own Python code during the epic. |
 | `--profile-environment` | Profile the programs the epic's agents start. |
@@ -4717,7 +4717,7 @@ A table of flows, costliest first, a table of the days something ran, then the t
 
 ## hmz runtime
 
-A runtime is a machine an environment runs on, other than the daemon's own, of any env driver. `-e` of `hmz exec` and `hmz chat` names it as `&lt;driver>@&lt;name>`.
+A runtime is a machine an environment runs on, other than the daemon's own, of any env driver. `-e` of `hmz run` and `hmz chat` names it as `&lt;driver>@&lt;name>`.
 
 ```text
 hmz runtime list

@@ -27,7 +27,7 @@ Run `hmz` and send the message. Read the red line that starts with `hmz:`.
 
 ### From the command line
 
-Run `hmz chat` or `hmz exec`. Read the error line on standard error.
+Run `hmz chat` or `hmz run`. Read the error line on standard error.
 
 A failure Humanize could not classify ends with no brackets: read what the CLI printed.
 
@@ -65,7 +65,7 @@ To switch accounts or models automatically on failure, set up a fallback: see [N
 
 ![hmz exec refused: HarnessNotInstalled, codex is not installed here, followed by its install command](/shots/user-troubleshooting-refused.svg)
 
-`hmz exec` checks the whole command before starting any agent. A refused command runs nothing, so fix it and run it again. See [The command line](/user/command-line).
+`hmz run` checks the whole command before starting any agent. A refused command runs nothing, so fix it and run it again. See [The command line](/user/command-line).
 
 ## Fix install and startup errors
 

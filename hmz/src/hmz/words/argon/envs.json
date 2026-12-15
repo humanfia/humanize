@@ -6,9 +6,9 @@
    "text": "the folder whose host is asked; when not given, the current directory"
   },
   {
-   "wants": "the --slot SLOT option: which host of the folder to ask; a chat's host is `chat:<id>` and an `hmz exec` epic's host is `exec:<id>`; when not given, the folder's own host, the one its epics run on; keep the backticks",
+   "wants": "the --slot SLOT option: which host of the folder to ask; a chat's host is `chat:<id>` and an `hmz run` epic's host is `exec:<id>`; when not given, the folder's own host, the one its epics run on; keep the backticks",
    "where": "argument or option description, lower case start, no full stop",
-   "text": "which host of the folder to ask: `chat:<id>` for a chat or `exec:<id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run"
+   "text": "which host of the folder to ask: `chat:<id>` for a chat or `exec:<id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run"
   },
   {
    "wants": "the --chat ID option: a chat's id as `hmz chat list` prints it; asks the host that chat is going on, and takes the place of --workspace and --slot; keep the backticks",

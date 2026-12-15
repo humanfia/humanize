@@ -12,7 +12,7 @@ up to.
 
 A leaf rather than part of the interface, for the reason the agents kept under a name are one:
 the interface writes these and a command line has to be able to read them without loading the
-interface to do it. `hmz exec` reports a crash or does not according to the same answer the
+interface to do it. `hmz run` reports a crash or does not according to the same answer the
 menu wrote.
 
 Kept per flow rather than per workspace alone, because what an agent runs is only meaningful

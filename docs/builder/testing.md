@@ -189,7 +189,7 @@ Call `run_fake(flow, task="", *, agents, envs, params, budget, outworlder, local
 
 | Argument | What you pass | If you leave it out |
 | --- | --- | --- |
-| `flow` | A flow's name or ref (looked up from the current directory as `hmz exec -f` does), a path to the flow's directory, a `Flow` object (from `@flow` or `load`), or a module you imported, taken without importing it again: the one entry point its flow's `hmz.toml` declares, or, for a module in no flow's directory, the flow named after the module or its only flow not `hidden` | required |
+| `flow` | A flow's name or ref (looked up from the current directory as `hmz run -f` does), a path to the flow's directory, a `Flow` object (from `@flow` or `load`), or a module you imported, taken without importing it again: the one entry point its flow's `hmz.toml` declares, or, for a module in no flow's directory, the flow named after the module or its only flow not `hidden` | required |
 | `task` | The task text | `""` |
 | `agents` | By role: a `FakeAgentDriver`, or its reply. For an `Outworlder` role: a `FakeOutworlder`, or its reply | Each required role gets a fake of the requested harness (or `claude`) that answers `ok` |
 | `envs` | By role: a `FakeEnvDriver`, or a dict of starting files | Each required role gets an empty fake at `/<role>`, sized as the role requires |

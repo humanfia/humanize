@@ -157,7 +157,7 @@ function = "__init__:on_box"
 From the command line, pass `-e` to fill the `box` row:
 
 ```sh
-hmz exec -f @local/on_box -a builder=claude/claude-haiku-4-5 -e 'box=ssh@gpu-box/~/shop' -p budget.output_tokens=20000 'Add a discount code to checkout'
+hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e 'box=ssh@gpu-box/~/shop' -p budget.output_tokens=20000 'Add a discount code to checkout'
 ```
 
 ![hmz exec runs the flow: the agent reads, edits and tests on gpu-box, then reports what it did](/shots/tutorials-work-on-a-server-exec.svg)

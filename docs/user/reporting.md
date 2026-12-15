@@ -58,7 +58,7 @@ Select **What is sent** below it to view what a report includes without changing
 
 ### From the command line
 
-`hmz exec` never prompts you. It sends reports only if reporting is already turned on.
+`hmz run` never prompts you. It sends reports only if reporting is already turned on.
 
 In CI and scripted installs, write the answer into [settings.toml](/reference/settings) before `hmz` first starts, and `hmz` does not ask:
 
@@ -104,5 +104,5 @@ Do not report a vulnerability in a public issue. Report it privately at [github.
 - Each unique crash location is reported once per process. A halted epic is reported at most once.
 - Processes read the reporting setting at startup. If you change it in the app, running processes keep the old setting until they restart.
 - Only the `hmz` terminal interface adds the machine's installed coding agents, accounts, and flowverses to a report, as the daemon on this machine lists them; any of these the daemon does not answer within two seconds is left out. Other processes describe only the running flow and its agents.
-- Only processes that initialize reporting send reports: `hmz`, `hmz exec`, runs managed by the daemon, and scripts that call `Hmz().reports()`.
+- Only processes that initialize reporting send reports: `hmz`, `hmz run`, runs managed by the daemon, and scripts that call `Hmz().reports()`.
 - See [settings.toml](/reference/settings) and [Environment variables](/reference/environment) for configuration details, and [Security](/user/security) for what agents can access.

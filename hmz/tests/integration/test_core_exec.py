@@ -1,9 +1,9 @@
-"""`hmz exec`, run as a program, driving the stand-in `claude` on the local workspace.
+"""`hmz run`, run as a program, driving the stand-in `claude` on the local workspace.
 
-    hmz exec -f FLOW -a ROLE=CLI/MODEL[:EFFORT] [-e ROLE=DRIVER[/WORKDIR]] [-p KEY=VALUE]
+    hmz run -f FLOW -a ROLE=CLI/MODEL[:EFFORT] [-e ROLE=DRIVER[/WORKDIR]] [-p KEY=VALUE]
              [--json] TASK
 
-Each run here is a real `python -m hmz exec`: the line read, the flow found and loaded, the
+Each run here is a real `python -m hmz run`: the line read, the flow found and loaded, the
 stand-in started where the real CLI would be, its stream read back, the run written down as
 an epic. A line that is wrong is refused with exit status 2 before anything is started, which
 `hmz.cli.main` is asked in this process.
@@ -28,7 +28,7 @@ from tests.integration.doubles_core import (
     AGENT,
     MODEL,
     TOKENS,
-    hmz_exec,
+    hmz_run,
     install,
     started,
     write_flow,
@@ -182,32 +182,32 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def _refused(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
     """Runs a line that is to be refused, and answers with what it said on the way out."""
     with pytest.raises(SystemExit) as stopped:
-        main(["exec", *argv])
+        main(["run", *argv])
     assert stopped.value.code == 2
     return capsys.readouterr().err
 
 
 def test_goal_says_the_task_as_a_goal() -> None:
-    ran = hmz_exec("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
 
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout.strip() == "goal met: win"
 
 
 def test_a_cost_limit_no_price_can_enforce_is_said_once() -> None:
-    ran = hmz_exec("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
 
     assert ran.returncode == 0, ran.stderr
     said = [
         line for line in ran.stderr.splitlines() if "cannot stop what it spends" in line
     ]
     assert len(said) == 1, ran.stderr
-    assert said[0].startswith("hmz exec: nobody lists a price for ")
+    assert said[0].startswith("hmz run: nobody lists a price for ")
     assert said[0].endswith(", so cost=1 cannot stop what it spends")
 
 
 def test_a_run_that_ended_leaves_no_agents_temporary_directory_behind() -> None:
-    ran = hmz_exec("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
 
     assert ran.returncode == 0, ran.stderr
     left = [one.name for one in Path(tempfile.gettempdir()).glob("hmz.*")]
@@ -215,7 +215,7 @@ def test_a_run_that_ended_leaves_no_agents_temporary_directory_behind() -> None:
 
 
 def test_a_failed_first_turn_fails_the_run_with_what_the_cli_said() -> None:
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         "ralph_loop",
         "-a",
@@ -231,13 +231,13 @@ def test_a_failed_first_turn_fails_the_run_with_what_the_cli_said() -> None:
 
 
 def test_a_spent_duration_ends_a_loop_as_an_ordinary_stop(project: Path) -> None:
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f", "ralph_loop", "-a", f"agent={AGENT}", "-p", "budget.duration=2s", "work"
     )
 
     assert ran.returncode == 0, ran.stderr
     assert "did: work" in ran.stdout
-    assert "hmz exec: stopped --" in ran.stderr
+    assert "hmz run: stopped --" in ran.stderr
     assert "duration" in ran.stderr
     assert "Traceback" not in ran.stderr
     epics = Hmz(project).epics
@@ -259,7 +259,7 @@ def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
             *(
                 "-m",
                 "hmz",
-                "exec",
+                "run",
                 "-f",
                 "@local/stopping:stopped",
                 "-p",
@@ -295,7 +295,7 @@ def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
 
 
 def test_output_tokens_spent_cut_off_the_turn_that_spends_them(tmp_path: Path) -> None:
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         "stateful_ralph",
         "-a",
@@ -338,10 +338,10 @@ def test_a_price_that_is_not_a_number_refuses_the_run_before_its_first_turn(
     )
     setting("prices", value=str(listed))
 
-    ran = hmz_exec("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
 
     assert ran.returncode == 2, ran.stderr
-    assert "hmz exec: error:" in ran.stderr
+    assert "hmz run: error:" in ran.stderr
     assert f"{MODEL}'s output tokens at nan dollars" in ran.stderr
     assert "Traceback" not in ran.stderr
     assert started(tmp_path) == []
@@ -350,7 +350,7 @@ def test_a_price_that_is_not_a_number_refuses_the_run_before_its_first_turn(
 def test_a_graceful_output_token_limit_lets_its_turn_finish_under_a_hard_budget(
     tmp_path: Path, project: Path
 ) -> None:
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         "stateful_ralph",
         "-a",
@@ -379,7 +379,7 @@ def test_a_graceful_output_token_limit_lets_its_turn_finish_under_a_hard_budget(
 
 
 def test_json_writes_the_run_as_one_object_per_line() -> None:
-    ran = hmz_exec(
+    ran = hmz_run(
         "--json", "-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win"
     )
 
@@ -401,7 +401,7 @@ def test_an_agent_calling_a_flows_tool_runs_the_flows_function(
 ) -> None:
     flow = write_flow(tmp_path / "flows", "scribed", SCRIBED)
 
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         flow,
         "-a",
@@ -426,7 +426,7 @@ def test_an_agent_running_a_flows_command_line_runs_the_flows_function(
         ["tix", "file"],
     ]
 
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         flow,
         "-a",
@@ -466,7 +466,7 @@ def test_an_env_role_works_where_its_e_names(project: Path, tmp_path: Path) -> N
     there = tmp_path / "there"
     there.mkdir()
 
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         flow,
         "-a",
@@ -508,7 +508,7 @@ def test_a_wrong_agent_env_or_param_is_refused_before_anything_starts(
     bounded = ["-p", "budget.output_tokens=1000000"]
     said = _refused(capsys, "-f", "goal", *bounded, *argv, "hello")
 
-    assert "hmz exec: error" in said
+    assert "hmz run: error" in said
     assert says in said
     assert not started(tmp_path)
 

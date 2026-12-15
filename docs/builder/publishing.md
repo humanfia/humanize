@@ -189,7 +189,7 @@ To publish your modified flow, move the directory into its own repository and po
 - Keep flow imports free of side effects like network calls or file writes, because Humanize imports a flow to show what it declares and to run it.
 - Fetching a flowverse updates the flows and versions on offer without changing installed flows. Each Git source has its own clone under `~/.local/share/hmz/flowverses/<name>/clones/`. Fetching discards edits to that clone. Installed flows live separately in `installed/`. A flowverse on your disk is read where it is.
 - What a ref's repository tags is asked once after each fetch and kept until the next one.
-- `hmz exec` never installs flows and refuses to run a listed flow that is not yet installed.
+- `hmz run` never installs flows and refuses to run a listed flow that is not yet installed.
 - Pass `-f 'git+https://github.com/alex/review-flow@v0.2.0#review'` to run a version directly by URL without installing it; see [Call another flow](/builder/calling-flows).
 - The built-in flowverses `official`, `local`, and `user` cannot be removed or used as names for added flowverses. A flowverse name uses letters, digits, `.`, `_`, and `-`.
 - To publish to the official flowverse, open a pull request to [humanfia/flowverse](https://github.com/humanfia/flowverse) adding a ref to a flow at `verse/<id>/hmz.toml`. Its versions are then your repository's tags; a new version needs no pull request there.

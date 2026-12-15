@@ -159,7 +159,7 @@ def record(
     key: str = "",
     run: int = 0,
 ) -> dict[str, Any]:
-    """One thing an agent said, as every frontend reads it and `hmz exec --json` writes it.
+    """One thing an agent said, as every frontend reads it and `hmz run --json` writes it.
 
     Args:
       agent: Whose turn said it.
@@ -2267,7 +2267,7 @@ class Host:
     def _noticed(self, current: _Run, said: str) -> None:
         """Says Humanize's own word about the run where every frontend reads it.
 
-        An environment moved off the runtime its `-e` named, as `hmz exec` says it on its
+        An environment moved off the runtime its `-e` named, as `hmz run` says it on its
         stderr.
         """
         with self._lock:

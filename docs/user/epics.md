@@ -71,7 +71,7 @@ Select a row with the arrow keys and press <kbd>enter</kbd> to open it.
 | Row | What opens |
 | --- | --- |
 | An agent role | A sheet with `CLI`, `Account`, `Model`, `Effort`, and `Swarm` (if the model supports it). |
-| An environment role | A form with `Driver`, the machine when the driver is not `local` (`Host`, `Daemon`, `Docker swarm` or `Slurm cluster`), `Workdir`, and `As -e` (where you can type the spec in `hmz exec` format). |
+| An environment role | A form with `Driver`, the machine when the driver is not `local` (`Host`, `Daemon`, `Docker swarm` or `Slurm cluster`), `Workdir`, and `As -e` (where you can type the spec in `hmz run` format). |
 | `Parameters` | A form with one row per param. The main row shows only modified values. |
 | `Budget` | `duration`, `cost`, `output_tokens`, and a `graceful_` switch for each. Type durations as `30m`, `1h30m` or `PT2H`. |
 | `Profile flow`, `Profile environment` | `On` or `Off`. |
@@ -95,10 +95,10 @@ Start the flow on a task:
 
 ## From the command line {#from-the-command-line}
 
-Run `hmz exec` to pass the full setup on one line and run the epic to completion in the current directory.
+Run `hmz run` to pass the full setup on one line and run the epic to completion in the current directory.
 
 ```sh
-hmz exec -f @local/review_loop \
+hmz run -f @local/review_loop \
   -a actor=claude/claude-haiku-4-5:high \
   -a reviewer=claude/claude-opus-4-1 \
   -e 'repo=local/~/shop' \
@@ -119,7 +119,7 @@ hmz exec -f @local/review_loop \
 
 You can repeat `-a`, `-e` and `-p`, or pass comma-separated values to a single flag. If you omit effort, the harness uses its default. If you omit `--backup`, the epic uses the default targets from settings.
 
-`hmz exec` refuses to start without a budget:
+`hmz run` refuses to start without a budget:
 
 ![hmz exec refusing a line that sets no budget](/shots/user-epics-refused.svg)
 
@@ -128,7 +128,7 @@ See the [CLI reference](/reference/cli) for full option syntax, and [The command
 ## Good to know {#good-to-know}
 
 - The app and terminal remember each flow's last setup per folder. The app saves when an epic starts; the terminal saves when you save the flow's page.
-- `hmz exec` uses only its command-line arguments. It ignores saved setups and never installs a flow.
+- `hmz run` uses only its command-line arguments. It ignores saved setups and never installs a flow.
 - In the terminal, `/flow <flow> <task>` starts immediately if the flow is already set up, or opens the setup page first if not.
 - You cannot pick another flow in the terminal while one is running (`A flow cannot be chosen while one is running.`).
 - On the command line, put `--` before any task that starts with a dash.

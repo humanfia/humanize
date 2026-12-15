@@ -189,7 +189,7 @@ A name finds only your own flows and installed flows. If you name an uninstalled
 ### From the command line
 
 ```sh
-hmz exec -f @local/tidy:main -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code to checkout"
+hmz run -f @local/tidy:main -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code to checkout"
 ```
 
 Pass `-a` for each agent role, `-e` for each environment role, and `-p` for parameters and budget limits. Every run requires a budget. You can omit `-e` for `workspace` because `LocalEnv` defaults to the current directory. See [Start an epic](/user/epics) for all CLI flags.

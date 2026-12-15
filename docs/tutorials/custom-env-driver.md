@@ -206,7 +206,7 @@ function = "__init__:probe"
 Run it with `box` on your runtime, working in `~/work`:
 
 ```sh
-hmz exec -f @local/probe -e box=scratch@mine/~/work -p budget.duration=10m "probe"
+hmz run -f @local/probe -e box=scratch@mine/~/work -p budget.duration=10m "probe"
 ```
 
 ```text
@@ -228,11 +228,11 @@ The command prints nothing. Since the driver says `here-default = true`,
 Ask for a directory your driver does not take:
 
 ```sh
-hmz exec -f @local/probe -e box=scratch@mine/srv/work -p budget.duration=10m "probe"
+hmz run -f @local/probe -e box=scratch@mine/srv/work -p budget.duration=10m "probe"
 ```
 
 ```text
-hmz exec: error: scratch: '/srv/work' does not start with ~/
+hmz run: error: scratch: '/srv/work' does not start with ~/
 ```
 
 The `EnvUnavailable` your `open` raised reached you in its own words, and the run stopped.

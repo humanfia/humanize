@@ -559,7 +559,7 @@ COMMANDS = (
                 "start an epic on the daemon and return at once",
                 says="Starts a flow as a new epic held by the daemon, and returns as "
                 "soon as it has started; the epic runs on without this command. Roles, "
-                "environments, params and the budget are written as `hmz exec` takes "
+                "environments, params and the budget are written as `hmz run` takes "
                 "them. Questions the epic asks wait for `hmz epic answer`, unless "
                 "`--away` is given. `--slot exec:` gives it a host of its own, beside "
                 "any other epic of the workspace. `--follow` stays and writes the epic "
@@ -595,7 +595,7 @@ COMMANDS = (
                     ),
                     Arg(
                         ("--resume",),
-                        "pick up the epic `hmz exec --resume` would: the newest of its line "
+                        "pick up the epic `hmz run --resume` would: the newest of its line "
                         "in the workspace",
                     ),
                     Arg(
@@ -649,7 +649,7 @@ COMMANDS = (
                     ),
                     Example(
                         "hmz epic start stateful_ralph --resume -p budget.duration=1h",
-                        "resume `stateful_ralph` here as `hmz exec --resume` would, with "
+                        "resume `stateful_ralph` here as `hmz run --resume` would, with "
                         "an hour more",
                     ),
                 ),
@@ -691,7 +691,7 @@ COMMANDS = (
                     ),
                 ),
                 prints="What each agent does on standard error and each answer on "
-                "standard output, as `hmz exec` prints them, with the questions asked "
+                "standard output, as `hmz run` prints them, with the questions asked "
                 "and how the epic ended.",
                 output=(
                     Field(

@@ -578,7 +578,7 @@ def daemon(_machine_temp: None, _humanize_home: None) -> Iterator[Private]:
     """This machine's daemon, stood in for one test by a daemon of this process.
 
     It listens on the test's own socket (`_machine_temp`) as this machine's daemon would, so
-    every frontend and `hmz exec` the test starts finds it there; its hosts are held on
+    every frontend and `hmz run` the test starts finds it there; its hosts are held on
     threads of this process, with the test's own home, so nothing forks and nothing outlives
     the test.
     """

@@ -2,7 +2,7 @@
 
 Each driver under `e2e/envdrivers/` is installed with `hmz env-drivers install` as a user would,
 and a flow of the test's own -- an environment role and, for `dexec`, a pool role -- is run on
-it with `hmz exec`: a command, a file written and read back, a scratch directory, and two
+it with `hmz run`: a command, a file written and read back, a scratch directory, and two
 acquires at once. No agent runs, so nothing is paid for.
 
 - `dexec` brings a container up on docker and is reached through `docker exec -i`, an

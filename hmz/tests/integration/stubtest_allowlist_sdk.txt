@@ -10,7 +10,7 @@ hmz\.sdk\.(client|daemons|envdrivers|epics|faking|families|flows|harnessdrivers|
 hmz\.sdk\.Refused\.__init__
 # A `NousBook` is reached as `Hmz.nous`; how it reaches the daemon is hmz's own to give it.
 hmz\.sdk\.NousBook\.__init__
-# What an epic prints, which `hmz exec` follows to draw it; `Hmz.exec` of the SDK draws
+# What an epic prints, which `hmz run` follows to draw it; `Hmz.exec` of the SDK draws
 # nothing.
 hmz\.sdk\.Run\.printed
 # The modules `Accounts` and `Runtimes` are written in: the protocol names no module of the

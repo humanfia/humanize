@@ -66,7 +66,7 @@ _FRAMES = 10
 def unreached(error: OSError) -> str:
     """What a command says of a daemon it could not reach, or one of another version.
 
-    Here because `hmz exec` and `hmz chat` say it in the same words.
+    Here because `hmz run` and `hmz chat` say it in the same words.
 
     Args:
       error: Why it could not be reached; `EADDRINUSE` for a daemon of another version,
@@ -508,7 +508,7 @@ class Shown:
             self._footer(said)
             if self._echoes and text:
                 # Where the backend's own command line would have put it, and where every
-                # script written against `hmz exec` before this reads it. Nothing for a turn
+                # script written against `hmz run` before this reads it. Nothing for a turn
                 # that answered nothing: a blank line is not an answer, and a script reading
                 # this stream would have to know to drop it.
                 self._out.answer(text)

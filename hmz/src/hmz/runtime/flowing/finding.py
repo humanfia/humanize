@@ -1,6 +1,6 @@
 """Where a flow is, what it is called, and the flow a name comes to.
 
-A flow is named rather than pathed: `hmz exec -f ralph_loop` is a name, and a path -- which
+A flow is named rather than pathed: `hmz run -f ralph_loop` is a name, and a path -- which
 starts with `.`, `/` or `~`, and nothing else does -- is what is left for a flow that is nowhere
 any of them are kept. A name is looked for in the places flows come from, which is every
 [flowverse](verses.py) there is -- Humanize's own, which is `official` and is whatever was

@@ -86,7 +86,7 @@ function = "__init__:checked"
 Run the flow. You see the checker answer with a JSON object matching the model:
 
 ```sh
-hmz exec -f @local/checked -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/checked -a coder=claude/claude-haiku-4-5 \
     -a checker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 \
     "Add a coupon code to checkout"
 ```
@@ -148,7 +148,7 @@ The host validates the submission against the model. Invalid values show an erro
 
 *Setting `le=5` on the field enforces the limit.*
 
-If the person is away—which is always true under `hmz exec`—the turn finishes immediately. It returns the model built from its defaults if every field has one, or raises `OutworlderAway`. `Release` has required fields, so it raises. See [The person as an agent](/builder/outworlder).
+If the person is away—which is always true under `hmz run`—the turn finishes immediately. It returns the model built from its defaults if every field has one, or raises `OutworlderAway`. `Release` has required fields, so it raises. See [The person as an agent](/builder/outworlder).
 
 ## Shape the form
 

@@ -1,7 +1,7 @@
-"""The SDK and `hmz exec` as clients of a daemon: no epic is run in the process that asked.
+"""The SDK and `hmz run` as clients of a daemon: no epic is run in the process that asked.
 
 An epic of specs is held by this machine's daemon -- stood in by one of the test's own,
-listening on the test's socket -- on an exec slot of its own, so that `hmz exec` killed outright
+listening on the test's socket -- on an exec slot of its own, so that `hmz run` killed outright
 leaves it going. An epic of driver objects is held by a private daemon of the calling process,
 which leaves nothing behind in this machine's daemon directory and goes as the epic ends.
 """
@@ -301,12 +301,12 @@ def _until(what: Callable[[], object], seconds: float = 30.0) -> bool:
 
 
 def _exec(flow: str, task: str) -> list[str]:
-    """`hmz exec` of a flow that drives no agent, as a program."""
+    """`hmz run` of a flow that drives no agent, as a program."""
     return [
         sys.executable,
         "-m",
         "hmz",
-        "exec",
+        "run",
         "-f",
         flow,
         "-p",
@@ -511,7 +511,7 @@ def test_an_epic_refused_before_it_starts_is_refused_with_the_daemons_code(
 
 
 @pytest.mark.usefixtures("daemon")
-def test_hmz_exec_killed_outright_leaves_its_epic_going_in_the_daemon(
+def test_hmz_run_killed_outright_leaves_its_epic_going_in_the_daemon(
     project: Path,
 ) -> None:
     going = subprocess.Popen(
@@ -536,7 +536,7 @@ def test_hmz_exec_killed_outright_leaves_its_epic_going_in_the_daemon(
 
 
 @pytest.mark.usefixtures("daemon")
-def test_hmz_exec_follows_its_epic_to_the_end_and_says_what_failed(
+def test_hmz_run_follows_its_epic_to_the_end_and_says_what_failed(
     project: Path,
 ) -> None:
     ran = subprocess.run(
@@ -553,7 +553,7 @@ def test_hmz_exec_follows_its_epic_to_the_end_and_says_what_failed(
 
 
 @pytest.mark.usefixtures("daemon")
-def test_hmz_exec_says_what_a_flow_api_failure_was_and_exits_one(
+def test_hmz_run_says_what_a_flow_api_failure_was_and_exits_one(
     project: Path,
 ) -> None:
     ran = subprocess.run(
@@ -570,7 +570,7 @@ def test_hmz_exec_says_what_a_flow_api_failure_was_and_exits_one(
     assert "Traceback" not in ran.stderr
 
 
-def test_hmz_exec_with_no_daemon_to_be_had_says_so(
+def test_hmz_run_with_no_daemon_to_be_had_says_so(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     del project

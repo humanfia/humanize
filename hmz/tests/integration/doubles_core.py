@@ -288,10 +288,10 @@ def declare(at: Path, source: str, id_: str = "") -> None:
     (at / "hmz.toml").write_text(said)
 
 
-def hmz_exec(*argv: str) -> subprocess.CompletedProcess[str]:
-    """Runs `hmz exec` as a program, in the working directory, and answers with how it went."""
+def hmz_run(*argv: str) -> subprocess.CompletedProcess[str]:
+    """Runs `hmz run` as a program, in the working directory, and answers with how it went."""
     return subprocess.run(
-        [sys.executable, "-m", "hmz", "exec", *argv],
+        [sys.executable, "-m", "hmz", "run", *argv],
         capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,

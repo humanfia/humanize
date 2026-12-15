@@ -76,7 +76,7 @@ New chats start at `workspace-write`. Pass `--permission read-only`, `workspace-
 
 ## Read a flow's permissions
 
-You choose which agent fills a role, but the flow defines what that role may touch. You cannot change role permissions from the **New epic** page or with `hmz exec` flags. A role's permission has three parts:
+You choose which agent fills a role, but the flow defines what that role may touch. You cannot change role permissions from the **New epic** page or with `hmz run` flags. A role's permission has three parts:
 
 | Part | Values | Default |
 | --- | --- | --- |

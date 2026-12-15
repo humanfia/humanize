@@ -95,7 +95,7 @@ A tag `v<semver>` is a version in order: the newest one is what an install picks
 Run the version directly by URL from any project without installing it:
 
 ```sh
-hmz exec -f 'git+https://github.com/alex/review-flow@v0.1.0#review' -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
+hmz run -f 'git+https://github.com/alex/review-flow@v0.1.0#review' -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
 ```
 
 ![hmz exec runs the release by its URL: the reviewer runs git diff and writes REVIEW.md](/shots/tutorials-publish-a-flow-exec.svg)
@@ -167,7 +167,7 @@ Open the **Installed** tab to see `@team/review`. Click the card to view its dec
 Run the installed flow by name from the command line:
 
 ```sh
-hmz exec -f @team/review -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
+hmz run -f @team/review -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
 ```
 
 ## 5. Publish an update

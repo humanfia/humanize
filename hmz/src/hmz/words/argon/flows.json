@@ -126,9 +126,9 @@
    "text": "the name of the flow, as `hmz flows list` prints it"
   },
   {
-   "wants": "what `hmz flows show` prints as text: the flow's name and description, its ref, whether it is resumable, each agent role with the harnesses installed that can fill it and what it may touch, each environment role, each param with its type, default and description, the options this folder last set it up with, and an `hmz exec` line to fill in (keep the backticks)",
+   "wants": "what `hmz flows show` prints as text: the flow's name and description, its ref, whether it is resumable, each agent role with the harnesses installed that can fill it and what it may touch, each environment role, each param with its type, default and description, the options this folder last set it up with, and an `hmz run` line to fill in (keep the backticks)",
    "where": "sentence in the Output section of --help",
-   "text": "The flow's name and description, its ref, whether it is resumable, each agent role with the harnesses installed that can fill it and what it may touch, each environment role, each param with its type, default and description, the options this folder last set it up with, and an `hmz exec` line to fill in."
+   "text": "The flow's name and description, its ref, whether it is resumable, each agent role with the harnesses installed that can fill it and what it may touch, each environment role, each param with its type, default and description, the options this folder last set it up with, and an `hmz run` line to fill in."
   },
   {
    "wants": "example: show what the flow `ralph_loop` declares",
@@ -386,14 +386,14 @@
    "text": "check that an epic of a flow would start, without starting it"
   },
   {
-   "wants": "paragraph for `hmz flows check`: takes the options `hmz exec` takes and checks everything `hmz exec` checks before an epic starts: the flow, each role and what fills it, the params, the budget, the epic to resume and the backup targets. Starts no agent and no environment, and does not check whether an environment can be reached. Keep `hmz exec` in backticks",
+   "wants": "paragraph for `hmz flows check`: takes the options `hmz run` takes and checks everything `hmz run` checks before an epic starts: the flow, each role and what fills it, the params, the budget, the epic to resume and the backup targets. Starts no agent and no environment, and does not check whether an environment can be reached. Keep `hmz run` in backticks",
    "where": "paragraph of --help, 3 sentences at most; may exceed 30 words",
-   "text": "Takes the options `hmz exec` takes and checks everything `hmz exec` checks before an epic starts: the flow, each role and what fills it, the params, the budget, the epic to resume and the backup targets. Starts no agent and no environment, and does not check whether an environment can be reached."
+   "text": "Takes the options `hmz run` takes and checks everything `hmz run` checks before an epic starts: the flow, each role and what fills it, the params, the budget, the epic to resume and the backup targets. Starts no agent and no environment, and does not check whether an environment can be reached."
   },
   {
-   "wants": "the FLOW argument of `hmz flows check`: the flow: a name `hmz flows list` prints, or a path or ref as `hmz exec -f` takes one; keep the backticks",
+   "wants": "the FLOW argument of `hmz flows check`: the flow: a name `hmz flows list` prints, or a path or ref as `hmz run -f` takes one; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "the flow: a name `hmz flows list` prints, or a path or ref as `hmz exec -f` takes one"
+   "text": "the flow: a name `hmz flows list` prints, or a path or ref as `hmz run -f` takes one"
   },
   {
    "wants": "the -a/--agents ROLE=AGENT option: the agent for one agent role, as `HARNESS[@ACCOUNT]/MODEL[:EFFORT]` or the name of a nous; keep the backticks",
@@ -401,9 +401,9 @@
    "text": "the agent for one agent role, as `HARNESS[@ACCOUNT]/MODEL[:EFFORT]` or the name of a nous"
   },
   {
-   "wants": "the -e/--envs ROLE=ENV option: the environment for one environment role, as `hmz exec -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`; keep the backticks",
+   "wants": "the -e/--envs ROLE=ENV option: the environment for one environment role, as `hmz run -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`; keep the backticks",
    "where": "option description, lower case start, no full stop",
-   "text": "the environment for one environment role, as `hmz exec -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`"
+   "text": "the environment for one environment role, as `hmz run -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`"
   },
   {
    "wants": "the -p/--params KEY=VALUE option: one param of the flow, or one limit of the budget as `budget.cost=5`, `budget.duration=1h` or `budget.output_tokens=200k`; keep the backticks",
@@ -421,9 +421,9 @@
    "text": "profile the programs the epic's agents start"
   },
   {
-   "wants": "the --resume switch of `hmz flows check`: check resuming the epic `hmz exec --resume` would pick up instead of starting a new one; keep the backticks",
+   "wants": "the --resume switch of `hmz flows check`: check resuming the epic `hmz run --resume` would pick up instead of starting a new one; keep the backticks",
    "where": "option description, lower case start, no full stop",
-   "text": "check resuming the epic `hmz exec --resume` would pick up instead of starting a new one"
+   "text": "check resuming the epic `hmz run --resume` would pick up instead of starting a new one"
   },
   {
    "wants": "the --backup NAME option: a backup target the epic is backed up to; `none` for no backup; the default targets when not given; keep the backticks",
@@ -441,9 +441,9 @@
    "text": "check an epic of `ralph_loop` with one agent and a cost limit of five dollars"
   },
   {
-   "wants": "example: check resuming `stateful_ralph` as `hmz exec --resume` would, and print the agent filling each role as JSON",
+   "wants": "example: check resuming `stateful_ralph` as `hmz run --resume` would, and print the agent filling each role as JSON",
    "where": "what an example command does, lower case start, no full stop",
-   "text": "check resuming `stateful_ralph` as `hmz exec --resume` would, and print the agent filling each role as JSON"
+   "text": "check resuming `stateful_ralph` as `hmz run --resume` would, and print the agent filling each role as JSON"
   },
   {
    "wants": "said by `hmz flows check` when nothing was refused: an epic set up like this can start",

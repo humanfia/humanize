@@ -346,7 +346,7 @@ def _event(**more: Any) -> dict[str, Any]:
         "user": {"ip_address": "10.0.0.1"},
         "request": {},
         "modules": {"x": "1"},
-        "extra": {"sys.argv": ["hmz", "exec", "the task"]},
+        "extra": {"sys.argv": ["hmz", "run", "the task"]},
         "breadcrumbs": {"values": [{"message": "a log line"}]},
         **more,
     }

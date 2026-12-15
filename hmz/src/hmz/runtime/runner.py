@@ -1,7 +1,7 @@
 """What starts a flow: the drivers it is handed, and the run written down.
 
 A flow is started from the same parts wherever it is started -- a flow, what each of its agent
-and environment roles is given, its params, and what the run may spend -- whether an `hmz exec`
+and environment roles is given, its params, and what the run may spend -- whether an `hmz run`
 line (:mod:`hmz.sdk.lines`) or the terminal interface named them.
 
 A run is four steps, and the first three refuse before anything runs. The flow is loaded and

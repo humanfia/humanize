@@ -266,7 +266,7 @@ class Runs:
     def going(self, ran: Ran) -> bool:
         """Whether a run may still be going in whatever process holds it, or cannot be told.
 
-        The host says which run it holds; a run another process holds -- `hmz exec`, a
+        The host says which run it holds; a run another process holds -- `hmz run`, a
         terminal interface holding its runs itself -- says so only by holding its epic,
         whatever its record says, as one closing does, and a chat being opened again.
         """

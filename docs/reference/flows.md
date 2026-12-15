@@ -623,7 +623,7 @@ The runtime fills `Outworlder` roles automatically (never via `-a`). In a top-le
 
 | Member | Meaning |
 | --- | --- |
-| `away` | `True` when no one can answer (`/afk` is active or running under `hmz exec`). |
+| `away` | `True` when no one can answer (`/afk` is active or running under `hmz run`). |
 | `new` | Creates a virtual outworlder answered by the flow via `on_outworlder_run`. Starts `away` until a hook is set. |
 | `spawn` | Opens a session. `face` sets a custom web UI page for questions (`None` renders a form from `output_schema`). |
 | `run` | Asks the person a question alongside `context` and returns the text or `output_schema` response. |

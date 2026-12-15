@@ -203,7 +203,7 @@ python3 -m pytest -q tests/test_best_of.py
 Commit your work, then run the flow. `budget.duration` limits the whole run, while `minutes` limits each turn:
 
 ```sh
-hmz exec -f @local/best_of -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
+hmz run -f @local/best_of -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
 ```
 
 Three turns start at once. When they finish, the flow prints the result of each attempt and which one it kept.

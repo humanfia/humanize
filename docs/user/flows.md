@@ -108,7 +108,7 @@ Select a flow on the **Installed** screen and use the action buttons.
 
 Use **Copy here** to customize an installed flow without losing your changes on the next update. Run the copy as `@local/rlar` for a flow with id `rlar`.
 
-**After upgrading**, a bare name no longer runs the workspace copy. Commands such as `hmz exec -f rlar`, chat lines starting with `$rlar`, and saved setups under `rlar` can now select a user or installed flow instead. To keep using your copy, select `@local/rlar` and update your scripts and CI jobs. Review the copy before running it. `--resume` can still pick up progress from another copy with the same id and entry key. Start a fresh run if you need to keep their progress separate.
+**After upgrading**, a bare name no longer runs the workspace copy. Commands such as `hmz run -f rlar`, chat lines starting with `$rlar`, and saved setups under `rlar` can now select a user or installed flow instead. To keep using your copy, select `@local/rlar` and update your scripts and CI jobs. Review the copy before running it. `--resume` can still pick up progress from another copy with the same id and entry key. Start a fresh run if you need to keep their progress separate.
 
 ![rlar copied into the project and listed as @local/rlar](/shots/user-flows-terminal-copied.svg)
 
@@ -153,11 +153,11 @@ If a skill shares a name with a flow, the chat preference determines which one `
 
 ## From the command line
 
-Run `hmz exec -f` to execute an installed flow by name. `hmz exec` never installs flows; if a flow is available in a flowverse but not installed, the command fails and tells you which flowverse provides it. `-f` also takes a path to a flow's folder or archive, starting with `.`, `/` or `~`.
+Run `hmz run -f` to execute an installed flow by name. `hmz run` never installs flows; if a flow is available in a flowverse but not installed, the command fails and tells you which flowverse provides it. `-f` also takes a path to a flow's folder or archive, starting with `.`, `/` or `~`.
 
 ![hmz exec refuses rlar because it is not installed](/shots/user-flows-exec-refused.svg)
 
-Install flows using the app, the terminal, `hmz flowverses install`, or [The Python SDK](/builder/sdk). For all `hmz exec` flags, see [The command line](/user/command-line).
+Install flows using the app, the terminal, `hmz flowverses install`, or [The Python SDK](/builder/sdk). For all `hmz run` flags, see [The command line](/user/command-line).
 
 ### Manage flows and flowverses
 
@@ -178,7 +178,7 @@ To start a flow, read what it needs, then check the line before you run it:
 
 ```bash
 hmz flows list                # the flows on offer in this folder
-hmz flows show ralph_loop     # roles, params, and an hmz exec line to fill in
+hmz flows show ralph_loop     # roles, params, and an hmz run line to fill in
 hmz flows backends            # every harness, account and model, written as -a takes it
 hmz flows check ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5
 ```

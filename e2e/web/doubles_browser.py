@@ -520,7 +520,7 @@ def backed_up_elsewhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
     from hmz.places import config
     from hmz.runtime.epic import every
-    from tests.integration.doubles_core import AGENT, hmz_exec
+    from tests.integration.doubles_core import AGENT, hmz_run
 
     bare = tmp_path / "epics.git"
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
@@ -532,7 +532,7 @@ def backed_up_elsewhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
         (config() / "settings.toml").write_text(tomlkit.dumps(said))
 
     targets()
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         "goal",
         "-a",

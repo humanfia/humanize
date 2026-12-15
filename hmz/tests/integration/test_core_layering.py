@@ -1149,12 +1149,14 @@ def test_importing_a_layer_loads_no_other_layer(front: str) -> None:
     }, loaded
 
 
-def test_reading_an_exec_line_loads_neither_the_interface_nor_the_daemon() -> None:
+def test_reading_a_run_line_loads_neither_the_interface_nor_the_daemon() -> None:
     loaded = _loaded(
         "import contextlib, io",
         "from hmz.cli import main",
-        "with contextlib.redirect_stdout(io.StringIO()), contextlib.suppress(SystemExit):",
-        "    main(['exec', '--help'])",
+        "said = io.StringIO()",
+        "with contextlib.redirect_stdout(said), contextlib.suppress(SystemExit):",
+        "    main(['run', '--help'])",
+        "assert said.getvalue().startswith('usage: hmz run'), said.getvalue()",
     )
     assert "hmz.cli" in loaded
     assert not {one for one in loaded if _covers("hmz.tui", one)}, loaded

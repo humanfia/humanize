@@ -1,4 +1,4 @@
-"""An `hmz exec` line, read: what `hmz exec` and :meth:`hmz.sdk.Hmz.read` take.
+"""An `hmz run` line, read: what `hmz run` and :meth:`hmz.sdk.Hmz.read` take.
 
 The options are read here, and whatever of their values needs nothing of the machine to read:
 `-p` and the budget (:mod:`hmz.model.budget`), and the items and roles of `-a` and `-e`
@@ -25,7 +25,7 @@ __all__ = ["Line", "read"]
 
 
 class Line(NamedTuple):
-    """An `hmz exec` line, read.
+    """An `hmz run` line, read.
 
     Attributes:
       flow: The flow, as the line named it.
@@ -57,7 +57,7 @@ class Line(NamedTuple):
 
 
 def read(argv: list[str], workspace: str | os.PathLike[str] | None) -> Line:
-    """Reads an `hmz exec` line.
+    """Reads an `hmz run` line.
 
     Only the line: which roles the flow has, and whether it needs a budget, are asked of the
     flow once it is checked, so that `--help` loads no flow and pays for no driver.
@@ -81,7 +81,7 @@ def read(argv: list[str], workspace: str | os.PathLike[str] | None) -> Line:
     import argparse
 
     parser = argparse.ArgumentParser(
-        prog="hmz exec",
+        prog="hmz run",
         description="Run an agent flow in this directory.",
         allow_abbrev=False,
     )
