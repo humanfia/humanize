@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import settings
+from hmz import settings
 from hmz.coganchor.machines.store import (
     add,
     daemon_of,

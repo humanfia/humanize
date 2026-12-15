@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from jsonschema import Draft202012Validator
 
+from hmz import settings as kept
 from hmz.coganchor import backends, nous
-from hmz.coganchor import settings as kept
 from hmz.coganchor.machines import store
 from hmz.daemon.api import settings as written
 from hmz.model import machines

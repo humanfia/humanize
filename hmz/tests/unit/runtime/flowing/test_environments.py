@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import settings
+from hmz import settings
 from hmz.coganchor.machines import store
 from hmz.flows import (
     EnvConnectionError,

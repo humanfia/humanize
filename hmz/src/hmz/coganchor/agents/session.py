@@ -45,10 +45,10 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.coganchor import AnchorConfig
-    from hmz.coganchor.faking import ReflectiveTool
     from hmz.coganchor.homes import Home
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.nous import Answer
+    from hmz.model.reflective import ReflectiveTool
 
     from .base import AgentBase
     from .config import Budget

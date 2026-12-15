@@ -171,7 +171,8 @@ def _starts(at: Path, sock: Path, record: Path) -> None:
     """
     import json
 
-    from hmz.coganchor import binary, settings
+    from hmz import settings
+    from hmz.coganchor import binary
 
     servers = settings.read().get("ice_servers")
     told = json.dumps({"ice_servers": servers if isinstance(servers, list) else []})

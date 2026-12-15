@@ -24,7 +24,7 @@ _SECRET = "turn-hunter2"
 @pytest.fixture
 def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """The settings file, as a dict that reads and changes stand in for."""
-    from hmz.coganchor import settings as kept
+    from hmz import settings as kept
 
     file: dict[str, Any] = {
         "ice_servers": [
