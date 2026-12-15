@@ -10,6 +10,7 @@ which mounts an empty directory over what is kept out of reach.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from typing import TYPE_CHECKING, Any, cast
@@ -162,6 +163,31 @@ def test_a_fence_holds_what_it_carves_out_of_the_workdir(
         cwd=work,
     )
 
+    # A bubblewrap before 0.5 cannot mount the devices a fence reading `/` grants over the
+    # machine's own, so that fence is refused, naming the bubblewrap -- which says it is that old.
+    old = re.search(
+        r"^hmz internal fence: (.+) is bubblewrap \d+\.\d+, which cannot mount over .+: "
+        r"this fence needs bubblewrap 0\.5 or later$",
+        done.stderr,
+        re.MULTILINE,
+    )
+    if (
+        done.returncode == 126
+        and old
+        and selected == "bwrap"
+        and ("/", READ) in granted
+    ):
+        said = subprocess.run(
+            [old[1], "--version"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+            cwd=work,
+        )
+        assert re.fullmatch(r"bubblewrap 0\.[0-4](\.\d+)*\s*", said.stdout), said.stdout
+        assert (work / "ok").read_text() == "ok"
+        return
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == {
         "write ok": True,
