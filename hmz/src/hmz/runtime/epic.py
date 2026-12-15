@@ -615,6 +615,7 @@ class Epic:
         backup: Sequence[str] = (),
         reopened: bool = False,
         kind: Literal["flow", "chat"] = "flow",
+        ai: bool = False,
         prefer: str | None = None,
         permission: str | None = None,
         workdir: str = "",
@@ -652,6 +653,7 @@ class Epic:
             saying it was opened again where it said it began.
           kind: `flow`, or `chat` for a chat, whose record says nothing of a flow, its envs,
             params or budget, nor of profiling.
+          ai: Whether this epic or chat is an Ai-chan conversation.
           prefer: A chat's own preference, where it has one, or None.
           permission: A chat's permission, where it is not `workspace-write`, or None.
           workdir: Where a chat's assistant works, where that is not its workspace, or "".
@@ -709,13 +711,17 @@ class Epic:
             # What it began as is said already; what carries it on is the line it goes on with.
             self.write("reopened", task=task)
             return
+        began = {
+            "task": task,
+            "workspace": str(self._where),
+            "agents": [one._asdict() for one in agents],
+            **({"backup": list(backup)} if backup else {}),
+            **({"ai": True} if ai else {}),
+        }
         if kind == CHAT:
             self.write(
                 "began",
-                task=task,
-                workspace=str(self._where),
-                agents=[one._asdict() for one in agents],
-                **({"backup": list(backup)} if backup else {}),
+                **began,
                 **({"prefer": prefer} if prefer else {}),
                 **({"permission": permission} if permission else {}),
                 **({"workdir": workdir} if workdir else {}),
@@ -728,12 +734,10 @@ class Epic:
             "began",
             kind=FLOW,
             flow=flow,
-            task=task,
-            workspace=str(self._where),
+            **began,
             resumable=resumable,
             **({"ref": ref} if ref else {}),
             **({"picked_up": picked_up.name} if picked_up is not None else {}),
-            agents=[one._asdict() for one in agents],
             envs=list(envs),
             **(
                 {"used": list(used)}
@@ -744,7 +748,6 @@ class Epic:
             **({"budget": dict(budget)} if budget is not None else {}),
             **({"profile_flow": True} if profile_flow else {}),
             **({"profile_environment": True} if profile_environment else {}),
-            **({"backup": list(backup)} if backup else {}),
             spelling=SPELLING,
         )
 
@@ -1730,6 +1733,7 @@ def read(epic: Path) -> Ran | None:
         forked=str(began.get("forked") or ""),
         adopted=str(began.get("adopted") or ""),
         updated=str(events[-1].get("at") or ""),
+        ai=began.get("ai") is True,
     )
 
 

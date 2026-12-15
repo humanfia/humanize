@@ -10,19 +10,21 @@ from __future__ import annotations
 
 import re
 import socket
+import threading
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz import where
+from hmz.daemon import reach
 from hmz.model.verses import OFFICIAL
 from hmz.places import data
 from hmz.reach import local
 from hmz.rpc import PROTOCOL, Peer, RpcError
 from hmz.rpc.pipe import SocketPipe
-from hmz.runtime.epic import every
+from hmz.runtime.epic import Epic, every
 from hmz.runtime.flowing.index import kept
-from tests.integration.doubles_core import AGENT, declare, install, write_flow
+from tests.integration.doubles_core import AGENT, install, write_flow
 from tests.integration.doubles_daemon import WAITS, hosting, until, written
 
 if TYPE_CHECKING:
@@ -75,17 +77,14 @@ def workspace(
     at = install(tmp_path, monkeypatch)
     other = tmp_path / "other"
     other.mkdir()
-    flow = tmp_path / "fakes" / "ai_chan"
-    flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_AI_CHAN)
-    declare(flow, _AI_CHAN)
+    flow = write_flow(tmp_path / "fakes", "ai_chan", _AI_CHAN)
     custom = tmp_path / "custom"
     custom.mkdir()
     (custom / "sitecustomize.py").write_text(
         "import sys\n"
         "if 'hmz.daemon.detached' in sys.orig_argv:\n"
         "    from hmz.daemon import reach\n"
-        f"    reach.FLOW = {str(flow)!r}\n"
+        f"    reach.FLOW = {flow!r}\n"
     )
     monkeypatch.setenv("PYTHONPATH", str(custom))
     with hosting():
@@ -121,6 +120,44 @@ def _workspaces(peer: Peer) -> dict[str, int]:
     """How many epics each workspace listed has, by its path."""
     listed = peer.call("workspaces.list", {}, timeout=30)["workspaces"]
     return {one["path"]: one["epics"] for one in listed}
+
+
+@pytest.mark.usefixtures("daemon")
+def test_ai_chans_epic_is_hidden_before_her_host_knows_its_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = install(tmp_path, monkeypatch)
+    flow = write_flow(tmp_path / "fakes", "ai_chan", _AI_CHAN)
+    monkeypatch.setattr(reach, "FLOW", flow)
+    began, release = threading.Event(), threading.Event()
+    write = Epic.write
+    task = "look around"
+
+    def pause(epic: Epic, event: str, **said: Any) -> None:
+        write(epic, event, **said)
+        if event == "began" and said.get("task") == task:
+            began.set()
+            release.wait()
+
+    monkeypatch.setattr(Epic, "write", pause)
+    user = _session(where.at() / where.SOCKET)
+    try:
+        user.call(
+            "aichan.create",
+            {
+                "scope": "workspace",
+                "workspace": str(project),
+                "nous": AGENT,
+                "task": task,
+            },
+            timeout=60,
+        )
+        assert began.wait(30)
+        assert len(every()) == 1
+        assert (_epics(user), _workspaces(user)) == (set(), {})
+    finally:
+        release.set()
+        user.close()
 
 
 def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(

@@ -242,6 +242,7 @@ def _ran(flow: str, **said: Any) -> Any:
         name="20260101-abc",
         at=Path("/epics/20260101-abc"),
         workspace="/w",
+        ai=False,
         flow=flow,
         task="hello",
         began="2026-01-01T00:00:00Z",
@@ -333,7 +334,7 @@ def test_a_host_going_with_a_chat_holds_no_epic() -> None:
     assert held == {named.at: {"slot": "", "asking": ["1:q"]}}
 
 
-def test_a_list_leaves_out_every_ai_chan_epic_and_one_her_host_holds(
+def test_a_list_leaves_out_every_ai_chan_epic_one_her_host_holds_and_one_marked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from pathlib import Path
@@ -353,10 +354,12 @@ def test_a_list_leaves_out_every_ai_chan_epic_and_one_her_host_holds(
         return ran
 
     plain, hers, unnamed = named("a", "mine"), named("b", "hers"), named("c", "new")
+    marked = named("d", "marked")
+    marked.ai = True
 
     def every(workspace: str) -> list[Any]:
         del workspace
-        return [unnamed, hers, plain]
+        return [marked, unnamed, hers, plain]
 
     def goes(ran: Any) -> bool:
         del ran

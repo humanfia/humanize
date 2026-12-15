@@ -325,6 +325,7 @@ class Holding(Hmz):
         resume: bool | str | os.PathLike[str] = False,
         outworlder: OutworlderDriver | None = None,
         backup: Iterable[str] | None = None,
+        ai: bool = False,
     ) -> Run:
         """A run of one flow in this process, loaded and ready to be started.
 
@@ -341,6 +342,7 @@ class Holding(Hmz):
           resume: Whether to pick up the newest run of it here, or the epic to pick up.
           outworlder: Whoever is outside the run, or None for nobody.
           backup: The backup targets the epic goes to, by name, or None for the defaults.
+          ai: Whether this run is an Ai-chan conversation.
 
         Returns:
           The run. Nothing has started: `run()` runs it here, `start()` on a thread.
@@ -365,6 +367,7 @@ class Holding(Hmz):
             ),
             task,
             outworlder=outworlder,
+            ai=ai,
         )
 
     def chat(

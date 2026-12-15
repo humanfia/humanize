@@ -742,6 +742,7 @@ class Runner:
         opened: Opened | None = None,
         started: Callable[[Epic], None] | None = None,
         noticed: Callable[[str], None] | None = None,
+        ai: bool = False,
     ) -> Any:
         """Runs the flow to its return, on the loop this is awaited on.
 
@@ -753,6 +754,7 @@ class Runner:
           started: What is handed the epic the run is written into, once it is open.
           noticed: What is told Humanize's own word about the run, in a line: an
             environment moved off the runtime its `-e` named, and why.
+          ai: Whether this run is an Ai-chan conversation.
 
         Returns:
           What the flow returned.
@@ -800,6 +802,7 @@ class Runner:
                 self._named,
                 task,
                 self._workspace,
+                ai=ai,
                 ref=impl.ref,
                 agents=[
                     drove(role, spec, self._agents[role].name)
