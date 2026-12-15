@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psutil
@@ -27,7 +28,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.web.doubles_browser import again, go
+from e2e.web.doubles_browser import again, go, holds
 from tests.homes import own
 
 if TYPE_CHECKING:
@@ -52,7 +53,7 @@ _PHONE = (392, 760)
 _DEVBOX = "devbox"
 _LISTENS = 41817
 
-#: A secret as `hmz daemon secrets generate` prints it.
+#: A secret as `hmz secret create` prints it.
 _SECRET = re.compile(r"\b[a-z2-7]{4}(?:-[a-z2-7]{4}){7}\b")
 
 _TASK = "Add a discount code to checkout"
@@ -266,13 +267,15 @@ def _devbox(world: World) -> Generator[_Devbox]:
     )
     home = base / _DEVBOX / "alex"
     home.mkdir(parents=True)
+    # Short, as a socket's path under it must be; and its daemon's own, waited for below.
+    short = tempfile.mkdtemp(prefix="d", dir=str(base))
     there = dict(
         os.environ,
         HOME=str(home),
         **own(home),
         PYTHONPATH=str(site),
-        # Short, as a socket's path under it must be.
-        TMPDIR=tempfile.mkdtemp(prefix="d", dir=str(base)),
+        TMPDIR=short,
+        XDG_RUNTIME_DIR=short,
     )
     _free(_LISTENS)
     serving = subprocess.Popen(
@@ -290,9 +293,11 @@ def _devbox(world: World) -> Generator[_Devbox]:
         text=True,
     )
     try:
+        # A secret is asked of it once it holds its directory, else the asking starts another.
+        holds(serving, Path(short) / "hmz")
         # Its tcp listener opens once it holds a secret: the one this machine is given.
         made = subprocess.run(
-            [sys.executable, "-m", "hmz", "daemon", "secrets", "generate", "studio"],
+            [sys.executable, "-m", "hmz", "secret", "create", "studio"],
             env=there,
             capture_output=True,
             text=True,

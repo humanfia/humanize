@@ -142,7 +142,7 @@ def test_one_reading_is_carried_two_ways_on_the_command_line(world: World) -> No
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/two_ways",
             "-a",

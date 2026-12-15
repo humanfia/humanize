@@ -406,7 +406,7 @@ def test_the_same_from_the_command_line(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "rlar",
             "-a",

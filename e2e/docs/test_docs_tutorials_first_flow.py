@@ -2,7 +2,7 @@
 
 The flow is the page's own, as the page prints it at each step: one agent takes a turn, then
 a loop of turns, then a param says how many. It is put among the project's own flows, run with
-`hmz exec`, and started from the app's New epic. Run it by naming it:
+`hmz run`, and started from the app's New epic. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_tutorials_first_flow.py`.
 """
 
@@ -147,7 +147,7 @@ def _written(world: World, source: str) -> None:
 def _exec(*params: str) -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         "@local/polish",
         "-a",

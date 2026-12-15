@@ -128,7 +128,7 @@ def _script(world: World, *, after: float) -> None:
 
 _EXEC = [
     "hmz",
-    "exec",
+    "run",
     "-f",
     "@local/review_parts",
     "-a",

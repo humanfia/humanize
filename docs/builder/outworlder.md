@@ -181,7 +181,7 @@ Give every field a safe default for unattended runs. In `approve`, `keep` defaul
 hmz run -f @local/approve -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
 ```
 
-![hmz exec of the approve flow: the coder works, nobody is asked, and the coder's second turn says Undid the change](/shots/builder-outworlder-exec-away.svg)
+![hmz run of the approve flow: the coder works, nobody is asked, and the coder's second turn says Undid the change](/shots/builder-outworlder-exec-away.svg)
 
 To handle away states yourself, check `human.away` before asking or catch `OutworlderAway`.
 
@@ -296,7 +296,7 @@ hmz run -f @local/judged -a coder=claude/claude-haiku-4-5 -a judge=claude/claude
     -p budget.duration=10m "Add a discount code"
 ```
 
-![hmz exec of the judged flow: the coder works, the judge answers keep true as JSON, and the coder commits the change](/shots/builder-outworlder-exec-judged.svg)
+![hmz run of the judged flow: the coder works, the judge answers keep true as JSON, and the coder commits the change](/shots/builder-outworlder-exec-judged.svg)
 
 Even under `hmz run`, where the epic's person is away, the judge answers the form. See [Call another flow](/builder/calling-flows) for `load` and flow calling.
 

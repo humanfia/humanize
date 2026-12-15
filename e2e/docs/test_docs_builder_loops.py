@@ -2,7 +2,7 @@
 
 The flow is the page's own, as the page prints it: `until_green` hands a coder the task round
 after round, a fresh session each round, until the project's tests pass. It is run with
-`hmz exec`, read back in the app as an epic of two sessions, run again as one long session,
+`hmz run`, read back in the app as an epic of two sessions, run again as one long session,
 and run once more with a turn that stalls, which the watchdog ends and the loop survives.
 Run it by naming it: `uv run pytest e2e/docs/test_docs_builder_loops.py`.
 """
@@ -166,7 +166,7 @@ def _staged(world: World, source: str = _UNTIL_GREEN) -> None:
 def _exec() -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         "@local/until_green",
         "-a",

@@ -2396,7 +2396,7 @@ class Reel:
         stood, though never longer than a moment -- waiting is not shown at its length.
 
         Args:
-          argv: The command, as typed: `["hmz", "exec", "-f", "goal", "tidy up"]`.
+          argv: The command, as typed: `["hmz", "run", "-f", "goal", "tidy up"]`.
           cwd: Where it runs, if not in the working directory.
           typed: Whether the command is shown being typed first.
           columns: How wide the terminal is.

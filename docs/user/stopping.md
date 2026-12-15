@@ -78,7 +78,7 @@ Send a signal to `hmz run` to stop its epic. The command waits for the epic to c
 | `SIGTERM` | `kill <pid>` | `143` |
 | `SIGHUP` | closing the terminal | `129` |
 
-![hmz exec interrupted with ctrl+c: the turn is cut off and the exit status is 130](/shots/user-stopping-exec.svg)
+![hmz run interrupted with ctrl+c: the turn is cut off and the exit status is 130](/shots/user-stopping-exec.svg)
 
 A second <kbd>ctrl+c</kbd> while the epic is stopping forces it and ends the command at once. A second `SIGTERM` or `SIGHUP` is ignored.
 

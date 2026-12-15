@@ -210,7 +210,7 @@ def _own(world: World) -> None:
 
 
 def _exec(flow: str, roles: tuple[str, ...], name: str) -> None:
-    argv = ["hmz", "exec", "-f", flow]
+    argv = ["hmz", "run", "-f", flow]
     for role in roles:
         argv += ["-a", f"{role}={AGENT}"]
     argv += ["-p", "budget.duration=10m", "Add a discount code"]

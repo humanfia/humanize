@@ -182,7 +182,7 @@ List backup runtimes in **Falls back to** using `DRIVER:NAME` entries such as `s
 
 The run output shows which runtime took the work:
 
-![hmz exec names gpu-box, which does not answer; the run says it is using ssh:build-1 and the agent finishes the task there](/shots/user-runtimes-exec.svg)
+![hmz run names gpu-box, which does not answer; the run says it is using ssh:build-1 and the agent finishes the task there](/shots/user-runtimes-exec.svg)
 
 - Humanize uses the fallback runtime's saved **Workdir**, or the path you gave if none is saved.
 - Fallbacks do not chain; a fallback runtime ignores its own **Falls back to** list.

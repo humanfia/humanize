@@ -94,7 +94,7 @@ hmz run -f rlar -a actor=careful,reviewer=claude/claude-haiku-4-5:high -p budget
 
 Each turn ends with a line showing its tokens, its cost, and the model that answered.
 
-![hmz exec prints the rate limit, the fallback to claude/claude-opus-4-1:high, the tool calls, and a cost line per turn naming the model](/shots/tutorials-two-agents-with-fallback-exec.svg)
+![hmz run prints the rate limit, the fallback to claude/claude-opus-4-1:high, the tool calls, and a cost line per turn naming the model](/shots/tutorials-two-agents-with-fallback-exec.svg)
 
 ## What you did
 

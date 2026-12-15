@@ -352,6 +352,6 @@ def test_a_flow_not_installed_is_refused_on_the_command_line(
 ) -> None:
     official(world, tmp_path, installed=("goal",))
     shots.cli(
-        ["hmz", "exec", "-f", "rlar", "Add a discount code to checkout"],
+        ["hmz", "run", "-f", "rlar", "Add a discount code to checkout"],
         f"{_PAGE}-exec-refused",
     )

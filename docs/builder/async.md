@@ -168,7 +168,7 @@ hmz run -f @local/review_parts -a reviewer=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Review the shop for bugs"
 ```
 
-![hmz exec runs the flow: three conversations start together, each reads its file, and a fourth sums up](/shots/builder-async-exec.svg)
+![hmz run running the flow: three conversations start together, each reads its file, and a fourth sums up](/shots/builder-async-exec.svg)
 
 ## Test that turns overlap
 

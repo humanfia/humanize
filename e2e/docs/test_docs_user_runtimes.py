@@ -344,7 +344,7 @@ def test_a_role_lands_on_the_runtime_fallen_back_to(
     reel.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/on_box",
             "-a",

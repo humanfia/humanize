@@ -1,7 +1,7 @@
 """The pictures of `docs/user/epics.md`: an epic set up and started, on each interface.
 
 One flow, set up three ways: on the app's New epic page, on its page of `/flow` in the
-terminal interface, and on a line of `hmz exec`. Run it by naming it:
+terminal interface, and on a line of `hmz run`. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_user_epics.py`.
 
 Two things are staged here, since the world comes with neither:
@@ -178,10 +178,10 @@ async def _done(pilot: Pilot[None], says: str = "enter Done") -> None:
 
 
 def _exec(*more: str) -> list[str]:
-    """The page's line of `hmz exec`, with what one picture adds to it."""
+    """The page's line of `hmz run`, with what one picture adds to it."""
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         "@local/review_loop",
         "-a",

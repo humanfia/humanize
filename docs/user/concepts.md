@@ -77,7 +77,7 @@ hmz run -f rlar -a actor=claude/claude-haiku-4-5:high -a reviewer=claude/claude-
 | `-p budget.output_tokens=20000` | The budget of the epic |
 | The quoted text | The task |
 
-![The command hmz exec running the flow rlar: the actor answers, then the reviewer](/shots/user-concepts-cli.svg)
+![The command hmz run running the flow rlar: the actor answers, then the reviewer](/shots/user-concepts-cli.svg)
 
 *One epic, run from the command line.*
 

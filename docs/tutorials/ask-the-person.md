@@ -248,7 +248,7 @@ Run the flow unattended:
 hmz run -f @local/sign_off -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
 ```
 
-![hmz exec runs the agent, then ends with OutworlderAway: nobody is there to answer a Review](/shots/tutorials-ask-the-person-exec-away.svg)
+![hmz run running the agent, then ending with OutworlderAway: nobody is there to answer a Review](/shots/tutorials-ask-the-person-exec-away.svg)
 
 Check `reviewer.away` before asking. In `__init__.py`, add two lines above `while True:`:
 

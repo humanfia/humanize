@@ -394,6 +394,20 @@ class Another:
 _SECRET = re.compile(r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}")
 
 
+def holds(serving: subprocess.Popen[str], directory: Path) -> None:
+    """Waits until a daemon just started holds its directory: asked before, it starts another.
+
+    Args:
+      serving: The `hmz daemon serve` started.
+      directory: The daemon's own directory: `hmz/` of its `XDG_RUNTIME_DIR`.
+    """
+    ending = time.monotonic() + 30
+    while where.held(directory).get("pid") != serving.pid:
+        assert serving.poll() is None, "the daemon there ended"
+        assert time.monotonic() < ending, "the daemon there holds no directory"
+        time.sleep(0.1)
+
+
 @contextlib.contextmanager
 def another(under: Path) -> Generator[Another]:
     """Another machine's daemon, listening on a TCP port of loopback, until the block ends."""
@@ -423,12 +437,7 @@ def another(under: Path) -> Generator[Another]:
         text=True,
     )
     try:
-        # A secret is asked of it once it holds its directory, else the asking starts another.
-        ending = time.monotonic() + 30
-        while where.held(Path(short) / "hmz").get("pid") != serving.pid:
-            assert serving.poll() is None
-            assert time.monotonic() < ending
-            time.sleep(0.1)
+        holds(serving, Path(short) / "hmz")
         made = subprocess.run(
             [sys.executable, "-m", "hmz", "secret", "create", "web"],
             env=there,

@@ -2,7 +2,7 @@
 
 Each interface the page tells of: the app's Usage ring under a chat's box and the popup it
 opens, the Usage page of its Settings, and the Spending table of an epic going; the terminal's
-cost readout and monitor, and its `/settings usage`; and the bill `hmz exec` prints under each
+cost readout and monitor, and its `/settings usage`; and the bill `hmz run` prints under each
 turn. Run it by naming it: `uv run pytest e2e/docs/test_docs_user_usage.py`.
 
 Two things are staged that the world comes without:
@@ -404,7 +404,7 @@ def test_exec_prints_what_each_turn_cost(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "rlar",
             "-a",

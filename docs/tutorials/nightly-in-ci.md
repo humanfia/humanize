@@ -51,7 +51,7 @@ Run the script on your machine with a small budget so it stops after a round or 
 sh ci/nightly.sh -p budget.output_tokens=200
 ```
 
-![The script run at a terminal: the agent works two rounds, each ending with what it spent, then hmz exec says the budget's output tokens are spent](/shots/tutorials-nightly-in-ci-try.svg)
+![The script run at a terminal: the agent works two rounds, each ending with what it spent, then hmz run says the budget's output tokens are spent](/shots/tutorials-nightly-in-ci-try.svg)
 
 `hmz run` writes progress to standard error and each turn's answer to standard output. The final line, `hmz run: stopped`, shows that the budget ended the run cleanly with exit status 0.
 
@@ -61,7 +61,7 @@ Every `hmz run` command requires at least one `-p` budget: `budget.duration`, `b
 sh ci/nightly.sh
 ```
 
-![The script run with no budget: hmz exec refuses the line, saying the flow requires a budget](/shots/tutorials-nightly-in-ci-refused.svg)
+![The script run with no budget: hmz run refuses the line, saying the flow requires a budget](/shots/tutorials-nightly-in-ci-refused.svg)
 
 ## 4. Add the repository secrets
 

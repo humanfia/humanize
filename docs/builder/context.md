@@ -7,7 +7,7 @@ description: Read what a flow call knows about itself from ctx, catch the errors
 
 Each flow receives `ctx`, which tracks what the call can spend and has spent. Failures arrive as standard Python exceptions and stops arrive as cancellations, so `try`, `except`, and `finally` work as they do in any coroutine.
 
-![hmz exec runs the flow: the first conversation fails, the flow catches the error, and a second conversation edits the file and passes the tests](/shots/builder-context-caught.svg)
+![hmz run running the flow: the first conversation fails, the flow catches the error, and a second conversation edits the file and passes the tests](/shots/builder-context-caught.svg)
 
 *A turn fails, the flow catches the error, and a second conversation finishes the task.*
 
@@ -159,7 +159,7 @@ How the flow function exits determines the epic's final state and the exit code 
 | raises anything else | **Crashed** | writes the traceback, exits `1` |
 | is refused before it starts | **Refused** | writes `hmz run: error: <reason>`, exits `2` |
 
-![hmz exec runs the same flow when both tries fail: it ends with the line HarnessUnrecoverable and what the harness said](/shots/builder-context-failed.svg)
+![hmz run running the same flow when both tries fail: it ends with the line HarnessUnrecoverable and what the harness said](/shots/builder-context-failed.svg)
 
 *Both tries fail, so the second error leaves the flow and fails the epic.*
 

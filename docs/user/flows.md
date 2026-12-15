@@ -155,7 +155,7 @@ If a skill shares a name with a flow, the chat preference determines which one `
 
 Run `hmz run -f` to execute an installed flow by name. `hmz run` never installs flows; if a flow is available in a flowverse but not installed, the command fails and tells you which flowverse provides it. `-f` also takes a path to a flow's folder or archive, starting with `.`, `/` or `~`.
 
-![hmz exec refuses rlar because it is not installed](/shots/user-flows-exec-refused.svg)
+![hmz run refuses rlar because it is not installed](/shots/user-flows-exec-refused.svg)
 
 Install flows using the app, the terminal, `hmz flow install`, or [The Python SDK](/builder/sdk). For all `hmz run` flags, see [The command line](/user/command-line).
 

@@ -97,7 +97,7 @@ hmz run -f @local/in_rounds -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=160 "Add a discount code to checkout"
 ```
 
-![hmz exec runs rounds 1 and 2, then stops because the budget's output tokens are spent](/shots/builder-resumable-stopped.svg)
+![hmz run running rounds 1 and 2, then stopping because the budget's output tokens are spent](/shots/builder-resumable-stopped.svg)
 
 2. Run it again with `--resume`. A new epic starts from the saved state and continues at round 3:
 
@@ -106,7 +106,7 @@ hmz run -f @local/in_rounds --resume -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
-![hmz exec --resume runs rounds 3 and 4 only](/shots/builder-resumable-resumed.svg)
+![hmz run --resume runs rounds 3 and 4 only](/shots/builder-resumable-resumed.svg)
 
 `--resume` picks up the newest epic of this flow in the current directory that no epic resumed yet, saved progress, and is not running. If the flow is not resumable, the command fails with `<flow> does not support resuming, so there is no run to resume`. If no such epic exists, it fails with `<flow> has no run to resume here: none saved any progress`, or with `<flow> has no run to resume here: <epic>, the newest epic of its line, is still going` where that is why. If that epic cannot be resumed, the command fails saying why, and never falls back to an older epic.
 

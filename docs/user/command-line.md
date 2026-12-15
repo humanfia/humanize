@@ -7,7 +7,7 @@ description: Run a flow or a chat from a script with hmz run and hmz chat, captu
 
 Run flows and chats from scripts, cron, and CI with two non-interactive commands. `hmz run` runs a flow to completion as a new epic. `hmz chat start` and `hmz chat say` send one message to an agent and print the answer. Both run in the current directory, start the daemon if needed, and never wait for you at a prompt during a run or a turn.
 
-![A terminal: hmz exec runs the goal flow, the agent runs the tests, answers, and the turn's tokens and time are printed](/shots/user-command-line-exec.svg)
+![A terminal: hmz run running the goal flow, the agent runs the tests, answers, and the turn's tokens and time are printed](/shots/user-command-line-exec.svg)
 
 ## Run a flow
 
@@ -31,7 +31,7 @@ Pass the flow, a budget, and the task. The task is a single argument; place it a
 
 Invalid commands fail before any agent starts, printing the reason on one line to stderr and exiting with status 2.
 
-![A terminal: hmz exec with no budget is refused with "goal requires a budget" and the exit status is 2](/shots/user-command-line-refused.svg)
+![A terminal: hmz run with no budget is refused with "goal requires a budget" and the exit status is 2](/shots/user-command-line-refused.svg)
 
 ## Ask one question
 
@@ -158,7 +158,7 @@ Every `hmz epic` and `hmz host` command takes `--json` and documents itself unde
 
 Both commands exit with 128 plus the signal number: 130 for SIGINT, 143 for SIGTERM, and 129 for SIGHUP.
 
-![A terminal: hmz exec is sent SIGTERM while the agent works; it says the turn was cut off and the exit status is 143](/shots/user-command-line-signal.svg)
+![A terminal: hmz run is sent SIGTERM while the agent works; it says the turn was cut off and the exit status is 143](/shots/user-command-line-signal.svg)
 
 Signals already ignored at startup stay ignored, such as SIGHUP under `nohup`. If `hmz run` dies any other way, the epic keeps running in the daemon. See [Stop a run](/user/stopping).
 

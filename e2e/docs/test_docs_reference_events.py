@@ -1,6 +1,6 @@
 """The pictures of `docs/reference/events.md`: one event of the stream, and an epic's record.
 
-A flow is run once with `hmz exec --json`; the pictures are what `jq` prints of the stream it
+A flow is run once with `hmz run --json`; the pictures are what `jq` prints of the stream it
 wrote and of the record the epic left in the home. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_reference_events.py`.
 
@@ -29,7 +29,7 @@ _TASK = "Add a discount code to checkout"
 _ANSWER = "Checkout takes a discount code now: WELCOME10 is 10% off. All 6 tests pass."
 
 #: The line the page runs, without its task.
-_EXEC = f"hmz exec -f goal -a worker={AGENT} -p budget.output_tokens=20000 --json"
+_EXEC = f"hmz run -f goal -a worker={AGENT} -p budget.output_tokens=20000 --json"
 
 
 def _ran(world: World) -> None:

@@ -171,7 +171,7 @@ Press <kbd>enter</kbd> on an environment row to see its kind, target, workdir, g
 
 `hmz run` prints the run as it goes: a line when an agent starts, its tool calls, its answer, and the turn's spend and duration.
 
-![What hmz exec prints for the same run: each agent's turn in order, with the tokens it spent and the time it took](/shots/user-watch-a-run-exec.svg)
+![What hmz run prints for the same run: each agent's turn in order, with the tokens it spent and the time it took](/shots/user-watch-a-run-exec.svg)
 
 The summary line after each answer shows tokens by kind, model, agent, and cost (if every model the turn ran on has a price; `+` marks a figure that is not exact where some of it could not be priced, or the coding agent does not report its spending model by model). For streams, `--json`, and exit statuses, see [The command line](/user/command-line).
 

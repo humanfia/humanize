@@ -58,13 +58,13 @@ Add `--resume` to `hmz run` in the directory where the earlier epic ran:
 hmz run -f stateful_ralph -a agent=claude/claude-haiku-4-5 -p budget.output_tokens=300 --resume "Add a discount code to checkout"
 ```
 
-![hmz exec --resume carrying on until its new budget is spent](/shots/user-resuming-exec.svg)
+![hmz run --resume carrying on until its new budget is spent](/shots/user-resuming-exec.svg)
 
 `--resume` takes no value. It resumes the newest epic of the `-f` flow in this directory that no epic resumed yet, saved state, and is not running. The new epic uses the agents, environments, params, and budget from your new command line, not the earlier ones. Without `--resume`, `hmz run` starts from the beginning.
 
 If the flow is not resumable, or the epic cannot be picked up, `hmz run` exits with status 2 before starting any agent.
 
-![hmz exec refusing --resume for a flow that is not resumable](/shots/user-resuming-refused.svg)
+![hmz run refusing --resume for a flow that is not resumable](/shots/user-resuming-refused.svg)
 
 ## What carries over
 

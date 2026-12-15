@@ -4,7 +4,7 @@ One run of `rlar` on one task, caught in its second round -- the actor has worke
 has read it and handed it back, and the actor is working again -- and looked at from each
 interface: the app's epic view (graph, list, an agent picked out, a session's thread, the Epic
 panel), the terminal's log and monitor (graph, an agent opened out, list, the epic page), and
-what `hmz exec` prints as the same run goes. Run it by naming it:
+what `hmz run` prints as the same run goes. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_user_watch_a_run.py`.
 """
 
@@ -278,7 +278,7 @@ def test_what_exec_prints_as_the_run_goes(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "rlar",
             "-a",

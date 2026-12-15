@@ -115,7 +115,7 @@ def _own(world: World) -> None:
 def _exec(*envs: str) -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         "@local/tested",
         "-a",
