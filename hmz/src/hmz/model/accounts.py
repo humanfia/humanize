@@ -10,6 +10,7 @@ of every CLI: each is a type or a pure function, holding no state and touching n
 
 from __future__ import annotations
 
+import datetime
 import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AUTO",
+    "STALE",
     "SWARM",
     "Asked",
     "Model",
@@ -27,6 +29,7 @@ __all__ = [
     "asks",
     "env",
     "name_refused",
+    "overdue",
     "written",
 ]
 
@@ -269,3 +272,28 @@ def name_refused(name: str) -> str:
         f"{name!r} is not a valid account name: letters, digits, dot, dash "
         "and underscore, starting with a letter or a digit"
     )
+
+
+#: How long what a backend said it runs is taken as what it runs. Vendors move their lists
+#: under a kept one -- `grok-4.5` was offered, and a fortnight later was an `unknown model id`
+#: -- and every id in a list nobody asked again is offered as if it were not.
+STALE = datetime.timedelta(days=7)
+
+
+def overdue(when: str) -> bool:
+    """Whether an account last asked then is too old to go on offering unasked.
+
+    Args:
+      when: The moment it was last asked, as :func:`hmz.coganchor.models.asked` answers it,
+        "" for never.
+
+    Returns:
+      True for one never asked, or asked longer than :data:`STALE` ago.
+    """
+    try:
+        at = datetime.datetime.strptime(when, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=datetime.UTC
+        )
+    except ValueError:
+        return True
+    return datetime.datetime.now(datetime.UTC) - at > STALE

@@ -326,12 +326,11 @@ EDGES: dict[str, set[str]] = {
     },
     "hmz.tui": {
         # The CLIs and how each is driven, for the pickers of agents and accounts: `backends`,
-        # `AgentBase`, `driver`, how its accounts are made, which other CLIs an account could
-        # be written down for, whether an account's models are due to be asked again.
+        # `AgentBase`, `driver`, how its accounts are made, and which other CLIs an account
+        # could be written down for.
         "hmz.coganchor.agents",
         "hmz.coganchor.backends",
         "hmz.coganchor.harnessed",
-        "hmz.coganchor.models",
         "hmz.coganchor.providers",
         # The hosts of the ssh config, offered as daemons.
         "hmz.coganchor.machines.sshconfig",
