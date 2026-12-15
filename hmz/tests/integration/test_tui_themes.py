@@ -169,12 +169,18 @@ async def test_the_terminals_own_colours_are_an_appearance_and_a_preset_leaves_t
     async with app.run_test(size=SIZE) as pilot:
         await into(pilot, "themes")
         await opens(pilot, "mode:terminal")
-        await until(pilot, lambda: app.theme == "terminal", "the terminal's colours")
-        assert kept()["appearance"] == "terminal"
+        # The theme is previewed on the row, before enter keeps it: wait for what is kept.
+        await until(
+            pilot, lambda: kept().get("appearance") == "terminal", "the terminal kept"
+        )
+        assert app.theme == "terminal"
 
         # A preset is chosen to be seen: it goes back to following the terminal.
         await opens(pilot, "pair:surviving-jade")
-        await until(pilot, lambda: app.theme == "surviving-jade-dark", "the preset")
+        await until(
+            pilot, lambda: kept().get("appearance") == "auto", "the preset kept"
+        )
+        assert app.theme == "surviving-jade-dark"
         assert kept() == {
             "theme": "surviving-jade",
             "appearance": "auto",
