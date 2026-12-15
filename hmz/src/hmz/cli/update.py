@@ -145,7 +145,7 @@ def _how() -> list[str] | str:
     import importlib.util
 
     if importlib.util.find_spec("pip") is not None:
-        return [sys.executable, "-m", "pip", "install", "--upgrade", wanted]
+        return [sys.executable, "-Pm", "pip", "install", "--upgrade", wanted]
     return _found(
         "uv", "pip", "install", "--python", sys.executable, "--upgrade", wanted
     )
@@ -230,7 +230,7 @@ def _installed() -> str:
     said = subprocess.run(
         [
             sys.executable,
-            "-c",
+            "-Pc",
             "from importlib.metadata import version; print(version('hmz'))",
         ],
         capture_output=True,

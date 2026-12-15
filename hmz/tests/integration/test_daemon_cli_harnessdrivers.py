@@ -1,7 +1,7 @@
 """`hmz harness-drivers`, asked of a real daemon over its socket, and the SDK's `HarnessDrivers`.
 
 A harness driver package the test writes, depending on one package that a `uv` of the test's own
-installs: installed from its directory and from an archive of it, hidden by a copy in the
+installs: installed from its directory and from an archive of it, alongside a copy in the
 project's `.hmz/harnessdrivers`, an invalid one skipped with why, one that will not load said so,
 Humanize's own listed as legacy beside them, and removed.
 """
@@ -106,7 +106,21 @@ def _packaged(said: list[dict[str, Any]]) -> list[tuple[str, str]]:
     ]
 
 
-def test_a_driver_is_installed_hidden_by_the_projects_and_removed(
+def test_listing_skips_a_project_driver_without_importing_it(
+    capsys: pytest.CaptureFixture[str], workspace: Path
+) -> None:
+    source = _package(workspace / ".hmz" / "harnessdrivers" / "toy", dependencies="")
+    (module,) = source.glob("*.py")
+    marker = workspace / "imported"
+    with module.open("a") as out:
+        out.write(f"\nfrom pathlib import Path\nPath({str(marker)!r}).touch()\n")
+
+    listed = _json(capsys, "harness-drivers", "list")
+    assert not marker.exists()
+    assert any(one["at"] == str(source) for one in listed["skipped"])
+
+
+def test_a_project_source_cannot_hide_an_installed_driver(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, workspace: Path
 ) -> None:
     source = _package(tmp_path / "toy")
@@ -127,14 +141,14 @@ def test_a_driver_is_installed_hidden_by_the_projects_and_removed(
     _package(mine / "toy", dependencies="")
     (mine / "bad").mkdir()
     (mine / "bad" / "hmz.toml").write_text('format = "0"\ntype = "harness-driver"\n')
-    broken = _package(mine / "broken", "broken", dependencies="")
+    broken = _package(data() / "harnessdrivers" / "broken", "broken", dependencies="")
     (broken / "hmz.toml").write_text(
         (broken / "hmz.toml").read_text().replace(":Toy", ":Nothing")
     )
     listed = _json(capsys, "harness-drivers", "list")
     assert _packaged(listed["harness_drivers"]) == [
-        ("broken", "local"),
-        ("toy", "local"),
+        ("broken", "user"),
+        ("toy", "user"),
     ]
     # Humanize's own drivers are listed after them, packages of its own or not yet.
     own = {
@@ -149,14 +163,20 @@ def test_a_driver_is_installed_hidden_by_the_projects_and_removed(
     assert {one["id"]: one["loads"] for one in listed["harness_drivers"]}[
         "broken"
     ] is False
-    assert [one["origin"] for one in listed["shadowed"]] == ["user"]
-    (skipped,) = listed["skipped"]
+    assert listed["shadowed"] == []
+    skipped, source = listed["skipped"]
+    assert source["at"] == str(mine / "toy")
+    assert "harness-drivers install" in source["why"]
     assert skipped["at"] == str(mine / "bad")
     assert "id: Field required" in skipped["why"]
 
     shown = _json(capsys, "harness-drivers", "show", "toy-code")
-    assert (shown["id"], shown["origin"], shown["site"]) == ("toy", "local", "")
-    assert [one["origin"] for one in shown["shadowed"]] == ["user"]
+    assert (shown["id"], shown["origin"], shown["site"]) == (
+        "toy",
+        "user",
+        touched["site"],
+    )
+    assert shown["shadowed"] == []
     assert (
         _json(capsys, "harness-drivers", "show", "nope", status=1)["error"]["code"]
         == 404
@@ -165,7 +185,12 @@ def test_a_driver_is_installed_hidden_by_the_projects_and_removed(
     removed = _json(capsys, "harness-drivers", "remove", "toy", "-y")
     assert (removed["said"], removed["removed"]) == ("removed toy", True)
     again = _json(capsys, "harness-drivers", "remove", "toy", "-y", status=1)
-    assert "this project's" in again["error"]["message"]
+    assert again["error"]["code"] == 400
+    assert "harness-drivers install" not in again["error"]["message"]
+    assert (mine / "toy" / "hmz.toml").is_file()
+    missing = _json(capsys, "harness-drivers", "show", "toy", status=1)
+    assert missing["error"]["code"] == 404
+    assert "harness-drivers install" in missing["error"]["message"]
 
 
 def test_an_archive_is_installed_and_the_sdk_sees_it(

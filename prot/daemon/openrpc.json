@@ -6101,7 +6101,7 @@
     {
       "name": "flows.parse",
       "summary": "Read -a and -e as a run reads them, starting nothing.",
-      "description": "Each agents and envs item is one -a or -e value as `hmz exec` takes it, several comma-separated roles each. Answers agents [{role, harness, provider, model, effort, cli, nous}] and envs [{role, driver, provider, workdir}] in the order written, each resolved as a run in the workspace resolves it on the daemon's machine (workspace, as a whole path, adds the env and harness drivers its `.hmz` holds, and may name no directory, adding none; absent, the home directory's): a virtual nous to the agent it starts at, a CLI by its installed profile, a runtime's saved workdir where none is written. Refused 400 with the sentence `hmz exec` prints after `hmz exec: error: `: a role written twice, a CLI nothing drives, a runtime nobody saved.",
+      "description": "Each agents and envs item is one -a or -e value as `hmz exec` takes it, several comma-separated roles each. Answers agents [{role, harness, provider, model, effort, cli, nous}] and envs [{role, driver, provider, workdir}] in the order written, each resolved as a run in the workspace resolves it on the daemon's machine: a virtual nous to the agent it starts at, a CLI by its installed profile, a runtime's saved workdir where none is written. The workspace is a whole path that need not exist and defaults to the home directory. Only active drivers are used. A project-only env or harness driver is refused with an install command naming its source in that workspace. Refused 400 with the sentence `hmz exec` prints after `hmz exec: error: `: a role written twice, a CLI nothing drives, a runtime nobody saved.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7043,7 +7043,7 @@
     {
       "name": "envdrivers.list",
       "summary": "Every env driver.",
-      "description": "env_drivers (the driver each id is answered by, by id: the nearest of local, user, flowverse, builtin), shadowed (every driver a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not an env-driver, repeats an id within its place, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name, description, origin: `local` (.hmz/envdrivers of the workspace), `user` (envdrivers/ of the data directory), `flowverse` (flowverses/<verse>/envdrivers/ of the data directory) or `builtin` (shipped in hmz), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], env_mixins, pool: `accelerated`, `compute` or `none`, here_default, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/envdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there}. A workspace, as a whole path, adds the drivers of its `.hmz/envdrivers`; none, those of `.hmz/envdrivers` in the home directory.",
+      "description": "env_drivers (the driver each id is answered by, by id: the nearest of user, flowverse, builtin), shadowed (every driver a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not an env-driver, repeats an id within its place, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name, description, origin: `user` (envdrivers/ of the data directory), `flowverse` (flowverses/<verse>/envdrivers/ of the data directory) or `builtin` (shipped in hmz), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], env_mixins, pool: `accelerated`, `compute` or `none`, here_default, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/envdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there}. Only manifests are read from `.hmz/envdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7084,7 +7084,7 @@
     {
       "name": "envdrivers.get",
       "summary": "One env driver.",
-      "description": "The driver the id is answered by, as envdrivers.list lists it, and shadowed: every one of that id a nearer place hides. No driver of that id 404. A workspace, as a whole path, adds the drivers of its `.hmz/envdrivers`; none, those of `.hmz/envdrivers` in the home directory.",
+      "description": "The driver the id is answered by, as envdrivers.list lists it, and shadowed: every one of that id a nearer place hides. No driver of that id 404. A matching project source gets an install hint.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7173,7 +7173,7 @@
     {
       "name": "envdrivers.install",
       "summary": "Install an env driver.",
-      "description": "Installs the driver source names, and what its dependencies name, in place of one installed. source `@<verse>/<id>` is one the fetched flowverse lists (version `` = the default, as flowverses.install takes it), copied into `${XDG_DATA_HOME}/hmz/flowverses/<verse>/envdrivers/<id>/`; any other source is a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/envdrivers/<id>/`, version then being ``. A ref to an env driver there is followed once. Each copy holds an .installed.json. Dependencies are installed by `uv pip install --target` for the daemon's Python before the copy is moved into place. Answers said, touched (the driver installed, as envdrivers.list lists it) and what envdrivers.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no env-driver, a version for a source that is no flowverse's, an unknown or unfetched flowverse, driver or version, a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. A workspace, as a whole path, adds the drivers of its `.hmz/envdrivers`; none, those of `.hmz/envdrivers` in the home directory.",
+      "description": "Installs the driver source names, and what its dependencies name, in place of one installed. source `@<verse>/<id>` is one the fetched flowverse lists (version `` = the default, as flowverses.install takes it), copied into `${XDG_DATA_HOME}/hmz/flowverses/<verse>/envdrivers/<id>/`; any other source is a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/envdrivers/<id>/`, version then being ``. A ref to an env driver there is followed once. Each copy holds an .installed.json. The copy must contain no symbolic links or local dependency references. Dependencies are installed by `uv pip install --target` for the daemon's Python before the copy is moved into place. Answers said, touched (the driver installed, as envdrivers.list lists it) and what envdrivers.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no env-driver, a version for a source that is no flowverse's, an unknown or unfetched flowverse, driver or version, a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. Only manifests are read from `.hmz/envdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7256,7 +7256,7 @@
     {
       "name": "envdrivers.remove",
       "summary": "Remove an installed env driver.",
-      "description": "Removes the nearest installed copy of the driver id names -- the user's, else a flowverse's -- or, for id `@<verse>/<id>`, the one installed out of that flowverse; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what envdrivers.list answers. 409 while an epic is going; 400 for one that is the workspace's or built in, which is not installed. A workspace, as a whole path, adds the drivers of its `.hmz/envdrivers`; none, those of `.hmz/envdrivers` in the home directory.",
+      "description": "Removes the nearest installed copy of the driver id names -- the user's, else a flowverse's -- or, for id `@<verse>/<id>`, the one installed out of that flowverse; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what envdrivers.list answers. 409 while an epic is going; 400 for a project source or a driver without an install record. Only manifests are read from `.hmz/envdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7529,7 +7529,7 @@
     {
       "name": "harnessdrivers.list",
       "summary": "Every harness driver.",
-      "description": "harness_drivers (the harness driver package each id is answered by, the nearest of local, user, flowverse, builtin, by id), shadowed (every package a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not a harness-driver, repeats a name within its place or one a nearer driver answers to, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name: the product it drives, description, origin: `local` (.hmz/harnessdrivers of the workspace), `user` (harnessdrivers/ of the data directory), `flowverse` (flowverses/<verse>/harnessdrivers/ of the data directory), or `builtin` (shipped in hmz, every harness of hmz's own), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], aliases: every other name `-a` may call it, agent_mixins: the agent mixins it serves as agent-mixins spells them, reflective: the modes of reflective tool it takes, `cli` and `mcp`, environment: whether its turns work in an environment, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/harnessdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there, loads: whether its object imports and is a harness driver whose profile is called its id and answers its every name, error: why it does not load, or ``}. Listing imports each package's object, as running it would. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
+      "description": "harness_drivers (the harness driver package each id is answered by, the nearest of user, flowverse, builtin, by id), shadowed (every package a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not a harness-driver, repeats a name within its place or one a nearer driver answers to, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name: the product it drives, description, origin: `user` (harnessdrivers/ of the data directory), `flowverse` (flowverses/<verse>/harnessdrivers/ of the data directory), or `builtin` (shipped in hmz, every harness of hmz's own), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], aliases: every other name `-a` may call it, agent_mixins: the agent mixins it serves as agent-mixins spells them, reflective: the modes of reflective tool it takes, `cli` and `mcp`, environment: whether its turns work in an environment, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/harnessdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there, loads: whether its object imports and is a harness driver whose profile is called its id and answers its every name, error: why it does not load, or ``}. Listing attempts to load active and shadowed packages, including in install and remove responses. Only manifests are read from `.hmz/harnessdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7570,7 +7570,7 @@
     {
       "name": "harnessdrivers.get",
       "summary": "One harness driver.",
-      "description": "The driver id names -- its id or any alias -- as harnessdrivers.list lists it, and shadowed: every package of its id a nearer place hides. No driver of that name 404. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
+      "description": "The driver id names -- its id or any alias -- as harnessdrivers.list lists it, and shadowed: every package of its id a nearer place hides. No driver of that name 404. A matching project source gets an install hint.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7665,7 +7665,7 @@
     {
       "name": "harnessdrivers.install",
       "summary": "Install a harness driver package.",
-      "description": "Installs the harness driver package source names, and what its dependencies name, in place of one installed: a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/harnessdrivers/<id>/` with an .installed.json. Dependencies are installed by `uv pip install --target` for the daemon's Python into `${XDG_CACHE_HOME}/hmz/harnessdrivers/` before the copy is moved into place. Answers said, touched (the driver installed, as harnessdrivers.list lists it) and what harnessdrivers.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no harness-driver, `@<verse>/<id>` (flowverses list no harness drivers), a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
+      "description": "Installs the harness driver package source names, and what its dependencies name, in place of one installed: a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/harnessdrivers/<id>/` with an .installed.json. The copy must contain no symbolic links or local dependency references. Dependencies are installed by `uv pip install --target` for the daemon's Python into `${XDG_CACHE_HOME}/hmz/harnessdrivers/` before the copy is moved into place. Answers said, touched (the driver installed, as harnessdrivers.list lists it) and what harnessdrivers.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no harness-driver, `@<verse>/<id>` (flowverses list no harness drivers), a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. Only manifests are read from `.hmz/harnessdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7742,7 +7742,7 @@
     {
       "name": "harnessdrivers.remove",
       "summary": "Remove an installed harness driver package.",
-      "description": "Removes the user's installed copy of the harness driver package id names; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what harnessdrivers.list answers. 409 while an epic is going; 400 for one that is the workspace's or built in, which is not installed. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
+      "description": "Removes the user's installed copy of the harness driver package id names; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what harnessdrivers.list answers. 409 while an epic is going; 400 for a project source or a driver without an install record. Only manifests are read from `.hmz/harnessdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9045,7 +9045,7 @@
           "schema": {
             "$ref": "#/components/schemas/Workspace"
           },
-          "description": "The workspace whose .hmz/envdrivers is searched beside the machine's drivers, as envdrivers.list searches it; the home directory where absent."
+          "description": "Workspace for this call (default home). Only active env drivers are used."
         }
       ],
       "result": {
@@ -9140,7 +9140,7 @@
           "schema": {
             "$ref": "#/components/schemas/Workspace"
           },
-          "description": "The workspace whose .hmz/envdrivers is searched beside the machine's drivers, as envdrivers.list searches it; the home directory where absent."
+          "description": "Workspace for this call (default home). Only active env drivers are used."
         },
         {
           "name": "idem",
@@ -9288,7 +9288,7 @@
           "schema": {
             "$ref": "#/components/schemas/Workspace"
           },
-          "description": "The workspace whose .hmz/envdrivers is searched beside the machine's drivers, as envdrivers.list searches it; the home directory where absent."
+          "description": "Workspace for this call (default home). Only active env drivers are used."
         }
       ],
       "result": {
@@ -9349,7 +9349,7 @@
           "schema": {
             "$ref": "#/components/schemas/Workspace"
           },
-          "description": "The workspace whose .hmz/envdrivers is searched beside the machine's drivers, as envdrivers.list searches it; the home directory where absent."
+          "description": "Workspace for this call (default home). Only active env drivers are used."
         }
       ],
       "result": {

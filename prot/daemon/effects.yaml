@@ -9,6 +9,8 @@
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # {route:tmpdir} is TMPDIR or /tmp on the destination of the ssh or WSL stdio carrier
 # in asyncapi.yaml. Its csh login file is unlinked before any exports are written.
+# Only user, flowverse and built-in drivers are imported. Discovery in a workspace's
+# .hmz/{envdrivers,harnessdrivers}/ reads manifests only. Install copies the source.
 # Env drivers are imported into this process and its flow runners, each process opening
 # environments of a driver importing it: what prot/envdriver/effects.yaml declares of
 # hmz.envdrivers and of Humanize's own drivers is declared here too, as this unit's own.
@@ -202,7 +204,7 @@ subprocess:
     - mktemp  # the private file for the csh/tcsh stdio carrier
     - rm  # unlink that file on its destination
     - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination
-    - "{python}"  # the daemon itself and its flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json); and under serve, the network connector, serve's child (prot/connector/effects.yaml)
+    - "{python}"  # the installed version check (`-Pc`), the daemon itself and its flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json); and under serve, the network connector, serve's child (prot/connector/effects.yaml)
     - coganchor
     - "{harness:program}"  # each harness's CLI, as its driver's profile names it (prot/harnessdriver/effects.yaml names each built-in one's): started for a turn by the engine, and asked its version
     - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell

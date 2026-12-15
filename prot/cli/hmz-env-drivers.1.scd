@@ -21,9 +21,9 @@ Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 A group of declared commands (see *hmz*(1)) on env drivers: directories or
 archives (.zip, .tar, .tar.gz, .tgz, .tar.xz) whose root *hmz.toml* says
 *type = "env-driver"*, each opening the environments of one driver, the
-_ID_ of *-e* _ID_*@*_RUNTIME_*/*_PATH_. They are found in four places, the
-nearest first: *local*, _.hmz/envdrivers/_ of the current directory; *user*, the
-daemon's user drivers; *flowverse*, those installed out of a flowverse; and
+_ID_ of *-e* _ID_*@*_RUNTIME_*/*_PATH_. Active packages are found in three
+places, nearest first: *user*, the daemon's user drivers; *flowverse*, those
+installed out of a flowverse; and
 *builtin*, those shipped in hmz. An _ID_ is answered by the nearest place
 holding one; the ones a nearer place hides are listed as shadowed. An entry
 whose *hmz.toml* cannot be read, is of another type, repeats an _ID_ within its
@@ -37,6 +37,9 @@ the workspace.
 	directory they are installed in, and what it was installed from.
 
 *install*
+	Only install trusted code. Packages with symbolic links or local
+	dependency references are refused.
+
 	Install the driver _SOURCE_ names, replacing an installed one of the
 	same _ID_, after installing the Python packages its *dependencies* name
 	with *uv pip install --target* for the daemon's Python. _SOURCE_
@@ -54,8 +57,8 @@ the workspace.
 *remove*
 	Remove the nearest installed copy of _ID_, or with *@*_VERSE_*/*_ID_ the
 	one installed out of _VERSE_, asking first. The packages installed for it
-	stay in the cache. Refused while an epic is going, and for a driver of
-	*local* or *builtin*, which is not installed.
+	stay in the cache. Refused while an epic is going, and for a project
+	source or a built-in driver.
 
 # OPTIONS
 
@@ -87,7 +90,10 @@ None.
 On the daemon's machine:
 
 _WORKSPACE/.hmz/envdrivers/_
-	The workspace's own drivers, read where they stand.
+	Project sources. *list* reads only their manifests and lists them as
+	skipped with an install command. Run *hmz env-drivers install* _PATH_
+	to activate a copy. Reinstall after edits. Restart processes that
+	already loaded the driver.
 
 _${XDG_DATA_HOME}/hmz/envdrivers/ID/_
 	A driver *install* put there from a path or a URL, with its

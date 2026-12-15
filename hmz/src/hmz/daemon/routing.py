@@ -637,7 +637,7 @@ def _later() -> bool:
         said = subprocess.run(
             [
                 sys.executable,
-                "-c",
+                "-Pc",
                 "from importlib.metadata import version; print(version('hmz'))",
             ],
             capture_output=True,

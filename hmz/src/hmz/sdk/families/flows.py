@@ -448,8 +448,9 @@ class Flows(Family):
         Args:
           agents: What each `-a` was given: `<role>=<spec>`, several comma-separated.
           envs: What each `-e` was given, likewise.
-          workspace: The workspace, whose own env and harness drivers are read beside every
-            other; None for the home directory's.
+          workspace: The absolute workspace path, or None for the home directory.
+            Project-only env and harness drivers are refused with an install command
+            naming their source in this workspace.
 
         Raises:
           hmz.sdk.Refused: 400, with what `hmz exec` prints after `hmz exec: error: `.

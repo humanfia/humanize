@@ -94,7 +94,7 @@ class Described:
       id: What `-e` names it by, and `runtimes.<id>` keeps its runtimes under.
       name: What it is shown as.
       description: One line about it.
-      source: Where it was found: `builtin`, `local`, `user` or `flowverse`.
+      source: Where it was found: `builtin`, `user` or `flowverse`.
       env_mixins: The machine mixins an environment on it may be declared with.
       pool: The pool roles it fills: `accelerated`, `compute` or `none`.
       here_default: Whether `-e <id>/<path>`, naming no runtime, is it on this machine.
@@ -485,7 +485,7 @@ def _hosted[T](driver: str, asking: Callable[[Host], Awaitable[T]]) -> T:
       EnvError: What the driver raised.
     """
     from hmz.flows import EnvUnavailable
-    from hmz.runtime.envdriving.finding import named
+    from hmz.runtime.envdriving.finding import named, project
     from hmz.runtime.envdriving.hosting import hosted
 
     try:
@@ -493,6 +493,8 @@ def _hosted[T](driver: str, asking: Callable[[Host], Awaitable[T]]) -> T:
     except OSError as why:
         raise EnvUnavailable(f"the env driver {driver} cannot be found: {why}") from why
     if found is None:
+        if sources := project("env-driver", driver):
+            raise EnvUnavailable(sources[0].why)
         raise EnvUnavailable(f"there is no env driver {driver}")
     host = hosted(found)
 

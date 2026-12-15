@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import tarfile
 from typing import TYPE_CHECKING, Any
@@ -45,7 +46,7 @@ def _toml(
     python: str = "",
     object_: str = "toy_driver:Toy",
 ) -> str:
-    deps = ", ".join(f'"{one}"' for one in dependencies)
+    deps = ", ".join(json.dumps(one) for one in dependencies)
     return (
         f'format = "0"\ntype = "env-driver"\nid = "{id_}"\nname = "Toy {id_}"\n'
         f"dependencies = [{deps}]\n"
@@ -126,6 +127,37 @@ def test_an_env_driver_reads_with_its_driver_and_dependencies() -> None:
     assert not said.runs_on("3.11.9")
 
 
+@pytest.mark.parametrize(
+    ("requirement", "accepted"),
+    [
+        ("toy-sdk>=1.2", True),
+        ("toy-sdk @ https://example.org/toy.whl", True),
+        ("toy-sdk @ git+https://example.org/toy.git@main", True),
+        ("toy-sdk @ file:///src/toy", False),
+        ("toy-sdk @ FILE://host/share/toy", False),
+        ("toy-sdk @ git+file://host/src/toy", False),
+        ("toy-sdk @ /src/toy", False),
+        ("toy-sdk @ ./toy", False),
+        ("toy-sdk @ ../toy", False),
+        ("toy-sdk @ ~/toy", False),
+        (r"toy-sdk @ C:\src\toy", False),
+        ("toy-sdk @ //host/share/toy", False),
+        ("toy-sdk @ https:///toy", False),
+    ],
+)
+def test_driver_requirements_exclude_local_sources(
+    requirement: str, accepted: bool
+) -> None:
+    text = _toml(dependencies=(requirement,))
+    if accepted:
+        manifest = loads(text)
+        assert isinstance(manifest, EnvDriver)
+        assert manifest.dependencies == (requirement,)
+    else:
+        with pytest.raises(ManifestError, match="local dependency"):
+            loads(text)
+
+
 def test_a_driver_says_what_it_takes_in_brackets() -> None:
     said = loads(_toml() + "address = '[a-z]+(:[0-9]+)?'\n")
 
@@ -195,15 +227,15 @@ def test_each_id_is_answered_by_the_nearest_place(home: Path, tmp_path: Path) ->
     assert [(one.id, one.origin) for one in found.drivers] == [
         ("docker", "builtin"),
         ("e2b", "flowverse"),
-        ("toy", "local"),
+        ("toy", "user"),
     ]
     assert found.find("e2b") is not None
     assert found.drivers[1].verse == "team"
-    assert [one.origin for one in found.shadowed] == ["user", "flowverse", "builtin"]
+    assert [one.origin for one in found.shadowed] == ["flowverse", "builtin"]
     assert found.skipped == ()
     toy = named("toy")
     assert toy is not None
-    assert toy.root == home / ".hmz" / "envdrivers" / "mine"
+    assert toy.root == finding.user() / "toy"
     assert toy.installed is None
     assert named("nothing") is None
 
@@ -218,7 +250,7 @@ def test_no_place_need_be_there(
 
 
 def test_what_cannot_be_taken_is_skipped_with_why(home: Path) -> None:
-    mine = home / ".hmz" / "envdrivers"
+    mine = finding.user()
     _package(mine / "a")
     _package(mine / "b")
     _package(mine / "old", "old", python="<3.0")
@@ -243,7 +275,7 @@ def test_what_cannot_be_taken_is_skipped_with_why(home: Path) -> None:
 
 def test_a_driver_may_be_an_archive(home: Path, tmp_path: Path) -> None:
     packed = _package(tmp_path / "toy")
-    archive = home / ".hmz" / "envdrivers" / "toy.tar.gz"
+    archive = finding.user() / "toy.tar.gz"
     archive.parent.mkdir(parents=True)
     with tarfile.open(archive, "w:gz") as writing:
         writing.add(packed, arcname="toy")
@@ -277,6 +309,40 @@ def test_a_directory_is_installed_into_the_users_drivers_with_its_record(
     assert site(one) is None
     assert prepared(one) is None
     assert uv.argv == []
+
+
+def test_user_storage_can_move_but_a_driver_cannot_link_back_to_the_workspace(
+    home: Path, tmp_path: Path
+) -> None:
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    data().parent.mkdir(parents=True, exist_ok=True)
+    data().symlink_to(storage, target_is_directory=True)
+    mine = home / ".hmz" / "envdrivers"
+    source = _package(mine / "toy")
+    copy = install(str(source))
+    linked = finding.user() / "linked"
+    linked.symlink_to(_package(mine / "linked", "linked"), target_is_directory=True)
+
+    found = drivers()
+    assert found.drivers == (copy,)
+    assert copy.root.samefile(storage / "envdrivers" / "toy")
+    assert [one.at for one in found.skipped] == [linked]
+
+
+def test_a_link_cannot_turn_an_install_into_a_live_workspace_reference(
+    home: Path, tmp_path: Path
+) -> None:
+    source = _package(home / ".hmz" / "envdrivers" / "toy")
+    copy = install(str(source))
+    link = source / "helpers"
+    link.symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError, match="symbolic link"):
+        install(str(source))
+    assert named("toy") == copy
+    # An older installation may already have preserved such a link.
+    (copy.root / "helpers").symlink_to(source, target_is_directory=True)
+    assert named("toy") is None
 
 
 def test_what_a_driver_depends_on_is_installed_once_for_this_python(
@@ -434,12 +500,12 @@ def test_remove_takes_the_nearest_installed_copy(
     assert named("toy") is None
     with pytest.raises(ValueError, match="built into Humanize"):
         remove("docker")
-    with pytest.raises(ValueError, match="this project's"):
+    with pytest.raises(ValueError, match="no installed copy"):
         remove("mine")
 
 
 def test_a_skipped_entry_claims_no_id(home: Path) -> None:
-    mine = home / ".hmz" / "envdrivers"
+    mine = finding.user()
     _package(mine / "a-old", python="<3.0")
     _package(mine / "b-new")
 

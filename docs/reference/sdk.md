@@ -310,19 +310,20 @@ Access via `Hmz().verses`. Pass flow names as offered: `<id>` for `official`, or
 
 Access via `Hmz().env_drivers`, or `EnvDrivers(workspace)`. An env driver is a directory or
 archive whose `hmz.toml` says `type = "env-driver"` (see
-[env-driver](/reference/hmz-toml#env-driver)); an id is answered by the nearest of the
-workspace's `.hmz/envdrivers`, the user's env drivers, those installed out of a flowverse, and those
-shipped in hmz. Every call asks this machine's daemon through `envdrivers.*`, and raises `OSError`
-if it cannot be reached; what the daemon refuses raises `Refused`.
+[env-driver](/reference/hmz-toml#env-driver)). The daemon looks up an id in user drivers,
+then flowverse drivers, then built-ins. Call `install` with an absolute path to use a
+project source from `.hmz/envdrivers`. Reinstall after edits. Every call asks this machine's
+daemon through `envdrivers.*` and raises `OSError` if it cannot be reached. A refusal
+raises `Refused`.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
 | `all()` | list of `EnvDriverRecord` | The driver each id is answered by, by id. |
 | `find(id)` | `EnvDriverRecord` or `None` | The driver `id` is answered by. |
 | `install(source, version="")` | `EnvDriverRecord` | Installs `@<verse>/<id>` out of a fetched flowverse at `version` (`""` for the default), or a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no env driver there, a `version` with a source that is no flowverse's, a `requires-python` excluding the daemon's Python, `uv` missing, or a failed fetch or install, and (409) while an epic runs. |
-| `remove(id)` | `bool` | Removes the nearest installed copy of `id`, or `@<verse>/<id>`'s. Raises `Refused` for one of the workspace or shipped in hmz, and (409) while an epic runs. |
+| `remove(id)` | `bool` | Removes the nearest installed copy of `id`, or `@<verse>/<id>`'s. Raises `Refused` for a project source, a driver without an install record, or an active epic (409). |
 
-An `EnvDriverRecord` has `id`, `name`, `description`, `origin` (`local`, `user`, `flowverse` or
+An `EnvDriverRecord` has `id`, `name`, `description`, `origin` (`user`, `flowverse` or
 `builtin`), `verse`, `at`, `object`, `env_mixins`, `pool`, `here_default`, `dependencies`,
 `requires_python`, `url`, `installed` (`None`, or `version`, `commit`, `url` and `path`), `site`
 (where its dependencies are installed, `""` for none) and `ready`.
@@ -332,9 +333,10 @@ An `EnvDriverRecord` has `id`, `name`, `description`, `origin` (`local`, `user`,
 Access via `Hmz().harness_drivers`, or `HarnessDrivers(workspace)`. A harness driver drives one
 coding agent CLI. A harness driver package is a directory or archive whose `hmz.toml` says
 `type = "harness-driver"` (see [harness-driver](/reference/hmz-toml#harness-driver)); a name,
-its id or an alias, is answered by the nearest of the workspace's `.hmz/harnessdrivers`, the
-user harness drivers, those installed out of a flowverse, and those shipped in hmz, every
-harness of hmz's own among them. Every call
+its id or an alias, resolves to the user driver, then a flowverse driver, then a built-in.
+Call `install` to use a project source from `.hmz/harnessdrivers`. Reinstall after edits.
+Listing and the responses to installation and removal can import active and shadowed
+drivers on the daemon's machine. Every call
 asks this machine's daemon through `harnessdrivers.*`, and raises `OSError` if it cannot be
 reached; what the daemon refuses raises `Refused`.
 
@@ -343,10 +345,10 @@ reached; what the daemon refuses raises `Refused`.
 | `all()` | list of `HarnessDriverPackage` | The package each id is answered by, by id. |
 | `find(id)` | `HarnessDriverPackage` or `None` | The driver `id`, its id or an alias, is answered by. |
 | `install(source)` | `HarnessDriverPackage` | Installs a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no harness driver there, `@<verse>/<id>`, a `requires-python` excluding the daemon's Python, `uv` missing, or a failed fetch or install, and (409) while an epic runs. |
-| `remove(id)` | `bool` | Removes the user's installed copy of `id`. Raises `Refused` for one of the workspace or shipped in hmz, and (409) while an epic runs. |
+| `remove(id)` | `bool` | Removes the user's installed copy of `id`. Raises `Refused` for a project source, a driver without an install record, or an active epic (409). |
 
 A `HarnessDriverPackage` has `id`, `name` (the product it drives), `description`, `origin`
-(`local`, `user`, `flowverse` or `builtin`), `verse`, `at`, `object`, `aliases`,
+(`user`, `flowverse` or `builtin`), `verse`, `at`, `object`, `aliases`,
 `agent_mixins`, `reflective`, `environment`, `dependencies`, `requires_python`, `url`,
 `installed` (`None`, or `version`, `commit`, `url` and `path`), `site`, `ready`, `loads`
 (whether its object imports and is a harness driver) and `error` (why not, `""` where it does).

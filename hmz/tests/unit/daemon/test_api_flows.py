@@ -657,7 +657,7 @@ def test_backends_say_which_may_be_picked_unasked_and_what_each_is_missing() -> 
     assert said["adding"] == {"claude": "add claude", "kimi": "add kimi"}
 
 
-def test_the_clis_installed_are_the_workspaces_own_where_one_is_named(
+def test_backend_queries_use_the_requested_workspace(
     tmp_path: Path,
 ) -> None:
     from hmz import places
@@ -690,7 +690,7 @@ def test_the_clis_installed_are_the_workspaces_own_where_one_is_named(
     assert seen == [tmp_path / "shop" / ".hmz", tmp_path / "home" / ".hmz"]
 
 
-def test_a_set_up_offers_the_clis_the_workspace_itself_installs(
+def test_a_set_up_checks_cli_availability_in_the_requested_workspace(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from hmz import places
@@ -709,7 +709,6 @@ def test_a_set_up_offers_the_clis_the_workspace_itself_installs(
         return SimpleNamespace(settings=Kept())
 
     def installed() -> dict[str, tuple[()]]:
-        # A driver in the workspace's `.hmz/harnessdrivers/` is found from `here`.
         return {"parrot": ()} if places.here() == tmp_path / ".hmz" else {}
 
     coder = SimpleNamespace(

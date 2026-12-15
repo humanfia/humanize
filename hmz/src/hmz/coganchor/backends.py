@@ -1346,6 +1346,10 @@ def read(spec: str) -> tuple[str, Profile, str, str, str]:
         why = broken(backend)
         if why is not None:
             raise ValueError(why)
+        from hmz.coganchor import harnessed
+
+        if hint := harnessed.registry().uninstalled(backend):
+            raise ValueError(hint)
         raise ValueError(
             f"unknown CLI {backend!r}; see the CLI reference for supported names"
         )

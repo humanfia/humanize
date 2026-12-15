@@ -508,6 +508,9 @@ def _toy(workspace: Path) -> None:
         '[driver]\nobject = "toy_driver:Toy"\nenv-mixins = ["cpu", "memory"]\n'
     )
     (at / "toy_driver.py").write_text(_TOY)
+    from hmz.runtime.envdriving import install
+
+    install(str(at))
 
 
 async def test_a_driver_nobody_wrote_a_form_for_gets_one_from_its_schema(

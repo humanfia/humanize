@@ -9,7 +9,7 @@ where it is, for the process a driver is imported into to put on its path; :func
 installs it there where it is not yet.
 
 The same for a harness driver (:mod:`hmz.runtime.harnessdriving`), under `harnessdrivers/<id>/`
-instead: `under` says which, so that an env driver and a harness driver of one id never share one.
+instead. The manifest type determines the cache directory, so the two never share a site.
 
 Apart from :mod:`.installing`, which copies packages into place, because what loads a
 driver asks only this of it.
@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING
 
 from hmz.places import cache
 
-from .finding import Driver
+from .finding import DIRECTORIES, Driver
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -43,14 +43,11 @@ __all__ = ["prepared", "site"]
 _PATIENCE = 900.0
 
 
-def site(
-    driver: Driver | EnvDriver | HarnessDriver, under: str = "envdrivers"
-) -> Path | None:
+def site(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
     """Where what a driver depends on is installed, whether or not it is yet.
 
     Args:
       driver: The env driver, or a harness driver's manifest.
-      under: The directory of the cache it is kept under: `envdrivers`, or `harnessdrivers`.
 
     Returns:
       The `site` directory to put on the path of the process it is imported into, or None
@@ -67,17 +64,14 @@ def site(
         "dependencies": list(said.dependencies),
     }
     digest = hashlib.sha256(json.dumps(wanted, sort_keys=True).encode()).hexdigest()
-    return cache() / under / said.id / digest[:16] / "site"
+    return cache() / DIRECTORIES[said.type] / said.id / digest[:16] / "site"
 
 
-def prepared(
-    driver: Driver | EnvDriver | HarnessDriver, under: str = "envdrivers"
-) -> Path | None:
+def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
     """What a driver depends on, installed where it is not yet.
 
     Args:
       driver: The env driver, or a harness driver's manifest.
-      under: The directory of the cache it is kept under, as :func:`site` takes it.
 
     Returns:
       Its :func:`site`, there, or None for one that depends on nothing.
@@ -86,7 +80,7 @@ def prepared(
       OSError: If `uv` is not there, or cannot install them.
     """
     said = driver.manifest if isinstance(driver, Driver) else driver
-    at = site(said, under)
+    at = site(said)
     if at is None or at.is_dir():
         return at
     uv = shutil.which("uv")
@@ -112,6 +106,7 @@ def prepared(
                     str(beside / at.name),
                     *said.dependencies,
                 ],
+                cwd=held.parent,  # Never read project configuration from the working directory.
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,

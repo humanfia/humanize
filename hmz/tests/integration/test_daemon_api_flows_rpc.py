@@ -10,6 +10,7 @@ listed, and notices followed, dropped and taken up again from the last one heard
 from __future__ import annotations
 
 import contextlib
+import shlex
 import socket
 import threading
 import time
@@ -21,6 +22,7 @@ import hmz.reach.local
 from hmz.cli import main
 from hmz.daemon.api import flows, flowverses, notices, paths, workspaces
 from hmz.rpc import PROTOCOL, Call, Code, Dispatcher, Peer, RpcError, admit, hello
+from hmz.runtime import envdriving
 from tests.integration.doubles_core import AGENT, MODEL, declare, install, started
 
 if TYPE_CHECKING:
@@ -343,10 +345,9 @@ def test_a_line_is_refused_in_the_words_hmz_exec_refuses_it(
     assert not started(tmp_path)
 
 
-def test_specs_are_read_in_the_workspace_named_its_own_env_drivers_among_them(
+def test_specs_use_the_named_workspace_for_install_hints_and_require_an_active_driver(
     client: Client, project: Path
 ) -> None:
-    # An env driver of the workspace's own, which the daemon, run elsewhere, finds only there.
     toy = project / ".hmz" / "envdrivers" / "toy"
     toy.mkdir(parents=True)
     (toy / "hmz.toml").write_text(
@@ -357,15 +358,23 @@ def test_specs_are_read_in_the_workspace_named_its_own_env_drivers_among_them(
     (toy / "toy_driver.py").write_text("class Toy:\n    pass\n")
     line = {"agents": [f"worker={AGENT}"], "envs": ["box=toy/srv"]}
 
+    path = str(toy.resolve())
+    refused = client.refused("flows.parse", workspace=str(project), **line)
+    assert refused.code == Code.REFUSED
+    assert f"hmz env-drivers install {shlex.quote(path)}" in refused.message
+    home = client.refused("flows.parse", **line)
+    assert home.code == Code.REFUSED
+    assert path not in home.message
+
+    envdriving.install(path)
     read = client.call("flows.parse", workspace=str(project), **line)
 
     assert [one["role"] for one in read["agents"]] == ["worker"]
     assert read["envs"] == [
         {"role": "box", "driver": "toy", "provider": "", "workdir": "/srv"}
     ]
-    assert client.refused("flows.parse", **line).code == Code.REFUSED
-    # A workspace is a whole path, an empty one as much as a relative one.
-    assert client.refused("flows.parse", workspace="").code == Code.REFUSED
+    for workspace in ("", "project"):
+        assert client.refused("flows.parse", workspace=workspace).code == Code.REFUSED
 
 
 def test_a_directory_is_listed_and_a_typed_path_completed(
