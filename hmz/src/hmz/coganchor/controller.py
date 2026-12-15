@@ -259,6 +259,7 @@ def _dials(mdir: Path | None) -> Dial:
     def dial(told: Callable[[_Told], None]) -> _Peer:
         import socket
 
+        from hmz import where
         from hmz.reach import unix
         from hmz.rpc.peer import Peer
         from hmz.rpc.pipe import SocketPipe
@@ -279,7 +280,9 @@ def _dials(mdir: Path | None) -> Dial:
                 time.sleep(0.1)
                 continue
             one.settimeout(None)
-            return Peer(SocketPipe(one, trusted=True), told, name=_READER)
+            return Peer(
+                SocketPipe(where.mine(one, sock), trusted=True), told, name=_READER
+            )
 
     return dial
 

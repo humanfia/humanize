@@ -378,6 +378,13 @@ class _Dialing:
             return None
         try:
             one = where.connects(where.at(), _DIALING)
+        except where.NotOurs as why:
+            # Another user's listener, where this user's daemon was: said once, and asked
+            # again only long after, as a daemon refusing the runner is.
+            if not self._refused:
+                logged(f"the daemon's socket is refused: {why.strerror}")
+            self._refused = True
+            return self._again(refused=True)
         except OSError:
             # Nobody is there: the runs wait for the next daemon.
             return self._again()

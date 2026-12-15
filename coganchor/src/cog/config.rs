@@ -50,12 +50,11 @@ pub struct AnchorConfig {
     pub command: Vec<OsString>,
 }
 
-/// What a native turn's relay on the target carries its callbacks to: the turn's token and the
-/// cog's socket, and what the turn's directory there holds.
+/// What a native turn's relay on the target carries its callbacks to: what serves them here,
+/// and what the turn's directory there holds.
 #[derive(Clone, Debug)]
 pub struct Relayed {
-    pub token: String,
-    pub socket: std::path::PathBuf,
+    pub callbacks: crate::cog::callbacks::Callbacks,
     pub clis: Vec<String>,
     pub preload: Option<String>,
 }

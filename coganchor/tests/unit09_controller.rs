@@ -31,9 +31,33 @@ struct Started {
     record: PathBuf,
     /// The machine directory the test gives it, where the shared anchor and cog listen.
     machine: PathBuf,
+    /// Its standard error: its log, at `info`.
+    log: PathBuf,
 }
 
 impl Started {
+    /// Asserts that every edge the controller brought up came up on a Unix socket, which is
+    /// what an edge between two nodes of this machine is: none fell back from one to TCP, on
+    /// every address, which is not what these tests mean to exercise.
+    fn edges_on_unix(&self) {
+        let log = std::fs::read_to_string(&self.log).unwrap_or_default();
+        let by = |said: &str| -> Vec<String> {
+            log.lines()
+                .filter_map(|line| line.split_once(said))
+                .map(|(_, way)| way.trim().to_owned())
+                .collect()
+        };
+        let up = by(" came up by ");
+        assert!(!up.is_empty(), "no edge came up: {log}");
+        assert!(
+            up.iter()
+                .chain(&by(" up again by "))
+                .all(|way| way == "unix"),
+            "{log}"
+        );
+        assert!(!log.contains(" not up by unix"), "{log}");
+    }
+
     /// The pid the record `name` of the machine directory says.
     fn node(&self, name: &str) -> Option<i64> {
         std::fs::read(self.machine.join(name))
@@ -59,7 +83,44 @@ impl Drop for Started {
     }
 }
 
+/// The longest path a Unix socket is bound at, the macOS limit.
+const LONGEST: usize = 103;
+
+/// The longest socket an edge between two nodes of the machine directory in `dir` is bound at.
+fn edge_socket(dir: &Path) -> PathBuf {
+    dir.join("hmz").join("edge-0000000000000000.sock")
+}
+
+/// A directory of the test's own, which [`start`] makes its controller's machine directory in:
+/// under the temporary directory, or under `/tmp` where that leaves no room for an edge's
+/// socket in it.
+fn short() -> tempfile::TempDir {
+    let fits = |root: &Path| edge_socket(&root.join(".tmpXXXXXX")).as_os_str().len() <= LONGEST;
+    let temporary = std::env::temp_dir();
+    let root = if fits(&temporary) {
+        temporary
+    } else {
+        PathBuf::from("/tmp")
+    };
+    tempfile::tempdir_in(root).unwrap()
+}
+
+/// Panics where an edge's socket in the machine directory in `runtime` would be too long a
+/// path: an edge there would fall back to TCP, a transport these tests do not mean to exercise.
+fn fits(runtime: &Path) {
+    let edge = edge_socket(runtime);
+    let length = edge.as_os_str().len();
+    assert!(
+        length <= LONGEST,
+        "{}: {length} bytes, too long for an edge's socket; run with a shorter TMPDIR",
+        edge.display()
+    );
+}
+
+/// Starts a controller whose machine directory is in `dir`, which has to leave room for the
+/// socket of an edge between two nodes there: one that would not fit falls back to TCP.
 fn start(dir: &Path, idle: &str, stdin: &str) -> Result<Started, String> {
+    fits(dir);
     start_in(dir, dir, idle, stdin)
 }
 
@@ -70,7 +131,7 @@ fn start_in(dir: &Path, runtime: &Path, idle: &str, stdin: &str) -> Result<Start
     // To a file: the controller keeps its standard error, which a pipe would wait on.
     let errors = dir.join(format!("err.{}", std::process::id()));
     let mut child = Command::new(BIN)
-        .args(["controller", "--socket"])
+        .args(["controller", "--log-level=info", "--socket"])
         .arg(&socket)
         .arg("--record")
         .arg(&record)
@@ -96,6 +157,7 @@ fn start_in(dir: &Path, runtime: &Path, idle: &str, stdin: &str) -> Result<Start
             socket,
             record,
             machine: runtime.join("hmz"),
+            log: errors,
         }),
         _ => Err(std::fs::read_to_string(&errors).unwrap_or_default()),
     }
@@ -183,7 +245,7 @@ impl Client {
 
 #[test]
 fn sessions_say_hello_first_and_errors_carry_their_codes() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let record: Value = serde_json::from_slice(&std::fs::read(&started.record).unwrap()).unwrap();
     let mut keys: Vec<&str> = record
@@ -266,7 +328,7 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
 
 #[test]
 fn programs_and_turns_run_here() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(
         dir.path(),
         "600",
@@ -364,7 +426,7 @@ fn programs_and_turns_run_here() {
 
 #[test]
 fn an_anchor_carries_files_and_commands() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let work = std::fs::canonicalize(dir.path()).unwrap().join("ws");
     std::fs::create_dir(&work).unwrap();
@@ -443,7 +505,7 @@ fn an_anchor_carries_files_and_commands() {
 
 /// A cog's turn: the cog and an anchor started, the edge between them up, the program run.
 fn cog_turn(native: bool) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
     std::fs::create_dir(&ws).unwrap();
@@ -494,6 +556,7 @@ fn cog_turn(native: bool) {
     assert_eq!(exited["exit_code"], 4, "{exited}");
     // Its work landed on the target.
     assert_eq!(std::fs::read(ws.join("made.txt")).unwrap(), b"m\n");
+    started.edges_on_unix();
 }
 
 /// A supervised turn is refused a virtual home beside a fence, before anything is started for
@@ -550,7 +613,7 @@ fn a_supervised_cog_turn_works_on_the_target_through_its_mirror() {
 
 #[test]
 fn an_idle_controller_ends() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "3", "").unwrap();
     {
         let mut client = Client::connect(&started.socket);
@@ -572,7 +635,7 @@ fn an_idle_controller_ends() {
 
 #[test]
 fn ice_servers_come_on_a_line_or_not_at_all() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let wrong = start(dir.path(), "600", "{\"ice_servers\": 3}\n")
         .err()
         .unwrap();
@@ -593,7 +656,7 @@ fn ice_servers_come_on_a_line_or_not_at_all() {
 
 #[test]
 fn a_turns_state_is_migrated_by_cogs_over_an_edge_of_their_own() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
     let (ws, project, tell) = (root.join("ws"), root.join("project"), root.join("tell"));
@@ -640,6 +703,7 @@ fn a_turns_state_is_migrated_by_cogs_over_an_edge_of_their_own() {
         b"project state"
     );
     assert_eq!(std::fs::read(tell.join("told")).unwrap(), b"tell state");
+    started.edges_on_unix();
 }
 
 /// Reads what the controller sends until `turns.exited` for `sub`, answering each
@@ -689,7 +753,7 @@ fn flow(asked: &Value) -> Value {
 
 #[test]
 fn a_turns_callbacks_are_called_of_the_session_holding_their_handle() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let mut flow_side = Client::connect(&started.socket);
     flow_side.hello();
@@ -763,7 +827,7 @@ fn a_handle_of_one_controller_names_none_of_another() {
 
 #[test]
 fn a_callback_whose_session_has_gone_closes_its_connection() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let mut flow_side = Client::connect(&started.socket);
     flow_side.hello();
@@ -793,7 +857,7 @@ fn a_callback_whose_session_has_gone_closes_its_connection() {
 ))]
 #[test]
 fn a_harness_elsewhere_calls_its_tools_back() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let here = std::fs::canonicalize(dir.path()).unwrap();
     let ws = here.join("ws");
@@ -820,16 +884,41 @@ fn a_harness_elsewhere_calls_its_tools_back() {
 /// A turn of the target's own CLI calls back from the target, through a relay there.
 #[test]
 fn a_native_turn_calls_back_through_its_relay_on_the_target() {
-    let dir = tempfile::tempdir().unwrap();
-    called_back_natively(dir.path(), dir.path());
+    let dir = short();
+    called_back_natively(dir.path(), dir.path(), None);
 }
 
-/// The same where the cog's socket has a path too long for an address.
+/// The same where the cog's socket has a path too long for an address, which does not disturb
+/// a native turn: its callbacks never go through that socket, the relay's connections being
+/// handed to the turn's callbacks in the cog. A relay's own socket too long for an address is
+/// test_anchor_sockets.py's relay test; a turn's socket bound beneath its directory and reached
+/// from inside it, cog_callbacks' `a_callback_reaches_a_cog_whose_socket_path_is_too_long...`.
 #[test]
-fn a_native_turn_calls_back_to_a_cog_whose_socket_path_is_too_long_for_an_address() {
-    let dir = tempfile::tempdir().unwrap();
+fn a_native_turn_calls_back_however_long_its_cogs_socket_path() {
+    let dir = short();
     let runtime = common::deep(dir.path());
-    called_back_natively(dir.path(), &runtime);
+    called_back_natively(dir.path(), &runtime, None);
+}
+
+/// A native turn held to a fence calls back from the target as well: the socket its relay
+/// allocated there is handed to the fence there (`ExecStart.callback_socket`, `--callback`),
+/// checked as one allocated in the target's machine directory before the program runs, and
+/// connected to through the fence.
+#[test]
+fn a_fenced_native_turn_calls_back_through_its_relay_on_the_target() {
+    #[cfg(target_os = "linux")]
+    if !coganchor::fence::landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    assert!(
+        coganchor::fence::seatbelt::available(),
+        "sandbox-exec must run here"
+    );
+    let dir = short();
+    let fence = json!({"policy": {"drawn": [["/", "read"], [".", "write"]], "online": true}});
+    called_back_natively(dir.path(), dir.path(), Some(fence));
 }
 
 /// Starts the shared anchor of the machine directory under `runtime`, as `attach anchor` would,
@@ -861,8 +950,8 @@ fn anchor_in(runtime: &Path, own: &Path) {
 }
 
 /// A native turn's command lines, tools and hook, called back through its relay, with the shared
-/// cog under `runtime`.
-fn called_back_natively(dir: &Path, runtime: &Path) {
+/// cog under `runtime`, and its program held to `fence` where one is given.
+fn called_back_natively(dir: &Path, runtime: &Path, fence: Option<Value>) {
     // The turn's edge is the cog's to the shared anchor, which listens for it on a socket of its
     // machine directory: one under `runtime` could be too long for an address, and the edge
     // carried over TCP instead. So the anchor is started first, where the controller looks for
@@ -872,6 +961,7 @@ fn called_back_natively(dir: &Path, runtime: &Path) {
         .rand_bytes(2)
         .tempdir()
         .unwrap();
+    fits(edges.path());
     anchor_in(runtime, edges.path());
     let started = start_in(dir, runtime, "600", "").unwrap();
     let ws = std::fs::canonicalize(dir).unwrap().join("ws");
@@ -879,18 +969,21 @@ fn called_back_natively(dir: &Path, runtime: &Path) {
     let mut client = Client::connect(&started.socket);
     client.hello();
     let handle = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    // Its directory, and so the socket its relay binds there, in `tmp` of the anchor's machine
+    // directory.
     let script = "tix go; echo \"tix=$?\"; echo '{\"id\":3}' | coganchor internal tools; \
                   echo '{\"hook_event_name\":\"PreToolUse\"}' | coganchor internal hook; \
-                  case \"$HMZ_CALLBACK\" in *:*/hmz.*/s) echo relayed;; esac";
-    let turn = client.ok(
-        "turns.start",
-        json!({
-            "cog": {"target": format!("local:{}", ws.display()), "workspace": "/w", "native": true},
-            "argv": ["sh", "-c", script],
-            "callbacks": handle,
-            "clis": ["tix"],
-        }),
-    );
+                  case \"$HMZ_CALLBACK\" in *:*/tmp/*/s) echo relayed;; esac";
+    let mut asked = json!({
+        "cog": {"target": format!("local:{}", ws.display()), "workspace": "/w", "native": true},
+        "argv": ["sh", "-c", script],
+        "callbacks": handle,
+        "clis": ["tix"],
+    });
+    if let Some(fence) = fence {
+        asked["fence"] = fence;
+    }
+    let turn = client.ok("turns.start", asked);
     // A refusal the flow gives, written out as it was given: the hook reached the flow.
     let refused = r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"not here"}}"#;
     let answer = |asked: &Value| {
@@ -908,6 +1001,7 @@ fn called_back_natively(dir: &Path, runtime: &Path) {
     assert_eq!(exited["exit_code"], 0, "{exited}");
     let kinds: Vec<&Value> = called.iter().map(|one| &one["kind"]).collect();
     assert_eq!(kinds, [&json!("cli"), &json!("tools"), &json!("hook")]);
+    started.edges_on_unix();
 }
 
 /// The pids of the `coganchor attach <kind>` processes the controller `pid` runs.
@@ -965,7 +1059,7 @@ fn within(what: &str, done: impl Fn() -> bool) {
 
 #[test]
 fn turns_share_one_channel_to_each_node_until_it_is_idle_or_lost() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "2", "").unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
     let mut client = Client::connect(&started.socket);
@@ -1001,6 +1095,7 @@ fn turns_share_one_channel_to_each_node_until_it_is_idle_or_lost() {
         assert_eq!(ended[0].0, *name);
         assert_eq!(ended[0].1["exit_code"], 0, "{}", ended[0].1);
     }
+    started.edges_on_unix();
 
     // The channel to the cog lost: the turn on it ends with 255, and the next opens another.
     let lost = attached(started.pid, "cog");
@@ -1030,4 +1125,6 @@ fn turns_share_one_channel_to_each_node_until_it_is_idle_or_lost() {
         client.ok("fence.able", json!({})).is_object(),
         "the session is open"
     );
+    // The edge to the cog it lost was never brought up again by anything but its Unix socket.
+    started.edges_on_unix();
 }

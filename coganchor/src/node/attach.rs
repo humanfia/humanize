@@ -96,6 +96,12 @@ pub fn main(kind: Kind, args: AttachArgs) -> i32 {
     loop {
         match connect(&socket) {
             Ok(stream) => {
+                // A listener another user put there is no node of this user's, nor absent:
+                // refused at once, never waited out, and never a reason to start one.
+                let stream = match crate::detach::mine(stream, &socket) {
+                    Ok(stream) => stream,
+                    Err(why) => return exit::failed(why),
+                };
                 // Connected, so the record is that of the node holding the lock: it is written
                 // before the socket is bound.
                 match running(&record) {

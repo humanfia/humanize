@@ -1,9 +1,9 @@
 //! A turn's callbacks through the shared cog: a program under a turn started with
-//! `--callbacks` reaches back over `cog.sock`, and every line it sends comes to the turn's own
-//! control channel as `turn.callback`; a token no running turn has is refused.
+//! `--callbacks` reaches back over the socket of the turn's own directory, and every line it
+//! sends comes to the turn's own control channel as `turn.callback`; another turn's token, or
+//! the cog's own socket, is refused.
 
-use std::io::{BufRead, BufReader, Read as _, Write};
-use std::os::unix::net::UnixStream;
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -214,19 +214,6 @@ fn flow(tag: &'static str) -> impl Fn(&Value) -> Value {
     }
 }
 
-/// A connection to the cog's socket saying `hello`, then `line`; what it was answered with
-/// before the cog closed it.
-fn reached(socket: &PathBuf, hello: &Value, line: &str) -> String {
-    let mut held = UnixStream::connect(socket).unwrap();
-    held.set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    held.write_all(format!("{hello}\n{line}\n").as_bytes())
-        .unwrap();
-    let mut said = String::new();
-    let _ = held.read_to_string(&mut said);
-    said
-}
-
 #[test]
 fn a_turns_callbacks_come_back_to_its_channel() {
     let machine = Machine::new();
@@ -358,6 +345,8 @@ fn a_pre_tool_use_call_answered_with_no_answer_is_refused() {
     a.close();
 }
 
+/// The machine directory that deep leaves the turn's own socket too long for an address as
+/// well: bound beneath its directory, and reached from inside it.
 #[test]
 fn a_callback_reaches_a_cog_whose_socket_path_is_too_long_for_an_address() {
     let machine = Machine::deep();
@@ -385,35 +374,69 @@ fn the_callbacks_of_two_turns_go_to_their_own_channels() {
 }
 
 #[test]
-fn a_token_no_running_turn_has_is_refused() {
+fn callbacks_are_served_on_the_turns_own_socket_alone() {
     let machine = Machine::new();
     let mut a = machine.attach();
-    let bogus = json!({
-        "jsonrpc": "2.0",
-        "method": "callback.hello",
-        "params": {"token": "0".repeat(64), "kind": "tools"},
-    });
-    assert_eq!(reached(&machine.socket(), &bogus, "{\"id\":1}"), "");
+    // While the turn runs: its own token said to the cog's socket, and another token said to
+    // the turn's socket, each closed unanswered; then its token said to its socket.
+    let script = format!(
+        "own=${{HMZ_CALLBACK#*:}}; token=${{HMZ_CALLBACK%%:*}}; \
+         echo '{{\"id\":1}}' | HMZ_CALLBACK=\"$token:{cog}\" coganchor internal tools; \
+         echo '{{\"id\":2}}' | HMZ_CALLBACK=\"{other}:$own\" coganchor internal tools; \
+         echo '{{\"id\":3}}' | coganchor internal tools; \
+         case \"$own\" in \"$(dirname \"$(command -v coganchor)\")\"/s) echo own;; esac",
+        cog = machine.socket().display(),
+        other = "0".repeat(64),
+    );
+    a.plain("one", &script, json!({}));
+    let (out, exited, called) = a.ended("one", &flow("a"));
+    assert_eq!(exited["exit_code"], 0, "{exited}");
+    assert_eq!(out, "a {\"id\":3}\nown\n");
+    let lines: Vec<&Value> = called.iter().map(|one| &one["line"]).collect();
+    assert_eq!(lines, [&json!("{\"id\":3}")]);
+    a.close();
+}
 
-    // A turn's own token, once it has ended, is no better.
-    a.plain("short", "echo \"$HMZ_CALLBACK\"", json!({}));
-    let (out, exited, _) = a.ended("short", &flow("a"));
-    assert_eq!(exited["exit_code"], 0);
-    let (token, socket) = out.trim().split_once(':').unwrap();
-    assert_eq!(token.len(), 64);
-    assert_eq!(PathBuf::from(socket), machine.socket());
-    let stale = json!({
-        "jsonrpc": "2.0",
-        "method": "callback.hello",
-        "params": {"token": token, "kind": "tools"},
-    });
-    assert_eq!(reached(&machine.socket(), &stale, "{\"id\":1}"), "");
-    // Nothing was called for either.
-    let (_, _, called) = {
-        a.plain("after", "true", json!({}));
-        a.ended("after", &flow("a"))
-    };
-    assert!(called.is_empty(), "{called:?}");
+#[test]
+fn a_fenced_turn_reaches_its_callbacks_and_cannot_open_the_cogs_socket_path() {
+    #[cfg(target_os = "linux")]
+    if !coganchor::fence::landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if !coganchor::fence::seatbelt::available() {
+        eprintln!("skipped: sandbox-exec cannot run here");
+        return;
+    }
+    let machine = Machine::new();
+    let mut a = machine.attach();
+    // The machine directory carved out of what the turn reads, as Ai-chan's fence carves it.
+    let hmz = machine.socket().parent().unwrap().to_owned();
+    let fence = json!({"read": ["/"], "deny": [hmz], "online": true});
+    let socket = machine.socket().display().to_string();
+    // The shell opens the path itself: a `cat` may answer a socket from its type alone, as
+    // uutils' does, without opening it.
+    let quoted =
+        String::from_utf8(coganchor::transport::road::shell_quote(socket.as_bytes())).unwrap();
+    let script =
+        format!("{{ true <{quoted}; }} 2>&1; echo '{{\"id\":1}}' | coganchor internal tools");
+    a.plain("fenced", &script, json!({"fence": fence}));
+    let (out, exited, called) = a.ended("fenced", &flow("a"));
+    assert_eq!(exited["exit_code"], 0, "{exited}");
+    let (probe, answered) = out.split_once('\n').unwrap();
+    // Granted, the socket would be reached and refuse to be read as a file (ENXIO). Not
+    // granted, Landlock refuses to open it, or bubblewrap leaves nothing there. A Mac refuses
+    // to open a socket before it asks its sandbox (EOPNOTSUPP), so there the probe says
+    // nothing: what Seatbelt keeps a fenced program from connecting to is unit05_seatbelt's.
+    if cfg!(target_os = "linux") {
+        // dash says "No such file" where other shells say "No such file or directory".
+        let held_out = ["Permission denied", "No such file"];
+        assert!(probe.contains(&socket), "{probe}");
+        assert!(held_out.iter().any(|why| probe.contains(why)), "{probe}");
+    }
+    assert_eq!(answered, "a {\"id\":1}\n");
+    assert_eq!(called.len(), 1, "{called:?}");
     a.close();
 }
 

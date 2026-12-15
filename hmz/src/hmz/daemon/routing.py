@@ -208,6 +208,7 @@ class Router:
         self._done.set()
 
     def _takes(self) -> None:
+        from hmz.reach import unix
         from hmz.rpc.pipe import SocketPipe
 
         self._listening.settimeout(_TICK)
@@ -226,6 +227,8 @@ class Router:
                     continue
                 except OSError:
                     break
+                if not unix.admits(one):
+                    continue
                 one.settimeout(None)
                 self.admit(SocketPipe(one, trusted=True), trusted=True)
         finally:

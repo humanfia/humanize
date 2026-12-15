@@ -76,10 +76,12 @@ def linked() -> socket.socket:
     """A connection to the daemon over the scoped link `HUMANIZE_AICHAN_LINK` names.
 
     Raises:
+      NotOurs: Where what listens there is another user's, or the system names nobody.
       OSError: Where the variable is unset, or nothing listens there.
     """
     import socket
 
+    from hmz import where
     from hmz.reach import unix
 
     at = os.environ.get(LINK, "")
@@ -94,7 +96,7 @@ def linked() -> socket.socket:
         one.close()
         raise
     one.settimeout(None)
-    return one
+    return where.mine(one, at)
 
 
 def _session() -> Client:
@@ -772,6 +774,8 @@ def permission(params: Reach) -> Permission:
     `/` denied; the scope's root read-only or writable; the workdir -- her scratch directory
     -- writable, which is what leaves her harness every tool, nothing asked; and, beneath every
     one of them, the machine directory denied, the daemon's socket and every scoped link in it.
+    The directories of the shared ssh connections are kept from her as from every fence that
+    bubblewrap holds.
     """
     root = "/" if params.scope == "daemon" else params.workspace
     reach = allow if params.preset == "danger-full-access" else read_only
@@ -812,7 +816,11 @@ def _unheld() -> str:
 
     Landlock keeps a process from paths and not from connecting to a Unix socket, so it
     cannot keep her harness from the daemon's: on Linux, only bubblewrap holds her.
+
+    On a Mac she is refused until Seatbelt is shown to hold her.
     """
+    if sys.platform == "darwin":
+        return "Ai-chan runs on Linux, under bubblewrap, and not yet on macOS"
     if not sys.platform.startswith("linux"):
         return ""
     from hmz.coganchor import fence

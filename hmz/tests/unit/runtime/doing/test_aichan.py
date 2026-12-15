@@ -26,9 +26,19 @@ class Refused(Exception):  # noqa: N818 -- the client's refusal, as it is named
     """The daemon refusing a call."""
 
 
+def held_by(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
+    """A Linux whose settings choose the fence `backend`."""
+    fence = mock.Mock(BWRAP="bwrap", LANDLOCK="landlock")
+    fence.chosen.return_value = backend
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setitem(sys.modules, "hmz.coganchor", mock.Mock(fence=fence))
+    monkeypatch.setitem(sys.modules, "hmz.coganchor.fence", fence)
+
+
 @pytest.fixture(autouse=True)
 def here(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "platform", "darwin")
+    # Bubblewrap: what holds her.
+    held_by(monkeypatch, "bwrap")
     monkeypatch.setattr(aichan, "machine", lambda: MACHINE)
     monkeypatch.setenv(aichan.LINK, "/tmp/humanize-1/ai-1.sock")
 
@@ -134,11 +144,7 @@ def test_a_daemon_scope_names_no_workspace_where_she_names_none(
 def test_on_linux_landlock_alone_cannot_hold_her(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    fence = mock.Mock(BWRAP="bwrap", LANDLOCK="landlock")
-    fence.chosen.return_value = "landlock"
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setitem(sys.modules, "hmz.coganchor", mock.Mock(fence=fence))
-    monkeypatch.setitem(sys.modules, "hmz.coganchor.fence", fence)
+    held_by(monkeypatch, "landlock")
 
     with pytest.raises(HarnessSandboxed, match="bwrap"):
         aichan.role(aichan.Reach(), tmp_path)

@@ -587,6 +587,7 @@ impl Shared {
         }
         let name = name();
         let joined = join(client.node(), server.node(), &name, target, ice_servers, 0).await?;
+        tracing::info!("edge {name} came up by {}", STATES[joined.state]);
         let (lost, _) = watch::channel(false);
         let telling = lost.clone();
         let kept = keep(

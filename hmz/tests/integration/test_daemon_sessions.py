@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from hmz.daemon.private import Private
     from hmz.rpc import Call
 
 pytestmark = [
@@ -123,6 +124,24 @@ def test_a_session_says_hello_first_and_is_local_on_the_socket(
         peer.call("runs.nothing", timeout=10)
     assert missing.value.code == Code.METHOD_NOT_FOUND
     peer.close()
+
+
+def test_a_connection_from_another_user_is_closed_unanswered(
+    daemon: Private, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def another(_: socket.socket) -> int:
+        return os.getuid() + 1
+
+    # Whoever connects is told to be another user, as the system would say of one: closed
+    # before a byte of theirs is read, rather than waited on for its hello.
+    monkeypatch.setattr(where, "peer", another)
+    with (
+        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as one,
+        where.reached(where.at()) as reaching,
+    ):
+        one.settimeout(10)
+        one.connect(reaching)
+        assert one.recv(1) == b""
 
 
 def test_a_newer_client_is_refused_with_the_daemons_protocol(workspace: Path) -> None:

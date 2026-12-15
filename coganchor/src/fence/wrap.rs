@@ -1,4 +1,4 @@
-//! Running a program inside a fence and waiting for it ([`run`]): what a plain cog holds a
+//! Running a program inside a fence and waiting for it ([`run_seated`]): what a plain cog holds a
 //! turn's program in ([`crate::cog::plain`]), and `coganchor internal fence`, what the anchor
 //! holds a command a fenced agent runs on it in. Port of `hmz.coganchor.fence.wrap`. [Unit 4;
 //! the macOS branch calls [`crate::fence::seatbelt`]]
@@ -74,9 +74,42 @@ pub fn main(args: FenceArgs) -> i32 {
     }
     let asked = Sandbox::of(args.sandbox.as_deref());
     let policy = args.policy.unwrap_or_default();
+    // The socket a native turn's relay allocated, refused before anything runs where it is
+    // no socket of a turn's directory here.
+    let callback = args.callback.map(|said| {
+        let turns = crate::transport::road::turns()?;
+        crate::transport::road::allocated(Path::new(&said), &turns)
+    });
+    let callback = match callback.transpose() {
+        Ok(callback) => callback,
+        Err(why) => {
+            eprintln!("hmz internal fence: {why}");
+            return exit::UNFENCED;
+        }
+    };
+    // What the fence lets through for the turn's callbacks, as a cog does for a turn of its
+    // own: the directory the relay made here, which the machine directory's protection
+    // otherwise keeps out, and this program, which the directory's `coganchor` is.
+    let reached: Vec<String> = callback
+        .iter()
+        .filter_map(|allocated| allocated.path().parent())
+        .flat_map(|dir| {
+            let me = std::env::current_exe()
+                .map(|me| me.to_string_lossy().into_owned())
+                .ok();
+            std::iter::once(dir.to_string_lossy().into_owned()).chain(me)
+        })
+        .collect();
+    let seat = Seat {
+        callback,
+        ..Seat::own()
+    };
     // Refused rather than run without it: a program the fence was meant to hold, run
     // unfenced, would be one reaching whatever it liked while the flow believed it held.
-    match Fence::loads(&policy).and_then(|fence| run(&fence, &argv, asked)) {
+    let ran = Fence::loads(&policy)
+        .map(|fence| fence.granting(&reached, &[], &[], &[]))
+        .and_then(|fence| run_seated(&fence, &argv, asked, &seat).map(Ended::status));
+    match ran {
         Ok(status) => status,
         Err(why) => {
             eprintln!("hmz internal fence: {why}");
@@ -432,13 +465,8 @@ impl Drop for Serving {
     }
 }
 
-/// Runs a program inside a fence and waits for it: its status, or why the fence could not be
-/// put up.
-pub fn run(fence: &Fence, argv: &[OsString], asked: Sandbox) -> Result<i32, String> {
-    run_seated(fence, argv, asked, &Seat::own()).map(Ended::status)
-}
-
-/// [`run`], the program in `seat`: how it ended.
+/// Runs a program inside a fence, in `seat`, and waits for it: how it ended, or why the fence
+/// could not be put up.
 pub fn run_seated(
     fence: &Fence,
     argv: &[OsString],
@@ -845,7 +873,8 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
         write,
         ..walled.clone()
     };
-    let line = seatbelt::command(&profiled, port, argv);
+    let sockets = seatbelt::Sockets::of(walled, seat.callback.as_ref())?;
+    let line = seatbelt::command(&profiled, port, &sockets, argv);
     let env = environ(fence, seat.environ(), &walled.tmp, port);
     let mut command = std::process::Command::new(&line[0]);
     command.args(&line[1..]).env_clear().envs(env);

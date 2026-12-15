@@ -181,6 +181,8 @@ def _opened(route: Route, start: Callable[[], object] | None, timeout: float) ->
 
 def _unix(route: Route, start: Callable[[], object] | None, timeout: float) -> Pipe:
     """The socket a `unix:` route names, the daemon of this machine started where it must be."""
+    from hmz import where
+
     if route.path:
         one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
@@ -190,8 +192,7 @@ def _unix(route: Route, start: Callable[[], object] | None, timeout: float) -> P
         except OSError:
             one.close()
             raise
-        return SocketPipe(one, trusted=True)
-    from hmz import where
+        return SocketPipe(where.mine(one, route.path), trusted=True)
 
     at = where.at()
     ending = time.monotonic() + timeout
@@ -199,6 +200,8 @@ def _unix(route: Route, start: Callable[[], object] | None, timeout: float) -> P
     while True:
         try:
             one = where.connects(at, timeout)
+        except where.NotOurs:
+            raise
         except OSError as why:
             if start is None:
                 raise

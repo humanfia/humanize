@@ -195,17 +195,6 @@ pub type Fresh = Arc<dyn Fn() -> Arc<dyn Ops> + Send + Sync>;
 /// what a channel whose edges are delivered to its own operations is made with.
 pub type Wired = Arc<dyn Fn(&Wiring) -> (Arc<dyn Ops>, Wiring) + Send + Sync>;
 
-/// What reads a connection whose first line is no control channel's.
-pub type Reading = Box<dyn AsyncRead + Unpin + Send>;
-/// What writes to such a connection.
-pub type Writing = Box<dyn AsyncWrite + Unpin + Send>;
-
-/// Serves a connection whose first line, `first` (read whole, its line feed included), is a
-/// call of another method than `node.hello`: the rest of it on `reading`, its answers on
-/// `writing`. `None` where that method is none it serves, and the connection is closed.
-pub type Greeter =
-    Arc<dyn Fn(&str, Value, Reading, Writing) -> Option<BoxFuture<()>> + Send + Sync>;
-
 /// A node serving many control channels at once, each with operations ([`Fresh`]), edges and
 /// exports of its own, and counting those still open.
 #[derive(Clone)]
@@ -216,8 +205,6 @@ pub struct Many {
     open: Arc<tokio::sync::watch::Sender<usize>>,
     /// The operations of every channel made, while they last.
     made: Arc<Mutex<Vec<std::sync::Weak<dyn Ops>>>>,
-    /// What serves a greeted connection that is no control channel: a cog's callbacks.
-    greeter: Option<Greeter>,
 }
 
 /// Counts one channel as open for as long as it is held.
@@ -246,15 +233,7 @@ impl Many {
             fresh,
             open: Arc::new(tokio::sync::watch::channel(0).0),
             made: Arc::default(),
-            greeter: None,
         }
-    }
-
-    /// This node, serving a greeted connection that is no control channel with `greeter`.
-    #[must_use]
-    pub fn greeting(mut self, greeter: Greeter) -> Many {
-        self.greeter = Some(greeter);
-        self
     }
 
     /// Ends the work of every channel still open: its programs and tunnels.
@@ -298,10 +277,9 @@ impl Many {
         }
     }
 
-    /// [`Many::serve`] a connection whose first line says what it is: a control channel's is
-    /// its `node.hello` call, served on as the channel's first; a call the [`Greeter`] serves
-    /// is handed to it, and counts as no channel; anything else -- no line within 30 seconds,
-    /// one too long, or one that is no such call -- closes the connection.
+    /// [`Many::serve`] a connection whose first line is its `node.hello` call, served on as the
+    /// channel's first; anything else -- no line within 30 seconds, one too long, or one that
+    /// is no such call, a turn's `callback.hello` among them -- closes the connection.
     pub fn serve_greeted<R, W>(
         &self,
         reader: R,
@@ -330,23 +308,8 @@ impl Many {
             let said = (matches!(read, Ok(Ok(_))) && first.ends_with(b"\n"))
                 .then(|| serde_json::from_slice::<Value>(&first).ok())
                 .flatten();
-            let Some(said) = said else {
-                return;
-            };
-            let method = said.get("method").and_then(Value::as_str).unwrap_or("");
-            if method != "node.hello" {
-                drop(open);
-                let greeted = many.greeter.as_ref().and_then(|greeter| {
-                    greeter(
-                        method,
-                        said.clone(),
-                        Box::new(reader) as Reading,
-                        Box::new(writer) as Writing,
-                    )
-                });
-                if let Some(served) = greeted {
-                    served.await;
-                }
+            let method = said.as_ref().and_then(|said| said.get("method"));
+            if method.and_then(Value::as_str) != Some("node.hello") {
                 return;
             }
             let channel = many.serve(std::io::Cursor::new(first).chain(reader), writer);

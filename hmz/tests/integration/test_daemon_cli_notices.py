@@ -183,9 +183,7 @@ def test_a_chat_is_asked_a_side_question_which_is_listed_shown_and_left(
 
 
 def _fenced() -> bool:
-    """Whether Ai-chan's confinement can be held here: Seatbelt, or a bubblewrap that starts."""
-    if sys.platform == "darwin":
-        return True
+    """Whether Ai-chan's confinement can be held here: a bubblewrap that starts."""
     try:
         return sys.platform == "linux" and able(BWRAP)[0]
     except OSError:
@@ -197,13 +195,10 @@ def test_ai_chan_is_talked_to_renamed_and_forgotten(
 ) -> None:
     del workspace
     if not _fenced():
-        pytest.skip("Ai-chan is held by Seatbelt or bubblewrap, and neither is here")
-    if sys.platform == "linux":
-        # Landlock cannot keep her off the daemon's socket (Section 20.3.2 of daemon/agents.md).
-        config().mkdir(parents=True, exist_ok=True)
-        (config() / "settings.toml").write_text(
-            QUIET + 'sandbox = {backend = "bwrap"}\n'
-        )
+        pytest.skip("Ai-chan is held by bubblewrap alone, and there is none here")
+    # Her harness runs under bubblewrap alone, which the settings choose.
+    config().mkdir(parents=True, exist_ok=True)
+    (config() / "settings.toml").write_text(QUIET + 'sandbox = {backend = "bwrap"}\n')
     assert _said(capsys, "ai", "list") == {"conversations": []}
 
     made = _said(capsys, "ai", "new", "hello there", "--nous", AGENT, "--wait")

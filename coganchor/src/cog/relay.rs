@@ -1,25 +1,23 @@
 //! A native turn's callbacks, carried from the target to the cog.
 //!
-//! The target's own CLI runs on the target, where the cog's socket is not. So beside it the cog
-//! runs, as a command of the turn's own on the target, `coganchor internal relay`
+//! The target's own CLI runs on the target, where the cog is not. So beside it the cog runs,
+//! as a command of the turn's own on the target, `coganchor internal relay`
 //! ([`crate::callbacks::relay`]): it makes the turn's directory there -- `coganchor`, a program
 //! per `--cli`, the preload under `--preload` -- binds a socket in it, writes the directory's
 //! path and a line feed, and then carries every connection made to that socket over its own
-//! standard streams as [`Frame`]s. The cog connects each to its own socket ([`spliced`]), where
-//! the connection's first line, its `callback.hello`, is read as any other's: the relay knows
-//! no token, and a wrong one is refused by the cog. A socket whose path is too long for an
-//! address is reached through a link to it in a short directory of the relay's own
-//! ([`aliased`]), never from inside its directory, which would move every thread of the cog.
+//! standard streams as [`Frame`]s. The cog hands each to what serves the turn's callbacks here
+//! ([`spliced`]), which reads the connection's first line, its `callback.hello`, as that of one
+//! made to the turn's socket here: the relay knows no token, and any but the turn's is refused
+//! by the cog. None is carried into the cog's own socket, which takes no callbacks.
 
 use std::collections::HashMap;
 use std::io::{Read as _, Write as _};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::client::Event;
-use crate::cog::callbacks::Dir;
+use crate::cog::callbacks::Callbacks;
 use crate::cog::drive::Feed;
 use crate::proto::Stream;
 
@@ -163,33 +161,14 @@ pub fn reader(id: u32, mut stream: UnixStream, said: impl Fn(&[u8]) -> bool) {
     said(&Frame::Ended(id).encoded());
 }
 
-/// The way to `socket`: itself, or, where its path is too long for an address, a link to it in
-/// a directory of its own, taken away as it is dropped. Where none can be made, `socket` again,
-/// tried as it is: Linux takes a path of up to 107 bytes, macOS of up to 103.
-fn aliased(socket: PathBuf) -> (PathBuf, Option<Dir>) {
-    if socket.as_os_str().len() <= crate::node::attach::LONGEST {
-        return (socket, None);
-    }
-    let Ok(dir) = Dir::made("/s".len()) else {
-        return (socket, None);
-    };
-    let link = dir.path().join("s");
-    if std::os::unix::fs::symlink(&socket, &link).is_err() {
-        return (socket, None);
-    }
-    (link, Some(dir))
-}
-
-/// Carries every connection the relay announces on `events` to the cog's `socket`, and back
-/// through `feed`, until the relay ends; `first` is what it said after its first line.
+/// Carries every connection the relay announces on `events` to the turn's `callbacks`, and
+/// back through `feed`, until the relay ends; `first` is what it said after its first line.
 pub(crate) fn spliced(
     events: std::sync::mpsc::Receiver<Event>,
     first: Vec<u8>,
     feed: Arc<dyn Feed>,
-    socket: PathBuf,
+    callbacks: &Callbacks,
 ) {
-    // Held until the relay ends, and the link with it.
-    let (socket, _alias) = aliased(socket);
     let mut frames = Frames::default();
     let mut held: HashMap<u32, Writer> = HashMap::new();
     let mut take = |more: &[u8]| -> bool {
@@ -198,7 +177,8 @@ pub(crate) fn spliced(
         };
         for frame in taken {
             match frame {
-                Frame::Opened(id) => match UnixStream::connect(&socket)
+                Frame::Opened(id) => match callbacks
+                    .connection()
                     .and_then(|stream| Ok((stream.try_clone()?, stream)))
                 {
                     Ok((reading, writing)) => {

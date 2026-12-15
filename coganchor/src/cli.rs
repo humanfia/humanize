@@ -326,6 +326,10 @@ pub struct FenceArgs {
     /// What puts the fence up on Linux: auto, landlock or bwrap.
     #[arg(long, value_name = "BACKEND")]
     pub sandbox: Option<String>,
+    /// The socket a native turn's relay allocated for its callbacks, which the fence lets the
+    /// program connect to.
+    #[arg(long, value_name = "SOCKET")]
+    pub callback: Option<String>,
     /// The program to run and its arguments, after --. Not required here: an empty one is
     /// refused by the command itself, with the usage line `hmz internal ...` has always printed.
     #[arg(

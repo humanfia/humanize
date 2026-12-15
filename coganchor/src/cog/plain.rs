@@ -9,7 +9,7 @@
 //! * Nothing: `cog --plain` becomes the program (`exec`), and is no process of its own; a turn's
 //!   program is forked and waited for.
 //! * A fence (`--fence`, `--sandbox`): the program is forked and walled in as
-//!   [`crate::fence::wrap::run`] walls it -- Landlock with the socket filter and the
+//!   [`crate::fence::wrap::run_seated`] walls it -- Landlock with the socket filter and the
 //!   `bind`/`listen` filter answered here, bubblewrap where Landlock cannot hold it or
 //!   `--sandbox` names it, Seatbelt on a Mac -- with the proxy served here and signals passed on.
 //! * Redirects (`--map`, `--redirect`): Linux only. The program is supervised as a mirrored

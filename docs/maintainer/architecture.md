@@ -128,17 +128,19 @@ for the copy.
 A turn reaches back to the flow that started it through its cog, wherever the cog runs it. A
 flow runner opens a callbacks handle per agent (`callbacks.open`) and starts each turn of the
 agent that offers tools, command lines or hooks with it (`turns.start` `callbacks`); the cog then
-gives the turn a token of its own and its program `HMZ_CALLBACK=<token>:<cog.sock>`, and puts a
-directory of the turn's first on its `PATH`: `coganchor`, a script per command line shelved, and
-the preload a Node CLI loads. `coganchor internal tools`, `hook` and `cli`, and the preload,
-connect to `cog.sock` and say `callback.hello` with the token and their kind; the cog relays each
+gives the turn a token of its own and puts a directory of the turn's, in `tmp/` of the machine
+directory, first on its `PATH`: `coganchor`, a script per command line shelved, the preload a
+Node CLI loads, and the socket `s`, on which the cog serves that turn's callbacks and nothing
+else; the program gets `HMZ_CALLBACK=<token>:<that socket>`. `coganchor internal tools`, `hook` and `cli`, and the
+preload, connect to it and say `callback.hello` with the token and their kind; the cog relays each
 line as `turn.callback`, naming the turn, on its cog's control channel, the controller as `callbacks.call` to the
 session holding the handle, and the runner answers it with the agent's toolbox, shelf, hooks or
-watch (`hmz.coganchor.agents.callbacks`). A token dies with its turn, and one no running turn has
-closes its connection unanswered. A turn of the target's own CLI (`--native`) runs where the
-cog's socket is not, so the cog runs `coganchor internal relay` on the target beside it: it makes
+watch (`hmz.coganchor.agents.callbacks`). A token dies with its turn, and any other token closes
+its connection unanswered. `cog.sock` takes no callbacks, so a turn's fence is widened for them
+by the turn's own directory alone, never by `cog.sock`. A turn of the target's own CLI (`--native`) runs
+where the cog is not, so the cog runs `coganchor internal relay` on the target beside it: it makes
 the turn's directory there with a socket in it, and carries each connection to that socket over
-its own streams to the cog, which connects it to `cog.sock` like any other.
+its own streams to the cog, which serves it as one made to a turn's socket here.
 
 ## The layers of `hmz/src/hmz`
 

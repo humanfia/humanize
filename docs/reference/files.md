@@ -266,7 +266,7 @@ For chats that an earlier release recorded under `<data>/epics/`, `hmz migrate` 
 
 ## The machine directory
 
-`<mdir>` has mode `0700`. Humanize refuses to use it if you do not own it or if others can write to it. A cleaner of temporary files, or the end of your last login session where it is in `$XDG_RUNTIME_DIR`, may empty it; Humanize recreates files as needed.
+`<mdir>` has mode `0700`. Humanize refuses to use it if you do not own it or if others can write to it. A cleaner of temporary files, or the end of your last login session where it is in `$XDG_RUNTIME_DIR`, may empty it; Humanize recreates files as needed. A non-open fence excludes it from its grants, but for its turn's own directory in `tmp/` and what the rows below give its agent in `homes/` ([What the fence holds](/user/sandbox#what-the-fence-holds)).
 
 | Path | Holds | Removed |
 | --- | --- | --- |
@@ -284,6 +284,7 @@ For chats that an earlier release recorded under `<data>/epics/`, `hmz migrate` 
 | `cog.sock` | The socket of this machine's shared `coganchor cog`, which runs every agent turn of this machine: every controller whose turns run here keeps one control channel on it, one connection each, carrying all of that controller's turns here. Mode `0600`. On another machine an agent runs on, this is the machine directory of the user that machine is reached as. | When the cog stops listening: after no channel has been open for ten minutes, or when a cog of another build takes its place |
 | `cog.json`, `cog.json.lock` | The record of the shared cog (`pid`, `started`, `socket`, `version`, `protocol`, `digest`, the build it runs) and its lock, held while it listens. `coganchor attach cog` starts the cog where none of its own build listens. Mode `0600`. | Never |
 | `cog.log` | Standard output and standard error of the shared cog. Mode `0600`. Appended, never rotated. | Never |
+| `tmp/<random>/` | The directory one turn that reaches back to its flow is given by its cog, first on its `PATH`: `coganchor`, a program per command line of the flow's, the preload of a Node CLI, and `s`, the socket the cog serves that turn's callbacks on. Mode `0700`, in a `tmp/` of mode `0700`. Made on the machine the turn runs on. | When the turn ends; one left behind by a cog or relay that was killed, once it is 60 seconds old, as the next turn's is made |
 | `prices.json` | The price list, fetched from the source the setting [`prices`](/reference/settings) names when older than 24 hours. | Never |
 | `releases.json` | `{"latest": "<version>"}`, the newest release of `hmz`. | Never |
 | `models/<cli>/<account>.json`, `models/<cli>/_local.json` | The model catalogue of one account, and of the CLI's own sign-in. | An account's, with the account |
@@ -317,14 +318,13 @@ Every directory Humanize makes for one process alone in the temporary directory 
 | Holds | Removed |
 | --- | --- |
 | The temporary directory of one sandboxed agent process. | When the agent ends |
-| The directory one turn that reaches back to its flow is given by its cog, first on its `PATH`: `coganchor`, a program per command line of the flow's, and the preload of a Node CLI. Made on the machine the turn runs on. | When the turn ends |
 | The virtual home of a turn whose CLI runs natively on its target, made there. | When the turn ends |
 | The temporary directory of the private daemons of one Python process. | When the last of them closes |
 | The container id and a mirror for one container, service or job of an environment. | With the container, service or job |
 
 | Path | Holds | Removed |
 | --- | --- | --- |
-| `${XDG_RUNTIME_DIR:-<tmp>}/hmz-ssh-<uid>/` | Shared ssh connections. Mode `0700`. Under `/tmp` when the path would be too long for a socket. | Each socket, 120 seconds after its last use |
+| `${XDG_RUNTIME_DIR:-<tmp>}/hmz-ssh-<uid>/` | Shared ssh connections. Mode `0700`. Under `/tmp` when the path would be too long for a socket. Excluded from every non-open bubblewrap or Seatbelt fence, which makes each of the three, `$XDG_RUNTIME_DIR`'s, `<tmp>`'s and `/tmp`'s, where it can, to exclude it: bubblewrap hides it, Seatbelt carves it out. | Each socket, 120 seconds after its last use |
 | `<scratch>/hmz.<pid>-<16 hex digits>-<8 hex digits>/` | Linux only. Copies of an account's credential files staged for one CLI process by a `coganchor` given a sandbox that names no directory for them, in that sandbox's own temporary directory. Mode `0700`. | When that process ends |
 
 ## A workspace

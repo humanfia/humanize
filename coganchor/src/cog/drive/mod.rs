@@ -369,7 +369,12 @@ fn turn(
             let relay = Relay::started(remote, relayed, workspace)?;
             environ.insert(
                 crate::cog::callbacks::VARIABLE.into(),
-                Value::from(format!("{}:{}/s", relayed.token, relay.dir)),
+                Value::from(format!(
+                    "{}:{}/{}",
+                    relayed.callbacks.token(),
+                    relay.dir,
+                    crate::cog::callbacks::SOCKET
+                )),
             );
             if let Some(variable) = &relayed.preload {
                 let before = environ.get(variable).and_then(Value::as_str).unwrap_or("");
@@ -385,7 +390,9 @@ fn turn(
         &relay,
         fence.as_mut().and_then(|told| told.get_mut("rules")),
     ) {
-        // What the directory's `coganchor` links to, which the CLI runs inside its fence.
+        // The turn's directory there, its socket among what it holds, and what the directory's
+        // `coganchor` links to, which the CLI runs inside its fence: read, and nothing more.
+        rules.push(serde_json::json!([relay.dir, "read"]));
         rules.push(serde_json::json!([relay.exe, "read"]));
     }
     if let Some(Value::Array(rules)) = fence.as_mut().and_then(|told| told.get_mut("rules")) {
@@ -399,20 +406,32 @@ fn turn(
         "PATH".into(),
         merge_paths(&paths, &config.target_paths, &target_path),
     );
-    if !paths.is_empty()
+    if !config.paths.is_empty()
         && let Some(Value::Array(write)) = fence.as_mut().and_then(|told| told.get_mut("write"))
     {
-        write.extend(paths.iter().cloned().map(Value::from));
+        write.extend(config.paths.iter().cloned().map(Value::from));
     }
     info!("driving {program} on {whence}");
     let mut argv = wrapping(&config.hushes, &said);
     argv.push(program);
     argv.extend(command[1..].iter().map(|word| json::from_os(word)));
-    drives(remote, &argv, started_in, environ, fence.as_ref(), io)
+    // The socket its relay allocated, which the fence there lets the CLI connect to.
+    let callback = relay
+        .as_ref()
+        .map(|relay| format!("{}/{}", relay.dir, crate::cog::callbacks::SOCKET));
+    drives(
+        remote,
+        &argv,
+        started_in,
+        environ,
+        fence.as_ref(),
+        callback,
+        io,
+    )
 }
 
 /// A native turn's relay on the target (`coganchor internal relay`), carrying the callbacks
-/// made there to the cog's socket until it is dropped ([`crate::cog::relay`]).
+/// made there to what serves them here until it is dropped ([`crate::cog::relay`]).
 struct Relay {
     /// The turn's directory there.
     dir: String,
@@ -450,11 +469,11 @@ impl Relay {
             anyhow::bail!("the target's relay of the turn's callbacks ended before it began");
         };
         let feed = std::sync::Arc::clone(&running.feed);
-        let socket = relayed.socket.clone();
+        let callbacks = relayed.callbacks.clone();
         std::thread::Builder::new()
             .name("hmz-relay".into())
             .spawn(move || {
-                crate::cog::relay::spliced(running.events, begun.rest, running.feed, socket);
+                crate::cog::relay::spliced(running.events, begun.rest, running.feed, &callbacks);
             })?;
         Ok(Relay {
             dir: begun.dir,

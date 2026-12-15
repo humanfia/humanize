@@ -196,6 +196,9 @@ pub struct Seat {
     pub cwd: Option<PathBuf>,
     /// Told its pid once it is forked.
     pub started: Option<Arc<Started>>,
+    /// The socket its turn's callbacks are served on, where it has one, as allocated for it:
+    /// the one socket beneath the machine directory a fence on a Mac lets it connect to.
+    pub callback: Option<crate::transport::road::Allocated>,
 }
 
 impl Seat {
@@ -220,6 +223,7 @@ impl Seat {
             env,
             cwd,
             started: Some(started),
+            callback: None,
         }
     }
 

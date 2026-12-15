@@ -72,8 +72,12 @@ servers:
     pathname: /{mdir}/daemon.sock
     protocol: unix
     description: |
-      Route `unix:`: the Unix stream socket of the daemon of this machine, mode 0600, reachable by
-      its user alone; the daemon checks nothing further. `unix:<path>` names another socket. A
+      Route `unix:`: the Unix stream socket of the daemon of this machine, mode 0600. Both ends
+      require the user id the system reports for the other to be their own: the daemon closes a
+      connection whose peer is another user, or one the system names none for, before anything
+      is read from it; a client refuses such a listener, at a `unix:<path>` route alike, at once,
+      with nothing written to it, never taking it for an absent daemon nor starting one because
+      of it. `unix:<path>` names another socket. A
       client reads the daemon as present only where `daemon.json` beside it parses with an integer
       `pid` of an existing process and `protocol`, and the socket accepts within 1 s; a `protocol`
       absent or of another major version makes the client refuse without connecting or starting a
@@ -87,7 +91,9 @@ servers:
     pathname: /{mdir}/ai-{hex}.sock
     protocol: unix
     description: |
-      The scoped link of one Ai-chan conversation, named to its host alone. Its session is
+      The scoped link of one Ai-chan conversation, named to its host alone. Both ends require a
+      kernel-reported matching peer user id and close on failure before exchanging application
+      bytes. Its session is
       admitted as on a trusted carrier, must say `session.hello` with kind `ai-chan` (else 403
       `This link is Ai-chan's.`; kind `ai-chan` elsewhere is 403 `Only Ai-chan says hello as
       ai-chan.`), and is served only what its reach reaches (`x-hmz-reach` of openrpc.json).

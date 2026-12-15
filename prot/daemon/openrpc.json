@@ -4259,7 +4259,7 @@
     {
       "name": "aichan.create",
       "summary": "Make an Ai-chan conversation and start its host.",
-      "description": "scope daemon|workspace|epic, with workspace (not for daemon) and epic (scope epic only); preset read-only (default) or danger-full-access; nous `` = the ai_chan setting; task not empty. Answers id (one more than the greatest recorded), workspace and slot `ai:<hex>`; title is task's first line cut at 80. Writes ai_chan only once the host took the start. Its host's session comes over a scoped link held to that reach.",
+      "description": "scope daemon|workspace|epic, with workspace (not for daemon) and epic (scope epic only); preset read-only (default) or danger-full-access; nous `` = the ai_chan setting; task not empty. Answers id (one more than the greatest recorded), workspace and slot `ai:<hex>`; title is task's first line cut at 80. Writes ai_chan only once the host took the start. Its host's session comes over a scoped link held to that reach. Starting or resuming the host is refused with 409 on macOS, and on Linux unless its harness runs under bubblewrap.",
       "paramStructure": "by-name",
       "params": [
         {

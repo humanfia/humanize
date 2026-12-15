@@ -2854,7 +2854,7 @@
     {
       "name": "turn.callback",
       "summary": "Of the controller, by a cog: one line a callback connection of a turn sent.",
-      "description": "Called by the cog for each line, in order, that a connection to its socket sends after a `callback.hello` naming the token of the running turn `turn` of this channel (coganchor.1, *cog*): `line` without its line feed, and `kind`, the connection's. The next line of that connection is not called for before this call is answered. Answered with `line`, the cog writes it and a line feed back to the connection; answered `{}`, it writes nothing. Answered with an error, or not answered before the channel ends, the cog closes the connection. Once the turn has ended no more calls are made for it.",
+      "description": "Called by the cog for each line, in order, that a connection to the socket of the running turn `turn` of this channel sends after a `callback.hello` naming the turn's token (coganchor.1, *--callbacks*): `line` without its line feed, and `kind`, the connection's. The next line of that connection is not called for before this call is answered. Answered with `line`, the cog writes it and a line feed back to the connection; answered `{}`, it writes nothing. Answered with an error, or not answered before the channel ends, the cog closes the connection. Once the turn has ended no more calls are made for it.",
       "paramStructure": "by-name",
       "params": [
         {

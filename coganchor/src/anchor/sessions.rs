@@ -85,15 +85,21 @@ const TIOCSCTTY: libc::c_ulong = 0x2000_7461;
 #[cfg(not(target_os = "macos"))]
 const TIOCSCTTY: libc::Ioctl = libc::TIOCSCTTY;
 
-/// Starts the command `request` asks for, as exchange `id`. Errors the request itself makes
-/// (no `argv`, no `cwd`) are `EINVAL`; failing to start the program is that errno.
+/// Starts the command `request` asks for, as exchange `id`, its fence letting it reach the
+/// `callback` socket a native turn's relay allocated, where the cog gives one. Errors the
+/// request itself makes (no `argv`, no `cwd`) are `EINVAL`; failing to start the program is
+/// that errno.
 pub fn exec(
     id: u64,
     request: &Meta,
+    callback: Option<String>,
     exports: Arc<ExportTable>,
     outbox: Arc<dyn Outbox>,
 ) -> Result<Box<dyn Sink>, RemoteError> {
-    let request = Request::parse(request)?;
+    let request = Request {
+        callback,
+        ..Request::parse(request)?
+    };
     start(id, request, &*exports, outbox)
 }
 
@@ -142,6 +148,8 @@ struct Request {
     fence: Option<Value>,
     /// The backend the fence is held with, where one is named.
     sandbox: Option<String>,
+    /// The socket a native turn's relay allocated, which the fence lets the command reach.
+    callback: Option<String>,
 }
 
 impl Request {
@@ -226,6 +234,7 @@ impl Request {
             winsize,
             fence,
             sandbox,
+            callback: None,
         })
     }
 }
@@ -261,6 +270,12 @@ fn start(
             place.fenced(&argv, program.as_ref(), rules, request.sandbox.as_deref())?
     {
         argv = fenced;
+        // `coganchor internal fence --policy=... -- PROGRAM`: the callback socket goes before
+        // its `--`.
+        if let (Some(callback), Some(at)) = (&request.callback, argv.iter().position(|w| w == "--"))
+        {
+            argv.insert(at, format!("--callback={callback}").into());
+        }
         program = None;
         if argv.is_empty() {
             return Err(RemoteError::new(libc::EIO, "the fence gave no command"));

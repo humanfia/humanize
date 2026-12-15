@@ -319,7 +319,7 @@ impl AnchorOps {
                 }
             }),
         });
-        let sink = sessions::exec(id, params, exports, outbox).map_err(|e| failed(&e))?;
+        let sink = sessions::exec(id, params, None, exports, outbox).map_err(|e| failed(&e))?;
         locked(&self.execs).insert(name.clone(), (scope, Exchange::start(name.clone(), sink)));
         Ok(json!({"exec": name}))
     }
