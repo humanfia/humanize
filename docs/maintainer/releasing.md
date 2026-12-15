@@ -13,10 +13,22 @@ is yanked, and the next one fixes it.
 
 `main`'s `hmz/pyproject.toml`, `desktop/src-tauri/tauri.conf.json` and
 `coganchor/Cargo.toml` say `0.0.0`. Any pushed tag `vX.Y.Z`, or `vX.Y.Z-beta.1` and the
-like, releases the commit it names as that version: nothing checks the branch or the version.
+like, releases the commit it names as that version: nothing checks the version.
 
-**`publish.yml`**, on the tag's push, first runs every check of `suite.yml` on every system, as
-`check.yml` does, and stops there if one fails. Then it writes the tag's version where it
+A release tag goes only on a commit of `main` whose `check.yml` run passed, or of a `release/X.Y`
+branch the same way, and on a commit that contains the gate below. Only administrators can create,
+move or delete a `v*` tag, and `release/0.1`, `0.2` and `0.3`, which publish from their own old
+workflows, take no pushes.
+
+**`publish.yml`**, on the tag's push, starts with its **gate**, which needs two runs of `check.yml`
+(the full matrix, for a push) to have ended `success`: the newest for `main`'s current commit, and
+the newest for the tagged commit, on `main` or on its `release/X.Y` branch. A run that is missing,
+still running, cancelled or failed stops the release, so a release waits for `main`'s newest
+post-merge run, even when the tagged commit is an older one. `publish to PyPI` and
+`publish the release` ask for the first again right before they act, after the environment's
+approval, and not by comparing commits: a push to `main` meanwhile starts a run that must pass, and
+a rerun of the same commit is failed or pending until it ends. Then the workflow runs every check of
+`suite.yml` on every system, as `check.yml` does, and stops there if one fails. Then it writes the tag's version where it
 builds; builds `coganchor` for Linux and macOS on x86-64 and arm64, a wheel carrying all four,
 and an sdist; runs `twine check --strict`; publishes to [PyPI](https://pypi.org/project/hmz/)
 by trusted publishing, from the `pypi` environment, with attestations; builds and attests
@@ -67,7 +79,10 @@ pre-release on GitHub and never the latest release; the newest tag without one i
    ```
 
 A patch to an older release: branch `release/X.Y` from its tag, cherry-pick the fix, push the
-branch, which runs `check.yml` on it, and tag its tip. **Checking the package without releasing**: copy in what
+branch, which runs `check.yml` on it, and tag its tip. A tag runs the `publish.yml` of its own
+commit, so a line cut from a release before the gate first needs the current `publish.yml` and
+`.github/scripts/release-gate.sh` in a commit of its own: without them the tag publishes with no
+gate, and the gate takes only runs on `main` and on that line's `release/X.Y`. **Checking the package without releasing**: copy in what
 `publish.yml` copies (`rm -rf hmz/src/hmz/web/static && cp -R web/static hmz/src/hmz/web/static` and
 `cp prot/daemon/openrpc.json hmz/src/hmz/rpc/`), `uv build --package hmz --no-sources`, then
 `uvx --from dist/hmz-*.whl hmz --version`, and remove both copies again.
@@ -83,6 +98,8 @@ same file name twice.
 
 | The run fails with | Do |
 | --- | --- |
+| `gate` | nothing was published: `main`'s newest `check.yml` run, or the tagged commit's own push run, is missing, running or red. Rerun that run, or wait for or fix `main`, then `gh run rerun <run-id> --failed`; if the commit must not be released, delete the tag instead |
+| the `main` check in `publish to PyPI` or `publish the release` | the same wait, then `gh run rerun <run-id> --failed`: it reruns only what did not finish. Never delete the tag once PyPI has the version |
 | a failure before `publish to PyPI` | nothing was published: delete the tag (`git push origin :refs/tags/vX.Y.Z`), fix it on `main`, tag again |
 | `invalid-publisher` in `publish to PyPI` | PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi`; then `gh run rerun <run-id> --failed` |
 | `File already exists` | PyPI has this version: tag the next one |
