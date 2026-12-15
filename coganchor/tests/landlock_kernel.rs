@@ -20,6 +20,7 @@ mod linux {
     use std::io::{self, Read, Write};
     use std::net::{TcpListener, TcpStream, UdpSocket};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::path::Path;
     use std::process::{Child, Command, Stdio};
     use std::thread;
     use std::time::{Duration, Instant};
@@ -54,6 +55,7 @@ mod linux {
             landlock_paths_are_refused();
         } else {
             paths();
+            reads();
             scopes(actual);
         }
         if actual < 4 {
@@ -89,6 +91,24 @@ mod linux {
             b"kept",
             "a file that may only be read was changed"
         );
+    }
+
+    fn reads() {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let inside = root.path().join("inside");
+        let outside = root.path().join("outside");
+        fs::create_dir(&inside).expect("an inside directory");
+        fs::create_dir(&outside).expect("an outside directory");
+        fs::write(inside.join("readable"), b"inside").expect("a readable file inside");
+        fs::write(outside.join("kept"), b"outside").expect("a file outside");
+        let policy = policy_with_deny(&inside, true, &[], &[&outside]);
+        let done = fenced(&policy)
+            .args(["read"])
+            .arg(&inside)
+            .arg(&outside)
+            .output()
+            .expect("the read check runs");
+        passed("read", &done);
     }
 
     /// What cannot keep a file that may only be read from being truncated is not said to hold
@@ -181,6 +201,7 @@ mod linux {
         let done = match mode {
             "true" => Ok(()),
             "path" => child_path(&args[1], &args[2]),
+            "read" => child_read(&args[1], &args[2]),
             "network" => child_network(args[1].parse().expect("a port"), &args[2]),
             "signal" => child_signal(
                 args[1].parse().expect("the parent pid"),
@@ -199,6 +220,21 @@ mod linux {
                 eprintln!("{mode}: {why}");
                 1
             }
+        }
+    }
+
+    fn child_read(inside: &str, outside: &str) -> Result<(), String> {
+        let inside = Path::new(inside);
+        let outside = Path::new(outside);
+        match fs::read(inside.join("readable")) {
+            Ok(said) if said.as_slice() == b"inside" => {}
+            Ok(said) => return Err(format!("the inside file held {said:?}")),
+            Err(why) => return Err(format!("read inside: {why}")),
+        }
+        match fs::read(outside.join("kept")) {
+            Err(why) if why.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+            Err(why) => Err(format!("read outside failed with {why}")),
+            Ok(_) => Err("the fence allowed a read outside".into()),
         }
     }
 
@@ -339,11 +375,19 @@ mod linux {
     }
 
     fn policy(write: &std::path::Path, online: bool, listen: &[u16]) -> String {
+        policy_with_deny(write, online, listen, &[])
+    }
+
+    fn policy_with_deny(write: &Path, online: bool, listen: &[u16], deny: &[&Path]) -> String {
+        let deny = deny
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
         json!({
             "read": ["/"],
             "write": [write],
             "keep": [],
-            "deny": [],
+            "deny": deny,
             "online": online,
             "hosts": [],
             "tmp": "",
