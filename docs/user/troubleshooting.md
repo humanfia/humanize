@@ -115,7 +115,7 @@ Each `codex` process runs in a temporary home of its own, and Codex records each
 
 | What you see | Cause | Fix |
 | --- | --- | --- |
-| `… cannot be held to its permission on this machine: …` or `… cannot fence the agent to its permission: it needs Landlock…`, before the first turn | The machine cannot enforce the agent's permission. Humanize refuses rather than run the agent with wider access. | On Linux, use a kernel with Landlock (6.2 or later; 6.7 or later for a role with no network) or install `bwrap`. See [The sandbox](/user/sandbox). |
+| `… cannot be held to its permission on this machine: …` or `… cannot fence the agent to its permission: it needs Landlock…`, before the first turn | The machine cannot enforce the agent's permission. Humanize refuses rather than run the agent with wider access. | On Linux, use Landlock (kernel 6.2 or later, 6.7 or later to cut the network) or install `bwrap` (0.2.0 or later) and allow it to create a private PID namespace and mount a fresh `/proc`. Cutting the network with `bwrap` also requires a private network namespace. See [The sandbox](/user/sandbox). |
 | A turn fails with a line ending `(sandboxed: …)` | The CLI could not start its own sandbox (for example, in a container without user namespaces), or the Linux supervisor could not verify that `/proc` belongs to its PID namespace. | For a CLI sandbox failure, run the agent where its sandbox can start. For `cannot start the supervisor in this PID namespace`, see the [Linux procfs guidance](/user/accounts#good-to-know). |
 | A command inside a run fails with `permission denied` or a refused connection | The sandbox is enforcing its rules. | Give the chat or the role a wider permission: see [Permissions](/user/permissions). |
 

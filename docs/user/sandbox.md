@@ -44,9 +44,12 @@ Run `hmz exec` to see the same turn printed in the terminal. This project flow h
 | --- | --- | --- |
 | macOS | Seatbelt | Humanize must not itself run inside another sandbox |
 | Linux | Landlock, with seccomp | kernel 6.2 or later with Landlock enabled; kernel 6.7 or later to cut the network; kernel 6.12 or later to scope signals and abstract Unix sockets |
-| Linux | bubblewrap | a `bwrap` program that starts on this machine |
+| Linux | bubblewrap | bubblewrap 0.2.0 or later with permission to create a private PID namespace and mount a fresh `/proc`, plus a private network namespace to cut the network |
 
-On Linux, Humanize uses Landlock when it can enforce the permission, and bubblewrap otherwise. Before kernel 6.2, Landlock cannot stop a process from emptying a file it may only read, so on those kernels Humanize fences with bubblewrap, or refuses the session if bubblewrap cannot start there.
+On Linux, Humanize uses Landlock when it can enforce the permission, and bubblewrap otherwise. Before kernel 6.2, Landlock cannot stop a process from emptying a file it may only read, so on those kernels Humanize fences with bubblewrap, or refuses the session if bubblewrap is unavailable there.
+Each bubblewrap fence sees only its own processes in `/proc`. If the machine blocks the new mount,
+bubblewrap is unavailable. With `auto`, the session can run only if Landlock can enforce the
+permission. With `bwrap` pinned, Humanize refuses the session.
 
 ## Cut the network
 
@@ -108,7 +111,7 @@ Where the agent's CLI runs decides where the fences run. The flow chooses it for
 
 - The remote machine chooses its own backend and ignores your local `sandbox.backend` setting.
 - With the network cut and the CLI on this machine, the commands on the other machine reach no host at all. With the CLI installed on the other machine, they share the CLI's fence and its allowed hosts.
-- A container whose seccomp profile blocks Landlock can fence only with a bubblewrap that starts there.
+- A container that blocks Landlock must allow bubblewrap to create the required namespaces and mount `/proc`.
 
 ### Project settings on a different machine
 
@@ -122,12 +125,20 @@ Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`
 
 - A process can connect to a Unix socket reached by its path, such as a container daemon or
   session bus, and macOS processes can reach Mach services. An agent can ask those listening
-  processes to act on its behalf. On Linux before kernel 6.12 (Landlock ABI 6), it can also
-  signal processes outside its fence and reach their abstract Unix sockets; from 6.12, those
-  two remain inside the fenced process tree.
+  processes to act on its behalf.
+- With Landlock on Linux before kernel 6.12 (Landlock ABI 6), a program can also signal
+  processes outside its fence and reach their abstract Unix sockets. From 6.12, Landlock
+  confines both to the fenced process tree.
+- When a bubblewrap fence keeps the network, it shares the machine's network namespace
+  and can reach abstract Unix sockets there. Cutting the network isolates those sockets.
+- When the fence starts, bubblewrap hides other procfs mounts that the program could
+  reach through its granted paths. Mounts made there later can still propagate into
+  the running fence.
+- When a program under bubblewrap exits, any processes it left running die with it.
+  This includes background jobs started by a command on an anchor.
 - A refused session fails with `HarnessSandboxed` and names what the machine lacks. Humanize never retries it on the same nous. A turn where the CLI itself is blocked from a required host fails as `fenced`.
-- On Linux, bubblewrap requires any denied path under a wider rule to already exist, or the session is refused.
-- Inside a container that forbids process tracing, or when Yama's `ptrace_scope` is 2 or 3, Landlock cannot cut the network. Bubblewrap can.
+- On Linux, bubblewrap refuses the session when a denied path under a wider rule does not exist yet or lies inside its private `/proc`.
+- Inside a container that forbids process tracing, or when Yama's `ptrace_scope` is 2 or 3, Landlock cannot cut the network. Bubblewrap can, where it can mount its own `/proc`.
 - On Linux, [Ai-chan](/user/ai-chan) requires bubblewrap. If Humanize selects Landlock, it refuses her with a message to set `sandbox.backend` to `bwrap`.
 - Calling a model directly through `litellm` uses no CLI, so nothing is fenced.
 - For unexplained refusals, see [Troubleshooting](/user/troubleshooting).

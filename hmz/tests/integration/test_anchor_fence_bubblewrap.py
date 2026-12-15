@@ -8,24 +8,19 @@ port the program listens on is reached from outside it the same way.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import select
-import signal
 import socket
 import subprocess
 import sys
 import time
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
 from hmz.coganchor import binary
 from hmz.coganchor.fence import BWRAP, NONE, READ, WRITE, Fence, able
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _free() -> int:
@@ -48,16 +43,57 @@ def _echoed(sock: socket.socket) -> bytes:
 # ------------------------------------------------------------------- for real, under bwrap
 
 
-def _bwraps() -> bool:
+def _bwraps(*, net: bool) -> bool:
+    if sys.platform != "linux":
+        return False
     try:
-        return sys.platform == "linux" and able(BWRAP)[1]
+        fs, cuts = able(BWRAP)
     except OSError:
         return False
+    return cuts if net else fs
 
 
 _bwrapped = pytest.mark.skipif(
-    not _bwraps(), reason="this machine has no bwrap that starts"
+    not _bwraps(net=True), reason="bubblewrap cannot cut the network here"
 )
+
+
+@pytest.mark.skipif(not _bwraps(net=False), reason="bubblewrap cannot fence paths here")
+def test_bubblewrap_shows_only_its_own_processes_and_closes_mount_fds(
+    tmp_path: Path,
+) -> None:
+    """Neither a recursive bind of / nor a mount descriptor may expose host procfs."""
+    fence = Fence(read=("/",), write=("/proc", str(tmp_path)))
+    # Inspect the shell from ls so its directory descriptor is not counted.
+    script = """
+        test /proc/self -ef /proc/$$
+        for process in /proc/[0-9]*; do
+            test "$process/ns/pid" -ef /proc/self/ns/pid
+        done
+        ls -1 /proc/$$/fd
+        readlink /proc/self/ns/pid
+    """
+    done = subprocess.run(
+        [
+            str(binary.here()),
+            "cog",
+            "--plain",
+            "--sandbox=bwrap",
+            f"--fence={fence.dumps()}",
+            "--",
+            "/bin/sh",
+            "-ec",
+            script,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    *fds, namespace = done.stdout.splitlines()
+    assert fds == ["0", "1", "2"]
+    assert namespace != str(Path("/proc/self/ns/pid").readlink())
+
 
 #: What the program inside tries, and says it could: each path it reads and writes, and a
 #: tunnel through the proxy it was handed to a host the fence does not name.
@@ -293,8 +329,8 @@ def test_a_program_past_a_cut_network_goes_when_its_wrapper_is_killed(
     fence = Fence.of(
         rules=[(".", READ)], online=False, workdir=work, home=tmp_path / "nobody"
     )
-    # It says its pid, then holds its output open for as long as it lives.
-    stays = "import os, time\nprint(os.getpid(), flush=True)\ntime.sleep(120)\n"
+    # A PID inside the fence has no meaning here. Its open output tells us it lives.
+    stays = "import time\nprint('ready', flush=True)\ntime.sleep(120)\n"
     held = subprocess.Popen(
         [
             str(binary.here()),
@@ -313,15 +349,13 @@ def test_a_program_past_a_cut_network_goes_when_its_wrapper_is_killed(
         stdout=subprocess.PIPE,
     )
     assert held.stdout is not None
-    program = int(held.stdout.readline())
-    try:
-        held.kill()
-        held.wait()
+    with held.stdout:
+        try:
+            assert held.stdout.readline() == b"ready\n"
+        finally:
+            held.kill()
+            held.wait()
         # The output ends once nothing that held it is left: the program among them.
         ended, _, _ = select.select([held.stdout], [], [], 30)
         assert ended, "the program outlived its wrapper"
         assert held.stdout.read() == b""
-    finally:
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(program, signal.SIGKILL)
-        held.stdout.close()

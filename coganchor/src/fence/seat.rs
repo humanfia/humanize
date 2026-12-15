@@ -30,7 +30,8 @@ use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 #[derive(Debug, Default)]
 pub struct Started {
     pid: AtomicI32,
-    /// The pid it was forked as, kept once it has been waited for.
+    /// The forked group leader, kept after waiting for it. Under bubblewrap this
+    /// is the monitor, and `pid` is the relay's PID in the same outer namespace.
     told: AtomicI32,
     /// Signals sent before it was forked; locked while it is told.
     pending: Mutex<Vec<i32>>,
@@ -59,22 +60,26 @@ impl Started {
 
     /// The program is `pid`: sent what it was sent before, and killed if it was ended.
     pub fn tell(&self, pid: i32) {
+        self.tell_in_group(pid, pid);
+    }
+
+    /// Publish the group only once the program that handles its signals is in it.
+    pub(crate) fn tell_in_group(&self, pid: i32, group: i32) {
         let pending = {
             let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
             self.pid.store(pid, Ordering::SeqCst);
-            self.told.store(pid, Ordering::SeqCst);
+            self.told.store(group, Ordering::SeqCst);
             std::mem::take(&mut *pending)
         };
         for signal in pending {
-            send(pid, signal);
+            send(group, pid, signal);
         }
         if self.is_ended() {
-            send(pid, libc::SIGKILL);
+            send(group, pid, libc::SIGKILL);
         }
     }
 
-    /// Sends `signal` to the program: its process group where it leads one, else itself; kept
-    /// for it until it is forked, and nothing once it has been waited for.
+    /// Send to the program's group, keeping the signal until the program is ready.
     pub fn signal(&self, signal: i32) {
         let pid = {
             let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
@@ -85,7 +90,7 @@ impl Started {
             pid
         };
         if pid > 0 {
-            send(pid, signal);
+            send(self.told(), pid, signal);
         }
     }
 
@@ -102,11 +107,11 @@ impl Started {
     }
 }
 
-/// `signal` to the process group `pid` leads, or to `pid` where it leads none.
-fn send(pid: i32, signal: i32) {
+/// Signal the whole group where it exists, otherwise the program alone.
+fn send(group: i32, pid: i32, signal: i32) {
     // SAFETY: kill with integer arguments.
     unsafe {
-        if libc::kill(-pid, signal) != 0 {
+        if libc::kill(-group, signal) != 0 {
             libc::kill(pid, signal);
         }
     }
