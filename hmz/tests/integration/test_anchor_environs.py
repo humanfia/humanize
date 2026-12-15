@@ -29,6 +29,7 @@ from hmz.flows import (
     EnvDriverKind,
     EnvError,
     EnvFileNotFound,
+    EnvPermissionDenied,
     EnvUnavailable,
     ResourceUnmet,
 )
@@ -232,6 +233,67 @@ async def test_an_ssh_workdir_that_is_not_there_is_unavailable(
         with pytest.raises(EnvUnavailable, match="not there"):
             await probe(driver)
         assert not driver.available
+    finally:
+        await driver.close()
+
+
+@pytest.mark.parametrize("over", ["local", "ssh"])
+async def test_a_flows_relative_paths_stay_in_the_workspace(
+    far: Fakes, tmp_path: Path, over: str
+) -> None:
+    # A workspace whose path holds what an anchor's virtual path may not.
+    work = tmp_path / "phase:one"
+    work.mkdir()
+    (work / "seed.txt").write_text("seeded\n")
+    work = work.resolve()
+    # What an agent that may write only the workspace can plant there, where a flow later
+    # reads or writes a name of its own: each leads out of it.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret").write_text("kept\n")
+    (work / "STATUS").symlink_to(outside / "secret")
+    (work / "reports").symlink_to(outside)
+    (work / "report.md").symlink_to(outside / "planted.md")
+    # And links that stay in it.
+    (work / "sub").mkdir()
+    (work / "latest").symlink_to("sub/../seed.txt")
+    (work / "here").symlink_to(work / "sub")
+    (work / "notes").symlink_to("sub/notes.txt")
+    (work / "draft").symlink_to("new/sub")
+    driver = (
+        local_env(work)
+        if over == "local"
+        else _opened(f"work=ssh@[{_host(tmp_path)}]{work}")
+    )
+    try:
+        await probe(driver)
+        for path in ("STATUS", "reports/secret", "report.md", "../outside/secret"):
+            with pytest.raises(EnvPermissionDenied, match="leads out of"):
+                await driver.read(path)
+            with pytest.raises(EnvPermissionDenied, match="leads out of"):
+                await driver.write(path, b"overwritten\n")
+        with pytest.raises(EnvPermissionDenied, match="leads out of"):
+            await driver.derive_subdir("reports/made")
+        assert sorted(one.name for one in outside.iterdir()) == ["secret"]
+        assert (outside / "secret").read_text() == "kept\n"
+
+        assert await driver.read("latest") == b"seeded\n"
+        await driver.write("here/made.txt", b"inside")
+        await driver.write("notes", b"noted")
+        assert (work / "sub" / "made.txt").read_bytes() == b"inside"
+        assert (work / "sub" / "notes.txt").read_bytes() == b"noted"
+        # A link at a subdirectory leads to one that is there, or the subdirectory is taken.
+        assert (await driver.derive_subdir("here")).workdir == PurePosixPath(
+            work, "here"
+        )
+        with pytest.raises(EnvError) as taken:
+            await driver.derive_subdir("draft")
+        assert type(taken.value) is EnvError
+        assert not (work / "new").exists()
+        # An absolute path is the flow's own choice, wherever it is.
+        await driver.write(str(outside / "chosen.txt"), b"chosen")
+        assert await driver.read(str(work / "STATUS")) == b"kept\n"
+        assert (outside / "chosen.txt").read_bytes() == b"chosen"
     finally:
         await driver.close()
 

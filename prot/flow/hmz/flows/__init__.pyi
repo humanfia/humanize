@@ -1666,8 +1666,14 @@ class SubdirEnvMixin(Protocol):
     def derive_subdir(self, *, subdir: pathlib.PurePosixPath | str) -> Deriving[Self]:
         """An environment at `subdir` under this workdir, made where missing.
 
+        It is made, with the directories missing above it, inside this environment's
+        workspace, which is the new environment's workspace too: a link on the way is
+        followed as `FilesEnvMixin` says, and a link at `subdir` itself only to a directory
+        that is there.
+
         Raises:
             ValueError: `subdir` is absolute or climbs out of the workdir.
+            EnvPermissionDenied: A link on the way leads out of the workspace.
             EnvError: The directory cannot be made.
         """
 
@@ -1754,19 +1760,34 @@ class BashEnvMixin(ShellEnvMixin, Protocol):
     ) -> ExecResult: ...
 
 class FilesEnvMixin(Protocol):
+    """`path` is relative to the workdir, absolute, or `~/...` under the home directory there.
+
+    A relative path stays inside the environment's workspace: its workdir, or the workspace
+    of the environment `derive_subdir` made it from. Its `.` and `..` are taken as written,
+    a link on the way is followed only while it stays inside -- one with an absolute target
+    only where that names the workspace as its path is written -- and a path that would
+    lead out raises `EnvPermissionDenied`, nothing read or written outside. The workspace is
+    the directory at its path at each call; on a runtime, the one there at the first such
+    call, held open until the environment it is the workspace of -- never one
+    `derive_subdir` made, which shares it -- is released or destroyed and the calls in
+    flight through it have ended, or until that environment is closed or the connection
+    made again; the next such call finds it again. An absolute or `~/...` path is the
+    flow's own choice, followed wherever it leads.
+    """
+
     async def read(self, path: str) -> bytes:
-        """The bytes of the file at `path`, relative to the workdir or absolute.
+        """The bytes of the file at `path`.
 
         Raises:
             EnvFileNotFound: The file is missing.
-            EnvPermissionDenied: It cannot be read.
+            EnvPermissionDenied: It cannot be read, or it leads out of the workspace.
         """
 
     async def write(self, path: str, data: bytes) -> None:
         """Replace the file at `path` whole with `data`, making the directories above it.
 
         Raises:
-            EnvPermissionDenied: It cannot be written.
+            EnvPermissionDenied: It cannot be written, or it leads out of the workspace.
         """
 
 class RewindableEnvMixin(Protocol):
