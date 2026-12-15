@@ -99,13 +99,13 @@ Run `hmz run` or `hmz chat` to see a summary line under each turn: tokens by kin
 
 Pass `--json` to `hmz run` to get token counts in the `result` event of each turn: `tokens` (by model) and `spent` (by kind), with no dollar figure. See [Events and records](/reference/events).
 
-Run `hmz runs usage` to total what chats and epics spent: a table of flows (costliest first), a table of the days something ran, then the total. Each line has the number of epics, cost, output tokens and time working. Chats count under the flow `chat`.
+Run `hmz epic usage` to total what chats and epics spent: a table of flows (costliest first), a table of the days something ran, then the total. Each line has the number of epics, cost, output tokens and time working. Chats count under the flow `chat`.
 
 ```console
-$ hmz runs usage --days 7 --workspace .
+$ hmz epic usage --days 7 --workspace .
 ```
 
-`--days N` sets how many days back to count (1 to 365, default 30), and `--workspace PATH` counts one folder only. Add `--json` for the figures as numbers. See [The hmz command](/reference/cli#hmz-runs).
+`--days N` sets how many days back to count (1 to 365, default 30), and `--workspace PATH` counts one folder only. Add `--json` for the figures as numbers. See [The hmz command](/reference/cli#hmz-epic).
 
 ## Prices {#prices}
 

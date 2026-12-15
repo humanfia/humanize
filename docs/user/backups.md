@@ -102,7 +102,7 @@ Use `hmz backup` to back up, list, and download runs. The daemon does the upload
 
 | Command | What it does |
 | --- | --- |
-| `hmz backup run EPIC` | Backs up one epic now and waits to say how each target went. `EPIC` is an epic's name, as `hmz runs list` prints it. |
+| `hmz backup run EPIC` | Backs up one epic now and waits to say how each target went. `EPIC` is an epic's name, as `hmz epic list` prints it. |
 | `hmz backup run EPIC --to NAME` | Backs it up to this target instead. Repeatable. |
 | `hmz backup list` | Lists the targets: name, URL, branch, policies, and `default` for a default target. |
 | `hmz backup list --target NAME` | Lists the epics and chats the target holds, from every machine: key, status, flow, `here` if this machine holds it, and task. |

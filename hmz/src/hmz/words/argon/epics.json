@@ -1,14 +1,14 @@
 {
  "entries": [
   {
-   "wants": "summary of `hmz epic`: start, follow and steer an epic held by this daemon",
+   "wants": "summary of `hmz epic`: start, follow and steer epics, and list, read back, export and import them",
    "where": "command summary in a --help listing",
-   "text": "start, follow and steer an epic held by this daemon"
+   "text": "start, follow and steer epics, and list, read back, export and import them"
   },
   {
-   "wants": "paragraph for `hmz epic`: An epic is one run of a flow, held by the daemon on a host of its workspace. These commands start one, follow it, say lines to its agents, answer its questions and stop it. Each names the epic by `--workspace` and `--slot`; without them, the epic of the current directory's own host. -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "paragraph for `hmz epic`: An epic is one run of a flow, held by the daemon on a host of its workspace. `start` to `status` act on one host, which `-w` and `--slot` name, the current directory's own without them; `list` to `usage` act on the epics the daemon wrote down. -- keep everything in backticks exactly",
    "where": "paragraph of --help",
-   "text": "An epic is one run of a flow, held by the daemon on a host of its workspace. These commands start one, follow it, say lines to its agents, answer its questions and stop it. Each names the epic by `--workspace` and `--slot`; without them, the epic of the current directory's own host."
+   "text": "An epic is one run of a flow, held by the daemon on a host of its workspace. `start` to `status` act on one host, which `-w` and `--slot` name, the current directory's own without them; `list` to `usage` act on the epics the daemon wrote down."
   },
   {
    "wants": "summary of `hmz epic start`: start an epic on the daemon and return at once",
@@ -56,9 +56,9 @@
    "text": "pick up the epic `hmz run --resume` would: the newest of its line in the workspace"
   },
   {
-   "wants": "the `--resume-from EPIC` argument of `hmz epic start`: pick up this epic, named as `hmz runs list` prints it -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "the `--resume-from EPIC` argument of `hmz epic start`: pick up this epic, named as `hmz epic list` prints it -- keep every `{name}` in braces and everything in backticks exactly",
    "where": "argument description, lower case start, no full stop",
-   "text": "pick up this epic, named as `hmz runs list` prints it"
+   "text": "pick up this epic, named as `hmz epic list` prints it"
   },
   {
    "wants": "the `--backup NAME` argument of `hmz epic start`: a backup target the epic goes to, in place of the defaults",

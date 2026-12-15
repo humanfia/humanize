@@ -167,7 +167,7 @@ COMMANDS = (
                 "targets, and waits to say how each went. Interrupting this command does not "
                 "stop the upload.",
                 args=(
-                    Arg(("epic",), "the epic's name, as `hmz runs list` prints it"),
+                    Arg(("epic",), "the epic's name, as `hmz epic list` prints it"),
                     Arg(
                         ("--to",),
                         "a backup target to upload to, as `hmz backup list` prints it; when not "
@@ -219,7 +219,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("runs.backup", "runs.get"),
-                see=("backup list", "runs show"),
+                see=("backup list", "epic show"),
                 run=_run,
             ),
             Command(
@@ -355,7 +355,7 @@ COMMANDS = (
                     Field("name", "string", "name of the epic or chat downloaded"),
                 ),
                 methods=("backups.epics", "backups.pull"),
-                see=("backup list", "runs import"),
+                see=("backup list", "epic import"),
                 run=_pull,
             ),
         ),

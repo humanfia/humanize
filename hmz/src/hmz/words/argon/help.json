@@ -11,14 +11,9 @@
    "text": "With no command, `hmz` opens the terminal interface in this folder."
   },
   {
-   "wants": "heading over the commands for talking to agents and running flows: chat, run, epic, host",
+   "wants": "heading over the commands for talking to agents and running flows: chat, run, epic, host, backup",
    "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
    "text": "Chats and epics"
-  },
-  {
-   "wants": "heading over the commands for looking back at what was run: runs, backup",
-   "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
-   "text": "Past work and backups"
   },
   {
    "wants": "heading over the commands that set things up: flows, flowverses, workspace, settings, account, nous, runtime",
