@@ -387,7 +387,12 @@ class FlowContext(Protocol):
 
     @property
     def budget(self) -> Budget:
-        """The call's effective budget now: see `Budget`."""
+        """The call's effective budget now: see `Budget`.
+
+        In a resumed epic, a finite `cost` the epic was given is held less what the epics
+        it goes on from spent, so that the line of epics is held to it as one run; `usage`
+        counts this epic's spending alone.
+        """
 
     @property
     def flow(self) -> Flow:
@@ -418,7 +423,11 @@ class FlowState(Protocol):
 
     A value reads back as its JSON round trip, and a resumed call sees the state its
     earlier call had when that epic ended. Every write and deletion is durable before
-    it returns. Mutating a value read does not change the state; assign it again.
+    it returns, or raises `FlowRuntimeError`: once the epic's journal could not be
+    written, or what the epic spent could not be written down, it keeps nothing more,
+    and nothing resumes it from beyond what it kept -- save where its journal could be
+    neither set aside nor emptied, when a resumed call may see the write or deletion
+    that raised. Mutating a value read does not change the state; assign it again.
     A resumable flow called under a non-resumable top call gets a state held for the
     epic only.
 
@@ -598,6 +607,8 @@ class Agent(Protocol):
             OutputSchemaError: No candidate validates as `output_schema`.
             HarnessError: The subclass the harness's failure maps to.
             FlowCancelled: The caller or the epic has ended.
+            FlowRuntimeError: What the epic spent could not be written down after an
+                earlier turn: it takes no further turn.
             asyncio.CancelledError: The awaiting task was cancelled; the harness is
                 interrupted.
         """

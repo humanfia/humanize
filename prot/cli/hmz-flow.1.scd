@@ -107,7 +107,9 @@ daemon.
 	*check*, *setup*: a backup target, *none* for none. Repeatable.
 
 *--resume*
-	*check*: check resuming the newest epic of the flow.
+	*check*: check resuming the epic *hmz run*(1) *--resume* picks up, refused
+	as that would be; under a finite *budget.cost*, the budget answered is that
+	cost less what the epics it goes on from spent.
 
 *-w*, *--workspace* _DIR_
 	The workspace; the current directory by default.

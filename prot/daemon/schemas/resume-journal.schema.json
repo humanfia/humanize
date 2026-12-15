@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:humanize:resume-journal",
+  "title": "resume journal",
+  "description": "One line of a resumable epic's journal, `resume.jsonl` in the epic's directory: what its flow calls kept, which an epic picking it up goes on from. JSON Lines, UTF-8, appended and never rewritten while the run goes; an epic picking it up begins with a copy of it, which it compacts. Every line ends in a newline: a last line without one is what a run was writing as it went, and is no line, as an empty line is. The first line is the header; a journal of no line saved nothing, as one whose records hold no call at the top (`parent` 0) did. After the header, `id` names a call a `call` record before it wrote down, and `parent` is 0 for the call at the top or the id of a call written before; a call is written once. A journal holding anything else -- a line that is no record here, a record out of that order -- cannot be picked up. A `value` is JSON as Python writes it: NaN, Infinity and -Infinity are written as those words. A run that could not write all it had to into its journal puts it aside as `resume.lost`, or, where it cannot, empties it: nothing picks either up. Where it can do neither, the journal is left as it is, and may hold the write or deletion that failed.",
+  "type": "object",
+  "required": ["t"],
+  "oneOf": [
+    {
+      "description": "The header, the first line.",
+      "properties": {"t": {"const": "journal"}, "v": {"const": 1}},
+      "required": ["t", "v"],
+      "additionalProperties": false
+    },
+    {
+      "description": "A flow call: the digest of what it was called with, and how many calls under the same parent with the same digest came before it (seq), which a resumed call is matched by; ref the flow's canonical reference.",
+      "properties": {
+        "t": {"const": "call"},
+        "id": {"type": "integer", "minimum": 1},
+        "parent": {"type": "integer", "minimum": 0},
+        "digest": {"type": "string"},
+        "seq": {"type": "integer", "minimum": 0},
+        "ref": {"type": "string"}
+      },
+      "required": ["t", "id", "parent", "digest", "seq"]
+    },
+    {
+      "description": "A state write of a call.",
+      "properties": {"t": {"const": "set"}, "id": {"type": "integer"}, "key": {"type": "string"}, "value": true},
+      "required": ["t", "id", "key", "value"]
+    },
+    {
+      "description": "A state key a call forgot.",
+      "properties": {"t": {"const": "del"}, "id": {"type": "integer"}, "key": {"type": "string"}},
+      "required": ["t", "id", "key"]
+    },
+    {
+      "description": "A call ended: ok false where it raised.",
+      "properties": {"t": {"const": "end"}, "id": {"type": "integer"}, "ok": {"type": "boolean"}},
+      "required": ["t", "id"]
+    },
+    {
+      "description": "A session a call opened, once its harness named it.",
+      "properties": {
+        "t": {"const": "session"},
+        "id": {"type": "integer"},
+        "role": {"type": ["string", "null"]},
+        "harness": {"type": ["string", "null"]},
+        "model": {"type": ["string", "null"]},
+        "session": {"type": ["string", "null"]}
+      },
+      "required": ["t", "id"]
+    },
+    {
+      "description": "A temporary directory a call made in an environment.",
+      "properties": {
+        "t": {"const": "tmp"},
+        "id": {"type": "integer"},
+        "env": {"type": ["string", "null"]},
+        "kind": {"type": ["string", "null"]},
+        "name": {"type": ["string", "null"]},
+        "chain": {"type": ["string", "null"]},
+        "workdir": {"type": ["string", "null"]}
+      },
+      "required": ["t", "id"]
+    }
+  ]
+}

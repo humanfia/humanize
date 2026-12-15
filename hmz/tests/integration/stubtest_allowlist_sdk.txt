@@ -16,3 +16,6 @@ hmz\.sdk\.Run\.printed
 # The modules `Accounts` and `Runtimes` are written in: the protocol names no module of the
 # SDK but `hmz.sdk`.
 hmz\.sdk\.(accounts|runtimes)(\..+)?
+# Stated by the contract ahead of the SDK that serves them, which the next step of the run
+# chain adds, taking these lines away again.
+hmz\.sdk\.Epics\.(barred|line|liveness)
