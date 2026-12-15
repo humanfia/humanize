@@ -848,6 +848,13 @@
           "schema": {
             "type": "string"
           }
+        },
+        {
+          "name": "version",
+          "description": "The hmz release the runner started with (PEP 440). A missing version (before 0.4.1) or an unreadable one counts as an earlier release.",
+          "schema": {
+            "type": "string"
+          }
         }
       ],
       "result": {
@@ -993,7 +1000,7 @@
     {
       "name": "epic.start",
       "summary": "Start an epic on the host.",
-      "description": "Checks as flows.check does, then starts the epic; answers run (epic number), slot, workspace. Refused 409 while an epic is going or starting (a stopping one does not prevent it), on a chat, exec (after its one epic) or Ai-chan host, and with flows.check's refusal. remember true writes the set-up only once the host took the start.",
+      "description": "Checks as flows.check does, then starts the epic; answers run (epic number), slot, workspace. Refused 409 while an epic is going or starting (a stopping one does not prevent it), on a chat, exec (after its one epic) or Ai-chan host, on a host whose runner reported an earlier release or omitted `version` in `runners.hello`, and with flows.check's refusal. remember true writes the set-up only once the host took the start.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1742,7 +1749,7 @@
     {
       "name": "epic.aside",
       "summary": "Open or ask a side conversation of this frontend.",
-      "description": "Without side: opens a side conversation (on session key, forked where fork and the harness can; or a new session of agent runs) and answers {side: `s<n>`, forked}. With side and prompt: one turn, answering {answer}. A side conversation writes nothing, is seen by no epic, is answered only to this client, and closes with epic.unaside, its client leaving, a new epic starting, or the host closing. Carried out apart from this client's call order.",
+      "description": "Without side: opens a side conversation (on session key, forked where fork and the harness can; or a new session of agent runs) and answers {side: `s<n>`, forked}. 409 with `runs` on a host whose runner reported an earlier release or omitted `version` in `runners.hello`. With side and prompt: one turn, answering {answer}. A side conversation writes nothing, is seen by no epic, is answered only to this client, and closes with epic.unaside, its client leaving, a new epic starting, or the host closing. Carried out apart from this client's call order.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4096,7 +4103,7 @@
     {
       "name": "btw.ask",
       "summary": "Ask a side question.",
-      "description": "The first question to aside opens a side conversation on to (`<agent>/<n>`, else 400) about epic/chat; later ones go on in it. Never reaches the epic or chat. Answers aside, to, question, answer. 409 while it is still answering or after a new epic closed it; 502 for an empty answer; 404 for a session the epic did not open. 409 also for a session in a run or chat that hmz migrate copied as history.",
+      "description": "The first question to aside opens a side conversation on to (`<agent>/<n>`, else 400) about epic/chat; later ones go on in it. Never reaches the epic or chat. Answers aside, to, question, answer. 409 while it is still answering or after a new epic closed it; 502 for an empty answer; 404 for a session the epic did not open. 409 also for a session in a run or chat that hmz migrate copied as history, or when opening a new agent session on a host whose runner reported an earlier release or omitted `version` in `runners.hello`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -10113,7 +10120,7 @@
     {
       "name": "chat.start",
       "summary": "Start a chat on a chat host, or carry one on.",
-      "description": "Starts the host of slot (`chat:` alone = new) without attaching and starts a chat with agent and task as its first message; answers slot and chat (its name). permission defaults to workspace-write (or the recorded one with resume). With resume (a chat name): carries that chat on, task its next turn, or with task `` holds it open waiting; where a host already holds it, that host's slot is answered and nothing is started. Concurrent calls with one resume are serialised. 400 for empty task without resume, no agent, bad permission, worktree with resume, or continuing a copied chat whose working directory hmz migrate left in earlier storage; 404 unknown resume; 409 slot already holding a chat.",
+      "description": "Starts the host of slot (`chat:` alone = new) without attaching and starts a chat with agent and task as its first message; answers slot and chat (its name). permission defaults to workspace-write (or the recorded one with resume). With resume (a chat name): carries that chat on, task its next turn, or with task `` holds it open waiting; where a host already holds it, that host's slot is answered and nothing is started. Concurrent calls with one resume are serialised. 400 for empty task without resume, no agent, bad permission, worktree with resume, or continuing a copied chat whose working directory hmz migrate left in earlier storage; 404 unknown resume; 409 if the slot already holds a chat or the chat would start on a host whose runner reported an earlier release or omitted `version` in `runners.hello`.",
       "paramStructure": "by-name",
       "params": [
         {

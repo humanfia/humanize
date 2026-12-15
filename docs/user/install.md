@@ -138,7 +138,7 @@ To erase your epics, chats, accounts, and installed flows, delete `~/.local/shar
 
 ## Good to know
 
-- After `hmz update`, running epics and chats keep the old release until they end, and `hmz update` tells you so. The daemon moves to the new release once it restarts, without stopping them.
+- After `hmz update`, running epics and chats keep the old release until they end, and `hmz update` tells you so. The daemon moves to the new release once it restarts, without stopping them, except under the Linux login service and when upgrading from a release before 0.4.0: see [The daemon](/user/daemon#update-while-a-daemon-is-running).
 - `hmz update` refuses to update an installation made from a checkout or URL. Update those at their source.
 - `hmz update` only installs full releases, never pre-releases. The app updates to a pre-release only if it is already running one.
 - The app cannot update itself while running from the disk image. Move it to Applications first.
