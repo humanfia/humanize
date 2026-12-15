@@ -21,7 +21,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor import settings
+from hmz import settings
 from hmz.model import machines
 from hmz.model.kinds import ENV_DRIVER_ID
 from hmz.model.machines import (

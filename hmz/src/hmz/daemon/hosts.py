@@ -447,7 +447,7 @@ def _user() -> str:
     """Who is at this end, as a frontend is named for want of a name."""
     import getpass
 
-    from hmz.coganchor import settings
+    from hmz import settings
 
     user = settings.text("name")
     if not user:

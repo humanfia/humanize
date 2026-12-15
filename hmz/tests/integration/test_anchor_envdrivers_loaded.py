@@ -26,7 +26,7 @@ import psutil
 import pytest
 
 import hmz
-from hmz.coganchor import settings
+from hmz import settings
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.flows import (
     CPUEnvMixin,

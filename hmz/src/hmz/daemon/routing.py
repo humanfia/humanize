@@ -157,7 +157,7 @@ class Router:
 
         Those `hmz daemon serve --listen` named are kept whatever the setting says.
         """
-        from hmz.coganchor import settings
+        from hmz import settings
         from hmz.daemon.listening import listener
 
         try:
@@ -573,7 +573,7 @@ def _fetches(*, verses: bool = True) -> None:
 
 def _listened() -> list[str]:
     """The listener specs of the setting `listen`, those that are none left out."""
-    from hmz.coganchor import settings
+    from hmz import settings
     from hmz.daemon.listening import spec
 
     said: object = settings.read().get("listen")

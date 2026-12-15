@@ -784,7 +784,7 @@ class Road:
 
 def reused() -> bool:
     """Whether ssh connections are shared: the setting `ssh_reuse`, on unless it is `false`."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     return settings.switch("ssh_reuse", otherwise=True)
 
