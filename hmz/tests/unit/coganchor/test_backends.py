@@ -336,6 +336,12 @@ def test_reachable_refuses_a_region_that_is_not_a_label() -> None:
     ("said", "status", "fault"),
     [
         ((), 126, "missing"),
+        # A fence bubblewrap left capabilities in is the machine's sandbox.
+        (
+            ("coganchor cog: bubblewrap did not drop the fence's capabilities",),
+            126,
+            "sandboxed",
+        ),
         ((), 127, "missing"),
         ((), -9, "killed"),
         ((), 137, "killed"),

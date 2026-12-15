@@ -3,7 +3,8 @@
 Where this machine has a `bwrap` that starts, a program is run under `--sandbox=bwrap` and is
 held to what the fence grants -- its network included, where the one way out is the proxy,
 reached through the relay `coganchor` carries loopback across the namespace's edge with, and a
-port the program listens on is reached from outside it the same way.
+port the program listens on is reached from outside it the same way. One started by root,
+as in a container, holds no capability.
 """
 
 from __future__ import annotations
@@ -11,6 +12,8 @@ from __future__ import annotations
 import json
 import os
 import select
+import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -20,7 +23,7 @@ from pathlib import Path
 import pytest
 
 from hmz.coganchor import binary
-from hmz.coganchor.fence import BWRAP, NONE, READ, WRITE, Fence, able
+from hmz.coganchor.fence import NONE, READ, WRITE, Fence
 
 
 def _free() -> int:
@@ -43,26 +46,70 @@ def _echoed(sock: socket.socket) -> bytes:
 # ------------------------------------------------------------------- for real, under bwrap
 
 
-def _bwraps(*, net: bool) -> bool:
-    if sys.platform != "linux":
-        return False
-    try:
-        fs, cuts = able(BWRAP)
-    except OSError:
-        return False
-    return cuts if net else fs
-
-
-_bwrapped = pytest.mark.skipif(
-    not _bwraps(net=True), reason="bubblewrap cannot cut the network here"
+#: What coganchor's probe puts a fence up with (`bubblewrap::probe`), before its program.
+_PROBED = (
+    "--ro-bind",
+    "/",
+    "/",
+    "--die-with-parent",
+    "--unshare-pid",
+    "--as-pid-1",
+    "--proc",
+    "/proc",
+    "--cap-drop",
+    "ALL",
 )
 
 
-@pytest.mark.skipif(not _bwraps(net=False), reason="bubblewrap cannot fence paths here")
+def _started(*line: str) -> bool:
+    """Whether `line` exits 0; whatever it leaves in its process group ends with it.
+
+    A bubblewrap that dies putting a fence up can leave the namespace it was making behind,
+    blocked for good: its group is ended before it is collected, while the number is its own.
+    """
+    held = subprocess.Popen(
+        line,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        process_group=0,
+    )
+    os.waitid(os.P_PID, held.pid, os.WEXITED | os.WNOWAIT)
+    os.killpg(held.pid, signal.SIGKILL)
+    return held.wait() == 0
+
+
+def _fenced_here(*, net: bool) -> None:
+    """Skips the test where bubblewrap puts no fence up here, and holds coganchor to it.
+
+    Bubblewrap is asked itself, run as coganchor's probe runs it, cutting the network too where
+    `net`, rather than `internal able`, which answers by putting a fence up around coganchor's
+    own relay: a fault there fails these tests rather than skipping them. Where bubblewrap does
+    put one up, coganchor must say it can.
+    """
+    bwrap = shutil.which("bwrap")
+    if sys.platform != "linux" or bwrap is None:
+        pytest.skip("there is no bubblewrap here")
+    if not _started(bwrap, *_PROBED, *(["--unshare-net"] if net else []), "--", "true"):
+        pytest.skip(
+            f"bubblewrap cannot {'cut the network' if net else 'fence paths'} here"
+        )
+    asked = subprocess.run(
+        [str(binary.here()), "internal", "able", "--sandbox=bwrap"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert asked.returncode == 0, asked.stderr
+    assert json.loads(asked.stdout)["net" if net else "fs"] is True, asked.stdout
+
+
 def test_bubblewrap_shows_only_its_own_processes_and_closes_mount_fds(
     tmp_path: Path,
 ) -> None:
     """Neither a recursive bind of / nor a mount descriptor may expose host procfs."""
+    _fenced_here(net=False)
     fence = Fence(read=("/",), write=("/proc", str(tmp_path)))
     # Inspect the shell from ls so its directory descriptor is not counted.
     script = """
@@ -128,9 +175,8 @@ print(json.dumps(said))
 """
 
 
-@_bwrapped
-@pytest.mark.skipif(sys.platform != "linux", reason="bubblewrap is Linux's")
 def test_a_program_under_bwrap_is_held_to_its_fence(tmp_path: Path) -> None:
+    _fenced_here(net=True)
     work, outside = tmp_path / "work", tmp_path / "outside"
     secret = work / "secret"
     secret.mkdir(parents=True)
@@ -194,9 +240,8 @@ def test_a_program_under_bwrap_is_held_to_its_fence(tmp_path: Path) -> None:
     assert not (outside / "made").exists()
 
 
-@_bwrapped
-@pytest.mark.skipif(sys.platform != "linux", reason="bubblewrap is Linux's")
 def test_a_written_root_keeps_its_devices_under_bwrap(tmp_path: Path) -> None:
+    _fenced_here(net=False)
     work = tmp_path / "work"
     (work / "secret").mkdir(parents=True)
     # The carve-out is what sends a fence that writes `/` to a backend at all.
@@ -231,9 +276,8 @@ def test_a_written_root_keeps_its_devices_under_bwrap(tmp_path: Path) -> None:
     assert done.stdout.strip() == "4", done.stderr
 
 
-@_bwrapped
-@pytest.mark.skipif(sys.platform != "linux", reason="bubblewrap is Linux's")
 def test_a_carve_out_that_is_not_there_is_refused_under_bwrap(tmp_path: Path) -> None:
+    _fenced_here(net=False)
     work = tmp_path / "work"
     work.mkdir()
     fence = Fence.of(
@@ -265,12 +309,11 @@ def test_a_carve_out_that_is_not_there_is_refused_under_bwrap(tmp_path: Path) ->
     assert "not there" in done.stderr
 
 
-@_bwrapped
-@pytest.mark.skipif(sys.platform != "linux", reason="bubblewrap is Linux's")
 def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(
     tmp_path: Path,
 ) -> None:
     """As a CLI that serves itself to its driver (kimi's daemon) is, under bubblewrap."""
+    _fenced_here(net=True)
     work = tmp_path / "work"
     work.mkdir()
     port = _free()
@@ -318,12 +361,11 @@ def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(
         held.wait()
 
 
-@_bwrapped
-@pytest.mark.skipif(sys.platform != "linux", reason="bubblewrap is Linux's")
 def test_a_program_past_a_cut_network_goes_when_its_wrapper_is_killed(
     tmp_path: Path,
 ) -> None:
     """The relay the program is started beneath is no place for it to outlive the wrapper."""
+    _fenced_here(net=True)
     work = tmp_path / "work"
     work.mkdir()
     fence = Fence.of(
@@ -359,3 +401,114 @@ def test_a_program_past_a_cut_network_goes_when_its_wrapper_is_killed(
         ended, _, _ = select.select([held.stdout], [], [], 30)
         assert ended, "the program outlived its wrapper"
         assert held.stdout.read() == b""
+
+
+# ------------------------------------------------------------------------- started by root
+
+
+def _as_root(
+    *argv: str, passing: tuple[int, ...] = ()
+) -> subprocess.CompletedProcess[str]:
+    """`argv` run as uid 0, in a user namespace of its own: root, as a container's is."""
+    return subprocess.run(
+        ["unshare", "--map-root-user", *argv],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+        pass_fds=passing,
+    )
+
+
+def _root_here() -> None:
+    """Skips the test where nothing here can be root in a user namespace of its own."""
+    if sys.platform != "linux" or shutil.which("unshare") is None:
+        pytest.skip("there is no unshare here to be root in a user namespace with")
+    if _as_root("true").returncode != 0:
+        pytest.skip("this machine lends no user namespace to be root in")
+
+
+def _fenced_as_root_here() -> None:
+    """Skips the test where bubblewrap run by root leaves a program capabilities.
+
+    As where a seccomp profile refuses `capset`: bubblewrap is asked itself, run as coganchor's
+    probe runs it. Where it leaves the program none, coganchor must say it can fence there.
+    """
+    _root_here()
+    bwrap = shutil.which("bwrap")
+    if bwrap is None:
+        pytest.skip("there is no bubblewrap here")
+    capless = (
+        "import sys; sys.exit(any(line.startswith('CapEff:') and int(line.split()[1], 16)"
+        " for line in open('/proc/self/status')))"
+    )
+    rooted = ("unshare", "--map-root-user", bwrap, *_PROBED)
+    if not _started(*rooted, "--", sys.executable, "-I", "-c", capless):
+        pytest.skip("bubblewrap run by root here leaves a program its capabilities")
+    asked = _as_root(str(binary.here()), "internal", "able", "--sandbox=bwrap")
+    assert asked.returncode == 0, asked.stderr
+    assert json.loads(asked.stdout)["fs"] is True, asked.stdout
+
+
+def test_a_program_fenced_by_root_holds_no_capabilities() -> None:
+    """A program fenced by root holds no capability.
+
+    Bubblewrap makes no user namespace for a caller of uid 0, and keeps it every capability it
+    is not told to drop.
+    """
+    _fenced_as_root_here()
+    # `/` read and no device granted: bubblewrap before 0.5 cannot mount one over the root's.
+    fence = Fence(read=("/",))
+    said = "import os; print(os.getuid()); print(open('/proc/self/status').read())"
+
+    done = _as_root(
+        str(binary.here()),
+        "internal",
+        "fence",
+        f"--policy={fence.dumps()}",
+        "--sandbox=bwrap",
+        "--",
+        sys.executable,
+        "-I",
+        "-c",
+        said,
+    )
+
+    assert done.returncode == 0, done.stderr
+    uid, *status = done.stdout.splitlines()
+    assert uid == "0"
+    held = dict(line.split(":", 1) for line in status if line.startswith("Cap"))
+    sets = ("CapEff", "CapPrm", "CapInh", "CapAmb")
+    assert {one: int(held[one], 16) for one in sets} == dict.fromkeys(sets, 0)
+
+
+def test_the_relay_starts_nothing_while_it_holds_a_capability() -> None:
+    """The relay starts no program while it holds a capability, and says why on its report.
+
+    Bubblewrap goes on with root's capabilities where dropping them is refused. Root in a user
+    namespace, which holds every capability there, stands in for it.
+    """
+    _root_here()
+    heard, report = os.pipe()
+    try:
+        done = _as_root(
+            str(binary.here()),
+            "internal",
+            "fence",
+            "--report",
+            str(report),
+            "--relay",
+            "--",
+            "sh",
+            "-c",
+            "echo started",
+            passing=(report,),
+        )
+    finally:
+        os.close(report)
+    with os.fdopen(heard, "rb") as said:
+        why = said.read().decode()
+
+    assert done.returncode == 126, done.stderr
+    assert done.stdout == ""
+    assert "the fence's capabilities" in why
