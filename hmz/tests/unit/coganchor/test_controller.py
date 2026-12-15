@@ -91,11 +91,11 @@ class Dialer:
 
 
 def answers(**by_method: Any) -> Callable[[FakePeer, str, dict[str, Any]], Any]:
-    """Answers each method as given, a callable being called; `session.hello` as 1.0.0."""
+    """Answer `session.hello` with the current protocol and other methods as given."""
 
     def answer(peer: FakePeer, method: str, params: dict[str, Any]) -> Any:
         if method == "session.hello":
-            return {"version": "x", "protocol": "2.0.0", "pid": 7}
+            return {"version": "x", "protocol": controller.PROTOCOL, "pid": 7}
         said = by_method.get(method.replace(".", "_"), {})
         return said(peer, params) if callable(said) else said
 
@@ -111,7 +111,7 @@ def test_says_hello_with_its_protocol_and_kind() -> None:
     held, dial = opened()
     assert dial.peer.calls[0] == (
         "session.hello",
-        {"protocol": "2.1.0", "client": {"name": "test", "kind": "daemon"}},
+        {"protocol": "2.2.0", "client": {"name": "test", "kind": "daemon"}},
     )
     assert held.hello["pid"] == 7
 

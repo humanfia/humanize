@@ -382,6 +382,18 @@ def _programs(name: str) -> list[str]:
     return held
 
 
+def _protected(
+    fence: Fence, *, supervised: bool = False
+) -> tuple[Fence, dict[str, str]]:
+    """Refuse a turn whose private stores cannot be located."""
+    try:
+        return fence.protection(supervised=supervised)
+    except OSError as why:
+        raise Unfenced(
+            f"cannot exclude Humanize's stores from the fence: {why}"
+        ) from why
+
+
 def _ready(fence: Fence) -> None:
     """Makes the directories a fence lets be written, where they are not there yet.
 
@@ -915,7 +927,9 @@ class AgentBase(ABC):
                 "it does not enforce it natively, and fencing it from outside needs "
                 f"{needs(net=not rest.online)}"
             )
-        if (rest.keep or rest.deny) and sys.platform != "darwin":
+        if not (rest.keep or rest.deny) or sys.platform == "darwin":
+            _protected(rest)
+        else:
             # Landlock holds a carve-out only by granting what is around it, which needs
             # every directory above it listed; bubblewrap only by mounting over it, which
             # needs it there. Asked now rather than where a turn is spawned.
@@ -987,8 +1001,10 @@ class AgentBase(ABC):
                 )
             )
 
-    def _reached(self, anchor: AnchorConfig, fence: Fence) -> None:
-        """Refuses a target that cannot fence the commands run on it, asked once per target.
+    def _reached(
+        self, anchor: AnchorConfig, fence: Fence, *, writes: bool = False
+    ) -> dict[str, str]:
+        """Check the target can fence commands and optionally ask about requested writes.
 
         The target reports its own capabilities at the handshake. It needs Landlock or
         bubblewrap on Linux, or Seatbelt on a Mac. A target running a version from
@@ -998,6 +1014,7 @@ class AgentBase(ABC):
         Args:
           anchor: What reaches it.
           fence: What the agent is held to.
+          writes: Also ask which requested writes the target would withdraw.
 
         Raises:
           Unfenced: If it cannot.
@@ -1009,9 +1026,24 @@ class AgentBase(ABC):
 
         net = not fence.online
         key = (anchor.target, net)
-        if key in _FENCING:
-            return
-        if not hello_fences(check(anchor), net=net):
+        if writes:
+            # The capability is per machine. Only the target knows where
+            # this session's real workdir lies relative to its own stores.
+            from hmz.coganchor import controller
+
+            target, workspace, real = anchor.exported()
+            with contextlib.closing(controller.connect("worker")) as held:
+                answer = held.targets_check(
+                    target.describe(),
+                    exports=[{"virtual": workspace, "real": real}],
+                    token=anchor.token,
+                    fence={"rules": fence.drawn, "online": fence.online},
+                )
+        elif key in _FENCING:
+            return {}
+        else:
+            answer = check(anchor)
+        if not hello_fences(answer, net=net):
             raise Unfenced(
                 f"{self._id}: {anchor.target} cannot fence the commands the agent runs "
                 "there: it needs Seatbelt on a Mac, or Landlock (Linux 6.2 or later, not "
@@ -1025,6 +1057,7 @@ class AgentBase(ABC):
                 "everything, or run it where it can be fenced"
             )
         _FENCING.add(key)
+        return answer.get("readonly", {})
 
     def natively(self, fence: Fence) -> Fence:
         """What is left of a fence once this agent's CLI has enforced its own part of it.
@@ -1091,12 +1124,25 @@ class AgentBase(ABC):
         """
         return fence
 
+    def _readonly(self) -> dict[str, str]:
+        """Requested writes lost to Landlock, with the store behind each."""
+        fence = self._config.fence
+        if fence is None or fence.open or not fence.requested:
+            return {}
+        anchor = self.anchor
+        if anchor is None:
+            return _protected(self.natively(fence))[1]
+        withdrawn = self._reached(anchor, fence, writes=True)
+        if not anchor.native:
+            withdrawn.update(_protected(fence, supervised=True)[1])
+        return withdrawn
+
     def fenced(self) -> Fence | None:
         """The whole of what this agent's processes may reach, or None for no fence at all.
 
         :attr:`AgentConfig.fence <hmz.coganchor.agents.config.AgentConfig.fence>`, widened by
         what the agent itself needs whatever the rules are: the CLI's own state and home to
-        write, the directory its sessions are kept in, the account's directory and the hosts
+        write, the directory its sessions are kept in, the account's credential files and the hosts
         its model and sign-in are at -- read off the account it is on now, which a step down
         its chain changes -- and the skills it is given, to read. On a Mac, the login keychain
         to write besides, which is where a CLI there keeps its sign-in. With the scratch directory
@@ -1120,15 +1166,14 @@ class AgentBase(ABC):
 
         from hmz.coganchor import backends, homes, providers, statepaths
 
+        # A native sandbox explicitly chosen in place of our fence stays native.
+        outside = not self.natively(fence).open
         environ = self._environ()
         profile = backends.named(self.backend)
         writes: list[str | os.PathLike[str]] = [
             os.path.expanduser(one)  # noqa: PTH111 -- a string, as a fence holds it
             for one in statepaths.profile_for(self.backend).state_paths
         ]
-        # Its own backend's directory of the sessions kept, not every agent's.
-        if (keeps := self.keeps) is not None:
-            writes.append(keeps / (profile.name if profile else self.backend))
         hosts: tuple[str, ...] = ()
         if profile is not None:
             # Only for a backend that has a home: one whose home is not known -- a CLI somebody
@@ -1154,8 +1199,20 @@ class AgentBase(ABC):
             hosts = backends.reachable(
                 profile, providers.composed(self.provider, profile)
             )
-        if (provider := self.provider) is not None:
-            writes.append(providers.at(provider))
+        reads = [one.at for one in self._loads]
+        # A native turn has its own sessions and projected credentials on the
+        # target. Never rebase a local store grant under that machine's home.
+        anchor = self._anchor or getattr(self._config.machine, "anchor", None)
+        if anchor is None or not anchor.native:
+            if (keeps := self.keeps) is not None:
+                writes.append(keeps / (profile.name if profile else self.backend))
+            if (provider := self.provider) is not None:
+                try:
+                    reading, writing = providers.grants(provider)
+                except OSError as why:
+                    raise Unfenced(f"cannot fence the selected sign-in: {why}") from why
+                reads.extend(reading)
+                writes.extend(writing)
         if sys.platform == "darwin":
             # Where a CLI on a Mac keeps its sign-in rather than in a file of its own: Claude
             # Code's is an item of the login keychain, and a token refreshed there is written
@@ -1169,14 +1226,17 @@ class AgentBase(ABC):
                     self._scratch = tempfile.mkdtemp(prefix="hmz.")
                     self._sweeping.append(weakref.finalize(self, _swept, self._scratch))
                 tmp = self._scratch
-        return replace(
+        fence = replace(
             fence.granting(
-                read=[one.at for one in self._loads],
+                read=reads,
                 write=writes,
                 hosts=hosts,
             ),
             tmp=tmp,
         )
+        if outside and (anchor is None or not anchor.native):
+            fence, _ = _protected(fence, supervised=self._config.machine is not None)
+        return fence
 
     def _thinks(self, effort: str) -> None:
         """Refuses a rung this backend has no word for, wherever the rung arrives.

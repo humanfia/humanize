@@ -13,13 +13,14 @@ Agents never ask for approval. Instead, the sandbox enforces the agent's [permis
 
 ## What the fence holds
 
-Every agent with a restricted permission runs inside a fence in both chats and flows. Only **Full access** with the network on, and no path rule that takes anything back, runs without a fence.
+Humanize normally fences restricted agents in both chats and flows. **Full access** with the network on and no restrictions runs without a fence. You can also opt into [Codex's own sandbox](#let-codex-use-its-own-sandbox).
 
 - The fence holds the agent CLI and its entire process tree, including any scripts the agent writes and runs. The machine's cog, the one process that starts every agent turn on it, puts up each turn's own fence around that turn's CLI and stays outside them all, serving each fence's one proxy out where the network is cut. When the CLI runs as a named account on Linux, the cog also answers that turn's credential paths, and whatever the CLI left running when it exits, even in a session of its own, ends with the turn.
-- Each path is held to what the permission allows: write, read, or nothing.
-- Under Landlock, the fence holds what files contain and which files a folder holds, not their metadata. A process can still change the mode, owner, times and extended attributes (`chmod`, `chown`, `utime`, `setxattr`) of a path it may only read or not reach, wherever your user account may, and can still read a denied path's metadata, such as its size and times. Bubblewrap refuses those changes.
-- The agent can always read files needed to start programs (system programs, libraries, certificates). It can always write its own settings and sign-in, its sessions, devices, and its own scratch directory (`TMPDIR`).
-- When the permission lets the agent write its workdir, it can also write `/tmp` and `/var/tmp`.
+- For each path, the permission allows reading and writing, reading alone or neither. Landlock protects file contents and directory entries. Wherever your user account has permission, a process can still read metadata such as size and times, and change the mode, owner, times and extended attributes (`chmod`, `chown`, `utime`, `setxattr`), even on read-only or denied paths. Bubblewrap blocks these changes to the underlying files.
+- Each machine excludes its own Humanize data, settings, cache and machine directories, old Humanize home, prompt history, saved LiteLLM conversations and mirror records from broader grants. This includes the daemon's `secrets.json`, the saved secrets in `settings.toml` and the web sign-in page `web-<port>.html`. The CLI gets access to the selected sign-in and the paths needed for this session. The default fence still lets the agent read other CLIs' homes and the rest of the filesystem your user can read.
+- Humanize judges each grant and carve-out where its symbolic links lead, because that is where the fence applies it. It refuses a grant of a private store itself, a grant that leads to one and a grant that leads into one from outside it. A deeper grant named inside a store can open a path inside it. Check the workdir and any extra path rules you give a role, including links an agent could have left in a directory it could write.
+- The agent can always read files needed to start programs (system programs, libraries, certificates). It can write its own state, sessions, devices and private scratch directory (`TMPDIR`). A [named account](/user/accounts#what-a-turn-can-change) grants access to its sign-in files for the turn.
+- A writable workdir also grants writes to `/tmp`, `/var/tmp` and the original `TMPDIR`, subject to [Landlock's limits](#how-exclusions-affect-directories).
 - Humanize never runs an agent with wider access than its permission. If the machine cannot put the fence up, Humanize refuses the session before its first turn.
 
 ## See a refusal
@@ -46,10 +47,35 @@ Run `hmz exec` to see the same turn printed in the terminal. This project flow h
 | Linux | Landlock, with seccomp | kernel 6.2 or later with Landlock enabled; kernel 6.7 or later to cut the network; kernel 6.12 or later to scope signals and abstract Unix sockets |
 | Linux | bubblewrap | bubblewrap 0.2.0 or later with permission to create a private PID namespace and mount a fresh `/proc`, plus a private network namespace to cut the network |
 
-On Linux, Humanize uses Landlock when it can enforce the permission, and bubblewrap otherwise. Before kernel 6.2, Landlock cannot stop a process from emptying a file it may only read, so on those kernels Humanize fences with bubblewrap, or refuses the session if bubblewrap is unavailable there.
-Each bubblewrap fence sees only its own processes in `/proc`. If the machine blocks the new mount,
-bubblewrap is unavailable. With `auto`, the session can run only if Landlock can enforce the
-permission. With `bwrap` pinned, Humanize refuses the session.
+On Linux, `auto` normally uses Landlock. Humanize requires Landlock ABI 3 (Linux 6.2 or later) because earlier versions cannot prevent a process from truncating a read-only file. If Landlock cannot enforce the permission, `auto` uses bubblewrap where available and otherwise refuses the session.
+
+Each bubblewrap fence gets a private PID namespace and a fresh `/proc` that shows only its own processes. If the machine blocks either, `auto` can use only Landlock and a pinned `bwrap` refuses the session.
+
+**When a requested write contains a protected store**, `auto` chooses bubblewrap if it can hold the fence. This includes the workdir, a rule granting `~` and a grant of `/` under fenced **Full access**. A network cut or a narrower path rule can fence **Full access**. When only Landlock can hold the fence or you pin `landlock`, Humanize names the lost writes and the stores responsible once per session. Start in a project subdirectory, narrow the rules or use bubblewrap.
+
+Landlock must list every directory above a protected store to grant the accessible entries around it. If it cannot, `auto` checks whether bubblewrap can hold this fence. A refusal names the directory and tells you whether bubblewrap was unavailable or failed to set up the fence. If you pinned Landlock, try bubblewrap.
+
+### How exclusions affect directories
+
+Landlock grants access to the existing siblings along the path to each exclusion. The agent can pass through the parent directories by name. It cannot list those parents, create entries directly in them or reach entries added directly to them after launch. This includes entries mounted on demand after launch, such as home directories on autofs. A sibling directory granted as a whole still includes new files inside it.
+
+With the default locations, this can affect `/`, the directories leading to your home, `~`, `~/.config`, `~/.cache`, `~/.local`, `~/.local/share` and `~/.local/state`. Custom XDG locations move the affected paths. The machine directory also affects its parent, usually `$XDG_RUNTIME_DIR` or the system temporary directory. The same applies to a custom `TMPDIR`.
+
+The fence hides Humanize's cache at `$XDG_CACHE_HOME/hmz` (normally `~/.cache/hmz`), including unpacked flows and driver dependencies. On a target the fence also protects a separate cache for a shipped `coganchor` if the target user owns it, nobody else can write it and it is neither `/` nor that user's home. A turn can still read that executable and any skills selected from an unpacked flow.
+
+The fence hides the whole state directory, including `$XDG_STATE_HOME/hmz/envs` (normally `~/.local/state/hmz/envs`). An agent can use a clone, worktree or scratch directory there as its own workdir. Knowing another environment's path gives it no access to that environment.
+
+**Landlock withdraws a write grant that contains a protected path**, or leads through a link to a directory that does. This also stops edits to existing entries that relied on that grant. For example, a workspace-write turn loses the shared `/tmp` write grant whenever your user already owns a machine directory at `/tmp/hmz-<uid>`, even if this instance uses `$XDG_RUNTIME_DIR/hmz`. Each temporary directory that contains such a store loses its own grant. The agent can still write its private `$TMPDIR`, an unaffected `/var/tmp` and an independently granted workdir below `/tmp`. A shared temporary directory alone does not trigger a backend switch or a workdir notice. Bubblewrap and Seatbelt keep the containing directory writable.
+
+Seatbelt denies paths by name, even before they exist. Bubblewrap masks entire store directories so newly created files stay hidden. Humanize may create missing directories privately for these mounts. It reserves missing legacy stores (`~/.hmz`, `$HUMANIZE_HOME` and old caches) only under writable grants, and only if your user owns or can write the nearest existing parent directory. If permissions or a read-only filesystem prevent a reservation, bubblewrap skips the missing store only if the fenced program cannot create it either. Otherwise Humanize refuses the fence and names the path. Landlock and bubblewrap skip missing legacy stores under read-only grants, so a store created later by another process may become readable. Migration ignores empty reservations.
+
+Bubblewrap pins writable directories above a mask so the program cannot rename or remove them, including directories it writes through a link. It cannot pin a symbolic link. Under a writable grant, Humanize refuses a link on the way to a store if you own its parent directory or can write there. Even if you remove write permission from your home, its owner can restore it and replace a linked `~/.config`. Use a narrower write rule or Landlock where available. A system link is allowed when you neither own nor can write its parent. A path you carve out of a grant with a read-only or deny rule must already exist under bubblewrap.
+
+The fence covers the active machine directory and other existing directories owned by your user at login and temporary locations. It skips links and directories belonging to others. An SDK private daemon also protects the user's original machine store.
+
+If a fallback machine directory is missing when a turn starts, the fence does not protect it during that turn. A later `hmz` may use it if it was created during the turn. On each machine where Humanize or its anchor runs, use the same `XDG_RUNTIME_DIR` for every invocation. Set it to the absolute path of an existing private directory you own.
+
+On macOS the fence covers the app's `ai.humanfia.hmz` directories in `~/Library/Application Support`, `~/Library/WebKit` and `~/Library/Caches`. On Windows, the app's web view stores saved daemons and their secrets in `%LOCALAPPDATA%\ai.humanfia.hmz\EBWebView`. The app's `%APPDATA%\ai.humanfia.hmz\config.json` names the `hmz` it runs and holds no secrets. A fence inside WSL cannot locate either store. Other browsers' profiles and any unofficial Linux web view storage may expose saved daemon secrets if accessible.
 
 Each bubblewrap fence also drops every capability, so the agent and the commands it runs hold
 none, even when Humanize runs as root, as it does in some containers. If Humanize runs as root
@@ -79,7 +105,7 @@ backend = "bwrap"
 
 | Value | Meaning |
 | --- | --- |
-| `auto` | Landlock where it can hold the permission, bubblewrap otherwise. The default |
+| `auto` | Prefer Landlock unless bubblewrap is needed to hold the fence or preserve a requested write. The default |
 | `landlock` | Landlock only |
 | `bwrap` | bubblewrap only |
 
@@ -95,7 +121,7 @@ native = ["codex"]
 ```
 
 ::: warning
-This is a trade, not a default. Codex's sandbox limits what the commands it runs may write and whether they reach the network. It does not limit Codex itself, the MCP servers and hooks it starts, or what anything reads.
+When `sandbox.native` replaces the Humanize fence, the exclusions for stored accounts, daemon secrets, run records and Humanize's cache do not apply. Codex's sandbox limits what the commands it runs may write and whether they reach the network. It does not limit Codex itself, the MCP servers and hooks it starts, or what anything reads.
 :::
 
 Humanize honors only `codex` and fences any other name in the list as usual. Codex still runs in the Humanize fence when the permission takes a path back under a wider rule, when Codex's sandbox cannot start on this machine, when the work is on another machine, or when a flow checks each permission request. When Codex uses its own sandbox, its session shows a notice, once per agent, starting with `codex: held to its permission by Codex's own sandbox`.
@@ -130,6 +156,10 @@ Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`
 
 ## Good to know
 
+- Until a later change isolates CLI homes, a [named account](/user/accounts#what-a-turn-can-change) can expose settings to later turns. Replacing a refreshable credential can grant its whole parent directory. Claude subscription and Pi accounts grant writes to `home/`, including Claude's `home/.claude.json` and Pi's `home/auth.json`. Claude's `config/anthropic/` is writable in full where granted. Cursor's stored `cli-config.json` is readable.
+- OpenCode and MiMo Code get read-only access to a stored `auth.json` containing only API keys.
+  With OAuth, a turn can write the whole file to refresh tokens. OpenCode cannot persist
+  DigitalOcean router cache updates in a read-only `auth.json`.
 - A process can connect to a Unix socket reached by its path, such as a container daemon or
   session bus, and macOS processes can reach Mach services. An agent can ask those listening
   processes to act on its behalf.
@@ -144,8 +174,8 @@ Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`
 - When a program under bubblewrap exits, any processes it left running die with it.
   This includes background jobs started by a command on an anchor.
 - A refused session fails with `HarnessSandboxed` and names what the machine lacks. Humanize never retries it on the same nous. A turn where the CLI itself is blocked from a required host fails as `fenced`.
-- On Linux, bubblewrap refuses the session when a denied path under a wider rule does not exist yet or lies inside its private `/proc`.
-- Inside a container that forbids process tracing, or when Yama's `ptrace_scope` is 2 or 3, Landlock cannot cut the network. Bubblewrap can, where it can mount its own `/proc`.
+- Bubblewrap refuses a carve-out inside its private `/proc`, including a path that resolves there through a link. A rule on `/proc` itself applies to the private mount.
+- Inside a container that forbids process tracing, or when Yama's `ptrace_scope` is 2 or 3, Landlock cannot cut the network. Bubblewrap can if it can create the required namespaces and mount its own `/proc`.
 - On Linux, [Ai-chan](/user/ai-chan) requires bubblewrap. If Humanize selects Landlock, it refuses her with a message to set `sandbox.backend` to `bwrap`.
 - Calling a model directly through `litellm` uses no CLI, so nothing is fenced.
 - For unexplained refusals, see [Troubleshooting](/user/troubleshooting).

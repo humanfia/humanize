@@ -1026,13 +1026,39 @@ class Permission:
     `preset` expands to `read_only("/")`; `read_only("/"), allow(".")`; or
     `allow("/")`. `network` governs all network access, the harness's own web tools
     included, independently of the rules. On top of the rules, hmz always grants the
-    harness its own state, sign-in and temporary files, and where `.` is writable also
-    `/tmp`, `/var/tmp` and `$TMPDIR`; between such a grant and a rule the deeper path
-    decides, and for one path the more permissive. A session never runs wider than
-    its permission: one that cannot be held to it raises `HarnessSandboxed`. Under
-    Landlock on Linux, metadata is not held: a path the session may not write can
-    still have its mode, owner, times and extended attributes changed, and one it may
-    not reach its metadata read, as far as the harness user may.
+    harness its own state, sign-in and temporary files. A writable `.` also grants
+    writes to `/tmp`, `/var/tmp` and `$TMPDIR` subject to the exclusions below.
+    The deeper path decides, and for one path the more permissive. On each
+    machine a fence excludes Humanize's credential stores, daemon secrets, web
+    admission page, client registry, macOS desktop stores, run records and cache.
+    The selected sign-in and session's own paths remain available, including a
+    directory needed for token replacement or locking. These exclusions do not
+    apply when `sandbox.native` replaces the fence with the harness's sandbox.
+
+    Landlock requires ABI 3 or later to protect file contents against truncation.
+    Even on read-only or denied paths, a session can read metadata and change
+    mode, owner, times and extended attributes where the harness user can.
+    Bubblewrap requires a private PID namespace and a fresh `/proc` mount.
+
+    A network cut or path restriction also fences Full access. Linux `auto`
+    prefers bubblewrap when a requested write (including `.`, `~` or `/`) would
+    be withdrawn or Landlock cannot list a required directory. If bubblewrap
+    cannot hold the fence or Landlock is pinned, hmz names lost writes and their
+    stores once per session and suggests a narrower rule, a different workdir
+    or bubblewrap. An unlistable directory then causes refusal with its path.
+
+    Bubblewrap and Seatbelt keep a containing write grant. Landlock withdraws
+    each write grant containing a protected path, including a temporary directory
+    holding any existing machine directory of the user. The agent's own
+    `TMPDIR`, unaffected temporary directories and independent grants below
+    the withdrawn write stay writable.
+    Landlock grants existing siblings along each path to an exclusion. The program
+    can traverse those ancestors but cannot list them, add entries there or reach
+    entries added there after launch, including later automounts. With the
+    default stores these can include `/`, `~`, `~/.config`, `~/.cache`, `~/.local`,
+    `~/.local/share`, `~/.local/state` and the parent of the machine directory.
+    A session never runs wider than its permission. If the fence cannot be
+    enforced, hmz raises `HarnessSandboxed`.
 
     Raises:
         ValueError: `preset` is not in `PRESETS`.

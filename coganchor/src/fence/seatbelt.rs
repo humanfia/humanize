@@ -11,10 +11,12 @@
 //! may take no lock one of them held, which compiling a profile takes.
 //!
 //! Paths are named as the kernel resolves them: `/tmp` is `/private/tmp` to Seatbelt. A path
-//! read is granted as given and as it resolves; a path written as given only -- it is what the
-//! fence reached, every link on the way already followed, and resolved again here it would
-//! follow a link put there since. Nor may a link be put at one, nor a directory written be
-//! taken from its name. Metadata is readable everywhere, as is `/` itself.
+//! read is granted as the fence names it -- the protection names where each one led as it was
+//! judged ([`crate::fence::Fence::prepared`]), and resolved again here it would follow a link
+//! changed since; a path written as given too -- it is what the fence reached, every link on
+//! the way already followed. Nor may a link be put at one, nor a directory written be taken
+//! from its name. A carve-out is named as given and as it resolves, which can only deny more.
+//! Metadata is readable everywhere, as is `/` itself.
 //!
 //! Where the network is cut the profile says only as near as Seatbelt can: a host is
 //! `localhost` or `*`, and a Mach service that reaches the network for whoever asks is a way
@@ -93,7 +95,7 @@ pub fn rules(
             })
             .collect()
     };
-    let reading = named(read, "R", true);
+    let reading = named(read, "R", false);
     let writing = named(write, "W", false);
     let mut lines: Vec<String> = vec![
         "(version 1)".into(),
@@ -164,7 +166,7 @@ fn carved(
         .map(|one| (one.clone(), 0, DENY))
         .chain(keep.iter().map(|one| (one.clone(), 0, KEEP)))
         .chain(
-            held(read, true)
+            held(read, false)
                 .into_iter()
                 .filter(|one| beneath(one))
                 .map(|one| (one, 1, READ)),

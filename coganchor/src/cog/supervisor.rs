@@ -944,6 +944,7 @@ impl Running {
                 client: self.client.as_deref(),
                 net: self.net.as_ref(),
                 writes: self.options.writes,
+                walls: self.options.walls.as_ref(),
             };
             self.dispatcher.dispatch(&memory, &session, &mut call)
         };
@@ -1409,6 +1410,7 @@ struct LiveSession<'a> {
     client: Option<&'a RemoteClient>,
     net: Option<&'a NetProxy>,
     writes: bool,
+    walls: Option<&'a Walls>,
 }
 
 fn local(path: &str) -> PathBuf {
@@ -1452,14 +1454,23 @@ impl Session for LiveSession<'_> {
             Place::Local => None,
         }
     }
-    fn under_mirror(&self, path: &str) -> bool {
-        self.mirror_operand(path).is_some()
+    fn may_copy(&self, path: &str, write: bool) -> bool {
+        self.mirror_operand(path).is_none()
+            && self.walls.is_none_or(|walls| {
+                Path::new(path).starts_with(&walls.tmp) || walls.fence.allows(path, write)
+            })
     }
     fn make_parents(&self, path: &str) -> bool {
         let made = match self.mirror_operand(path) {
             Some((shadow, at)) => at
                 .parent()
                 .map_or(Ok(()), |parent| shadow.make_directory(parent).map(drop)),
+            None if self
+                .walls
+                .is_some_and(|walls| !walls.fence.allows(path, true)) =>
+            {
+                return false;
+            }
             None => policy::parents(path),
         };
         match made {

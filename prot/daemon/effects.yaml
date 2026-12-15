@@ -28,6 +28,9 @@ filesystem:
     - ${HOME}/Library/{Application Support,Logs,WebKit,Caches}/ai.humanfia.humanize/
     - ${HOME}/Library/Application Support/ai.humanfia.humanize/**
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/
+    - ${HOME}/Library/Application Support/ai.humanfia.hmz/config.json  # metadata for the fence
+    - ${HOME}/Library/{WebKit,Caches}/ai.humanfia.hmz/  # likewise
+    - "{sdk:original-tmpdir}/hmz-{uid}/"  # ownership check before excluding the SDK caller's machine store
     - ${TMPDIR}/hmz-????????/
     - ${TMPDIR}/humanize-{uid}/nofolder/
     - ${XDG_CONFIG_HOME}/hmz/**

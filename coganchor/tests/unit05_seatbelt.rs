@@ -18,8 +18,9 @@ fn profile_text_matches_the_python() {
     let link = format!("{base}/link");
     std::os::unix::fs::symlink(&real, &link).unwrap();
 
+    // A read is granted as named: where a link leads is granted where the fence names it.
     let (text, params) = rules(
-        &strings(&[&link, "/nonexistent//a/./x/..", &format!("{link}/")]),
+        &strings(&[&link, "/nonexistent//a/./x/..", &format!("{link}/"), &real]),
         &strings(&["/w/one", "/w/one/", "/w/two"]),
         &[],
         &[],
@@ -50,8 +51,8 @@ fn profile_text_matches_the_python() {
     );
     let want = vec![
         ("R0".to_owned(), link.clone()),
-        ("R1".to_owned(), real.clone()),
-        ("R2".to_owned(), "/nonexistent/a".to_owned()),
+        ("R1".to_owned(), "/nonexistent/a".to_owned()),
+        ("R2".to_owned(), real.clone()),
         ("W0".to_owned(), "/w/one".to_owned()),
         ("W1".to_owned(), "/w/two".to_owned()),
     ];

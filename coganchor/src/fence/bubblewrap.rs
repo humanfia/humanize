@@ -15,8 +15,10 @@
 //! it lies beneath and before any grant at its own depth: read-only where it may be read, and
 //! an empty read-only directory or an empty file where it may not be reached. What it writes
 //! is mounted from the descriptor [`Fence::reached`] held it by, never from its name again, so
-//! that what is mounted is what was checked. A link on the way to a granted path is made again
-//! in the root, where no directory mounted from this machine already holds it.
+//! that what is mounted is what was checked. What it reads or carves out is mounted only at a
+//! path that leads to itself, the protection naming where every other path led as it was
+//! judged. A link on the way to a granted path is made again in the root, where no directory
+//! mounted from this machine already holds it.
 //!
 //! Each fence has its own PID namespace and procfs. The relay runs as PID 1 so that it
 //! can pass signals on to the program and collect orphans. The wrapper outside waits for
@@ -124,8 +126,7 @@ fn probe(net: bool) -> Result<(), Option<String>> {
         ))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .process_group(0);
+        .stderr(std::process::Stdio::null());
     // SAFETY: fcntl is async-signal-safe.
     unsafe {
         line.pre_exec(move || {
@@ -136,24 +137,7 @@ fn probe(net: bool) -> Result<(), Option<String>> {
             Ok(())
         });
     }
-    let ran = {
-        let _forking = crate::fence::seat::forking();
-        line.spawn()
-    }
-    .and_then(|mut child| {
-        use nix::errno::Errno;
-        use nix::sys::signal::{Signal, killpg};
-        use nix::sys::wait::{Id, WaitPidFlag, waitid};
-
-        // What bubblewrap left in its group ends with it -- one that dies putting a fence up
-        // can leave the namespace it was making behind, blocked for good -- before it is
-        // collected, while the group's number is still its own.
-        let pid = nix::unistd::Pid::from_raw(child.id() as libc::pid_t);
-        let ended = WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT;
-        while waitid(Id::Pid(pid), ended) == Err(Errno::EINTR) {}
-        let _ = killpg(pid, Signal::SIGKILL);
-        child.wait()
-    });
+    let ran = ended(&mut line);
     drop(report);
     let why =
         refusal(heard).map_err(|why| Some(format!("cannot read what the relay said: {why}")))?;
@@ -169,6 +153,30 @@ fn probe(net: bool) -> Result<(), Option<String>> {
 #[cfg(not(target_os = "linux"))]
 fn probe(_: bool) -> Result<(), Option<String>> {
     Err(None)
+}
+
+/// Runs a probe of bubblewrap to its end in a process group of its own. What bubblewrap left
+/// in its group ends with it -- one that dies putting a fence up can leave the namespace it was
+/// making behind, blocked for good -- before it is collected, while the group's number is
+/// still its own.
+#[cfg(target_os = "linux")]
+fn ended(line: &mut std::process::Command) -> io::Result<std::process::ExitStatus> {
+    use std::os::unix::process::CommandExt;
+
+    use nix::errno::Errno;
+    use nix::sys::signal::{Signal, killpg};
+    use nix::sys::wait::{Id, WaitPidFlag, waitid};
+
+    line.process_group(0);
+    let mut child = {
+        let _forking = crate::fence::seat::forking();
+        line.spawn()?
+    };
+    let pid = nix::unistd::Pid::from_raw(child.id() as libc::pid_t);
+    let ended = WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT;
+    while waitid(Id::Pid(pid), ended) == Err(Errno::EINTR) {}
+    let _ = killpg(pid, Signal::SIGKILL);
+    child.wait()
 }
 
 /// The relay, as bubblewrap is told to start it: `relay` saying why it starts nothing on
@@ -217,23 +225,175 @@ fn refusal(heard: std::os::fd::OwnedFd) -> io::Result<String> {
     }
 }
 
-/// Refuse a missing carve-out, or one whose host path cannot name the same entry in
-/// the private procfs. Access to /proc itself is set on the new mount.
+/// Check exactly the pins used at launch, without keeping the descriptors. The scratch, made
+/// as the fence is put up, holds no store.
 pub fn carves(fence: &Fence) -> io::Result<()> {
-    for path in fence.keep.iter().chain(&fence.deny) {
-        if path != PROC && (under(path, PROC) || real(path).is_some_and(|at| under(&at, PROC))) {
-            return Err(io::Error::other(format!(
-                "{path}: bubblewrap cannot carve out a path inside its private /proc"
-            )));
+    let checked = Fence {
+        tmp: String::new(),
+        ..fence.clone()
+    };
+    pin(&checked, &mut written(&checked)?)
+}
+
+/// What a fence writes, reached as bubblewrap mounts it: each path where it leads, through no
+/// link a fenced program could have made, held by a descriptor. Never procfs, whose explicit
+/// host PIDs mean nothing inside.
+fn written(fence: &Fence) -> io::Result<Vec<(String, Option<std::os::fd::OwnedFd>)>> {
+    let writes: Vec<String> = fence
+        .write
+        .iter()
+        .filter(|path| !under(path, PROC))
+        .cloned()
+        .collect();
+    fence.reached(Some(&writes))
+}
+
+/// Whether a fenced program can change `path`: a fence writes it as it is named, or as its
+/// writes lead (`led`, the fence with each write where it led), which is where bubblewrap
+/// mounts them.
+fn changes(fence: &Fence, led: &Fence, path: &str) -> bool {
+    [fence, led]
+        .iter()
+        .any(|one| one.allows(path, true) || (!one.tmp.is_empty() && under(path, &one.tmp)))
+}
+
+/// A mount pins only its own name. Also pin writable parents on both
+/// sides of each link so an ancestor cannot be renamed over the mask.
+/// `reached` is what the fence writes, as [`written`] reached it.
+fn pin(fence: &Fence, reached: &mut Vec<(String, Option<std::os::fd::OwnedFd>)>) -> io::Result<()> {
+    let led = Fence {
+        write: reached.iter().map(|(at, _)| at.clone()).collect(),
+        tmp: String::new(),
+        ..fence.clone()
+    };
+    for cut in fence.deny.iter().chain(&fence.keep) {
+        // The new mount itself gets its level in command(). A host PID
+        // cannot identify an entry in the private procfs.
+        if cut == PROC {
+            continue;
         }
-        if std::fs::symlink_metadata(path).is_err() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("{path}: bubblewrap cannot carve out a path that is not there"),
-            ));
+        let inside_proc = || {
+            io::Error::other(format!(
+                "{cut}: bubblewrap cannot carve out a path inside its private /proc"
+            ))
+        };
+        if under(cut, PROC) {
+            return Err(inside_proc());
+        }
+        let real = std::fs::canonicalize(cut).map_err(|why| {
+            if why.kind() == io::ErrorKind::NotFound {
+                io::Error::new(
+                    why.kind(),
+                    format!("{cut}: bubblewrap cannot carve out a path that is not there"),
+                )
+            } else {
+                why
+            }
+        })?;
+        if real.starts_with(PROC) {
+            return Err(inside_proc());
+        }
+        let mut points = pinnable(fence, &led, cut)?;
+        points.push(real);
+        for parent in points.iter().flat_map(|point| point.ancestors().skip(1)) {
+            let path = parent
+                .to_str()
+                .ok_or_else(|| io::Error::other("a mount path is not UTF-8"))?;
+            if !changes(fence, &led, path) || reached.iter().any(|(at, _)| at == path) {
+                continue;
+            }
+            let (fd, at) = fence.reach(path, false)?;
+            if cfg!(target_os = "linux") && fd.is_none() {
+                return Err(io::Error::other(format!(
+                    "{path}: cannot pin a carve-out's parent"
+                )));
+            }
+            reached.push((at, fd));
         }
     }
     Ok(())
+}
+
+/// Reserve an absent store as a mount point. Never skip a failed reservation
+/// if the fenced program could create the missing entry. `led` is the fence
+/// with every path where it leads.
+pub(super) fn reserve(
+    fence: &Fence,
+    led: &Fence,
+    path: &str,
+    legacy: bool,
+) -> io::Result<Option<String>> {
+    use crate::fence::policy::{errno_of, spelled};
+
+    // A system link may lead to the user's real home. Check the links
+    // before creating the resolved directory.
+    pinnable(fence, led, path)?;
+    let target = super::seatbelt::realpath(path);
+    if legacy && !replaceable(fence, led, Path::new(&target))? {
+        return Ok(None);
+    }
+    match fence.reach(&target, true) {
+        Ok((_, at)) => Ok(Some(at)),
+        Err(why) => {
+            if matches!(
+                errno_of(&why),
+                Some(libc::EACCES | libc::EPERM | libc::EROFS)
+            ) && !replaceable(fence, led, Path::new(&target))?
+            {
+                return Ok(None);
+            }
+            Err(io::Error::new(
+                why.kind(),
+                format!("{path}: cannot reserve a private store: {}", spelled(&why)),
+            ))
+        }
+    }
+}
+
+/// Can the fenced user change the directory entry, including by first changing
+/// the directory's mode? For a missing tree, check the parent of the first
+/// component the user would have to create. Judged as [`changes`] judges it.
+fn replaceable(fence: &Fence, led: &Fence, path: &Path) -> io::Result<bool> {
+    use nix::errno::Errno;
+    use nix::unistd::{AccessFlags, access, getuid};
+    use std::os::unix::fs::MetadataExt;
+
+    for parent in path.ancestors().skip(1) {
+        let metadata = match parent.metadata() {
+            Ok(metadata) => metadata,
+            Err(why) if why.kind() == io::ErrorKind::NotFound => continue,
+            Err(why) => return Err(why),
+        };
+        let at = parent
+            .to_str()
+            .ok_or_else(|| io::Error::other("a mount path is not UTF-8"))?;
+        if !changes(fence, led, at) {
+            return Ok(false);
+        }
+        if metadata.uid() == getuid().as_raw() {
+            return Ok(true);
+        }
+        return match access(parent, AccessFlags::W_OK | AccessFlags::X_OK) {
+            Ok(()) => Ok(true),
+            Err(Errno::EACCES | Errno::EPERM | Errno::EROFS) => Ok(false),
+            Err(why) => Err(why.into()),
+        };
+    }
+    Ok(false)
+}
+
+/// Reject a link that could be replaced under the containing grant.
+fn pinnable(fence: &Fence, led: &Fence, path: &str) -> io::Result<Vec<PathBuf>> {
+    let links: Vec<_> = links(path).into_iter().map(PathBuf::from).collect();
+    for link in &links {
+        if replaceable(fence, led, link)? {
+            return Err(io::Error::other(format!(
+                "{}: bubblewrap cannot pin a link in a directory the user owns or can write",
+                link.display()
+            )));
+        }
+    }
+    Ok(links)
 }
 
 fn depth(path: &str) -> usize {
@@ -256,13 +416,16 @@ fn real(path: &str) -> Option<String> {
         .map(|one| one.to_string_lossy().into_owned())
 }
 
-/// Leave procfs to the private mount, including links to it. Never resolve an explicit
-/// /proc/self or /proc/<pid> against the wrapper's processes.
+/// Where a path a fence reads or carves out is mounted: at itself, where it leads to itself.
+/// A name that is a link mounts nothing -- the protection names where it led as well
+/// ([`Fence::prepared`]), so a link changed since leads nowhere mounted -- and neither does a
+/// path not there. Leave procfs to the private mount: never resolve an explicit /proc/self or
+/// /proc/<pid> against the wrapper's processes.
 fn host_path(path: &str) -> Option<String> {
     if under(path, PROC) {
         return None;
     }
-    real(path).filter(|at| !under(at, PROC))
+    real(path).filter(|at| at == path)
 }
 
 /// Every name on the way to a path, the path included, that is a symbolic link, each where it
@@ -322,9 +485,9 @@ fn other_procfs(mountinfo: &str) -> io::Result<Vec<String>> {
 /// descriptor holding it; one with none is not there, and is granted nothing. `bwrap` says the
 /// relay's outer pid on `info`. `inner` runs the relay and the program it looks after.
 ///
-/// Every mount is made at the path it leads to, links followed: `bwrap` makes its mounts
-/// before the root it builds is the program's, so a link at a mount's destination -- one
-/// `/etc/localtime` is -- would be followed into a root that has nothing in it.
+/// Every mount is made at a path that leads to itself ([`host_path`]): `bwrap` makes its
+/// mounts before the root it builds is the program's, so a link at a mount's destination --
+/// one `/etc/localtime` is -- would be followed into a root that has nothing in it.
 pub fn command(
     fence: &Fence,
     reached: &[(String, Option<RawFd>)],
@@ -512,6 +675,95 @@ pub fn child(info: std::os::fd::OwnedFd) -> Option<i32> {
     }
 }
 
+/// The relay runs inside every bubblewrap fence, even with the network on.
+#[cfg(target_os = "linux")]
+fn with_relay(fence: &Fence) -> io::Result<(Fence, PathBuf)> {
+    let ours = crate::transport::ship::myself()?;
+    let held = fence.granting(&[ours.to_string_lossy().into_owned()], &[], &[], &[]);
+    Ok((held, ours))
+}
+
+/// Can this installation put up these mounts? A plain availability probe
+/// can succeed even where mounting a device over a read-only root fails.
+/// Run only bubblewrap's own version command, never the user's program.
+#[cfg(target_os = "linux")]
+pub(super) fn fits(fence: &Fence) -> bool {
+    use std::process::Stdio;
+    let Some(bwrap) = program() else { return false };
+    let Ok((walled, _)) = with_relay(fence) else {
+        return false;
+    };
+    let inner = [bwrap.clone().into_os_string(), "--version".into()];
+    // Bubblewrap writes its child information to the discarded stderr.
+    let Ok(mut probe) = mounted(&walled, &bwrap, &inner, libc::STDERR_FILENO, None, None) else {
+        return false;
+    };
+    probe
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    ended(&mut probe).is_ok_and(|status| status.success())
+}
+
+/// Hold the files pinned until spawn and pass their descriptors only in
+/// the child, with `info` and the relay's `report`. The probe and the
+/// program use the same mount rules.
+#[cfg(target_os = "linux")]
+fn mounted(
+    walled: &Fence,
+    bwrap: &Path,
+    inner: &[OsString],
+    info: RawFd,
+    report: Option<RawFd>,
+    seat: Option<&crate::fence::seat::Seat>,
+) -> io::Result<std::process::Command> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+
+    // Never resolve explicit host PIDs. Check again after resolving
+    // aliases and adding the descriptors that pin writable parents.
+    let mut reached = written(walled)?;
+    pin(walled, &mut reached)?;
+    reached.retain(|(at, _)| !under(at, PROC));
+    let raw: Vec<(String, Option<RawFd>)> = reached
+        .iter()
+        .map(|(at, fd)| (at.clone(), fd.as_ref().map(AsRawFd::as_raw_fd)))
+        .collect();
+    let procfs = std::fs::read_to_string("/proc/self/mountinfo")
+        .and_then(|info| other_procfs(&info))
+        .map_err(|why| io::Error::other(format!("cannot read /proc/self/mountinfo: {why}")))?;
+    let line = command(walled, &raw, info, inner, bwrap, &procfs);
+    let mut command = std::process::Command::new(&line[0]);
+    command.args(&line[1..]);
+    // Only the real launch has a seat and a relay to unblock signals.
+    // Block group signals in the monitor until the relay can handle them.
+    let blocked = if let Some(seat) = seat {
+        seat.seat(&mut command)?;
+        Some(nix::sys::signal::SigSet::all())
+    } else {
+        None
+    };
+    // SAFETY: pthread_sigmask and fcntl are async-signal-safe.
+    unsafe {
+        command.pre_exec(move || {
+            if let Some(mask) = &blocked {
+                mask.thread_block()?;
+            }
+            // Only this child may inherit the mount descriptors and both pipes.
+            let files = reached
+                .iter()
+                .filter_map(|(_, fd)| fd.as_ref().map(AsRawFd::as_raw_fd));
+            for fd in std::iter::once(info).chain(report).chain(files) {
+                if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    Ok(command)
+}
+
 /// Linux: `run` from the scratch on, under bubblewrap; `walled` is the fence with its scratch.
 #[cfg(target_os = "linux")]
 pub(crate) fn put_up(
@@ -522,7 +774,6 @@ pub(crate) fn put_up(
     mask: Option<nix::sys::signal::SigSet>,
 ) -> Result<crate::fence::seat::Ended, String> {
     use std::os::fd::AsRawFd;
-    use std::os::unix::process::CommandExt;
 
     use crate::exit;
     use crate::fence::policy::spelled;
@@ -531,7 +782,6 @@ pub(crate) fn put_up(
     use crate::fence::wrap::{Scratch, Serving, environ, waited_aimed, waited_in};
 
     let bwrap = program().ok_or("this machine cannot fence a program: it has no bwrap")?;
-    carves(fence).map_err(|why| spelled(&why))?;
     let proxy = Serving::start(fence)?;
     let port = proxy.port();
     let through = if port.is_some() {
@@ -539,13 +789,9 @@ pub(crate) fn put_up(
     } else {
         None
     };
-    let ours = crate::transport::ship::myself().map_err(|why| spelled(&why))?;
-    let mut walled = walled.granting(&[ours.to_string_lossy().into_owned()], &[], &[], &[]);
-    let mut bridges = Vec::new();
-    if let (Some(port), Some(through)) = (port, &through) {
+    let (mut walled, ours) = with_relay(walled).map_err(|why| spelled(&why))?;
+    if let Some(through) = &through {
         walled = walled.granting(&[], std::slice::from_ref(&through.path), &[], &[]);
-        bridges =
-            relay::outside(&through.path, port, &fence.listen).map_err(|why| spelled(&why))?;
     }
     // What the relay says why it starts nothing on, read once bubblewrap has ended.
     let (heard, report) = report_pipe().map_err(|errno| spelled(&errno.into()))?;
@@ -555,65 +801,39 @@ pub(crate) fn put_up(
         through.as_ref().map(|one| one.path.as_str()),
         argv,
     );
-    // Do not resolve host PIDs or hand bubblewrap a descriptor for the host's procfs,
-    // even through a link.
-    let written: Vec<_> = walled
-        .write
-        .iter()
-        .filter(|path| !under(path, PROC))
-        .cloned()
-        .collect();
-    let mut reached = walled
-        .reached(Some(&written))
-        .map_err(|why| spelled(&why))?;
-    reached.retain(|(at, _)| !under(at, PROC));
     let (info, said) =
         nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC).map_err(|errno| spelled(&errno.into()))?;
-    let handed: Vec<RawFd> = [said.as_raw_fd(), report.as_raw_fd()]
-        .into_iter()
-        .chain(
-            reached
-                .iter()
-                .filter_map(|(_, fd)| fd.as_ref().map(AsRawFd::as_raw_fd)),
-        )
-        .collect();
-    let raw: Vec<(String, Option<RawFd>)> = reached
-        .iter()
-        .map(|(at, fd)| (at.clone(), fd.as_ref().map(AsRawFd::as_raw_fd)))
-        .collect();
-    let procfs = std::fs::read_to_string("/proc/self/mountinfo")
-        .and_then(|info| other_procfs(&info))
-        .map_err(|why| format!("cannot read /proc/self/mountinfo: {why}"))?;
-    let line = command(&walled, &raw, said.as_raw_fd(), &inner, &bwrap, &procfs);
     let env = environ(fence, seat.environ(), &walled.tmp, port);
-    let mut command = std::process::Command::new(&line[0]);
-    command.args(&line[1..]).env_clear().envs(env);
-    seat.seat(&mut command).map_err(|why| spelled(&why))?;
-    // Keep a group signal from killing the monitor and thus the whole namespace before
-    // the program can handle it. The relay clears the mask inside.
-    let blocked = nix::sys::signal::SigSet::all();
-    // SAFETY: pthread_sigmask and fcntl are async-signal-safe.
-    unsafe {
-        command.pre_exec(move || {
-            blocked.thread_block()?;
-            // Only this child may inherit the mount descriptors and both pipes.
-            for fd in &handed {
-                if libc::fcntl(*fd, libc::F_SETFD, 0) < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-            }
-            Ok(())
-        });
-    }
+    let mut command = mounted(
+        &walled,
+        &bwrap,
+        &inner,
+        said.as_raw_fd(),
+        Some(report.as_raw_fd()),
+        Some(seat),
+    )
+    .map_err(|why| spelled(&why))?;
+    command.env_clear().envs(env);
+    // A rejected mount must not leave relay listeners behind.
+    let bridges = if let (Some(port), Some(through)) = (port, &through) {
+        relay::outside(&through.path, port, &fence.listen).map_err(|why| spelled(&why))?
+    } else {
+        Vec::new()
+    };
     let forking = crate::fence::seat::forking();
     let spawned = command.spawn();
     drop(forking);
     drop(said);
     drop(report);
-    drop(reached);
+    drop(command);
     let child = match spawned {
         Ok(child) => child,
-        Err(why) => return Err(spelled(&why)),
+        Err(why) => {
+            for bridge in bridges {
+                bridge.stop();
+            }
+            return Err(spelled(&why));
+        }
     };
     let pid = child.id() as libc::pid_t;
     let init = self::child(info);
@@ -854,8 +1074,9 @@ mod tests {
         let (_dir, root) = tmp();
         std::fs::create_dir(format!("{root}/real")).unwrap();
         std::os::unix::fs::symlink(format!("{root}/real"), format!("{root}/link")).unwrap();
+        // Where the link leads named as well, as the protection names it.
         let fence = Fence {
-            read: vec![root.clone(), format!("{root}/link")],
+            read: vec![root.clone(), format!("{root}/link"), format!("{root}/real")],
             ..Fence::default()
         };
 
@@ -874,6 +1095,43 @@ mod tests {
             &format!("{root}/real")
         ])));
         assert!(!held.iter().any(|one| one[0] == "--symlink"));
+    }
+
+    #[test]
+    fn a_read_named_through_a_link_is_mounted_where_it_led_when_judged() {
+        let (_dir, root) = tmp();
+        let (link, judged, since) = (
+            format!("{root}/link"),
+            format!("{root}/judged"),
+            format!("{root}/since"),
+        );
+        std::fs::create_dir(&judged).unwrap();
+        std::fs::create_dir(&since).unwrap();
+        std::os::unix::fs::symlink(&judged, &link).unwrap();
+        // As the protection names it, and then the link changed.
+        let fence = Fence {
+            read: vec![link.clone(), judged.clone()],
+            ..Fence::default()
+        };
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&since, &link).unwrap();
+
+        let held = mounts(&command(
+            &fence,
+            &[],
+            6,
+            &["x".into()],
+            Path::new("bwrap"),
+            &[],
+        ));
+
+        assert!(held.contains(&strings(&["--ro-bind", &judged, &judged])));
+        // The link is made again, leading nowhere mounted.
+        assert!(held.contains(&strings(&["--symlink", &since, &link])));
+        assert!(
+            !held.iter().any(|one| one.last() == Some(&since)),
+            "{held:?}"
+        );
     }
 
     #[test]
@@ -1018,6 +1276,59 @@ mod tests {
                 ..Fence::default()
             })
             .is_err()
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_link_on_the_way_to_a_store_must_be_safe_from_replacement() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let (_dir, root) = tmp();
+        let parent = Path::new(&root).join("parent");
+        std::fs::create_dir_all(format!("{root}/real/store")).unwrap();
+        std::fs::create_dir(&parent).unwrap();
+        symlink("../real", parent.join("link")).unwrap();
+        let mut fence = Fence {
+            read: vec![root.clone()],
+            deny: vec![format!("{root}/parent/link/store")],
+            ..Fence::default()
+        };
+        carves(&fence).unwrap();
+        fence.write.push(root);
+        assert!(carves(&fence).is_err());
+        // The owner can restore write permission during the turn.
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let checked = carves(&fence);
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(checked.is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_directory_written_through_a_link_is_pinned_above_a_mask() {
+        // Not under a temporary directory, where no fence follows a link to write.
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = std::fs::canonicalize(dir.path())
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        std::fs::create_dir_all(format!("{root}/parent/.cache/hmz")).unwrap();
+        std::os::unix::fs::symlink(format!("{root}/parent"), format!("{root}/scratch")).unwrap();
+        let fence = Fence {
+            read: vec!["/".into()],
+            write: vec![format!("{root}/scratch")],
+            deny: vec![format!("{root}/parent/.cache/hmz")],
+            ..Fence::default()
+        };
+
+        let mut reached = written(&fence).unwrap();
+        pin(&fence, &mut reached).unwrap();
+
+        let pinned: Vec<&str> = reached.iter().map(|(at, _)| at.as_str()).collect();
+        assert!(
+            pinned.contains(&format!("{root}/parent/.cache").as_str()),
+            "{pinned:?}"
         );
     }
 

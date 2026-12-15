@@ -179,6 +179,9 @@ class _Place:
             self._was = os.environ.get("TMPDIR")
             self._tempdir = tempfile.tempdir
             places._INSTEAD |= {kind: made / kind for kind in _HOMES}  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            # The original temporary directory still holds the user's
+            # machine store when another process runs without a login.
+            places._INSTEAD["host_tmp"] = made.parent  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
             os.environ["TMPDIR"] = str(made / "tmp")
             tempfile.tempdir = str(made / "tmp")
 

@@ -119,12 +119,12 @@ impl Session for World {
             None
         }
     }
-    fn under_mirror(&self, path: &str) -> bool {
-        self.remote(path).is_some()
-            || self
+    fn may_copy(&self, path: &str, _write: bool) -> bool {
+        self.remote(path).is_none()
+            && self
                 .kept_in_mirror
                 .as_ref()
-                .is_some_and(|kept| std::path::Path::new(path).starts_with(kept))
+                .is_none_or(|kept| !std::path::Path::new(path).starts_with(kept))
     }
     fn make_parents(&self, path: &str) -> bool {
         self.note("parents", path);

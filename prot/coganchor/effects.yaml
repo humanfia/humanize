@@ -20,6 +20,8 @@ filesystem:
     - /tmp/hmz-*/coganchor-*  # in a docker container naming a user
     - "{target:cache}/coganchor-*"  # an exec:// target's `cache`
     - "{client:exports}/**"  # an anchor's `fs.*` and S3 objects, within the exports it opens
+    - "{fence:private}"  # metadata and link resolution for stores and candidate runtime directories
+    - "{fence:private-ancestor}/"  # list for Landlock or pin for bubblewrap
     - "{fence:readable}/**"  # what a fence lets its program read
     - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
     - /proc/self/mountinfo  # bubblewrap: find other procfs mounts under recursive binds
@@ -68,6 +70,13 @@ filesystem:
     - "{client:exports}/**"  # an anchor's writes, by atomic replacement
     - /proc/self/fd/*  # an anchor's mode change, Linux: made through the descriptor it holds of the export's entry, which no link can redirect
   create:
+    - "${XDG_CONFIG_HOME}/hmz/"  # bubblewrap mount point for settings, mode 0700
+    - "${XDG_DATA_HOME}/hmz/"  # likewise for accounts, daemon secrets and runs
+    - ${XDG_STATE_HOME}/hmz/  # bubblewrap covers future state files with one directory
+    - ${HOME}/.hmz/  # bubblewrap reservation only under a writable grant
+    - ${HUMANIZE_HOME}/  # bubblewrap reservation only under a writable grant
+    - ${HOME}/.cache/humanize/{litellm,shadows}/  # bubblewrap reservations only under a writable grant
+    - "{fence:private-ancestor}/"  # missing ancestors of these mount points, mode 0700
     - ${XDG_STATE_HOME}/hmz/shadows/
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
@@ -102,6 +111,7 @@ filesystem:
     - "{file}.hmz-*.tmp"
     - "{target:xdg-cache-home-ancestor}/"  # each missing ancestor of the target's ${XDG_CACHE_HOME} made by mkdir -p
     - ${XDG_CACHE_HOME}/  # on a target where the cache home is missing
+    # Also a bubblewrap mount point, mode 0700, on any machine.
     - ${XDG_CACHE_HOME}/hmz/  # on a target: mkdir -p, with -m 700 in a container or on an exec:// target with owned=1
     - /tmp/hmz/  # in a container
     - /tmp/hmz-*/  # in a docker container naming a user
@@ -172,6 +182,7 @@ network:
 
 env:
   read:
+    - HUMANIZE_HOME  # an earlier store to exclude from a fence
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME

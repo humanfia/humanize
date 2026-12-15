@@ -34,7 +34,7 @@ use crate::exit;
 use crate::fence::policy::spelled;
 use crate::fence::proxy::Proxy;
 use crate::fence::seat::{Ended, Seat};
-use crate::fence::{Fence, Sandbox};
+use crate::fence::{Backend, Fence, Prepared, Sandbox};
 
 /// The variables every common HTTP client reads its proxy from, in both spellings.
 pub const PROXIES: [&str; 6] = [
@@ -171,6 +171,9 @@ pub fn environ(
     held
 }
 
+/// The read and write grants of one Landlock directory walk.
+pub type Expansion = (Vec<String>, Vec<String>);
+
 /// What Landlock grants to read, and to write, to hold a fence's carve-outs (`expanded`): the
 /// fence's own grants where nothing is carved out of them.
 ///
@@ -186,13 +189,28 @@ pub fn environ(
 /// was taken apart is in nothing granted, and so out of reach -- the fence failing closed. So
 /// is the directory itself, which can be neither listed nor added to, only gone through. Nor
 /// is a symbolic link among the entries granted, a rule on a link being a rule on wherever it
-/// leads.
+/// leads. For the same reason a path is granted to read only where it leads to itself: the
+/// protection names where every other one led as it was judged, and a link changed since leads
+/// nowhere granted. What is written is reached from its name, through no link a fenced program
+/// could have made ([`Fence::ready`]).
 ///
 /// # Errors
 /// Where a directory that has to be taken apart cannot be listed, or a grant holding a
 /// carve-out is not a directory: the carve-out cannot be held.
-pub fn expanded(fence: &Fence) -> std::io::Result<(Vec<String>, Vec<String>)> {
-    use crate::fence::policy::{LEVELS, WRITE, os_error, os_said, rank};
+pub fn expanded(fence: &Fence) -> std::io::Result<Expansion> {
+    use crate::fence::seatbelt::realpath;
+
+    let (read, write) = taken_apart(fence)?;
+    let read = read
+        .into_iter()
+        .filter(|one| realpath(one) == *one)
+        .collect();
+    Ok((read, write))
+}
+
+/// [`expanded`], each path read as it is named.
+fn taken_apart(fence: &Fence) -> std::io::Result<Expansion> {
+    use crate::fence::policy::{LEVELS, WRITE, os_said, rank};
 
     if fence.keep.is_empty() && fence.deny.is_empty() {
         return Ok((fence.read.clone(), fence.write.clone()));
@@ -234,8 +252,17 @@ pub fn expanded(fence: &Fence) -> std::io::Result<(Vec<String>, Vec<String>)> {
         ranked: &[(String, usize)],
         granted: &mut dyn FnMut(String, usize),
     ) -> std::io::Result<()> {
-        let unlisted =
-            |why: std::io::Error| os_error(why.raw_os_error().unwrap_or(libc::EIO), directory);
+        let unlisted = |why: std::io::Error| {
+            let errno = why.raw_os_error().unwrap_or(libc::EIO);
+            os_said(
+                errno,
+                &format!(
+                    "{}. Landlock must list every directory above a protected path",
+                    nix::errno::Errno::from_raw(errno).desc()
+                ),
+                directory,
+            )
+        };
         let mut entries: Vec<std::fs::DirEntry> = std::fs::read_dir(directory)
             .map_err(unlisted)?
             .collect::<Result<_, _>>()
@@ -337,11 +364,10 @@ impl Drop for Scratch {
     }
 }
 
-/// Why the requested backend cannot hold a fence around a `what`, cutting the network
-/// too where `net`. `None` where it can.
-pub(crate) fn unable_with(net: bool, what: &str, asked: Sandbox) -> Option<String> {
-    if crate::fence::backend(net, asked).is_some() {
-        return None;
+/// Select the backend once, before preparing the paths it can hold.
+pub(crate) fn required(net: bool, what: &str, asked: Sandbox) -> Result<Backend, String> {
+    if let Some(backend) = crate::fence::backend(net, asked) {
+        return Ok(backend);
     }
     let landlock = if net {
         "Landlock ABI 4 and seccomp"
@@ -371,7 +397,7 @@ pub(crate) fn unable_with(net: bool, what: &str, asked: Sandbox) -> Option<Strin
         why.push_str("; here, ");
         why.push_str(refused);
     }
-    Some(why)
+    Err(why)
 }
 
 /// The proxy, where the network is cut, stopped however `put_up` ends (the Python's
@@ -418,17 +444,18 @@ pub fn run_seated(
     if fence.open() {
         return Ok(as_it_is(argv, seat));
     }
-    if let Some(why) = unable_with(!fence.online, "program", asked) {
-        return Err(why);
-    }
+    let (backend, held, _) = fence.prepared(asked)?;
+    let fence = &held;
     let tmp = Scratch::of(fence)?;
     let walled = Fence {
         tmp: tmp.path.clone(),
         ..fence.clone()
     };
-    #[cfg(target_os = "linux")]
-    let status =
-        if crate::fence::backend(!fence.online, asked) == Some(crate::fence::Backend::Bwrap) {
+    let status = match backend {
+        #[cfg(target_os = "linux")]
+        Prepared::Landlock(grants) => put_up(fence, &walled, grants, argv, seat),
+        #[cfg(target_os = "linux")]
+        Prepared::Bwrap => {
             // A standalone wrapper must survive until the relay can receive its signals.
             // Block before starting the proxy so that its threads inherit the mask.
             let mask = seat
@@ -442,11 +469,11 @@ pub fn run_seated(
                 let _ = mask.thread_set_mask();
             }
             result
-        } else {
-            put_up(fence, &walled, argv, seat)
-        };
-    #[cfg(not(target_os = "linux"))]
-    let status = put_up(fence, &walled, argv, seat);
+        }
+        #[cfg(not(target_os = "linux"))]
+        Prepared::Seatbelt => put_up(fence, &walled, argv, seat),
+        _ => unreachable!("the backend must be available on this machine"),
+    };
     drop(tmp);
     status
 }
@@ -589,7 +616,13 @@ pub(crate) fn waited_aimed(pid: libc::pid_t, aimed: libc::pid_t, mask: Option<Si
 
 /// Linux: `run` from the scratch on, the proxy, the fork and the wall.
 #[cfg(target_os = "linux")]
-fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Result<Ended, String> {
+fn put_up(
+    fence: &Fence,
+    walled: &Fence,
+    (read, write): Expansion,
+    argv: &[OsString],
+    seat: &Seat,
+) -> Result<Ended, String> {
     use std::ffi::CString;
     use std::io::IoSliceMut;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -604,8 +637,6 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
     use crate::fence::{loopback, netfilter};
 
     landlock::abi();
-    // Taken apart around what is carved out of it, which Landlock cannot say.
-    let (read, write) = expanded(fence).map_err(|why| spelled(&why))?;
     // Made and opened here, where it is put up, and handed down open: what the child grants
     // is what was checked, never a link put at one of its names since.
     let held = walled.ready(Some(&write)).map_err(|why| spelled(&why))?;
@@ -1062,10 +1093,9 @@ mod tests {
                 ..Fence::default()
             };
             let why = expanded(&fence).unwrap_err();
-            assert_eq!(
-                why.to_string(),
-                format!("[Errno 13] Permission denied: '{shut}'")
-            );
+            assert_eq!(crate::fence::policy::errno_of(&why), Some(libc::EACCES));
+            let message = why.to_string();
+            assert!(message.contains(&shut) && message.contains("Landlock"));
         }
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
     }

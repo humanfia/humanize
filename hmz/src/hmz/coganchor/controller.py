@@ -67,7 +67,7 @@ __all__ = [
 ]
 
 #: The controller protocol version this side speaks, said in `session.hello`.
-PROTOCOL = "2.1.0"
+PROTOCOL = "2.2.0"
 
 #: What a client of the controller is.
 type Kind = Literal["daemon", "worker", "cli"]
@@ -657,9 +657,19 @@ class Controller:
 
     # ------------------------------------------------------------------ targets
 
-    def targets_check(self, target: str) -> dict[str, Any]:
-        """`targets.check`: what a target is: `hostname`, `platform`, `pid`, `exports`, `fence`."""
-        return self.call("targets.check", {"target": target})
+    def targets_check(
+        self,
+        target: str,
+        *,
+        exports: list[dict[str, str]] | None = None,
+        token: str | None = None,
+        fence: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """`targets.check`: the target and any store making its workdir read-only."""
+        return self.call(
+            "targets.check",
+            _given(target=target, exports=exports, token=token, fence=fence),
+        )
 
     def fence_able(
         self, *, policy: dict[str, Any] | None = None, sandbox: str | None = None

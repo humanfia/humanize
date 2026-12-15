@@ -41,6 +41,7 @@ __all__ = [
     "composed",
     "copies",
     "find",
+    "grants",
     "hushed",
     "providers",
     "serves",
@@ -155,6 +156,99 @@ def swaps(provider: Provider) -> tuple[tuple[str, str], ...]:
         if settled != real:
             held.append((settled, instead))
     return tuple(held)
+
+
+def _auth(path: Path) -> dict[str, object]:
+    """The credential document, or no entries that can justify a write."""
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, RecursionError):
+        return {}
+    return cast("dict[str, object]", entries) if isinstance(entries, dict) else {}
+
+
+def _opencode_refreshes(path: Path) -> bool:
+    """OpenCode and MiMo keep all providers in one file. A key can contain a refresh marker."""
+    return any(
+        isinstance(entry, dict)
+        and cast("dict[str, object]", entry).get("type") == "oauth"
+        for entry in _auth(path).values()
+    )
+
+
+def grants(provider: Provider) -> tuple[list[Path], list[Path]]:
+    """The selected sign-in's read and write grants for a fenced turn.
+
+    Login runs separately. A turn needs no place to create a new sign-in.
+    Read a virtual home's settings from the store. A refresh can replace
+    a token by renaming a sibling over it (the suffix rule in `policy.answered`),
+    and a lock directory must be removable. Where either requires a directory
+    grant, it also covers the settings in that same directory.
+    """
+    from hmz.coganchor import _lending
+
+    profile = backends.named(provider.cli)
+    if profile is None or not provider.name:
+        return [], []
+    root = at(provider)
+    store = under()
+    resolved = store.resolve()
+    copied = {root / "home" / name for name in profile.rewrites}
+    copied.update(root / "user" / name for _, name in profile.outside)
+    read: list[Path] = []
+    write: list[Path] = []
+    paths = dict.fromkeys(Path(dest) for _, dest in swaps(provider))
+    for path in paths:
+        # Granting a file directly follows its links. A link left by a
+        # previous turn must not turn that grant into another account's.
+        if path.resolve() != resolved / path.relative_to(store):
+            raise PermissionError(f"cannot grant a linked account path: {path}")
+    # A Grok provider command can renew an access token without a
+    # refresh token. Never grant the settings directory for this account,
+    # even when a second credential in it also needs updating.
+    grok = root / "home/auth.json"
+    external = (
+        profile.name == "grok"
+        and grok in paths
+        and grok.is_file()
+        and _auth(grok).get("auth_mode") == "external"
+    )
+    for path in paths:
+        if path.suffix == ".lock":
+            # Pi locks even a static key on reload and creates auth.json
+            # on first use. Keep both mappings for every named account.
+            write.append(path.parent)
+        elif path.is_dir():
+            # The directory is itself the mapped credential (Anthropic,
+            # Kimi, MiniMax). It holds the token files and their locks.
+            write.append(path)
+        elif path.is_file():
+            if path in copied or (
+                profile.name == "cursor-agent" and path.parent == root / "home"
+            ):
+                # Claude's two settings spellings, MiniMax's config, and
+                # Cursor's account display. The actual tokens live elsewhere.
+                read.append(path)
+            elif profile.name in {"opencode", "mimo"}:
+                # These CLIs update the file in place. MCP sign-ins
+                # refresh independently in mcp-auth.json.
+                if path.name == "auth.json" and not _opencode_refreshes(path):
+                    read.append(path)
+                else:
+                    write.append(path)
+            elif external and path == grok:
+                write.append(path)
+            elif _lending.refreshes(str(path)):
+                # A rotated token may be saved by renaming a sibling.
+                write.append(path if external else path.parent)
+            else:
+                read.append(path)
+    # A separate file mount under its writable directory would pin the file
+    # on bubblewrap, preventing the very replacement that directory permits.
+    return (
+        [path for path in read if path.parent not in write],
+        [path for path in write if path.parent not in write],
+    )
 
 
 def command(provider: Provider, argv: list[str] | tuple[str, ...]) -> Launch:

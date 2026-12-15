@@ -366,17 +366,22 @@ impl AnchorOps {
         Ok(json!({"tunnel": name}))
     }
 
-    /// `scope.open {scope, exports?}` -> `{exports}`: the scope opened on the channel, its
+    /// `scope.open {scope, exports?, fence?}`: the scope opened on the channel, its
     /// exports as `node.hello` says them.
     fn open(&self, params: &Map<String, Value>, scopes: &Scopes) -> Answer {
         const METHOD: &str = "scope.open";
         if let Some(other) = params
             .keys()
-            .find(|key| *key != "scope" && *key != "exports")
+            .find(|key| *key != "scope" && *key != "exports" && *key != "fence")
         {
             return Err(refuse(-32602, format!("{METHOD} takes no {other}.")));
         }
         let scope = scope_of(METHOD, params)?;
+        let fence = match params.get("fence") {
+            None => None,
+            Some(Value::Object(policy)) => Some(policy),
+            Some(_) => return Err(params_refused(METHOD, "fence as an object")),
+        };
         let exports = match params.get("exports") {
             None | Some(Value::Null) => None,
             Some(Value::Array(given)) if given.is_empty() => None,
@@ -395,9 +400,15 @@ impl AnchorOps {
             return Err(refuse(409, format!("There is a scope {scope} already.")));
         }
         let served = scopes.get(&scope).flatten();
-        Ok(json!({
-            "exports": served.map_or_else(|| json!([]), |table| table.hello()),
-        }))
+        let mut answer = json!({
+            "exports": served.as_ref().map_or_else(|| json!([]), |table| table.hello()),
+        });
+        if let (Some(table), Some(policy)) = (served, fence)
+            && let Some(store) = crate::fence::abroad::readonly(policy, &table)
+        {
+            answer["readonly"] = store;
+        }
+        Ok(answer)
     }
 
     /// `scope.close {scope}` -> `{}`: the scope closed, and what was started in it ended.

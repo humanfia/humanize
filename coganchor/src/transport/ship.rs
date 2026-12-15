@@ -251,15 +251,9 @@ pub(crate) fn myself() -> io::Result<PathBuf> {
     Ok(path)
 }
 
-/// What names the build this program is, as a shared anchor and `attach anchor` compare it:
-/// `<digest16>` where it runs as the `coganchor-<digest16>` a controller shipped, else the
-/// first [`DIGEST`] hex digits of the SHA-256 of its path, size and modification time -- a
-/// build not shipped (a controller's own, on its own machine) is told apart from another
-/// without reading it whole.
-pub fn own() -> io::Result<String> {
-    let path = std::env::current_exe().or_else(|_| myself())?;
-    if let Some(digest) = path
-        .file_name()
+/// The digest in a build's file name when running from a target's cache.
+pub(crate) fn shipped_digest(path: &Path) -> Option<&str> {
+    path.file_name()
         .and_then(|name| name.to_str())
         .and_then(|name| name.strip_prefix("coganchor-"))
         .filter(|digest| {
@@ -268,7 +262,16 @@ pub fn own() -> io::Result<String> {
                     .bytes()
                     .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         })
-    {
+}
+
+/// What names the build this program is, as a shared anchor and `attach anchor` compare it:
+/// `<digest16>` where it runs as the `coganchor-<digest16>` a controller shipped, else the
+/// first [`DIGEST`] hex digits of the SHA-256 of its path, size and modification time -- a
+/// build not shipped (a controller's own, on its own machine) is told apart from another
+/// without reading it whole.
+pub fn own() -> io::Result<String> {
+    let path = std::env::current_exe().or_else(|_| myself())?;
+    if let Some(digest) = shipped_digest(&path) {
         return Ok(digest.to_owned());
     }
     let path = myself()?;

@@ -27,6 +27,7 @@ __all__ = [
     "here",
     "location_environment",
     "machine",
+    "private_roots",
     "scratch",
     "state",
     "working_in",
@@ -149,7 +150,7 @@ def machine() -> pathlib.Path:
     elif (run := _running()) is not None:
         mine = run / _OURS
     else:
-        mine = pathlib.Path(tempfile.gettempdir()) / f"{_OURS}-{os.getuid()}"
+        mine = _fallback(pathlib.Path(tempfile.gettempdir()))
     with contextlib.suppress(FileExistsError):
         mine.mkdir(mode=0o700)
     found = mine.lstat()
@@ -162,6 +163,23 @@ def machine() -> pathlib.Path:
             f"{mine} is not a directory only this user can write; remove it"
         )
     return mine
+
+
+def _fallback(temporary: pathlib.Path) -> pathlib.Path:
+    return temporary / f"{_OURS}-{os.getuid()}"
+
+
+def private_roots() -> Generator[tuple[str, pathlib.Path]]:
+    """The SDK's additional roots and the user's original temporary machine store."""
+    for kind, path in _INSTEAD.items():
+        if kind not in ("machine", "host_tmp"):
+            yield kind, path
+            continue
+        candidate = _fallback(path) if kind == "host_tmp" else path
+        with contextlib.suppress(FileNotFoundError):
+            found = candidate.lstat()
+            if stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid():
+                yield "machine", candidate
 
 
 def _running() -> pathlib.Path | None:

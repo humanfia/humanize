@@ -191,8 +191,8 @@ pub trait Session {
     fn swap(&self, path: &str) -> Option<(String, bool)>;
     /// The path the target knows `path` by, where it is the mirror's; `None` for a local one.
     fn remote(&self, path: &str) -> Option<String>;
-    /// Privileged redirect helpers must also recognize locally kept entries inside a mirror.
-    fn under_mirror(&self, path: &str) -> bool;
+    /// A privileged copy must respect the turn's file grants and stay out of mirrors.
+    fn may_copy(&self, path: &str, write: bool) -> bool;
     /// Makes the directories an answered path about to be created lives in; false where that
     /// failed, so it is tried again next time.
     fn make_parents(&self, path: &str) -> bool;
@@ -515,8 +515,8 @@ impl Dispatcher {
                     if swaps::changes(table, flags) {
                         self.staging.wrote(to);
                     } else if swaps::copyable(table)
-                        && !session.under_mirror(to)
-                        && !session.under_mirror(&from_os(self.staging.root().as_os_str()))
+                        && session.may_copy(to, false)
+                        && session.may_copy(&from_os(self.staging.root().as_os_str()), true)
                         && let Some(copy) = self.staging.reading(to)
                     {
                         instead = copy.to_string_lossy().into_owned();
@@ -558,8 +558,8 @@ impl Dispatcher {
                 .all(|path| answered_in.iter().any(|dir| dir == dirname(path)))
             && let Some(moving) = Moving::of(call.name, call.args[4])
             && let [Some(from), Some(to)] = &reached[..]
-            && !session.under_mirror(from)
-            && !session.under_mirror(to)
+            && session.may_copy(from, !moving.keeps)
+            && session.may_copy(to, true)
         {
             let unique = format!("coganchor-{:08x}", rand::random::<u32>());
             match moving.across(from, to, &unique) {

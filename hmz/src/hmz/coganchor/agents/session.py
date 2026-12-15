@@ -585,6 +585,7 @@ class SessionBase(ABC):
         #: Whether a turn has been started in this session, and whether it has been closed:
         #: the two moments that bracket a conversation are each said once.
         self._started = False
+        self._checked_fence = False
         self._ended = False
         #: Every word put into a turn that the agent has not yet said it has, under whatever
         #: the backend will name it by when it does. Written by whoever is talking to the
@@ -1771,6 +1772,17 @@ class SessionBase(ABC):
         """
         from hmz.coganchor import nous
 
+        session = self._standing_for or self
+        if not session._checked_fence and self._agent.config.fence is not None:
+            if withdrawn := self._agent._readonly():
+                paths = ", ".join(
+                    f"{root} (to protect {store})" for root, store in withdrawn.items()
+                )
+                session._narrates(
+                    f"Landlock made these paths read-only: {paths}. "
+                    "Start in a project directory, narrow the write rules or use bubblewrap."
+                )
+            session._checked_fence = True
         again_ = nous.rule(at or self._agent.spec)
         last: subprocess.CalledProcessError | None = None
         # What the last failure was and what it is owed. A turn that has not failed yet is

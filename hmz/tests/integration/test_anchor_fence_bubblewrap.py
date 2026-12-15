@@ -24,6 +24,7 @@ import pytest
 
 from hmz.coganchor import binary
 from hmz.coganchor.fence import NONE, READ, WRITE, Fence
+from hmz.places import data
 
 
 def _free() -> int:
@@ -307,6 +308,94 @@ def test_a_carve_out_that_is_not_there_is_refused_under_bwrap(tmp_path: Path) ->
 
     assert done.returncode == 126
     assert "not there" in done.stderr
+
+
+def _run_true(fence: Fence, work: Path, *argv: str) -> subprocess.CompletedProcess[str]:
+    """`true`, or `argv`, under bubblewrap."""
+    return subprocess.run(
+        [
+            str(binary.here()),
+            "internal",
+            "fence",
+            f"--policy={fence.dumps()}",
+            "--sandbox=bwrap",
+            "--",
+            *(argv or ("true",)),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+        cwd=work,
+    )
+
+
+def test_an_uncreatable_store_only_stops_a_fence_that_could_create_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fenced_here(net=False)
+    parent = tmp_path / "locked"
+    parent.mkdir(mode=0o555)
+    if os.access(parent, os.W_OK):
+        pytest.skip("this user can write a 0555 directory")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(parent / "missing"))
+
+    # A read-only mount prevents the turn from changing the parent's mode.
+    fence = Fence(read=("/",))
+    done = _run_true(fence, tmp_path)
+    assert done.returncode == 0, done.stderr
+    # Whether the write is named outright or through a link: bubblewrap mounts it there.
+    (tmp_path / "linked").symlink_to(parent)
+    for granted in (parent, tmp_path / "linked"):
+        refused = _run_true(fence.granting(write=[str(granted)]), tmp_path)
+        assert refused.returncode == 126, granted
+        assert str(parent / "missing/hmz") in refused.stderr
+        assert not (parent / "missing").exists()
+
+
+@pytest.mark.parametrize("into", [".", "providers/other"])
+def test_a_read_through_a_link_into_a_store_is_refused(
+    tmp_path: Path, into: str
+) -> None:
+    """A link the rule names, or one an earlier turn left, leads where bubblewrap mounts it."""
+    _fenced_here(net=False)
+    store = data()
+    (store / "providers/other").mkdir(parents=True)
+    (store / "providers/other/auth.json").write_text("other")
+    (tmp_path / "report").symlink_to(store / into)
+
+    done = _run_true(Fence(read=("/", str(tmp_path / "report"))), tmp_path)
+    assert done.returncode == 126, done.stdout
+    assert "cannot grant a private Humanize store" in done.stderr
+
+
+def test_a_write_through_a_link_cannot_move_a_store_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write named through a link to the directory holding the cache moves no store aside.
+
+    Bubblewrap pins the directory the link leads to. A link in a temporary directory, as
+    `tmp_path` is under `/tmp`, is refused before that: a fenced program could have made it.
+    """
+    _fenced_here(net=False)
+    parent = tmp_path / "parent"
+    flow = parent / ".cache/hmz/archives/digest/flow.py"
+    flow.parent.mkdir(parents=True)
+    flow.write_text("original")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(parent / ".cache"))
+    (tmp_path / "scratch").symlink_to(parent)
+    fence = Fence(read=("/",), write=(str(tmp_path / "scratch"),))
+
+    planted = (
+        f"mv {parent}/.cache {parent}/aside && mkdir -p {flow.parent} && echo x >{flow}"
+    )
+    done = _run_true(fence, tmp_path, "sh", "-c", planted)
+    # Started and `mv` refused, the directory being a mount point; or refused outright.
+    if done.returncode != 1:
+        assert done.returncode == 126, done.stderr
+        assert "a link where a fenced program could have made one" in done.stderr
+    assert flow.read_text() == "original"
+    assert not (parent / "aside").exists()
 
 
 def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(

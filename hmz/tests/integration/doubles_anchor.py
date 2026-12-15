@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from hmz.coganchor import binary
+from hmz.coganchor.controller import PROTOCOL
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
@@ -569,9 +570,6 @@ def echoing(host: str) -> Iterator[tuple[str, int]]:
 
 #: The JSON-RPC 2.0 code of a method the controller does not serve.
 METHOD_NOT_FOUND = -32601
-
-#: The protocol version a client of the controller says it speaks.
-PROTOCOL = "2.1.0"
 
 
 class RpcError(Exception):
