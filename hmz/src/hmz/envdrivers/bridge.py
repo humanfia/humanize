@@ -5,7 +5,7 @@ command there in :meth:`~hmz.envdrivers.CanExec.exec`. coganchor reaches such a 
 `exec://` target, by putting a prefix in front of every command it runs there; this module is
 that prefix::
 
-    python -m hmz.envdrivers.bridge [--site DIR] PACKAGE RUNTIME HANDLE -- ARGV...
+    python -Pm hmz.envdrivers.bridge [--site DIR] PACKAGE RUNTIME HANDLE -- ARGV...
 
 on Humanize's interpreter, named by its absolute path, since whatever runs it -- the coganchor
 controller -- does so in an environment and a directory of its own (:func:`target` spells
@@ -58,7 +58,7 @@ BRIDGED = "exec"
 #: The most one read of the input takes.
 _READ = 1 << 16
 
-_USAGE = "usage: python -m hmz.envdrivers.bridge [--site DIR] PACKAGE RUNTIME HANDLE -- ARGV..."
+_USAGE = "usage: python -Pm hmz.envdrivers.bridge [--site DIR] PACKAGE RUNTIME HANDLE -- ARGV..."
 
 
 def target(package: Path, site: str, runtime: str, handle: str) -> str:
@@ -73,7 +73,7 @@ def target(package: Path, site: str, runtime: str, handle: str) -> str:
       runtime: The runtime the machine was opened from.
       handle: The machine, as its sandbox says it.
     """
-    words = [sys.executable, "-m", "hmz.envdrivers.bridge"]
+    words = [sys.executable, "-Pm", "hmz.envdrivers.bridge"]
     if site:
         words += ["--site", site]
     words += [str(package.absolute()), runtime or "-", handle, "--"]

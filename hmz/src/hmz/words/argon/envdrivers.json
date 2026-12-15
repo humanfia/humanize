@@ -6,9 +6,9 @@
    "text": "list, install and remove env drivers"
   },
   {
-   "wants": "An env driver opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = \"env-driver\"`, found in this project's .hmz/envdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running.",
+   "wants": "An env driver opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = \"env-driver\"`. Your own take precedence over those installed from a flowverse and then Humanize's own. Install project drivers before use. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running.",
    "where": "text of `hmz env-drivers --help`",
-   "text": "An env driver opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = \"env-driver\"`, found in this project's .hmz/envdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running."
+   "text": "An env driver opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = \"env-driver\"`. Your own take precedence over those installed from a flowverse and then Humanize's own. Install project drivers before use. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running."
   },
   {
    "wants": "list the env drivers",
@@ -36,9 +36,9 @@
    "text": "the id of the env driver, as `-e` names it"
   },
   {
-   "wants": "where it was found: `local`, `user`, `flowverse` or `builtin`",
+   "wants": "where it was found: `user`, `flowverse` or `builtin`",
    "where": "text of `hmz env-drivers --help`",
-   "text": "where it was found: `local`, `user`, `flowverse` or `builtin`"
+   "text": "where it was found: `user`, `flowverse` or `builtin`"
   },
   {
    "wants": "the flowverse it was installed from, or empty",

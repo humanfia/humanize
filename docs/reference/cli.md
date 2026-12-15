@@ -2544,7 +2544,7 @@ Prints `Closed.`.
 
 ## hmz env-drivers
 
-An env driver opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = "env-driver"`, found in this project's .hmz/envdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running.
+An env driver opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = "env-driver"`. Your own take precedence over those installed from a flowverse and then Humanize's own. Install project drivers before use. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running.
 
 ```text
 hmz env-drivers list
@@ -2574,7 +2574,7 @@ Under Env drivers, one line per env driver: its id, where it was found, the vers
 | `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
 | `env_drivers[].name` | `string` | The name it is shown as. |
 | `env_drivers[].description` | `string` | One line about it. |
-| `env_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
 | `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
 | `env_drivers[].at` | `string` | Its folder or archive. |
 | `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
@@ -2613,7 +2613,7 @@ Prints the env driver's id, name and place, then its folder, object, env mixins,
 | `id` | `string` | The id of the env driver, as `-e` names it. |
 | `name` | `string` | The name it is shown as. |
 | `description` | `string` | One line about it. |
-| `origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
 | `verse` | `string` | The flowverse it was installed from, or empty. |
 | `at` | `string` | Its folder or archive. |
 | `object` | `string` | The object that implements it, `module:attr`. |
@@ -2656,7 +2656,7 @@ Prints what was done, in one line.
 | `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
 | `env_drivers[].name` | `string` | The name it is shown as. |
 | `env_drivers[].description` | `string` | One line about it. |
-| `env_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
 | `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
 | `env_drivers[].at` | `string` | Its folder or archive. |
 | `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
@@ -2699,7 +2699,7 @@ Prints what was done, in one line.
 | `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
 | `env_drivers[].name` | `string` | The name it is shown as. |
 | `env_drivers[].description` | `string` | One line about it. |
-| `env_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
 | `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
 | `env_drivers[].at` | `string` | Its folder or archive. |
 | `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
@@ -3716,7 +3716,7 @@ Prints what was done, in one line.
 
 ## hmz harness-drivers
 
-A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = "harness-driver"`, found in this project's .hmz/harnessdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.
+A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = "harness-driver"`. Your own take precedence over those installed from a flowverse and then Humanize's own. Install project drivers before use. Listing imports active and shadowed packages. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.
 
 ```text
 hmz harness-drivers list
@@ -3746,7 +3746,7 @@ Under Harness drivers, one line per driver: its id, the product it drives, where
 | `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
 | `harness_drivers[].name` | `string` | The product it drives. |
 | `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own. |
+| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
 | `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
 | `harness_drivers[].at` | `string` | Its folder or archive. |
 | `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
@@ -3788,7 +3788,7 @@ Prints the driver's id, product and place, then its folder, object, aliases, age
 | `id` | `string` | The id of the harness driver, as `-a` names it. |
 | `name` | `string` | The product it drives. |
 | `description` | `string` | One line about it. |
-| `origin` | `string` | Where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own. |
+| `origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
 | `verse` | `string` | The flowverse it was installed from, or empty. |
 | `at` | `string` | Its folder or archive. |
 | `object` | `string` | The object that implements it, `module:attr`. |
@@ -3808,7 +3808,7 @@ Prints the driver's id, product and place, then its folder, object, aliases, age
 
 ### hmz harness-drivers install
 
-Copies the harness driver package into your own and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running.
+Copies the harness driver package into your own and installs the Python packages it depends on with uv. An installed one of the same id is replaced. The response loads the installed driver. Refused while an epic is running.
 
 ```text
 hmz harness-drivers install SOURCE
@@ -3832,7 +3832,7 @@ Prints what was done, in one line.
 | `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
 | `harness_drivers[].name` | `string` | The product it drives. |
 | `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own. |
+| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
 | `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
 | `harness_drivers[].at` | `string` | Its folder or archive. |
 | `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
@@ -3878,7 +3878,7 @@ Prints what was done, in one line.
 | `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
 | `harness_drivers[].name` | `string` | The product it drives. |
 | `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own. |
+| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
 | `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
 | `harness_drivers[].at` | `string` | Its folder or archive. |
 | `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
@@ -4756,7 +4756,7 @@ One line per driver: its id, where it was found, what it is, and `discovers` whe
 | --- | --- | --- |
 | `env_drivers` | `list` | Every driver, by id. |
 | `env_drivers[].id` | `string` | What `-e` names it by. |
-| `env_drivers[].source` | `string` | Where it was found: builtin, local, user or flowverse. |
+| `env_drivers[].source` | `string` | Where it was found: builtin, user or flowverse. |
 | `env_drivers[].schema` | `object\|null` | The JSON Schema of its Config, with form hints; null where its host could not say, as `error` says. |
 | `env_drivers[].discovers` | `boolean` | Whether `hmz runtimes discover` finds runtimes of it. |
 

@@ -57,6 +57,10 @@ def _driver(said: str, written: str, there: Mapping[str, Kind]) -> EnvDriverKind
     named = written.strip()
     if named in there:
         return EnvDriverKind(named)
+    from hmz.runtime.envdriving.finding import project
+
+    if sources := project("env-driver", named):
+        raise EnvSpecError(f"-e {said!r}: {sources[0].why}")
     raise EnvSpecError(
         f"-e {said!r}: {written!r} is not a driver; one of {', '.join(there)}"
     )

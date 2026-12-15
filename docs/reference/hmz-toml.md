@@ -203,13 +203,14 @@ here-default = false
 | `here-default` | boolean | no | Whether `-e <role>=<id>/<path>`, naming no runtime, is a machine on this one that no runtime has to be saved for, opened with the driver's defaults. Default `false`. |
 | `address` | string | no | A Python regular expression the whole of `<address>` in `-e <role>=<id>@[<address>]/<path>` must match, for a machine nobody saved a runtime for. The object must then implement `hmz.envdrivers.CanAddress`. Absent: brackets after the id are refused. |
 
-Nothing is imported to list drivers: listing reads only the `hmz.toml` files.
+`hmz env-drivers list` reads metadata. Asking for runtime schemas can import active drivers.
+Project sources under `.hmz/envdrivers/` appear as skipped. Run
+`hmz env-drivers install ./.hmz/envdrivers/ID` to activate a copy.
 
 ### Where drivers are found
 
 | Place | Path |
 | --- | --- |
-| `local` | `.hmz/envdrivers/` of the workspace. |
 | `user` | `~/.local/share/hmz/envdrivers/`. `hmz env-drivers install` puts one given by a path or a URL in `<id>/` here. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/`. `hmz env-drivers install @<verse>/<id>` puts one the flowverse lists in `<id>/` here. |
 | `builtin` | Shipped in the `hmz` package. |
@@ -218,6 +219,11 @@ An id is answered by the first place in that order that holds one; the ones it h
 as shadowed. Within one place, the first entry of an id is taken and a later one skipped.
 
 ### Dependencies
+
+For both driver types, install only trusted code. Installation skips `.venv`, `.git`
+and `__pycache__`. The copy must contain no symbolic links or local dependency
+references. The data directory itself may be a symlink. Reinstall after editing
+the source and restart processes that already loaded the old copy.
 
 `hmz env-drivers install` installs `dependencies` with `uv pip install --target` for the Python
 Humanize runs on, into `~/.cache/hmz/envdrivers/<id>/<digest>/site/`, where `<digest>` is of the
@@ -269,14 +275,15 @@ environment = true
 | `environment` | boolean | no | Whether its turns work in an environment. `false`: it starts no program, its turns are given no `env`, and its sessions are opened in the run's own workspace. Default `true`. |
 | `order` | integer | no | Where the harness is offered among the harnesses, lower first; harnesses of one order are offered by id. Humanize's own give theirs in tens below 1000. Default `1000`. |
 
-Listing drivers reads only their `hmz.toml` files; a driver is imported when it is first asked
-for.
+`hmz harness-drivers list` attempts to load active and shadowed drivers on the daemon's
+machine. The install and remove responses also include this list. Project sources under
+`.hmz/harnessdrivers/` are listed as skipped from their manifests alone. Run
+`hmz harness-drivers install ./.hmz/harnessdrivers/ID` to activate a copy.
 
 ### Where harness drivers are found
 
 | Place | Path |
 | --- | --- |
-| `local` | `.hmz/harnessdrivers/` of the workspace. |
 | `user` | `~/.local/share/hmz/harnessdrivers/`. `hmz harness-drivers install` puts one given by a path or a URL in `<id>/` here. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harnessdrivers/`. Flowverses do not list harness drivers yet. |
 | `builtin` | Shipped in the `hmz` package. |

@@ -34,7 +34,7 @@ export function draw(holder, query, parts, scope) {
   /** The runtime the form edits, as `runtimes.list` holds it, or null for a new one. */
   let editing = null
   const checked = {}
-  /** A workspace the page is of, whose `.hmz/envdrivers` are searched too. */
+  /** The workspace used for runtime diagnostics. */
   const within = scope.workspace ? { workspace: scope.workspace } : {}
 
   const shown = (answer) => {

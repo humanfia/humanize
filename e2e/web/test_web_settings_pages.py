@@ -567,7 +567,7 @@ def test_a_runtime_is_written_on_the_form_its_drivers_schema_draws(
         )
 
 
-#: A driver of the user's own, in their home's `.hmz/envdrivers`: a field of every kind.
+#: A driver of the user's own, installed from a project: a field of every kind.
 _TOY_TOML = """format = "0"
 type = "env-driver"
 id = "toy"
@@ -633,7 +633,9 @@ def test_a_runtime_of_a_driver_of_the_users_own_is_written_and_checked(
     project: Path, engine: str, tmp_path: Path
 ) -> None:
     """A driver hmz never shipped: called what it calls itself, its form its Config's."""
-    _toy(tmp_path / "home" / ".hmz" / "envdrivers" / "toy")
+    from hmz.runtime.envdriving import install as install_driver
+
+    install_driver(str(_toy(project / ".hmz" / "envdrivers" / "toy")))
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         go(page, "/settings/runtimes")

@@ -466,7 +466,7 @@ COMMANDS = (
                     Field(
                         "env_drivers[].source",
                         "string",
-                        "where it was found: builtin, local, user or flowverse",
+                        "where it was found: builtin, user or flowverse",
                     ),
                     Field(
                         "env_drivers[].schema",

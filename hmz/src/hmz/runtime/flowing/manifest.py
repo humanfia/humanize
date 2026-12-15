@@ -556,9 +556,13 @@ class _Packaged(_Located):
         held: list[str] = []
         for one in value:
             try:
-                Requirement(one)
+                requirement = Requirement(one)
             except InvalidRequirement as why:
                 raise ValueError(f"{one!r} is no PEP 508 requirement: {why}") from None
+            if requirement.url:
+                url = urlsplit(requirement.url)
+                if not url.scheme or not url.netloc or url.scheme.endswith("file"):
+                    raise ValueError(f"{one!r} refers to a local dependency")
             held.append(one.strip())
         return tuple(held)
 

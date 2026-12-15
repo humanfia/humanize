@@ -9742,9 +9742,8 @@ def _naming(one: Runtime, gone: Runtime, *, reached: bool = False) -> bool:
     return one != gone and any(names(value) for value in one.config.values())
 
 
-#: The directory this interface was opened in, once it says: the workspace whose
-#: `.hmz/envdrivers` counts beside the machine's. Said once rather than read as it is wanted,
-#: since a process reaching a socket of a long path stands in its directory for a moment.
+#: Remember the workspace for local calls. Reaching a socket with a long path
+#: can temporarily change the process's working directory.
 _OPENED_IN: list[str] = []
 
 
@@ -9758,7 +9757,7 @@ def opened_in(workspace: str) -> None:
 
 
 def _where(daemon: str) -> dict[str, str]:
-    """What a call says of the workspace whose `.hmz/envdrivers` counts too, beside the machine's.
+    """The workspace for local calls, including project driver diagnostics.
 
     The directory this interface was opened in, where the daemon is this machine's: another
     machine's daemon has no such directory.
@@ -11535,11 +11534,10 @@ class Installing(Form[str]):
 class EnvDrivers(Picks):
     """Every env driver the daemon has: where each is from, what it fills, what went wrong.
 
-    Humanize's own, the user's, this project's and those a flowverse installed, each with
-    what it is called, the machine mixins an environment on it may be declared with and the
-    pool roles it fills; a driver whose host could not be started, and a package that was
-    skipped, say why in red. Installing one is the button under them, on its own form, and
-    enter on one installed -- not one of Humanize's own -- removes it.
+    User, flowverse and built-in drivers have a name, machine mixins and pool roles.
+    Drivers whose hosts could not start and skipped packages show the reason in red.
+    Project sources appear among the skipped packages. The button below the list
+    opens the install form. Press enter on an installed driver to remove it.
     """
 
     def __init__(self, daemon: str) -> None:

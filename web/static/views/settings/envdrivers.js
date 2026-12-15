@@ -1,11 +1,10 @@
 // The env drivers: what a runtime, and an `-e`, may be of. Each found on the daemon's machine --
-// shipped with hmz, installed for its user, out of a flowverse, or of a workspace's own
-// `.hmz/envdrivers` -- with where it was found, its id, what an environment of it may ask for
+// shipped with hmz, installed for its user or from a flowverse. Each row shows where
+// it was found, its id, what an environment of it may ask for
 // (its mixins) and which pool it draws from, and why it cannot be used where it cannot: its
 // host would not start, or its dependencies are not installed yet. One is installed from a
 // directory or an archive on the daemon's machine, a git URL, an https archive or a flowverse
-// (`@<verse>/<id>`), and one installed is removed; one shipped with hmz, or a workspace's, is
-// neither.
+// (`@<verse>/<id>`). Project sources appear under skipped. Only the installed copies are active.
 
 import { kindSaid, learnKinds } from '../../chips/environment.js'
 import { confirming } from '../../confirm.js'
@@ -14,7 +13,7 @@ import { t } from '../../i18n.js'
 import { toast } from '../../ui.js'
 
 /** Where a driver was found, as the page's language says it. */
-const ORIGINS = { builtin: t('Built in'), user: t('Installed'), flowverse: t('Flowverse'), local: t('Workspace') }
+const ORIGINS = { builtin: t('Built in'), user: t('Installed'), flowverse: t('Flowverse') }
 
 /** What an environment of a driver may ask it for, as the page's language says it. */
 const MIXINS = { cpu: t('CPU'), memory: t('Memory'), gpu: t('GPU'), image: t('Image@@container') }

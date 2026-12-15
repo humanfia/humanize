@@ -5,7 +5,7 @@ A harness is a directory, or an archive of one, whose root holds an `hmz.toml` o
 the `claude` of `-a coder=claude/...`, through an object implementing
 :class:`hmz.harnessdrivers.HarnessDriver`.
 
-:mod:`.finding` says where they are: this project's, the user's, those installed out of a
+:mod:`.finding` says where they are: the user's, those installed out of a
 flowverse and Humanize's own, each id answered by the nearest. :mod:`.known` says what each
 serves, read off its `hmz.toml`. :mod:`.loaded` imports one into this process, which is where
 its CLI is driven. :mod:`.installing` copies one into the user's place and installs what it
@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 
 from hmz.coganchor import harnessed
 
-from .finding import ORIGINS, Found, Package, builtin, harnesses, local, named, user
+from .finding import Found, Package, builtin, harnesses, named, user
 from .installing import RECORD, Installed, install, remove
 from .known import described as _found_described
 from .known import forget as _unfound
@@ -41,7 +41,6 @@ if TYPE_CHECKING:
     from hmz.coganchor.harnessed import Described, HarnessDriver
 
 __all__ = [
-    "ORIGINS",
     "RECORD",
     "Found",
     "Installed",
@@ -55,7 +54,6 @@ __all__ = [
     "harnesses",
     "install",
     "loaded",
-    "local",
     "named",
     "of",
     "remove",
@@ -135,7 +133,7 @@ def driven(id_: str, *, prepare: bool = False) -> HarnessDriver:
     """The driver of the package an id is answered by, loaded once and kept.
 
     A package that will not load is passed over for the next of its id a nearer place hid,
-    and so on: Humanize's own under a project's that is broken is driven in its place, and
+    and so on: Humanize's own under a broken user driver is driven in its place, and
     why said once in the log.
 
     Raises:
@@ -182,6 +180,13 @@ class Registry:
     def described(self) -> Mapping[str, Described]:
         """Every harness driver found, by id: each the package it is driven by."""
         return described()
+
+    def uninstalled(self, name: str) -> str | None:
+        """How to install a project source answering this name, if present."""
+        from hmz.runtime.envdriving.finding import project
+
+        sources = project("harness-driver", name)
+        return sources[0].why if sources else None
 
     def driven(self, id_: str, *, prepare: bool = False) -> HarnessDriver:
         """The driver of the package of an id."""

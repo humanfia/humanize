@@ -170,8 +170,9 @@ The first installs one from its repository, the second one your team's flowverse
 installs the Python packages the driver needs with `uv`. Then save a runtime for it, if it
 needs one, as `[runtimes.<id>.<name>]` in your [settings file](/user/settings) with the keys
 its documentation names, and name it on `-e` like any other:
-`-e box=sandbox@small/~/work`. A driver of the same id as one of Humanize's replaces it, and
-one in your project's `.hmz/envdrivers/` replaces any you installed. `hmz env-drivers remove ID`
+`-e box=sandbox@small/~/work`. An installed driver takes precedence over a built-in of the
+same id. For a project source, run `hmz env-drivers install ./.hmz/envdrivers/ID` first.
+Reinstall to pick up changes. `hmz env-drivers remove ID`
 takes one away. A driver runs code on your machine with your rights: install only one you
 trust. To write one, see [Env drivers](/builder/env-drivers).
 

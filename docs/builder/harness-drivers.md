@@ -159,12 +159,17 @@ A driver answers the same record every time it is asked. Every field of each is 
 
 ## How hmz loads a driver
 
-A driver is found in four places, each searched for directories and archives whose `hmz.toml`
+A project can keep sources in `.hmz/harnessdrivers/`. Listing reads their manifests and
+shows them as skipped. Review the code before running
+`hmz harness-drivers install ./.hmz/harnessdrivers/ID`. This installs an independent copy
+for all projects. It must contain no symbolic links or local dependency references.
+Reinstall after edits and restart any process that loaded the previous copy.
+
+Active drivers are found in three places, each searched for directories and archives whose `hmz.toml`
 says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
 
 | Place | Where | How it gets there |
 | --- | --- | --- |
-| `local` | `.hmz/harnessdrivers/` of the workspace | Put it there: it is used as it is. |
 | `user` | `~/.local/share/hmz/harnessdrivers/` | `hmz harness-drivers install` of a path or URL. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harnessdrivers/` | Not yet: flowverses do not list harness drivers. |
 | `builtin` | Inside hmz, `hmz/harnessdrivers/builtin/` | Shipped with it. |
@@ -180,9 +185,8 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   `~/.cache/hmz/harnessdrivers/<id>/`) go last on the module path, after hmz's own: nothing a
   driver ships hides a module hmz imports. hmz's own drivers, modules of hmz named whole, put
   nothing on it. `uv` must be on the daemon's `PATH`.
-  `hmz harness-drivers install` installs them, and so does the first turn of a driver found in
-  a workspace; until then, asking what the driver is refuses it rather than installing
-  anything. A driver of hmz's own has no site: its `dependencies` are the extra of hmz named
+  `hmz harness-drivers install` prepares dependencies. The first turn of an active driver
+  installs any missing dependencies. Listing alone never installs them. A driver of hmz's own has no site: its `dependencies` are the extra of hmz named
   after it -- DeepSeek Harness's are `hmz[dsh]` -- installed with hmz, and what is missing of
   them is said where the harness is offered, with the line that adds them.
 - A driver that loaded is kept for as long as the process runs: every agent and config made
@@ -197,8 +201,8 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   and the log says why; otherwise it is left out: its harness is no harness anybody can run,
   and every other harness is as it was. Building an agent of it says why. It is not tried again
   until its `hmz.toml` is edited, and then its modules are imported afresh.
-- Listing drivers reads only their `hmz.toml` files; `hmz harness-drivers list` also says
-  whether each loads.
+- `hmz harness-drivers list` attempts to import active and shadowed drivers to report
+  load errors. The daemon also does this when answering install and remove requests.
 
 ## Bind a role to one driver
 
@@ -350,10 +354,10 @@ class EchoCliDriver:
 
 Both files are in hmz's repository under `e2e/harnessdrivers/echo-cli/`, and
 `hmz/tests/integration/test_agents_harness_driver.py` drives them against a stand-in `echo-cli`.
-Copy the directory into `.hmz/harnessdrivers/` of a workspace, put an `echo-cli` on `PATH`, and
-it is a harness:
+Put an `echo-cli` on `PATH` and install the example from the repository root:
 
 ```sh
+hmz harness-drivers install ./e2e/harnessdrivers/echo-cli
 hmz harness-drivers list
 hmz harness-drivers show echo
 hmz exec -f my-flow -a coder=echo/echo-small "say hello"
@@ -370,9 +374,9 @@ hmz exec -f my-flow -a coder=echo/echo-small "say hello"
 | A git repository | `hmz harness-drivers install git+https://github.com/alex/my-cli-driver@v1.0.0` |
 | An archive's URL | `hmz harness-drivers install https://example.com/my-cli-driver.tar.gz` |
 
-Installing copies the driver into the user's place in place of one installed under the same
-id, with its dependencies; `hmz harness-drivers remove <id>` takes it away. Neither runs while
-an epic is going. A driver of the workspace's or hmz's own is not installed, and is not removed.
+Installing replaces the user copy under the same id and prepares its dependencies.
+`hmz harness-drivers remove <id>` removes that copy. Project sources and built-ins stay
+in place. Neither command runs while an epic is going.
 
 ## Read hmz's own
 

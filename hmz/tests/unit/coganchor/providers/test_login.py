@@ -90,7 +90,7 @@ def test_signing_in_is_the_backends_own_login_under_the_providers_paths() -> Non
 
     argv, env = signing(made, login)
 
-    assert argv[:3] == [sys.executable, "-m", "hmz.coganchor.launch"]
+    assert argv[:3] == [sys.executable, "-Pm", "hmz.coganchor.launch"]
     spec = json.loads(argv[3])
     assert spec["argv"] == list(login.argv)
     assert spec["cred"]["map"]

@@ -164,7 +164,7 @@ def spawnable(argv: Sequence[str]) -> list[str]:
     from hmz.places import machine
 
     spec["machine"] = str(machine())
-    return [sys.executable, "-m", "hmz.coganchor.launch", json.dumps(spec)]
+    return [sys.executable, "-Pm", "hmz.coganchor.launch", json.dumps(spec)]
 
 
 def popen(

@@ -1,5 +1,5 @@
 # {source:name} is a value known only at run time: {driver:root} the directory holding a harness
-# driver's hmz.toml, wherever it was found (.hmz/harnessdrivers, ${XDG_DATA_HOME}/hmz/harnessdrivers,
+# driver's hmz.toml in active storage (${XDG_DATA_HOME}/hmz/harnessdrivers,
 # a flowverse's harnessdrivers, or hmz's own harnessdrivers/builtin), and {driver:site} the site
 # its dependencies are installed into, under ${XDG_CACHE_HOME}/hmz/harnessdrivers/; {harness:home}
 # a harness's real home, where its variable moves it or else its default under ${HOME}, or a copy

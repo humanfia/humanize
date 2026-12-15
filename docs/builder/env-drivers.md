@@ -222,8 +222,8 @@ report how opening goes with `req.progress`, and anything else with `logging`, n
   somewhere else is refused. hmz's own drivers, modules of hmz named whole, put nothing on it.
 - `dependencies` are installed with `uv pip install --target` into a site of the driver's own
   under `~/.cache/hmz/envdrivers/<id>/`, once per set of requirements and Python. `uv` must be
-  on the daemon's `PATH`. `hmz env-drivers install` installs them; a driver found in a
-  workspace has them installed the first time it is loaded.
+  on the daemon's `PATH`. `hmz env-drivers install` prepares them. If missing, they are
+  installed when the active package is first loaded.
 - One instance of your class lives in each such process, and every one of its methods is
   called on one event loop of hmz's, on a thread of its own: a lock or a subprocess your
   driver makes in one call is the same loop's in the next. It may remember what it brought
@@ -231,8 +231,9 @@ report how opening goes with `req.progress`, and anything else with `logging`, n
 - A driver that loaded is kept for as long as the process runs. Edit it, or install it again,
   and the daemon says once in its log that it is called as it was until hmz is restarted.
 - A `CanExec` driver's machines are reached through its *bridge*: a process coganchor runs
-  for every command there, which loads the driver again and calls `exec`. The bridge is handed
-  the package, the runtime's name and the handle -- not the runtime's settings.
+  for every command there, which loads the driver again and calls `exec`. The host passes
+  the selected package and its dependency site, the runtime name and the handle. Python
+  starts with `-P` so it does not prepend the working directory to the module search path.
 
 ## Sharing a runtime between runs
 
@@ -946,11 +947,16 @@ driver nobody has installed, or a mixin its driver does not serve, is refused wi
 
 ## Publish and install
 
-A driver is found in four places. Of two drivers of one id, the nearer wins:
+A project can keep sources in `.hmz/envdrivers/`. Listing reads their manifests and
+shows them as skipped. Review the code before running
+`hmz env-drivers install ./.hmz/envdrivers/ID`. This installs an independent copy
+for all projects. It must contain no symbolic links or local dependency references.
+Reinstall after edits and restart any process that loaded the previous copy.
+
+Active drivers are found in three places. Of two drivers of one id, the nearer wins:
 
 | Place | Where | How it gets there |
 | --- | --- | --- |
-| `local` | `.hmz/envdrivers/` of the workspace | Put it there: it is used as it is. |
 | `user` | `~/.local/share/hmz/envdrivers/` | `hmz env-drivers install` of a path or URL. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/` | `hmz env-drivers install @<verse>/<id>`. |
 | `builtin` | Inside hmz | Shipped with it. |
