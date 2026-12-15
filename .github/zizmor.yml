@@ -4,3 +4,8 @@ rules:
     # Each `./` here is read after the checkout of the commit being run, which is what `$/`
     # would name anyway.
     disable: true
+  dangerous-triggers:
+    # alert.yml reports on a run of check.yml through the API: it checks nothing out and downloads
+    # and runs nothing of the run it reports on.
+    ignore:
+      - alert.yml

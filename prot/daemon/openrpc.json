@@ -3,7 +3,7 @@
   "info": {
     "title": "Humanize daemon",
     "version": "4.1.0",
-    "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method; list answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
+    "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method; list answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -12,7 +12,7 @@
     {
       "name": "session.hello",
       "summary": "Open the session: say the client's protocol and name.",
-      "description": "MUST be the first call of a session (else -32600 `A client says session.hello first.`); a second one is refused -32600. `protocol` is a SemVer; the daemon admits the same major and a minor no greater than its own, else 426 with data {protocol}; a refused client calls nothing more and starts no daemon beside it. kind `ai-chan` only on a scoped link, which admits no other kind (403); kind `runner` only on the daemon's own socket (403 `Only a runner on this daemon's own socket says hello as a runner.`). Result: version, protocol, machine (host name to its first `.`), wsl (distro or null), newer (a newer hmz release or ``, answered at once from what the daemon learned; with newest true, where it never learned the newest release, it asks once for its life and that hello waits on the asking at most 5 s), device (`local` on a trusted carrier, else the secret's name).",
+      "description": "MUST be the first call of a session (else -32600 `A client says session.hello first.`); a second one is refused -32600. `protocol` is a SemVer; the daemon admits the same major and a minor no greater than its own, else 426 with data {protocol}; a refused client calls nothing more and starts no daemon beside it. kind `ai-chan` only on a scoped link, which admits no other kind (403); kind `runner` only on the daemon's own socket, `daemon.sock` (403 `Only a runner on this daemon's own socket says hello as a runner.`). Result: version, protocol, machine (host name to its first `.`), wsl (distro or null), newer (a newer hmz release or ``, answered at once from what the daemon learned; with newest true, where it never learned the newest release, it asks once for its life and that hello waits on the asking at most 5 s), device (`local` on a trusted carrier, else the secret's name).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -189,7 +189,7 @@
     {
       "name": "secrets.list",
       "summary": "The daemon's secrets, by name, without their values.",
-      "description": "Served only on a trusted carrier with no reach, else 403 `Secrets are managed over a trusted route.` (all secrets.*). Each secret in the order made: name, created (made or last rotated), used (last session admitted, or null); never its value.",
+      "description": "Served only on a trusted carrier with no reach, else 403 `Secrets are managed over a trusted route.` (all secrets.*). Each secret in the order made: name, created (made or last rotated), used (when a session was last admitted under it, recorded at most once a minute, or null); never its value.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -317,7 +317,7 @@
     {
       "name": "secrets.rotate",
       "summary": "Give a secret a new value and close the sessions it authenticated.",
-      "description": "Answers the new text, then closes every session admitted under the old one without waiting; other sessions stay open. Unknown name 404.",
+      "description": "Replaces its value and closes every session admitted under the old one, one being admitted included, before it answers the new text: none of them is served another call, and the answer does not wait for their connections to end. Other sessions stay open. Unknown name 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -386,7 +386,7 @@
     {
       "name": "secrets.revoke",
       "summary": "Remove a secret and close the sessions it authenticated.",
-      "description": "Answers {}, then closes every session admitted under it without waiting. Unknown name 404.",
+      "description": "Removes it and closes every session admitted under it, one being admitted included, before it answers {}: none of them is served another call, and the answer does not wait for their connections to end. Unknown name 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -810,7 +810,7 @@
     {
       "name": "runners.hello",
       "summary": "Turn this session into the link of one of the daemon's own flow runners.",
-      "description": "Internal: said only by a flow runner the daemon started (`python -Pm hmz.daemon.detached runner`), right after `session.hello` with kind `runner`, on the daemon's own socket; any other session is refused 403 `Only a runner on this daemon's own socket says hello as a runner.`. A runner whose protocol major differs from the daemon's is refused 409; so is one whose workspace and slot another runner holds there already. Answered {}, after which the session is no client session: it is that host's link, over which the daemon calls the runner (`attach` {tag, name, kind, replay, since} answering {client}; `ask` {client, said}; `chat` {said}; `env` {said}; `detach` {client}; `status`; `detach_all` answering {let_go}; the notification `close`) and the runner notifies `told` {tag, message} and, last, `went` (its status as it goes), none of which any other session may send or is sent. The host is then held, listed by hosts.list, until the link closes; a runner left running by an earlier daemon dials the next one and says this again.",
+      "description": "Internal: said only by a flow runner the daemon started (`python -Pm hmz.daemon.detached runner`), right after `session.hello` with kind `runner`, on the daemon's own socket, `daemon.sock`; any other session is refused 403 `Only a runner on this daemon's own socket says hello as a runner.`. A runner whose protocol major differs from the daemon's is refused 409; so is one whose workspace and slot another runner holds there already. Answered {}, after which the session is no client session: it is that host's link, over which the daemon calls the runner (`attach` {tag, name, kind, replay, since} answering {client}; `ask` {client, said}; `chat` {said}; `env` {said}; `detach` {client}; `status`; `detach_all` answering {let_go}; the notification `close`) and the runner notifies `told` {tag, message} and, last, `went` (its status as it goes), none of which any other session may send or is sent. The host is then held, listed by hosts.list, until the link closes; a runner left running by an earlier daemon dials the next one and says this again.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7725,7 +7725,7 @@
     {
       "name": "settings.set",
       "summary": "Write settings.",
-      "description": "Writes the given keys (reports as enable_sentry, chat as the workspace's chat.agent, prefer as chat.prefer; ai_chan, a nous or an agent spec or `` for none, as the nous a new Ai-chan conversation is offered, as aichan.create records it; notifications and look change only the keys they carry, beside the rest under `tui`); listen changes open and close listeners without restart. A credential of true, or a backup url equal to the credential-free one answered, keeps what is written; a url still holding `***@` otherwise is 400. A bad value is 400 and nothing is written. Answers as settings.get.",
+      "description": "Writes the given keys (reports as enable_sentry, chat as the workspace's chat.agent, prefer as chat.prefer; ai_chan, a nous or an agent spec or `` for none, as the nous a new Ai-chan conversation is offered, as aichan.create records it; notifications and look change only the keys they carry, beside the rest under `tui`); listen is the network connector's: while `hmz daemon serve` runs it, it opens and closes listeners as listen changes, without restart; the daemon itself opens none. A credential of true, or a backup url equal to the credential-free one answered, keeps what is written; a url still holding `***@` otherwise is 400. A bad value is 400 and nothing is written. Answers as settings.get.",
       "paramStructure": "by-name",
       "params": [
         {

@@ -11,9 +11,9 @@
 # filters below it: a package's unit tests when the package or its tests changed, a topic when
 # a package it runs or its tests changed, everything when what all the tests share changed, and
 # a job when its own definition in this file changed -- not wherever this file changed. The
-# tests run in three shards a system, each about as long as the others on Linux, a package or
-# a topic at a time inside one, so none leans on another's; the organisation runs at most 20
-# jobs at once and 5 of them on macOS. `e2e` runs real agents, and the web page in
+# tests run in four shards a system, which .github/test-shards.yml balances by the time of each
+# suite, a package or a topic at a time inside one, so none leans on another's; the organisation
+# runs at most 20 jobs at once and 5 of them on macOS. `e2e` runs real agents, and the web page in
 # real browsers, and is never run here. docs/maintainer/ci.md has the rest.
 #
 # Caches: a run on `main` writes them, and every pull request, merge queue and tag reads them,
@@ -179,6 +179,7 @@ jobs:
               - docs/reference/cli.md
               # test_core_ci_filters.py holds these filters and the shards to the tests.
               - .github/workflows/suite.yml
+              - .github/test-shards.yml
             integration-anchor:
               - *shared
               - hmz/src/hmz/**
@@ -270,6 +271,7 @@ jobs:
         run: |
           set -euo pipefail
           here=.github/workflows/suite.yml
+          shards_file=.github/test-shards.yml
           filters=$(yq '.jobs.plan.steps[] | select(.id == "filter") | .with.filters' "$here" | yq -o=json 'keys')
           changed=()
           if [[ $FULL == true ]]; then
@@ -285,10 +287,11 @@ jobs:
               changed+=('*')
             fi
           fi
-          # Three shards of about four minutes each on Linux; every topic is in one.
+          # Every suite is in one shard, which the file balances.
+          shards=$(yq -o=json '[.shards[] | keys]' "$shards_file")
           jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" --argjson full "$FULL" \
-            '[["anchor"], ["tui", "core", "web", "reach"], ["unit", "agents", "daemon"]] as $shards
-             | $ARGS.positional as $changed
+            --argjson shards "$shards" \
+            '$ARGS.positional as $changed
              | def hit($job): ($changed | index("*")) or ($changed | index($job)) or ($matched | index($job));
                def picked($kind): [$filters[] | select(startswith($kind + "-"))
                  | select(hit("tests") or hit(.)) | ltrimstr($kind + "-")];
@@ -419,7 +422,7 @@ jobs:
         run: uv sync --frozen --all-extras
 
       # The anchor runs only as `coganchor`, which the integration tests find in the Cargo
-      # workspace's target/; a unit test starts no program, so the unit shard builds none.
+      # workspace's target/; a unit test starts no program, so a shard of unit packages alone builds none.
       # The build is kept by what it is built from, so a change that leaves the crate alone
       # compiles nothing.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -432,8 +435,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
         with:
-          # The cache the `coganchor` job keeps: a cache is keyed by its job's name.
-          shared-key: coganchor
+          # The cache the `coganchor` job keeps, under its key.
+          shared-key: coganchor-native
           save-if: false
 
       - name: cargo build -p coganchor
@@ -449,14 +452,15 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends bubblewrap tcsh zsh
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
-      # Two workers a vCPU for a topic: its tests wait on subprocesses, sockets and
-      # pseudoterminals far more than they compute, and `-n auto` alone counts physical cores.
+      # Two workers a vCPU, for a package as for a topic: `-n auto` alone counts physical cores,
+      # two on a runner of four vCPUs, and a topic's tests wait on subprocesses, sockets and
+      # pseudoterminals far more than they compute.
       - name: pytest, a package or a topic at a time
         env:
           SUITES: ${{ matrix.suites }}
           PACKAGES: ${{ needs.plan.outputs.packages }}
         run: |
-          workers=$((2 * $(getconf _NPROCESSORS_ONLN)))
+          export PYTEST_XDIST_AUTO_NUM_WORKERS=$((2 * $(getconf _NPROCESSORS_ONLN)))
           status=0
           for suite in $SUITES; do
             if [[ $suite == unit ]]; then
@@ -474,7 +478,7 @@ jobs:
               continue
             fi
             echo "::group::integration $suite"
-            PYTEST_XDIST_AUTO_NUM_WORKERS=$workers uv run --frozen --all-extras pytest hmz/tests/integration/test_"$suite"_*.py \
+            uv run --frozen --all-extras pytest hmz/tests/integration/test_"$suite"_*.py \
               --durations=25 --timeout-method=thread -o faulthandler_timeout=240 \
               || { status=1; echo "::error::integration $suite failed"; }
             echo "::endgroup::"
@@ -557,7 +561,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # Keyed apart from the Landlock jobs' cache: a cache is immutable once saved, so two jobs
+      # under one key leave the one that finishes first to keep it. The test shards restore this
+      # one, so the job makes the build they make.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: coganchor-native
+
+      - name: cargo build, as the test shards build
+        run: cargo build --locked -p coganchor
 
       - name: cargo fmt --check
         run: cargo fmt --check -p coganchor
@@ -603,7 +615,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: coganchor
+          shared-key: coganchor-musl
 
       # The kernel, built from its release and a configuration that change only by hand: kept,
       # so a run builds none.
