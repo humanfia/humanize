@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from hmz.model.kinds import EnvDriverKind, HarnessKind, where
+from hmz.model.kinds import AgentSpec, EnvDriverKind, HarnessKind, where
 
 # ---------------------------------------------------------------------------- HarnessKind
 
@@ -104,3 +104,20 @@ def test_what_no_driver_may_be_called_is_refused(name: str) -> None:
 )
 def test_where_spells_a_place(args: tuple[str, str, str], expected: str) -> None:
     assert where(*args) == expected
+
+
+@pytest.mark.parametrize(
+    ("spec", "written"),
+    [
+        (
+            AgentSpec("a", HarnessKind.CLAUDE, "", "opus", "high", "claude"),
+            "a=claude/opus:high",
+        ),
+        (
+            AgentSpec("a", HarnessKind.CODEX, "w", "gpt", "", "codex"),
+            "a=codex@w/gpt:auto",
+        ),
+    ],
+)
+def test_an_agent_spec_is_written_back(spec: AgentSpec, written: str) -> None:
+    assert str(spec) == written

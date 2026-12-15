@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from hmz.daemon.private import Private
     from hmz.flows import Budget, FlowParams
+    from hmz.model.kinds import AgentSpec, EnvSpec
     from hmz.runtime import Run
     from hmz.runtime.flowing import (
         AgentDriver,
@@ -36,7 +37,6 @@ if TYPE_CHECKING:
         EnvDriver,
         OutworlderDriver,
     )
-    from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.runtime.runner import Runner
     from hmz.sdk.client import Client
 
