@@ -43,6 +43,7 @@ filesystem:
     - "{harness:home}/**"  # each harness's real home, where its driver's profile says (prot/harnessdriver/effects.yaml names each built-in one's) or its variable moves it: copied into a virtual home, a session forked or carried on
     - "{workspace}/**"
     - "{flow:dir}/**"
+    - "{env:path}"  # a file named whole to a local env, links followed: by a flow's absolute or ~ path, or by any path a person opens in its panels, out of the workspace too
     - "{flowverse:url}/**"  # a flowverse, or an archive of one, a ref names by its path, read in place
     - "{ref:url}/**"  # a flow, an env driver or a harness driver, or an archive of one, a ref names by its path
     - "{import:archive}"  # a .hmzepic a client uploads
@@ -62,6 +63,9 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
     - "{workspace}/**"  # through a local env, and <workspace>/.hmz/flows/
+    - "{env:path}"  # such a file, replaced whole
+    - "{env:path:parent}/.*.hmz-tmp"  # what it is written as first, beside it, then renamed over it
+    - "{env:path}.part.gone.*/**"  # the directories of a tree a person removes in its panels, made writable where one is in the way
     - ${XDG_CACHE_HOME}/hmz/archives/**  # a flow archive unpacked, by its SHA-256
     - ${XDG_CACHE_HOME}/hmz/envdrivers/**  # an env driver's dependencies, by `uv`, and an archive downloaded
     - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a harness driver's dependencies, by `uv`
@@ -81,8 +85,15 @@ filesystem:
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # the ssh env driver's ControlPath directory, where XDG_RUNTIME_DIR leaves too short a socket path
     - "{workspace}/**"
+    - "{env:path}"  # that file, where it is new; a directory a person makes, or a path one moves something to, in its panels
+    - "{env:path}.part.gone.*"  # a directory a person removes in its panels, moved aside first
+    - "{env:path:ancestor}/"  # each directory missing above it, made by mkdir -p
+    - "{env:path:parent}/.*.hmz-tmp"  # the temporary beside it
   delete:
     - "{route:tmpdir}/hmz-login.*"
+    - "{env:path:parent}/.*.hmz-tmp"  # that temporary, where it could not be renamed over the file
+    - "{env:path}"  # a file, link or directory a person removes, or moves elsewhere, in its panels
+    - "{env:path}.part.gone.*/**"  # that directory moved aside, removed whole
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
     - ${XDG_CACHE_HOME}/hmz/envdrivers/*/.*/**  # an env driver's dependencies half installed

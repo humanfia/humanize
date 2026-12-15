@@ -3,8 +3,8 @@
 `flows.*`, `paths.*` and `notices.*` registered on an `hmz.rpc.Dispatcher` the way the daemon
 discovers them, each family's `METHODS`, and called from a `Peer` at the other end of a
 `socket.socketpair()`: the flows and backends of a workspace, `flows.check` refusing what
-`hmz exec` refuses in the same words, a directory listed, and notices followed, dropped and
-taken up again from the last one heard.
+`hmz exec` refuses in the same words, `-a` and `-e` read in the workspace named, a directory
+listed, and notices followed, dropped and taken up again from the last one heard.
 """
 
 from __future__ import annotations
@@ -341,6 +341,31 @@ def test_a_line_is_refused_in_the_words_hmz_exec_refuses_it(
     assert refused.code == Code.REFUSED
     assert refused.message == _exec_refuses(project, capsys, *argv)
     assert not started(tmp_path)
+
+
+def test_specs_are_read_in_the_workspace_named_its_own_env_drivers_among_them(
+    client: Client, project: Path
+) -> None:
+    # An env driver of the workspace's own, which the daemon, run elsewhere, finds only there.
+    toy = project / ".hmz" / "envdrivers" / "toy"
+    toy.mkdir(parents=True)
+    (toy / "hmz.toml").write_text(
+        'format = "0"\ntype = "env-driver"\nid = "toy"\nname = "Toy"\n'
+        'dependencies = []\n\n[driver]\nobject = "toy_driver:Toy"\n'
+        'env-mixins = ["image"]\npool = "compute"\nhere-default = true\n'
+    )
+    (toy / "toy_driver.py").write_text("class Toy:\n    pass\n")
+    line = {"agents": [f"worker={AGENT}"], "envs": ["box=toy/srv"]}
+
+    read = client.call("flows.parse", workspace=str(project), **line)
+
+    assert [one["role"] for one in read["agents"]] == ["worker"]
+    assert read["envs"] == [
+        {"role": "box", "driver": "toy", "provider": "", "workdir": "/srv"}
+    ]
+    assert client.refused("flows.parse", **line).code == Code.REFUSED
+    # A workspace is a whole path, an empty one as much as a relative one.
+    assert client.refused("flows.parse", workspace="").code == Code.REFUSED
 
 
 def test_a_directory_is_listed_and_a_typed_path_completed(

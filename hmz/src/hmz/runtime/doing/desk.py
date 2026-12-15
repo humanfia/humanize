@@ -739,18 +739,14 @@ class Desk:
         found = self._file(env, driver, path)
         if found.kind == "dir":
             raise Refused(f"{path} is a directory")
-        key = (
-            env.id,
-            _absolute(env.driver.workdir, path),
-            float(found.mtime),
-            int(found.size),
-        )
+        named = _named(env.driver.workdir, path)
+        key = (env.id, named, float(found.mtime), int(found.size))
         with self._lock:
             hit = self._cache.get(key)
             if hit is not None:
                 self._cache.move_to_end(key)
                 return hit[0], hit[1], found
-        data = bytes(self._missing(path, lambda: self._on(env, env.driver.read(path))))
+        data = bytes(self._missing(path, lambda: self._on(env, env.driver.read(named))))
         etag = hashlib.sha256(data).hexdigest()
         if len(data) == found.size:
             self._keep(key, data, etag)
@@ -801,7 +797,7 @@ class Desk:
             raise Refused(f"{path} is too large to read here")
         key = (
             env.id,
-            _absolute(env.driver.workdir, path),
+            _named(env.driver.workdir, path),
             float(found.mtime),
             int(found.size),
         )
@@ -858,16 +854,11 @@ class Desk:
                 etag = ""
             if etag != expected:
                 raise Refused(f"{path} changed since you read it.")
-        self._on(env, env.driver.write(path, data))
+        named = _named(env.driver.workdir, path)
+        self._on(env, env.driver.write(named, data))
         found = self._file(env, driver, path)
         etag = hashlib.sha256(data).hexdigest()
-        key = (
-            env.id,
-            _absolute(env.driver.workdir, path),
-            float(found.mtime),
-            len(data),
-        )
-        self._keep(key, data, etag)
+        self._keep((env.id, named, float(found.mtime), len(data)), data, etag)
         self._used(env, by, "wrote", path)
         return {"etag": etag, "size": len(data), "mtime": float(found.mtime)}
 
@@ -890,7 +881,7 @@ class Desk:
             raise Refused("where to rename it to is said")
         self._missing(path, lambda: self._on(env, driver.rename(path, to)))
         with self._lock:
-            self._forget(env.id, _absolute(env.driver.workdir, path))
+            self._forget(env.id, _named(env.driver.workdir, path))
         self._used(env, by, "renamed", path)
         return {}
 
@@ -901,7 +892,7 @@ class Desk:
         path = _path(said)
         self._missing(path, lambda: self._on(env, driver.remove(path)))
         with self._lock:
-            self._forget(env.id, _absolute(env.driver.workdir, path))
+            self._forget(env.id, _named(env.driver.workdir, path))
         self._used(env, by, "removed", path)
         return {}
 
@@ -1431,6 +1422,21 @@ def _absolute(workdir: PurePosixPath | str, path: str) -> str:
     if path.startswith(("/", "~")):
         return posixpath.normpath(path)
     return posixpath.normpath(posixpath.join(str(workdir), path))
+
+
+def _named(workdir: PurePosixPath | str, path: str) -> str:
+    """A path a person reads or writes, named whole, as their own choice rather than a flow's.
+
+    As given where absolute or under `~`, else under the workdir, its `..` left for the
+    machine to follow after the links before it -- as a driver joins a path relative to its
+    workdir, but without the confinement that a relative path is held to
+    (:class:`~hmz.flows.FilesEnvMixin`): a link opens what it leads to, wherever it is. What
+    is kept of a file is kept under this name too, so that two names that are two files once
+    links are followed are never one.
+    """
+    if path.startswith("/") or path.split("/", 1)[0] == "~":
+        return path
+    return posixpath.join(str(workdir), path)
 
 
 def _entry(one: Entry) -> dict[str, Any]:

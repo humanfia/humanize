@@ -29,7 +29,7 @@ file is the answer, which is what a scripted install and this suite write.
 place it is raised, and a halt once per run: a loop failing the same way a thousand times is
 one failure, and a thousand reports of it are what would leave no room for the next one.
 
-A leaf: it names nothing of Humanize but the settings it reads and the home they are in, so
+A leaf under every layer: it names nothing of Humanize but the settings file it reads, so
 every layer may report and none of them has to be reached into to do it. What goes with a
 report is the layers' own to say, and each says it by handing over a callable -- see
 :func:`about` -- which is only ever run when a report is actually being sent.
@@ -55,7 +55,6 @@ __all__ = [
     "about",
     "again",
     "answered",
-    "asked",
     "crash",
     "enabled",
     "held",
@@ -180,8 +179,8 @@ def enabled() -> bool | None:
     """Whether Humanize reports its own failures, and None while nobody has been asked.
 
     Read once and kept: a settings file parsed per question is a settings file parsed per
-    question. What is written down is settled for the life of the process, which is
-    what :func:`asked` and the settings menu say when they change it.
+    question. What is written down is settled for the life of the process, which is what
+    the settings menu says through :func:`answered` when it changes it.
 
     Returns:
       What was written down, else None -- which is a machine nobody has put the question to
@@ -189,10 +188,10 @@ def enabled() -> bool | None:
       reads it as silence and reports nothing.
     """
     if not _answered:
-        from hmz.runtime.settings import Settings
+        from hmz import settings
 
-        # This machine's answer: read for the home, not for a directory since removed.
-        _answered.append(Settings(Path.home()).enable_sentry)
+        said = settings.read().get("enable_sentry")
+        _answered.append(said if isinstance(said, bool) else None)
     return _answered[0]
 
 
@@ -201,29 +200,13 @@ def again() -> None:
     _answered.clear()
 
 
-def asked(*, enable_sentry: bool) -> None:
-    """Writes down the answer, which is asked once and holds wherever Humanize is run.
-
-    It also takes effect now. An answer of no from somebody who has been reporting all
-    session is somebody saying stop, and a reporter that went on until the next start would
-    be answering a question that was not asked.
-
-    Args:
-      enable_sentry: What was answered.
-    """
-    from hmz.runtime.settings import Settings
-
-    Settings(Path.home()).answers(enable_sentry=enable_sentry)
-    answered(enable_sentry=enable_sentry)
-
-
 def answered(*, enable_sentry: bool | None) -> None:
     """Takes an answer written down elsewhere as this process's, and acts on it now.
 
     For a process that reads its settings through a daemon rather than off the file: the
     terminal interface, which writes the answer with `settings.set` and reads it with
     `settings.get`. Nothing is read here and nothing written; reporting starts on a yes and
-    stops on a no, as :func:`asked` has it do.
+    stops on a no.
 
     Args:
       enable_sentry: What is written down, or None for a machine nobody has asked yet --

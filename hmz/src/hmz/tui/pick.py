@@ -11087,7 +11087,7 @@ class Placing(Form[str]):
         one, for a driver that has one here as for `local`; and a machine nobody saved goes
         in the brackets `-e` takes one in, however it came to be in the row.
         """
-        from hmz.runtime.flowing.specs import where
+        from hmz.model.kinds import where
 
         driver, provider, workdir = (
             self._typed_in.get(one, "").strip()

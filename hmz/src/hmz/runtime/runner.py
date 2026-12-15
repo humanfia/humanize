@@ -34,9 +34,8 @@ import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
+from hmz import telemetry
 from hmz.model import Refused
-
-from . import telemetry
 
 if TYPE_CHECKING:
     import os

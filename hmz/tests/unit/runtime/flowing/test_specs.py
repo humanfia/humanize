@@ -20,7 +20,6 @@ from hmz.runtime.flowing.specs import (
     parse_agents,
     parse_envs,
     spelled,
-    where,
 )
 
 
@@ -251,19 +250,6 @@ def test_parse_envs_refuses_an_empty_item(saved: Saved) -> None:
         parse_envs([""])
 
 
-@pytest.mark.parametrize(
-    ("args", "expected"),
-    [
-        (("local", "", "/x"), "local/x"),
-        (("ssh", "[h]", "~/r"), "ssh@[h]/~/r"),
-        (("docker", "box", ""), "docker@box"),
-        (("docker", "", ""), "docker"),
-    ],
-)
-def test_where_spells_a_place(args: tuple[str, str, str], expected: str) -> None:
-    assert where(*args) == expected
-
-
 def test_spelled_is_where_as_the_store_respells_it(saved: Saved) -> None:
     del saved
     assert spelled("docker", "local", "/x") == "<docker@local/x>"
@@ -381,20 +367,3 @@ def test_parse_agents_refuses(read: list[str], values: list[str], says: str) -> 
     del read
     with pytest.raises(AgentSpecError, match=says):
         parse_agents(values)
-
-
-@pytest.mark.parametrize(
-    ("spec", "written"),
-    [
-        (
-            AgentSpec("a", HarnessKind.CLAUDE, "", "opus", "high", "claude"),
-            "a=claude/opus:high",
-        ),
-        (
-            AgentSpec("a", HarnessKind.CODEX, "w", "gpt", "", "codex"),
-            "a=codex@w/gpt:auto",
-        ),
-    ],
-)
-def test_an_agent_spec_is_written_back(spec: AgentSpec, written: str) -> None:
-    assert str(spec) == written

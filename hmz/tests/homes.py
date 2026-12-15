@@ -38,7 +38,7 @@ import pytest
 import hmz.coganchor.backends
 import hmz.coganchor.models
 import hmz.runtime.flowing.verses
-from hmz.runtime import telemetry
+from hmz import telemetry
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator

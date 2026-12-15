@@ -11,7 +11,13 @@ which is everything a driver needs. The anchor is opened once per root driver an
 everything derived from it.
 
 Exported whole, `/` to `/`: the paths a driver names are the host's own, and a flow may read
-any file the user there may.
+any file the user there may by naming it. A file a flow names relative to its workdir goes
+through an anchor of its own instead, opened the first time one is asked for, that exports
+the workspace alone: the anchor walks the path beneath the directory it holds open, and
+refuses a link that would lead out of it (`EXDEV`). It holds the directory it found until
+the environment it is the workspace of is released or Humanize removes the directory --
+once the calls in flight through it have ended -- or until the machine is closed or its
+connection made again; a later relative path opens it again.
 
 Nothing here touches the network until something is asked of the machine; :meth:`probe`
 connects, asks where home is and what the host has -- CPUs, memory, GPUs by `nvidia-smi`, and
@@ -51,7 +57,7 @@ from .spi import ENV_TOOLS, EnvEntry, Placement
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Coroutine, Mapping, Sequence
+    from collections.abc import Callable, Coroutine, Mapping, Sequence
 
     from hmz.coganchor.opened import Opened, Running
 
@@ -67,6 +73,10 @@ _ENV_FAILED = frozenset({126, 127})
 
 #: How long the one command that learns what a host has may take.
 _PROBE_WITHIN = 60.0
+
+#: What the anchor of a workspace names it: its own path may hold what a virtual path may
+#: not, such as `:`, and a path under it is matched as it is spelled, never folded.
+_WORKSPACE = PurePosixPath("/workspace")
 
 #: A host's current places, resources and available tools.
 PROBE_SCRIPT = rf"""
@@ -659,6 +669,10 @@ class SSHMachine(Machine):
         self._client: Opened | None = None
         self._facts: _Facts | None = None
         self._opening: asyncio.Task[tuple[Opened, _Facts]] | None = None
+        #: The anchors exporting a workspace alone, by the workspace, opened or opening.
+        self._scopes: dict[PurePosixPath, _Scope] = {}
+        #: Those let go of that a call still goes through, closed as the last one ends.
+        self._leaving: set[_Scope] = set()
         self._generation = 0
         self._reached = False
         self._broken = False
@@ -706,6 +720,8 @@ class SSHMachine(Machine):
         stale, self._client = self._client, None
         if stale is not None:
             await asyncio.to_thread(stale.close)
+            # Opened on the connection that went, the workspaces' anchors went with it.
+            await self._cut()
         try:
             client, facts = await asyncio.to_thread(
                 _opened, self.provider, self.target, self.over, self.token
@@ -722,20 +738,32 @@ class SSHMachine(Machine):
         self._reached, self._broken = True, False
         return client, facts
 
-    def _failed(self, error: OSError, doing: str, *, missing: bool = False) -> EnvError:
+    def _failed(
+        self,
+        error: OSError,
+        doing: str,
+        *,
+        missing: bool = False,
+        beneath: PurePosixPath | None = None,
+    ) -> EnvError:
         """The environment error one ask over the connection came to.
 
         One the host sent back is about what was asked, whatever its errno says -- a stale
         network mount there answers ENOTCONN over a connection that works -- and so is one
         ask that went unanswered for the client's whole timeout, which a hung mount there
         does too. Only the controller finding the connection gone marks it broken, since
-        connecting again kills everything running on it.
+        connecting again kills everything running on it -- and only for an ask of the
+        anchor exporting `/`, not of one exporting the workspace `beneath`.
         """
         reported = isinstance(error, (_reported(), TimeoutError))
         failed = env_error(
-            error, f"{doing} on {self.provider}", missing=missing, reported=reported
+            error,
+            f"{doing} on {self.provider}",
+            missing=missing,
+            reported=reported,
+            beneath=beneath,
         )
-        if isinstance(failed, EnvConnectionError):
+        if beneath is None and isinstance(failed, EnvConnectionError):
             self.lost()
         return failed
 
@@ -744,6 +772,138 @@ class SSHMachine(Machine):
         client, self._client = self._client, None
         if client is not None:
             await asyncio.to_thread(client.close)
+        await self._cut()
+
+    # --- the anchors of workspaces
+
+    async def _scoped(self, root: PurePosixPath) -> _Scope:
+        """The anchor of a workspace, opened once however many ask at once, and one call more.
+
+        The caller is a call through it until it says it is done (:meth:`_done_with`).
+
+        Args:
+          root: The workspace, absolute.
+        """
+        await self._connected()
+        scope = self._scopes.get(root)
+        if scope is None:
+            scope = _Scope(asyncio.ensure_future(self._scope(root)))
+            self._scopes[root] = scope
+            held = scope
+
+            def landed(task: asyncio.Future[Opened]) -> None:
+                failed = task.cancelled() or task.exception() is not None
+                if failed and self._scopes.get(root) is held:
+                    del self._scopes[root]  # asked again, it is opened again
+
+            scope.opening.add_done_callback(landed)
+        scope.using += 1
+        return scope
+
+    async def _scope(self, root: PurePosixPath) -> Opened:
+        """Opens the anchor exporting a workspace alone, as :meth:`_scoped` asks.
+
+        Raises:
+          EnvError: If it could not be opened, as the host or the controller said.
+        """
+        from hmz.coganchor.opened import Opened
+
+        try:
+            return await asyncio.to_thread(
+                Opened.open, self.target, [(str(_WORKSPACE), str(root))], self.token
+            )
+        except OSError as error:
+            raise self._failed(error, f"could not open {root}", beneath=root) from error
+
+    async def _done_with(self, scope: _Scope) -> None:
+        """A call through an anchor has ended: one let go of is closed as its last one does."""
+        scope.using -= 1
+        if scope.gone and not scope.using:
+            self._leaving.discard(scope)
+            await _shut(scope)
+
+    def _unscoped(self, root: PurePosixPath, scope: _Scope) -> None:
+        """Lets go of an anchor whose connection was found gone, for another to be opened.
+
+        It is closed as the last call through it ends.
+        """
+        if self._scopes.get(root) is scope:
+            del self._scopes[root]
+        scope.gone = True
+        self._leaving.add(scope)
+
+    def _taken(self, under: PurePosixPath | None) -> builtins.list[_Scope]:
+        """Takes out the anchors of the workspaces in a directory, or every one, all at once.
+
+        Taken out before any is closed, so that one failing to open meanwhile, or another
+        letting go at once, finds none of them; the next call opens another.
+        """
+        taken = [
+            self._scopes.pop(root)
+            for root in [*self._scopes]
+            if under is None or root.is_relative_to(under)
+        ]
+        for scope in taken:
+            scope.gone = True
+        return taken
+
+    async def let_go_of(self, under: PurePosixPath | None = None) -> None:
+        """Lets go of the anchors of the workspaces in a directory, or of every one.
+
+        Each is closed once no call goes through it any more, so that letting go breaks no
+        call in flight.
+        """
+        for scope in self._taken(under):
+            if scope.using:
+                self._leaving.add(scope)
+            else:
+                await _shut(scope)
+
+    async def _cut(self) -> None:
+        """Closes the anchor of every workspace now, and the calls in flight through it.
+
+        What closing the machine and connecting again do: the anchors are of no use then,
+        those let go of that a call still goes through among them.
+        """
+        cut = [*self._taken(None), *self._leaving]
+        self._leaving.clear()
+        for scope in cut:
+            await _shut(scope)
+
+    async def _through[T](
+        self,
+        path: PurePosixPath,
+        beneath: PurePosixPath | None,
+        ask: Callable[[Opened, str], T],
+        doing: str,
+        *,
+        missing: bool = False,
+    ) -> T:
+        """Asks the anchor a file call goes through about a path, from a thread that may wait.
+
+        The one exporting `/`; or, for a call that stays beneath a workspace, the one
+        exporting that alone, which a connection found gone through it lets go of, for the
+        next ask to open another.
+        """
+        if beneath is None:
+            client, _ = await self._connected()
+            try:
+                return await asyncio.to_thread(ask, client, str(path))
+            except OSError as error:
+                raise self._failed(error, doing, missing=missing) from error
+        scope = await self._scoped(beneath)
+        try:
+            client = await asyncio.shield(scope.opening)
+            at = str(_WORKSPACE / path.relative_to(beneath))
+            try:
+                return await asyncio.to_thread(ask, client, at)
+            except OSError as error:
+                failed = self._failed(error, doing, missing=missing, beneath=beneath)
+                if isinstance(failed, EnvConnectionError):
+                    self._unscoped(beneath, scope)
+                raise failed from error
+        finally:
+            await self._done_with(scope)
 
     # --- what is known without asking
 
@@ -823,26 +983,36 @@ class SSHMachine(Machine):
             raise self._failed(error, f"could not run {argv[0]!r}") from error
         return running
 
-    async def read(self, path: PurePosixPath) -> bytes:
-        client, _ = await self._connected()
-        try:
-            return await asyncio.to_thread(client.read, str(path))
-        except OSError as error:
-            raise self._failed(error, f"could not read {path}", missing=True) from error
+    async def read(
+        self, path: PurePosixPath, *, beneath: PurePosixPath | None = None
+    ) -> bytes:
+        return await self._through(
+            path,
+            beneath,
+            lambda client, at: client.read(at),
+            f"could not read {path}",
+            missing=True,
+        )
 
-    async def write(self, path: PurePosixPath, data: bytes) -> None:
-        client, _ = await self._connected()
-        try:
-            await asyncio.to_thread(client.write, str(path), data)
-        except OSError as error:
-            raise self._failed(error, f"could not write {path}") from error
+    async def write(
+        self, path: PurePosixPath, data: bytes, *, beneath: PurePosixPath | None = None
+    ) -> None:
+        await self._through(
+            path,
+            beneath,
+            lambda client, at: client.write(at, data),
+            f"could not write {path}",
+        )
 
-    async def mkdir(self, path: PurePosixPath) -> None:
-        client, _ = await self._connected()
-        try:
-            await asyncio.to_thread(client.mkdir, str(path), parents=True)
-        except OSError as error:
-            raise self._failed(error, f"could not make the directory {path}") from error
+    async def mkdir(
+        self, path: PurePosixPath, *, beneath: PurePosixPath | None = None
+    ) -> None:
+        await self._through(
+            path,
+            beneath,
+            lambda client, at: client.mkdir(at, parents=True),
+            f"could not make the directory {path}",
+        )
 
     async def is_dir(self, path: PurePosixPath) -> bool:
         client, _ = await self._connected()
@@ -882,11 +1052,14 @@ class SSHMachine(Machine):
         A file or a link is unlinked where it is; a directory is removed by
         :data:`~hmz.runtime.flowing.environing.REMOVE_SCRIPT`, as on every machine.
 
+        The anchors of workspaces in it are let go of first.
+
         Raises:
           EnvError: If it could not be removed.
         """
         from hmz.flows import EnvFileNotFound
 
+        await self.let_go_of(path)
         try:
             entry = await self.stat(path)
         except EnvFileNotFound:
@@ -924,3 +1097,41 @@ class SSHMachine(Machine):
 def _homed(facts: _Facts, path: PurePosixPath) -> PurePosixPath:
     """A `~/...` path under the home the host said it has."""
     return facts.home.joinpath(*path.parts[1:])
+
+
+@dataclass(slots=True, eq=False)
+class _Scope:
+    """The anchor of one workspace: its opening, the calls through it, whether it is let go."""
+
+    opening: asyncio.Future[Opened]
+    #: How many calls are going through it now.
+    using: int = 0
+    #: Whether it was let go of: closed once no call goes through it.
+    gone: bool = False
+    #: Whether it was closed, or is to be as it opens.
+    shut: bool = False
+
+
+def _open_now(opening: asyncio.Future[Opened]) -> Opened | None:
+    """The anchor an opening came to, where it has come to one by now."""
+    if opening.done() and not opening.cancelled() and opening.exception() is None:
+        return opening.result()
+    return None
+
+
+async def _shut(scope: _Scope) -> None:
+    """Closes the anchor of a workspace, once: now, or as it opens, where it does."""
+    if scope.shut:
+        return
+    scope.shut = True
+    if not scope.opening.done():
+        scope.opening.add_done_callback(_closed_once_open)
+        return
+    if (scoped := _open_now(scope.opening)) is not None:
+        await asyncio.to_thread(scoped.close)
+
+
+def _closed_once_open(opening: asyncio.Future[Opened]) -> None:
+    """Closes an anchor of a workspace that came to open after it was let go of."""
+    if (scoped := _open_now(opening)) is not None:
+        _background(asyncio.to_thread(scoped.close))

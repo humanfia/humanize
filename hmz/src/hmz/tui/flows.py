@@ -1171,10 +1171,10 @@ class Fetches(Form[tuple[str, str]]):
             self._fill()
             return
         if name:
-            from hmz.runtime.flowing.verses import where
+            from hmz.model.verses import kept_at
 
             try:
-                where(name)
+                kept_at(name)
             except ValueError as why:
                 self._wrong = str(why)
                 self._fill()

@@ -40,6 +40,10 @@ INTERNAL = {"runners.hello"}
 
 #: The methods no declared command calls, and why none does.
 UNTYPED = {
+    "flows.parse": (
+        "reads one `-a` or `-e` as a run reads it, for a frontend's role forms and the SDK's "
+        "`Hmz.read`; from a shell, `hmz exec` reads its own line and is refused in the same words"
+    ),
     "flows.params": (
         "checks a flow's params on the terminal interface's sheet before it is set; from a "
         "shell, `hmz exec -p` and `hmz flows check` are refused in the same words"
