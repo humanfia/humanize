@@ -32,6 +32,7 @@ __all__ = [
     "forked",
     "listed",
     "offered",
+    "parsed",
     "remembers",
 ]
 
@@ -474,6 +475,64 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def parsed(said: Mapping[str, Any]) -> dict[str, Any]:
+    """Reads `-a` and `-e` as a run in a workspace reads them on this machine, starting nothing.
+
+    Each is resolved as `hmz exec` resolves it there: a virtual nous to the agent it starts
+    at, a CLI by its profile, a runtime's saved directory where the spec writes none, and the
+    workspace's own env and harness drivers beside every other.
+
+    Args:
+      said: `agents` and `envs`, each a list of what one `-a` or `-e` was given; and
+        `workspace`, the project they are read for, which need not be there, or none for the
+        home directory.
+
+    Returns:
+      Every agent and every environment, in the order written, field by field.
+
+    Raises:
+      RpcError: 400 with the sentence `hmz exec` prints after `hmz exec: error: `.
+    """
+    from pathlib import Path
+
+    from hmz.model import SpecError
+    from hmz.places import working_in
+    from hmz.runtime.flowing.specs import parse_agents, parse_envs
+
+    agents, envs = _texts(said, "agents"), _texts(said, "envs")
+    workspace = said.get("workspace")
+    try:
+        with working_in(
+            Path.home() if workspace is None else place(workspace, made=True)
+        ):
+            read = parse_agents(agents), parse_envs(envs)
+    except SpecError as why:
+        raise _refused(str(why)) from why
+    return {
+        "agents": [
+            {
+                "role": one.role,
+                "harness": str(one.harness),
+                "provider": one.provider,
+                "model": one.model,
+                "effort": one.effort,
+                "cli": one.cli,
+                "nous": one.nous,
+            }
+            for one in read[0]
+        ],
+        "envs": [
+            {
+                "role": one.role,
+                "driver": str(one.driver),
+                "provider": one.provider,
+                "workdir": str(one.workdir),
+            }
+            for one in read[1]
+        ],
+    }
+
+
 def params_read(
     hmz: Any, name: str, params: Mapping[str, Any] | None, *, own: bool = True
 ) -> dict[str, Any]:
@@ -528,6 +587,18 @@ def _specs(said: Mapping[str, Any], name: str) -> dict[str, str]:
     if not all(isinstance(one, str) for one in given.values()):
         raise _refused(f"{name} is each role's spec, as text.")
     return cast("dict[str, str]", given)
+
+
+def _texts(said: Mapping[str, Any], name: str) -> list[str]:
+    """What each `-a` or `-e` was given, in order.
+
+    Raises:
+      RpcError: 400, for one that is not text.
+    """
+    given = cast("list[object]", said.get(name) or [])
+    if not all(isinstance(one, str) for one in given):
+        raise _refused(f"{name} is what each -{name[0]} was given, as text.")
+    return cast("list[str]", given)
 
 
 def _targets(backup: object) -> list[str] | None:
@@ -655,5 +726,6 @@ METHODS: Mapping[str, Handler] = {
     "flows.setup": _setup,
     "flows.fork": lambda call: forked(_hmz(call), call.params["flow"]),
     "flows.check": lambda call: checked(_holding(call), call.params),
+    "flows.parse": lambda call: parsed(call.params),
     "flows.params": _params,
 }
