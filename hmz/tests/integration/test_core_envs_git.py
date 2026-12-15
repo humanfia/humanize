@@ -2,7 +2,7 @@
 
 The commands :mod:`hmz.runtime.doing.gitdesk` and :mod:`hmz.runtime.doing.desk` run are run
 for real: by `/bin/sh`, against git, in a temporary repository, through a driver that does
-what a local one does with an argv.
+what a local one does with an argv -- and files through a local driver itself.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ import pytest
 
 from hmz.flows import FilesEnvMixin, GitEnvMixin, ShellEnvMixin
 from hmz.runtime.doing import desk, envs, gitdesk
+from hmz.runtime.flowing.environments import local_env
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -282,6 +283,50 @@ def loop() -> Iterator[asyncio.AbstractEventLoop]:
         made.call_soon_threadsafe(made.stop)
         thread.join(10)
         made.close()
+
+
+def test_a_file_is_read_and_written_where_a_persons_path_leads(
+    tmp_path: Path, loop: asyncio.AbstractEventLoop
+) -> None:
+    work, outside = tmp_path / "work", tmp_path / "outside"
+    (work / "inside" / "nested").mkdir(parents=True)
+    outside.mkdir()
+    # Two files of one size and one time, which only their paths tell apart.
+    for at, said in (
+        (work / "seed.txt", "top\n"),
+        (work / "inside" / "seed.txt", "in!\n"),
+    ):
+        at.write_text(said)
+        os.utime(at, ns=(1_500_000_000, 1_500_000_000))
+    (work / "pick").symlink_to("inside/nested")
+    (work / "data").symlink_to(outside)
+    (outside / "kept.txt").write_text("kept\n")
+    driver = local_env(work)
+    made = desk.Desk(post=_nothing, record=_nothing, guard=_nothing)
+    try:
+        (env,) = made.refresh(
+            1, Holding(loop, [Held("repo", "here", None, driver)]), going=True
+        )
+        top = made.asked(
+            "c1", "ada", "env.read", {"env": env["id"], "path": "seed.txt"}
+        )
+        assert base64.b64decode(top["data"]) == b"top\n"
+        # A link is followed before the `..` after it, as the machine follows a path.
+        picked = {"env": env["id"], "path": "pick/../seed.txt"}
+        read = made.asked("c1", "ada", "env.read", picked)
+        assert base64.b64decode(read["data"]) == b"in!\n"
+        assert read["etag"] != top["etag"]
+        edited = {**picked, "data": _b64(b"edited\n"), "if_match": read["etag"]}
+        made.asked("c1", "ada", "env.write", edited)
+        assert (work / "inside" / "seed.txt").read_text() == "edited\n"
+        assert (work / "seed.txt").read_text() == "top\n"
+        # A person opens what a link leads to, out of the workspace too, as a flow may not.
+        kept = {"env": env["id"], "path": "data/kept.txt"}
+        assert base64.b64decode(made.asked("c1", "ada", "env.read", kept)["data"]) == (
+            b"kept\n"
+        )
+    finally:
+        asyncio.run_coroutine_threadsafe(driver.close(), loop).result(30)
 
 
 def test_quick_open_search_and_git_through_the_desk(

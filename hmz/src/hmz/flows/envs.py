@@ -459,13 +459,17 @@ class SubdirEnvMixin(Protocol):
         """An environment on the same machine whose workdir is a directory under this one's.
 
         Args:
-          subdir: Where, relative to this workdir. It is created if missing.
+          subdir: Where, relative to this workdir. It is created if missing, with the
+            directories above it, inside this environment's workspace, which is the new
+            one's: links on the way are followed as :class:`FilesEnvMixin` says, and one at
+            `subdir` itself only to a directory that is there.
 
         Returns:
           The environment, filling this one's role and granted what this one was.
 
         Raises:
           ValueError: If `subdir` is absolute or climbs out of this workdir.
+          EnvPermissionDenied: If a link on the way leads out of the workspace.
           EnvError: If the directory could not be made.
         """
         ...
@@ -601,20 +605,32 @@ class BashEnvMixin(ShellEnvMixin, Protocol):
 
 
 class FilesEnvMixin(Protocol):
-    """Lets a flow read and write files in the environment."""
+    """Lets a flow read and write files in the environment.
+
+    A path relative to the workdir stays inside the environment's workspace: its workdir, or
+    the workspace of the environment `derive_subdir` made it from. Its `.` and `..` are
+    taken as written, a link on the way is followed only while it stays inside -- one with
+    an absolute target only where that names the workspace as its path is written -- and a
+    path that would lead out is refused. The workspace is the directory at its path at each
+    call; on a runtime, the one there at the first such call, held open until the
+    environment it is the workspace of -- never one `derive_subdir` made, which shares it --
+    is released or destroyed and the calls in flight through it have ended, or until that
+    environment is closed or the connection made again; the next such call finds it again.
+    An absolute or `~/...` path is the flow's own choice, followed wherever it leads.
+    """
 
     async def read(self, path: str) -> bytes:
         """What a file holds.
 
         Args:
-          path: The file, relative to the workdir or absolute.
+          path: The file, relative to the workdir, absolute, or `~/...`.
 
         Returns:
           Its bytes.
 
         Raises:
           EnvFileNotFound: If there is no such file.
-          EnvPermissionDenied: If it may not be read.
+          EnvPermissionDenied: If it may not be read, or it leads out of the workspace.
         """
         ...
 
@@ -622,11 +638,11 @@ class FilesEnvMixin(Protocol):
         """Writes a file whole, making the directories above it as needed.
 
         Args:
-          path: The file, relative to the workdir or absolute.
+          path: The file, relative to the workdir, absolute, or `~/...`.
           data: What it holds afterwards.
 
         Raises:
-          EnvPermissionDenied: If it may not be written.
+          EnvPermissionDenied: If it may not be written, or it leads out of the workspace.
         """
         ...
 

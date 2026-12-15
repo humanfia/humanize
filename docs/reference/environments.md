@@ -281,7 +281,7 @@ Base `Env` members:
 | `ShellEnvMixin` | `await env.exec(argv, timeout=0, check=False)` returns an `ExecResult` (`returncode`, `stdout`, `stderr`; it unpacks as a tuple). Runs directly without a shell. `timeout=0` disables the timeout; `check=True` raises `EnvCommandFailed` on a non-zero status. | — |
 | `BashEnvMixin` | `await env.shell(script)`, and `exec` also accepts a string, to run via `bash -c`. | `bash` |
 | `SubdirEnvMixin` | `env.derive_subdir(subdir=...)`: an environment in a subdirectory, created if needed. | — |
-| `FilesEnvMixin` | `await env.read(path)` returns bytes. `await env.write(path, data)` writes a full file. | — |
+| `FilesEnvMixin` | `await env.read(path)` returns bytes. `await env.write(path, data)` writes a full file. A relative path stays inside the environment's workspace: a `..` or symbolic link leading out raises `EnvPermissionDenied`. | — |
 | `GitWorktreeEnvMixin` | `env.derive_worktree(ref=None, dir=None)`: an environment in a new detached worktree. Includes `GitEnvMixin` and `SubdirEnvMixin`. | `git` |
 | `GitEnvMixin` | `await env.snapshot(name=None)`, `await env.rewind(ref)`, `await env.snapshots()`. | `git` |
 | `RewindableEnvMixin` | Interface implemented by `GitEnvMixin`. Declare `GitEnvMixin` instead. | — |
