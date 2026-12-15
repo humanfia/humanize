@@ -104,8 +104,8 @@ class ClusterConfig(Config):
       qos: Its quality of service, or "" for the default.
       time: How long a job may run, as `--time` takes it, or "" for the partition's default.
       constraint: The node features a job needs, as `--constraint` takes them, or "".
-      python: A Python of at least 3.12 on its nodes, absolute or under `~/`, for a cluster
-        whose nodes have none; "" for whatever they have.
+      python: Accepted and not used: `coganchor` needs no Python on a node. If set,
+        absolute or under `~/`.
       via: `srun` or `tcp`, accepted and not used: the coganchor controller picks the edge
         to a job's node itself.
       run_args: What else `sbatch` is told.
