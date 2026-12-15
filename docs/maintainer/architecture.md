@@ -260,7 +260,8 @@ the words `hmz` and the docs use.
 `hmz` is one distribution today, to be split into a few by what each depends on. `SPLIT` in the
 test says which one each layer ships in; a layer may import its own distribution and `core`,
 and no other, but by a hand-off `HANDOFFS` lists: the flow API in `core` hands a flow defined or
-loaded before any engine registered itself to Humanize's own, in `daemon`.
+loaded before any engine registered itself to Humanize's own, in `daemon`, and the SDK in `client`
+hands the driver objects of an epic to a private daemon, which `daemon` ships.
 
 | Distribution | Ships |
 | --- | --- |

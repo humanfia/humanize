@@ -56,7 +56,7 @@ _BASES = {
 _RUNTIME = "XDG_RUNTIME_DIR"
 
 #: Where a private daemon of this process keeps each kind of directory, while one is up
-#: (:mod:`hmz.sdk.private`): told to this process alone, rather than in its environment, which
+#: (:mod:`hmz.daemon.faking`): told to this process alone, rather than in its environment, which
 #: every program it starts -- a coding agent keeping its own in the same bases -- reads too.
 _INSTEAD: dict[str, pathlib.Path] = {}
 

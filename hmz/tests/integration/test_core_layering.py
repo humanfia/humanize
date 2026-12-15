@@ -281,6 +281,8 @@ HANDOFFS: frozenset[tuple[str, str]] = frozenset(
     {
         # A flow defined or loaded before any engine registered itself: Humanize's own.
         ("hmz.flows.engine", "hmz.runtime.flowing.engine"),
+        # A role given as a driver object: a private daemon, in the program's own process.
+        ("hmz.sdk.running", "hmz.daemon.faking"),
     }
 )
 
@@ -316,12 +318,8 @@ EDGES: dict[str, set[str]] = {
     # The p2p carrier a route is dialled over, which ships with the network connectors.
     "hmz.reach.daemons": {"hmz.p2p"},
     "hmz.sdk": {
-        # `Hmz`, the runtime's workspace with its epics run by a daemon; and the stores, the
-        # runner and the daemon a program's private daemon is made of, for a role given as a
-        # driver object.
-        "hmz.daemon.private",
+        # `Hmz`, the runtime's workspace with its epics run by a daemon.
         "hmz.runtime",
-        "hmz.runtime.runner",
         # A role given as a driver object: the drivers; and `fakes`, the drivers a flow is
         # tested on, and the pools they are handed in.
         "hmz.runtime.flowing",
