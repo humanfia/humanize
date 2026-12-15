@@ -154,7 +154,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | Layer | Holds | May import |
 | --- | --- | --- |
 | `atomic` | a file written whole, beside itself and then moved over itself | nothing |
-| `places` | where Humanize keeps its files: the config, data, state and cache directories, a project's own, the machine directory, and a scratch directory | nothing |
+| `places` | where Humanize keeps its files: the config, data, state and cache directories, a project's own, the machine directory, and a scratch directory; and where a flow's files are, its `hmz.toml` and its package's entry file | nothing |
 | `settings` | the one settings file, `settings.toml` in the config directory: read forgivingly and fixed, written whole and fixed under a lock, never written by a read | `atomic`, `model.machines`, `places` |
 | `telemetry` | what Humanize reports about itself, once somebody said yes: a crash, and a run that stopped moving; never what anybody typed, an agent said or a file holds | `settings` |
 | `where` | where this machine's daemon is, and what is written down beside it | `places` |
@@ -264,7 +264,8 @@ the words `hmz` and the docs use.
 test says which one each layer ships in; a layer may import its own distribution and `core`,
 and no other, but by a hand-off `HANDOFFS` lists: the flow API in `core` hands a flow defined or
 loaded before any engine registered itself to Humanize's own, in `daemon`, and the SDK in `client`
-hands the driver objects of an epic to a private daemon, which `daemon` ships.
+hands the driver objects of an epic to a private daemon, and a `Flow` made in the program's
+process to the runtime's loader to say where it was loaded from, both of which `daemon` ships.
 
 | Distribution | Ships |
 | --- | --- |

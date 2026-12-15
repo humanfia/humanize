@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import sys
 import zipfile
+from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -16,6 +18,7 @@ from hmz.flows import (
     FlowRefError,
     ParamsError,
 )
+from hmz.model import Refused
 from hmz.runtime.flowing.engine import FlowImpl
 from hmz.runtime.flowing.index import kept
 from hmz.runtime.flowing.loading import (
@@ -23,6 +26,7 @@ from hmz.runtime.flowing.loading import (
     Remote,
     forget,
     load,
+    located,
     module_of,
     parse,
     pick,
@@ -194,6 +198,216 @@ def test_an_entry_point_is_named_by_its_key(mine: Path) -> None:
         load("@local/zz_multi:zz_third", {})
     with pytest.raises(FlowNotFound, match="2 entry points, main, other-one"):
         load("@local/zz_multi", {})
+
+
+def test_a_flow_is_located_by_the_key_it_is_declared_under(mine: Path) -> None:
+    flow_dir(
+        mine,
+        "zz_keyed",
+        source("zz_keyed", "zz_other"),
+        keys=("main", "other-one"),
+    )
+    (mine / "zz_keyed" / "hmz.toml").write_text(
+        manifest("zz_keyed", "main", "other-one")
+        .replace('"__init__:main"', '"__init__:zz_keyed"')
+        .replace('"__init__:other_one"', '"__init__:zz_other"')
+    )
+    where = mine / "zz_keyed"
+
+    assert located(loaded("@local/zz_keyed:main")) == f"{where}:main"
+    assert located(loaded("@local/zz_keyed:other-one")) == f"{where}:other-one"
+    assert located(42) is None
+
+
+def test_a_flow_made_inside_a_function_is_not_its_namesake_of_the_module(
+    mine: Path,
+) -> None:
+    flow_dir(
+        mine,
+        "zz_outer",
+        source("outer") + "\n\ndef make():\n"
+        "    @flow(agents=AgentCollection, envs=EnvCollection, params=Params)\n"
+        "    async def outer(task, *, agents, envs, params, ctx):\n"
+        '        return "inner:" + task\n'
+        "\n    return outer\n",
+        keys=("main",),
+    )
+    (mine / "zz_outer" / "hmz.toml").write_text(
+        manifest("zz_outer", "main").replace('"__init__:main"', '"__init__:outer"')
+    )
+    declared = loaded("@local/zz_outer:main")
+    made = declared.globals["make"]()
+
+    assert located(declared) == f"{mine / 'zz_outer'}:main"
+    # Another flow altogether, which the same ref would not load.
+    with pytest.raises(Refused, match="not imported from a file a daemon can load"):
+        located(made)
+
+
+#: A module of a flow's directory defining one flow, `run`.
+_RUN = """
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
+async def run(task, *, agents, envs, params, ctx):
+    return task
+"""
+
+
+class _Computed(ModuleType):
+    """A module whose class computes its namespace, and fails to."""
+
+    @property
+    def __dict__(self) -> dict[str, Any]:
+        raise RuntimeError("computed")
+
+
+def _imported(at: Path, name: str, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """A module of a flow's directory, imported by a program under a name of its own.
+
+    A package's `__init__.py` is imported as the package, its modules importable under it.
+    """
+    spec = importlib.util.spec_from_file_location(
+        name,
+        at,
+        submodule_search_locations=[str(at.parent)]
+        if at.name == "__init__.py"
+        else None,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_flow_is_located_by_its_module_as_well_as_its_name(
+    mine: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = mine / "zz_runs"
+    at.mkdir()
+    (at / "__init__.py").write_text("")
+    for one in ("left", "right", "third"):
+        (at / f"{one}.py").write_text(_RUN)
+    (at / "hmz.toml").write_text(
+        manifest("zz_runs", "first", "second")
+        .replace('"__init__:first"', '"left:run"')
+        .replace('"__init__:second"', '"right:run"')
+    )
+
+    right = _imported(at / "right.py", "zz_runs_right", monkeypatch)
+    # A module that loads only when an attribute is first asked of it, and fails as it does:
+    # looking through every module there is asks it for none.
+    (mine / "zz_lazy.py").write_text("raise RuntimeError('loaded')\n")
+    spec = importlib.util.spec_from_file_location("zz_lazy", mine / "zz_lazy.py")
+    assert spec is not None
+    assert spec.loader is not None
+    spec.loader = importlib.util.LazyLoader(spec.loader)
+    lazy = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "zz_lazy", lazy)
+    spec.loader.exec_module(lazy)
+    # And one whose class computes its namespace, failing as it does.
+    monkeypatch.setitem(sys.modules, "zz_computed", _Computed("zz_computed"))
+
+    assert located(right.run) == f"{at}:second"
+    # A flow of the same name its `hmz.toml` declares no entry of, in a module of its own.
+    with pytest.raises(Refused, match="declares no entry point of it"):
+        located(_imported(at / "third.py", "zz_runs_third", monkeypatch).run)
+
+
+def test_a_flow_a_module_hands_out_from_another_is_that_modules_entry(
+    mine: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = mine / "zz_handed"
+    at.mkdir()
+    (at / "__init__.py").write_text("from .impl import run\n")
+    (at / "impl.py").write_text(_RUN)
+    (at / "hmz.toml").write_text(manifest("zz_handed", "run"))
+
+    try:
+        package = _imported(at / "__init__.py", "zz_handed_own", monkeypatch)
+
+        assert located(package.run) == f"{at}:run"
+    finally:
+        sys.modules.pop("zz_handed_own.impl", None)
+
+
+def test_a_flow_its_module_no_longer_hands_out_by_the_entrys_name_is_no_entry(
+    mine: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = mine / "zz_rebound"
+    at.mkdir()
+    (at / "__init__.py").write_text(
+        _RUN + "\n\nsaved = run\n\nfrom .other import run  # noqa: E402, F811\n"
+    )
+    (at / "other.py").write_text(_RUN)
+    (at / "hmz.toml").write_text(
+        manifest("zz_rebound", "main").replace('"__init__:main"', '"__init__:run"')
+    )
+
+    try:
+        package = _imported(at / "__init__.py", "zz_rebound_own", monkeypatch)
+
+        assert located(package.run) == f"{at}:main"
+        # Defined in the module the entry names, by the entry's name, and not what it hands
+        # out by that name, which is what loading the entry loads.
+        with pytest.raises(Refused, match="declares no entry point of it"):
+            located(package.saved)
+    finally:
+        sys.modules.pop("zz_rebound_own.other", None)
+
+
+def test_a_module_a_package_of_its_name_shadows_is_no_entry(
+    mine: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = mine / "zz_shadowed"
+    (at / "job").mkdir(parents=True)
+    (at / "__init__.py").write_text("")
+    (at / "job.py").write_text(_RUN)
+    (at / "job" / "__init__.py").write_text(_RUN)
+    (at / "hmz.toml").write_text(
+        manifest("zz_shadowed", "main").replace('"__init__:main"', '"job:run"')
+    )
+
+    package = _imported(at / "job" / "__init__.py", "zz_shadowed_job", monkeypatch)
+    assert located(package.run) == f"{at}:main"
+    # Importing `job` finds the package, so the flow a daemon runs is not this one.
+    with pytest.raises(Refused, match="declares no entry point of it"):
+        located(_imported(at / "job.py", "zz_shadowed_module", monkeypatch).run)
+
+
+def test_a_flow_from_no_file_a_daemon_imports_is_refused_however_it_was_found(
+    mine: Path,
+) -> None:
+    flow_dir(
+        mine,
+        "zz_made",
+        source() + "\n\ndef make():\n"
+        "    @flow(agents=AgentCollection, envs=EnvCollection, params=Params)\n"
+        "    async def made(task, *, agents, envs, params, ctx):\n"
+        "        return task\n"
+        "\n    return made\n"
+        "\n\nmade = make()\n",
+        keys=("main",),
+    )
+    (mine / "zz_made" / "hmz.toml").write_text(
+        manifest("zz_made", "main").replace('"__init__:main"', '"__init__:made"')
+    )
+    # Made inside a function, though its module and its `hmz.toml` hand it out.
+    made = loaded("@local/zz_made:main")
+    # Defined as of the file of a flow that is loaded, so that where it comes from is not
+    # what refuses them.
+    code = compile(_RUN, str(mine / "zz_made" / "__init__.py"), "exec")
+    script: dict[str, Any] = {"__name__": "__main__", "__file__": str(mine / "x.py")}
+    exec(code, script)  # noqa: S102
+    nameless: dict[str, Any] = {"__name__": "zz_nameless"}
+    exec(code, nameless)  # noqa: S102
+
+    for one in (made, script["run"], nameless["run"]):
+        with pytest.raises(Refused, match="not imported from a file a daemon can load"):
+            located(one)
 
 
 def test_an_entry_point_may_be_in_any_module(mine: Path) -> None:

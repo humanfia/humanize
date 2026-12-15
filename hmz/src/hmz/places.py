@@ -2,8 +2,9 @@
 
 The config, data, state and cache directories are `hmz` in the user's base directories; `.hmz`
 in the directory being run in is a project's own; the machine directory is where this machine's
-processes find each other; and a scratch directory is one process's alone. Under every layer,
-and naming none.
+processes find each other; and a scratch directory is one process's alone. And where a flow's
+own files are: the `hmz.toml` it is described by, and the file its package keeps its code in,
+which a program and the runtime both look for. Under every layer, and naming none.
 """
 
 from __future__ import annotations
@@ -17,22 +18,33 @@ import tempfile
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Mapping
 
 __all__ = [
+    "FLOW_ENTRY",
+    "MANIFEST",
     "cache",
     "config",
     "data",
     "former_homes",
     "here",
+    "imported_from",
     "location_environment",
     "machine",
     "machine_path",
+    "placed",
     "private_roots",
     "scratch",
     "state",
     "working_in",
 ]
+
+#: The file a flow, a flowverse or a driver is described by, at its root.
+MANIFEST = "hmz.toml"
+
+#: What a package keeps its own code in. A flow's `__init__` entry point is this file of its
+#: directory.
+FLOW_ENTRY = "__init__.py"
 
 #: What a project's own directory is called -- as was the home directory's own, which every
 #: release up to 0.3.0 kept everything in.
@@ -288,3 +300,41 @@ def working_in(workspace: str | os.PathLike[str]) -> Generator[None]:
         yield
     finally:
         _WORKING.reset(token)
+
+
+def placed(file: str | os.PathLike[str]) -> pathlib.Path:
+    """Where a flow's file is, the one way every flow's file is said, links followed.
+
+    Every link is followed, the file's own included -- one flow is one file, however many
+    links lead to it -- but an `__init__.py`'s own: that is what makes its directory a
+    package, and a link standing in for one leads to a file of some other name in some other
+    directory. So for one, only the directory it is in is followed.
+
+    Args:
+      file: The file, as found or as the code defined in it says.
+
+    Returns:
+      The path, absolute.
+    """
+    file = pathlib.Path(file)
+    if file.name != FLOW_ENTRY:
+        return pathlib.Path(os.path.realpath(file))
+    return pathlib.Path(os.path.realpath(file.parent)) / FLOW_ENTRY
+
+
+def imported_from(namespace: Mapping[str, object]) -> str | None:
+    """The flow a module was imported out of, as a daemon loads it: the directory of its flow.
+
+    Args:
+      namespace: The module's globals.
+
+    Returns:
+      The nearest directory above the module's file holding an `hmz.toml`; None for a module
+      of `__main__`, with no file, or in no flow's directory, which a daemon cannot load.
+    """
+    said = namespace.get("__file__")
+    if namespace.get("__name__") == "__main__" or not isinstance(said, str):
+        return None
+    return next(
+        (str(one) for one in placed(said).parents if (one / MANIFEST).is_file()), None
+    )

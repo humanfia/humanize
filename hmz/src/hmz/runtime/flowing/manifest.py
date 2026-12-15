@@ -80,6 +80,7 @@ from pydantic import (
 )
 
 from hmz.model.verses import git_parts, inside
+from hmz.places import MANIFEST as FILE
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator
@@ -119,9 +120,6 @@ __all__ = [
 #: What a flow may be called: what a ref names it by after the colon, so nothing a ref
 #: spells anything else with -- no `:`, `#`, `/`, `@` or whitespace.
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
-
-#: The file a flow or a flowverse is described by, at its root.
-FILE = "hmz.toml"
 
 #: The one format of it there is, as a string: `format = "0"`.
 FORMAT = "0"

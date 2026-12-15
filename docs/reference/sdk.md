@@ -101,7 +101,7 @@ This machine's daemon holds the epic, starting first if needed. If you pass a dr
 
 | Parameter | Accepts |
 | --- | --- |
-| `flow` | A name as `-f` takes it, a path, or a ref. Or a `Flow` (what `@flow` and `load` return) or the module that holds one, sent to the daemon as the path it was imported from: `<where>:<name>` for a `Flow`, `<where>` for a module, where `<where>` is the package's directory (for a package or a module inside one) or else the module's file. The object itself is never sent, so the epic still outlives your program. |
+| `flow` | A name as `-f` takes it, a path, or a ref. Or a `Flow` (what `@flow` and `load` return) or the module that holds one, sent to the daemon as the flow it was imported out of: `<where>:<key>` for a `Flow`, `<where>` for a module, where `<where>` is the nearest directory above the module's file that holds an `hmz.toml`, and `<key>` the entry point that `hmz.toml` declares the `Flow` as. The object itself is never sent, so the epic still outlives your program. |
 | `task` | The task text. |
 | `agents` | Mapping of role to an `-a` spec without `<role>=` (such as `"claude/claude-haiku-4-5:low"`) or to a driver object, or the `AgentSpec` tuple of a `Line`. |
 | `envs` | Mapping of role to `-e` specs or environment drivers, or an `EnvSpec` iterable. |

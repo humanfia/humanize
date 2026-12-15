@@ -51,7 +51,8 @@ import sys
 import threading
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
 from hmz.flows import (
@@ -70,7 +71,6 @@ from .verses import pathed
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
-    from types import ModuleType
 
     from hmz.flows import (
         AgentCollection,
@@ -81,6 +81,7 @@ if TYPE_CHECKING:
     )
 
     from .engine import Run
+    from .manifest import Entry
 
 __all__ = [
     "FlowModule",
@@ -89,6 +90,7 @@ __all__ = [
     "cached",
     "forget",
     "load",
+    "located",
     "module_of",
     "of_module",
     "parse",
@@ -109,6 +111,9 @@ _AT = re.compile(r"(?<!/)@")
 
 #: The module an entry point names for the flow's own `__init__.py`.
 _OWN = "__init__"
+
+#: How a module keeps its namespace, read past whatever its class computes in its stead.
+_NAMESPACE = vars(ModuleType)["__dict__"]
 
 
 class Ref:
@@ -891,6 +896,128 @@ def _sub(asking: FlowModule | _Scope, sub: str, ref: str) -> FlowImpl:
 def home_of(flow: FlowImpl) -> FlowModule | None:
     """The flow a flow function was defined in, if it was imported as one."""
     return _within(placed(flow.fn.__code__.co_filename))
+
+
+def located(flow: object) -> str | None:
+    """The ref a daemon loads a flow made in this process by: its directory and entry key.
+
+    Its directory is that of the flow it was loaded as part of, or else the nearest directory
+    above its module's file holding an `hmz.toml`; its key, the entry point that `hmz.toml`
+    declares it as -- by its function's name where it was not loaded as one.
+
+    Args:
+      flow: What a program handed over as a flow.
+
+    Returns:
+      `<where>:<key>`; None for an object that is no flow the engine made.
+
+    Raises:
+      Refused: For a flow a daemon cannot load from a flow's directory -- one made inside a
+        function, one of `__main__`, with no file or in no flow's directory -- one whose
+        `hmz.toml` cannot be read or is no flow's, and one it declares no entry point of.
+    """
+    from hmz.model import Refused
+    from hmz.places import imported_from
+
+    if type(flow) is not FlowImpl:
+        return None
+    # Wherever it was found since: one made inside a function is none of its module's flows,
+    # though one of them may be a function of the same name; and one of `__main__`, or of no
+    # file, is in none a daemon can import.
+    if (
+        flow.locals is not flow.globals
+        or flow.globals.get("__name__") == "__main__"
+        or not isinstance(flow.globals.get("__file__"), str)
+    ):
+        raise Refused(f"{flow.ref} is not imported from a file a daemon can load")
+    home = flow.home or home_of(flow)
+    if home is not None:
+        where, said = str(home.at), home.manifest
+    else:
+        where = imported_from(flow.globals)
+        if where is None:
+            raise Refused(f"{flow.ref} is not imported from a file a daemon can load")
+        try:
+            written = read(Path(where))
+        except ManifestError as why:
+            raise Refused(f"{flow.ref}: {why}") from None
+        if not isinstance(written, Flow):
+            raise Refused(f"{flow.ref}: {where} holds a {written.type}, not a flow")
+        said = written
+    key = _entry_key(flow, Path(where), said)
+    if key is None:
+        raise Refused(f"{flow.ref}: {where}'s hmz.toml declares no entry point of it")
+    return f"{where}:{key}"
+
+
+def _entry_key(flow: FlowImpl, root: Path, said: Flow) -> str | None:
+    """The key of the entry point a flow's `hmz.toml` declares it as, or None for none.
+
+    The key it was loaded by, where it was loaded as one; else the entry whose module hands
+    it out by the entry's name: a module already imported whose attribute it is -- one that
+    imports it from another of its modules, too -- or else the module it was defined in, told
+    by its file, which no other module's flow of the same name is.
+    """
+    key = flow.ref.rpartition(":")[2]
+    if flow.home is not None and key in said.entries:
+        return key
+    return next(
+        (one for one, entry in said.entries.items() if _hands_out(entry, root, flow)),
+        None,
+    )
+
+
+def _hands_out(entry: Entry, root: Path, flow: FlowImpl) -> bool:
+    """Whether the module an entry names hands a flow out by the entry's name.
+
+    That module is the one file importing it finds, binding the entry's name to the flow
+    itself: the module the flow was defined in, under whatever name a program imported it,
+    or a module already imported that hands it on from another. Each module is read as it
+    already is: nothing is imported, and nothing lazy is made to load.
+    """
+    file = _file(root, entry.module)
+    if file is None:
+        return False
+    if (
+        flow.globals.get(entry.attr) is flow
+        and placed(flow.fn.__code__.co_filename) == file
+    ):
+        return True
+    for module in list(sys.modules.values()):
+        names = _names(module)
+        if (
+            names.get(entry.attr) is flow
+            and isinstance(said := names.get("__file__"), str)
+            and placed(said) == file
+        ):
+            return True
+    return False
+
+
+def _names(module: object) -> Mapping[str, object]:
+    """A module's own names as they are, asked of nothing it could compute; none for another.
+
+    A lazily loaded module loads at the first attribute asked of it, and a module of a class
+    of its own may compute even its namespace, neither of which a scan of every module there
+    is may set off: the namespace is read as a module keeps it.
+    """
+    if not issubclass(type(module), ModuleType):
+        return {}
+    return cast("Mapping[str, object]", _NAMESPACE.__get__(module))
+
+
+def _file(root: Path, module: str) -> Path | None:
+    """The file a module of a flow's directory is, as importing it finds it, or None for none.
+
+    A package before a module of the same name, as Python takes it.
+    """
+    if module == _OWN:
+        return placed(root / ENTRY)
+    at = root.joinpath(*module.split("."))
+    for one in (at / ENTRY, at.with_suffix(".py")):
+        if one.is_file():
+            return placed(one)
+    return None
 
 
 # ------------------------------------------------------------------------- flowverses
