@@ -53,7 +53,7 @@ from hmz.model.chat import resolve
 from hmz.model.notices import preferences
 from hmz.tui import humanfia, own
 from hmz.tui.complete import flow_names
-from hmz.tui.flows import VERSES
+from hmz.tui.flows.menu import VERSES
 from hmz.tui.keyboard import reads_long_reports
 from hmz.tui.monitoring import (
     Drawn,
@@ -1569,7 +1569,7 @@ def _machine() -> dict[str, object]:
     """
     import platform
 
-    from .flows import source_of
+    from .flows.shelf import source_of
 
     found: dict[str, object] = {
         "python": platform.python_version(),

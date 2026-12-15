@@ -16,7 +16,7 @@ from playwright.sync_api import expect
 
 from e2e.docs import shots
 from e2e.docs.conftest import AGENT, MODEL
-from hmz.tui.flows import Flows
+from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.flowsetup import Configures
 from hmz.tui.pick.form import Confirms
 from hmz.tui.pick.questions import Leaves

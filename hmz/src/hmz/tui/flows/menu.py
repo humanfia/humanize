@@ -1,41 +1,17 @@
-"""`/flow`: the flows there are to run, where more come from, and what each one runs on.
+"""`/flow` itself: its pages, what it reads back of how a flow was last set up, and its sheet.
 
-Drawn and worked as every menu is (:class:`hmz.tui.pick.sheet.Sheet`), `/settings` among them: a
-screen of its own, the way here across the top with each step of it a way back, a list in a box
-with a block cursor, and what is done about the list rather than to one row of it --
-installing, updating, searching, saving -- a bar of buttons under it. What is here is what is
-this menu's own: its pages, and what each does.
-
-Two pages under the first screen. **Installed** is what there is to run: the flows installed
-out of a flowverse with the version each is at and a mark where a newer one is listed, and the
-flows of your own, with whatever looked like a flow and was skipped said under them. Enter on
-one goes into what it runs on -- an agent or an environment per role it declares, what it
-takes, what a run of it may spend and whether it is profiled -- which is held until the menu
-is saved, as everything a menu holds is. **Flowverses** is where more come from: each one with
-where it is -- a git repository, an archive, or a directory -- and why it lists nothing where
-it does not, the flows it lists, and each flow's versions, the `v<semver>` ones newest first and
-then any other tag, any one of which is installed, switched to or taken away there and then.
-What runs git or downloads is done as it is asked for rather than held -- something already
-fetched is not a draft -- and said under the list and, once the menu is left, in the
-transcript.
-
-What is listed and what is done are asked of this machine's daemon (:class:`Shelf`), as `hmz
-flows`, `hmz flowverses` and the web page ask it, so that the daemon whose flows they are can be
-another one's. Nothing reaches a network to draw a page: a flowverse lists what the last fetch
-left of it, and fetching one is a button.
+The pages and what is done on them, the switches a flow is set up with, and the sheet they are all
+drawn on (:class:`Flows`), with what it holds until it is saved.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import re
-from dataclasses import dataclass, field
 from functools import partial
-from pathlib import Path, PurePath
-from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
 
-import semver
 from rich.markup import escape
 from textual import on, work
 from textual.message import Message
@@ -43,28 +19,23 @@ from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
 from hmz.model.agents import Runs, read_back, written
-from hmz.words import t
-
-from . import humanfia
-from .pick.agents import Agent, complete, settled
-from .pick.backups import Targets
-from .pick.calls import LOCAL_DAEMON, _rpc
-from .pick.flowsetup import (
+from hmz.tui import humanfia
+from hmz.tui.pick.agents import Agent, complete, settled
+from hmz.tui.pick.backups import Targets
+from hmz.tui.pick.calls import LOCAL_DAEMON
+from hmz.tui.pick.flowsetup import (
     Budgeted,
     Chosen,
     Configures,
-    Declared,
     declared_of,
     forget_declared,
     params_model,
     params_of,
     params_refused,
     setting,
-    spent,
-    why_not,
 )
-from .pick.form import Drafts, Form, Question
-from .pick.marks import (
+from hmz.tui.pick.form import Drafts
+from hmz.tui.pick.marks import (
     _APART_MARK,
     _DOT,
     _DROPS,
@@ -72,65 +43,55 @@ from .pick.marks import (
     _NO,
     _OPENS,
     _YES,
-    Drop,
     _chip,
     _shade,
     bad,
     iffy,
     switched,
 )
-from .pick.placing import Placing
-from .pick.runtimes import read_drivers, read_machines
-from .pick.sheet import (
-    _ACT_ADD,
-    _ACT_REMOVE,
-    _ACT_SAVE,
-    Action,
-    Key,
-    Popup,
-    Sheet,
-    _popup,
+from hmz.tui.pick.placing import Placing
+from hmz.tui.pick.runtimes import read_drivers, read_machines
+from hmz.tui.pick.sheet import _ACT_ADD, _ACT_REMOVE, _ACT_SAVE, Action, Key
+from hmz.words import t
+
+from .questions import Fetches, Removes
+from .shelf import FAILS, Shelf, _rows, _text, fetchable
+from .wording import (
+    _BROKEN,
+    _FETCHED,
+    _NEWER,
+    _listed_chip,
+    _searched,
+    _spending,
+    _wont_load,
+    about_flow,
+    flow_line,
+    offered,
+    origin_said,
+    passed_over,
+    standing,
+    version_marks,
+    where_cut,
+    where_from,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+    from typing import Any
 
     from pydantic import BaseModel
     from textual.await_complete import AwaitComplete
 
     from hmz.model.accounts import Model
     from hmz.model.budget import Budget
+    from hmz.tui.pick.flowsetup import Declared
+    from hmz.tui.pick.marks import Drop
+    from hmz.tui.pick.sheet import Sheet
 
+    from .shelf import Flowverse, Index, Installed, Offer, Version
 
-__all__ = [
-    "FAILS",
-    "HOME",
-    "INSTALLED",
-    "VERSES",
-    "Fetches",
-    "Flows",
-    "Flowverse",
-    "Index",
-    "Installed",
-    "Listed",
-    "Lists",
-    "Offer",
-    "Removes",
-    "Shelf",
-    "Skipped",
-    "Uninstalls",
-    "Version",
-    "add",
-    "fetch",
-    "install",
-    "newer",
-    "offered",
-    "ordered",
-    "origin_said",
-    "remove",
-    "source_of",
-    "uninstall",
-]
+__all__ = ["HOME", "INSTALLED", "VERSES", "Flows", "Lists"]
+
 
 #: The pages, by what each is called on the screen and in the code alike. The first screen of
 #: the two that are lists; what is installed; what a flow runs on; the flowverses; one
@@ -187,8 +148,6 @@ _ACT_KEEP = "keep-setup"
 #: What the menu of a flow or a flowverse opens it with, and copies of it.
 _ACT_OPEN, _ACT_NAME = "open", "copy-name"
 
-#: What says a row's flow is behind what its flowverse lists.
-_NEWER = "↑"
 
 #: The cards of the first screen: what each page is called, its mark -- a point for what
 #: runs, a square for what is kept -- and what it is for.
@@ -207,851 +166,6 @@ _CARDS = (
     ),
 )
 
-#: How a flowverse stands, by what its row says of it.
-_FETCHED, _UNFETCHED, _EDITED, _NO_ORIGIN, _BROKEN = (
-    "fetched",
-    "not fetched",
-    "edited",
-    "no origin",
-    "broken",
-)
-
-
-@dataclass(frozen=True)
-class Offer:
-    """One flow there is to run, as `flows.list` answers it.
-
-    Attributes:
-      name: What it is offered under, which `-f` takes.
-      whose: Where it came from: a flowverse, this project's own, or the user's.
-      about: What it says it does, in a line.
-    """
-
-    name: str
-    whose: str
-    about: str = ""
-
-
-@dataclass(frozen=True)
-class Installed:
-    """One flow installed out of a flowverse, as `flowverses.list` answers it.
-
-    Attributes:
-      called: What it is offered under.
-      verse: The flowverse it was installed out of.
-      id: Its id, which is what that flowverse lists it as.
-      version: The version installed: a tag, a ref, or `current`.
-    """
-
-    called: str
-    verse: str
-    id: str
-    version: str
-
-
-#: What a flowverse's or a ref's URL says it is: a git repository, an archive
-#: downloaded, or a directory or an archive on the daemon's machine.
-GIT, ARCHIVE, LOCAL_SOURCE = "git", "archive", "local"
-
-
-def source_of(url: str) -> str:
-    """Where a URL says something is: `git`, `archive` or `local`, or "" for no URL.
-
-    As a ref to a flowverse or a ref to a flow writes one: `git+<url>`, an archive's `https://` URL,
-    or a path.
-    """
-    if not url:
-        return ""
-    if url.startswith("git+"):
-        return GIT
-    if url.startswith(("https://", "http://")):
-        return ARCHIVE
-    return LOCAL_SOURCE
-
-
-@dataclass(frozen=True)
-class Flowverse:
-    """One flowverse, as `flowverses.list` answers it.
-
-    Attributes:
-      name: What it is called.
-      url: Where it is, as its ref says, anything signed into it taken out, or ""
-        for a directory nothing names any more.
-      fetched: Whether there is anything of it here yet.
-      fixed: Whether it is always listed and cannot be removed.
-      edited: Whether something is written into the clone of it.
-      error: Why it lists nothing, or "" for nothing wrong.
-      source: Where it comes from, as the daemon says: `git`, `archive` or `local`, or ""
-        for nowhere.
-      origin: Who named it, as the daemon says: `builtin`, `workspace` or `user`.
-    """
-
-    name: str
-    url: str
-    fetched: bool
-    fixed: bool
-    edited: bool = False
-    error: str = ""
-    source: str = ""
-    origin: str = ""
-
-
-def origin_said(one: Flowverse) -> str:
-    """Who named a flowverse, in words, or "" where the daemon does not say."""
-    if one.origin == "builtin":
-        return t("Humanize’s own")  # noqa: RUF001 -- the page's
-    if one.origin == "workspace":
-        return t("named in this workspace")
-    if one.origin == "user":
-        return t("named in your flows")
-    return ""
-
-
-@dataclass(frozen=True)
-class Version:
-    """One version of a flow a flowverse lists, as `flowverses.get` answers it.
-
-    Attributes:
-      id: The flow's id.
-      version: The version: a tag, a ref, or `current`.
-      semver: Whether it is `v<semver>` or `<id>-v<semver>`: in order, and offered as an
-        update.
-      prerelease: Whether it is such a version that says it is not ready.
-      ref: The git ref it is, where the daemon says.
-      commit: The commit it is, where the daemon says.
-    """
-
-    id: str
-    version: str
-    semver: bool = False
-    prerelease: bool = False
-    ref: str = ""
-    commit: str = ""
-
-
-#: The semver of a tag, `v<semver>` or `<id>-v<semver>`.
-_TAGGED = re.compile(r"(?:\A|-)v?(\d[^\s]*)\Z")
-
-
-def ordered(version: str) -> semver.Version | None:
-    """The semver a version in order is, or None for any other."""
-    found = _TAGGED.search(version)
-    if found is None or not semver.Version.is_valid(found.group(1)):
-        return None
-    return semver.Version.parse(found.group(1))
-
-
-@dataclass(frozen=True)
-class Listed:
-    """One flow a flowverse lists, as `flowverses.get` answers it.
-
-    Attributes:
-      id: What it is listed, installed and run as.
-      called: What it is offered under once installed, as `install` takes it.
-      kind: `flow` for one the flowverse holds, `ref` for one it points at.
-      name: What it is shown as.
-      description: One line about it.
-      url: Where it is: the ref's URL, or the flowverse's.
-      path: The directory of the flowverse it is in; "" for a ref to a flow.
-      default: The version installed when none is named, "" where one has to be.
-      versions: Every version: the ones in order newest first, then the rest.
-      entries: Its entry points as its `hmz.toml` declares them, each its key, name and
-        description; none for a ref to a flow whose default version the daemon has not fetched.
-    """
-
-    id: str
-    called: str = ""
-    kind: str = "flow"
-    name: str = ""
-    description: str = ""
-    url: str = ""
-    path: str = ""
-    default: str = ""
-    versions: tuple[Version, ...] = ()
-    entries: tuple[tuple[str, str, str], ...] = ()
-
-    @property
-    def source(self) -> str:
-        """Where it comes from: `git`, `archive` or `local`, or "" for nowhere said."""
-        return source_of(self.url)
-
-
-@dataclass(frozen=True)
-class Skipped:
-    """Something that could not be listed, and why.
-
-    Attributes:
-      at: Its `hmz.toml`'s directory or archive, on the daemon's machine.
-      why: What was wrong with it, in a line.
-      whose: The flowverse it is in, where that is said; "" where it goes without saying.
-    """
-
-    at: PurePath
-    why: str
-    whose: str = ""
-
-
-@dataclass(frozen=True)
-class Index:
-    """What one flowverse lists, as `flowverses.get` answers it, and what it could not.
-
-    Attributes:
-      verse: The flowverse.
-      listed: Every flow it lists, by id.
-      skipped: Every entry and version that could not be listed, with why.
-      error: Why it lists nothing, or "".
-    """
-
-    verse: str
-    listed: Mapping[str, Listed] = field(default_factory=dict[str, Listed])
-    skipped: tuple[Skipped, ...] = ()
-    error: str = ""
-
-    def flows(self) -> list[str]:
-        """Every flow it lists that has a version, by id, alphabetically."""
-        return sorted(name for name, one in self.listed.items() if one.versions)
-
-    def find(self, flow: str) -> Listed | None:
-        """The flow of this id, or None."""
-        return self.listed.get(flow)
-
-    def versions(self, flow: str) -> list[Version]:
-        """Every version of one flow: the ones in order newest first, then the rest."""
-        found = self.listed.get(flow)
-        return list(found.versions) if found is not None else []
-
-    def version(self, flow: str, version: str) -> Version | None:
-        """One version of one flow, or None for one it does not list."""
-        return next(
-            (one for one in self.versions(flow) if one.version == version), None
-        )
-
-    def default(self, flow: str) -> Version | None:
-        """The version installed when none is named, or None where one has to be named."""
-        found = self.listed.get(flow)
-        return self.version(flow, found.default) if found and found.default else None
-
-    def shown(self, flow: str) -> Version | None:
-        """The version a flow is shown by: its default, else the first it lists."""
-        return self.default(flow) or next(iter(self.versions(flow)), None)
-
-
-def _text(said: Mapping[str, Any], key: str) -> str:
-    """One field of an answer as text, "" where it is not there."""
-    value = said.get(key)
-    return value if isinstance(value, str) else ""
-
-
-def _rows(said: Mapping[str, Any], key: str) -> list[Mapping[str, Any]]:
-    """One field of an answer that is a list of objects, anything else in it left out."""
-    found = said.get(key)
-    if not isinstance(found, list):
-        return []
-    return [
-        cast("Mapping[str, Any]", one)
-        for one in cast("list[object]", found)
-        if isinstance(one, dict)
-    ]
-
-
-def _installed_of(said: Mapping[str, Any]) -> list[Installed]:
-    """What a `flowverses.*` answer says is installed."""
-    return [
-        Installed(
-            _text(one, "flow"),
-            _text(one, "verse"),
-            _text(one, "id"),
-            _text(one, "version"),
-        )
-        for one in _rows(said, "installed")
-    ]
-
-
-def _verses_of(said: Mapping[str, Any]) -> list[Flowverse]:
-    """The flowverses a `flowverses.*` answer lists, but your own two, which are places."""
-    from hmz.model.verses import MINE
-
-    return [
-        Flowverse(
-            _text(one, "name"),
-            _text(one, "url"),
-            one.get("fetched") is True,
-            one.get("fixed") is True,
-            one.get("edited") is True,
-            _text(one, "error"),
-            _text(one, "source"),
-            _text(one, "origin"),
-        )
-        for one in _rows(said, "verses")
-        if _text(one, "name") not in MINE
-    ]
-
-
-def _index_of(said: Mapping[str, Any]) -> Index:
-    """What `flowverses.get` answers, as an index."""
-    listed: dict[str, Listed] = {}
-    for one in _rows(said, "flows"):
-        flow = _text(one, "id")
-        listed[flow] = Listed(
-            flow,
-            _text(one, "flow"),
-            _text(one, "kind") or "flow",
-            _text(one, "name") or flow,
-            _text(one, "description"),
-            _text(one, "url"),
-            _text(one, "path"),
-            _text(one, "default"),
-            tuple(
-                Version(
-                    flow,
-                    _text(each, "version"),
-                    semver=each.get("semver") is True,
-                    prerelease=each.get("prerelease") is True,
-                    ref=_text(each, "ref"),
-                    commit=_text(each, "commit"),
-                )
-                for each in _rows(one, "versions")
-            ),
-            tuple(
-                (_text(each, "key"), _text(each, "name"), _text(each, "description"))
-                for each in _rows(one, "entries")
-            ),
-        )
-    return Index(
-        _text(said, "name"),
-        listed,
-        tuple(
-            Skipped(PurePath(_text(one, "at")), _text(one, "why"))
-            for one in _rows(said, "skipped")
-        ),
-        _text(said, "error"),
-    )
-
-
-#: What a call of a daemon raises where it was not reached or refused what it was asked.
-FAILS = (LookupError, OSError, RuntimeError, ValueError)
-
-
-class Shelf:
-    """What a daemon says about flows, asked once and asked again after anything lands.
-
-    What `/flow` lists and what the Flows page lists are one reading: the flows there are to
-    run (`flows.list`), the installs they are of and the newer version each flowverse lists
-    and the flowverses (`flowverses.list`), and what each one lists (`flowverses.get`). Each is
-    asked the first time it is wanted and held until :meth:`forgets`. What is changed --
-    installed, uninstalled, fetched, added, removed, copied, set up -- is asked of the same
-    daemon, through :meth:`asks`.
-    """
-
-    def __init__(
-        self, daemon: str = LOCAL_DAEMON, workspace: str | None = None
-    ) -> None:
-        """Holds nothing until it is asked.
-
-        Args:
-          daemon: The daemon asked, by name: this machine's unless another is named.
-          workspace: The directory whose own flows are listed beside the installed ones, or
-            None for the one the interface runs in.
-        """
-        self.daemon = daemon
-        self._workspace = workspace
-        self._offers: list[Offer] | None = None
-        self._passed: list[Skipped] | None = None
-        self._listing: Mapping[str, Any] | None = None
-        self._indexes: dict[str, Index] = {}
-        #: Why the daemon was not answered since anything was last read, or "".
-        self.failed = ""
-
-    @property
-    def workspace(self) -> str:
-        """The directory a call about one workspace names."""
-        return self._workspace or str(Path.cwd())
-
-    def asks(
-        self,
-        method: str,
-        params: Mapping[str, Any] | None = None,
-        *,
-        writes: bool = False,
-    ) -> dict[str, Any]:
-        """One call of the daemon, answered.
-
-        Args:
-          method: The method.
-          params: What it takes.
-          writes: Whether it is a write, which carries an `idem` of its own.
-
-        Returns:
-          The answer, or nothing for one that is no object.
-
-        Raises:
-          LookupError, OSError, RuntimeError, ValueError: If it was not reached or refused
-            it, saying why.
-        """
-        said = _rpc(self.daemon, method, params, writes=writes)
-        return cast("dict[str, Any]", said) if isinstance(said, dict) else {}
-
-    def _reads(
-        self, method: str, params: Mapping[str, Any] | None = None
-    ) -> dict[str, Any]:
-        """One read of the daemon, or nothing where it was not answered, keeping why."""
-        try:
-            said = self.asks(method, params)
-        except FAILS as why:
-            self.failed = str(why) or type(why).__name__
-            return {}
-        return said
-
-    def _here(self) -> dict[str, str]:
-        """The workspace, as a `flowverses.*` call names it: its refs count too."""
-        return {"workspace": self.workspace} if self.workspace else {}
-
-    def all(self) -> list[Offer]:
-        """Every flow there is to run."""
-        if self._offers is None:
-            said = self._reads("flows.list", {"workspace": self.workspace})
-            self._offers = [
-                Offer(_text(one, "name"), _text(one, "whose"), _text(one, "about"))
-                for one in _rows(said, "flows")
-            ]
-            self._passed = [
-                Skipped(
-                    PurePath(_text(one, "at")), _text(one, "why"), _text(one, "whose")
-                )
-                for one in _rows(said, "skipped")
-            ]
-        return self._offers
-
-    def skipped(self) -> list[Skipped]:
-        """What looks like a flow where flows are kept and is not on offer, and why."""
-        self.all()
-        return list(self._passed or ())
-
-    def entries(self, called: str) -> list[Offer]:
-        """The entry points of an installed flow there are to run, each as `<flow>:<key>`.
-
-        Args:
-          called: The flow, as it is offered: `@<flowverse>/<id>`, or bare for the official
-            flowverse's.
-
-        Returns:
-          Every one offered under its key, in the order the daemon lists them; nothing for a
-          flow of one entry point, which is offered bare.
-        """
-        return [one for one in self.all() if one.name.startswith(f"{called}:")]
-
-    def _listed(self) -> Mapping[str, Any]:
-        """What `flowverses.list` answers, asked once."""
-        if self._listing is None:
-            self._listing = self._reads("flowverses.list", self._here())
-        return self._listing
-
-    def installs(self) -> dict[tuple[str, str], Installed]:
-        """Every flow installed out of a flowverse, by flowverse and id."""
-        return {(one.verse, one.id): one for one in _installed_of(self._listed())}
-
-    def updates(self) -> dict[tuple[str, str], str]:
-        """The newer version each installed flow's flowverse lists, by flowverse and id."""
-        held = {one.called: one for one in _installed_of(self._listed())}
-        newer: dict[tuple[str, str], str] = {}
-        for one in _rows(self._listed(), "updates"):
-            installed = held.get(_text(one, "flow"))
-            if installed is not None:
-                newer[installed.verse, installed.id] = _text(one, "to")
-        return newer
-
-    def index(self, verse: str) -> Index:
-        """What one flowverse lists."""
-        held = self._indexes.get(verse)
-        if held is None:
-            held = self._indexes[verse] = _index_of(
-                self._reads("flowverses.get", {"name": verse, **self._here()})
-            )
-        return held
-
-    def passed(self) -> list[Skipped]:
-        """Every ref to a flowverse passed over, its name taken, and why."""
-        return [
-            Skipped(PurePath(_text(one, "at")), _text(one, "why"))
-            for one in _rows(self._listed(), "skipped")
-        ]
-
-    def verses(self) -> list[Flowverse]:
-        """Every flowverse but your own two, which are places rather than indexes.
-
-        A directory under the flowverses home that is not a clone of anything -- what a clone
-        killed partway leaves -- is one of them, with nothing to fetch: listed, so that it can
-        be removed.
-        """
-        return _verses_of(self._listed())
-
-    def forgets(self) -> None:
-        """Drops everything read, which something landing has made wrong."""
-        self._offers = self._listing = self._passed = None
-        self._indexes = {}
-        self.failed = ""
-
-    @staticmethod
-    def module(offer: Offer) -> tuple[str, str]:
-        """Which installed flow an offer is of: its flowverse, and the flow's own name.
-
-        A module that holds several flows offers `<flow>:<inside>` for each but the one named
-        after it, and all of them are the one install.
-        """
-        from hmz.model.verses import split
-
-        return split(offer.name.partition(":")[0])
-
-    def held(self, offer: Offer) -> Installed | None:
-        """The install an offer is of, or None for a flow of your own."""
-        return self.installs().get(self.module(offer))
-
-    def newer(self, offer: Offer) -> str | None:
-        """The newer version an offer's flowverse lists, or None for none."""
-        return self.updates().get(self.module(offer))
-
-    # -- What is changed --------------------------------------------------------------------
-
-    def install(self, verse: str, flow: str, version: str) -> tuple[str, set[str]]:
-        """Installs one version of a flow: seconds of git or a download, so off the loop.
-
-        Args:
-          verse: The flowverse.
-          flow: The flow's id.
-          version: The version, or "" for its default.
-
-        Returns:
-          What to say of it, and the flow the install came to, as it is called.
-
-        Raises:
-          LookupError, OSError, RuntimeError, ValueError: If it could not be installed,
-            saying why.
-        """
-        from hmz.model.verses import called
-
-        asked = called(verse, flow)
-        after = _installed_of(
-            self.asks(
-                "flowverses.install",
-                {"flow": asked, "version": version, **self._here()},
-                writes=True,
-            )
-        )
-        now = next((one.version for one in after if one.called == asked), version)
-        said = t("{name} {version} is installed.", name=asked, version=now)
-        return said, {asked}
-
-    def uninstall(self, verse: str, flow: str) -> str:
-        """Takes one installed flow away, and answers what to say of it.
-
-        Raises:
-          LookupError, OSError, RuntimeError, ValueError: If it could not be, saying why --
-            another flow needs it.
-        """
-        from hmz.model.verses import called
-
-        named = called(verse, flow)
-        self.asks("flowverses.uninstall", {"flow": named, **self._here()}, writes=True)
-        return t("{name} is uninstalled.", name=named)
-
-    def fetch(self, name: str) -> str:
-        """Fetches one flowverse again, or for the first time, and answers what to say.
-
-        Raises:
-          LookupError, OSError, RuntimeError, ValueError: If it could not be fetched, saying
-            why.
-        """
-        self.asks("flowverses.fetch", {"name": name, **self._here()}, writes=True)
-        return t("Fetched {name}.", name=name)
-
-    def add(self, url: str, name: str = "") -> tuple[str, str]:
-        """Adds a flowverse and fetches it, and answers what to say and what it is called here.
-
-        Raises:
-          LookupError, OSError, RuntimeError, ValueError: If it could not be added, saying
-            why.
-        """
-        before = {
-            one.name for one in _verses_of(self.asks("flowverses.list", self._here()))
-        }
-        after = _verses_of(
-            self.asks(
-                "flowverses.add",
-                {"url": url, "name": name, **self._here()},
-                writes=True,
-            )
-        )
-        added = next((one.name for one in after if one.name not in before), name)
-        return t("Fetched {name}.", name=added), added
-
-    def remove(self, name: str) -> str:
-        """Takes a flowverse away with everything installed out of it, and answers what to say.
-
-        Raises:
-          LookupError, OSError, RuntimeError, ValueError: If it could not be, saying why.
-        """
-        self.asks("flowverses.remove", {"name": name, **self._here()}, writes=True)
-        return t("{name} is removed.", name=name)
-
-    def fork(self, flow: str) -> tuple[str, str]:
-        """Copies a flow and returns its directory and qualified name.
-
-        Raises:
-          LookupError, OSError, RuntimeError, ValueError: If it could not be copied, saying
-            why.
-        """
-        said = self.asks(
-            "flows.fork", {"flow": flow, "workspace": self.workspace}, writes=True
-        )
-        return _text(said, "at"), _text(said, "name")
-
-    def setup(self, flow: str, set_up: Mapping[str, Any]) -> None:
-        """Writes what the workspace runs a flow with, starting nothing (`flows.setup`).
-
-        Args:
-          flow: The flow.
-          set_up: Its agents, envs, params, budget, profiling and backup, as `epic.start`
-            takes them.
-
-        Raises:
-          LookupError, OSError, RuntimeError, ValueError: If it was refused, saying why.
-        """
-        self.asks(
-            "flows.setup",
-            {**set_up, "flow": flow, "workspace": self.workspace},
-            writes=True,
-        )
-
-
-def newer(one: Version, held: Installed | None) -> bool:
-    """Whether a version is an update of what is installed: in order, and after it.
-
-    A version that is not `v<semver>` is never one, nor is any version of a flow whose
-    installed version is not in order: that one was asked for by name. A prerelease is one
-    only of a prerelease, as the daemon offers updates.
-    """
-    if held is None or not one.semver:
-        return False
-    new, old = ordered(one.version), ordered(held.version)
-    return (
-        new is not None
-        and old is not None
-        and new > old
-        and (not new.prerelease or bool(old.prerelease))
-    )
-
-
-def offered(version: Version, held: Installed | None) -> str:
-    """What installing a version is called, beside what is installed of its flow.
-
-    Args:
-      version: The version.
-      held: What is installed of its flow, or None.
-
-    Returns:
-      `Install v1.2.0` for a flow not installed, `Installed` for the version that is, and
-      `Update to` or `Switch to` it as it is a newer version in order or not.
-    """
-    if held is None:
-        return t("Install {version}", version=version.version)
-    if held.version == version.version:
-        return t("Installed")
-    if newer(version, held):
-        return t("Update to {version}", version=version.version)
-    return t("Switch to {version}", version=version.version)
-
-
-def where_from(url: str, kind: str = "") -> str:
-    """Where a flowverse or a ref to a flow is, as a row says it: what kind of place, and its URL.
-
-    Args:
-      url: Its URL, with nothing signed into it, or "".
-      kind: What kind of place it is, as the daemon says, or "" to read it off the URL.
-
-    Returns:
-      `git git+https://…`, `archive https://…` or `local /a/path`, plain; or what says that
-      nothing names it, for no URL.
-    """
-    kind = (kind or source_of(url)) if url else ""
-    if not kind:
-        return t("no ref names it any more")
-    return f"{kind} {url}"
-
-
-def standing(one: Flowverse) -> str:
-    """How a flowverse stands, as its row says it, before it is put into words.
-
-    Nowhere for one nothing names; broken for one that lists nothing for a reason, with the
-    reason its row says; not fetched yet; fetched with something written into its clone; or
-    fetched.
-    """
-    if not one.url:
-        return _NO_ORIGIN
-    if one.error:
-        return _BROKEN
-    if not one.fetched:
-        return _UNFETCHED
-    return _EDITED if one.edited else _FETCHED
-
-
-def fetchable(one: Flowverse) -> bool:
-    """Whether a flowverse is fetched from anywhere: one with no ref is not."""
-    return bool(one.url)
-
-
-def where_cut(one: Version) -> list[str]:
-    """Where a version was cut, as its row says it: its git ref and commit, where known."""
-    return [part for part in (one.ref, one.commit[:12]) if part]
-
-
-def version_marks(
-    one: Version,
-    held: Installed | None,
-    *,
-    default: Version | None = None,
-    listed: Listed | None = None,
-) -> list[str]:
-    """What a version's row says of it, plain: installed, an update, the default, and its kind.
-
-    Args:
-      one: The version.
-      held: What is installed of its flow, or None.
-      default: The version installed when none is named, or None.
-      listed: The flow, for whether it is a ref to a flow pinned to one ref.
-
-    Returns:
-      Each mark: ticked where it is the one installed, an arrow where it is an update of it,
-      `default`, `prerelease`, and for one that is no `v<semver>` tag, `other tag` -- or
-      `pinned` for the one ref a ref to a flow names. Nothing of the kind for `current`, the one
-      version of a flow a flowverse holds.
-    """
-    marks: list[str] = []
-    if held is not None and held.version == one.version:
-        marks.append(f"{_INFORCE} {t('Installed')}")
-    elif newer(one, held):
-        marks.append(f"{_NEWER} {t('update')}")
-    if default is not None and default.version == one.version:
-        marks.append(t("default"))
-    if one.prerelease:
-        marks.append(t("prerelease"))
-    if not one.semver and listed is not None and listed.kind != "flow":
-        pinned = (
-            listed.source == GIT
-            and "@" in (listed.url.partition("#")[0].rpartition("/")[2])
-        )
-        marks.append(t("pinned") if pinned else t("other tag"))
-    return marks
-
-
-def passed_over(skipped: Sequence[Skipped]) -> list[str]:
-    """What was skipped, a line each, as markup in the colour of something worth knowing."""
-    return [
-        iffy(
-            escape(
-                t(
-                    "Skipped {where}: {why}",
-                    where=f"{one.whose}: {one.at}" if one.whose else str(one.at),
-                    why=one.why,
-                )
-            )
-        )
-        for one in skipped
-    ]
-
-
-def flow_line(found: Listed) -> list[str]:
-    """What a flow a flowverse lists says of itself on its row, plain, a part each.
-
-    Its name where that is not its id, its description, and for a ref to a flow where it points.
-    """
-    said = [found.name] if found.name and found.name != found.id else []
-    if found.description:
-        said.append(found.description)
-    if found.kind == "ref":
-        said.append(t("points at {where}", where=where_from(found.url)))
-    return said
-
-
-def about_flow(found: Listed, shelf: Shelf | None = None) -> list[str]:
-    """What one flow a flowverse lists is, a line each, as markup.
-
-    Args:
-      found: The flow.
-      shelf: What is read of the daemon, for the entry points of the flow where it is
-        installed -- which only an installed flow is offered as -- or None.
-
-    Returns:
-      Its name and description; where it is -- held in the flowverse, or a ref to a flow and where
-      it points; its default version; and the entry points it is run by.
-    """
-    lines: list[str] = []
-    named = found.name or found.id
-    if found.description:
-        lines.append(f"[b]{escape(named)}[/]  {escape(found.description)}")
-    elif named != found.id:
-        lines.append(f"[b]{escape(named)}[/]")
-    if found.kind == "ref":
-        lines.append(escape(t("A ref to {where}", where=where_from(found.url))))
-    elif found.path:
-        lines.append(escape(t("Held in the flowverse at {path}", path=found.path)))
-    if found.default:
-        lines.append(escape(t("Default version: {version}", version=found.default)))
-    else:
-        lines.append(escape(t("No default version; pick one to install.")))
-    entries = shelf.entries(found.called) if shelf is not None and found.called else []
-    if entries:
-        lines.append(escape(t("Entry points:")))
-        lines.extend(
-            "  "
-            + escape(one.name.rpartition(":")[2])
-            + (f"  [$text-muted]{escape(one.about)}[/]" if one.about else "")
-            for one in entries
-        )
-    elif found.entries and not (
-        shelf is not None
-        and found.called in {one.called for one in shelf.installs().values()}
-    ):
-        # Not installed: what its `hmz.toml` declares, read without importing it.
-        lines.append(escape(t("Entry points:")))
-        lines.extend(
-            "  "
-            + escape(key)
-            + (
-                f"  [$text-muted]{escape(about)}[/]"
-                if (about := " · ".join(part for part in (name, said) if part))
-                else ""
-            )
-            for key, name, said in found.entries
-        )
-    return lines
-
-
-def install(
-    verse: str, flow: str, version: str, *, daemon: str = LOCAL_DAEMON
-) -> tuple[str, set[str]]:
-    """Installs one version of a flow (:meth:`Shelf.install`)."""
-    return Shelf(daemon).install(verse, flow, version)
-
-
-def uninstall(verse: str, flow: str, *, daemon: str = LOCAL_DAEMON) -> str:
-    """Takes one installed flow away, and answers what to say of it (:meth:`Shelf.uninstall`)."""
-    return Shelf(daemon).uninstall(verse, flow)
-
-
-def fetch(name: str, *, daemon: str = LOCAL_DAEMON) -> str:
-    """Fetches one flowverse again, and answers what to say (:meth:`Shelf.fetch`)."""
-    return Shelf(daemon).fetch(name)
-
-
-def add(url: str, name: str = "", *, daemon: str = LOCAL_DAEMON) -> tuple[str, str]:
-    """Adds a flowverse and fetches it, answering what to say and its name (:meth:`Shelf.add`)."""
-    return Shelf(daemon).add(url, name)
-
-
-def remove(name: str, *, daemon: str = LOCAL_DAEMON) -> str:
-    """Takes a flowverse away with what was installed out of it (:meth:`Shelf.remove`)."""
-    return Shelf(daemon).remove(name)
-
 
 @runtime_checkable
 class Lists(Protocol):
@@ -1064,117 +178,6 @@ class Lists(Protocol):
 
     def reread(self) -> None:
         """Drops what was read off the disk and draws the list again."""
-
-
-class Removes(Popup):
-    """Whether to take a flowverse away, and everything installed out of it with it.
-
-    A box over the flowverses rather than a sheet, as every question that arrives is: what goes
-    with it said under the question, and the two answers its buttons.
-    """
-
-    CSS = _popup("Removes")
-
-    def __init__(self, verse: str, flows: int) -> None:
-        """Initializes the question.
-
-        Args:
-          verse: The flowverse.
-          flows: How many flows are installed out of it, which go with it.
-        """
-        super().__init__()
-        self.asked = t(
-            "Remove {name} and every flow installed out of it?", name=escape(verse)
-        )
-        self.about = t("{n} installed flows go with it.", n=flows) if flows else ""
-
-    def rows(self) -> list[tuple[str, str, str]]:
-        """Taking it away, or keeping it."""
-        return [
-            ("yes", t("Remove"), t("removes the flowverse now")),
-            ("no", t("Cancel"), t("keeps the flowverse")),
-        ]
-
-
-class Uninstalls(Popup):
-    """Whether to take one installed flow away, asked by its name before it goes."""
-
-    CSS = _popup("Uninstalls")
-
-    def __init__(self, flow: str) -> None:
-        """Initializes the question.
-
-        Args:
-          flow: The flow, as it is called.
-        """
-        super().__init__()
-        self.asked = t("Uninstall {name}?", name=escape(flow))
-
-    def rows(self) -> list[tuple[str, str, str]]:
-        """Taking it away, or keeping it."""
-        return [
-            ("yes", t("Uninstall"), t("uninstalls the installed flow")),
-            ("no", t("Cancel"), ""),
-        ]
-
-
-class Fetches(Form[tuple[str, str]]):
-    """Where a flowverse is, and what it is to be called here.
-
-    A form rather than a list: there is nothing to pick, both rows being written where they
-    stand. The name is second because it is the one with an answer already: a flowverse is
-    called what its repository is called.
-    """
-
-    def asked(self) -> list[Question]:
-        """The repository, and what to call it here."""
-        return [
-            Question(
-                "repository",
-                t("URL"),
-                t("git+URL, archive URL or path"),
-                needed=not self._typed_in.get("repository", "").strip(),
-            ),
-            Question("name", t("Name"), t("Name (optional)")),
-        ]
-
-    def done_about(self) -> str:
-        """What answering it does."""
-        return t("fetches the flowverse; flows are installed from it next")
-
-    def _ask(self) -> None:
-        """Says what a flowverse is."""
-        self.query_one("#asked", Label).update(t("Add flowverse"))
-        self.query_one("#about", Label).update(
-            escape(
-                t(
-                    "A directory or an archive whose hmz.toml lists flows: "
-                    "git+<url>[@<ref>][#<dir>], an archive's https:// URL, or a path on the "
-                    "daemon's machine. A ref to a flowverse naming it is written among your "
-                    "flows. Flows installed from it are offered as @<name>/<id>."
-                )
-            )
-        )
-        self._fill()
-
-    def action_done(self) -> None:
-        """Answers with where it is and what to call it, once there is somewhere to fetch."""
-        url = self._typed_in.get("repository", "").strip()
-        name = self._typed_in.get("name", "").strip()
-        if not url:
-            self._wrong = t("This needs a URL.")
-            self._fill()
-            return
-        if name:
-            from hmz.model.verses import kept_at
-
-            try:
-                kept_at(name)
-            except ValueError as why:
-                self._wrong = str(why)
-                self._fill()
-                return
-        self.dismiss((url, name))
 
 
 class Flows(Drafts[Chosen]):
@@ -2897,82 +1900,6 @@ class Flows(Drafts[Chosen]):
         if self._told and not self._answered:
             self._interface().post_message(self.Told(tuple(self._told)))
         return super().dismiss(result)
-
-
-def _searched(found: Listed | None) -> str:
-    """What a search of a flowverse's flows reads of one, beside its id."""
-    return "" if found is None else " ".join(flow_line(found))
-
-
-def _listed_chip(
-    listed: Index, name: str, held: Installed | None, update: str | None, *, here: bool
-) -> tuple[str, int]:
-    """What a flow of a flowverse says at its far end: its default version, and what is here.
-
-    Args:
-      listed: The flowverse's flows.
-      name: The flow's id.
-      held: What is installed of it, or None.
-      update: The newer version the daemon offers of what is installed, or None.
-      here: Whether the cursor is on its row.
-
-    Returns:
-      The markup, and how many cells it takes.
-    """
-    shown = listed.shown(name)
-    version = shown.version if shown is not None else ""
-    if held is None:
-        return _shade("$secondary", version, here=here), len(version)
-    if update:
-        said = f"{_INFORCE} {held.version}  {_NEWER} {update}"
-        return _shade("$warning", said, here=here), len(said)
-    said = f"{_INFORCE} {t('{version} installed', version=held.version)}"
-    return _shade("$success", said, here=here), len(said)
-
-
-def _wont_load(flow: str, also: str = "") -> str:
-    """What to say about a flow that will not load: which flow, why, and what follows.
-
-    In red, that being what it is: a flow that will not load is the one thing on this menu
-    that is wrong rather than merely unset, and a line about it in the same grey as the rest
-    is a line that reads as description.
-
-    Args:
-      flow: The flow, by the name it was offered under.
-      also: What follows from it here, where anything does, as a sentence.
-
-    Returns:
-      The line, ready to draw.
-    """
-    why = why_not(flow)
-    said = (
-        t("The flow {name} failed to load: {why}", name=escape(flow), why=escape(why))
-        if why
-        else t("The flow {name} failed to load.", name=escape(flow))
-    )
-    if also:
-        # Its own sentence, after whatever the reason ended in.
-        said = f"{said.rstrip('.')}. {also}"
-    return bad(said)
-
-
-def _spending(held: Budget | None) -> str:
-    """What a run of this flow may spend, said the way a row about it says it.
-
-    Said on the row rather than only inside the sheet it opens, because a budget nobody can
-    see without opening something is one nobody checks: the row is where a person finds out
-    what the run they are about to start is held to -- or that it is held to nothing yet,
-    which is a run that will not start.
-
-    Args:
-      held: What was set here, or None for none.
-
-    Returns:
-      The caps, or what having none comes to.
-    """
-    if held is None:
-        return t("none set; an epic needs one")
-    return t("stops at {limits}", limits=spent(held))
 
 
 def _about_a_run(

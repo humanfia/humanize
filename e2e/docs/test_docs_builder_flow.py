@@ -176,7 +176,7 @@ def test_the_app_offers_both_flows_and_asks_what_one_declares(world: World) -> N
 
 
 async def test_the_terminal_sets_the_flow_up_by_its_name(world: World) -> None:
-    from hmz.tui.flows import Flows
+    from hmz.tui.flows.menu import Flows
 
     _written(world)
     async with world.tui() as (app, pilot):

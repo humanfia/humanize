@@ -27,7 +27,7 @@ from e2e.docs import shots
 from e2e.docs.conftest import AGENT, MODEL
 from e2e.web.doubles_browser import go
 from hmz.tui.exomyth import Exomyth
-from hmz.tui.flows import Flows
+from hmz.tui.flows.menu import Flows
 from tests.integration.doubles_tui import on, onto, screen, shows
 
 if TYPE_CHECKING:

@@ -15,7 +15,8 @@ from textual import on, work
 
 from hmz.model.accounts import written as effort_written
 from hmz.model.agents import Runs, written
-from hmz.tui.flows import INSTALLED, Flows, Lists, Shelf
+from hmz.tui.flows.menu import INSTALLED, Flows, Lists
+from hmz.tui.flows.shelf import Shelf
 from hmz.tui.pick.calls import (
     _UNREACHED,
     LOCAL_DAEMON,

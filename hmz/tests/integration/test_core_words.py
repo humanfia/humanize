@@ -36,7 +36,7 @@ SAID_THROUGH_T = (
     "hmz/src/hmz/tui/views",
     "hmz/src/hmz/tui/settings.py",
     "hmz/src/hmz/tui/usage.py",
-    "hmz/src/hmz/tui/flows.py",
+    "hmz/src/hmz/tui/flows",
     "hmz/src/hmz/tui/stored.py",
     "hmz/src/hmz/tui/dropdown.py",
     "hmz/src/hmz/tui/selecting.py",
