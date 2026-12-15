@@ -1271,7 +1271,9 @@ class Provider:
 
     `sets` names the variables it sets, never their values; `made` is `""` for the
     machine's own sign-in; `models` and `asked` are what `Accounts.models` and
-    `Accounts.asked` said when it was listed; `serves` is `Accounts.serves`.
+    `Accounts.asked` said when it was listed; `serves` is `Accounts.serves`; `usable` is
+    whether a turn of its harness runs under it, as the harness's driver says, and always
+    true for the machine's own sign-in.
     """
 
     cli: str
@@ -1282,6 +1284,7 @@ class Provider:
     models: tuple[str, ...]
     asked: str
     serves: tuple[str, ...]
+    usable: bool
 
 @type_check_only
 class Way:

@@ -11,9 +11,10 @@ import contextlib
 import json
 import socket
 import tomllib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pytest
+from jsonschema import Draft7Validator, ValidationError
 
 import hmz.coganchor.models
 from hmz.daemon.api import accounts, nous, runtimes, settings
@@ -73,6 +74,24 @@ def _refused(client: Peer, code: int, method: str, **params: Any) -> str:
         _call(client, method, **params)
     assert refused.value.code == code, refused.value.message
     return refused.value.message
+
+
+class Checks(Protocol):
+    """What of a jsonschema validator this uses, typed."""
+
+    def iter_errors(self, instance: object) -> Iterator[ValidationError]: ...
+
+
+def _conforms(method: str, said: Any) -> Any:
+    """What a method answered, checked against what the document says it answers."""
+    held = document()
+    schema = next(one for one in held["methods"] if one["name"] == method)["result"]
+    schema = schema["schema"]
+    if "$ref" in schema:
+        schema = held["components"]["schemas"][schema["$ref"].rsplit("/", 1)[1]]
+    checking = cast("Checks", Draft7Validator(schema))
+    assert [one.message for one in checking.iter_errors(said)] == [], method
+    return said
 
 
 def _file() -> dict[str, Any]:
@@ -161,7 +180,7 @@ def test_settings_are_written_read_back_and_never_echo_a_secret(
 def test_accounts_are_made_corrected_and_removed_without_their_values(
     client: Peer,
 ) -> None:
-    backends = _call(client, "accounts.list")["backends"]
+    backends = _conforms("accounts.list", _call(client, "accounts.list"))["backends"]
     claude = next(one for one in backends if one["cli"] == "claude")
     way = next(one for one in claude["ways"] if not one["terminal"] and one["asks"])
     asks = {one["env"]: _KEY for one in way["asks"] if not one["fixed"]}
@@ -175,7 +194,7 @@ def test_accounts_are_made_corrected_and_removed_without_their_values(
         answers=asks,
     )
 
-    assert _KEY not in json.dumps(made)
+    assert _KEY not in json.dumps(_conforms("accounts.create", made))
     assert ("claude", "work") in {(one["cli"], one["name"]) for one in made["accounts"]}
     _refused(
         client,

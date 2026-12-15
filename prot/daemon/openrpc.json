@@ -8119,7 +8119,7 @@
     {
       "name": "accounts.list",
       "summary": "Every account, by its names.",
-      "description": "accounts (cli, name, way, sets, made, models, asked, serves) and backends. No answer carries the value of an account's variable.",
+      "description": "accounts (cli, name, way, sets, made, models, asked, serves, usable: whether a turn of its CLI runs under it, as its harness driver says, true for the account nobody made; one that is not is still listed) and backends (cli, ways, accounting {local: what the account nobody made is where it is not a sign-in outside Humanize, `` for that; unaccounted: what is said where a CLI has no account a turn runs under, `` for one that runs on the account nobody made}). No answer carries the value of an account's variable.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -8461,7 +8461,7 @@
     {
       "name": "accounts.models",
       "summary": "Ask a CLI what it runs as an account.",
-      "description": "Asks the CLI what it runs as the account (`` = this machine's own sign-in) and keeps the answer; 502 where the CLI does not answer.",
+      "description": "Asks the CLI what it runs as the account (`` = this machine's own sign-in) and keeps the answer; 502 where the CLI does not answer. Answers as accounts.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -11845,8 +11845,141 @@
           "backends"
         ],
         "properties": {
-          "accounts": {},
-          "backends": {}
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "cli",
+                "name",
+                "way",
+                "sets",
+                "made",
+                "models",
+                "asked",
+                "serves",
+                "usable"
+              ],
+              "properties": {
+                "cli": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "way": {
+                  "type": "string"
+                },
+                "sets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "made": {
+                  "type": "string"
+                },
+                "models": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "asked": {
+                  "type": "string"
+                },
+                "serves": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "usable": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "backends": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "cli",
+                "ways",
+                "accounting"
+              ],
+              "properties": {
+                "cli": {
+                  "type": "string"
+                },
+                "ways": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "about",
+                      "terminal",
+                      "asks"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "about": {
+                        "type": "string"
+                      },
+                      "terminal": {
+                        "type": "boolean"
+                      },
+                      "asks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "env",
+                            "about",
+                            "secret",
+                            "fixed"
+                          ],
+                          "properties": {
+                            "env": {
+                              "type": "string"
+                            },
+                            "about": {
+                              "type": "string"
+                            },
+                            "secret": {
+                              "type": "boolean"
+                            },
+                            "fixed": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "accounting": {
+                  "type": "object",
+                  "required": [
+                    "local",
+                    "unaccounted"
+                  ],
+                  "properties": {
+                    "local": {
+                      "type": "string"
+                    },
+                    "unaccounted": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "Runtimes": {

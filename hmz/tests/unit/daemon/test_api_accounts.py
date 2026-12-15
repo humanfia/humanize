@@ -48,7 +48,17 @@ class _Accounts:
         }
         return ways.get(name)
 
-    def ways(self, cli: str) -> list[Any]:
+    def accounting(self, cli: str) -> Any:
+        """What claude's driver says of its accounts: `work` is one a turn of it refuses."""
+
+        def usable(one: _Account) -> bool:
+            return one.name != "work"
+
+        return SimpleNamespace(
+            local="its own login", unaccounted="make one first", usable=usable
+        )
+
+    def ways(self, cli: str, said: Any = None) -> list[Any]:
         return []
 
     def make(self, cli: str, name: str, way: Any, said: dict[str, str]) -> _Account:
@@ -111,6 +121,25 @@ def test_an_account_is_made_out_of_answers_and_listed_without_them() -> None:
         ("home", ["KEY"]),
         ("work", ["KEY"]),
         ("", []),
+    ]
+
+
+def test_an_account_a_turn_would_refuse_is_listed_unusable_beside_how_they_are_made() -> (
+    None
+):
+    said = accounts.listed(_hmz())
+
+    # Still listed, for somebody to correct or take away; the machine's own always usable.
+    assert [(one["name"], one["usable"]) for one in said["accounts"]] == [
+        ("work", False),
+        ("", True),
+    ]
+    assert said["backends"] == [
+        {
+            "cli": "claude",
+            "ways": [],
+            "accounting": {"local": "its own login", "unaccounted": "make one first"},
+        }
     ]
 
 

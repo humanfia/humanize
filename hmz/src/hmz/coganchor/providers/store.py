@@ -29,12 +29,14 @@ from hmz.places import data
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from hmz.coganchor.harnessed import Accounting
     from hmz.coganchor.launch import Launch
 
 __all__ = [
     "ENV",
     "LOCAL",
     "Stored",
+    "accounting",
     "add",
     "at",
     "command",
@@ -70,11 +72,27 @@ ENV = Way(
 )
 
 
-def ways(cli: str) -> tuple[Way, ...]:
+def accounting(cli: str) -> Accounting:
+    """How accounts of one backend are made, as its harness driver says.
+
+    Args:
+      cli: The backend, by any name it answers to.
+
+    Returns:
+      What its driver says, or what is true of every CLI's accounts where it says nothing.
+    """
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(cli, harnessed.CanAccount)
+    return packaged.accounting() if packaged is not None else harnessed.Accounting()
+
+
+def ways(cli: str, said: Accounting | None = None) -> tuple[Way, ...]:
     """Every way there is of getting credentials into one backend.
 
     Args:
       cli: The backend, by any name it answers to.
+      said: What :func:`accounting` says of it, where that was asked already.
 
     Returns:
       What that backend offers, in the order it offers them, and variables of your own last
@@ -82,14 +100,10 @@ def ways(cli: str) -> tuple[Way, ...]:
       :class:`~hmz.coganchor.harnessed.Accounting` says: one whose ways are `own` takes only
       those it names. Nothing at all for a name no backend answers to.
     """
-    from hmz.coganchor import harnessed
-
     profile = backends.named(cli)
     if profile is None:
         return ()
-    packaged = harnessed.capable(profile.name, harnessed.CanAccount)
-    ways = packaged.accounting().ways if packaged is not None else "any"
-    if ways == "own":
+    if (said or accounting(profile.name)).ways == "own":
         return profile.ways
     return (*profile.ways, ENV)
 
