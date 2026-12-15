@@ -27,6 +27,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicI32, Ordering};
 
+use nix::sys::signal::{SigSet, Signal};
+
 use crate::cli::FenceArgs;
 use crate::exit;
 use crate::fence::policy::spelled;
@@ -68,7 +70,7 @@ pub fn main(args: FenceArgs) -> i32 {
         return exit::USAGE;
     }
     if let Some(through) = &args.relay {
-        return crate::fence::relay::main(through, &argv);
+        return crate::fence::relay::main(through.as_deref(), &argv);
     }
     let asked = Sandbox::of(args.sandbox.as_deref());
     let policy = args.policy.unwrap_or_default();
@@ -346,17 +348,17 @@ pub(crate) fn unable_with(net: bool, what: &str, asked: Sandbox) -> Option<Strin
     } else {
         "Landlock ABI 3"
     };
-    let bwrap = if net {
-        "a bwrap that starts here with a network namespace of its own"
-    } else {
-        "a bwrap that starts here"
-    };
+    let mut bwrap =
+        "bubblewrap (bwrap) with a private PID namespace and a fresh /proc mount".to_owned();
+    if net {
+        bwrap.push_str(", plus a private network namespace");
+    }
     let needs = if cfg!(target_os = "macos") {
         "Seatbelt, which a process already inside a sandbox cannot apply".to_owned()
     } else {
         match asked {
             Sandbox::Landlock => landlock.to_owned(),
-            Sandbox::Bwrap => bwrap.to_owned(),
+            Sandbox::Bwrap => bwrap,
             Sandbox::Auto => format!("{landlock}, or {bwrap}"),
         }
     };
@@ -420,7 +422,19 @@ pub fn run_seated(
     #[cfg(target_os = "linux")]
     let status =
         if crate::fence::backend(!fence.online, asked) == Some(crate::fence::Backend::Bwrap) {
-            crate::fence::bubblewrap::put_up(fence, &walled, argv, seat)
+            // A standalone wrapper must survive until the relay can receive its signals.
+            // Block before starting the proxy so that its threads inherit the mask.
+            let mask = seat
+                .alone()
+                .then(|| SigSet::all().thread_swap_mask(nix::sys::signal::SigmaskHow::SIG_BLOCK))
+                .transpose()
+                .map_err(|why| spelled(&why.into()))?;
+            let result = crate::fence::bubblewrap::put_up(fence, &walled, argv, seat, mask);
+            if let Some(mask) = mask {
+                // Also restore it on setup errors, before we got as far as waiting.
+                let _ = mask.thread_set_mask();
+            }
+            result
         } else {
             put_up(fence, &walled, argv, seat)
         };
@@ -445,7 +459,7 @@ fn as_it_is(argv: &[OsString], seat: &Seat) -> Ended {
         Ok(child) => {
             let pid = child.id() as libc::pid_t;
             seat.tell(pid);
-            waited_in(seat, pid, pid)
+            waited_in(seat, pid)
         }
         Err(why) => {
             let said = format!(
@@ -465,11 +479,10 @@ fn as_it_is(argv: &[OsString], seat: &Seat) -> Ended {
     }
 }
 
-/// Waits for the program `pid` of `seat`: one this process stands for as [`waited_aimed`]
-/// waits, its signals passed on to `aimed`; a turn's by its pid alone.
-pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t, aimed: libc::pid_t) -> Ended {
+/// Wait for a turn's child alone, or forward signals and reap orphans in a standalone wrapper.
+pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t) -> Ended {
     if seat.alone() {
-        return Ended::Code(waited_aimed(pid, aimed));
+        return Ended::Code(waited_aimed(pid, pid, None));
     }
     match seat.waited_raw(pid) {
         Ok(status) => Ended::of_raw(status),
@@ -480,6 +493,28 @@ pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t, aimed: libc::pid_t) -> En
 /// The process the signals meant for the program are passed on to.
 static PROGRAM: AtomicI32 = AtomicI32::new(0);
 
+const STOP_SIGNALS: [Signal; 4] = [
+    Signal::SIGINT,
+    Signal::SIGTERM,
+    Signal::SIGHUP,
+    Signal::SIGQUIT,
+];
+
+/// The first cancellation waiting behind the signal mask during bubblewrap setup.
+pub(super) fn pending_stop() -> Option<Signal> {
+    let mut pending = *SigSet::empty().as_ref();
+    // SAFETY: sigpending fills a valid sigset_t, initialized by sigemptyset.
+    let pending = unsafe {
+        if libc::sigpending(&mut pending) != 0 {
+            return None;
+        }
+        SigSet::from_sigset_t_unchecked(pending)
+    };
+    STOP_SIGNALS
+        .into_iter()
+        .find(|signal| pending.contains(*signal))
+}
+
 extern "C" fn passed(signal: libc::c_int) {
     let pid = PROGRAM.load(Ordering::SeqCst);
     if pid > 0 {
@@ -488,30 +523,32 @@ extern "C" fn passed(signal: libc::c_int) {
     }
 }
 
-/// Waits for the program, passing on the signals meant for it, collecting every orphan as it
-/// goes (`_waited`, `_reaped`); returns the status a shell reports for it. `SIGINT` is ignored
-/// rather than passed: a ctrl-c at a terminal already reaches the whole group.
-pub(crate) fn waited(pid: libc::pid_t) -> i32 {
-    waited_aimed(pid, pid)
-}
-
-/// [`waited`], passing the signals to `aimed` rather than to the child waited for: the program
-/// a `bwrap` child started, which `bwrap` going would take with it.
-pub(crate) fn waited_aimed(pid: libc::pid_t, aimed: libc::pid_t) -> i32 {
-    use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
+/// Reap orphans while waiting for `pid`, passing signals to `aimed` (the relay's outer
+/// PID when waiting for bubblewrap). A terminal interrupt already reaches the group.
+pub(crate) fn waited_aimed(pid: libc::pid_t, aimed: libc::pid_t, mask: Option<SigSet>) -> i32 {
+    use nix::sys::signal::{SaFlags, SigAction, SigHandler, sigaction};
     PROGRAM.store(aimed, Ordering::SeqCst);
+    // An interrupt sent before the relay joined the group reached only the
+    // wrapper. Forward it before SIG_IGN discards it.
+    if aimed != pid && pending_stop() == Some(Signal::SIGINT) {
+        passed(libc::SIGINT);
+    }
     let mut was = Vec::new();
-    for (signal, handler) in [
-        (Signal::SIGINT, SigHandler::SigIgn),
-        (Signal::SIGTERM, SigHandler::Handler(passed)),
-        (Signal::SIGQUIT, SigHandler::Handler(passed)),
-        (Signal::SIGHUP, SigHandler::Handler(passed)),
-    ] {
+    for signal in STOP_SIGNALS {
+        let handler = if signal == Signal::SIGINT {
+            SigHandler::SigIgn
+        } else {
+            SigHandler::Handler(passed)
+        };
         let action = SigAction::new(handler, SaFlags::SA_RESTART, SigSet::empty());
         // SAFETY: the handler only calls kill, which is async-signal-safe.
         if let Ok(before) = unsafe { sigaction(signal, &action) } {
             was.push((signal, before));
         }
+    }
+    // PID 1 would discard a pending termination signal before its handler was installed.
+    if let Some(mask) = mask {
+        let _ = mask.thread_set_mask();
     }
     let status = loop {
         let mut status = 0;
@@ -723,7 +760,7 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
         }
     }
     seat.tell(pid);
-    let status = waited_in(seat, pid, pid);
+    let status = waited_in(seat, pid);
     // The supervisor ends with the process: every call left is answered `ENOSYS` once its
     // listener closes on exit.
     drop(supervisor);
@@ -777,7 +814,7 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
         Ok(child) => {
             let pid = child.id() as libc::pid_t;
             seat.tell(pid);
-            Ok(waited_in(seat, pid, pid))
+            Ok(waited_in(seat, pid))
         }
         Err(why) => Err(spelled(&why)),
     };

@@ -79,6 +79,7 @@ __all__ = [
     "WRITE",
     "Fence",
     "able",
+    "bubblewrap_needs",
     "chosen",
     "enforceable",
     "inside",
@@ -1022,8 +1023,9 @@ def enforceable(*, net: bool) -> bool:
       holds the network as well as the filesystem; on Linux, whether Landlock is here -- at an
       ABI that governs TCP where `net` is asked for, with the socket filter that shuts every
       other protocol loadable beside it, and a supervisor able to keep a listener on loopback
-      -- or bubblewrap starts here, with a network namespace of its own where `net` is asked
-      for. False where there is no `coganchor` for this machine, or it could not say.
+      -- or bubblewrap can create a PID namespace and mount a fresh `/proc` in it, plus
+      a network namespace where `net` is asked for. False where there is no `coganchor`
+      for this machine, or it could not say.
     """
     try:
         fs, cuts = able(chosen())
@@ -1112,6 +1114,13 @@ def _sandbox() -> dict[str, Any]:
     return cast("dict[str, Any]", said) if isinstance(said, dict) else {}
 
 
+def bubblewrap_needs(*, net: bool) -> str:
+    """What bubblewrap needs on either machine, including network isolation if requested."""
+    return "bubblewrap (bwrap) with a private PID namespace and a fresh /proc mount" + (
+        ", plus a private network namespace" if net else ""
+    )
+
+
 def needs(*, net: bool) -> str:
     """What a host that cannot put a fence up needs, as a refusal says it.
 
@@ -1136,9 +1145,7 @@ def needs(*, net: bool) -> str:
         if net
         else "Landlock ABI 3 (Linux 6.2 or later, with landlock in its lsm= list)"
     )
-    bwrap = "a bubblewrap (bwrap) that starts here" + (
-        ", with a network namespace of its own" if net else ""
-    )
+    bwrap = bubblewrap_needs(net=net)
     return {LANDLOCK: landlock, BWRAP: bwrap}.get(chosen(), f"{landlock}, or {bwrap}")
 
 
