@@ -333,8 +333,10 @@ pub fn digest(path: &Path) -> io::Result<String> {
 /// it is written to a file of its own that `mktemp` makes beside it, `<file>.hmz-XXXXXX`
 /// (a fleet coming up installs on one machine by the hundred), created exclusively under a
 /// name nobody can know beforehand -- the install stops where none can be made --
-/// and moved into place, so whoever runs it finds the whole binary or none. Then every
-/// `coganchor-*` nothing has touched in [`KEPT_DAYS`] days goes.
+/// and moved into place, so whoever runs it finds the whole binary or none.
+/// If the destination is a directory or a link to one, the installer removes the staged
+/// file and stops with an error before `mv` can put the file inside that directory.
+/// Then every `coganchor-*` nothing has touched in [`KEPT_DAYS`] days goes.
 pub fn installing(cache: &str, digest: &str, size: u64, owned: bool) -> String {
     let mut script = String::from("umask 077; ");
     script += &format!("d=\"{cache}\"; ");
@@ -366,9 +368,11 @@ pub fn installing(cache: &str, digest: &str, size: u64, owned: bool) -> String {
         "if whole \"$f\" && [ -x \"$f\" ] && touch -c -h \"$f\"; then :; else \
            t=$(mktemp \"$f.hmz-XXXXXX\") || \
            {{ echo \"coganchor: cannot make a file to install into in $d\" >&2; exit 1; }}; \
-           cat > \"$t\" && whole \"$t\" && chmod 700 \"$t\" && mv -f \"$t\" \"$f\" || \
-           {{ rm -f \"$t\"; \
-              echo \"coganchor: what arrived at $f is not coganchor-{digest}\" >&2; exit 1; }}; \
+           fail() {{ rm -f \"$t\"; echo \"coganchor: $1\" >&2; exit 1; }}; \
+           cat > \"$t\" && whole \"$t\" && chmod 700 \"$t\" || \
+             fail \"what arrived at $f is not coganchor-{digest}\"; \
+           [ ! -d \"$f\" ] || fail \"$f is a directory\"; \
+           mv -f \"$t\" \"$f\" || fail \"cannot install coganchor at $f\"; \
          fi; "
     );
     script += &format!(
@@ -457,6 +461,21 @@ mod tests {
         let output = install(&cache, b"the whole binary", b"the whole binary", false);
         assert!(output.status.success());
         assert_eq!(fs::read(&named).unwrap(), b"the whole binary");
+    }
+
+    #[test]
+    fn refuses_a_directory_at_the_binary_path() {
+        let cache = tempfile::tempdir().unwrap();
+        let binary = b"binary";
+        let digest = &hex::encode(Sha256::digest(binary))[..DIGEST];
+        let named = cache.path().join(format!("coganchor-{digest}"));
+        fs::create_dir(&named).unwrap();
+
+        let output = install(cache.path(), binary, binary, false);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&named).unwrap().count(), 0);
     }
 
     #[test]

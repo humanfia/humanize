@@ -11,6 +11,10 @@ filesystem:
   read:
     - ${XDG_STATE_HOME}/hmz/shadows/**
     - "{shelf}/*/coganchor"  # the builds beside this program, copied to other machines
+    - ${XDG_CACHE_HOME}/hmz/  # on a target: find checks who may write the cache where required and looks for old builds to sweep
+    - /tmp/hmz/  # in a container
+    - /tmp/hmz-*/  # in a docker container naming a user
+    - "{target:cache}/"  # an exec:// target's `cache`
     - ${XDG_CACHE_HOME}/hmz/coganchor-*  # on a target, through its carrier program: a build already there and one just written, read whole to check their size and, where a hash tool exists, their SHA-256 digest prefix
     - /tmp/hmz/coganchor-*  # in a container
     - /tmp/hmz-*/coganchor-*  # in a docker container naming a user
@@ -46,6 +50,11 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/cog.log
     - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/ssh
     - ${TMPDIR}/hmz-{uid}/docker-ssh/*/ssh
+    - /dev/null  # on a target: the hash tool probes and the sweep's standard error
+    - ${XDG_CACHE_HOME}/hmz/  # chmod 700 on an exec:// target with owned=1 and no `cache` named
+    - /tmp/hmz/  # chmod 700 in a container
+    - /tmp/hmz-*/  # chmod 700 in a docker container naming a user
+    - "{target:cache}/"  # chmod 700 on an exec:// target with owned=1
     - ${XDG_CACHE_HOME}/hmz/coganchor-*  # on a target, through its carrier program
     - /tmp/hmz/coganchor-*  # in a container
     - /tmp/hmz-*/coganchor-*  # in a docker container naming a user
@@ -88,6 +97,13 @@ filesystem:
     - "{arg:listen}"  # `anchor --listen unix:PATH` or `cog --listen unix:PATH`, mode 0600
     - "{file:parent}/.*.hmz-fetch"  # a fetch written aside, under a name of its own, then renamed over the file
     - "{file}.hmz-*.tmp"
+    - "{target:xdg-cache-home-ancestor}/"  # each missing ancestor of the target's ${XDG_CACHE_HOME} made by mkdir -p
+    - ${XDG_CACHE_HOME}/  # on a target where the cache home is missing
+    - ${XDG_CACHE_HOME}/hmz/  # on a target: mkdir -p, with -m 700 in a container or on an exec:// target with owned=1
+    - /tmp/hmz/  # in a container
+    - /tmp/hmz-*/  # in a docker container naming a user
+    - "{target:cache-ancestor}/"  # each missing ancestor of an exec:// target's `cache` made by mkdir -p
+    - "{target:cache}/"  # an exec:// target's `cache`
     - ${XDG_CACHE_HOME}/hmz/coganchor-*.hmz-*  # on a target, through its carrier program: the build, in a file mktemp makes beside its name, moved into place once it checks out
     - /tmp/hmz/coganchor-*.hmz-*  # in a container
     - /tmp/hmz-*/coganchor-*.hmz-*  # in a docker container naming a user
@@ -230,7 +246,18 @@ subprocess:
     - srun
     - "{target:argv}"  # the first word of an exec:// target's argv
     - /bin/sh
+    - mkdir  # on a target, run by /bin/sh: the installer's cache directory
+    - find  # check the cache's permissions and sweep old builds
+    - chmod  # mode 0700 on a private cache and on the staged build
+    - wc  # the build's size in bytes
+    - tr  # strip spaces from the count
+    - sha256sum  # the build's digest, where available
+    - shasum  # where sha256sum is missing
+    - touch  # a build already there
     - mktemp  # on a target, run by /bin/sh: the installer's staging file beside a build's name
+    - cat  # the arriving build, written to the staging file
+    - mv  # move the checked build into place
+    - rm  # a failed install's staging file and the builds swept
     - "${SHELL}"  # --native probes the target's login PATH with -lc, or csh/tcsh -l reading a command
   ipc:
     - unix://{arg:socket}
