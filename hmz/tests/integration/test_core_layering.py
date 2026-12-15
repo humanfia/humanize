@@ -292,6 +292,13 @@ HANDOFFS: frozenset[tuple[str, str]] = frozenset(
         ("hmz.sdk.running", "hmz.runtime.flowing.loading"),
         # `fakes`: the drivers a flow is tested on, and running it on them.
         ("hmz.sdk.faking", "hmz.runtime.doing.faking"),
+        # `hmz` opening the interface: `Humanize`.
+        ("hmz.cli", "hmz.tui"),
+        # `hmz web`: the page's server, and the origins it answers.
+        ("hmz.cli.web", "hmz.web"),
+        # `hmz daemon serve` and the `--listen` it reads: the daemon process, assembled by the
+        # daemon itself.
+        ("hmz.cli.daemon", "hmz.daemon.serving"),
     }
 )
 
@@ -302,9 +309,6 @@ HANDOFFS: frozenset[tuple[str, str]] = frozenset(
 #: written, not listed here.
 EDGES: dict[str, set[str]] = {
     "hmz.cli": {
-        # `hmz daemon serve` and the `--listen` it reads: the daemon process, assembled by the
-        # daemon itself.
-        "hmz.daemon.serving",
         # `hmz`, `hmz daemon connect --stdio` and `hmz remote`: `dial`, `Route`, `SYNC`,
         # `splice`, `stdio`, the carriers to a daemon.
         "hmz.reach",
@@ -317,10 +321,6 @@ EDGES: dict[str, set[str]] = {
         "hmz.runtime.migration",
         # `hmz daemon install` and `uninstall` on Linux: the systemd unit, and where it is.
         "hmz.runtime.migration.systemd",
-        # `hmz` opening the interface: `Humanize`.
-        "hmz.tui",
-        # `hmz web`: the page's server, and the origins it answers.
-        "hmz.web",
     },
     # The p2p carrier a route is dialled over, which ships with the network connectors.
     "hmz.reach.daemons": {"hmz.p2p"},

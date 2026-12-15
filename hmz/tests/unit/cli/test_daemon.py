@@ -87,6 +87,22 @@ def test_connect_to_a_daemon_of_another_protocol_says_how_it_refuses(
     )
 
 
+def test_serve_where_the_daemon_is_not_installed_says_what_to_install(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setitem(sys.modules, "hmz.daemon.serving", None)
+
+    assert daemon(["serve", "--listen", "p2p"]) == 1
+    assert capsys.readouterr().err == (
+        "hmz: hmz.daemon.serving is not installed: install the daemon of hmz, which "
+        "ships it\n"
+    )
+    # The line's own help needs none of it.
+    with pytest.raises(SystemExit) as ended:
+        daemon(["serve", "--help"])
+    assert ended.value.code == 0
+
+
 def test_serve_hands_its_listeners_to_the_daemon(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

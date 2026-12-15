@@ -266,7 +266,9 @@ and no other, but by a hand-off `HANDOFFS` lists: the flow API in `core` hands a
 loaded before any engine registered itself to Humanize's own, in `daemon`, and the SDK in `client`
 hands the driver objects of an epic to a private daemon, a `Flow` made in the program's process
 to the runtime's loader to say where it was loaded from, and its `fakes` to the kit they are,
-all of which `daemon` ships.
+all of which `daemon` ships; and the command line hands `hmz` to the terminal interface, `hmz
+web` to the page's server and `hmz daemon serve` to the daemon's process, each in a distribution
+of its own.
 
 | Distribution | Ships |
 | --- | --- |

@@ -71,6 +71,12 @@ def receipt() -> str:
     return json.loads((state() / "migration.json").read_text())["phase"]
 
 
+def _opens(humanize: object) -> int:
+    """The interface as opening it leaves it here: closed at once."""
+    del humanize
+    return 0
+
+
 def test_copy_consent_and_later_cleanup_are_separate(
     home: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -134,7 +140,7 @@ def test_declining_the_automatic_offer_gives_one_hint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     old = put(home / ".hmz/settings.yaml", "a: 1\n")
-    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    monkeypatch.setattr("hmz.cli.opens", _opens)
     with monkeypatch.context() as patch:
         stderr = Terminal()
         patch.setattr(sys, "stdin", Terminal("n\n"))
@@ -291,7 +297,7 @@ def test_paths_the_plan_keeps_do_not_trigger_migration(
         sys, "stdin", Terminal("yes\n") if terminal else io.StringIO("yes\n")
     )
     monkeypatch.setattr(sys, "stderr", tty)
-    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    monkeypatch.setattr("hmz.cli.opens", _opens)
 
     assert main([] if terminal else ["migrate"]) == 0
 
@@ -329,7 +335,7 @@ def test_no_earlier_paths_are_checked_once(
     # Normal startup uses the completed check. An explicit invocation can discover
     # paths that became visible since then.
     put(home / ".hmz/settings.yaml", "a: 1\n")
-    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    monkeypatch.setattr("hmz.cli.opens", _opens)
     with monkeypatch.context() as patch:
         tty = Terminal()
         patch.setattr(sys, "stdin", Terminal("yes\n"))
@@ -363,7 +369,7 @@ def test_a_new_humanize_home_reopens_the_automatic_check(
         assert capsys.readouterr().err == "Migration record: pending.\n"
         assert not (data() / "providers").exists()
 
-    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    monkeypatch.setattr("hmz.cli.opens", _opens)
     with monkeypatch.context() as patch:
         tty = Terminal()
         patch.setattr(sys, "stdin", Terminal("yes\nno\n"))
