@@ -1830,7 +1830,8 @@ class Monitoring(Screen[str | None]):
     def compose(self) -> ComposeResult:
         """The graph, what it cannot say, and the log's own prompt and status line under it."""
         # Here rather than at the top: the interface imports this screen to open it.
-        from .app import _YOURS, Editor
+        from .interface.prompt import Editor
+        from .interface.state import _YOURS
 
         # A switch across the top, the way it is drawn now lit: clicked, as `ctrl+t` turns it.
         yield Horizontal(
@@ -2454,7 +2455,7 @@ class Monitoring(Screen[str | None]):
         screen this is and how its nodes are drawn, and the keys that do something now --
         space among them only where the cursor is on something it opens or shuts.
         """
-        from .app import _RULE
+        from .interface.state import _RULE
 
         width = self.size.width
         for ruled in self.query(".rule").results(Static):
