@@ -31,7 +31,7 @@ A chat started in the terminal or with `hmz chat` uses **Edit this folder**.
 
 ## The sandbox
 
-The operating system enforces the permission outside the agent across its entire process and every command it runs, using Seatbelt on macOS and Landlock or bubblewrap on Linux. If the machine cannot enforce a permission, Humanize refuses to start the session rather than run the agent with wider access.
+The operating system enforces the permission outside the agent across its entire process and every command it runs, using Seatbelt on macOS and Landlock or bubblewrap on Linux. If the machine cannot enforce a permission, Humanize refuses to start the session rather than run the agent with wider access. Under Landlock, the permission holds what files contain, not their metadata, such as their mode or times: see [What the fence holds](/user/sandbox#what-the-fence-holds).
 
 When a flow turns the network off, the agent can reach only the hosts for its model and sign-in.
 

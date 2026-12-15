@@ -1,7 +1,7 @@
 //! `coganchor internal fence` run for real on Linux: what a fenced program may write, the
 //! statuses the wrapper exits with, and the socket and listen filters answered from outside.
-//! Skipped where the kernel has no Landlock (or, for the network, no ABI 4 and user
-//! notifications).
+//! Skipped where Landlock cannot hold paths, before ABI 3 (or, for the network, ABI 4 and
+//! user notifications).
 #![cfg(target_os = "linux")]
 
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -29,8 +29,8 @@ fn stderr(done: &Output) -> String {
 
 #[test]
 fn a_fenced_program_writes_only_what_the_fence_writes() {
-    if landlock::abi() < 1 {
-        eprintln!("skipped: no Landlock");
+    if !landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
         return;
     }
     let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
@@ -58,8 +58,8 @@ fn a_fenced_program_writes_only_what_the_fence_writes() {
 
 #[test]
 fn statuses_are_the_programs_or_the_wrappers_own() {
-    if landlock::abi() < 1 {
-        eprintln!("skipped: no Landlock");
+    if !landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
         return;
     }
     let open = policy("/");
@@ -82,8 +82,8 @@ fn statuses_are_the_programs_or_the_wrappers_own() {
 
 #[test]
 fn a_scratch_left_a_link_out_is_refused_before_anything_runs() {
-    if landlock::abi() < 1 {
-        eprintln!("skipped: no Landlock");
+    if !landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
         return;
     }
     let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
@@ -113,9 +113,10 @@ fn a_ruleset_keeps_signals_inside_it() {
         eprintln!("skipped: needs Landlock scopes (ABI 6)");
         return;
     }
-    // The wrapper is outside the ruleset: a signal to it does not reach.
+    // The wrapper is outside the ruleset: a signal to it does not reach. A fence that holds
+    // something, since an open one is no ruleset at all.
     let done = fence(
-        &policy("/"),
+        &policy("/tmp"),
         &["sh", "-c", "kill -0 $PPID 2>/dev/null || echo kept"],
     );
     assert_eq!(String::from_utf8_lossy(&done.stdout), "kept\n");
@@ -254,8 +255,8 @@ fn child(handoff: i32) -> i32 {
 
 #[test]
 fn landlock_holds_what_a_fence_carves_out_of_a_grant() {
-    if landlock::abi() < 1 {
-        eprintln!("skipped: no Landlock");
+    if !landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
         return;
     }
     // Not on the checkout, which Docker Desktop mounts where Landlock's rules on a file fail.
@@ -285,8 +286,8 @@ fn landlock_holds_what_a_fence_carves_out_of_a_grant() {
 
 #[test]
 fn a_carve_out_that_cannot_be_held_is_refused_before_anything_runs() {
-    if landlock::abi() < 1 {
-        eprintln!("skipped: no Landlock");
+    if !landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
         return;
     }
     let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();

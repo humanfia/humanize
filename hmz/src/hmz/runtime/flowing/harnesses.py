@@ -957,8 +957,10 @@ class FlowHarness:
             HarnessSandboxed,
             (
                 f"{where} cannot fence the agent to its permission: it needs Landlock"
-                f"{'' if fence.online else ' ABI 4 and seccomp'}; grant the agent "
-                "everything, or run it with harness_runtime=<a LocalEnv>.machine"
+                f"{' ABI 3' if fence.online else ' ABI 4 and seccomp'}, or a bubblewrap "
+                "that starts there"
+                f"{'' if fence.online else ' with a network namespace of its own'}; grant "
+                "the agent everything, or run it with harness_runtime=<a LocalEnv>.machine"
             ),
         )
 

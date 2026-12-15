@@ -734,7 +734,7 @@ def test_natives_are_the_kinds_the_settings_name(said: str, named: set[str]) -> 
 @pytest.mark.parametrize(
     ("said", "net", "wanted", "unwanted"),
     [
-        ("", False, ("Landlock (Linux 5.13", "bubblewrap"), ()),
+        ("", False, ("Landlock ABI 3 (Linux 6.2", "bubblewrap"), ()),
         ("", True, ("Landlock ABI 4", "network namespace"), ()),
         (
             'sandbox = {backend = "landlock"}',
