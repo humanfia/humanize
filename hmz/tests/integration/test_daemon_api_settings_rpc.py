@@ -158,6 +158,129 @@ def test_settings_are_written_read_back_and_never_echo_a_secret(
     assert _file()["listen"] == []
 
 
+def test_a_flow_given_by_where_it_is_is_set_up_by_its_key_and_never_loaded(
+    client: Peer, tmp_path: Path
+) -> None:
+    workspace = str(tmp_path)
+    # Nothing at either: what is kept is found by the key, and no flow is found or loaded.
+    mine, theirs = "./flows/review.py:main", "git+https://example.org/flows#review"
+    empty: dict[str, Any] = {
+        "agents": {},
+        "envs": {},
+        "params": {},
+        "budget": {},
+        "profile_flow": False,
+        "profile_environment": False,
+        "backup": None,
+    }
+    read = _call(client, "settings.get", workspace=workspace, flow=mine)
+    assert read["remembered"] == empty
+
+    said = _call(
+        client,
+        "settings.set",
+        workspace=workspace,
+        flow=mine,
+        remembered={
+            # A word no harness answers to is a virtual nous by name, written down or not.
+            "agents": {"coder": "claude/opus", "reviewer": "smart"},
+            "budget": {"duration": "PT1H"},
+            "profile_flow": True,
+            "backup": ["lab", "lab"],
+        },
+    )
+    assert said["flow"] == mine
+    assert said["remembered"] == empty | {
+        "agents": {"coder": "claude/opus:auto", "reviewer": "smart"},
+        "budget": {"duration": "PT1H", "graceful": True},
+        "profile_flow": True,
+        "backup": ["lab"],
+    }
+    # Left out, a field keeps what is written; empty or false, it is cleared.
+    _call(
+        client,
+        "settings.set",
+        workspace=workspace,
+        flow=mine,
+        remembered={"agents": {"coder": "codex/gpt-5:high"}, "budget": {}},
+    )
+    kept = _call(client, "settings.get", workspace=workspace, flow=mine)["remembered"]
+    assert kept == empty | {
+        "agents": {"coder": "codex/gpt-5:high"},
+        "profile_flow": True,
+        "backup": ["lab"],
+    }
+    _call(
+        client,
+        "settings.set",
+        workspace=workspace,
+        flow=theirs,
+        remembered={"agents": {}},
+    )
+    assert _call(client, "settings.get", workspace=workspace)["flows"] == sorted(
+        (mine, theirs)
+    )
+
+    # A flow offered by its name is set up with `flows.setup`, which knows what it
+    # declares; and a request refused writes nothing of anything it carries, not even the
+    # mending a CLI added by hand the way an older release wrote one has coming.
+    from hmz import settings as kept
+
+    kept.changes(
+        lambda held: held.update(
+            clis={"other": {"command": ["x"], "host": "example.org"}}
+        )
+    )
+    before = _file()
+    wrongs: list[dict[str, Any]] = [
+        {"flow": "goal", "remembered": {"agents": {}}},
+        {"flow": " ", "remembered": {"agents": {}}},
+        {"flow": mine},
+        {"flow": mine, "remembered": {"agents": {"coder": "claude"}}},
+        {"flow": mine, "remembered": {"agents": {"coder": "bad cli/opus"}}},
+        {"flow": mine, "remembered": {"agents": {"coder": "claude@a b/opus"}}},
+        {"flow": mine, "remembered": {"agents": {}, "budget": {"cost": False}}},
+        {
+            "flow": mine,
+            "remembered": {"agents": {}, "budget": {"duration": "01:00:00"}},
+        },
+        {"flow": mine, "remembered": {"agents": {}, "budget": {"cost": -1}}},
+        {"flow": mine, "remembered": {"agents": {}, "backup": ["two words"]}},
+        {"flow": mine, "remembered": {"envs": {}}},
+    ]
+    for wrong in wrongs:
+        _refused(
+            client, 400, "settings.set", workspace=workspace, details=True, **wrong
+        )
+    assert _file() == before
+    _refused(client, 400, "settings.get", flow=mine)
+
+
+def test_a_harness_named_alone_is_no_agent_of_a_flows_setup(
+    client: Peer, tmp_path: Path
+) -> None:
+    from hmz.runtime.kept import Runs
+    from hmz.runtime.settings import Settings
+
+    workspace = str(tmp_path)
+    # Written by hand: a word that is a harness's name, so no virtual nous.
+    Settings(tmp_path).remember("./review.py", {"coder": Runs("claude")})
+
+    # Read back as no agent, and refused as one before anything is written.
+    read = _call(client, "settings.get", workspace=workspace, flow="./review.py")
+    assert read["remembered"]["agents"] == {}
+    before = _file()
+    _refused(
+        client,
+        400,
+        "settings.set",
+        workspace=workspace,
+        flow="./review.py",
+        remembered={"agents": {"coder": "claude"}},
+    )
+    assert _file() == before
+
+
 def test_accounts_are_made_corrected_and_removed_without_their_values(
     client: Peer,
 ) -> None:

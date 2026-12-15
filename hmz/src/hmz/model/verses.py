@@ -43,6 +43,8 @@ __all__ = [
     "inside",
     "kept_at",
     "lookup_order",
+    "pathed",
+    "placed",
     "plain",
     "renamed",
     "split",
@@ -61,6 +63,9 @@ USER = "user"
 
 #: The order in which the two appear in a list of flows.
 MINE = (LOCAL, USER)
+
+#: What a path starts with, which is how it is told from a flow's name: nothing else is one.
+_PATHED = (".", "/", "~")
 
 #: The directory of Humanize's data directory the flows of your own are kept in.
 FLOWS = "flows"
@@ -220,6 +225,25 @@ def called(verse: str, flow: str) -> str:
       The name as it is for `official`, and after `@<flowverse>/` for every other one.
     """
     return flow if verse == OFFICIAL else f"{AT}{verse}/{flow}"
+
+
+def pathed(said: str) -> bool:
+    """Whether what names a flow is a path to one rather than its name: `./x`, `/x`, `~/x`."""
+    return said.startswith(_PATHED)
+
+
+def placed(flow: str) -> bool:
+    """Whether a flow is named by where it is, a path or a repository, rather than as offered.
+
+    Read as a flow ref is read: a repository is `git+...`, or anything with a `#`; a path is
+    `./x`, `/x` or `~/x`, with an entry point's `:<key>` after it or not. A name, such as
+    `goal` or `@local/review:main`, is neither, whatever is on disk.
+
+    Args:
+      flow: The flow, as it is written.
+    """
+    said = flow.strip()
+    return pathed(said) or said.startswith("git+") or "#" in said
 
 
 def split(name: str) -> tuple[str, str]:
