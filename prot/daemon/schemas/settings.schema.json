@@ -83,7 +83,7 @@
       "const": 2
     },
     "listen": {
-      "description": "The listener specs, `tcp://<addr>:<port>` or `p2p`, the daemon of this machine opens beside its socket while it holds a secret. Empty: the socket alone. A writer refuses an entry that is not a listener spec with `<spec> is not a listener.`",
+      "description": "The listener specs, `tcp://<addr>:<port>` or `p2p`, that the network connector of `hmz daemon serve` opens beside those of its `--listen`, each only while the daemon's secrets file holds a secret, opening and closing them as this changes. The daemon itself opens none, and a daemon started on demand runs no network connector. Empty: those of `--listen` alone. A writer refuses an entry that is not a listener spec with `<spec> is not a listener.`",
       "type": "array",
       "default": [],
       "items": {

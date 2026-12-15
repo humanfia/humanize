@@ -12,13 +12,13 @@ how much of it a commit gets:
 | --- | --- | --- |
 | `pr.yml` | every push to a pull request, and again in the merge queue | on Linux alone, only the jobs the change could alter. **`merge-ready`** is the one check that gates a merge |
 | `check.yml` | a push to `main` or a `release/**` branch; by hand on any branch | everything, on Linux and macOS, whatever changed. A newer push to the branch cancels the run before it |
-| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published |
+| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published, once `check.yml` has passed for `main` and for the tagged commit |
 
 | Job | Runs | In `pr.yml` when the change touched |
 | --- | --- | --- |
 | `plan` | decides what the rest runs | always |
 | `static` | every pre-commit hook, the specs of `prot/` through their validators, then the wheel and sdist built with the page copied in, as a release builds them, and checked with `twine` | always |
-| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `hmz/tests/integration/test_<topic>_*.py`. Three shards a system: `anchor`; `tui core web reach`; `unit agents daemon` | that package, or what that topic's tests import |
+| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `hmz/tests/integration/test_<topic>_*.py`. Four shards a system, which `.github/test-shards.yml` lays out by the time of each suite | that package, or what that topic's tests import |
 | `js` | the page's modules, by `node --test` | `web/static/`, or the page's tests in `web/tests/` |
 | `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `pnpm-lock.yaml` |
 | `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, or the workspace's `Cargo.toml` or `Cargo.lock` |
