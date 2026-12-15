@@ -2861,23 +2861,22 @@ class CodexSession(SessionBase):
         model, effort = self.model, self.effort
         if effort:
             self._overridden_on = server
-            return {"model": model, "effort": effort}
-        if self._overridden_on is not server:
-            return {"model": model}
-        if self._default_effort:
-            return {"model": model, "effort": self._default_effort}
-
-        # Only a null effort inside the mode restores the model default.
-        # Null instructions would inject Codex's built-in mode instructions.
-        settings = {
-            "model": model,
-            "reasoning_effort": None,
-            "developer_instructions": "",
-        }
-        return {
-            "model": model,
-            "collaborationMode": {"mode": "default", "settings": settings},
-        }
+        elif self._overridden_on is server:
+            effort = self._default_effort
+            if not effort:
+                # A null effort in the mode's settings clears the override. Codex
+                # picks the model default, even for a model absent from model/list.
+                settings = {
+                    "model": model,
+                    "reasoning_effort": None,
+                    # null injects the mode's built-in instructions on 0.153.4.
+                    "developer_instructions": "",
+                }
+                return {
+                    "model": model,
+                    "collaborationMode": {"mode": "default", "settings": settings},
+                }
+        return {"model": model, "effort": effort} if effort else {"model": model}
 
     def _served_on(
         self,

@@ -459,7 +459,7 @@ print(session("Summarise the README."))
 
 An `-a` spec sets only the harness, `provider`, `model` and `effort`, or `nous` when it names a virtual nous. A flow run fills `machine`, `web_search` and `fence` from the role's environment and permission. You cannot set `service_tier` from a spec or a flow.
 
-Assign `agent.effort = "low"` or `session.effort = "max"` between turns to change effort for subsequent turns. Set `agent.effort = ""` to return to its configured effort. Set `session.effort = ""` to inherit the agent's effort, or `session.effort = "auto"` to restore the harness default even when the agent specifies a level. An unknown rung raises `Unserved`.
+Assign `agent.effort = "low"` or `session.effort = "max"` between turns to change effort for subsequent turns. Set `""` on an agent to revert to its configured effort, or on a session to revert to the agent's effort; set `"auto"` on a session to restore the harness's default even when the agent configures an effort. An unknown rung raises `Unserved`.
 
 ### Budget and Allowance
 

@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.agents import Question
 
-CONFIG = OhMyPiAgentConfig(model="deepseek/stand-in", effort="high")
+CONFIG = OhMyPiAgentConfig(model="deepseek/stand-in", effort="")
 
 OMP = r"""
 import base64, queue, threading
@@ -177,13 +177,12 @@ out({"type": "ready", "protocolVersion": 1, "supportedProtocolVersions": [1, 2]}
 # Told rather than asked, as omp tells a client a widget changed: nothing answers it.
 out({"type": "extension_ui_request", "id": "w-1", "method": "setWidget",
      "widgetKey": "autoresearch"})
-level = flags.get("--thinking", "medium")
 threading.Thread(target=reading, daemon=True).start()
 while (told := take()) is not None:
     if told["type"] == "get_state":
         note("get_state " + SESSION)
         out({"type": "response", "command": "get_state", "id": told.get("id"),
-             "success": True, "data": {"sessionId": SESSION, "thinkingLevel": level,
+             "success": True, "data": {"sessionId": SESSION,
              "sessionFile": str(LOG.parent / (SESSION + ".jsonl"))}})
         continue
     if told["type"] == "negotiate_protocol":
@@ -208,7 +207,7 @@ while (told := take()) is not None:
              "success": True, "data": {"toolNames": hosted}})
         continue
     if told["type"] == "set_thinking_level":
-        level = told["level"]
+        note("set_thinking_level " + told["level"])
         out({"type": "response", "command": told["type"], "success": True})
         continue
     if told["type"] != "prompt":
@@ -234,7 +233,7 @@ while (told := take()) is not None:
     out({"type": "agent_start"})
     out({"type": "turn_start"})
     user(said)
-    thought = {"type": "thinking", "thinking": "thinking at " + level + " about " + said}
+    thought = {"type": "thinking", "thinking": "thinking about " + said}
     part({"type": "thinking_end", "contentIndex": 0, "content": thought["thinking"]},
          [thought])
     # The start itself carries no id and no tool, and the pieces after it carry neither
@@ -347,7 +346,6 @@ def test_a_turn_says_what_it_did_and_what_it_spent(omp: Standins) -> None:
     said = list(OhMyPiAgent(CONFIG).new().stream("hello"))
 
     assert kinds(said) == ["reasoning", "tool", "text", "result"]
-    assert said[0].text == "thinking at high about hello"
     assert said[1].text == "bash echo hello"
     assert said[-1].text == "hello"
     # Two requests, the tool call's and the answer's, at 18 tokens apiece.
@@ -469,12 +467,19 @@ def test_a_command_omp_runs_itself_is_a_turn_that_ends(omp: Standins) -> None:
 def test_an_effort_moved_mid_session_is_told_to_the_process_holding_it(
     omp: Standins,
 ) -> None:
-    session = OhMyPiAgent(CONFIG).new()
-    for effort, level in (("high", "high"), ("low", "low"), ("auto", "medium")):
-        session.effort = effort
-        events = list(session.stream("level"))
-        assert events[0].text == f"thinking at {level} about level"
+    session = OhMyPiAgent(dataclasses.replace(CONFIG, effort="high")).new()
+    session("one")
+
+    session.effort = "low"
+    session("two")
+
     assert len(_launches(omp)) == 1
+    assert omp.said()[1:] == [
+        "set_thinking_level high",
+        "one",
+        "set_thinking_level low",
+        "two",
+    ]
 
 
 def test_a_session_whose_process_went_down_is_resumed_by_the_next(

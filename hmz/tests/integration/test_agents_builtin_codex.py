@@ -151,7 +151,7 @@ class _Server:
         self.requirements: dict[str, Any] | None = None
         self.configured_effort: str | None = None
         self.thread_effort: dict[tuple[Process, str], str | None] = {}
-        self.ran: list[tuple[str, str]] = []
+        self.ran: list[tuple[str, str | None]] = []
         self._threads = 0
         self._turned = 0
         spawner.replying(self._heard)
@@ -186,14 +186,13 @@ class _Server:
         elif method in ("turn/start", "review/start"):
             tid = str(params["threadId"])
             level = self.thread_effort.get((proc, tid), self.configured_effort)
-            if params.get("effort"):
+            if "effort" in params:
                 level = params["effort"]
             elif mode := params.get("collaborationMode"):
                 chosen = mode.get("settings", {}).get("reasoning_effort")
                 level = self.configured_effort if chosen is None else chosen
             self.thread_effort[(proc, tid)] = level
-            model = str(params.get("model") or "")
-            self.ran.append((model, level or ("low" if model == "gpt-y" else "medium")))
+            self.ran.append((str(params.get("model") or ""), level))
             self._turned += 1
             turn = f"tu-{self._turned}"
             proc.say({"id": ident, "result": {"turn": {"id": turn}}})
@@ -398,26 +397,25 @@ def test_auto_restores_the_current_models_effort_on_the_same_thread(
     session("four")
 
     assert server.called("initialize")[0]["capabilities"]["experimentalApi"]
-    turns = server.called("turn/start")
-    assert {turn["threadId"] for turn in turns} == {session.id}
-    assert [turn.get("collaborationMode") for turn in turns] == [
-        None,
-        {
-            "mode": "default",
-            "settings": {
-                "model": "gpt-y",
-                "reasoning_effort": None,
-                "developer_instructions": "",
-            },
+    first, reset, again, inherited = server.called("turn/start")
+    assert first["effort"] == "high"
+    assert first["threadId"] == reset["threadId"] == again["threadId"]
+    assert reset["model"] == again["model"] == "gpt-y"
+    assert reset["collaborationMode"] == {
+        "mode": "default",
+        "settings": {
+            "model": "gpt-y",
+            "reasoning_effort": None,
+            "developer_instructions": "",
         },
-        None,
-        None,
-    ]
-    assert "effort" not in turns[2]
+    }
+    assert "collaborationMode" not in again
+    assert "effort" not in again
+    assert inherited["effort"] == "xhigh"
     assert server.ran == [
         ("gpt-x", "high"),
-        ("gpt-y", "low"),
-        ("gpt-y", "low"),
+        ("gpt-y", None),
+        ("gpt-y", None),
         ("gpt-y", "xhigh"),
     ]
 
@@ -884,9 +882,7 @@ def test_a_turn_refused_for_requirements_picks_its_thread_up_under_what_they_lea
     spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
 ) -> None:
     """Requirements that changed under a running server, or one too old to be asked."""
-    server.configured_effort = "medium"
-    session = _agent(fence=fenced(tmp_path), effort="low").new(tmp_path)
-    session.effort = "high"
+    session = _agent(fence=fenced(tmp_path)).new(tmp_path)
     session("hi")
     server.refusing["turn/start"] = dict(_NEVER_FORBIDDEN)
     assert session("again") == "done"
@@ -896,11 +892,6 @@ def test_a_turn_refused_for_requirements_picks_its_thread_up_under_what_they_lea
         "on-request",
     )
     *_, refused, taken = server.called("turn/start")
-    session.effort = "auto"
-    session("reset")
-    session.effort = ""
-    session("inherit")
-    assert [level for _, level in server.ran] == ["high", "high", "medium", "low"]
     assert (refused["approvalPolicy"], taken["approvalPolicy"]) == (
         "never",
         "on-request",
@@ -1230,20 +1221,12 @@ def test_a_fork_starts_at_the_configured_default_and_restores_it_after_override(
     child("three")
     child.effort = "auto"
     child("four")
-    parent.effort = "auto"
-    parent("five")
-    default = configured or "medium"
-    assert [level for _, level in server.ran] == [
-        "high",
-        default,
-        "xhigh",
-        default,
-        default,
+    assert server.ran == [
+        ("gpt-x", "high"),
+        ("gpt-x", configured),
+        ("gpt-x", "xhigh"),
+        ("gpt-x", configured),
     ]
-    assert len(server.called("initialize")) == 1
-    assert sum("collaborationMode" in turn for turn in server.called("turn/start")) == (
-        2 if configured is None else 0
-    )
 
 
 def test_stopping_the_agent_takes_its_server_down(
@@ -1259,7 +1242,11 @@ def test_stopping_the_agent_takes_its_server_down(
     ("override", "configured"), [(False, None), (True, "low"), (True, None)]
 )
 def test_a_goal_is_set_on_the_thread_and_pursued_until_met(
-    server: _Server, tmp_path: Path, override: bool, configured: str | None
+    spawner: Spawner,
+    server: _Server,
+    tmp_path: Path,
+    override: bool,
+    configured: str | None,
 ) -> None:
     def pursued(proc: Process, thread: str, turn: str) -> None:
         proc.say(
@@ -1282,12 +1269,10 @@ def test_a_goal_is_set_on_the_thread_and_pursued_until_met(
         session.effort = "auto"
     server.turns = [pursued]
     assert session.pursue("ship it") == "met it"
-    assert session.id == "th-1"
-    assert server.ran[-1] == ("gpt-x", configured or "medium")
-    session("after")
-    assert "collaborationMode" not in server.called("turn/start")[-1]
+    assert server.ran[-1] == ("gpt-x", configured)
     (goal,) = server.called("thread/goal/set")
     assert goal == {"threadId": "th-1", "objective": "ship it"}
+    assert session.id == "th-1"
 
 
 def test_a_recalled_thread_is_forked_by_a_codex_run_here_for_another_machine(

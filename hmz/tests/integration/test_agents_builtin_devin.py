@@ -28,7 +28,7 @@ from tests import standing
 from tests.unit.coganchor.agents.doubles_u5 import configured, heard, line, spawning
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable
+    from collections.abc import Callable, Generator, Iterable, Mapping
 
     from hmz.coganchor.agents.event import Event
     from hmz.coganchor.agents.hooks import Occasion
@@ -108,12 +108,11 @@ def _acp(
     *,
     stop: str = "end_turn",
     usage: dict[str, Any] | None = None,
+    thought_level: str = "medium",
     thought_options: list[dict[str, str]] | None = None,
     include_thought_option: bool = True,
-    prompts: list[tuple[str, str]] | None = None,
-    on_load: Callable[[], None] | None = None,
-    report_switch: bool = True,
-    crash_on_set: bool = False,
+    current_model: str = "claude-opus-5-medium",
+    model_options: list[dict[str, str]] | None = None,
     reject_thought_level: bool = False,
     eof_on_load: bool = False,
 ) -> Callable[[str], Iterable[str] | None]:
@@ -128,54 +127,32 @@ def _acp(
         else usage
     )
 
-    # Each model keeps its last setting across process restarts and model switches.
-    current_model = "claude-opus-5-medium"
-    levels = {current_model: "medium", "swe-2-1-low": "low"}
-
     def answers(told: str) -> Iterable[str] | None:
-        nonlocal current_model, crash_on_set
         asked: dict[str, Any] = json.loads(told)
         method, at = asked.get("method"), asked.get("id")
         if method == "initialize":
             return [
                 line({"jsonrpc": "2.0", "id": at, "result": {"protocolVersion": 1}})
             ]
-        if method == "session/load":
-            if eof_on_load:
-                return None
-            if on_load:
-                on_load()
-        if method == "session/set_config_option":
-            params = asked["params"]
-            if params["configId"] == "model":
-                current_model = params["value"]
-                if not report_switch:
-                    return [line({"jsonrpc": "2.0", "id": at, "result": {}})]
-            elif reject_thought_level:
-                error = {
-                    "code": -32602,
-                    "message": "Invalid params",
-                    "data": "Invalid value 'minimal' for config option 'thought_level'",
-                }
-                return [line({"jsonrpc": "2.0", "id": at, "error": error})]
-            else:
-                levels[current_model] = params["value"]
-                if crash_on_set:
-                    crash_on_set = False
-                    return None
-        if method in ("session/new", "session/load", "session/set_config_option"):
+        if method == "session/load" and eof_on_load:
+            return None
+        if method in ("session/new", "session/load"):
             config_opts: list[dict[str, Any]] = [
                 {
                     "id": "model",
                     "currentValue": current_model,
-                    "options": [{"value": model} for model in levels],
+                    "options": model_options
+                    or [
+                        {"value": "claude-opus-5-medium"},
+                        {"value": "swe-2-1-low"},
+                    ],
                 }
             ]
             if include_thought_option:
                 config_opts.append(
                     {
                         "id": "thought_level",
-                        "currentValue": levels[current_model],
+                        "currentValue": thought_level,
                         "options": thought_options
                         or [
                             {"value": "low"},
@@ -199,9 +176,24 @@ def _acp(
             return [line({"jsonrpc": "2.0", "id": at, "result": result})]
         if method == "session/set_mode":
             return [line({"jsonrpc": "2.0", "id": at, "result": {}})]
+        if method == "session/set_config_option":
+            params = cast("dict[str, Any]", asked.get("params") or {})
+            if params.get("configId") == "thought_level" and reject_thought_level:
+                return [
+                    line(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": at,
+                            "error": {
+                                "code": -32602,
+                                "message": "Invalid params",
+                                "data": "Invalid value 'minimal' for config option 'thought_level'",
+                            },
+                        }
+                    )
+                ]
+            return [line({"jsonrpc": "2.0", "id": at, "result": {}})]
         if method == "session/prompt":
-            if prompts is not None:
-                prompts.append((current_model, levels[current_model]))
             res: dict[str, Any] = {"stopReason": stop}
             if prompt_usage:
                 res["usage"] = prompt_usage
@@ -299,63 +291,129 @@ def test_turn_streams_events_meters_tokens_extracts_tool_name_and_cleans_config(
     assert not cfg_path.exists()
 
 
-def test_devin_restores_each_models_own_initial_level(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def _thinking_devin(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    defaults: Mapping[str, str],
+    on_load: Callable[[], None] | None = None,
+    crash_on_set: bool = False,
+) -> list[tuple[str, str]]:
+    """Stateful ACP server persisting model and thought_level across loads."""
+    saved: dict[str, dict[str, str]] = {}
+    prompts: list[tuple[str, str]] = []
+    options = [{"value": name} for name in defaults]
+    crashed = False
+
+    def answers(told: str) -> Iterable[str] | None:
+        nonlocal crashed
+        asked: dict[str, Any] = json.loads(told)
+        method = asked.get("method")
+        params = cast("dict[str, Any]", asked.get("params") or {})
+        sid = str(params.get("sessionId") or "mango-fox")
+        state = saved.setdefault(
+            sid,
+            {
+                "model": "claude-opus-5-medium",
+                "thought_level": defaults["claude-opus-5-medium"],
+            },
+        )
+        if method == "session/load" and on_load is not None:
+            on_load()
+        if method == "session/set_config_option":
+            if params.get("configId") == "model":
+                state["model"] = str(params["value"])
+                state["thought_level"] = defaults[state["model"]]
+            elif params.get("configId") == "thought_level":
+                state["thought_level"] = str(params["value"])
+                if crash_on_set and not crashed:
+                    crashed = True
+                    return None
+        if method == "session/prompt":
+            prompts.append((state["model"], state["thought_level"]))
+        return _acp(
+            current_model=state["model"],
+            thought_level=state["thought_level"],
+            model_options=options,
+        )(told)
+
+    spawning(monkeypatch, answers=answers)
+    return prompts
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("claude-opus-5", ("claude-opus-5-medium", "low")),
+        ("claude-opus-5-medium", ("claude-opus-5-medium", "low")),
+        ("swe-2-1-low", ("swe-2-1-low", "medium")),
+    ],
+)
+def test_devin_restores_the_initial_thought_level_only_on_the_same_model(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    model: str,
+    expected: tuple[str, str],
 ) -> None:
-    def during_load() -> None:
+    session: DevinSession | None = None
+
+    def mutate_during_load() -> None:
+        assert session is not None
         session.effort = "high"  # A change during loading belongs to the next turn.
 
-    prompts: list[tuple[str, str]] = []
-    spawning(monkeypatch, answers=_acp(prompts=prompts, on_load=during_load))
-    agent = _agent(effort="low")
+    prompts = _thinking_devin(
+        monkeypatch,
+        defaults={"claude-opus-5-medium": "low", "swe-2-1-low": "medium"},
+        on_load=mutate_during_load,
+    )
+    agent = _agent(effort="high")
     heard(agent)
     session = agent.new(tmp_path)
-    opus, swe = "claude-opus-5-medium", "swe-2-1-low"
-    for model, effort in (
-        ("claude-opus-5", "high"),
-        (opus, "auto"),
-        (opus, ""),
-        (swe, "high"),
-        ("claude-opus-5", "auto"),
-        (swe, "auto"),
-    ):
-        agent.reconfigure(DevinAgentConfig(model=model, effort="low"))
-        session.effort = effort
-        _turn(session)
-    _turn(session)
+    _turn(session, "one")
+
+    agent.reconfigure(DevinAgentConfig(model=model, effort="high"))
+    session.effort = "auto"
+    _turn(session, "two")
+    _turn(session, "three")
+
     assert prompts == [
-        (opus, "high"),
-        (opus, "medium"),
-        (opus, "low"),
-        (swe, "high"),
-        (opus, "medium"),
-        (swe, "low"),
-        (swe, "high"),
+        ("claude-opus-5-medium", "high"),
+        expected,
+        (expected[0], "high"),
     ]
 
 
-def test_devin_restores_a_level_persisted_before_the_setter_crashed(
+def test_devin_restores_initial_thought_level_after_set_config_option_crash(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    prompts: list[tuple[str, str]] = []
-    spawning(monkeypatch, answers=_acp(prompts=prompts, crash_on_set=True))
+    prompts = _thinking_devin(
+        monkeypatch,
+        defaults={"claude-opus-5-medium": "low"},
+        crash_on_set=True,
+    )
     agent = _agent()
     heard(agent)
     session = agent.new(tmp_path)
-    _turn(session)
+    _turn(session, "one")
+
+    # Devin persists "high" and crashes before replying to session/set_config_option.
     session.effort = "high"
     with pytest.raises(Failed):
-        _turn(session)
+        _turn(session, "two")
+
+    # The next auto turn still knows thought_level may have changed and restores "low".
     session.effort = "auto"
-    _turn(session)
-    assert prompts == [("claude-opus-5-medium", "medium")] * 2
+    _turn(session, "three")
+
+    assert prompts == [
+        ("claude-opus-5-medium", "low"),
+        ("claude-opus-5-medium", "low"),
+    ]
 
 
 def test_devin_refuses_an_override_when_the_new_model_omits_its_thought_level(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    prompts: list[tuple[str, str]] = []
-    spawning(monkeypatch, answers=_acp(prompts=prompts, report_switch=False))
+    spawned = spawning(monkeypatch, answers=_acp())
     agent = _agent()
     heard(agent)
     session = agent.new(tmp_path)
@@ -365,7 +423,13 @@ def test_devin_refuses_an_override_when_the_new_model_omits_its_thought_level(
     with pytest.raises(Unrecoverable, match="thought_level"):
         _turn(session, "two")
 
-    assert prompts == [("claude-opus-5-medium", "medium")]
+    sent = _told(spawned[1].told)
+    assert [one["method"] for one in sent] == [
+        "initialize",
+        "session/load",
+        "session/set_config_option",
+    ]
+    assert sent[-1]["params"]["configId"] == "model"
 
 
 def test_failed_handshake_shuts_down_process_and_retries_setup_on_next_call(
@@ -438,7 +502,10 @@ def test_missing_thought_level_rejects_explicit_effort_and_load_switches_model(
     ):
         _turn(agent_no_effort.new(tmp_path), "hi")
 
-    spawned = spawning(monkeypatch, answers=_acp())
+    spawned = spawning(
+        monkeypatch,
+        answers=_acp(current_model="claude-opus-5-medium"),
+    )
     agent_switch = DevinAgent(DevinAgentConfig(model="swe-2-1-low", effort=""))
     heard(agent_switch)
     session = agent_switch.new(tmp_path)

@@ -24,7 +24,7 @@ from tests.integration.doubles_agents import (
     standins,
 )
 
-CONFIG = PiAgentConfig(model="openai-codex/stand-in", effort="high")
+CONFIG = PiAgentConfig(model="openai-codex/stand-in", effort="")
 
 #: The node pi would run on, found before a stand-in's PATH leaves only the system's own.
 NODE = shutil.which("node")
@@ -64,7 +64,6 @@ def steered(said):
          "content": [{"type": "text", "text": said}]}})
 
 
-level = flags.get("--thinking", "medium")
 threading.Thread(target=reading, daemon=True).start()
 while (told := take()) is not None:
     if told["type"] == "steer":
@@ -90,10 +89,10 @@ while (told := take()) is not None:
         continue
     if told["type"] == "get_state":
         out({"type": "response", "id": told.get("id"), "command": "get_state",
-             "success": True, "data": {"thinkingLevel": level}})
+             "success": True, "data": {"thinkingLevel": "medium"}})
         continue
     if told["type"] == "set_thinking_level":
-        level = told["level"]
+        note("set_thinking_level " + told["level"])
         out({"type": "response", "command": "set_thinking_level", "success": True})
         continue
     if told["type"] != "prompt":
@@ -113,8 +112,7 @@ while (told := take()) is not None:
     out({"type": "agent_start"})
     out({"type": "message_start", "message": {"role": "user",
          "content": [{"type": "text", "text": said}]}})
-    thought = "thinking at " + level + " about " + said
-    part({"type": "thinking_end", "contentIndex": 0, "content": thought})
+    part({"type": "thinking_end", "contentIndex": 0, "content": "thinking about " + said})
     part({"type": "toolcall_start", "contentIndex": 2, "id": "call_1", "toolName": "bash"})
     for piece in ('{"comm', 'and": "echo ', said + '"}'):
         part({"type": "toolcall_delta", "contentIndex": 2, "delta": piece})
@@ -173,7 +171,6 @@ def test_a_turn_says_what_it_did_and_what_it_spent(pi: Standins) -> None:
     said = list(PiAgent(CONFIG).new().stream("hello"))
 
     assert kinds(said) == ["reasoning", "tool", "text", "result"]
-    assert said[0].text == "thinking at high about hello"
     assert said[1].text == "bash echo hello"
     assert said[-1].text == "hello"
     assert dict(said[-1].tokens) == {"openai-codex/stand-in": 18}

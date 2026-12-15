@@ -158,13 +158,19 @@ def test_auto_resets_a_saved_effort_and_empty_inherits_the_agent(
     agent = DshAgent(DshAgentConfig(model="deepseek-v4-flash", effort="low"))
     session = agent.new()
     try:
-        for effort, prompt in (("max", "one"), ("auto", "two"), ("", "three")):
+        for effort, prompt in (
+            ("auto", "one"),
+            ("max", "two"),
+            ("auto", "three"),
+            ("", "four"),
+        ):
             session.effort = effort
             assert session(prompt) == prompt
     finally:
         agent.stop()
 
     assert [one["output_config"]["effort"] for one in endpoint.asked] == [
+        "high",
         "max",
         "high",
         "low",
@@ -175,6 +181,8 @@ def test_auto_resets_a_saved_effort_and_empty_inherits_the_agent(
         ("user", "two"),
         ("assistant", "two"),
         ("user", "three"),
+        ("assistant", "three"),
+        ("user", "four"),
     ]
 
 

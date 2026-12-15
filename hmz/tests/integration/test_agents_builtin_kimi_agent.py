@@ -192,11 +192,16 @@ class _Daemon:
         return {"user_message_id": f"u{n}", "prompt_id": f"p{n}", "status": "running"}
 
     def _profiled(self, sid: str, body: dict[str, Any] | None) -> dict[str, Any]:
-        cfg: dict[str, Any] = (body or {})["agent_config"]
+        cfg: dict[str, Any] = (body or {}).get("agent_config") or {}
         state = self.sessions.setdefault(sid, {})
-        # Even a model switch replays the last level unless the request replaces it.
-        state.setdefault("thinking", self.defaults.get(cfg["model"], ""))
-        state.update(cfg)
+        if model := cfg.get("model"):
+            if "thinking" in cfg:
+                state["thinking"] = cfg["thinking"]
+            elif "thinking" not in state:
+                state["thinking"] = self.defaults.get(str(model), "")
+            state["model"] = str(model)
+        if "swarm_mode" in cfg:
+            state["swarm_mode"] = bool(cfg["swarm_mode"])
         agent: dict[str, Any] = {}
         if self.holds:
             agent["permission_mode"] = self.holds
@@ -206,43 +211,50 @@ class _Daemon:
 
     def answer(self, method: str, route: str, body: Any) -> Any:
         path, _, query = route.partition("?")
-        match method, path.strip("/").split("/"):
-            case "POST", ["sessions"]:
+        parts = path.strip("/").split("/")
+        if method == "POST":
+            if path == "/sessions":
+                sid = _SESSION if _SESSION not in self.sessions else f"p-{self._seq}"
                 self._seq += 1
-                sid = _SESSION if self._seq == 1 else f"probe-{self._seq}"
                 self.sessions[sid] = {}
                 return {"id": sid}
-            case "POST", ["sessions", action] if action.endswith(":delete"):
-                sid = action.removesuffix(":delete")
+            if (
+                len(parts) == 2
+                and parts[0] == "sessions"
+                and parts[1].endswith(":delete")
+            ):
+                sid = parts[1].removesuffix(":delete")
                 self.deleted.append(sid)
-                del self.sessions[sid]
+                self.sessions.pop(sid, None)
                 return {"deleted": True}
-            case "POST", ["sessions", sid, "prompts"]:
-                return self.prompted(sid, body)
-            case "POST", ["sessions", sid, "profile"]:
-                return self._profiled(sid, body)
-            case "POST", ["sessions", _, "interactions", ident]:
+            if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "prompts":
+                return self.prompted(parts[1], body)
+            if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "profile":
+                return self._profiled(parts[1], body)
+            if (
+                len(parts) == 4
+                and parts[0] == "sessions"
+                and parts[2] == "interactions"
+            ):
+                ident = parts[3]
                 self.interactions = [
                     one for one in self.interactions if one["interaction_id"] != ident
                 ]
-            case "GET", ["meta"]:
-                return self.meta
-            case "GET", ["models"]:
-                return {"items": self.models}
-            case "GET", ["sessions", sid]:
-                pending = self.interactions[0]["kind"] if self.interactions else "none"
-                return {"id": sid, "activity": "idle", "pending_interaction": pending}
-            case "GET", ["sessions", _, "interactions"]:
-                return {"items": self.interactions}
-            case "GET", ["sessions", _, "agents", "main", "turns"]:
-                size = int(
-                    dict(one.split("=") for one in query.split("&"))["page_size"]
-                )
-                return {"turns": self.turns[-size:], "has_more": len(self.turns) > size}
-            case "GET", ["sessions", _, "skills"]:
-                return {"skills": self.skills}
-            case _:
-                pass
+            return {}
+        if path == "/meta":
+            return self.meta
+        if path == "/models":
+            return {"items": self.models}
+        if len(parts) == 2 and parts[0] == "sessions":
+            pending = self.interactions[0]["kind"] if self.interactions else "none"
+            return {"id": parts[1], "activity": "idle", "pending_interaction": pending}
+        if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "interactions":
+            return {"items": self.interactions}
+        if len(parts) == 5 and parts[0] == "sessions" and parts[4] == "turns":
+            size = int(dict(one.split("=") for one in query.split("&"))["page_size"])
+            return {"turns": self.turns[-size:], "has_more": len(self.turns) > size}
+        if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "skills":
+            return {"skills": self.skills}
         return {}
 
     def urlopen(self, request: urllib.request.Request, timeout: float) -> io.BytesIO:
