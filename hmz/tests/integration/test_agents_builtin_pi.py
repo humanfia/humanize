@@ -477,6 +477,23 @@ def test_pi_restores_default_after_failed_get_state_and_crashed_setter(
     assert levels == ["medium", "medium"]
 
 
+def test_per_turn_effort_overrides_session_effort_and_restores(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, levels = thinking_rpc(monkeypatch)
+    agent = _agent()
+    heard(agent)
+    session = agent.new(tmp_path)
+    session.effort = "low"
+
+    list(session.stream("one", effort="high"))
+    list(session.stream("two", effort="auto"))
+    list(session.stream("three"))
+
+    assert levels == ["high", "medium", "low"]
+    assert session.effort == "low"
+
+
 @pytest.mark.parametrize(
     ("said", "flags"),
     [

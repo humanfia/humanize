@@ -455,6 +455,19 @@ class CodexSession(SessionBase):
         self._listed = listed
         return listed
 
+    def _native_command(self, prompt: str) -> tuple[str, str] | None:
+        line = prompt.split("\n\n", 1)[0].strip()
+        if line.startswith("!") and line[1:].strip():
+            fence = self._agent.config.fence
+            if fence is None or not self._agent.holds(fence):
+                return "!", line[1:].strip()
+        elif slash := _SLASH.fullmatch(line):
+            return slash[1], (slash[2] or "").strip()
+        return None
+
+    def _native_control(self, prompt: str) -> bool:
+        return self._native_command(prompt) is not None
+
     def _served(self, prompt: str) -> _Served:
         """How a turn's prompt is served: as text, or -- in a native turn -- as Codex would.
 
@@ -478,13 +491,11 @@ class CodexSession(SessionBase):
         """
         if not self.native_turn:
             return _Served("turn/start", line=prompt)
-        line = prompt.split("\n\n", 1)[0].strip()
-        fence = self._agent.config.fence
-        if line.startswith("!") and line[1:].strip():
-            if fence is None or not self._agent.holds(fence):
-                return _Served("thread/shellCommand", {"command": line[1:].strip()})
-        elif (slash := _SLASH.fullmatch(line)) is not None:
-            return self._commanded(slash[1], (slash[2] or "").strip())
+        if command := self._native_command(prompt):
+            name, args = command
+            if name == "!":
+                return _Served("thread/shellCommand", {"command": args})
+            return self._commanded(name, args)
         return _Served("turn/start", line=prompt, native=True)
 
     def _commanded(self, name: str, args: str) -> _Served:
@@ -1170,74 +1181,48 @@ class CodexSession(SessionBase):
         """
         self._agent._down()
 
-    def _pursue(self, objective: str) -> str:
-        """Runs the turn under a goal of Codex's own, which its runtime steers until it is met.
-
-        Args:
-          objective: What the agent is to have achieved before it stops.
-
-        Returns:
-          The agent's response once it stops, stripped.
-
-        Raises:
-          subprocess.CalledProcessError: If any of the calls a goal is made of is refused,
-            leaving the session unopened so that the next call retries it.
-        """
-        with self._lock:  # a conversation is a sequence: one turn at a time
-            server = self._agent._taken(self._on)
-            try:
-                self._on = server
-                self._runs_in(server._argv)  # as for a turn
-                thread = self._thread(server)
-                self._steps(server)
-                if self._id is None:
-                    # The run's from here, as for a turn: the goal may fail before it lands.
-                    self._tells(thread)
-                server.call(
-                    "thread/goal/set", {"threadId": thread, "objective": objective}
-                )
-                thinking = self._thinking(server)
-                # Bracketed and said as a turn is, for whoever is watching: a goal is turns
-                # of the model the server starts itself, and they reach for things too.
-                watched = bool(self._agent._watchers)
-                if watched:
-                    self._heard(Event(kind="begins", text=objective))
+    def _pursue(self, objective: str) -> Iterator[Event]:
+        """Set the thread goal and stream the turns Codex starts until it is met."""
+        server = self._agent._taken(self._on)
+        try:
+            self._on = server
+            self._runs_in(server._argv)  # as for a turn
+            thread = self._thread(server)
+            self._steps(server)
+            if self._id is None:
+                self._tells(thread)
+            server.call("thread/goal/set", {"threadId": thread, "objective": objective})
+            thinking = self._thinking(server)
+            while True:
                 try:
-                    while True:
-                        try:
-                            answer = server.pursue(
-                                {
-                                    "threadId": thread,
-                                    "input": [{"type": "text", "text": objective}],
-                                    **thinking,
-                                    **self._turned(server),
-                                },
-                                (self._attempting(), self.model),
-                                self._heard if watched else None,
+                    for event in server.pursue(
+                        {
+                            "threadId": thread,
+                            "input": [{"type": "text", "text": objective}],
+                            **thinking,
+                            **self._turned(server),
+                        },
+                        (self._attempting(), self.model),
+                    ):
+                        if not self._agent._watchers:
+                            say(
+                                event.text,
+                                sys.stdout if event.kind == "result" else sys.stderr,
                             )
-                            if "collaborationMode" in thinking:
-                                self._overridden_on = None
-                            break
-                        except Unrecoverable:
-                            raise
-                        except Failed as refused:
-                            # As for a turn (:meth:`_served_on`): requirements that changed,
-                            # where the goal was refused before it said anything.
-                            if refused.output or not server.learns(refused):
-                                raise
-                            self._thread(server)
-                            self._steps(server)
-                    if watched:
-                        self._heard(Event(kind="result", text=answer))
-                    else:
-                        say(answer, sys.stdout)  # where `codex exec` would have put it
-                finally:
-                    if watched:
-                        self._heard(Event(kind="ends", text=""))
-            finally:
-                server.give()
-            self._adopt(thread)
-            return answer
+                        yield event
+                    if "collaborationMode" in thinking:
+                        self._overridden_on = None
+                    break
+                except Unrecoverable:
+                    raise
+                except Failed as refused:
+                    if refused.output or not server.learns(refused):
+                        raise
+                    self._thread(server)
+                    self._steps(server)
+        finally:
+            server.give()
+        self._adopt(thread)
 
 
 #: The execpolicy file of Humanize's in a virtual home's `rules/` (:func:`_ruled`).

@@ -18,7 +18,6 @@ from typing import (
     Any,
     ClassVar,
     Final,
-    Literal,
     Protocol,
     Self,
     overload,
@@ -30,7 +29,7 @@ from hmz.model.budget import Counting, Strictness
 from .callbacks import Callbacks
 from .clis import Shelf
 from .codenames import codename
-from .config import Unfenced, Unserved
+from .config import Unfenced, Unserved, checked_effort
 from .event import Event, Question, Stopped, Usage
 from .hooks import EVERYWHERE, Hooks, Moment, Occasion
 from .session import (
@@ -154,8 +153,13 @@ def _unheard(agent: AgentBase, session: SessionBase | None, event: Event) -> Non
 
 
 def _built(
-    place: str, like: AgentBase, *, prepare: bool = True, name: str | None = None
-) -> AgentBase | Literal[False]:
+    place: str,
+    like: AgentBase,
+    cached: AgentBase | None = None,
+    *,
+    prepare: bool = True,
+    name: str | None = None,
+) -> AgentBase | None:
     """One agent to stand in at a place, configured as the agent that could not run was.
 
     A step is written between two places rather than between two agents: what failed is the
@@ -173,18 +177,20 @@ def _built(
 
     Made here rather than by whatever wrote the step down, because it is made at the moment a
     turn has nowhere left to go: a chain of four places that were all started when the run was
-    would be three CLIs held open for a failure that never came.
+    would be three CLIs held open for a failure that never came. Only a route pin or a
+    persistent default belongs in the configuration; per-turn requests are resolved per step.
 
     Args:
       place: Where the turn goes, the concrete nous `HARNESS[@ACCOUNT]/MODEL[:EFFORT]`.
       like: The agent that could not run, which is what the one taking over is configured as.
+      cached: An existing stand-in for `place` to reconfigure in place, or None to build one.
       prepare: Whether what the harness driver taking over depends on is installed where it
         is not yet (:func:`hmz.coganchor.agents.driver`): False for an agent only asked about.
       name: What it is called, or None for a codename of its own: an agent only asked about
         draws none of the codenames a process gives out once each.
 
     Returns:
-      The agent, or False for a place that no longer names one -- a CLI nobody has installed
+      The agent, or None for a place that no longer names one -- a CLI nobody has installed
       here, a step written down against a backend that has gone, one that cannot be told
       something this agent was told. A turn then fails the way it failed before anybody wrote
       a step down, which is the answer that says what went wrong rather than the one about
@@ -204,11 +210,11 @@ def _built(
     backend, _, provider = backend.partition("@")
     profile = backends.named(backend)
     if "/" not in said or profile is None:
-        return False
+        return None
     try:
         kind, config = driver(profile.name, prepare=prepare)
     except KeyError:
-        return False
+        return None
     # The four things the nous itself says: the harness, the account it runs as, the model,
     # and how hard it thinks where it says so -- elsewhere the agent's own effort, carried
     # down the ladder of the harness taking over. The rest is what that agent *is*.
@@ -216,7 +222,7 @@ def _built(
         "model": model,
         "effort": effort
         if effort and effort != AUTO
-        else nous.rung(backends.named(like.backend), profile, like.effort),
+        else nous.rung(backends.named(like.backend), profile, like._fallback_effort),
         "provider": provider,
         "nous": "",
     }
@@ -246,24 +252,30 @@ def _built(
             # first. A step that keeps the model keeps them: they are still true.
             if model != like.config.model:
                 moved |= _unscoped(config)
-            return kind(replace(like.config, **moved), name=name)
-        # Another CLI, and now the reverse holds: an agent is what it was made as, but what
-        # one backend was told in its own vocabulary -- a codex override, a rule Claude reads
-        # as an allowed tool -- says nothing to the CLI taking the turn over. Only the common
-        # settings cross, and what the backend arriving makes of the rest is its own default,
-        # which is what it would have been given had it been asked for first.
-        #
-        # All of which is about how an agent is set up; what it *is* is not narrowed away
-        # with the rest. See :func:`identifying`: the name of the CLI being driven is part of
-        # which agent this is, and it is read off the place the step names rather than off
-        # the agent leaving -- a step between two CLIs somebody added by hand comes through
-        # here, and would otherwise hand the arriving one the departing one's name.
-        common = {one.name: getattr(like.config, one.name) for one in fields(Common)}
-        return kind(
-            config(**(common | moved), **identifying(config, profile.name)), name=name
-        )
+            wanted = replace(like.config, **moved)
+        else:
+            # Another CLI, and now the reverse holds: an agent is what it was made as, but what
+            # one backend was told in its own vocabulary -- a codex override, a rule Claude reads
+            # as an allowed tool -- says nothing to the CLI taking the turn over. Only the common
+            # settings cross, and what the backend arriving makes of the rest is its own default,
+            # which is what it would have been given had it been asked for first.
+            #
+            # All of which is about how an agent is set up; what it *is* is not narrowed away
+            # with the rest. See :func:`identifying`: the name of the CLI being driven is part of
+            # which agent this is, and it is read off the place the step names rather than off
+            # the agent leaving -- a step between two CLIs somebody added by hand comes through
+            # here, and would otherwise hand the arriving one the departing one's name.
+            common = {
+                one.name: getattr(like.config, one.name) for one in fields(Common)
+            }
+            wanted = config(**(common | moved), **identifying(config, profile.name))
+        if cached is None:
+            return kind(wanted, name=name)
+        if cached.config != wanted:
+            cached.reconfigure(wanted)
     except (ValueError, TypeError):
-        return False
+        return None
+    return cached
 
 
 def afar(machine: MachineConfig | None) -> bool:
@@ -704,10 +716,8 @@ class AgentBase(ABC):
         #: the next turn of that flow to sign in as somebody else. None until it is asked for.
         self._at: Provider | None = None
         self._starting = threading.Lock()
-        #: The agents this one's turns are taken by at each other concrete nous its walk
-        #: reached, by that nous -- False for one that names no agent that could, so that
-        #: building one is a thing that happens once rather than once a turn.
-        self._stand_ins: dict[str, AgentBase | Literal[False]] = {}
+        #: One agent per concrete route, independent of the effort carried to it.
+        self._stand_ins: dict[str, AgentBase] = {}
         #: The agent this one takes turns for, for a stand-in, or None for one a flow made.
         #: Weakly, as it is that agent that holds this one.
         self._stands_for: weakref.ref[AgentBase] | None = None
@@ -1422,14 +1432,14 @@ class AgentBase(ABC):
             _ready(fence, kept)
         return fence, outside and here
 
-    def _thinks(self, effort: str) -> None:
+    def _thinks(self, effort: str | None) -> str | None:
         """Refuses a rung this backend has no word for, wherever the rung arrives.
 
         The ladder is read off :mod:`hmz.coganchor.backends` rather than written down on the
         driver, the way web search is: the one place that says what a CLI is is the one place
         this is said too, and a model narrows that ladder further where the backend has been
         asked what it runs -- which is a question about an account rather than about a CLI,
-        so it is the interface offering a model that asks it and not this.
+        so it is :meth:`_check_model` that asks it and not this.
 
         Said here rather than on the config, because a config does not know its backend: an
         `AgentConfig` is the same object whichever CLI ends up running it, and `high` is a
@@ -1447,24 +1457,40 @@ class AgentBase(ABC):
         to read the answer.
 
         Args:
-          effort: The rung, in the backend's own wording, or "" for no rung at all -- which
-            is what Cursor's parameterized models are asked for, the rung being written into
-            the model's own name there, and what the setters mean by going back to what the
-            agent was configured with.
+          effort: The rung, in the backend's own wording, or "" / None for no rung at all.
 
         Raises:
-          Unserved: If the backend has a ladder written down and that word is not on it,
-            naming `effort` as the field it is about.
+          TypeError: If `effort` is neither a string nor None.
+          Unserved: If the backend has a ladder written down and that word is not on it.
         """
-        from hmz.coganchor.backends import named
+        return checked_effort(self.backend, effort)
 
-        profile = named(self.backend)
-        if not effort or profile is None or profile.takes(effort):
+    def _turn_effort(self, effort: str | None) -> str | None:
+        """Check a per-turn effort request against this backend's capabilities."""
+        return self._thinks(effort)
+
+    def _check_model(self, model: str, effort: str) -> None:
+        """Check a turn against the account's current catalogue, where known."""
+        from hmz.coganchor import models
+        from hmz.coganchor.nous import SWARM
+        from hmz.harnessdrivers.profile import UNSAID
+
+        for item in models.offered(self.backend, self.config.provider):
+            if item.name != model or item.efforts == (UNSAID,):
+                continue
+            rung = effort.removeprefix(SWARM)
+            if (rung != effort and not item.swarms) or (
+                rung
+                and rung != AUTO
+                and not self._takes_rung(model, rung, item.efforts)
+            ):
+                raise Unserved(f"{self.backend} does not run {model} at {effort!r}")
             return
-        raise Unserved(
-            f"{profile.name} cannot be asked to think at {effort!r}; expected one of "
-            f"{', '.join(profile.efforts)}"
-        )
+
+    def _takes_rung(self, model: str, rung: str, offered: tuple[str, ...]) -> bool:
+        """Whether a listed model can take a turn asking for this rung."""
+        del model
+        return rung in offered
 
     def _tellable(self) -> bool:
         """Whether this backend can be told whether its agents may search the web.
@@ -1779,8 +1805,7 @@ class AgentBase(ABC):
             loop that turned its agent down to a word the CLI has never heard of would go on
             taking turns until one of them needed the command line.
         """
-        self._thinks(effort)
-        self._effort = effort or None
+        self._effort = self._thinks(effort)
 
     @property
     def anchor(self) -> AnchorConfig | None:
@@ -1896,20 +1921,29 @@ class AgentBase(ABC):
           The agent, or None for a nous that names none that could take a turn of this one's
           -- a harness nobody installed here, a setting it cannot be told.
         """
-        said = self._elsewhere(nous)
-        if said is None:
+        from hmz.coganchor import nous as nous_
+
+        selected = self._for_step(nous_.reads(nous) or nous, None)
+        return selected[0] if selected else None
+
+    def _stand_in(self, said: str) -> AgentBase | None:
+        """Own one stand-in per concrete route and refresh its inherited settings."""
+        elsewhere = self._elsewhere(said)
+        if elsewhere is None:
             return self
         with self._starting:
-            if said in self._stand_ins:
-                return self._stand_ins[said] or None
-            self._stand_ins[said] = made = _built(said, self)
-            if made:
+            cached = self._stand_ins.get(elsewhere)
+            made = _built(elsewhere, self, cached)
+            if made is None:
+                return None
+            made.strictness = self.strictness
+            if cached is None:
+                self._stand_ins[elsewhere] = made
                 made.loads(self._loads)
                 made.epic = self.epic
                 # Priced, and held, as this agent is: a turn taken by a stand-in is this run's
                 # turn.
                 made.prices = self.prices
-                made.strictness = self.strictness
                 made._keeps, made._said = self._keeps, self._said
                 # And what the flow hangs on this agent, whenever it hangs it: a turn taken
                 # by a stand-in is this agent's turn, and a hook that fired only where the
@@ -1927,7 +1961,121 @@ class AgentBase(ABC):
                 # turn: an account that went down is not a reason for the money to stop being
                 # counted.
                 self._also_allowed(made)
-            return made or None
+            return made
+
+    @property
+    def _fallback_effort(self) -> str:
+        """A virtual entry's own pin belongs to that node alone."""
+        from hmz.coganchor import nous
+
+        if (
+            self._config.nous
+            and self._config.effort
+            and self._effort is None
+            and (nous.reads(entry := nous.entry(self.nous, self.nous_rules)) or entry)
+            == self.spec
+        ):
+            return ""
+        return self.effort
+
+    def _for_step(
+        self,
+        at: str,
+        requested: str | None,
+        *,
+        inherited: str | None = None,
+        model: str = "",
+        goal: bool = False,
+        probe: bool = False,
+    ) -> tuple[AgentBase, str] | None:
+        """Resolve a route and its rung without changing a session setting."""
+        from hmz.coganchor import backends, nous
+        from hmz.model.agents import parted
+
+        if probe:
+            try:
+                agent = self.at(at)
+            except ValueError:
+                return None
+        else:
+            agent = self._stand_in(at)
+        if agent is None:
+            return None
+        if agent is not self and goal and not (agent.pursues and agent.goals_enabled):
+            return None
+        _, pin = parted(at.partition("/")[2])
+        node_pin = "" if pin == AUTO else pin
+        own_entry = agent is self and (
+            not self.config.nous
+            or at
+            == (nous.reads(entry := nous.entry(self.nous, self.nous_rules)) or entry)
+        )
+        if node_pin and not own_entry:
+            effort = node_pin
+        elif node_pin and self.config.nous:
+            effort = inherited or node_pin
+        else:
+            effort = (
+                inherited or self._fallback_effort
+                if self._fallback_effort
+                else requested or inherited or ""
+            )
+            if (
+                agent is not self
+                and effort
+                and effort != AUTO
+                and (profile := backends.named(agent.backend)) is not None
+            ):
+                effort = nous.rung(backends.named(self.backend), profile, effort)
+        effort = "" if effort == AUTO else effort
+        if effort:
+            try:
+                agent._thinks(effort)
+                agent._check_model(
+                    model if agent is self and model else agent.config.model, effort
+                )
+            except Unserved:
+                return None
+        return agent, effort
+
+    def check_effort(
+        self,
+        effort: str | None,
+        *,
+        inherited: str | None = None,
+        model: str = "",
+        goal: bool = False,
+        allow: Callable[[AgentBase, str], bool] | None = None,
+        start: str = "",
+    ) -> None:
+        """Refuse a turn with no eligible route before any session or hook is opened."""
+        from hmz.coganchor import nous
+
+        if not (effort or inherited or self.effort or self.config.nous or start):
+            return
+        origin = start or self.nous
+        at = origin
+        for at in nous.candidates(origin, rules=self.nous_rules):
+            resolved = self._for_step(
+                at,
+                effort,
+                inherited=inherited,
+                model=model,
+                goal=goal,
+                probe=True,
+            )
+            if resolved is None:
+                continue
+            if (
+                resolved[0] is not self
+                and allow is not None
+                and not allow(resolved[0], at)
+            ):
+                continue
+            return
+        raise Unserved(
+            f"{at} has no model for effort {effort or inherited or self.effort!r}"
+        )
 
     def at(self, nous: str) -> AgentBase | None:
         """The agent that takes this one's turns at a concrete nous, to be asked about them.
@@ -1964,11 +2112,13 @@ class AgentBase(ABC):
         Its own nous is its own with or without its effort.
         """
         from hmz.coganchor import nous as nous_
-        from hmz.model.nous import spec
+        from hmz.model.nous import bare, spec
 
         said = nous_.reads(nous) or nous
-        bare = spec(self.backend, self._config.model, self._config.provider)
-        return None if said in (self.spec, bare) else said
+        own = spec(self.backend, self._config.model, self._config.provider)
+        if said in (self.spec, own) or (self._config.nous and bare(said) == own):
+            return None
+        return said
 
     @property
     def keeps(self) -> Path | None:
@@ -2955,7 +3105,7 @@ class AgentBase(ABC):
             session._waking.set()
             session.close()
         with self._starting:
-            stood_in = [one for one in self._stand_ins.values() if one]
+            stood_in = list(self._stand_ins.values())
         for one in stood_in:
             one.stop()
         # And the directories made for its processes, which have none left to serve: an agent

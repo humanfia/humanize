@@ -459,12 +459,14 @@ class TurnRequest:
       limits: What the turn may spend.
       native: Whether the prompt is a line a person typed in a chat, read as the harness's
         own prompt reads it; a flow's prompts never are.
+      effort: This turn's rung, "auto" for the harness default, or None to inherit.
     """
 
     prompt: str
     output_schema: type[pydantic.BaseModel] | None = None
     limits: Limits = Limits()
     native: bool = False
+    effort: str | None = None
 
 
 class UsageSink(Protocol):
@@ -904,6 +906,19 @@ class AgentDriver(Protocol):
     @property
     def capabilities(self) -> frozenset[type]:
         """The agent mixins of :mod:`hmz.flows` this driver serves."""
+        ...
+
+    def check_effort(
+        self,
+        request: TurnRequest,
+        session: SessionHandle | None,
+        *,
+        permission: Permission | None = None,
+        tools: tuple[ReflectiveTool, ...] = (),
+        clis: tuple[ReflectiveTool, ...] = (),
+        forking: bool = False,
+    ) -> None:
+        """Refuse a rung that no model can take before placing a turn."""
         ...
 
     async def open(

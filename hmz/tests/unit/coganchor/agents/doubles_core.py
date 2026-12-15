@@ -82,8 +82,8 @@ class Steered(Turns):
     steers: ClassVar[bool] = True
     shapes: ClassVar[bool] = True
 
-    def _pursue(self, objective: str) -> str:
-        return f"pursued {objective}"
+    def _pursue(self, objective: str) -> Iterator[Event] | str:
+        yield Event("result", f"pursued {objective}")
 
 
 class Scripted(AgentBase):

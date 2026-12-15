@@ -20,7 +20,6 @@ import os
 import queue
 import signal
 import subprocess
-import sys
 import threading
 import weakref
 from collections import Counter, deque
@@ -50,7 +49,6 @@ from hmz.harnessdrivers.engine import (
     Usage,
     popen,
     prices,
-    say,
     signalled,
 )
 
@@ -636,15 +634,14 @@ class _AppServer:
         self,
         params: dict[str, Any],
         spent_in: tuple[Attempt, str] | None = None,
-        heard: Callable[[Event], object] | None = None,
-    ) -> str:
+    ) -> Iterator[Event]:
         """Starts a turn on a thread that has a goal, and reads until the goal is done with it.
 
         A goal is as many turns of the model as the objective takes, and Codex starts each one
         itself once the thread falls idle -- so an idle thread is where a goal carries on, not
         where it ends. What ends it is the goal leaving the state it was set in: met, or given
         up on for a budget it ran past. The thread falling idle after that is the last turn
-        finishing what it was saying, which is the answer this returns.
+        finishing what it was saying, which is the answer this yields.
 
         A turn can also end without the goal ever saying anything -- one refused by the model,
         or stopped before it began -- and Codex then carries nothing on. So an idle thread is
@@ -658,13 +655,9 @@ class _AppServer:
             turns are said to have spent once they are over is charged to -- each turn the goal
             ran, however the goal ended; None for the session's last attempt. What they spend
             meanwhile is the session's last attempt's, which is the goal's while it runs.
-          heard: Told what the agent says and reaches for as it does, as a turn says it, or
-            None to put that on stderr instead -- a goal runs for as long as it takes to be
-            met, and nothing above this yields while it does, so these are the only sign it
-            is running.
 
-        Returns:
-          The last thing the agent said, stripped.
+        Yields:
+          Each item as it lands, then the goal's final answer.
 
         Raises:
           subprocess.CalledProcessError: If the turn was refused, a turn of the goal failed,
@@ -724,10 +717,7 @@ class _AppServer:
                             for event in shown(message["method"], told, started, None):
                                 if event.kind == "text":
                                     said = event.text
-                                if heard is not None:
-                                    heard(event)
-                                else:
-                                    say(event.text, sys.stderr)
+                                yield event
                         case "thread/tokenUsage/updated" | "rawResponse/completed":
                             if message.get("_usage") is not None:
                                 costed.add(str(told.get("turnId") or ""))
@@ -764,7 +754,7 @@ class _AppServer:
                             pass
                     if idle and not pursuing:
                         break
-                return said.strip()
+                yield Event(kind="result", text=said.strip())
             finally:
                 if worked - costed and spent_in is not None:
                     spent_in[0].inexact()

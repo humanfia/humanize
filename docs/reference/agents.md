@@ -478,6 +478,10 @@ An `-a` spec sets only the harness, `provider`, `model` and `effort`, or `nous` 
 
 Assign `agent.effort = "low"` or `session.effort = "max"` between turns to change effort for subsequent turns. Set `""` on an agent to revert to its configured effort, or on a session to revert to the agent's effort; set `"auto"` on a session to restore the harness's default even when the agent configures an effort. An unknown rung raises `Unserved`.
 
+Pass `effort=` to `session.stream` or `session.pursue` for one turn or goal. An unset or `"auto"` agent takes the request. An explicit agent rung, a node pin or a fixed-rung model takes precedence. Omit the argument or pass `None` or `""` to inherit the conversation's setting. Pass `"auto"` for the harness default. The session returns to its previous setting when the turn ends.
+
+Prompts and goals use the current model, including a native `/model` selection. Each attempt checks the account's latest model list and skips a model that cannot take the rung. Native controls such as `/effort` stay on the original conversation.
+
 ### Budget and Allowance
 
 | Class | Caps | Fields |

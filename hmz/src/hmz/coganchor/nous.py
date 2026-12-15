@@ -80,6 +80,7 @@ __all__ = [
     "Walk",
     "answers",
     "book",
+    "candidates",
     "check",
     "checked",
     "clear",
@@ -788,6 +789,7 @@ class Walk:
         clock: Callable[[], float] = time.monotonic,
         rules: Mapping[str, Nous] | None = None,
         prices: Listing | None = None,
+        checking: bool = False,
     ) -> None:
         """Begins a walk of one nous.
 
@@ -801,17 +803,22 @@ class Walk:
             now.
           prices: The price list a balance picking the cheapest member reads, as the run the
             turn is of read it as it started; None for the list as it is kept.
+          checking: Visit the choices without running a balancing strategy or retrying.
         """
         self._memo = memo if memo is not None else {}
         self._clock = clock
         self._prices = prices
+        self._checking = checking
+        self._attempts = 0
         self._picks: list[tuple[str, str]] = []
         self._rules = book() if rules is None else rules
         self._steps = self._nous(reads(root) or root, (), None)
         self._begun = False
 
-    def next(self, fault: str = "") -> Run | Wait | None:
+    def next(self, fault: str = "", *, skipped: bool = False) -> Run | Wait | None:
         """The next step, given the fault the last one failed with.
+
+        Skipping an ineligible route consumes no attempt from a balance node's spread.
 
         Returns:
           A turn to take, a wait to sit out, or None where the walk has nowhere left.
@@ -820,6 +827,8 @@ class Walk:
             if not self._begun:
                 self._begun = True
                 return next(self._steps)
+            if not skipped:
+                self._attempts += 1
             return self._steps.send(fault)
         except StopIteration:
             return None
@@ -861,7 +870,7 @@ class Walk:
                 attempt += 1
                 if attempt > 1:
                     answer = answers(fault)
-                    if answer.held or attempt - 1 > own.tries:
+                    if self._checking or answer.held or attempt - 1 > own.tries:
                         break
                     waiting = max(waits(own.policy, attempt), answer.least)
                     ends = self._clock() + waiting
@@ -899,11 +908,17 @@ class Walk:
         self, node: Node, above: tuple[str, ...], deadline: float | None, before: str
     ) -> Generator[Run | Wait, str, str]:
         """Tries the members of a balance node, picked by its strategy, until one answers."""
+        if self._checking:
+            fault = before
+            for name in node.names():
+                fault = yield from self._nous(name, above, deadline, fault)
+            return fault
         key = ">".join((*above, node.id))
         left: list[tuple[str, int]] = list(node.among)
         fault = before
-        for _ in range(node.spread or len(left)):
-            if not left or (deadline is not None and self._clock() >= deadline):
+        remaining = node.spread or len(left)
+        while left and remaining:
+            if deadline is not None and self._clock() >= deadline:
                 break  # no member is begun past the deadline, so none is picked or cooled
             members = _members(left, self._prices)
             # Cooling members only once no other is left: a rate limit a minute ago is the
@@ -916,15 +931,27 @@ class Walk:
                 else _pick(node.balance, key, warm)
             )
             left = [one for one in left if one[0] != pick]
+            attempts = self._attempts
             self._picks.append((key, pick))
             try:
                 fault = yield from self._nous(pick, above, deadline, fault)
             finally:
                 self._picks.pop()
+            if self._attempts == attempts:
+                continue
+            remaining -= 1
             if fault in ("throttled", "spent"):
                 with _SEEN.lock:
                     _SEEN.cooling[pick] = time.monotonic() + _LATELY
         return fault
+
+
+def candidates(root: str, *, rules: Mapping[str, Nous] | None = None) -> Iterable[str]:
+    """Routes reachable by skipping unavailable models, without making a pick."""
+    walk = Walk(root, rules=rules, checking=True)
+    while (step := walk.next("missing")) is not None:
+        if isinstance(step, Run):
+            yield step.nous
 
 
 def walk(

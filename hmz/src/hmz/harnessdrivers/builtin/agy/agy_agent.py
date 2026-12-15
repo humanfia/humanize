@@ -768,7 +768,7 @@ class AntigravityCLISession(StreamSessionBase):
         # An account that actually moved is `elsewhere`, which restarts on its own.
         return (
             self._agent.config,
-            self.effort,
+            "" if _carried(self._agent.config.model) else self.effort,
             self._carrying(),
             # Names rather than the tools, as Claude's driver compares them: agy reads what a
             # server has when it starts it, so a different set is a process to start again --
@@ -1226,6 +1226,9 @@ class AntigravityCLIAgent(AgentBase):
     #: What it counts, read off the same table its driver reads a usage with, so that what
     #: a run is told this backend reports is what its driver actually parses.
     counts: ClassVar[frozenset[str]] = frozenset(_KINDS)
+
+    def _takes_rung(self, model: str, rung: str, offered: tuple[str, ...]) -> bool:
+        return rung in offered or (bool(offered) and _carried(model))
 
     def _serves(self, config: AgentConfig) -> None:
         """Refuses an agent of Humanize's where no home of Humanize's would carry it.

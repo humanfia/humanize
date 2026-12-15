@@ -630,6 +630,7 @@ class Agent(Protocol):
         env: Env | None = None,
         harness_runtime: Env | Machine | None = None,
         budget: Budget | None = None,
+        effort: str | None = None,
     ) -> str: ...
 
     @overload
@@ -642,6 +643,7 @@ class Agent(Protocol):
         harness_runtime: Env | Machine | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
+        effort: str | None = None,
     ) -> TOutput: ...
 
     async def spawn(self) -> Session:
@@ -725,6 +727,7 @@ class Outworlder(Agent, Protocol):
         session: Session,
         env: Env | None = None,
         budget: Budget | None = None,
+        effort: str | None = None,
         context: Sequence[Block] = (),
     ) -> str: ...
 
@@ -737,6 +740,7 @@ class Outworlder(Agent, Protocol):
         env: Env | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
+        effort: str | None = None,
         context: Sequence[Block] = (),
     ) -> TOutput: ...
 

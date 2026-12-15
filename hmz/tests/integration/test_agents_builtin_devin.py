@@ -410,6 +410,54 @@ def test_devin_restores_initial_thought_level_after_set_config_option_crash(
     ]
 
 
+def test_devin_per_turn_effort_and_reconfigure_restore_harness_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    prompts = _thinking_devin(
+        monkeypatch,
+        defaults={"claude-opus-5-medium": "medium"},
+    )
+    agent = _agent(effort="high")
+    heard(agent)
+    session = agent.new(tmp_path)
+    _turn(session, "one")
+
+    agent.reconfigure(DevinAgentConfig(model="claude-opus-5-medium", effort="auto"))
+    list(session.stream("two", effort="low"))
+    _turn(session, "three")
+
+    assert prompts == [
+        ("claude-opus-5-medium", "high"),
+        ("claude-opus-5-medium", "low"),
+        ("claude-opus-5-medium", "medium"),
+    ]
+
+
+def test_devin_per_turn_effort_does_not_overwrite_session_effort(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    prompts = _thinking_devin(
+        monkeypatch,
+        defaults={"claude-opus-5-medium": "medium"},
+    )
+    pinned = _agent(effort="high")
+    heard(pinned)
+    assert pinned.new(tmp_path).effort == "high"
+
+    agent = _agent(effort="auto")
+    heard(agent)
+    session = agent.new(tmp_path)
+    session.effort = "high"
+    assert session.effort == "high"
+    list(session.stream("one", effort="low"))
+    assert session.effort == "high"
+    _turn(session, "two")
+    assert prompts == [
+        ("claude-opus-5-medium", "low"),
+        ("claude-opus-5-medium", "high"),
+    ]
+
+
 def test_devin_refuses_an_override_when_the_new_model_omits_its_thought_level(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

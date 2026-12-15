@@ -336,6 +336,23 @@ def test_a_recalled_fork_restores_an_empty_default_on_auto(
     assert sum("--no-session" in proc.args for proc in spawned) == 1
 
 
+def test_per_turn_effort_overrides_session_effort_and_restores(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, levels = thinking_rpc(monkeypatch, answer=_SAID, default="medium")
+    agent = _agent()
+    heard(agent)
+    session = agent.new(tmp_path)
+    session.effort = "low"
+
+    list(session.stream("one", effort="high"))
+    list(session.stream("two", effort="auto"))
+    list(session.stream("three"))
+
+    assert levels == ["high", "medium", "low"]
+    assert session.effort == "low"
+
+
 def test_the_command_line_is_the_model_and_its_effort(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
