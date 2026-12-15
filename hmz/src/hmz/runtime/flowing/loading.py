@@ -1017,7 +1017,7 @@ _FETCHING_LOCK = threading.Lock()
 
 def _pins(url: str) -> Path:
     """Where the checkouts of one repository, one per commit, are kept."""
-    from hmz import machine
+    from hmz.places import machine
 
     return (
         machine() / "pinned" / hashlib.blake2b(url.encode(), digest_size=8).hexdigest()

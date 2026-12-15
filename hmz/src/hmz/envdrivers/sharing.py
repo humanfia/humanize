@@ -20,7 +20,7 @@ worker -- and calls it there (:mod:`hmz.runtime.envdriving.hosting`), so that pr
 one whose run brought the machine up, and a machine is stale once it is gone.
 
 Importing this module imports nothing of Humanize's but the flow API's errors; taking a lock
-asks `hmz.machine` where the machine directory is.
+asks `hmz.places.machine` where the machine directory is.
 """
 
 from __future__ import annotations
@@ -380,7 +380,7 @@ _RETRY = 0.05
 
 def _lock(driver: str, runtime: str) -> Path:
     """The lock file of a runtime, each name %-quoted so that none of it climbs elsewhere."""
-    from hmz import machine
+    from hmz.places import machine
 
     return machine() / f".{quote(driver, safe='')}.{quote(runtime, safe='')}.lock"
 

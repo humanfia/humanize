@@ -36,7 +36,7 @@ from textual.containers import Vertical
 from textual.content import Content
 from textual.widgets import OptionList, Static
 
-from hmz import state
+from hmz.places import state
 from hmz.tui import humanfia
 from hmz.tui.chats import Deletes, Renames
 from hmz.tui.pick import Action, Acts, Popup, _popup

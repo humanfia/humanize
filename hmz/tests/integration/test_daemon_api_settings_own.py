@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import config
 from hmz.coganchor import settings as kept
 from hmz.daemon.api import settings
+from hmz.places import config
 from hmz.rpc import PROTOCOL, Call, Dispatcher, Peer, RpcError, admit, hello
 
 if TYPE_CHECKING:

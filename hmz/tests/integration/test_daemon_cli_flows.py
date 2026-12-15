@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cli, data
+from hmz import cli
+from hmz.places import data
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
 from tests.integration.doubles_daemon import hosting, project

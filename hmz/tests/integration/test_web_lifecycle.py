@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import machine
+from hmz.places import machine
 
 from .doubles_web import PATIENCE
 

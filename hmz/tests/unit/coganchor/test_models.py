@@ -20,9 +20,9 @@ from typing import TYPE_CHECKING, Any, Self
 
 import pytest
 
-from hmz import machine
 from hmz.coganchor import backends, launch, models
 from hmz.model.accounts import Model
+from hmz.places import machine
 
 if TYPE_CHECKING:
     from collections.abc import Callable

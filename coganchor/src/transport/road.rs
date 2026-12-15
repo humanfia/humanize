@@ -695,7 +695,7 @@ pub fn temporary() -> PathBuf {
 
 /// This machine's own directory for this user: `hmz` in `XDG_RUNTIME_DIR` where that names an
 /// absolute directory of this user's, else `<tmp>/hmz-<uid>`; made `0700` and refused where it
-/// is not a directory of this user's that nobody else can write. Port of `hmz.machine`.
+/// is not a directory of this user's that nobody else can write. Port of `hmz.places.machine`.
 pub fn machine() -> io::Result<PathBuf> {
     let uid = nix::unistd::getuid().as_raw();
     let mine = match running(uid) {

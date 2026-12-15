@@ -7,6 +7,7 @@ or builds a fence around one of its turns.
 from __future__ import annotations
 
 from hmz.harnessdrivers import Launcher, Profile, Sign
+from hmz.harnessdrivers.builtin.claude.claude_profile import CLAUDE_HOOK_HANDLER
 from hmz.model.accounts import Asked, Way
 
 __all__ = ["EFFORTS", "PROFILE"]
@@ -30,13 +31,14 @@ PROFILE = Profile(
         Launcher(".devin/config.local.json", ("hooks", "mcpServers.*.command")),
         Launcher(".cursor/mcp.json", ("mcpServers.*.command",)),
         Launcher(".mcp.json", ("mcpServers.*.command",)),
+        # Devin reads both command and prompt hooks from Claude settings.
         Launcher(
             ".claude/settings.json",
-            ("hooks.*.*.hooks.*.command", "mcpServers.*.command"),
+            (CLAUDE_HOOK_HANDLER, "mcpServers.*.command"),
         ),
         Launcher(
             ".claude/settings.local.json",
-            ("hooks.*.*.hooks.*.command", "mcpServers.*.command"),
+            (CLAUDE_HOOK_HANDLER, "mcpServers.*.command"),
         ),
         Launcher("opencode.json", ("mcp.*.command",)),
         Launcher("opencode.jsonc", ("mcp.*.command",)),

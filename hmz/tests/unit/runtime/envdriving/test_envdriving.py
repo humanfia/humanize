@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cache, data
+from hmz.places import cache, data
 from hmz.runtime import envdriving
 from hmz.runtime.envdriving import (
     RECORD,
