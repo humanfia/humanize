@@ -118,7 +118,7 @@ Configure these keys in `settings.toml`. See [settings.toml](/reference/settings
 - A flow is Python code that runs as your user outside the sandbox. Install only flows you trust.
 - **Full access** imposes no file limits. Use it only when you accept the risk of losing files on the machine.
 - The sandbox does not block access to Unix sockets such as Docker's, or to Mach services on macOS.
-- When an agent runs on a different machine than its workspace, Humanize refuses the session if project settings such as hooks would execute programs on the agent's machine.
+- When the CLI and its workspace are on different machines, Humanize refuses the session if [project settings](/user/sandbox#project-settings-on-a-different-machine) such as HTTP hooks would act on the CLI's machine.
 - [Ai-chan](/user/ai-chan) stays within the scope you assign her and cannot reach the daemon outside it.
 - The daemon keeps its secrets in `secrets.json` in its data directory, readable by you alone. Anyone who can read that file can reach the daemon.
 - A machine with a secret runs all actions as the daemon's operating system user.

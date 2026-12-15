@@ -64,6 +64,7 @@ filesystem:
     - /tmp/hmz-mirrors-*/**
     - "{target:mirrors}/**"  # an exec:// target's `mirrors`
     - "{client:exports}/**"  # an anchor's writes, by atomic replacement
+    - /proc/self/fd/*  # an anchor's mode change, Linux: made through the descriptor it holds of the export's entry, which no link can redirect
   create:
     - ${XDG_STATE_HOME}/hmz/shadows/
     - ${XDG_RUNTIME_DIR}/hmz/
@@ -108,6 +109,7 @@ filesystem:
     - /tmp/hmz/coganchor-*.hmz-*  # in a container
     - /tmp/hmz-*/coganchor-*.hmz-*  # in a docker container naming a user
     - "{target:cache}/coganchor-*.hmz-*"  # an exec:// target's `cache`
+    - "{client:exports}/**"  # an anchor's `fs.mkdir`, `fs.symlink` and `fs.link`; a file a write or S3 lands where none was, and the directories made above it; an S3 directory object
   delete:
     - ${XDG_CACHE_HOME}/hmz/coganchor-*  # untouched for more than 14 days
     - /tmp/hmz/coganchor-*
@@ -135,7 +137,7 @@ filesystem:
     - "{arg:record}.*.tmp"
     - "{file}.hmz-*.tmp"
     - "{file:parent}/.*.hmz-fetch"  # a fetch's own file written aside, where it could not be renamed
-    - "{client:exports}/**"  # an anchor's `fs.*`
+    - "{client:exports}/**"  # an anchor's `fs.*` and S3 `DeleteObject`
   tmpdir: true
 
 network:

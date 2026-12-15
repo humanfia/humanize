@@ -77,6 +77,17 @@ impl pb::node_server::Node for Fake {
                     real: b"/r".to_vec(),
                     bucket: "e1".into(),
                 },
+                // Matched as `/tmp`, so listed after `/tmp/a`, though spelled longer.
+                pb::Export {
+                    r#virtual: b"/tmp/a".to_vec(),
+                    real: b"/r/a".to_vec(),
+                    bucket: "e2".into(),
+                },
+                pb::Export {
+                    r#virtual: b"/private/tmp".to_vec(),
+                    real: b"/r/tmp".to_vec(),
+                    bucket: "e3".into(),
+                },
             ],
             fence: Some(pb::FenceAbility {
                 fs: true,
@@ -591,13 +602,15 @@ fn files_go_by_s3_into_the_deepest_export() {
     assert_eq!(said["size"], 2);
     assert_eq!(said["mode"], 0o100600);
     client.write_file("/w/g", b"", None).unwrap();
-    assert!(
-        fake.0
-            .lock()
-            .unwrap()
-            .objects
-            .contains_key(&("e1".into(), "g".into()))
-    );
+    // The export holding a path is the first in `Hello`'s order, as the anchor takes it.
+    client.write_file("/tmp/a/key", b"", None).unwrap();
+    for (bucket, key) in [("e1", "g"), ("e2", "key")] {
+        let objects = &fake.0.lock().unwrap().objects;
+        assert!(
+            objects.contains_key(&(bucket.into(), key.into())),
+            "{bucket}"
+        );
+    }
     // The anchor's errno, carried in `x-errno`.
     let missing = client.read_file("/w/nope").unwrap_err();
     assert_eq!(missing.errno, libc::ENOENT);

@@ -702,7 +702,7 @@ impl Node {
         let exports = self
             .scopes
             .given()
-            .map_or_else(|| json!([]), |table| buckets(table));
+            .map_or_else(|| json!([]), |table| table.hello());
         let mut said = json!({
             "version": concat!("coganchor ", env!("CARGO_PKG_VERSION")),
             "protocol": PROTOCOL,
@@ -1458,17 +1458,6 @@ pub(crate) fn export_table(method: &str, exports: &[Value]) -> Result<ExportTabl
         })
         .collect::<Result<Vec<_>, _>>()?;
     ExportTable::parse(&specs).map_err(|why| refuse(400, why))
-}
-
-/// The exports as `node.hello` says them: each with its bucket, longest virtual path first.
-pub(crate) fn buckets(table: &ExportTable) -> Value {
-    let Value::Array(mut exports) = table.hello() else {
-        return json!([]);
-    };
-    for (index, export) in exports.iter_mut().enumerate() {
-        export["bucket"] = Value::from(format!("e{index}"));
-    }
-    Value::Array(exports)
 }
 
 /// `<mdir>/edge-<16 hex>.sock`, the digits the first of the SHA-256 of the edge name, this

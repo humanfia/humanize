@@ -20,7 +20,11 @@
 //
 // Paths are virtual: absolute, carried as bytes so that a path that is not UTF-8 crosses
 // unchanged, resolved through the server's exports longest virtual path first. A path outside
-// every export is EACCES `path is outside every export`.
+// every export is EACCES `path is outside every export`. Each export's real directory is held
+// open from when the exports are given, and a path is resolved beneath it one component at a
+// time, a symbolic link on the way followed only while it stays inside the export (an absolute
+// target only where it names a path below the export's real path as given): a path that would
+// leave its export is EXDEV `path leads out of its export`, and nothing is done.
 //
 // Errors: a failed call is a gRPC status whose message is the strerror, with the trailer `x-errno`
 // (the decimal errno of the server's machine, never translated between platforms) and, where a
@@ -30,21 +34,40 @@
 // otherwise; an unanticipated failure is EIO. A client gives its program `x-errno` as its own
 // error.
 //
-// S3 (Amazon S3 REST API 2006-03-01, path style `/<bucket>/<key>`): exactly GetObject (with
-// Range), HeadObject, PutObject, CreateMultipartUpload, UploadPart, CompleteMultipartUpload,
-// AbortMultipartUpload and ListObjectsV2 (keys in byte order; max-keys default 1000); any other is
-// NotImplemented. Bucket `e<index>` is the export at that index, from 0; any other bucket is
-// NoSuchBucket. A key is the path below the export's virtual path, every byte that is not an RFC
-// 3986 unreserved character percent-encoded; a key outside the export is AccessDenied. No
-// signature is checked and no credential is asked for. Every answer describing a file carries
-// `x-amz-meta-mode` (decimal st_mode), `x-amz-meta-mtime-ns`, `last-modified` and ETag
-// `"<mtime_ns>-<size>"`. PutObject and CompleteMultipartUpload land atomically (the path holds the
-// old content or the new), follow a symbolic link at the path, make missing parent directories,
-// set the mode from `x-amz-meta-mode` masked to 0o7777 (else keep the existing mode) and the
-// modification time from `x-amz-meta-mtime-ns`, and leave nothing behind when the write fails, is
-// aborted or the edge ends. GetObject or HeadObject of a directory or a missing path is NoSuchKey;
-// an operating-system failure is InternalError; every S3 error carries `x-errno` (EISDIR, ENOENT
-// or the failure's own).
+// S3 (Amazon S3 REST API 2006-03-01, path style `/<bucket>/<key>`): exactly HeadBucket, GetObject
+// (with Range), HeadObject, PutObject, DeleteObject, CreateMultipartUpload, UploadPart,
+// CompleteMultipartUpload, AbortMultipartUpload and ListObjectsV2 (keys in byte order; max-keys
+// default 1000); any other is NotImplemented. Bucket `e<index>` is the export given in that place,
+// from 0, whatever place `Hello` lists it in (`Export.bucket`); any other bucket is NoSuchBucket. A
+// key is the path below the export's virtual path, every byte that is not an RFC 3986 unreserved
+// character percent-encoded, taken as it is spelled (`.` and empty segments dropped, `..` taken
+// within the key) and resolved beneath that export alone; a key outside the export, or one a
+// symbolic link would lead out of it, is AccessDenied. No signature is checked and no credential is
+// asked for. Every answer describing a file carries `x-amz-meta-mode` (decimal st_mode),
+// `x-amz-meta-mtime-ns`, `last-modified` and ETag `"<inode>-<size>-<mtime_ns>"`, each in lowercase
+// hexadecimal. PutObject follows a symbolic link at the path inside the export, and so does
+// CreateMultipartUpload, whose upload CompleteMultipartUpload lands where it resolved. PutObject
+// and CompleteMultipartUpload land atomically: the content is written to a temporary file in the
+// directory it lands in and renamed into place, so the path holds the old content or the new.
+// They set the mode from
+// `x-amz-meta-mode` masked to 0o7777 (else keep the existing mode) and the modification time from
+// `x-amz-meta-mtime-ns`. The missing parent directories are made before any content is written, by
+// CreateMultipartUpload for an upload, and stay if the write then fails. A PutObject, UploadPart or
+// CompleteMultipartUpload that fails, or is cut short when the edge ends, removes the temporary
+// file it was writing. A multipart upload keeps each part on a temporary file of its own until the
+// upload completes, is aborted or the edge ends, which removes them all; a part sent again replaces
+// the one before it, and a CompleteMultipartUpload that fails leaves the upload as it was, to be
+// completed again or aborted. A key ending in `/` names a directory: PutObject makes it, with its
+// missing parents and the mode `x-amz-meta-mode` asks for, DeleteObject removes it where it is
+// empty, and GetObject, HeadObject and CreateMultipartUpload refuse it once its bucket and key are
+// valid; DeleteObject of a missing key succeeds. ListObjectsV2 lists regular files, and a symbolic
+// link to one inside the export as that file. Failures about a key or the request's metadata carry
+// their errno in `x-errno`: ENOENT and ENOTDIR (a missing path, or one through a file) and EISDIR
+// (a directory where a file is meant, or a refused directory key) are NoSuchKey; EACCES, EPERM and
+// EXDEV (a permission error, or a
+// key outside its export or led out of it) are AccessDenied; EINVAL (malformed `x-amz-meta-mode` or
+// `x-amz-meta-mtime-ns` among them) is InvalidArgument; other operating-system failures are
+// InternalError.
 
 syntax = "proto3";
 
@@ -59,8 +82,10 @@ service Node {
 }
 
 // The metadata operations of an anchor on the paths of its exports. File contents are carried by
-// S3. Stat and ListDir do not follow a final link. Link makes `dst` a hard link to what a symbolic
-// link at `src` names, or to `src`. Chmod masks `mode` to 0o7777.
+// S3. Stat does not follow a final link; ListDir lists the directory a final link names, each
+// entry described without following it. Link, Chmod and Utime act on `src` or `path` itself, and
+// refuse a final symbolic link there with EOPNOTSUPP: a client resolves the links it means to
+// follow. Chmod masks `mode` to 0o7777.
 service Fs {
   rpc Stat(PathRequest) returns (StatReply);
   rpc ListDir(PathRequest) returns (ListDirReply);
@@ -128,7 +153,9 @@ message HelloReply {
   int64 pid = 5;
   // `cog`, `anchor` or `relay`.
   string role = 6;
-  // Longest virtual path first.
+  // Longest virtual path first, measured as paths are matched (a leading `/private` before
+  // `/etc`, `/tmp` or `/var` not counted): the first export holding a path is the one that serves
+  // it, for its gRPC calls and its S3 bucket alike.
   repeated Export exports = 7;
   // What this machine can fence; both false means nothing.
   FenceAbility fence = 8;
@@ -193,7 +220,7 @@ message SymlinkRequest {
 }
 
 message LinkRequest {
-  // The target follows a final symbolic link in this operand.
+  // A final symbolic link in this operand is refused with EOPNOTSUPP.
   bytes src = 1;
   bytes dst = 2;
 }
@@ -203,7 +230,7 @@ message ReadlinkReply {
 }
 
 message ChmodRequest {
-  // The target follows a final symbolic link in this operand.
+  // A final symbolic link in this operand is refused with EOPNOTSUPP.
   bytes path = 1;
   uint32 mode = 2;
 }
@@ -214,7 +241,7 @@ message TruncateRequest {
 }
 
 message UtimeRequest {
-  // The target follows a final symbolic link in this operand.
+  // A final symbolic link in this operand is refused with EOPNOTSUPP.
   bytes path = 1;
   // An absent time is kept; both absent set both to now.
   optional int64 atime_ns = 2;
