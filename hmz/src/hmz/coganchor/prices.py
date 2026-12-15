@@ -39,7 +39,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import atomic, machine
+from hmz import atomic
+from hmz.places import machine
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -475,7 +476,7 @@ def _refusing(whence: str) -> bool:
 
 def _whence() -> str:
     """The source, which the setting `prices` may point elsewhere or turn off entirely."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     return settings.source(WHENCE, otherwise=SOURCE)
 

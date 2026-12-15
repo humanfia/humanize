@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz import config
 from hmz.coganchor import binary, controller
 from hmz.coganchor import fence as fencing
 from hmz.coganchor.fence import (
@@ -45,6 +44,7 @@ from hmz.coganchor.fence import (
     needs,
     unheld,
 )
+from hmz.places import config
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -734,15 +734,30 @@ def test_natives_are_the_kinds_the_settings_name(said: str, named: set[str]) -> 
 @pytest.mark.parametrize(
     ("said", "net", "wanted", "unwanted"),
     [
-        ("", False, ("Landlock (Linux 5.13", "bubblewrap"), ()),
-        ("", True, ("Landlock ABI 4", "network namespace"), ()),
+        (
+            "",
+            False,
+            ("Landlock ABI 3 (Linux 6.2", "bubblewrap", "PID namespace", "/proc"),
+            (),
+        ),
+        (
+            "",
+            True,
+            ("Landlock ABI 4", "PID namespace", "/proc", "network namespace"),
+            (),
+        ),
         (
             'sandbox = {backend = "landlock"}',
             True,
             ("Landlock ABI 4",),
             ("bubblewrap",),
         ),
-        ('sandbox = {backend = "bwrap"}', False, ("bubblewrap",), ("Landlock",)),
+        (
+            'sandbox = {backend = "bwrap"}',
+            False,
+            ("bubblewrap", "PID namespace", "fresh /proc"),
+            ("Landlock", "network namespace"),
+        ),
     ],
 )
 def test_needs_names_what_the_chosen_backend_needs(

@@ -9,7 +9,7 @@ from unittest import mock
 
 import pytest
 
-from hmz.coganchor import settings
+from hmz import settings
 from hmz.daemon import listening
 from hmz.daemon.listening import NO_P2P, UNKEYED, Listener, spec
 

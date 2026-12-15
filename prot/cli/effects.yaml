@@ -61,6 +61,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
+    - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
     - "{arg:destination-dir}/.*.new"  # an export in progress, renamed over the destination
     - "{harness:skills}/hmz/"  # `hmz skills add`, and the folders above it
     - "{harness:skills}/hmz/.*.new"

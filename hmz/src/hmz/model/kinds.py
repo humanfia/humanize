@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, ClassVar
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import PurePosixPath
 
-__all__ = ["ENV_DRIVER_ID", "HARNESS_ID", "EnvDriverKind", "HarnessKind"]
+__all__ = ["ENV_DRIVER_ID", "HARNESS_ID", "EnvDriverKind", "HarnessKind", "where"]
 
 
 #: What a harness's id may be: what `-a <role>=<id>/...` names it by, and a harness driver's `id`.
@@ -192,3 +193,20 @@ for _name, _id in (
     _OWN[_id] = str.__new__(EnvDriverKind, _id)
     setattr(EnvDriverKind, _name, _OWN[_id])
 del _name, _id
+
+
+def where(driver: str, provider: str, workdir: str | PurePosixPath = "") -> str:
+    """Where an environment is, as `-e` spells it after `<role>=`.
+
+    Args:
+      driver: Which kind of machine.
+      provider: Which one: a saved runtime's name, an ssh host in brackets, or "" for this
+        machine.
+      workdir: The directory there -- absolute, or `~/...` --, or "" for none written.
+
+    Returns:
+      `<driver>[@<provider>][/<workdir>]`.
+    """
+    named = f"@{provider}" if provider else ""
+    at = str(workdir).lstrip("/")
+    return f"{driver}{named}/{at}" if workdir else f"{driver}{named}"

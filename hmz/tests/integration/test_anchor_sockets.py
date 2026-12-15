@@ -23,7 +23,7 @@ import pytest
 
 from hmz.coganchor import binary
 from hmz.coganchor.transport import Road, Target
-from hmz.coganchor.unix import LONGEST
+from hmz.reach.unix import LONGEST
 from tests.homes import setting
 from tests.integration.doubles_anchor import RpcError, controlled, fakes
 

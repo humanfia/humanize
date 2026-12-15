@@ -140,7 +140,7 @@ def _within(workspace: str | None) -> AbstractContextManager[None]:
 
     The home directory's for a call that names none, as the flowverses' calls take it.
     """
-    from hmz import working_in
+    from hmz.places import working_in
 
     from .workspaces import place
 

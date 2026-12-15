@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hmz import atomic, cache, config, data, former_homes, state, where
+from hmz import atomic, where
+from hmz.places import cache, config, data, former_homes, state
 
 from .files import children, directory, inspect_tree, lines, names, remove
 
@@ -456,7 +457,7 @@ def _skip(one: Item, reason: Reason) -> None:
 
 
 def _settings(source: Path) -> str:
-    from hmz.coganchor.settings import from_yaml
+    from hmz.settings import from_yaml
 
     with lines(source) as reading:
         return from_yaml("".join(reading))

@@ -1,210 +1,24 @@
-//! The mirror's root, held open, and everything the tree does to the mirror done beneath it.
+//! Everything the tree does to the mirror, done beneath its root ([`crate::beneath`]).
 //!
-//! Each operation walks from the held root. Links are read by name relative to an open
-//! directory, and parent steps use the directories already reached. Only absolute link
-//! targets beneath this root are accepted. Entry operations leave the last link untouched.
-//! Leave the local copy unchanged from outside the session while a turn runs.
+//! Entry operations leave the last link untouched. Leave the local copy unchanged from outside
+//! the session while a turn runs.
 
-use std::collections::VecDeque;
-use std::ffi::{CStr, OsStr, OsString};
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::os::fd::OwnedFd;
 
 use nix::errno::Errno;
-use nix::fcntl::{AtFlags, OFlag, open, openat, readlinkat, renameat};
-use nix::sys::stat::{FileStat, Mode, fchmod, fstat, fstatat, futimens, mkdirat};
+use nix::fcntl::{AtFlags, OFlag, openat, readlinkat, renameat};
+use nix::sys::stat::{Mode, fchmod, fstat, fstatat, futimens};
 use nix::sys::time::TimeSpec;
 use nix::unistd::{UnlinkatFlags, ftruncate, symlinkat, unlinkat};
 
-use super::{FETCH_SUFFIX, MAX_LINK_HOPS, dirname, join};
-use crate::fence::policy::search;
+use super::FETCH_SUFFIX;
+use crate::beneath::{Last, Root, Stat, entries, passing};
 use crate::proto::json::{from_os, to_os};
 
-/// What a walk that would leave the mirror fails with.
-const ESCAPES: Errno = Errno::EXDEV;
-
-/// Whether `why` is a walk that refused to leave the mirror.
-pub(super) fn escapes(why: &io::Error) -> bool {
-    why.raw_os_error() == Some(ESCAPES as i32)
-}
-
-/// How a directory on the way is opened: to search it, never through a link.
-fn passing() -> OFlag {
-    search() | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW
-}
-
-/// Open a single directory without following its entry, optionally creating it first.
-fn directory(at: &OwnedFd, name: &OsStr, make: bool) -> nix::Result<OwnedFd> {
-    match openat(at, name, passing(), Mode::empty()) {
-        Err(Errno::ENOENT) if make => {
-            match mkdirat(at, name, Mode::from_bits_truncate(0o777)) {
-                Ok(()) | Err(Errno::EEXIST) => {}
-                Err(errno) => return Err(errno),
-            }
-            openat(at, name, passing(), Mode::empty())
-        }
-        opened => opened,
-    }
-}
-
-/// The components of a path, `.` and empty ones left out; `..` kept, for the walk to take.
-fn components(path: &str) -> impl Iterator<Item = &str> {
-    path.split('/').filter(|one| !one.is_empty() && *one != ".")
-}
-
-/// What of a path's last component a walk reaches.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::cog) enum Last {
-    /// The entry itself, a link not followed: the directory holding it, and its name.
-    Entry,
-    /// Whatever the entry names, links followed: the directory holding that, and its name.
-    Referent,
-    /// Follow links, allowing a missing final entry in its resolved parent.
-    Creatable,
-    /// The directory it names, links followed.
-    Directory,
-    /// A directory being materialized locally, including missing ancestors at startup.
-    MakeDirs,
-}
-
-/// The mirror's root, held open for as long as the tree working in it lives.
-#[derive(Debug)]
-pub struct Root {
-    fd: OwnedFd,
-    /// Its path as the turn names it.
-    named: PathBuf,
-    /// The components of that path, as the wire spells them.
-    parts: Vec<String>,
-}
-
 impl Root {
-    /// The mirror at `path`, held open: reached from `/` one component at a time, none of them
-    /// a link. Missing components are created relative to the directory already open.
-    pub(super) fn open(path: &Path) -> io::Result<Root> {
-        let said = from_os(path.as_os_str());
-        let parts: Vec<String> = components(&said).map(str::to_owned).collect();
-        if !said.starts_with('/') || parts.iter().any(|one| one == "..") {
-            return Err(Errno::EINVAL.into());
-        }
-        let mut fd = open("/", passing(), Mode::empty())?;
-        for one in &parts {
-            fd = directory(&fd, &to_os(one), true)?;
-        }
-        Ok(Root {
-            fd,
-            named: path.to_path_buf(),
-            parts,
-        })
-    }
-
-    /// The mirror's path, as the turn names it.
-    pub(super) fn named(&self) -> &Path {
-        &self.named
-    }
-
-    /// The components of `path` below the root, or [`ESCAPES`] for a path that is not beneath
-    /// it as it is spelled.
-    fn below(&self, path: &str) -> io::Result<VecDeque<String>> {
-        let mut rest = components(path);
-        let beneath = path.starts_with('/')
-            && self
-                .parts
-                .iter()
-                .all(|one| rest.next() == Some(one.as_str()));
-        if !beneath {
-            return Err(ESCAPES.into());
-        }
-        Ok(rest.map(str::to_owned).collect())
-    }
-
-    /// Walks `path` from the root as `last` says, and returns the directory reached and, but
-    /// for [`Last::Directory`], the name of the last component in it.
-    fn walk(&self, path: &str, last: Last) -> io::Result<(OwnedFd, Option<String>)> {
-        self.walk_listed(path, last, |_| Ok(()))
-            .map(|(at, name, _)| (at, name))
-    }
-
-    /// Before looking up a child, visit its resolved parent. The returned path contains no
-    /// unresolved links in its parents and can be translated to the wire's pathname.
-    pub(super) fn walk_listed(
-        &self,
-        path: &str,
-        last: Last,
-        mut list: impl FnMut(&str) -> io::Result<()>,
-    ) -> io::Result<(OwnedFd, Option<String>, String)> {
-        let mut todo = self.below(path)?;
-        let root = from_os(self.named.as_os_str());
-        let mut local = root.clone();
-        let mut held = vec![self.fd.try_clone()?];
-        let mut links = 0;
-        while let Some(name) = todo.pop_front() {
-            if name == ".." {
-                if held.len() == 1 {
-                    return Err(ESCAPES.into());
-                }
-                held.pop();
-                local = dirname(&local);
-                continue;
-            }
-            list(&local)?;
-            let at = held.last().expect("the root is held");
-            let os = to_os(&name);
-            let leaf = todo.is_empty();
-            let reached = join(&local, &name);
-            if leaf && last == Last::Entry {
-                return Ok((held.pop().unwrap(), Some(name), reached));
-            }
-            let target = if leaf && matches!(last, Last::Referent | Last::Creatable) {
-                let link = match fstatat(at, os.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW) {
-                    Ok(info) => Stat(info).is_link(),
-                    Err(Errno::ENOENT) if last == Last::Creatable => false,
-                    Err(errno) => return Err(errno.into()),
-                };
-                if !link {
-                    return Ok((held.pop().unwrap(), Some(name), reached));
-                }
-                readlinkat(at, os.as_os_str())?
-            } else {
-                match directory(at, &os, last == Last::MakeDirs) {
-                    Ok(fd) => {
-                        local = reached;
-                        held.push(fd);
-                        continue;
-                    }
-                    Err(Errno::ELOOP | Errno::ENOTDIR) => {
-                        readlinkat(at, os.as_os_str()).map_err(|errno| {
-                            if errno == Errno::EINVAL {
-                                Errno::ENOTDIR
-                            } else {
-                                errno
-                            }
-                        })?
-                    }
-                    Err(errno) => return Err(errno.into()),
-                }
-            };
-            links += 1;
-            if links > MAX_LINK_HOPS {
-                return Err(Errno::ELOOP.into());
-            }
-            let target = from_os(&target);
-            let ahead = if target.starts_with('/') {
-                held.truncate(1);
-                local.clone_from(&root);
-                self.below(&target)?
-            } else {
-                components(&target).map(str::to_owned).collect()
-            };
-            for one in ahead.into_iter().rev() {
-                todo.push_front(one);
-            }
-        }
-        Ok((held.pop().unwrap(), None, local))
-    }
-
     /// The directory holding the entry `path` names, and the entry's name. `EINVAL` for a path
     /// naming a directory reached as such, the root among them.
     fn entry(&self, path: &str) -> io::Result<(OwnedFd, OsString)> {
@@ -216,7 +30,7 @@ impl Root {
 
     /// Whether the root holds nothing.
     pub(super) fn is_empty(&self) -> io::Result<bool> {
-        Ok(entries(&self.fd)?.next().transpose()?.is_none())
+        Ok(entries(self.fd())?.next().transpose()?.is_none())
     }
 
     /// What `path` is, a link being itself (`lstat`).
@@ -327,42 +141,6 @@ impl Root {
     }
 }
 
-/// What one entry of the mirror is, as `lstat` or `fstat` says.
-#[derive(Clone, Copy)]
-pub(super) struct Stat(FileStat);
-
-// `mode_t` is narrower than `u32` on some systems, and `off_t` and `time_t` are aliases.
-#[allow(clippy::unnecessary_cast)]
-impl Stat {
-    fn kind(&self) -> libc::mode_t {
-        self.0.st_mode & libc::S_IFMT
-    }
-
-    pub(super) fn is_dir(&self) -> bool {
-        self.kind() == libc::S_IFDIR
-    }
-
-    pub(super) fn is_file(&self) -> bool {
-        self.kind() == libc::S_IFREG
-    }
-
-    pub(super) fn is_link(&self) -> bool {
-        self.kind() == libc::S_IFLNK
-    }
-
-    pub(super) fn size(&self) -> i64 {
-        self.0.st_size as i64
-    }
-
-    pub(super) fn mode(&self) -> u32 {
-        self.0.st_mode as u32
-    }
-
-    pub(super) fn mtime_ns(&self) -> i64 {
-        self.0.st_mtime as i64 * 1_000_000_000 + self.0.st_mtime_nsec as i64
-    }
-}
-
 /// A new file `name` in the directory `at`, made only where nothing is, readable by this user
 /// alone until it is settled.
 fn made(at: &OwnedFd, name: &OsStr) -> io::Result<File> {
@@ -385,52 +163,6 @@ fn settled(file: &File, mode: u32, mtime_ns: i64) -> io::Result<Stat> {
     );
     futimens(file, &at, &at)?;
     Ok(Stat(fstat(file)?))
-}
-
-/// A directory stream, closed with the descriptor it took as it is dropped.
-struct Stream(*mut libc::DIR);
-
-impl Drop for Stream {
-    fn drop(&mut self) {
-        // SAFETY: the stream was opened by `fdopendir` and is closed once, here.
-        unsafe { libc::closedir(self.0) };
-    }
-}
-
-/// The names in the directory open at `dir`, but `.` and `..`.
-fn entries(dir: &OwnedFd) -> io::Result<Stream> {
-    let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC;
-    let fd = openat(dir, ".", flags, Mode::empty())?;
-    // SAFETY: `fd` is open. A stream made takes it over; where none is, `fd` still owns it.
-    let stream = unsafe { libc::fdopendir(fd.as_raw_fd()) };
-    if stream.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    let _ = fd.into_raw_fd();
-    Ok(Stream(stream))
-}
-
-impl Iterator for Stream {
-    type Item = io::Result<OsString>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            Errno::clear();
-            // SAFETY: the stream is open, and each entry is read before the next call.
-            let entry = unsafe { libc::readdir(self.0) };
-            if entry.is_null() {
-                return match Errno::last_raw() {
-                    0 => None,
-                    errno => Some(Err(io::Error::from_raw_os_error(errno))),
-                };
-            }
-            // SAFETY: an entry's `d_name` is a name ending in NUL, within the entry.
-            let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes();
-            if name != b"." && name != b".." {
-                return Some(Ok(OsStr::from_bytes(name).to_owned()));
-            }
-        }
-    }
 }
 
 /// Removes the entry `name` of the directory open at `at`, a directory with everything in it,

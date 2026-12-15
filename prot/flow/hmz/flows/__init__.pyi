@@ -1029,7 +1029,10 @@ class Permission:
     harness its own state, sign-in and temporary files, and where `.` is writable also
     `/tmp`, `/var/tmp` and `$TMPDIR`; between such a grant and a rule the deeper path
     decides, and for one path the more permissive. A session never runs wider than
-    its permission: one that cannot be held to it raises `HarnessSandboxed`.
+    its permission: one that cannot be held to it raises `HarnessSandboxed`. Under
+    Landlock on Linux, metadata is not held: a path the session may not write can
+    still have its mode, owner, times and extended attributes changed, and one it may
+    not reach its metadata read, as far as the harness user may.
 
     Raises:
         ValueError: `preset` is not in `PRESETS`.

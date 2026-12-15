@@ -226,7 +226,7 @@ class Accounts:
         """Whether what one backend said it runs as one account is too old to go on offering.
 
         True for one never asked, and for one asked longer ago than
-        :data:`hmz.coganchor.models.STALE`: what to ask again, unprompted, where asking is
+        :data:`hmz.model.accounts.STALE`: what to ask again, unprompted, where asking is
         cheap to wait for.
         """
         from hmz.coganchor import models

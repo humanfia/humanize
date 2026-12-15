@@ -21,7 +21,7 @@ Agents do not wait for your approval before editing a file or running a command.
 | **Edit this folder** | `workspace-write` | everything | the folder it works in, and the temporary directories |
 | **Full access** | `danger-full-access` | everything | anything your user account may change |
 
-**Edit this folder** is the default for every chat and role. At **Read only**, the agent can still run commands, but every write to a file is refused, so a command that has to write files, such as a build, fails.
+**Edit this folder** is the default for every chat and role. At **Read only**, the agent can still run commands, but every write to a file is refused, so a command that has to write files, such as a build, fails. On Linux under Landlock, the agent can still change the metadata of a file it may only read or not reach, such as its mode or times: see [What the fence holds](/user/sandbox#what-the-fence-holds).
 
 ## Set a chat's permission
 
@@ -71,7 +71,7 @@ class Reviewer(Agent):
     permission = Permission("read-only", network=False, granular=(deny("~/.ssh"),))
 ```
 
-- **Path rules.** `allow(path)` grants read and write access to a path and everything under it. `read_only(path)` grants read access. `deny(path)` blocks all access. Paths must start with `.` (the working folder), `~` (your home directory) or `/`. The last matching rule wins.
+- **Path rules.** `allow(path)` grants read and write access to a path and everything under it. `read_only(path)` grants read access. `deny(path)` blocks all access, except that under Landlock on Linux its metadata can still be read and changed: see [What the fence holds](/user/sandbox#what-the-fence-holds). Paths must start with `.` (the working folder), `~` (your home directory) or `/`. The last matching rule wins.
 - **`network=False`.** The agent can reach only its model and sign-in hosts. Its built-in web search is also disabled when the CLI supports it.
 
 In the app, point at a role's name on the **New epic** page to see what the flow grants it, for example `read-only · goes online`. The flow's page under **Flows** shows the same line under each role.

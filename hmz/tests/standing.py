@@ -13,7 +13,8 @@ import io
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from hmz.coganchor import binary, controller, fence, transport
+from hmz.coganchor import binary, controller, fence
+from hmz.reach import ssh
 from tests.homes import setting
 
 if TYPE_CHECKING:
@@ -257,7 +258,7 @@ def offline(stand_in: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def ssh_config(argv: list[str], **_: object) -> bytes:
         return f"hostname {argv[-1]}\ncontrolmaster false\n".encode()
 
-    monkeypatch.setattr(transport, "check_output", ssh_config)
+    monkeypatch.setattr(ssh, "check_output", ssh_config)
     coganchor(stand_in)
     fences_hold(monkeypatch)
     turns_are_processes(monkeypatch)

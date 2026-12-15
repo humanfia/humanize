@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from hmz import machine
+from hmz.places import machine
 from hmz.runtime import Holding
 from hmz.runtime.flowing import FakeOutworlder
 from hmz.sdk import Hmz, Refused

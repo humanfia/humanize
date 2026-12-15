@@ -12,12 +12,10 @@ import asyncio
 import contextlib
 import json
 import os
-import shutil
 import signal
 import tarfile
 import threading
 import tomllib
-from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
@@ -25,9 +23,9 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 from textual.widgets import OptionList
 
-from hmz import config, where
-from hmz.coganchor.machines import sshconfig
+from hmz import where
 from hmz.model import machines
+from hmz.places import config
 from hmz.reach import link
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic
@@ -652,18 +650,12 @@ async def test_another_daemons_epics_left_while_they_are_read_have_nothing_to_sh
 def ssh_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> None:
     """The stand-in `claude` here, and an ssh config in the test's own home naming two hosts."""
     del asking
-    if shutil.which("ssh") is None:
-        pytest.skip("needs ssh -G")
     stand_in(tmp_path, monkeypatch)
     at = Path.home() / ".ssh" / "config"
     at.parent.mkdir(parents=True, exist_ok=True)
     at.write_text(
         "Host gpu\n  HostName gpu.example\n  User me\n  Port 2222\n"
         "Host box\n  HostName box.example\n"
-    )
-    # `ssh -G` reads the home of the account, not `HOME`: told the test's config instead.
-    monkeypatch.setattr(
-        sshconfig, "resolve", partial(sshconfig.resolve, flags=("-F", str(at)))
     )
 
 

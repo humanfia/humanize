@@ -12,17 +12,17 @@ how much of it a commit gets:
 | --- | --- | --- |
 | `pr.yml` | every push to a pull request, and again in the merge queue | on Linux alone, only the jobs the change could alter. **`merge-ready`** is the one check that gates a merge |
 | `check.yml` | a push to `main` or a `release/**` branch; by hand on any branch | everything, on Linux and macOS, whatever changed. A newer push to the branch cancels the run before it |
-| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published |
+| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published, once `check.yml` has passed for `main` and for the tagged commit |
 
 | Job | Runs | In `pr.yml` when the change touched |
 | --- | --- | --- |
 | `plan` | decides what the rest runs | always |
 | `static` | every pre-commit hook, the specs of `prot/` through their validators, then the wheel and sdist built with the page copied in, as a release builds them, and checked with `twine` | always |
-| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `hmz/tests/integration/test_<topic>_*.py`. Three shards a system: `anchor`; `tui core web reach`; `unit agents daemon` | that package, or what that topic's tests import |
+| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `hmz/tests/integration/test_<topic>_*.py`. Four shards a system, which `.github/test-shards.yml` lays out by the time of each suite | that package, or what that topic's tests import |
 | `js` | the page's modules, by `node --test` | `web/static/`, or the page's tests in `web/tests/` |
 | `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `pnpm-lock.yaml` |
 | `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, or the workspace's `Cargo.toml` or `Cargo.lock` |
-| `landlock (<kernel>)` | the real Landlock ABI and its path, TCP, signal and abstract Unix socket behaviour in QEMU, on Linux 5.15, 6.8, 6.10 and 6.12 | never: full runs only |
+| `landlock (<kernel>)` | the real Landlock ABI in QEMU: on Linux 5.15 that a fence on paths is refused; on 6.8, 6.10 and 6.12 its path (truncation included), TCP, signal and abstract Unix socket behaviour | never: full runs only |
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | never: full runs only |
 
 In `pr.yml`, `plan` reads the filters written in `suite.yml`: a job runs only where the change
@@ -45,6 +45,9 @@ gh workflow run check.yml --ref <branch>
 ```
 
 A red `check.yml` on `main` is fixed by the next pull request, before anything else merges.
+`alert.yml` opens an issue when the newest `check.yml` run on `main` fails, a job never got a
+runner (re-run it), or the run is cancelled, such as by a job's time limit; when that run passes it
+closes the issue. Only the newest run speaks: one a newer push cancelled stays silent.
 
 ## Caches
 

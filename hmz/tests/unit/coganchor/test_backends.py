@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from hmz.coganchor import backends, settings
+from hmz import settings
+from hmz.coganchor import backends
 from hmz.coganchor.backends import Profile
 from hmz.model.accounts import AUTO, Asked, Model, Way
 

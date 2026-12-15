@@ -27,7 +27,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from hmz import cache
+from hmz.places import cache
 from hmz.runtime.flowing.manifest import (
     EnvDriver,
     ManifestError,
@@ -164,6 +164,7 @@ def got(where: Source, base: Path) -> tuple[Path, str]:
             raise ValueError(f"{where.path} climbs out of {where.url}")
         commit = checkout.name
     elif where.kind == "archive":
+        from hmz.model.verses import downloaded
         from hmz.runtime.flowing import verses as fetching
 
         held = (
@@ -171,7 +172,7 @@ def got(where: Source, base: Path) -> tuple[Path, str]:
             / "envdrivers"
             / ".downloads"
             / hashlib.blake2b(where.url.encode(), digest_size=8).hexdigest()
-            / fetching.downloaded(where.url)
+            / downloaded(where.url)
         )
         fetching.download(where.url, held)
     else:

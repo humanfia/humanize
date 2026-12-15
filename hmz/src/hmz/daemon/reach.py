@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING, Any, cast
 import yaml
 
 from hmz import where
-from hmz.coganchor import unix
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -459,7 +458,7 @@ class Conversations:
     @functools.cached_property
     def at(self) -> Path:
         """`<data>/ai/<machine>/`, which holds them, and is the workspace of a `daemon` scope."""
-        from hmz import data
+        from hmz.places import data
         from hmz.trust.machine import machine_id
 
         return data() / "ai" / machine_id()
@@ -587,6 +586,7 @@ class Links:
         Raises:
           RpcError: 404 for a slot of no conversation of that workspace.
         """
+        from hmz.reach import unix
         from hmz.rpc import Code, RpcError
 
         conversation = self.kept.of(slot)

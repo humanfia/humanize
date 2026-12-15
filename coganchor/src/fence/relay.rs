@@ -1,4 +1,6 @@
-//! Carrying loopback across the edge of a network namespace bubblewrap made.
+//! PID 1 in a bubblewrap fence. The relay closes inherited mount descriptors, passes
+//! signals to the program, collects orphans and exits with the program. When the
+//! network is cut it also carries loopback across the network namespace.
 //!
 //! A fence that cuts the network under bubblewrap puts the program in a network namespace of
 //! its own, whose loopback reaches nothing outside it. Two things still have to cross that
@@ -240,20 +242,62 @@ pub fn inside(directory: &str) -> io::Result<Vec<Bridge>> {
         .collect())
 }
 
-/// `coganchor internal fence --relay`: carries loopback across the namespace's edge through
-/// `directory`, and runs the program inside it. Its status; 126 where the bridges could not be
-/// made and the program never ran, 127 where it could not be run.
-pub fn main(directory: &str, argv: &[OsString]) -> i32 {
-    // It goes when bubblewrap does, which goes when the wrapper does. Said again here, though
-    // `--die-with-parent` said it before bubblewrap became this: becoming a program under
-    // another AppArmor profile, as Ubuntu's for `bwrap` makes of it, forgets it was said.
-    // SAFETY: integer arguments only.
-    #[cfg(target_os = "linux")]
+/// Snapshot the inherited descriptors, dropping the directory iterator before closing any.
+#[cfg(target_os = "linux")]
+fn descriptors() -> io::Result<Vec<libc::c_int>> {
+    std::fs::read_dir("/proc/self/fd")?
+        .map(|entry| {
+            entry?
+                .file_name()
+                .to_string_lossy()
+                .parse()
+                .map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))
+        })
+        .collect()
+}
+
+/// Start as PID 1, before opening any sockets or starting any threads.
+#[cfg(target_os = "linux")]
+fn init() -> io::Result<()> {
+    // bubblewrap passes the descriptors it mounted from on to us. Close them before
+    // anything else runs, so none is left in /proc/1/fd.
+    // SAFETY: only inherited descriptors above standard error are open at this point.
     unsafe {
-        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0)
-    };
-    let bridges = match inside(directory) {
-        Ok(bridges) => bridges,
+        if libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32) != 0 {
+            if let Ok(open) = descriptors() {
+                for fd in open.into_iter().filter(|&fd| fd > libc::STDERR_FILENO) {
+                    libc::close(fd);
+                }
+            } else {
+                // A path-by-path fence can hide /proc entirely.
+                let limit = libc::sysconf(libc::_SC_OPEN_MAX);
+                if limit < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                for fd in 3..limit {
+                    libc::close(fd as libc::c_int);
+                }
+            }
+        }
+        // Changing AppArmor profiles on exec can clear bubblewrap's --die-with-parent.
+        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+/// `coganchor internal fence --relay`: reap orphans and forward signals inside the
+/// namespace. Its exit takes every remaining process with it. Where the network is cut,
+/// also carry loopback across the namespace's edge through `directory`.
+pub fn main(directory: Option<&str>, argv: &[OsString]) -> i32 {
+    #[cfg(target_os = "linux")]
+    if let Err(why) = init() {
+        eprintln!("hmz internal fence: cannot start the relay: {why}");
+        return exit::UNFENCED;
+    }
+    let bridges = match directory.map(inside).transpose() {
+        Ok(bridges) => bridges.unwrap_or_default(),
         Err(why) => {
             eprintln!("hmz internal fence: cannot relay loopback: {why}");
             return exit::UNFENCED;
@@ -261,29 +305,24 @@ pub fn main(directory: &str, argv: &[OsString]) -> i32 {
     };
     let mut program = std::process::Command::new(&argv[0]);
     program.args(&argv[1..]);
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::process::CommandExt;
-        // SAFETY: getpid has no preconditions.
-        let relay = unsafe { libc::getpid() };
-        // SAFETY: the closure makes two system calls with integer arguments and allocates
-        // nothing where all went well, which is all a forked child may do.
-        unsafe {
-            program.pre_exec(move || {
-                // It goes when the relay does, as the relay goes when the wrapper does:
-                // bubblewrap's `--die-with-parent` reaches the relay and no further.
-                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0 {
-                    return Err(io::Error::last_os_error());
-                }
-                if libc::getppid() != relay {
-                    return Err(io::Error::from_raw_os_error(libc::ESRCH));
-                }
-                Ok(())
-            });
-        }
+    use nix::sys::signal::SigSet;
+    use std::os::unix::process::CommandExt;
+    // The relay keeps setup signals pending until it can forward them. The child
+    // must start with them unblocked even if it inherits the relay's mask.
+    // SAFETY: pthread_sigmask is async-signal-safe.
+    unsafe {
+        program.pre_exec(|| SigSet::empty().thread_set_mask().map_err(io::Error::from));
+    }
+    // A signal sent during setup missed the program's process group. Cancel
+    // before starting it, while the relay still has those signals blocked.
+    if let Some(signal) = crate::fence::wrap::pending_stop() {
+        return crate::fence::seat::Ended::Signal(signal as i32).status();
     }
     let status = match program.spawn() {
-        Ok(child) => crate::fence::wrap::waited(child.id() as libc::pid_t),
+        Ok(child) => {
+            let pid = child.id() as libc::pid_t;
+            crate::fence::wrap::waited_aimed(pid, pid, Some(SigSet::empty()))
+        }
         Err(why) => {
             eprintln!(
                 "hmz internal fence: cannot run {}: {why}",

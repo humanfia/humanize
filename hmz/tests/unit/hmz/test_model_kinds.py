@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from hmz.model.kinds import EnvDriverKind, HarnessKind
+from hmz.model.kinds import EnvDriverKind, HarnessKind, where
 
 # ---------------------------------------------------------------------------- HarnessKind
 
@@ -91,3 +91,16 @@ def test_any_id_a_driver_package_may_have_is_a_driver(name: str) -> None:
 def test_what_no_driver_may_be_called_is_refused(name: str) -> None:
     with pytest.raises(ValueError, match="not an env driver id"):
         EnvDriverKind(name)
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (("local", "", "/x"), "local/x"),
+        (("ssh", "[h]", "~/r"), "ssh@[h]/~/r"),
+        (("docker", "box", ""), "docker@box"),
+        (("docker", "", ""), "docker"),
+    ],
+)
+def test_where_spells_a_place(args: tuple[str, str, str], expected: str) -> None:
+    assert where(*args) == expected

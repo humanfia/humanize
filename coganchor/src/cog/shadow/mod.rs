@@ -40,17 +40,14 @@ use crate::cog::statepaths::{join, normpath};
 use crate::proto::json::from_os;
 use crate::proto::{Meta, Op, RemoteError};
 
-pub use beneath::Root;
+pub use crate::beneath::Root;
 pub use registry::{REGISTRY_DIR, UNMIRRORED};
 
-use beneath::{Last, escapes};
+use crate::beneath::{Last, escapes};
 use ledger::Ledger;
 
 /// What a fetch is written to beside its file before it is moved over it (`_FETCH_SUFFIX`).
 pub const FETCH_SUFFIX: &str = ".hmz-fetch";
-
-/// Bound on symlink chasing, matching the kernel's own `ELOOP` limit (`_MAX_LINK_HOPS`).
-const MAX_LINK_HOPS: usize = 40;
 
 /// The calls the tree makes of the target: [`RemoteClient`]'s, behind a trait a test fakes.
 trait Remote: Send + Sync {
@@ -185,6 +182,20 @@ struct State {
     ledger: Option<Ledger>,
 }
 
+impl Root {
+    /// Makes `local` a directory beneath this root and returns it held open.
+    pub(super) fn make_directory(&self, local: &Path) -> io::Result<OwnedFd> {
+        let local = from_path(local);
+        self.make_dirs(&local).map_err(|why| {
+            if escapes(&why) {
+                io::Error::other(format!("{local} leads out of the mirror"))
+            } else {
+                why
+            }
+        })
+    }
+}
+
 /// The mirror one turn works in.
 pub struct ShadowTree {
     remote: Arc<dyn Remote>,
@@ -269,14 +280,7 @@ impl ShadowTree {
     /// it held open: the one an agent is started in, made before anything may be asked, and
     /// entered by its descriptor. Never out of the mirror.
     pub fn make_directory(&self, local: &Path) -> io::Result<OwnedFd> {
-        let local = from_path(local);
-        self.root.make_dirs(&local).map_err(|why| {
-            if escapes(&why) {
-                io::Error::other(format!("{local} leads out of the mirror"))
-            } else {
-                why
-            }
-        })
+        self.root.make_directory(local)
     }
 
     /// Returns the followed name. Only creation may accept an absent final entry.
@@ -971,13 +975,6 @@ fn local_error(why: &io::Error, path: &str) -> RemoteError {
 /// A path as the wire spells it.
 fn from_path(path: &Path) -> String {
     from_os(path.as_os_str())
-}
-
-/// `os.path.dirname`: everything before the last `/`, less trailing slashes unless that is all.
-fn dirname(path: &str) -> String {
-    let head = &path[..path.rfind('/').map_or(0, |at| at + 1)];
-    let trimmed = head.trim_end_matches('/');
-    if trimmed.is_empty() { head } else { trimmed }.to_owned()
 }
 
 /// Guards and records a mirror directory: refuses one holding files that was never a mirror,

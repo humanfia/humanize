@@ -26,8 +26,7 @@ import psutil
 import pytest
 
 import hmz
-from hmz import state
-from hmz.coganchor import settings
+from hmz import settings
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.flows import (
     CPUEnvMixin,
@@ -43,6 +42,7 @@ from hmz.flows import (
     ResourceUnmet,
     ShellEnvMixin,
 )
+from hmz.places import state
 from hmz.runtime.envdriving import loaded
 from hmz.runtime.envdriving.finding import named
 from hmz.runtime.envdriving.hosting import hosted

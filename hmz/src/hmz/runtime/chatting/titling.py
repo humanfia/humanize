@@ -47,7 +47,7 @@ _LABEL = re.compile("^title\\s*[:\uff1a]\\s*", re.IGNORECASE)
 
 def wanted() -> bool:
     """Whether titles are generated on this machine: unless the setting `chat.titles` is `false`."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     return settings.switch(*TITLES, otherwise=True)
 

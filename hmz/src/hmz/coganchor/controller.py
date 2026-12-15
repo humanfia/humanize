@@ -35,7 +35,7 @@ import time
 import weakref
 from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, Self, cast
 
-from hmz.rpc.errors import Closed, RpcError
+from hmz.rpc.errors import Closed, Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -67,7 +67,7 @@ __all__ = [
 ]
 
 #: The controller protocol version this side speaks, said in `session.hello`.
-PROTOCOL = "2.0.0"
+PROTOCOL = "2.1.0"
 
 #: What a client of the controller is.
 type Kind = Literal["daemon", "worker", "cli"]
@@ -140,7 +140,7 @@ def ensure(mdir: Path | None = None) -> Path:
     no failure either: that one is the controller.
 
     Args:
-      mdir: The machine directory, or None for this user's (:func:`hmz.machine`).
+      mdir: The machine directory, or None for this user's (:func:`hmz.places.machine`).
 
     Returns:
       The socket it listens on.
@@ -157,7 +157,7 @@ def ensure(mdir: Path | None = None) -> Path:
 
 
 def _machine() -> Path:
-    from hmz import machine
+    from hmz.places import machine
 
     return machine()
 
@@ -171,13 +171,13 @@ def _starts(at: Path, sock: Path, record: Path) -> None:
     """
     import json
 
-    from hmz.coganchor import binary, settings
+    from hmz import settings
+    from hmz.coganchor import binary
+    from hmz.reach import ssh
 
     servers = settings.read().get("ice_servers")
     told = json.dumps({"ice_servers": servers if isinstance(servers, list) else []})
-    line = binary.controller(
-        sock, record, ssh_reuse=settings.switch("ssh_reuse", otherwise=True)
-    )
+    line = binary.controller(sock, record, ssh_reuse=ssh.reused())
     log_at = at / LOG
     try:
         offset = log_at.stat().st_size
@@ -259,7 +259,7 @@ def _dials(mdir: Path | None) -> Dial:
     def dial(told: Callable[[_Told], None]) -> _Peer:
         import socket
 
-        from hmz.coganchor import unix
+        from hmz.reach import unix
         from hmz.rpc.peer import Peer
         from hmz.rpc.pipe import SocketPipe
 
@@ -297,9 +297,50 @@ def connect(kind: Kind, *, name: str = "hmz", mdir: Path | None = None) -> Contr
 
     Raises:
       OSError: If the controller could not be started or reached.
-      RpcError: If it refused the session: 426 for another protocol.
+      RpcError: If it refused the session: 426 for another protocol, naming the controller
+        to stop, which another Humanize started.
     """
-    return Controller(_dials(mdir), kind=kind, name=name)
+    at = mdir if mdir is not None else _machine()
+    return Controller(_dials(at), kind=kind, name=name, mdir=at)
+
+
+def _another(refused: RpcError, at: Path | None) -> RpcError:
+    """A refusal by the controller of another Humanize, saying what to do about it.
+
+    Never a controller started beside it instead: it holds the record, and so is this
+    machine's controller until it ends. Its pid is named to stop only where the record in `at`
+    says a positive one, and says the protocol the refusal does: never another process's.
+    """
+    import json
+
+    data = refused.data if isinstance(refused.data, dict) else {}
+    theirs = data.get("protocol")
+    said: object = None
+    if at is not None:
+        with contextlib.suppress(OSError, ValueError):
+            said = json.loads((at / RECORD).read_text())
+    record = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
+    pid = record.get("pid")
+    named = (
+        isinstance(pid, int)
+        and not isinstance(pid, bool)
+        and pid > 0
+        and isinstance(theirs, str)
+        and record.get("protocol") == theirs
+    )
+    speaks = f"protocol {theirs}" if isinstance(theirs, str) else "another protocol"
+    who = f" (pid {pid})" if named else ""
+    then = (
+        f"Let that Humanize's runs end, then stop it with `kill {pid}` and try again."
+        if named
+        else "Try again once that Humanize's runs have ended and its controller has stopped."
+    )
+    return RpcError(
+        refused.code,
+        f"This machine's coganchor controller{who} speaks {speaks}, which this Humanize, "
+        f"speaking {PROTOCOL}, cannot use: another Humanize started it. {then}",
+        refused.data,
+    )
 
 
 #: The name of the thread that reads a session's answers and notifications.
@@ -370,11 +411,17 @@ class Controller:
       dial: What opens a session (:func:`connect` gives the one to this machine's controller).
       kind: What this client is.
       name: The client's name.
+      mdir: The machine directory whose record names the controller, for a refusal to say
+        which process to stop; None to say none.
     """
 
-    def __init__(self, dial: Dial, *, kind: Kind, name: str = "hmz") -> None:
+    def __init__(
+        self, dial: Dial, *, kind: Kind, name: str = "hmz", mdir: Path | None = None
+    ) -> None:
         self._dial = dial
         self._client = {"name": name, "kind": kind}
+        #: The machine directory whose record names the controller, said in a refusal.
+        self._mdir = mdir
         self._lock = threading.RLock()
         #: Set once :meth:`close` is called: no session is opened again after it.
         self._ended = False
@@ -404,6 +451,11 @@ class Controller:
                 {"protocol": PROTOCOL, "client": self._client},
                 timeout=_PATIENCE,
             )
+        except RpcError as refused:
+            peer.close()
+            if refused.code == Code.PROTOCOL_MISMATCH:
+                raise _another(refused, self._mdir) from refused
+            raise
         except BaseException:
             peer.close()
             raise

@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz.coganchor import backends, nous, prices, settings
+from hmz import settings
+from hmz.coganchor import backends, nous, prices
 from hmz.coganchor.nous import Run, Wait
 from hmz.model.nous import (
     ANY,

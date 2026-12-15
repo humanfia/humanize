@@ -11087,7 +11087,7 @@ class Placing(Form[str]):
         one, for a driver that has one here as for `local`; and a machine nobody saved goes
         in the brackets `-e` takes one in, however it came to be in the row.
         """
-        from hmz.runtime.flowing.specs import where
+        from hmz.model.kinds import where
 
         driver, provider, workdir = (
             self._typed_in.get(one, "").strip()
@@ -12233,7 +12233,7 @@ _MODE, _ROUTES, _SECRET = "mode", "routes", "secret"
 
 def _aliases() -> list[str]:
     """Every host of the ssh config, or none where it cannot be read."""
-    from hmz.coganchor.machines import sshconfig
+    from hmz.reach import sshconfig
 
     try:
         return sshconfig.aliases()

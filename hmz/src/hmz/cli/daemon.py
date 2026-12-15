@@ -245,7 +245,7 @@ def _service(*, install: bool) -> int:
         print(f"hmz: no service is installed at {at}", file=sys.stderr)
         return 1
     if install:
-        from hmz import location_environment
+        from hmz.places import location_environment
 
         try:
             definition = render(_hmz(), location_environment())
