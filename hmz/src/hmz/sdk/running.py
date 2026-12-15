@@ -1,19 +1,18 @@
 """Making, running and following an epic through a daemon, as a program of the SDK does.
 
-:class:`Hmz` is the workspace with everything :class:`hmz.runtime.Hmz` offers, its epics run
-by a daemon rather than in the calling process: this machine's,
-where every role is given as a spec, and a private daemon of the program's own where any is a
-driver object (:mod:`hmz.daemon.faking`, handed off to by name the first time one is given, and
-shipped with the daemon of hmz). :meth:`Hmz.runner` has the daemon check the epic,
-and :class:`Run` is that epic held on a new exec slot of the workspace and followed by one
-epic subscription of a :class:`hmz.sdk.client.Client` of its own.
+:class:`Hmz` is a workspace as a program outside Humanize holds it: a client of this machine's
+daemon, which keeps its stores, and whose epics are run by a daemon rather than in the calling
+process: this machine's, where every role is given as a spec, and a private daemon of the
+program's own where any is a driver object (:mod:`hmz.daemon.faking`, handed off to by name
+the first time one is given, and shipped with the daemon of hmz). :meth:`Hmz.runner` has the
+daemon check the epic, and :class:`Run` is that epic held on a new exec slot of the workspace
+and followed by one epic subscription of a :class:`hmz.sdk.client.Client` of its own.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import functools
 import importlib
 import json
 import os
@@ -22,18 +21,18 @@ import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from hmz.model import Refused
-from hmz.runtime import Hmz as Workspace
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
-    from pathlib import Path
 
     from hmz.flows import Budget, Flow, FlowParams, Usage
     from hmz.model.kinds import AgentSpec, EnvSpec
+    from hmz.reach.daemons import Daemons
     from hmz.rpc import Pipe
     from hmz.runtime.flowing import AgentDriver, EnvDriver, OutworlderDriver
     from hmz.sdk.accounts import Accounts
@@ -331,8 +330,6 @@ def located(flow: object) -> str:
                 f"{flow.__name__} is not imported from a file a daemon can load"
             )
         return where
-    from pathlib import Path
-
     from hmz.runtime.flowing.engine import FlowImpl
     from hmz.runtime.flowing.loading import home_of
     from hmz.runtime.flowing.manifest import Flow, ManifestError, read
@@ -441,100 +438,134 @@ def checked(
     return runner
 
 
-class Hmz(Workspace):
-    """One workspace, and everything Humanize can be asked to do in it, through a daemon."""
+class Hmz:
+    """One workspace, and everything Humanize can be asked to do in it, through a daemon.
 
-    @functools.cached_property
-    def epics(self) -> Epics:  # pyright: ignore[reportIncompatibleMethodOverride]
+    Each store is made the first time it is asked for, and is the same one after.
+    """
+
+    def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None:
+        """Holds the workspace, and nothing else until something is asked of it.
+
+        Args:
+          workspace: The project directory this is about, or None for wherever the program
+            is run. Kept exactly as it was given: a workspace nobody named follows a program
+            that changes directory, and one that was named is the directory it named, spelled
+            the way it was named.
+        """
+        self._workspace = workspace
+        self._epics: Epics | None = None
+        self._backups: Backups | None = None
+        self._env_drivers: EnvDrivers | None = None
+        self._harness_drivers: HarnessDrivers | None = None
+        self._flows: SdkFlows | None = None
+        self._settings: Settings | None = None
+        self._nous: NousBook | None = None
+        self._accounts: Accounts | None = None
+        self._runtimes: Runtimes | None = None
+        self._daemons: Daemons | None = None
+
+    @property
+    def workspace(self) -> Path:
+        """The project directory this is about."""
+        return Path(self._workspace) if self._workspace is not None else Path.cwd()
+
+    @property
+    def epics(self) -> Epics:
         """The epics of this workspace, as this machine's daemon holds them."""
-        from hmz.sdk.epics import Epics
+        if self._epics is None:
+            from hmz.sdk.epics import Epics
 
-        return Epics(self._workspace)
+            self._epics = Epics(self._workspace)
+        return self._epics
 
-    @functools.cached_property
-    def backups(self) -> Backups:  # pyright: ignore[reportIncompatibleMethodOverride]
+    @property
+    def backups(self) -> Backups:
         """This machine's daemon's backup targets, and backing its epics up by hand."""
-        from hmz.sdk.epics import Backups
+        if self._backups is None:
+            from hmz.sdk.epics import Backups
 
-        return Backups()
+            self._backups = Backups()
+        return self._backups
 
-    @functools.cached_property
+    @property
     def env_drivers(self) -> EnvDrivers:
         """The env drivers of this workspace and this machine, as the daemon finds them."""
-        from hmz.sdk.envdrivers import EnvDrivers
+        if self._env_drivers is None:
+            from hmz.sdk.envdrivers import EnvDrivers
 
-        return EnvDrivers(self._workspace)
+            self._env_drivers = EnvDrivers(self._workspace)
+        return self._env_drivers
 
-    @functools.cached_property
+    @property
     def harness_drivers(self) -> HarnessDrivers:
         """The harness drivers of this workspace and this machine, as the daemon finds them."""
-        from hmz.sdk.harnessdrivers import HarnessDrivers
+        if self._harness_drivers is None:
+            from hmz.sdk.harnessdrivers import HarnessDrivers
 
-        return HarnessDrivers(self._workspace)
-
-    #: The flows on offer, asked of the daemon: made when first asked for.
-    _sdk_flows: SdkFlows | None = None
+            self._harness_drivers = HarnessDrivers(self._workspace)
+        return self._harness_drivers
 
     @property
-    def flows(self) -> SdkFlows:  # pyright: ignore[reportIncompatibleMethodOverride] -- the daemon's
+    def flows(self) -> SdkFlows:
         """The flows on offer here, and the flowverses they come from, as the daemon keeps them."""
-        if self._sdk_flows is None:
+        if self._flows is None:
             from hmz.sdk.flows import Flows
 
-            self._sdk_flows = Flows(self._workspace)
-        return self._sdk_flows
+            self._flows = Flows(self._workspace)
+        return self._flows
 
     @property
-    def verses(self) -> SdkFlowverses:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def verses(self) -> SdkFlowverses:
         """Where flows come from: :attr:`flows`' own."""
         return self.flows.verses
 
-    #: The settings and the nous, each made the first time it is asked for: those of the
-    #: daemon, which the workspace's own of the same names are not.
-    _kept: Settings | None = None
-    _book: NousBook | None = None
-
     @property
-    def settings(self) -> Settings:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def settings(self) -> Settings:
         """The settings of this workspace and of this machine, as the daemon keeps them."""
-        if self._kept is None:
+        if self._settings is None:
             from hmz.sdk.settings import Settings
 
-            self._kept = Settings(self._workspace)
-        return self._kept
+            self._settings = Settings(self._workspace)
+        return self._settings
 
     @property
-    def nous(self) -> NousBook:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def nous(self) -> NousBook:
         """Every nous the daemon has written down, and writing them there."""
-        if self._book is None:
+        if self._nous is None:
             from hmz.sdk.nous import NousBook
 
-            self._book = NousBook()
-        return self._book
-
-    #: The SDK's own accounts and runtimes, each made the first time it is asked for.
-    _sdk_accounts: Accounts | None = None
-    _sdk_runtimes: Runtimes | None = None
+            self._nous = NousBook()
+        return self._nous
 
     @property
-    def accounts(self) -> Accounts:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def accounts(self) -> Accounts:
         """The accounts an agent may be run as, as this machine's daemon holds them."""
-        if self._sdk_accounts is None:
+        if self._accounts is None:
             from hmz.sdk.accounts import Accounts
 
-            self._sdk_accounts = Accounts()
-        return self._sdk_accounts
+            self._accounts = Accounts()
+        return self._accounts
 
     @property
-    def runtimes(self) -> Runtimes:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def runtimes(self) -> Runtimes:
         """The runtimes envs are put on, as this machine's daemon has them written down."""
-        if self._sdk_runtimes is None:
+        if self._runtimes is None:
             from hmz.sdk.runtimes import Runtimes
 
-            self._sdk_runtimes = Runtimes()
-        return self._sdk_runtimes
+            self._runtimes = Runtimes()
+        return self._runtimes
 
-    def installed(self) -> dict[str, tuple[Model, ...]]:  # pyright: ignore[reportIncompatibleMethodOverride]
+    @property
+    def daemons(self) -> Daemons:
+        """The daemons of other machines a program may reach, as they are written down here."""
+        if self._daemons is None:
+            from hmz.reach.daemons import Daemons
+
+            self._daemons = Daemons()
+        return self._daemons
+
+    def installed(self) -> dict[str, tuple[Model, ...]]:
         """The harnesses on the daemon's machine, each as the models it last said it runs.
 
         Returns:
@@ -546,7 +577,7 @@ class Hmz(Workspace):
             for cli, held in _backends().clis.items()
         }
 
-    def installable(self) -> dict[str, tuple[Model, ...]]:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def installable(self) -> dict[str, tuple[Model, ...]]:
         """The optional harnesses on the daemon's machine whose Python extra is not there.
 
         Returns:
@@ -573,6 +604,18 @@ class Hmz(Workspace):
         """
         clis: dict[str, dict[str, Any]] = _backends().answer.get("clis") or {}
         return bool((clis.get(backend) or {}).get("ready"))
+
+    def reports(self) -> bool:
+        """Starts reporting Humanize's own failures, where that has been answered yes.
+
+        Returns:
+          Whether anything is being reported. Nothing is by a machine nobody has been asked
+          on: a program with nobody at a terminal has nobody to ask, and silence is not an
+          answer.
+        """
+        from hmz import telemetry
+
+        return telemetry.start()
 
     def read(self, argv: list[str]) -> Line:
         """Reads an `hmz exec` line: the flow, what each role is given, the params and budget.

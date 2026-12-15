@@ -321,8 +321,6 @@ EDGES: dict[str, set[str]] = {
     # The p2p carrier a route is dialled over, which ships with the network connectors.
     "hmz.reach.daemons": {"hmz.p2p"},
     "hmz.sdk": {
-        # `Hmz`, the runtime's workspace with its epics run by a daemon.
-        "hmz.runtime",
         # A role given as a driver object: the drivers; and `fakes`, the drivers a flow is
         # tested on, and the pools they are handed in.
         "hmz.runtime.flowing",

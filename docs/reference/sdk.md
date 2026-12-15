@@ -34,7 +34,7 @@ For a walkthrough, read [The Python SDK](/builder/sdk) or [Drive Humanize from P
 Module rules:
 
 - `import hmz.sdk` loads nothing else. Each name is imported from its layer on first access.
-- Every name is the underlying layer object, not a wrapper. `hmz.sdk.Hmz` subclasses `hmz.runtime.Hmz`.
+- Every name is the underlying layer object, not a wrapper.
 - Unknown names raise `AttributeError`.
 - `fakes` is an attribute: `from hmz.sdk import fakes` works, while `import hmz.sdk.fakes` raises `ModuleNotFoundError`.
 - Unlisted return types are internal. See [Returned types](#returned-types) for their fields.
