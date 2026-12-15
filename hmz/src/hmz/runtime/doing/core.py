@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from hmz.runtime.doing.runtimes import Runtimes
     from hmz.runtime.flowing import AgentDriver, AgentRole, EnvDriver, OutworlderDriver
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
-    from hmz.runtime.runner import Line, Runner
+    from hmz.runtime.runner import Runner
     from hmz.runtime.settings import Settings
 
 __all__ = ["Hmz", "Holding"]
@@ -233,24 +233,6 @@ class Hmz:
         from hmz import telemetry
 
         return telemetry.start()
-
-    def read(self, argv: list[str]) -> Line:
-        """Reads an `hmz exec` line: the flow, what each role is given, the params and budget.
-
-        Args:
-          argv: The line, as `hmz exec` takes it.
-
-        Returns:
-          The line, read. Nothing is loaded: whether the flow takes what it names is asked
-          of it once it is run.
-
-        Raises:
-          SystemExit: If the line is not one argparse accepts, or an `-a`, `-e` or `-p`
-            on it cannot be read.
-        """
-        from hmz.runtime.runner import read_line
-
-        return read_line(argv)
 
 
 class Holding(Hmz):

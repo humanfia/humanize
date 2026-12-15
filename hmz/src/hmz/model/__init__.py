@@ -30,6 +30,7 @@ __all__ = [
     "SpecError",
     "flag_items",
     "parse_duration",
+    "role_items",
 ]
 
 
@@ -112,6 +113,43 @@ def flag_items(
             if not item.strip():
                 raise refused(f"{flag} {value!r}: an item is empty")
             yield item
+
+
+def role_items(
+    values: Sequence[str], flag: str, refused: type[SpecError]
+) -> list[tuple[str, str]]:
+    """Every item of every occurrence of a flag that gives roles, with its role.
+
+    `-a` and `-e` each give a role what it runs or where it works, as
+    `<role>=<what it is given>`: the role is what comes before the first `=`, spaces aside,
+    where no `[` comes before that `=` -- one after a `[` is what is given's own, as
+    cursor-agent's `g[context=1m]` -- and is given once across every occurrence of the flag.
+    Only that much is read here, which needs nothing of the machine; what each role is given,
+    and an item that gives no role, are its reader's to read.
+
+    Args:
+      values: What each occurrence of the flag was given.
+      flag: The flag, as a refusal names it.
+      refused: What an empty item, or a role given twice, is refused as.
+
+    Returns:
+      Each item's role, "" for one that gives none, and the item, in the order they were
+      written.
+
+    Raises:
+      SpecError: `refused`, for an empty item and for a role given twice.
+    """
+    read: list[tuple[str, str]] = []
+    roles: set[str] = set()
+    for item in flag_items(values, flag, refused):
+        written, given, _ = item.partition("=")
+        role = written.strip() if given and "[" not in written else ""
+        if role in roles:
+            raise refused(f"{flag}: the role {role!r} is given twice")
+        if role:
+            roles.add(role)
+        read.append((role, item))
+    return read
 
 
 #: What each unit of a written duration is, in seconds.
