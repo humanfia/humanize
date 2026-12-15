@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
     from hmz.cli.tree import Call
 
-__all__ = ["COMMANDS", "GROUPS", "REST", "USAGE", "grouped", "top"]
+__all__ = ["COMMANDS", "GROUPS", "REST", "USAGE", "grouped", "reading", "top"]
 
 #: The line `hmz` itself takes.
 USAGE: Final = ("hmz [COMMAND] [ARGS...]", "hmz --version")
@@ -92,13 +92,38 @@ def _about() -> list[str]:
     ]
 
 
+def reading(prefix: str = "") -> str:
+    """The commands that read their own line, as a list in words: `` `run`, `web` and `update` ``.
+
+    Args:
+      prefix: What goes before each name, such as `hmz `.
+    """
+    from hmz.cli import COMMANDS
+
+    own = [f"`{prefix}{name}`" for name in COMMANDS]
+    return f"{', '.join(own[:-1])} and {own[-1]}" if len(own) > 1 else "".join(own)
+
+
 def _shared() -> list[str]:
-    """What is said of `--json` wherever what commands share is said."""
+    """What commands share, wherever it is said: which commands, and what their `--json` is."""
     return [
-        t("With `--json`, a command prints one JSON document on standard output."),
         t(
-            "With `--json`, a command that fails prints one object whose `error` field "
-            "holds a `code` and a `message`."
+            "Every command but {commands} shares these options and exit codes, unless "
+            "its own help says otherwise.",
+            commands=reading(),
+        ),
+        t(
+            "With `--json`, a command prints one JSON document on standard output, or "
+            "one object a line where its help says so."
+        ),
+        t(
+            "With `--json`, a refusal, a daemon not reached or a line found wrong once read "
+            "is one object whose `error` field holds a `code` and a `message`; a command "
+            "that writes to several daemons, given more than one `--daemon`, answers for "
+            "each in `daemons`."
+        ),
+        t(
+            "A line the parser refuses is a usage error on standard error, under `--json` too."
         ),
     ]
 
@@ -133,13 +158,7 @@ def top(*, width: int | None = None, colour: bool | None = None) -> str:
             title, page.listed([(name.ljust(column), said) for name, said in held])
         )
     page.heading(t("Shared conventions"))
-    for said in (
-        t(
-            "Commands share these options and exit codes unless their own help says "
-            "otherwise."
-        ),
-        *_shared(),
-    ):
+    for said in _shared():
         page.says(said, 2)
     shares = _shares()
     page.section(

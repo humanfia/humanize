@@ -74,14 +74,19 @@ Other commands:
   greet  Open
 
 Shared conventions:
-  Commands share these options and exit codes unless their own help says
-  otherwise.
-  With `--json`, a command prints one JSON document on standard output.
-  With `--json`, a command that fails prints one object whose `error` field
-  holds a `code` and a `message`.
+  Every command but `old` shares these options and exit codes, unless its own
+  help says otherwise.
+  With `--json`, a command prints one JSON document on standard output, or one
+  object a line where its help says so.
+  With `--json`, a refusal, a daemon not reached or a line found wrong once read
+  is one object whose `error` field holds a `code` and a `message`; a command
+  that writes to several daemons, given more than one `--daemon`, answers for
+  each in `daemons`.
+  A line the parser refuses is a usage error on standard error, under `--json`
+  too.
 
 Options:
-  --json         print one JSON document instead of text
+  --json         print JSON instead of text
   --daemon NAME  ask the daemon named in the daemon list, or this machine's
                  daemon
   --no-color     print without terminal colours
