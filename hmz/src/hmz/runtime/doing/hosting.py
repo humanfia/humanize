@@ -3348,7 +3348,7 @@ def _recalled(
     Returns:
       The conversation, and whether it is a fork carrying the history.
     """
-    from hmz import scratch as made
+    from hmz.places import scratch as made
 
     scratch = made()
     agent.keeps = scratch

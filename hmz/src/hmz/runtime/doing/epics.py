@@ -261,7 +261,7 @@ class Epics:
         it goes on keeping them there. Not a CLI's own home, which is read whatever is said
         here.
         """
-        from hmz import data
+        from hmz.places import data
         from hmz.runtime.epic import SESSIONS
         from hmz.runtime.epic import where as kept_in
 
@@ -356,7 +356,7 @@ class Epics:
         Returns:
           The trace, as the object that was written.
         """
-        from hmz import data
+        from hmz.places import data
         from hmz.runtime.epic import SESSIONS
         from hmz.runtime.tracing.collector import collect
 

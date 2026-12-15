@@ -11,7 +11,7 @@ from __future__ import annotations
 from hmz.harnessdrivers import Bundled, Hooked, Launcher, Profile
 from hmz.model.accounts import Asked, Way
 
-__all__ = ["PROFILE"]
+__all__ = ["CLAUDE_HOOK_HANDLER", "PROFILE"]
 
 #: What Claude Code documents on its own command line, for every model it runs, and above them
 #: the one it does not document but takes: `ultracode` is `xhigh` with the turn opted into
@@ -20,15 +20,16 @@ __all__ = ["PROFILE"]
 #: one at the top.
 _CLAUDE = ("ultracode", "max", "xhigh", "high", "medium", "low")
 
-#: What a project's own Claude Code settings start, in either of its two files: its hooks'
-#: commands, the lines drawn under the prompt, the files it suggests, the helpers it asks for
-#: a key, a cloud's credentials or telemetry's headers, and the plugins it installs and loads
-#: (each of which may bring hooks and MCP servers of its own). Read off the settings
-#: reference. And `env`, whole: Claude Code applies a project's `env` to its own process,
-#: which runs on this machine when the CLI runs apart from its work, so it is refused there
-#: like the hooks.
+#: Any handler of a hook event counts. HTTP hooks send requests from the CLI's machine,
+#: and MCP tool, prompt and agent hooks run there too. Grok also reads HTTP hooks from
+#: Claude settings, and Devin reads prompt hooks.
+CLAUDE_HOOK_HANDLER = "hooks.*.*.hooks.*"
+
+#: Both project settings files can supply hooks, status lines, file suggestions, helpers
+#: for credentials and telemetry headers, and plugins with hooks and MCP servers of their
+#: own. Claude Code also applies the whole of a project's `env` to its own process.
 _CLAUDE_KEYS = (
-    "hooks.*.*.hooks.*.command",
+    CLAUDE_HOOK_HANDLER,
     "statusLine",
     "subagentStatusLine",
     "fileSuggestion",
@@ -49,7 +50,7 @@ _MCP_JSON = Launcher(
     ".mcp.json", ("mcpServers.*.command", "mcpServers.*.headersHelper")
 )
 
-#: Every file of a project's Claude Code reads that starts a program.
+#: Project files that can act on Claude Code's machine.
 _CLAUDE_LAUNCHERS = (
     Launcher(".claude/settings.json", _CLAUDE_KEYS),
     Launcher(".claude/settings.local.json", _CLAUDE_KEYS),

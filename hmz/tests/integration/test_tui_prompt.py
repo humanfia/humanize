@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import state
+from hmz.places import state
 from hmz.tui import Humanize
 from tests.homes import setting
 from tests.integration.doubles_tui import (

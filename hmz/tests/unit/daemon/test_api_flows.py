@@ -603,12 +603,12 @@ def test_backends_say_which_may_be_picked_unasked_and_what_each_is_missing() -> 
 def test_the_clis_installed_are_the_workspaces_own_where_one_is_named(
     tmp_path: Path,
 ) -> None:
-    import hmz as humanize
+    from hmz import places
 
     seen: list[Path] = []
 
     def installed() -> dict[str, tuple[()]]:
-        seen.append(humanize.here())
+        seen.append(places.here())
         return {}
 
     def nothing(*_: str) -> tuple[()]:
@@ -636,7 +636,7 @@ def test_the_clis_installed_are_the_workspaces_own_where_one_is_named(
 def test_a_set_up_offers_the_clis_the_workspace_itself_installs(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import hmz as humanize
+    from hmz import places
 
     class Params(BaseModel):
         """A flow taking nothing."""
@@ -653,7 +653,7 @@ def test_a_set_up_offers_the_clis_the_workspace_itself_installs(
 
     def installed() -> dict[str, tuple[()]]:
         # A driver in the workspace's `.hmz/harnessdrivers/` is found from `here`.
-        return {"parrot": ()} if humanize.here() == tmp_path / ".hmz" else {}
+        return {"parrot": ()} if places.here() == tmp_path / ".hmz" else {}
 
     coder = SimpleNamespace(
         name="coder",

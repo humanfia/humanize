@@ -6,14 +6,14 @@ from pathlib import Path
 
 import pytest
 
-import hmz
+import hmz.places
 
 #: Each of Humanize's directories, by the variable naming its base and the base otherwise.
 BASES = {
-    "XDG_CONFIG_HOME": (hmz.config, ".config"),
-    "XDG_DATA_HOME": (hmz.data, ".local/share"),
-    "XDG_STATE_HOME": (hmz.state, ".local/state"),
-    "XDG_CACHE_HOME": (hmz.cache, ".cache"),
+    "XDG_CONFIG_HOME": (hmz.places.config, ".config"),
+    "XDG_DATA_HOME": (hmz.places.data, ".local/share"),
+    "XDG_STATE_HOME": (hmz.places.state, ".local/state"),
+    "XDG_CACHE_HOME": (hmz.places.cache, ".cache"),
 }
 
 
@@ -69,16 +69,18 @@ def test_the_machine_directory_is_hmz_in_the_runtime_directory_or_the_temporary_
     run = tmp_path / "run"
     run.mkdir(mode=0o700)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
-    assert hmz.machine() == run / "hmz"
+    assert hmz.places.machine() == run / "hmz"
     assert (run / "hmz").stat().st_mode & 0o777 == 0o700
 
     for unusable in ("relative", str(tmp_path / "missing"), ""):
         monkeypatch.setenv("XDG_RUNTIME_DIR", unusable)
-        assert hmz.machine() == Path(tempfile.gettempdir()) / f"hmz-{os.getuid()}"
+        assert (
+            hmz.places.machine() == Path(tempfile.gettempdir()) / f"hmz-{os.getuid()}"
+        )
 
 
 def test_a_scratch_directory_is_hmz_dot_something_and_private(tmp_path: Path) -> None:
-    made = hmz.scratch(tmp_path)
+    made = hmz.places.scratch(tmp_path)
 
     assert made.parent == tmp_path
     assert made.name.startswith("hmz.")

@@ -24,7 +24,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import machine, state
+from hmz.places import machine, state
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator

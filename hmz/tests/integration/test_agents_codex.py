@@ -18,7 +18,6 @@ from typing import Any
 import psutil
 import pytest
 
-from hmz import config
 from hmz.coganchor import nous
 from hmz.coganchor.agents import (
     Event,
@@ -31,6 +30,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+from hmz.places import config
 from tests.homes import setting
 from tests.integration.doubles_agents import (
     CODEX,

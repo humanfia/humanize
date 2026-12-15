@@ -30,7 +30,7 @@ from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 
-from hmz import data, here
+from hmz.places import data, here
 from hmz.runtime.flowing.manifest import (
     EnvDriver,
     ManifestError,
@@ -146,9 +146,7 @@ def verses() -> Path:
 
 def builtin() -> Path:
     """Humanize's own drivers, shipped in the package: one that is not there holds none."""
-    import hmz
-
-    return Path(hmz.__file__).parent / "envdrivers" / "builtin"
+    return Path(__file__).parents[2] / "envdrivers" / "builtin"
 
 
 def record(at: Path) -> Installed | None:

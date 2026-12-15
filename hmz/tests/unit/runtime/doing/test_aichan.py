@@ -12,7 +12,6 @@ from unittest import mock
 import pydantic
 import pytest
 
-import hmz
 from hmz.flows import Access, HarnessSandboxed
 from hmz.runtime.doing import aichan
 
@@ -30,7 +29,6 @@ class Refused(Exception):  # noqa: N818 -- the client's refusal, as it is named
 @pytest.fixture(autouse=True)
 def here(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(hmz, "machine", lambda: MACHINE)
     monkeypatch.setattr(aichan, "machine", lambda: MACHINE)
     monkeypatch.setenv(aichan.LINK, "/tmp/humanize-1/ai-1.sock")
 
