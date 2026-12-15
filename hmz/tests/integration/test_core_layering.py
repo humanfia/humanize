@@ -40,13 +40,15 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 #: The modules at the top of `hmz/src/hmz/`, beside `hmz` itself: what every layer reads and none
 #: of them owns -- a file written whole, where Humanize keeps its files, the one settings file,
 #: where this machine's daemon is, the types and pure functions every layer names, where the
-#: page's files are -- each under every layer, and naming no layer.
+#: page's files are, what Humanize reports about itself -- each under every layer, and naming
+#: no layer.
 BOTTOM = (
     "hmz.atomic",
     "hmz.model",
     "hmz.page",
     "hmz.places",
     "hmz.settings",
+    "hmz.telemetry",
     "hmz.where",
 )
 
@@ -58,6 +60,8 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.where": {"hmz.places"},
     # Written whole, in the config directory.
     "hmz.settings": {"hmz.atomic", "hmz.places"},
+    # Whether to report, as the settings file says.
+    "hmz.telemetry": {"hmz.settings"},
     # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing, at a
     # path short enough to reach (`reach.unix`); an `ssh://` target is reached over the ssh line
     # a route is (`reach.ssh`); and what a harness is, which a harness driver says as Humanize's
@@ -67,7 +71,6 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.reach.ssh",
         "hmz.reach.unix",
         "hmz.rpc",
-        "hmz.runtime.telemetry",
     },
     # What is true of one coding agent CLI: facts, under every layer that reads one.
     "hmz.harnessdrivers.profile": set(),
@@ -89,7 +92,6 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.runtime": {"hmz.envdrivers", "hmz.flows", "hmz.rpc"},
     "hmz.runtime.kept": {"hmz.coganchor.backends"},
     "hmz.runtime.settings": {"hmz.runtime.kept", "hmz.coganchor.machines.store"},
-    "hmz.runtime.telemetry": {"hmz.runtime.settings"},
     "hmz.runtime.epic": {"hmz.coganchor", "hmz.runtime.tracing"},
     "hmz.runtime.migration": {"hmz.runtime.epic"},
     "hmz.runtime.tracing": {"hmz.coganchor"},
@@ -98,7 +100,6 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.runtime.exporting": {
         "hmz.coganchor",
         "hmz.runtime.epic",
-        "hmz.runtime.telemetry",
         "hmz.runtime.tracing",
     },
     # An epic backed up to git repositories as a bundle lays it out, behind everything else.
@@ -115,7 +116,6 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.flowing",
         "hmz.runtime.kept",
         "hmz.runtime.settings",
-        "hmz.runtime.telemetry",
     },
     "hmz.runtime.flowing": {
         "hmz.coganchor",
@@ -127,7 +127,6 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.envdriving",
         "hmz.runtime.epic",
         "hmz.runtime.migration",
-        "hmz.runtime.telemetry",
     },
     # A chat: one agent and one conversation, run on the same plumbing an epic is.
     "hmz.runtime.chatting": {
@@ -139,7 +138,6 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.kept",
         "hmz.runtime.runner",
         "hmz.runtime.settings",
-        "hmz.runtime.telemetry",
     },
     # What a flow imports: nothing above it -- the engine registers itself with the flow API.
     "hmz.flows": set(),
@@ -175,7 +173,6 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.kept",
         "hmz.runtime.runner",
         "hmz.runtime.settings",
-        "hmz.runtime.telemetry",
         "hmz.runtime.tracing",
     },
     # One endpoint per machine: NDJSON and JSON-RPC, the secrets it accepts, the carriers it
@@ -313,20 +310,17 @@ EDGES: dict[str, set[str]] = {
         "hmz.daemon.private",
         "hmz.runtime",
         "hmz.runtime.runner",
-        # A role given as a driver object or as a spec: the drivers, `AgentSpec`, `EnvSpec`;
-        # and `fakes`, the drivers a flow is tested on, and the pools they are handed in.
+        # A role given as a driver object: the drivers; and `fakes`, the drivers a flow is
+        # tested on, and the pools they are handed in.
         "hmz.runtime.flowing",
         "hmz.runtime.flowing.fakes",
         "hmz.runtime.flowing.pooling",
-        "hmz.runtime.flowing.specs",
         # A flow handed over as an object or a module: loaded, checked, and its `hmz.toml`
         # found beside it.
         "hmz.runtime.flowing.engine",
         "hmz.runtime.flowing.finding",
         "hmz.runtime.flowing.loading",
         "hmz.runtime.flowing.manifest",
-        # What a role asks the program: `Ask`.
-        "hmz.runtime.flowing.spi",
         # `Client.local(kind="ai-chan")`: Ai-chan's scoped link.
         "hmz.runtime.doing.aichan",
     },
@@ -342,8 +336,6 @@ EDGES: dict[str, set[str]] = {
         "hmz.daemon",
         # An `-e` read as the runtime reads it: `parse_envs`.
         "hmz.runtime.flowing",
-        # Crash reports, as this process makes them.
-        "hmz.runtime.telemetry",
     },
 }
 
@@ -397,8 +389,8 @@ def _spelled(node: ast.Import | ast.ImportFrom, package: str) -> list[str]:
 def _named(node: ast.Import | ast.ImportFrom, package: str) -> set[str]:
     """The `hmz` modules one import statement names.
 
-    `from hmz.runtime import telemetry` names `hmz.runtime.telemetry` and not the package it
-    was taken out of; `from hmz.runtime import Hmz, telemetry` names both.
+    `from hmz.runtime import settings` names `hmz.runtime.settings` and not the package it
+    was taken out of; `from hmz.runtime import Hmz, settings` names both.
     """
     if isinstance(node, ast.Import):
         named = set(_spelled(node, package))

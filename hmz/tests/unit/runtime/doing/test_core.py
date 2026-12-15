@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz import telemetry
 from hmz.coganchor import backends
 from hmz.runtime import (
     Accounts,
@@ -20,7 +21,6 @@ from hmz.runtime import (
     Run,
     Runtimes,
     runner,
-    telemetry,
 )
 from hmz.runtime.settings import Settings
 from tests.unit.runtime import doubles_u12 as doubles
