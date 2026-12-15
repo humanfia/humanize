@@ -14,7 +14,7 @@
 <text x="104" y="176" text-anchor="middle" font-size="12" fill="#b3c3c8">your test</text>
 
 <rect x="288" y="32" width="184" height="160" rx="8" fill="#27351a" stroke="#a5d84a" stroke-width="1.5"/>
-<text x="380" y="108" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">review_loop</text>
+<text x="380" y="108" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">@local/review_loop</text>
 <text x="380" y="130" text-anchor="middle" font-size="12" fill="#b3c3c8">the same code</text>
 
 <path d="M184 64H286" fill="none" stroke="#9aa9b0" stroke-width="1.5" marker-end="url(#a)"/>

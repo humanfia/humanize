@@ -166,7 +166,7 @@ def test_the_smallest_passing_attempt_is_kept() -> None:
 
     kept = asyncio.run(
         fakes.run_fake(
-            "best_of", "add a discount code", agents={"coder": coder}, local=project
+            "@local/best_of", "add a discount code", agents={"coder": coder}, local=project
         )
     )
 
@@ -407,7 +407,7 @@ async def test_three_sessions_in_the_terminal_monitor(world: World) -> None:
     _script(world, after=60)
     async with world.tui(size=(100, 34)) as (app, pilot):
         await shows(pilot, MODEL)
-        # Set up as its `/flow best_of` page would leave it: an agent for `coder`, a budget.
+        # Set up as its `/flow @local/best_of` page would leave it: an agent for `coder`, a budget.
         app.settings.remember(
             "@local/best_of",
             {"coder": Runs(AGENT)},

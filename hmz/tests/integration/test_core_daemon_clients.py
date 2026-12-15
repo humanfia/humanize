@@ -131,7 +131,7 @@ def test_an_epic_of_specs_is_held_on_an_exec_slot_and_returns_what_its_end_says(
 ) -> None:
     (project / "go").touch()
 
-    assert Hmz(project).run("waits:waits", "this", budget={"cost": 1}).run() == {
+    assert Hmz(project).run("@local/waits:waits", "this", budget={"cost": 1}).run() == {
         "asked": "this"
     }
     assert (project / "done").read_text() == "this"
@@ -140,7 +140,7 @@ def test_an_epic_of_specs_is_held_on_an_exec_slot_and_returns_what_its_end_says(
 @pytest.mark.usefixtures("daemon")
 def test_an_epic_that_fails_raises_what_its_host_said(project: Path) -> None:
     with pytest.raises(RuntimeError, match="no luck"):
-        Hmz(project).run("fails:fails", "luck", budget={"cost": 1}).run()
+        Hmz(project).run("@local/fails:fails", "luck", budget={"cost": 1}).run()
 
 
 @pytest.mark.usefixtures("daemon")
@@ -148,7 +148,7 @@ def test_an_epic_refused_before_it_starts_is_refused_with_the_daemons_code(
     project: Path,
 ) -> None:
     with pytest.raises(Refused, match="requires a budget") as refused:
-        Hmz(project).run("waits:waits", "this")
+        Hmz(project).run("@local/waits:waits", "this")
     assert refused.value.code == 400
 
 
@@ -157,7 +157,7 @@ def test_hmz_exec_killed_outright_leaves_its_epic_going_in_the_daemon(
     project: Path,
 ) -> None:
     going = subprocess.Popen(
-        _exec("waits:waits", "killed"),
+        _exec("@local/waits:waits", "killed"),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -182,7 +182,7 @@ def test_hmz_exec_follows_its_epic_to_the_end_and_says_what_failed(
     project: Path,
 ) -> None:
     ran = subprocess.run(
-        _exec("fails:fails", "luck"),
+        _exec("@local/fails:fails", "luck"),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -203,7 +203,7 @@ def test_hmz_exec_with_no_daemon_to_be_had_says_so(
     unwritable.chmod(0o777)
     try:
         ran = subprocess.run(
-            _exec("waits:waits", "x"),
+            _exec("@local/waits:waits", "x"),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -227,14 +227,16 @@ async def test_run_fake_runs_through_a_private_daemon_that_leaves_nothing_behind
     before = _temporaries()
     coder = fakes.FakeAgentDriver(HarnessKind.CLAUDE, reply="built")
 
-    returned = await fakes.run_fake("faked:faked", "build it", agents={"coder": coder})
+    returned = await fakes.run_fake(
+        "@local/faked:faked", "build it", agents={"coder": coder}
+    )
 
     # The object itself, not its JSON: the private daemon is in this process.
     assert (type(returned).__name__, returned.said) == ("Made", "built")
     assert coder.prompts == ["build it"]
     with pytest.raises(KeyError):
         await fakes.run_fake(
-            "faked:faked",
+            "@local/faked:faked",
             "x",
             agents={"coder": fakes.FakeAgentDriver(HarnessKind.CLAUDE, reply="break")},
         )
@@ -281,7 +283,7 @@ async def test_run_fake_returns_once_no_host_of_its_private_daemon_is_left_on_a_
     write_flow(project / ".hmz" / "flows", "aims", AIMS)
 
     for _ in range(5):
-        assert await fakes.run_fake("aims:aims", params={"rounds": 1}) == 1
+        assert await fakes.run_fake("@local/aims:aims", params={"rounds": 1}) == 1
         # One left would read this machine's directory as the program's own again.
         assert not [one for one in threading.enumerate() if one.name == "hmz-host"]
 
@@ -326,11 +328,11 @@ async def test_run_fake_tells_a_fake_outworlders_function_that_a_schema_is_asked
     human = fakes.FakeOutworlder(reply)
     nobody = fakes.FakeOutworlder()
 
-    said = await fakes.run_fake("reviewed:reviewed", "this", outworlder=human)
+    said = await fakes.run_fake("@local/reviewed:reviewed", "this", outworlder=human)
     # Nothing scripted answers a schema with nothing, at once, rather than three times over
     # with text that is no value of it.
     with pytest.raises(OutworlderAway, match="a Review"):
-        await fakes.run_fake("reviewed:reviewed", "this", outworlder=nobody)
+        await fakes.run_fake("@local/reviewed:reviewed", "this", outworlder=nobody)
 
     assert said == {"ok": False, "notes": "not this"}
     # The schema itself: the model is the flow's, which only the host holds.

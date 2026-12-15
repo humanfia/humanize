@@ -139,7 +139,15 @@ def here(tmp_path: Path) -> Hmz:
 def _exec(hmz: Hmz, entry: str, env: str) -> str:
     return str(
         hmz.exec(
-            ["-f", f"probe:{entry}", "-e", env, "-p", "budget.duration=600", "check it"]
+            [
+                "-f",
+                f"@local/probe:{entry}",
+                "-e",
+                env,
+                "-p",
+                "budget.duration=600",
+                "check it",
+            ]
         )
     )
 

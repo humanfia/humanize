@@ -149,7 +149,7 @@ def _exec(*params: str) -> list[str]:
         "hmz",
         "exec",
         "-f",
-        "polish",
+        "@local/polish",
         "-a",
         f"coder={AGENT}",
         *(part for one in params for part in ("-p", one)),

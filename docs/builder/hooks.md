@@ -174,7 +174,7 @@ from hmz.sdk import fakes
 async def test_the_turn_goes_on_until_tests_are_reported() -> None:
     coder = fakes.FakeAgentDriver(reply=["Checkout takes a coupon.", "5 passed"])
 
-    said = await fakes.run_fake("tested", "add a coupon", agents={"coder": coder})
+    said = await fakes.run_fake("@local/tested", "add a coupon", agents={"coder": coder})
 
     assert said == "5 passed"
     assert coder.prompts == [
@@ -192,14 +192,14 @@ async def reaches(prompt: str, *, session: fakes.FakeSession, **_: object) -> st
 async def test_a_deletion_is_refused_and_a_question_answered() -> None:
     builder = fakes.FakeAgentDriver(reply=reaches)
 
-    said = await fakes.run_fake("gated", "tidy up", agents={"builder": builder})
+    said = await fakes.run_fake("@local/gated", "tidy up", agents={"builder": builder})
 
     assert said == "deleted=False picked=sqlite"
 
 
 async def test_a_harness_that_never_asks_cannot_fill_the_role() -> None:
     with pytest.raises(CapabilityMissing):
-        await fakes.run_fake("gated", "x", agents={"builder": fakes.FakeAgentDriver("qwen")})
+        await fakes.run_fake("@local/gated", "x", agents={"builder": fakes.FakeAgentDriver("qwen")})
 ```
 
 See [Test a flow](/builder/testing).

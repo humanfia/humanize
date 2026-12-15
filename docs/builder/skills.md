@@ -236,7 +236,7 @@ async def test_each_role_is_held_to_its_own() -> None:
     coder, reviewer = fakes.FakeAgentDriver(), fakes.FakeAgentDriver()
 
     await fakes.run_fake(
-        "guarded", "add a coupon", agents={"coder": coder, "reviewer": reviewer}
+        "@local/guarded", "add a coupon", agents={"coder": coder, "reviewer": reviewer}
     )
 
     held = coder.sessions[0].permission

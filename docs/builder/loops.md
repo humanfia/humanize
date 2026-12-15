@@ -203,7 +203,7 @@ async def test_it_stops_at_the_first_green_run() -> None:
     workspace = fakes.FakeEnvDriver(run=lambda argv, env: next(results))
 
     done = await fakes.run_fake(
-        "until_green", "add a coupon", agents={"coder": coder}, local=workspace
+        "@local/until_green", "add a coupon", agents={"coder": coder}, local=workspace
     )
 
     assert done is True

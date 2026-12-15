@@ -173,7 +173,7 @@ def test_asked_in_the_face_and_sent_back_once() -> None:
     coder = fakes.FakeAgentDriver(reply=["done", "added a test"])
     result = asyncio.run(
         fakes.run_fake(
-            "gate", "add a discount code", agents={"coder": coder}, outworlder=you
+            "@local/gate", "add a discount code", agents={"coder": coder}, outworlder=you
         )
     )
     assert result == "approved"
@@ -244,7 +244,7 @@ async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
 
 async def _budgeted(pilot: Pilot[None]) -> None:
     """Gives `gate` ten minutes on its page of `/flow`, and saves it."""
-    await pilot.press(*"/flow gate", "enter")
+    await pilot.press(*"/flow @local/gate", "enter")
     await on(pilot, Flows)
     await shows(pilot, "an epic needs one")
     await onto(pilot, "\x1ebudget")
@@ -263,7 +263,7 @@ async def _budgeted(pilot: Pilot[None]) -> None:
     await pilot.press("escape")
     await on(pilot, Confirms)
     await pilot.press("enter")
-    await shows(pilot, "Flow set up; `/flow gate <task>` starts it.")
+    await shows(pilot, "Flow set up; `/flow @local/gate <task>` starts it.")
 
 
 def test_the_face_asks_in_the_app(world: World) -> None:
@@ -336,7 +336,7 @@ async def test_the_terminal_asks_the_form(world: World) -> None:
     async with world.tui(size=(100, 40)) as (app, pilot):
         await shows(pilot, MODEL)
         await _budgeted(pilot)
-        await pilot.press(*f"/flow gate {_TASK}", "enter")
+        await pilot.press(*f"/flow @local/gate {_TASK}", "enter")
         await shows(pilot, "Ship this change?", "The custom view is in the web page")
         await _settled(pilot, 1.0)
         shots.tui(app, f"{_PAGE}-terminal")

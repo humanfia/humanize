@@ -276,7 +276,7 @@ Run it, filling `coder` with `parrot`. `parrot` has no real models, so any name 
 works:
 
 ```sh
-hmz exec -f ask-parrot -a coder=parrot/parrot-small -p budget.duration=5m \
+hmz exec -f @local/ask-parrot -a coder=parrot/parrot-small -p budget.duration=5m \
     "Add a discount code to checkout"
 ```
 
@@ -305,7 +305,7 @@ and passed it back with `--resume`.
 The role is bound to `parrot`, so naming another harness is refused before anything starts:
 
 ```sh
-hmz exec -f ask-parrot -a coder=codex/gpt-5 -p budget.duration=5m "hi"
+hmz exec -f @local/ask-parrot -a coder=codex/gpt-5 -p budget.duration=5m "hi"
 ```
 
 ```text

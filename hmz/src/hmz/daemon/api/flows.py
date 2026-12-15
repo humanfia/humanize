@@ -129,11 +129,17 @@ def _offers(hmz: Any, name: str, *, own: bool) -> None:
                 f"{name} has {len(keys)} entry points, {', '.join(keys)}; "
                 f"name one as {name}:<key>.",
             )
-        raise RpcError(Code.NOT_FOUND, f"{name} is not a flow on offer here.")
+        raise _not_offered(hmz, name, own=own)
+
+
+def _not_offered(hmz: Any, name: str, *, own: bool) -> RpcError:
+    reason = hmz.flows.missing(name, own=own)
+    why = f"{name} is not a flow on offer here"
+    return RpcError(Code.NOT_FOUND, why + (f" -- {reason}" if reason else "."))
 
 
 def _nearest(hmz: Any, name: str, names: set[str]) -> str:
-    """What a bare name is offered as: the nearest flow of that id, as a name finds one.
+    """The offered name of the user or installed flow a bare name selects.
 
     A name said outright, or that nothing offered answers to, is as it was.
     """
@@ -284,8 +290,9 @@ def remembers(hmz: Any, said: Mapping[str, Any]) -> Callable[[], None]:
     from hmz.runtime.kept import read_back
 
     flow = said.get("flow")
-    if not isinstance(flow, str) or flow not in {one.name for one in hmz.flows.all()}:
-        raise RpcError(Code.NOT_FOUND, f"{flow} is not a flow on offer here.")
+    names = {one.name for one in hmz.flows.all()}
+    if not isinstance(flow, str) or flow not in names:
+        raise _not_offered(hmz, str(flow), own=True)
     given: object = said.get("agents") or {}
     if not isinstance(given, dict):
         raise _refused("agents is an object of agents as -a spells them.")
@@ -401,10 +408,10 @@ def forked(hmz: Any, flow: str) -> dict[str, Any]:
       RpcError: 400, with what refused it.
     """
     try:
-        at = hmz.flows.fork(flow)
+        at, name = hmz.flows.fork(flow)
     except (ValueError, OSError) as why:
         raise _refused(str(why)) from why
-    return {"said": f"copied {flow} to {at}", "at": str(at)}
+    return {"said": f"copied {flow} to {at}", "at": at, "name": name}
 
 
 def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
@@ -474,10 +481,11 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
 def parsed(said: Mapping[str, Any]) -> dict[str, Any]:
     """Reads `-a` and `-e` as a run in a workspace reads them on this machine, starting nothing.
 
-    Each is resolved as `hmz exec` resolves it there: a virtual nous to the agent it starts
-    at, a CLI by its profile, a runtime's saved directory where the spec writes none.
-    Only active drivers are used. A project-only env or harness driver is refused with
-    an install command for its source in the named workspace.
+    This takes no flow and imports none. Each is resolved as `hmz exec` resolves it
+    there: a virtual nous to the agent it starts at, a CLI by its profile, a runtime's
+    saved directory where the spec writes none. Only active drivers are used. A
+    project-only env or harness driver is refused with an install command for its source
+    in the named workspace.
 
     Args:
       said: `agents` and `envs`, each a list of what one `-a` or `-e` was given; and

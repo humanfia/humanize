@@ -207,6 +207,8 @@ class Forked:
     """What was done, in the daemon's words."""
     at: str
     """Where the copy is."""
+    name: str
+    """The qualified name of the copy, including any requested entry key."""
 
 
 def _models(said: Sequence[Mapping[str, Any]]) -> tuple[Model, ...]:
@@ -445,6 +447,9 @@ class Flows(Family):
     ) -> Parsed:
         """Reads `-a` and `-e` as `hmz exec` reads them in a workspace, starting nothing.
 
+        Accepts no flow reference and loads no flow. Use `check` to check a flow
+        with its roles. A workspace flow needs `@local/<id>` or a path.
+
         Args:
           agents: What each `-a` was given: `<role>=<spec>`, several comma-separated.
           envs: What each `-e` was given, likewise.
@@ -528,4 +533,4 @@ class Flows(Family):
           hmz.sdk.Refused: 400, with why it was not copied.
         """
         said = self._call("flows.fork", idem=idem, workspace=workspace, flow=flow)
-        return Forked(said["said"], said["at"])
+        return Forked(said["said"], said["at"], said["name"])

@@ -77,7 +77,11 @@ In a flowverse added as `team`, these install as `@team/review` and `@team/lint`
 
 ## Version with tags
 
-The versions of a ref to a flow without an `@<ref>` are the tags of its repository:
+For regular updates, leave `@<ref>` out of the flow URL and publish version tags. For example, keep `git+https://github.com/alex/review-flow#review` in the flowverse and tag each release in the repository.
+
+A pin is part of the source. Changing `@v1.0.0` to `@v1.1.0` requires users to verify the new source, uninstall the flow and install it again. Changing the flowverse's own pin has the same effect on flows it holds directly. A different `#<dir>` also changes the source.
+
+The versions of an unpinned ref to a flow are the tags of its repository:
 
 | Tag | Kind |
 | --- | --- |
@@ -152,7 +156,7 @@ See [The Python SDK](/builder/sdk) for the full API.
 
 ## Copy a flow to customize it
 
-Copy an installed flow into your project instead of editing it in place, because updates overwrite installed flows. Copying places the flow, its sibling files, and its `skills/` into `.hmz/flows/` under the same name. Humanize checks project flows first, so the bare name resolves to your copy.
+Copy an installed flow into your project instead of editing it in place, because updates overwrite installed flows. Copying places the flow, its sibling files, and its `skills/` into `.hmz/flows/` under the same name. After upgrading, a bare name no longer runs the workspace copy. Use `@local/<id>` to run it, including in scripts and tests.
 
 ### In the terminal
 
@@ -183,7 +187,7 @@ To publish your modified flow, move the directory into its own repository and po
 ## Good to know
 
 - Keep flow imports free of side effects like network calls or file writes, because Humanize imports a flow to show what it declares and to run it.
-- Fetching a flowverse updates the flows and versions on offer without changing installed flows. A git flowverse is a clone in `~/.local/share/hmz/flowverses/<name>/index/`, and fetching discards local edits to it; installed flows live beside it in `installed/`. A flowverse on your disk is read where it is.
+- Fetching a flowverse updates the flows and versions on offer without changing installed flows. Each Git source has its own clone under `~/.local/share/hmz/flowverses/<name>/clones/`. Fetching discards edits to that clone. Installed flows live separately in `installed/`. A flowverse on your disk is read where it is.
 - What a ref's repository tags is asked once after each fetch and kept until the next one.
 - `hmz exec` never installs flows and refuses to run a listed flow that is not yet installed.
 - Pass `-f 'git+https://github.com/alex/review-flow@v0.2.0#review'` to run a version directly by URL without installing it; see [Call another flow](/builder/calling-flows).

@@ -310,7 +310,7 @@ async def test_both_turns_go_to_one_session() -> None:
         reply=["Added it.", "checkout: takes a coupon code."], output_tokens=40
     )
 
-    said = await fakes.run_fake("finish", "add a coupon", agents={"coder": coder})
+    said = await fakes.run_fake("@local/finish", "add a coupon", agents={"coder": coder})
 
     assert said == "checkout: takes a coupon code. (80 tokens written)"
     assert len(coder.sessions) == 1

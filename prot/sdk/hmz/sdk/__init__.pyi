@@ -355,6 +355,10 @@ class Flows:
 
     `named` is a flow by the name it is offered under, as `Offer.name` says it. Every
     member raises `OSError` where the daemon cannot be reached or started.
+
+    Bare names search user and installed flows. A workspace flow needs
+    `@local/<id>`. The daemon's separate `flows.parse` call reads only agent and
+    environment specs and loads no flow. Use `Hmz.read` to parse an exec line.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
@@ -383,8 +387,9 @@ class Flows:
     def fork(self, named: str) -> str:
         """Copy the flow, the files it imports from its directory and its skills; return the copy.
 
-        Into the workspace's `.hmz/flows/`, as a path of the daemon's machine; never an
-        installation record.
+        Return the directory on the daemon's machine, in the workspace's `.hmz/flows/`
+        or the user's flows if `.hmz` is a former Humanize home. No installation record
+        is copied.
 
         Raises:
             Refused: `named` is not a flow, is already a copy there, or the copy fails.
@@ -394,7 +399,7 @@ class Flows:
         """Every flow call in progress in the daemon, oldest first."""
 
 class Flowverses:
-    """The flowverses: `official`, the ones refs to flowverses name, and `local` and `user`.
+    """The flowverses and the two places for your own flows, `local` and `user`.
 
     A flowverse is a directory or archive whose root `hmz.toml` says `type = "flowverse"`;
     it lists the flows it holds and the refs to flows it points at. Asked of this machine's
@@ -405,10 +410,14 @@ class Flowverses:
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
     def all(self) -> list[Flowverse]:
-        """`official`, each one a ref to a flowverse names by name, `local`, `user`."""
+        """List all flowverses in offer order.
+
+        After `official` come flowverses named by a ref, then those without a ref.
+        Each group is sorted by flowverse name. `local` and `user` come last, in that order.
+        """
 
     def nearest(self) -> list[Flowverse]:
-        """In lookup order: `local`, `user`, `official`, the rest."""
+        """Bare name lookup follows `all()` with `user` moved first and `local` omitted."""
 
     def find(self, name: str) -> Flowverse | None: ...
     def add(self, url: str, name: str = "") -> Flowverse:
@@ -427,6 +436,7 @@ class Flowverses:
     def fetch(self, name: str) -> Flowverse:
         """Fetch it again, discarding changes to a clone; installed flows are unchanged.
 
+        Git clones are separate per source, including the ref and subdirectory.
         The tags of its refs' repositories are asked again when it is next listed.
 
         Raises:
@@ -456,12 +466,14 @@ class Flowverses:
 
         `version=""` is the default: the newest `v<semver>` or `<id>-v<semver>` tag that is
         not a prerelease, else the newest prerelease, else the one version there is. Another
-        installed version is switched. Installing copies files and executes none.
+        installed version is switched. A change of source, including a different Git
+        ref or subdirectory, requires uninstalling first. Login details do not affect
+        source identity. Installing copies files and executes none.
 
         Raises:
-            Refused: An unknown or unfetched flowverse, flow or version, a version with no
-                `hmz.toml` of type `flow` and that id, or fetching or copying fails; 409
-                while an epic is going.
+            Refused: A change of source, an unknown or unfetched flowverse, flow or
+                version, a version with no `hmz.toml` of type `flow` and that id, or a failed
+                fetch or copy. 409 while an epic is going.
         """
 
     def uninstall(self, flow: str) -> bool:
@@ -475,7 +487,7 @@ class Flowverses:
         """Every installed flow, by flowverse then id."""
 
     def updates(self) -> list[Update]:
-        """Every installed flow at a `v<semver>` tag whose ref to a flow has a newer one."""
+        """Every installed flow at a `v<semver>` tag with a newer one from the same source."""
 
     def edited(self, one: Flowverse) -> bool:
         """Whether its clone holds changes a fetch would discard; `False` for a non-clone."""

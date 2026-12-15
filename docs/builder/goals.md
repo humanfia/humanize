@@ -153,7 +153,7 @@ from hmz.sdk import fakes
 async def test_the_task_becomes_a_goal() -> None:
     worker = fakes.FakeAgentDriver()
 
-    await fakes.run_fake("aim", "ship it", agents={"worker": worker})
+    await fakes.run_fake("@local/aim", "ship it", agents={"worker": worker})
 
     assert worker.prompts == ["/goal ship it"]
 
@@ -162,7 +162,7 @@ async def test_a_harness_without_goals_is_refused() -> None:
     pi = fakes.FakeAgentDriver("pi")
 
     with pytest.raises(CapabilityMissing):
-        await fakes.run_fake("aim", "ship it", agents={"worker": pi})
+        await fakes.run_fake("@local/aim", "ship it", agents={"worker": pi})
 ```
 
 ## Good to know

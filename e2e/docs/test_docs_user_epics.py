@@ -261,10 +261,10 @@ async def test_an_epic_is_set_up_in_the_terminal(world: World) -> None:
     async with world.tui((100, 36)) as (app, pilot):
         await shows(pilot, MODEL)
         reel = shots.Reel(f"{_PAGE}-terminal")
-        await pilot.press(*"/flow review_loop", "enter")
+        await pilot.press(*"/flow @local/review_loop", "enter")
         await on(pilot, Flows)
         await shows(pilot, "an epic needs one")
-        reel.tui(app, hold=2.0, keys="/flow review_loop")
+        reel.tui(app, hold=2.0, keys="/flow @local/review_loop")
 
         # -- an agent role: its sheet -----------------------------------------------
         await pilot.press("enter")
@@ -292,7 +292,7 @@ async def test_an_epic_is_set_up_in_the_terminal(world: World) -> None:
         await onto(pilot, "\x1eparams")
         await pilot.press("enter")
         await on(pilot, Configures)
-        await shows(pilot, "Set up review_loop")
+        await shows(pilot, "Set up @local/review_loop")
         await pilot.press("enter")
         await pilot.pause(0.3)
         await pilot.press("2", "enter")
@@ -305,7 +305,7 @@ async def test_an_epic_is_set_up_in_the_terminal(world: World) -> None:
         await onto(pilot, "\x1ebudget")
         await pilot.press("enter")
         await on(pilot, Configures)
-        await shows(pilot, "Set the budget for review_loop")
+        await shows(pilot, "Set the budget for @local/review_loop")
         await pilot.press("enter")
         await pilot.pause(0.3)
         await pilot.press(*"30m", "enter")
@@ -328,9 +328,9 @@ async def test_an_epic_is_set_up_in_the_terminal(world: World) -> None:
         await pilot.press("escape")
         await on(pilot, Confirms)
         await pilot.press("enter")
-        await shows(pilot, "Flow set up; `/flow review_loop <task>` starts it.")
+        await shows(pilot, "Flow set up; `/flow @local/review_loop <task>` starts it.")
         await _settled(pilot)
-        await pilot.press(*f"/flow review_loop {_TASK}")
+        await pilot.press(*f"/flow @local/review_loop {_TASK}")
         await pilot.pause()
         reel.tui(
             app, hold=1.8, keys="esc enter", caption="saved, and the task", cut=True

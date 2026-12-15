@@ -99,7 +99,7 @@ async def triage(
     return list(tickets)
 ```
 
-Then describe it in `.hmz/flows/triage/hmz.toml`, beside it. Its `id` is the name you run it by:
+Then describe it in `.hmz/flows/triage/hmz.toml`, beside it. Use the `id` with the project prefix to run it as `@local/triage`.
 
 ```toml
 format = "0"
@@ -235,7 +235,7 @@ async def files_one(prompt: str, *, session: fakes.FakeSession, **_: object) -> 
 async def test_the_ticket_names_the_owner() -> None:
     triager = fakes.FakeAgentDriver(reply=files_one)
 
-    filed = await fakes.run_fake("triage", "the build is red", agents={"triager": triager})
+    filed = await fakes.run_fake("@local/triage", "the build is red", agents={"triager": triager})
 
     assert filed == ["payments: total() ignores the coupon"]
 ```

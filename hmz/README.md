@@ -78,7 +78,8 @@ hmz chat start -a claude/claude-opus-5:high "What does this repository do?"
 
 Humanize ships no flow: install one from the official
 [flowverse](https://github.com/humanfia/flowverse) in `/flow`, under **Flowverses**, or write
-your own: a folder in `.hmz/flows/` holding its Python and an `hmz.toml` that declares it. Then run it from your shell, under a budget:
+your own in `.hmz/flows/` with Python and an `hmz.toml` manifest. Use `@local/<id>` for
+a project flow. To run the installed `ralph_loop` from your shell with a budget:
 
 ```sh
 hmz exec -f ralph_loop -a agent=claude/claude-opus-5:high -p budget.cost=5 "Make the tests pass"

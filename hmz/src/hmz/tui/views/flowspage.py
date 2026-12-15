@@ -110,21 +110,23 @@ def _fetched(one: Flowverse) -> str:
     or the archive downloaded. Said of this machine's flowverses alone, and "" for one never
     fetched and for one read where it stands on this machine, which nothing fetches.
     """
-    from hmz.model.verses import INDEX, downloaded, kept_at
+    from pathlib import Path
+
+    from hmz.model.verses import fetched_at
     from hmz.places import data
 
+    source = one.source or flows.source_of(one.url)
+    if source not in (flows.GIT, flows.ARCHIVE):
+        return ""
     try:
-        relative = kept_at(one.name)
+        relative = fetched_at(one.name, one.url, resolve=Path.resolve)
     except ValueError:
         return ""
-    kept = data() / relative / INDEX
-    source = one.source or flows.source_of(one.url)
+    kept = data() / relative
     if source == flows.GIT:
         stamped = [kept / ".git" / "FETCH_HEAD", kept / ".git" / "HEAD"]
-    elif source == flows.ARCHIVE:
-        stamped = [kept / downloaded(one.url)]
     else:
-        return ""
+        stamped = [kept]
     for each in stamped:
         try:
             moment = each.stat().st_mtime

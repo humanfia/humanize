@@ -136,7 +136,7 @@ async def on_box(
         await builder.run(task, session=session)
 ```
 
-Then describe it in `.hmz/flows/on_box/hmz.toml`, beside it. Its `id` is the name you run it by:
+Then describe it in `.hmz/flows/on_box/hmz.toml`, beside it. Use the `id` with the project prefix to run it as `@local/on_box`.
 
 ```toml
 format = "0"

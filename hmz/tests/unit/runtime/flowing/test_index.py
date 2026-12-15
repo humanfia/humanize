@@ -392,6 +392,96 @@ def test_updates_offer_only_newer_versions_in_order(
     assert updates() == []
 
 
+def test_an_unreadable_source_leaves_other_updates_available(
+    theirs: Path, tmp_path: Path, checkouts: list[tuple[str, str]]
+) -> None:
+    del checkouts
+    other = verse(tmp_path / "other")
+    ref(data() / "flows" / "other", str(other))
+    for flows in (theirs, other / "flows"):
+        ref(flows / "x", f"git+{REPO}#x", "flow")
+    (old,) = install(THEIRS, "x", "v1.0.0")
+    (healthy,) = install("other", "x", "v1.0.0")
+    broken = old.model_copy(update={"url": f"git+{REPO}#../x"})
+    (old.at / RECORD).write_text(broken.model_dump_json())
+
+    assert updates() == [Update(healthy, "x-v1.5.0")]
+    with pytest.raises(ValueError, match="uninstall and reinstall"):
+        install(THEIRS, "x")
+    assert installed(THEIRS) == [broken]
+    assert uninstall(THEIRS, "x")
+
+
+def test_a_legacy_absolute_link_and_its_target_are_one_source(theirs: Path) -> None:
+    flow_dir(theirs, "inner")
+    (old,) = install(THEIRS, "inner")
+    link = theirs.parent.with_name("linked")
+    link.symlink_to(theirs.parent, target_is_directory=True)
+    # Earlier releases kept the path as written.
+    (old.at / RECORD).write_text(
+        old.model_copy(update={"url": str(link)}).model_dump_json()
+    )
+    assert install(THEIRS, "inner") == [old]
+
+
+def test_a_new_login_at_the_same_repository_preserves_updates(
+    theirs: Path, checkouts: list[tuple[str, str]]
+) -> None:
+    del checkouts
+    ref(theirs / "x", "git+https://first@EXAMPLE.org/flows/#x", "flow")
+    (old,) = install(THEIRS, "x", "v1.0.0")
+    ref(theirs / "x", "git+https://second@example.org/flows#x", "flow")
+    assert updates() == [Update(old, "x-v1.5.0")]
+    assert install(THEIRS, "x")[0].version == "x-v1.5.0"
+    ref(theirs / "x", "git+https://example.org/flows#other/x", "flow")
+    with pytest.raises(ValueError, match="different source"):
+        install(THEIRS, "x")
+
+
+def test_moving_a_pin_requires_choosing_the_new_source(
+    theirs: Path, checkouts: list[tuple[str, str]]
+) -> None:
+    del checkouts
+    repo = "git+https://reader@example.org/flows"
+    ref(theirs / "x", f"{repo}@v1.0.0#x", "flow")
+    (old,) = install(THEIRS, "x")
+    ref(theirs / "x", f"{repo}@v1.1.0#x", "flow")
+    assert updates() == []
+    with pytest.raises(ValueError, match="different source") as refused:
+        install(THEIRS, "x", "v1.1.0")
+    message = str(refused.value)
+    assert "reader" not in message
+    assert "@v1.0.0#x" in message
+    assert "@v1.1.0#x" in message
+    assert installed() == [old]
+    assert uninstall(THEIRS, "x")
+    assert install(THEIRS, "x")[0].version == "v1.1.0"
+
+
+def test_a_workspace_cannot_redirect_an_installed_flow_without_a_user_ref(
+    theirs: Path, checkouts: list[tuple[str, str]], tmp_path: Path
+) -> None:
+    ref(theirs / "x", f"git+{REPO}#x", "flow")
+    (old,) = install(THEIRS, "x", "v1.0.0")
+    (data() / "flows" / THEIRS / "hmz.toml").unlink()
+    other = verse(tmp_path / "other")
+    ref(tmp_path / "project" / ".hmz" / "flows" / THEIRS, str(other))
+    changed = "git+file:///srv/other#x"
+    ref(other / "flows" / "x", changed, "flow")
+
+    assert updates() == []
+    # Both the default install and a version an update button selected must check
+    # the origin, even when the other repository advertises the very same commit.
+    for version in ("", "v1.0.0", "x-v1.5.0"):
+        with pytest.raises(ValueError, match="different source"):
+            install(THEIRS, "x", version)
+    assert installed() == [old]
+    assert checkouts == [(REPO, "1" * 40)]
+    assert uninstall(THEIRS, "x")
+    (fresh,) = install(THEIRS, "x")
+    assert fresh.url == changed
+
+
 def test_a_version_holding_no_such_flow_is_refused_and_passed_over_after(
     theirs: Path, checkouts: list[tuple[str, str]], tmp_path: Path
 ) -> None:

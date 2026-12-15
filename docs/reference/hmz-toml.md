@@ -54,7 +54,8 @@ Each `[entries.<key>]`:
 | `name` | string | no | Shown instead of the `@flow` function's own name. Default `""`. |
 | `description` | string | no | Shown instead of the function's docstring. Default `""`. |
 
-A flow is called `<id>:<key>`, or `<id>` alone when it declares one entry point. Naming a flow
+For a project flow use `@local/<id>:<key>`, or `@local/<id>` for a single entry point.
+Bare names search only user and installed flows. Naming a flow
 of several entry points by its `id` alone is refused with the keys it has. When a flow is
 loaded, the object `function` names must be a function decorated with `@flow`; anything else
 raises `FlowDefinitionError`. Nothing is imported to list flows: listing reads only the
@@ -140,8 +141,8 @@ A ref of `of = "flowverse"` is taken only in a folder of your own flows, `.hmz/f
 project or `~/.local/share/hmz/flows/`. The flowverse is named after the directory holding the
 `hmz.toml`, or the archive's name without its extension. The name matches
 `[A-Za-z0-9][A-Za-z0-9._-]*` and is not `official`, `local` or `user`. When two refs give one
-name, the project's wins over yours and a shallower one over a deeper one; the other is
-skipped with the reason, and `hmz flowverses list` prints it under `skipped`.
+name, your user ref takes precedence over the project's. Within each folder the
+shallower ref wins. `hmz flowverses list` prints the other ref and the reason under `skipped`.
 `hmz flowverses add` writes `<name>/hmz.toml` of this kind into `~/.local/share/hmz/flows/`.
 
 Each flowverse is listed with its `origin`: `builtin` for `official`, `workspace` for one a

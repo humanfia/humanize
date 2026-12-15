@@ -77,7 +77,7 @@ _FIRST = """
 from hmz.sdk import Hmz
 
 run = Hmz().run(
-    "ship",
+    "@local/ship",
     "Add a coupon code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},

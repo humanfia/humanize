@@ -274,7 +274,7 @@ Access via `Hmz().flows` or `Flows(workspace=None)`. Every call asks this machin
 | `about(named)` | `str` | One-line description, or `""` if the flow has none or is not on offer. |
 | `declared(named)` | `Declared` | The flow's roles, params as a JSON Schema, and what the workspace last set it up with. Raises `Refused` (404) if the flow is not on offer or will not load. |
 | `resumes(named)` | `bool` | Whether the flow is resumable: `declared(named).resumable`. |
-| `fork(named)` | `str` | Copies a flow, its local imports and its skills into the project's `.hmz/flows/`. Returns the directory path. Raises `Refused` if not a flow, already present, or the copy fails. |
+| `fork(named)` | `str` | Copies a flow, its local imports and its skills into the project's `.hmz/flows/` as `@local/<id>` (or `@user/<id>` if `.hmz` was a Humanize home). Returns the directory path. Raises `Refused` if not a flow, already present, or the copy fails. |
 | `running()` | tuple of `LiveCall` | Active flow calls in the daemon, oldest first. |
 
 ```python
@@ -290,17 +290,17 @@ Access via `Hmz().verses`. Pass flow names as offered: `<id>` for `official`, or
 
 | Method | Returns | What it does |
 | --- | --- | --- |
-| `all()` | list of `Flowverse` | Listed in offer order: `official`, the flowverses refs name, alphabetically, `local`, `user`. |
-| `nearest()` | list of `Flowverse` | Listed in name lookup order: `local`, `user`, then the rest. |
+| `all()` | list of `Flowverse` | Lists `official`, then flowverses named by a ref, then those without a ref, then `local` and `user`. Each of the two middle groups is sorted by flowverse name. |
+| `nearest()` | list of `Flowverse` | Bare names follow the order from `all()` with `user` moved to the front and `local` omitted. |
 | `find(name)` | `Flowverse` or `None` | Flowverse with that name. |
 | `add(url, name="")` | `Flowverse` | Writes a ref to the flowverse at `url` (`git+<url>[@<ref>][#<dir>]`, an `https://` archive URL, or an absolute path to a directory or archive) into the daemon's user flows and fetches it, installing nothing. `""` names it after the end of `url`. Raises `Refused` for another `url`, taken, reserved, or invalid names, a failed fetch, or no `hmz.toml` of type `flowverse` at its root. |
-| `fetch(name)` | `Flowverse` | Fetches it again: a clone reset, an archive downloaded, its refs' tags asked again. Raises `Refused` for unknown or unfetchable flowverses, or if the fetch fails. |
+| `fetch(name)` | `Flowverse` | Refreshes the clone or archive and the refs' tags. Different Git sources, including different pins or subdirectories, have separate clones. Raises `Refused` for unknown or unfetchable flowverses, or if the fetch fails. |
 | `remove(name)` | `bool` | Deletes its ref, what was fetched, and all flows installed from it. Raises `Refused` for `official`, `local`, `user`, and (409) while an epic runs. |
 | `index(name)` | `Index` | Its flows and every version of each, as last fetched, or empty if unfetched or unknown. |
-| `install(flow, version="")` | list of `Installed` | Installs a version, or switches to it if installed. `""` selects the newest `v<semver>` tag that is not a prerelease, else the newest prerelease, else the one version there is. Returns the one flow. Raises `Refused` for missing flows or versions, a version holding no flow of that id, or a failed fetch or copy, and (409) while an epic runs. |
+| `install(flow, version="")` | list of `Installed` | Installs a version, or switches to it if installed. `""` selects the newest `v<semver>` tag that is not a prerelease, else the newest prerelease, else the one version there is. Returns the one flow. Uninstall before changing sources, including a Git pin or subdirectory. Raises `Refused` for missing flows or versions, a version holding no flow of that id, or a failed fetch or copy, and (409) while an epic runs. |
 | `uninstall(flow)` | `bool` | Removes an installed flow. Raises (409) while an epic runs. |
 | `installed()` | list of `Installed` | Installed flows and their versions. |
-| `updates()` | list of `Update` | Installed flows at a `v<semver>` tag whose ref's repository has a newer one. |
+| `updates()` | list of `Update` | Installed flows at a `v<semver>` tag with a newer version from the same source. |
 | `holds(one)` | list of `Offer` | The flows on offer from that flowverse. |
 | `edited(one)` | `bool` | Whether the clone has local changes that a fetch would overwrite. |
 | `plain(url)` | `str` | URL with credentials stripped. |
