@@ -201,11 +201,10 @@ pub fn hello_exports(table: &ExportTable) -> Vec<pb::Export> {
     table
         .exports()
         .iter()
-        .enumerate()
-        .map(|(index, export)| pb::Export {
+        .map(|export| pb::Export {
             r#virtual: to_os(&export.virtual_path).as_bytes().to_vec(),
             real: export.real.as_os_str().as_bytes().to_vec(),
-            bucket: format!("e{index}"),
+            bucket: export.bucket_name(),
         })
         .collect()
 }

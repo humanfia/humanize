@@ -205,6 +205,8 @@ When the CLI runs on this machine for work on a runtime, Humanize keeps a local 
 
 The kernel resolves the CLI's own file calls with the CLI's permissions and any configured fence. Do not change the local copy from outside the session while a turn runs.
 
+On the runtime, Humanize carries out the agent's file requests beneath the project directory, which it holds open while the session runs. A request whose path a link would lead outside the project fails with `EXDEV`, and nothing is done outside it; a link with an absolute target counts as inside only when it names the project by the path the runtime was given for it. A mode change, a time change, or a hard link whose path ends at a symbolic link on the runtime fails with `EOPNOTSUPP`.
+
 ## What crosses to the runtime
 
 - **Environment variables.** Commands on the runtime inherit your local environment variables on top of the runtime's own, excluding machine-specific variables (`HOME`, `PATH`, `USER`, `SHELL`, `PWD`, `TMPDIR`, `DISPLAY`, and similar) and variables starting with `HUMANIZE_`, `SSH_`, `LD_`, `DYLD_`, or `XDG_`.
