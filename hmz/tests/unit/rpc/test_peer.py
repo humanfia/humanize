@@ -265,6 +265,29 @@ def test_close_fails_every_waiting_call_and_cancels_every_call_served(
     held[0].answer("nobody hears this")
 
 
+def test_a_call_its_waiter_cancelled_is_answered_to_nobody_and_the_session_goes_on(
+    pipes: Pipes, received: Received
+) -> None:
+    near, far = pipes()
+    told: list[str] = []
+    peer = Peer(near, on_close=lambda: told.append("on_close"))
+    peer.closing(lambda: told.append("closing"))
+    given_up, waiting = peer.request("a"), peer.request("b")
+    received(far)
+    received(far)
+    assert given_up.future.cancel()
+    far.sendall(encode({"jsonrpc": "2.0", "id": given_up.id, "result": "late"}))
+    far.sendall(encode({"jsonrpc": "2.0", "id": waiting.id, "result": "b"}))
+    assert waiting.result(5) == "b"
+
+    given_up, waiting = peer.request("c"), peer.request("d")
+    assert given_up.future.cancel()
+    peer.close()
+    with pytest.raises(Closed):
+        waiting.result(5)
+    assert told == ["on_close", "closing"]
+
+
 def test_a_line_longer_than_any_line_may_be_closes_the_session(pipes: Pipes) -> None:
     near, far = pipes()
     peer = Peer(near)

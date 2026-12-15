@@ -189,7 +189,7 @@
     {
       "name": "secrets.list",
       "summary": "The daemon's secrets, by name, without their values.",
-      "description": "Served only on a trusted carrier with no reach, else 403 `Secrets are managed over a trusted route.` (all secrets.*). Each secret in the order made: name, created (made or last rotated), used (when a session was last admitted under it, recorded at most once a minute, or null); never its value.",
+      "description": "Served only on a trusted carrier with no reach, else 403 `Secrets are managed over a trusted route.` (all secrets.*). Each secret, in name order: name, created (made or last rotated), used (when a session was last admitted under it, recorded at most once a minute, or null); never its value.",
       "paramStructure": "by-name",
       "params": [],
       "result": {

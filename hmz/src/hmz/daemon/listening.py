@@ -2,9 +2,9 @@
 
 Each listener spec of the setting `listen`, and of `hmz daemon serve --listen`, is one carrier
 end: `tcp://<address>:<port>` accepts clients directly, and `p2p` answers the clients that find
-this daemon through the rooms of its secrets (`hmz.p2p`). Every carrier here is untrusted: a
-client is admitted only through the TLS of `hmz.trust.psk`, under the secret it names, before a
-single message.
+this daemon through the rooms of its secrets (`hmz.p2p`). Every carrier here is untrusted: each
+client is handed to the daemon, which admits it only through the TLS of `hmz.trust.psk` that it
+completes itself, under the secret the client names, before a single message.
 
 A listener is open only while at least one secret exists; until then, its state says why. One
 that cannot be opened is written to the daemon's log and tried again after 1 second, the wait
@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Any, cast
 # Imported here, before any listener's thread: two threads importing one module at once deadlock.
 from hmz import settings
 from hmz.reach import Backoff, TcpListener
-from hmz.trust import psk
 
 try:
     from hmz import p2p
@@ -32,17 +31,16 @@ except ImportError:  # pragma: no cover -- a build of hmz without it
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from hmz.rpc import Peer, Pipe
+    from hmz.rpc import Pipe
     from hmz.trust.secrets import Secrets
 
 __all__ = ["NO_P2P", "UNKEYED", "Admit", "Listener", "listener", "spec"]
 
 _log = logging.getLogger(__name__)
 
-#: What a listener hands each client it has secured to: the pipe, and the name of the secret
-#: it was secured under; what it gives back is waited on, `wait()`, for as long as the session
-#: lasts.
-type Admit = Callable[[Pipe, str], Peer]
+#: What a listener hands each client to, with the listener's kind of carrier: the daemon, which
+#: completes the client's TLS itself and closes the pipe where it refuses the client.
+type Admit = Callable[[Pipe, str], None]
 
 #: Why a listener is not open while no secret exists.
 UNKEYED = "There is no secret yet; make one with hmz daemon secrets generate <name>."
@@ -93,8 +91,10 @@ class Listener:
         store: Secrets,
     ) -> None:
         self.spec = text
-        self.route = ""
-        self.state = ""
+        self.route: str = ""
+        self.state: str = ""
+        #: Its kind of carrier, as the daemon is told it with each client.
+        self._carrier = "p2p" if text == "p2p" else "tcp"
         self._admit = admit
         self._opened = opened
         self._store = store
@@ -138,6 +138,9 @@ class Listener:
     def _lets_go(self) -> None:
         with self._lock:
             held, self._held = self._held, []
+            # Whatever waits on something it opened finds it let go, however soon it is
+            # wanted again.
+            self._lock.notify_all()
         for one in held:
             with contextlib.suppress(Exception):
                 one()
@@ -160,8 +163,15 @@ class Listener:
         backoff = Backoff()
         while True:
             with self._lock:
+                news = (
+                    not self._secreted and not self._closed and self._shows("", UNKEYED)
+                )
+            # Written down holding no lock, which telling it of secrets would wait on.
+            if news:
+                _log.info("%s is not open: %s", self.spec, UNKEYED)
+            with self._lock:
                 while not self._secreted and not self._closed:
-                    self._said("", UNKEYED)
+                    self._shows("", UNKEYED)
                     self._lock.wait()
                 if self._closed:
                     return
@@ -179,13 +189,22 @@ class Listener:
                 self.route = ""
 
     def _said(self, route: str, state: str) -> None:
-        """Says how it stands: its route where it opened, why not where it did not."""
-        if state and state != self.state:
+        """Says how it stands, and writes down why it is not open where that is news."""
+        if self._shows(route, state):
             _log.info("%s is not open: %s", self.spec, state)
+
+    def _shows(self, route: str, state: str) -> bool:
+        """Shows how it stands: its route where it opened, why not where it did not.
+
+        Returns:
+          Whether why it is not open is news.
+        """
+        news = bool(state) and state != self.state
         self.route, self.state = route, state
         self._settled.set()
         if route:
             self._opened(route)
+        return news
 
     def _opens(self) -> None:
         """Listens until it is closed or no secret is left, then lets go of what it opened."""
@@ -209,39 +228,32 @@ class Listener:
             self._accepts(pipe)
 
     def _p2p(self) -> None:
+        held: Callable[[], object] | None = None
         if p2p is not None and p2p.available():
             serving = p2p.serve(
                 secrets=lambda: self._store.all().values(),
                 ice=_ice_servers(),
                 accept=self._accepts,
             )
-            if not self._holds(serving.close):
+            held = serving.close
+            if not self._holds(held):
                 return
             self._said("p2p", "")
         else:
             self._said("", NO_P2P)
         with self._lock:
-            while self._secreted and not self._closed:
+            # Until it is let go of: a secret revoked and another made at once leaves it
+            # wanted, but closed, and to be opened again.
+            while (
+                self._secreted
+                and not self._closed
+                and (held is None or held in self._held)
+            ):
                 self._lock.wait()
 
     def _accepts(self, pipe: Pipe) -> None:
-        """Secures a client on a thread of its own: its handshake waits on nothing else."""
-        threading.Thread(
-            target=self._secures, args=(pipe,), daemon=True, name="hmz-psk"
-        ).start()
-
-    def _secures(self, pipe: Pipe) -> Peer | None:
-        """Answers a client's TLS under one of the secrets, and admits it under that name."""
-        store = self._store
-        try:
-            secured = psk.answer(pipe, store.find)
-        except Exception as why:  # noqa: BLE001 -- one client's failure is that client's
-            _log.info("a client of %s was refused: %s", self.spec, why)
-            with contextlib.suppress(OSError):
-                pipe.close()
-            return None
-        store.used(secured.device)
-        return self._admit(secured, secured.device)
+        """Hands a client to the daemon, which secures it on a thread of its own."""
+        self._admit(pipe, self._carrier)
 
 
 def _ice_servers() -> list[dict[str, Any]]:
@@ -264,10 +276,10 @@ def listener(
 
     Args:
       texts: The listener specs.
-      admit: What each client secured is handed to.
+      admit: What each client is handed to, to be secured.
       opened: Told the route of each listener as it opens.
-      store: The daemon's secrets, without one of which none opens, and which it secures
-        each client with.
+      store: The daemon's secrets, without one of which none opens, and whose rooms `p2p`
+        serves.
 
     Returns:
       The listeners.

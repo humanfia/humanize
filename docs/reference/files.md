@@ -154,13 +154,15 @@ Removing the account deletes its directory.
 
 ### Secrets {#secrets}
 
-`<data>/secrets.json` has mode `0600`. Only the daemon writes to it, through `hmz daemon secrets`. It is one JSON object, keyed by each secret's name:
+`<data>/secrets.json` has mode `0600`. Only the daemon writes to it: through `hmz daemon secrets`, and `used` as it admits a session under a secret, at most once a minute and where it can. It is one JSON object, keyed by each secret's name:
 
 | Key | Holds |
 | --- | --- |
 | `secret` | The secret: 8 groups of 4 lowercase base32 characters joined by `-`. |
-| `created` | When it was made or last rotated, ISO 8601. |
-| `used` | When a session last opened with it, ISO 8601, or null if never. |
+| `created` | When it was made or last rotated, in UTC to the second: `YYYY-MM-DDTHH:MM:SSZ`. |
+| `used` | When a session last opened with it, written as `created` is, or null if never. |
+
+An entry not in this form, an entry named `local`, and a secret two entries hold admit no session. The schema is [`prot/daemon/schemas/secrets.schema.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/schemas/secrets.schema.json).
 
 An `identity/` directory, a `devices.yaml` or an `easytier/` directory an earlier release wrote is left where it is and never read.
 
@@ -271,6 +273,7 @@ For chats that an earlier release recorded under `<data>/epics/`, `hmz migrate` 
 | Path | Holds | Removed |
 | --- | --- | --- |
 | `daemon.sock` | The socket the daemon accepts frontends on. Mode `0600`. | When the daemon closes |
+| `ingress.sock` | The socket the network connector carries each remote client to. The daemon admits a client there only by the TLS of one of its secrets, which it completes itself, and a session there is never trusted. Mode `0600`. | When the daemon closes |
 | `daemon.json` | `pid`, `started`, `kind` (`daemon`), `protocol`. Mode `0600`. | When the daemon closes |
 | `daemon.lock` | Empty, mode `0600`. The daemon holds a lock on it for its whole life. | Never |
 | `daemon.log` | Standard output and standard error of the daemon, and of a host process that holds no epic. Mode `0600`. Appended, never rotated. | Never |
@@ -307,7 +310,7 @@ For chats that an earlier release recorded under `<data>/epics/`, `hmz migrate` 
 
 Virtual homes, and everything a CLI writes into its own, take up space in the machine directory, those of the agents of a private daemon in its machine directory in `sdk/` among them. Where that is in `$XDG_RUNTIME_DIR`, it is often a file system held in memory: small, and shared with the daemon's sockets and records, so large homes can fill it. `hmz` logs a warning when it makes an agent's directory under `homes/` where less than 256 MiB, and less than 10% of that file system, is free; `coganchor` makes the home of a turn supervised on a harness machine without that check.
 
-Never delete `daemon.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs, nor `coganchor.*` while the controller runs, nor `anchor.*` while the anchor runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
+Never delete `daemon.sock`, `ingress.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs, nor `coganchor.*` while the controller runs, nor `anchor.*` while the anchor runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
 
 `hmz` processes with different machine directories connect to different daemons: with a different `XDG_RUNTIME_DIR`, or, where that names none, a different temporary directory. See [Daemon and wire](/reference/daemon) and [Environment variables](/reference/environment).
 

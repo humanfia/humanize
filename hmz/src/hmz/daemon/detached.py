@@ -206,6 +206,11 @@ def _main(argv: list[str]) -> None:
             os.dup2(log, 2)
         logged("these runs could not be held apart from the terminal")
     finally:
+        if "hmz.p2p" in sys.modules:
+            from hmz import p2p
+
+            # As a process exiting by itself would: its p2p closes, in their time.
+            p2p.settle()
         with contextlib.suppress(Exception):
             sys.stdout.flush()
             sys.stderr.flush()
