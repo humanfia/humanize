@@ -51,8 +51,13 @@ starting itself and is not an interface.
 	A node serving the files, commands and TCP connections of the machine it
 	runs on, under its exports. Every path a request names is resolved
 	through the exports, longest virtual path first; a path outside every
-	export is refused with EACCES. An export bounds only the paths a request
-	names: an anchor runs any command it is asked to. Under *--control
+	export is refused with EACCES. Each export's real directory is held open
+	from when the exports are given, and every file operation resolves its
+	paths beneath it one component at a time: a path a symbolic link would
+	lead out of its export is refused with EXDEV before anything is done, an
+	absolute link target counting as inside only where it names a path below
+	the export's real path as given. An export bounds only the paths a
+	request names: an anchor runs any command it is asked to. Under *--control
 	stdio* it serves one control channel on standard input and output and
 	exits 0 when that ends. Under *--control tcp:*... it first reads one line
 	{"secret": _text_} from standard input, then closes it, serves each
@@ -264,7 +269,8 @@ channel.
 	Repeatable; split at the first *:*, _real_ defaulting to _virtual_. An
 	anchor given exports serves those alone, in every scope, and refuses
 	exports from its control channel; one given none serves in each scope
-	what *scope.open* gives it.
+	what *scope.open* gives it. Each _real_ is a directory held open while
+	it is served; one that cannot be opened is a usage error.
 
 ## attach anchor, attach cog
 
