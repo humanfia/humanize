@@ -37,15 +37,15 @@ pub const CONTAINER_CACHE: &str = "/tmp/hmz";
 pub const CONTAINER_MIRRORS: &str = "/tmp/hmz-mirrors";
 
 /// What every `ssh` carries: `-T`, the far side being a pipe, and a keepalive.
-/// `transport._SSH_OPTIONS`.
+/// `reach.ssh._OPTIONS`.
 const SSH_OPTIONS: [&str; 5] = ["-T", "-o", "BatchMode=no", "-o", "ServerAliveInterval=30"];
 
 /// What lets the second `ssh` to a host ride the first one's connection.
-/// `transport._SSH_REUSE`.
+/// `reach.ssh._REUSE`.
 const SSH_REUSE: [&str; 4] = ["-o", "ControlMaster=auto", "-o", "ControlPersist=120"];
 
 /// What a control socket's path spends after its directory: `%C`'s 40 digits, the `-<8>` of a
-/// target's options and the `.<16>` ssh binds it under first. `transport._CONTROL`.
+/// target's options and the `.<16>` ssh binds it under first. `reach.ssh._CONTROL`.
 const CONTROL: usize = 40 + 9 + 17;
 
 /// The longest path a Unix socket can be bound at, the macOS limit. `unix.LONGEST`.
