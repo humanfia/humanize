@@ -798,8 +798,8 @@ class Shelf:
         self.asks("flowverses.remove", {"name": name, **self._here()}, writes=True)
         return t("{name} is removed.", name=name)
 
-    def fork(self, flow: str) -> str:
-        """Copies a flow into the workspace's own flows, and answers the directory written.
+    def fork(self, flow: str) -> tuple[str, str]:
+        """Copies a flow and returns its directory and qualified name.
 
         Raises:
           LookupError, OSError, RuntimeError, ValueError: If it could not be copied, saying
@@ -808,7 +808,7 @@ class Shelf:
         said = self.asks(
             "flows.fork", {"flow": flow, "workspace": self.workspace}, writes=True
         )
-        return _text(said, "at")
+        return _text(said, "at"), _text(said, "name")
 
     def setup(self, flow: str, set_up: Mapping[str, Any]) -> None:
         """Writes what the workspace runs a flow with, starting nothing (`flows.setup`).
@@ -1839,8 +1839,7 @@ class Flows(Drafts[Chosen]):
         """Copies the flow under the cursor into this project's own, to be changed.
 
         A flow is a directory, so a copy of one is a flow of yours: the entry point, what it
-        imports and the skills it brings all come across, under the name it already had --
-        and your own flows are looked in first, so from then on that name means your copy.
+        imports and the skills it brings all come across under the same id.
         Which is the way to change one at all: an installed flow is somebody else's version,
         installed again over whatever was written into it.
         """
@@ -1849,16 +1848,19 @@ class Flows(Drafts[Chosen]):
             return
         named = one.name
         try:
-            at = self._shelf.fork(named)
+            at, name = self._shelf.fork(named)
         except FAILS as why:
             self._said = bad(escape(str(why)))
             self._fill()
             return
         self._forgets()
+        copy = Path(at)
+        if copy.is_relative_to(self._shelf.workspace):
+            copy = copy.relative_to(self._shelf.workspace)
         self._said = t(
             "Copied to {path}; edit it there, and {name} now names the copy.",
-            path=escape(at),
-            name=escape(named.rpartition("/")[2]),
+            path=escape(str(copy)),
+            name=escape(name),
         )
         self._told.append(f"[dim]{self._said}[/dim]")
         self._fill()

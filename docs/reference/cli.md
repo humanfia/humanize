@@ -133,7 +133,7 @@ hmz exec -f FLOW --backup lab --backup home TASK
 
 | Form | Meaning |
 | --- | --- |
-| `ID` | Looked up in the workspace's flows, then the user's flows, then the `official` flowverse, then every other flowverse. `ID` is the `id` in a flow's `hmz.toml`. The flow must declare one entry point. |
+| `ID` | Looked up in user flows, then flows installed from `official`, then flows installed from other flowverses. `ID` is the `id` in a flow's `hmz.toml`. The flow must declare one entry point. |
 | `ID:KEY` | The entry point `KEY` of that flow, `[entries.KEY]` in its `hmz.toml`. |
 | `@VERSE/ID[:KEY]` | A flow of one flowverse. |
 | `@local/ID[:KEY]` | A flow in `.hmz/flows` of the workspace, at any depth. |
@@ -141,7 +141,7 @@ hmz exec -f FLOW --backup lab --backup home TASK
 | `./PATH[:KEY]`, `/PATH[:KEY]`, `~/PATH[:KEY]` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one, loaded from disk. Relative paths must start with `./`. |
 | `git+URL[@REV][#SUBDIR][:KEY]` | A flow loaded from a git repository. |
 
-`hmz exec` never installs a flow. Paths and git references execute as Python code; trust them as you would a program. See [Find and install flows](/user/flows).
+`hmz exec` never installs a flow. Use `@local/ID` or a path for a workspace flow, even when it is the only match. Trust project flows, paths and git references as you would a Python program. See [Find and install flows](/user/flows).
 
 ### Agent specs
 
@@ -3344,7 +3344,7 @@ One line saying the set-up was saved.
 
 ### hmz flows fork
 
-Copies a flow into the workspace's own flows, where it can be edited. The copy is offered in that workspace as a `local` flow under the same name.
+Copies a flow into the workspace's own flows, where it can be edited. Use `@local/ID` to run the copy.
 
 ```text
 hmz flows fork FLOW [options]

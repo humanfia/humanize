@@ -36,7 +36,6 @@ Nothing here runs a flow.
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import re
 import shutil
@@ -49,8 +48,9 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 import semver
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from hmz.model.verses import INSTALLED, MINE, downloaded, plain
+from hmz.model.verses import INSTALLED, MINE, fetched_at, plain
 from hmz.model.verses import called as _called
+from hmz.places import data
 
 from .manifest import (
     FILE,
@@ -71,6 +71,7 @@ from .verses import (
     described,
     named,
     problem,
+    source_key,
     standing,
     stem,
     under,
@@ -252,6 +253,19 @@ class Installed(BaseModel):
     skills: dict[str, list[str]] = Field(default_factory=dict[str, list[str]])
 
     @property
+    def recorded_source(self) -> str:
+        """The source the record identifies, or "" if missing or unreadable."""
+        try:
+            return source_key(self.url)
+        except ValueError:
+            return ""
+
+    def matches(self, listed: Listed) -> bool:
+        """Whether this listing still points to the source of the installed copy."""
+        recorded = self.recorded_source
+        return bool(recorded) and recorded == source_key(listed.url)
+
+    @property
     def called(self) -> str:
         """What it is offered under: `ralph_loop` in `official`, `@<verse>/<id>` else."""
         return _called(self.verse, self.id)
@@ -374,7 +388,9 @@ def index(one: Flowverse | str, *, resolve: bool = True) -> Index:
                 manifest.type,
                 manifest.name,
                 manifest.description,
-                verse.url,
+                str(verse.at.resolve())
+                if isinstance(manifest, Flow) and verse.kind == "path"
+                else verse.url,
                 path,
                 entry.at,
                 (_current(commit),),
@@ -488,7 +504,12 @@ def _referred(
         if not versions and resolve:
             skipped.append(Skipped(at, f"{plain(said.url)} has no tags to install"))
             return None
-    listed = Listed(flow, "ref", flow, "", ref.url, "", at, tuple(versions))
+    # Relative paths from different workspaces can have identical spellings. Record the
+    # actual source so the next install can compare it without the original ref.
+    url = ref.url
+    if said.kind == "path" and ref.of == "flow":
+        url = str(said.at(at.parent if at.is_file() else at).resolve())
+    listed = Listed(flow, "ref", flow, "", url, "", at, tuple(versions))
     return listed._replace(entries=_ahead(listed, said, cache))
 
 
@@ -671,7 +692,7 @@ def _record(at: Path) -> Installed | None:
 
 
 def updates() -> list[Update]:
-    """Every installed flow its flowverse lists a newer version in order of.
+    """Installed flows with newer versions from the same source.
 
     Returns:
       One per flow with something newer, naming the newest. A prerelease is offered only to a
@@ -685,7 +706,7 @@ def updates() -> list[Update]:
         if listed is None:
             listed = indexes[one.verse] = index(one.verse)
         flow = listed.find(one.id)
-        if flow is None or flow.kind != "ref":
+        if flow is None or flow.kind != "ref" or not one.matches(flow):
             continue
         prefix = _prefix(source(flow.url, local=True))
         now = _ordered(one.version, prefix)
@@ -721,12 +742,24 @@ def install(verse: str, flow: str, version: str = "") -> list[Installed]:
 
     Raises:
       ValueError: For no such flowverse, flow or version, one not fetched or listing nothing,
-        and a version that holds no flow of that id.
+        a change of source, or a version that holds no flow of that id.
       OSError: If what it is copied from, or a skill its roles name by a URL, cannot be
         fetched, or it cannot be copied into place.
     """
     one, entry, chosen = _chosen(verse, flow, version, driver=False)
     have = _record(kept(verse) / flow)
+    # Update buttons also send a version. Only a fresh install can choose a new source.
+    if have is not None and not have.matches(entry):
+        if not have.recorded_source:
+            raise ValueError(
+                f"{have.called} has no usable source in its install record. "
+                "Verify its source, then uninstall and reinstall it."
+            )
+        raise ValueError(
+            f"{have.called} was installed from {plain(have.url)}. "
+            f"The flowverse now lists a different source, {plain(entry.url)}. "
+            "Verify the new source, then uninstall and reinstall the flow to switch."
+        )
     if (
         have is not None
         and chosen.commit
@@ -861,12 +894,7 @@ def _fetched(
         cache.save()
         return at, checkout.name, said.path
     if said.kind == "archive":
-        place = (
-            where(one.name)
-            / "downloads"
-            / hashlib.blake2b(said.url.encode(), digest_size=8).hexdigest()
-            / downloaded(said.url)
-        )
+        place = data() / fetched_at(one.name, said.url, resolve=Path.resolve)
         from . import verses
 
         verses.download(said.url, place)
@@ -940,7 +968,8 @@ def _put(
             id=flow,
             version=version,
             commit=commit,
-            url=url,
+            # Keep the resolved source even if a local repository link later moves.
+            url=source_key(url),
             path=path,
             skills=skills,
         )

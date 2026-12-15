@@ -89,7 +89,7 @@ Refs that `load` takes:
 | Ref | Names |
 | --- | --- |
 | `:<key>` | Another entry point of the caller's flow, as its `hmz.toml` declares it. |
-| `<id>`, `<id>:<key>` | A flow by its `id`, looked up in the calling flow's own place first, then in `.hmz/flows/`, `~/.local/share/hmz/flows/`, the official flowverse and every other flowverse, in that order. The bare form is allowed only for a flow that declares one entry point; otherwise `FlowNotFound` lists its keys. |
+| `<id>`, `<id>:<key>` | Search the caller's own location for a sibling, then user flows, then flows installed from `official`, then flows installed from other flowverses. Only project callers search `.hmz/flows/` for siblings. Omitting the key requires a single entry point. Otherwise `FlowNotFound` lists the keys. |
 | `@<flowverse>/<id>`, with an optional `:<key>` | A flow of that flowverse only, as in `@local/shipped:shipped`. |
 | `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<key>` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. |
 | `<pip-style-vcs-url>[#<subdir>][:<key>]` | A flow in a repository, at its root or in the directory (or archive) after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr`, RLCR at one of its tags. |
@@ -109,7 +109,7 @@ name = "Shipped"                 # optional: shown instead of the flow's own nam
 description = "..."              # optional: shown instead of its docstring
 ```
 
-`<module>` is a dotted path from the flow's directory, `__init__` for its own `__init__.py`. The directory is imported as a package, so its modules can import one another relatively; it is also on `sys.path`, and a module imported both ways is one module. A loaded flow's `ref` is `<id>:<key>`.
+`<module>` is a dotted path from the flow's directory, `__init__` for its own `__init__.py`. Humanize imports the directory as a package for relative imports and adds it to `sys.path` only during package import. After import, plain names remain available for sibling `.py` files and packages with `__init__.py` present at load time whose names are Python identifiers. Both forms refer to the same module. Namespace directories, extension modules and standalone `.pyc` files do not get these plain names. A loaded flow's `ref` is `<id>:<key>`.
 
 ### Flow
 

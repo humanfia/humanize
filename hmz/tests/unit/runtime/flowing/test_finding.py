@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from hmz.flows import FlowNotFound, FlowRefError
-from hmz.model.verses import INDEX, LOCAL, OFFICIAL, USER
+from hmz.model.verses import LOCAL, OFFICIAL, USER
 from hmz.places import data
 from hmz.runtime.flowing.finding import (
     ENTRY,
@@ -30,7 +30,7 @@ from hmz.runtime.flowing.finding import (
     within,
 )
 from hmz.runtime.flowing.index import RECORD, kept
-from hmz.runtime.flowing.verses import named, under
+from hmz.runtime.flowing.verses import named
 from tests.unit.runtime.flowing.doubles_u10 import (
     flow_dir,
     flow_file,
@@ -157,15 +157,17 @@ def test_pointed_lists_the_flowverse_refs_of_your_own(places: Places) -> None:
 # ------------------------------------------------------------------------- finding
 
 
-def test_find_takes_a_name_nearest_first(places: Places) -> None:
-    yours = flow_dir(places.yours, "zz_both").parent
-    assert find("zz_both") == str(yours.resolve())
-    mine = flow_dir(places.mine / "nested", "zz_both").parent
-    assert find("zz_both") == str(mine.resolve())
-    assert find("@user/zz_both") == str(yours.resolve())
-    assert find("@local/zz_both:inner") == str(mine.resolve())
-    ours = flow_dir(kept(OFFICIAL), "zz_ours").parent
-    assert find("zz_ours") == str(ours.resolve())
+def test_a_bare_name_only_finds_user_and_installed_flows(places: Places) -> None:
+    project = flow_dir(places.mine / "nested", "zz_both").parent
+    assert find("zz_both") == ""
+    with pytest.raises(FlowNotFound, match="@local/zz_both"):
+        resolved("zz_both")
+    installed = flow_dir(kept(OFFICIAL), "zz_both").parent
+    assert find("zz_both") == str(installed.resolve())
+    user = flow_dir(places.yours, "zz_both").parent
+    assert find("zz_both") == str(user.resolve())
+    assert find("@user/zz_both") == str(user.resolve())
+    assert find("@local/zz_both:inner") == str(project.resolve())
 
 
 @pytest.mark.parametrize(
@@ -189,7 +191,7 @@ def test_find_takes_a_path_to_a_directory_or_an_archive(places: Places) -> None:
 
 def test_at_is_a_flows_own_directory(places: Places) -> None:
     whole = flow_dir(places.mine, "zz_dir")
-    assert at("zz_dir") == str(whole.parent.resolve())
+    assert at("@local/zz_dir") == str(whole.parent.resolve())
     assert at("zz_none") == ""
 
 
@@ -252,10 +254,10 @@ def test_resolved_loads_the_flow_a_name_comes_to(places: Places) -> None:
     flow_dir(
         places.mine, "zz_r", source("zz_r", "zz_s", doc="Said."), keys=("zz_r", "zz_s")
     )
-    flow = resolved("zz_r:zz_s")
+    flow = resolved("@local/zz_r:zz_s")
     assert (flow.name, flow.description, flow.ref) == ("zz_s", "Said.", "zz_r:zz_s")
     with pytest.raises(FlowNotFound, match="2 entry points, zz_r, zz_s"):
-        resolved("zz_r")
+        resolved("@local/zz_r")
 
 
 def test_resolved_fetches_a_repository_ref_on_this_thread(
@@ -279,14 +281,22 @@ def test_resolved_says_why_a_name_is_not_there(places: Places) -> None:
         FlowNotFound, match="the official flowverse has not been fetched yet"
     ):
         resolved("zz_none")
-    (under() / OFFICIAL / INDEX / ".git").mkdir(parents=True)
-    verse(under() / OFFICIAL / INDEX)
+
+    official = named(OFFICIAL)
+    assert official is not None
+    (official.at / ".git").mkdir(parents=True)
+    verse(official.at)
     with pytest.raises(FlowNotFound) as no_reason:
         resolved("zz_none")
     assert str(no_reason.value).count(":") == 1
-    flow_dir(under() / OFFICIAL / INDEX / "flows" / "deep", "zz_listed")
+    flow_dir(official.at / "flows" / "deep", "zz_listed")
     with pytest.raises(FlowNotFound, match="not installed -- install it from /flow"):
         resolved("zz_listed")
+    flow_file(places.mine, "zz_listed")
+    with pytest.raises(FlowNotFound) as both:
+        resolved("zz_listed")
+    message = str(both.value)
+    assert message.index("install it from /flow") < message.index("@local/zz_listed")
     flow_file(places.mine, "zz_old")
     with pytest.raises(FlowNotFound, match="is called @local/zz_old now"):
         resolved("local/zz_old")
@@ -298,7 +308,7 @@ def test_resolved_says_why_a_name_is_not_there(places: Places) -> None:
 def test_resolved_passes_on_a_module_missing_the_flow_named(places: Places) -> None:
     flow_file(places.mine, "zz_mod")
     with pytest.raises(FlowNotFound, match="no entry point 'zz_none'; it has zz_mod"):
-        resolved("zz_mod:zz_none")
+        resolved("@local/zz_mod:zz_none")
 
 
 def test_resolved_refuses_what_is_no_ref(places: Places) -> None:
@@ -324,11 +334,11 @@ def test_about_says_what_a_flow_says_about_itself(places: Places) -> None:
         manifest("zz_said") + 'description = "From the entry."\n'
     )
     flow_file(places.mine, "zz_bad", "raise RuntimeError('no')\n")
-    assert about("zz_doc") == "From the manifest."
-    assert about("zz_own:zz_own") == "From the flow."
-    assert about("zz_own:zz_in") == "From the flow."
-    assert about("zz_said") == "From the entry."
-    assert about("zz_bad") == ""
+    assert about("@local/zz_doc") == "From the manifest."
+    assert about("@local/zz_own:zz_own") == "From the flow."
+    assert about("@local/zz_own:zz_in") == "From the flow."
+    assert about("@local/zz_said") == "From the entry."
+    assert about("@local/zz_bad") == ""
     assert about("zz_none") == ""
 
 
@@ -338,7 +348,7 @@ def test_shown_takes_the_entry_points_name_over_the_flows(places: Places) -> Non
     (places.mine / "zz_s" / "hmz.toml").write_text(
         manifest("zz_s") + 'name = "Shown"\n'
     )
-    assert shown(resolved("zz_s")) == ("Shown", "Flow.")
+    assert shown(resolved("@local/zz_s")) == ("Shown", "Flow.")
 
 
 # ---------------------------------------------------------------------------- fork
@@ -348,20 +358,22 @@ def test_fork_copies_a_flow_into_this_project(places: Places) -> None:
     theirs = flow_dir(places.yours / "deep", "zz_f")
     (theirs.parent / "zz_helper.py").write_text("x = 1\n")
     (theirs.parent / RECORD).write_text("{}")
-    copied = fork("@user/zz_f")
+    copied, name = fork("@user/zz_f")
+    assert name == "@local/zz_f"
     assert Path(copied) == Path(".hmz/flows/zz_f")
     assert (Path(copied) / ENTRY).read_text() == theirs.read_text()
     assert (Path(copied) / "hmz.toml").is_file()
     assert (Path(copied) / "zz_helper.py").is_file()
     assert not (Path(copied) / RECORD).exists()
     assert [one.name for one in places.mine.iterdir()] == ["zz_f"]
-    assert find("zz_f") == str((places.mine / "zz_f").resolve())
+    assert find("@local/zz_f") == str(Path(copied).resolve())
+    assert find("zz_f") == str(theirs.parent.resolve())
 
 
 def test_fork_names_the_copy_by_the_flows_id(places: Places, tmp_path: Path) -> None:
     flow_file(places.yours / "elsewhere", "zz_one")
     (places.yours / "elsewhere" / "zz_one").rename(places.yours / "renamed")
-    copied = fork("@user/zz_one", tmp_path / "into")
+    copied, _ = fork("@user/zz_one", tmp_path / "into")
     assert Path(copied) == tmp_path / "into" / "zz_one"
     assert (Path(copied) / "zz_one.py").is_file()
 

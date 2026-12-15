@@ -256,7 +256,15 @@ def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
     going = subprocess.Popen(
         [
             sys.executable,
-            *("-m", "hmz", "exec", "-f", "stopping:stopped", "-p", "budget.cost=1"),
+            *(
+                "-m",
+                "hmz",
+                "exec",
+                "-f",
+                "@local/stopping:stopped",
+                "-p",
+                "budget.cost=1",
+            ),
             "work",
         ],
         stdin=subprocess.DEVNULL,

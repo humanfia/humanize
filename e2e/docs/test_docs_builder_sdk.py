@@ -134,7 +134,7 @@ from hmz.sdk import Hmz, fakes
 
 worker = fakes.FakeAgentDriver(reply="Added WELCOME10.")
 run = Hmz().run(
-    "tidy", "Add a coupon code to checkout", agents={"worker": worker}, budget={"cost": 1}
+    "@local/tidy", "Add a coupon code to checkout", agents={"worker": worker}, budget={"cost": 1}
 )
 print(run.run())
 print(worker.sessions[0].prompts)

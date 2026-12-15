@@ -115,7 +115,7 @@ Configure these keys in `settings.toml`. See [settings.toml](/reference/settings
 
 ## Good to know
 
-- A flow is Python code that runs as your user outside the sandbox. Install only flows you trust.
+- A flow is Python code that runs as your user outside the sandbox. Install only flows you trust. A checkout or an agent with workspace write access can change `.hmz/flows/`. Review the code before showing, checking, setting up or running a project flow by `@local/<id>` or path. The terminal can also load a previously saved flow at startup or when you open `/flow`.
 - **Full access** imposes no file limits. Use it only when you accept the risk of losing files on the machine.
 - The sandbox does not block access to Unix sockets such as Docker's, or to Mach services on macOS.
 - When the CLI and its workspace are on different machines, Humanize refuses the session if [project settings](/user/sandbox#project-settings-on-a-different-machine) such as HTTP hooks would act on the CLI's machine.

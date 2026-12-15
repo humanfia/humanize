@@ -4,8 +4,8 @@ A flowverse is a directory, or an archive of one, whose root holds an `hmz.toml`
 `type = "flowverse"` (:mod:`manifest`): its `flows` subdirectory is searched all the way down
 for the flows it lists, each a flow it holds or a ref to one somewhere else
 (:mod:`index`). It comes from one of three places: a git repository, `git+<url>[@<ref>][#<dir>]`,
-cloned shallow into `~/.local/share/hmz/flowverses/<name>/index/`; an archive on the web,
-downloaded there; or a directory or archive on this machine, read where it is. Nothing in it
+cloned shallow into `~/.local/share/hmz/flowverses/<name>/clones/<digest>/`; an archive on the web,
+kept under `downloads/` by source URL; or a local directory or archive. Nothing in it
 runs: what runs is what somebody chose to install out of it, which is kept beside it, in
 `installed/`, and offered under the flowverse's name. Fetching one again changes what may be
 installed, and never what runs.
@@ -29,8 +29,8 @@ And `local` and `user` are the flows of your own: this project's own flows direc
 one in your home. Those two are places rather than flowverses -- nothing fetches them, nothing
 is installed into them, and what is in one is whatever you put there -- but they are listed
 with the rest all the same, because everything that goes looking for a flow has one question
-to ask and one list to ask it of. A flow of yours is read where it stands and looked in first:
-`@local/goal` says which one it is, and a bare `goal` finds yours before Humanize's.
+to ask and one list to ask it of. A bare `goal` finds your user flow before Humanize's.
+The project's flow is `@local/goal`, even when it is the only one of that id.
 
 Humanize keeps no flow in the package: every flow of its own is installed out of `official`
 like any other, and until one is there is nothing to run but a chat, which is no flow.
@@ -51,17 +51,18 @@ from pathlib import Path, PurePosixPath
 from typing import IO, TYPE_CHECKING, Literal
 
 from hmz.model.verses import (
-    INDEX,
     KEPT,
     LOCAL,
     MINE,
     NAMED,
     OFFICIAL,
     USER,
-    downloaded,
+    fetched_at,
     kept_at,
+    lookup_order,
     plain,
     tilded,
+    url_key,
 )
 from hmz.places import data, here
 
@@ -106,6 +107,7 @@ __all__ = [
     "remove",
     "shown",
     "skipped",
+    "source_key",
     "spelled",
     "standing",
     "stem",
@@ -218,7 +220,7 @@ def _mine(name: str) -> Path:
 def _pointed() -> tuple[list[Flowverse], list[Skipped]]:
     """Every flowverse a ref to a flowverse of your own names, and every one passed over, and why.
 
-    Nearest first: this project's, then yours, each searched all the way down. The name is the
+    Your refs first, then this project's, each searched all the way down. The name is the
     directory the ref is in; one of a name taken -- by one of the three always there, or by a
     ref read before it -- is passed over.
     """
@@ -227,7 +229,7 @@ def _pointed() -> tuple[list[Flowverse], list[Skipped]]:
     taken: dict[str, Path] = {}
     verses: list[Flowverse] = []
     passed: list[Skipped] = []
-    for mine in MINE:
+    for mine in (USER, LOCAL):
         top = _mine(mine)
         # Shallowest first, so that the one `add` writes wins its name over a deeper one.
         refs = sorted(
@@ -273,8 +275,13 @@ def _of(name: str, url: str, base: Path, *, ref: Path | None = None) -> Flowvers
       ref: The ref naming it, or None for the one built in.
     """
     said = source(url, local=True)
+    if said.kind == "path":
+        at = said.at(base)
+        return Flowverse(
+            name, url, at, fetched=at.exists(), fixed=False, kind="path", ref=ref
+        )
+    at = data() / fetched_at(name, url, resolve=Path.resolve)
     if said.kind == "git":
-        at = where(name) / INDEX
         return Flowverse(
             name,
             url,
@@ -284,25 +291,32 @@ def _of(name: str, url: str, base: Path, *, ref: Path | None = None) -> Flowvers
             kind="git",
             ref=ref,
         )
-    if said.kind == "archive":
-        at = where(name) / INDEX / downloaded(said.url)
-        return Flowverse(
-            name, url, at, fetched=at.is_file(), fixed=False, kind="archive", ref=ref
-        )
-    at = said.at(base)
     return Flowverse(
-        name, url, at, fetched=at.exists(), fixed=False, kind="path", ref=ref
+        name, url, at, fetched=at.is_file(), fixed=False, kind="archive", ref=ref
     )
+
+
+def source_key(url: str) -> str:
+    """Identify the complete source, including the Git ref and subdirectory.
+
+    Never resolve a legacy relative install record against the current workspace.
+    Current path entries are resolved at their own refs.
+    """
+    if "://" not in url:
+        path = Path(os.path.expanduser(url))
+        return str(path.resolve()) if path.is_absolute() else ""
+
+    return url_key(url, resolve=Path.resolve)
 
 
 def flowverses() -> list[Flowverse]:
     """Every place flows come from, in the order they are offered.
 
     Returns:
-      Humanize's own first, then every one a ref to a flowverse of yours names, alphabetically,
-      then any whose directory is still there with nothing naming it any more -- what was
-      installed out of it is still offered under its name, and removing it is how it goes --
-      and last the flows of your own: this project's, then the ones in your home directory.
+      `official` first, then flowverses named by a ref, then those whose directories
+      remain without a ref. Each group is sorted by flowverse name. Installed flows
+      remain on offer even if the ref is gone. The project's flows (`local`) and
+      your home directory's flows (`user`) come last, in that order.
     """
     held = [_of(OFFICIAL, OFFICIAL_URL, data())]
     pointed, _ = _pointed()
@@ -311,7 +325,7 @@ def flowverses() -> list[Flowverse]:
     for kept in sorted(_directories(under())):
         if kept.name in names or kept.name in _ALWAYS or not NAMED.match(kept.name):
             continue
-        held.append(Flowverse(kept.name, "", kept / INDEX, fetched=False, fixed=False))
+        held.append(Flowverse(kept.name, "", kept, fetched=False, fixed=False))
     # Last, because that is the order they are read in and not the order they are looked in:
     # a menu of flows opens on the ones there are to run rather than on a directory that is
     # empty in most projects. Which one wins a name is :func:`nearest`.
@@ -345,16 +359,8 @@ def skipped() -> list[Skipped]:
 
 
 def nearest() -> list[Flowverse]:
-    """Every place flows come from, nearest first, which is the order a name is looked up in.
-
-    Returns:
-      This project's flows, then yours, then the rest as :func:`flowverses` lists them -- so
-      that a flow of your own may stand in for one of Humanize's by taking its id.
-    """
-    held = flowverses()
-    return [one for one in held if one.name in MINE] + [
-        one for one in held if one.name not in MINE
-    ]
+    """The places a bare name searches, in lookup order."""
+    return lookup_order({one.name: one for one in flowverses()})
 
 
 def named(name: str) -> Flowverse | None:
@@ -548,12 +554,9 @@ def fetch(name: str) -> Flowverse:
         )
         raise ValueError(f"{name} is {why}; there is nothing to fetch")
     if one.kind == "git":
-        origin = _asked("-C", str(one.at), "remote", "get-url", "origin")
-        if one.fetched and origin and origin != said.url:
-            # The ref names another repository now: what was cloned is not it.
-            shutil.rmtree(one.at, ignore_errors=True)
-        if (one.at / ".git").exists():
-            refresh(one.at, said.ref)
+        if one.fetched:
+            # The ref supplies the current login even if the clone's origin is stale.
+            refresh(one.at, said.ref, url=said.url)
         else:
             clone(said.url, one.at, said.ref)
     elif one.kind == "archive":
@@ -612,7 +615,7 @@ def flows(one: Flowverse) -> list[str]:
     return offered(holds(one), mine=one.name in MINE)
 
 
-def refresh(at: Path, ref: str | None = None) -> None:
+def refresh(at: Path, ref: str | None = None, *, url: str = "origin") -> None:
     """Takes what a fetched repository says now, whatever is in the clone of it.
 
     Fetched and reset rather than pulled: what Humanize keeps is a copy of somebody else's
@@ -620,12 +623,13 @@ def refresh(at: Path, ref: str | None = None) -> None:
 
     Args:
       at: The clone.
-      ref: The branch or tag it follows, or None for the repository's default branch.
+      ref: The branch, tag or commit to fetch, or None for the default branch.
+      url: The repository to fetch from, defaulting to the clone's origin.
 
     Raises:
       OSError: If git is not there, or the fetch failed. What git said is attached.
     """
-    _git("-C", str(at), "fetch", "--depth", "1", "origin", ref or "HEAD")
+    _git("-C", str(at), "fetch", "--depth", "1", url, ref or "HEAD")
     _git("-C", str(at), "reset", "--hard", "FETCH_HEAD")
 
 
@@ -662,11 +666,12 @@ def clone(url: str, at: Path, ref: str | None = None) -> None:
     _swept(at)
     beside = Path(tempfile.mkdtemp(dir=at.parent, prefix=f".{at.name}."))
     beside.rmdir()  # git clones into a directory it makes; this was only to take the name
-    commit = bool(ref and _COMMIT.match(ref))
-    branch = ("--branch", ref) if ref and not commit else ()
+    # --branch accepts short branch and tag names. Fetch full refs and commits directly.
+    direct = bool(ref and (ref.startswith("refs/") or _COMMIT.match(ref)))
+    branch = ("--branch", ref) if ref and not direct else ()
     try:
         _git("clone", "--depth", "1", *branch, url, str(beside))
-        if commit:
+        if direct:
             refresh(beside, ref)
     except BaseException:
         shutil.rmtree(beside, ignore_errors=True)

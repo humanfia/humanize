@@ -3,7 +3,7 @@
   "info": {
     "title": "Humanize daemon",
     "version": "4.2.0",
-    "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method; list answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
+    "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method. For this check, flows.get, flows.check and flows.params count as writes for `@local/` flows, paths and repository refs. flows.parse takes no flow and loads none. List answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -5693,7 +5693,7 @@
     {
       "name": "flows.get",
       "summary": "What a flow declares.",
-      "description": "What the flow declares: name, ref (id:key), description (the entry point's name and description in hmz.toml over the flow function's), resumable, resumes, agents, envs (environment roles, then pool roles; each with gpu_memory, the least memory of each GPU in bytes, 0 for none, and capabilities, the environment mixins it asks for by class name, sorted), params (JSON Schema) and remembered. A bare name is the nearest flow on offer of that id, as hmz exec finds it; a name not on offer, or without :key for a flow of several entry points, is 404; never loads a flow by path or repository.",
+      "description": "What the flow declares: name, ref (id:key), description (the entry point's name and description in hmz.toml over the flow function's), resumable, resumes, agents, envs (environment roles, then pool roles; each with gpu_memory, the least memory of each GPU in bytes, 0 for none, and capabilities, the environment mixins it asks for by class name, sorted), params (JSON Schema) and remembered. A bare name searches user flows first, then flows installed from `official`, then flows installed from other flowverses. Among these other flowverses, those named by a ref come before those without a ref. Each group is sorted by flowverse name. Workspace flows require `@local/<id>`. A name not on offer, or without :key for a flow of several entry points, is 404; never loads a flow by path or repository.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6101,7 +6101,7 @@
     {
       "name": "flows.parse",
       "summary": "Read -a and -e as a run reads them, starting nothing.",
-      "description": "Each agents and envs item is one -a or -e value as `hmz exec` takes it, several comma-separated roles each. Answers agents [{role, harness, provider, model, effort, cli, nous}] and envs [{role, driver, provider, workdir}] in the order written, each resolved as a run in the workspace resolves it on the daemon's machine: a virtual nous to the agent it starts at, a CLI by its installed profile, a runtime's saved workdir where none is written. The workspace is a whole path that need not exist and defaults to the home directory. Only active drivers are used. A project-only env or harness driver is refused with an install command naming its source in that workspace. Refused 400 with the sentence `hmz exec` prints after `hmz exec: error: `: a role written twice, a CLI nothing drives, a runtime nobody saved.",
+      "description": "Each agents and envs item is one -a or -e value as `hmz exec` takes it, several comma-separated roles each. Accepts no flow name, path or repository ref and loads no flow. Answers agents [{role, harness, provider, model, effort, cli, nous}] and envs [{role, driver, provider, workdir}] in the order written, each resolved as a run in the workspace resolves it on the daemon's machine: a virtual nous to the agent it starts at, a CLI by its installed profile, a runtime's saved workdir where none is written. The workspace is a whole path that need not exist and defaults to the home directory. Only active drivers are used. A project-only env or harness driver is refused with an install command naming its source in that workspace. Refused 400 with the sentence `hmz exec` prints after `hmz exec: error: `: a role written twice, a CLI nothing drives, a runtime nobody saved.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6306,7 +6306,7 @@
     {
       "name": "flows.fork",
       "summary": "Copy a flow into the workspace.",
-      "description": "Copies the flow's whole directory, hmz.toml, imported files and skills included, into the workspace's `.hmz/flows/<id>` (an archive lands unpacked). If that workspace's .hmz is the earlier installation's home, copies to the user's flows instead. Answers said and at. 400 for no such flow, one already there, or a failed copy.",
+      "description": "Copies the flow's whole directory, hmz.toml, imported files and skills included, into the workspace's `.hmz/flows/<id>` as `@local/<id>` (an archive lands unpacked). If that workspace's .hmz is the earlier installation's home, copies to the user's flows as `@user/<id>` instead. Answers said, at and name (the qualified name of the copy, including any requested entry key). 400 for no such flow, one already there, or a failed copy.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6336,11 +6336,15 @@
           "type": "object",
           "required": [
             "said",
-            "at"
+            "at",
+            "name"
           ],
           "properties": {
             "said": {},
-            "at": {}
+            "at": {},
+            "name": {
+              "type": "string"
+            }
           }
         }
       },
@@ -6549,7 +6553,7 @@
     {
       "name": "flowverses.list",
       "summary": "Every flowverse and installed flow.",
-      "description": "verses (name, url without credentials, source, origin, fetched, fixed, edited, installed, error: why it lists no flow, `` for none), installed (flow, verse, id, version: a tag, a ref or `current`, commit, url without credentials, path, skills), updates (flow, from, to): an installed flow at a `v<semver>` or `<id>-v<semver>` tag whose ref's repository tags a newer one, a prerelease only for one on a prerelease; skipped [{at, why}]: every ref to a flowverse in the user's flows or the workspace's `.hmz/flows` passed over because its directory's name is taken (by official, local or user, or by a ref read before it, the workspace's first and the shallowest first) or is no flowverse name. Source: `git` (a repository), `archive` (an https:// archive) or `local` (a directory or archive on the daemon's machine), `` for one no ref names any more; origin: `builtin` for official, `workspace` for one a ref to a flowverse in the workspace's `.hmz/flows` names, `user` for any other -- a ref to a flowverse in the user's flows, whether flowverses.add wrote it or a hand did, which are not told apart, and one nothing names any more; `` for local and user. A workspace, as a whole path, adds the flowverses its `.hmz/flows` refs to flowverses name; none, the machine's alone.",
+      "description": "verses (name, url without credentials, source, origin, fetched, fixed, edited, installed, error: why it lists no flow, `` for none), installed (flow, verse, id, version: a tag, a ref or `current`, commit, url without credentials, path, skills), updates (flow, from, to): an installed flow at a `v<semver>` or `<id>-v<semver>` tag whose ref still names its installed source and whose repository tags a newer one, a prerelease only for one on a prerelease; skipped [{at, why}]: every ref to a flowverse in the user's flows or the workspace's `.hmz/flows` passed over because its directory's name is taken (by official, local or user, or by a ref read before it, the user's before the workspace's and the shallowest first within each) or is no flowverse name. Source: `git` (a repository), `archive` (an https:// archive) or `local` (a directory or archive on the daemon's machine), `` for one no ref names any more; origin: `builtin` for official, `workspace` for one a ref to a flowverse in the workspace's `.hmz/flows` names, `user` for any other -- a ref to a flowverse in the user's flows, whether flowverses.add wrote it or a hand did, which are not told apart, and one nothing names any more; `` for local and user. A workspace, as a whole path, adds the flowverses its `.hmz/flows` refs to flowverses name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6741,7 +6745,7 @@
     {
       "name": "flowverses.fetch",
       "summary": "Fetch a flowverse's index.",
-      "description": "Fetches the flowverse again -- a repository cloned or reset to its remote, discarding local changes; an archive downloaded again; a path read in place -- and forgets the tags its refs' repositories were asked for; changes no installed flow. 400 for local, user, or one nothing names. A workspace, as a whole path, adds the flowverses its `.hmz/flows` refs to flowverses name; none, the machine's alone.",
+      "description": "Each Git source has its own clone, including the ref and subdirectory in its identity. Fetches the flowverse again -- a repository cloned or reset to its remote, discarding local changes; an archive downloaded again; a path read in place -- and forgets the tags its refs' repositories were asked for; changes no installed flow. 400 for local, user, or one nothing names. A workspace, as a whole path, adds the flowverses its `.hmz/flows` refs to flowverses name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6884,7 +6888,7 @@
     {
       "name": "flowverses.install",
       "summary": "Install a release of a flow.",
-      "description": "Installs a version of a flow (version `` = the default: the newest `v<semver>` tag that is not a prerelease, else the newest prerelease, else the one version there is) into the flowverse's installed flows, switching one installed. Answers said, touched (the flow installed, as installed lists it) and what flowverses.list answers. 409 while an epic is going; 400 for an unknown or unfetched flowverse, flow or version, a version with no hmz.toml of type flow and that id, or a fetch that fails. A workspace, as a whole path, adds the flowverses its `.hmz/flows` refs to flowverses name; none, the machine's alone.",
+      "description": "Installs a version of a flow (version `` = the default: the newest `v<semver>` tag that is not a prerelease, else the newest prerelease, else the one version there is) into the flowverse's installed flows, switching one installed. A change of source requires uninstalling first (400, naming both sources without login details). Sources are compared by resolved path or URL without userinfo, including any Git ref and subdirectory. A relative install record with no original base requires reinstalling. Answers said, touched (the flow installed, as installed lists it) and what flowverses.list answers. 409 while an epic is going; 400 for an unknown or unfetched flowverse, flow or version, a version with no hmz.toml of type flow and that id, or a fetch that fails. A workspace, as a whole path, adds the flowverses its `.hmz/flows` refs to flowverses name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {

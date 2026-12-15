@@ -259,6 +259,10 @@ def test_a_flowverse_is_its_flows_each_with_every_version() -> None:
     assert said["skipped"] == [{"at": "/f/b", "why": "no"}]
 
 
+def _no_reason(name: str, *, own: bool) -> str:
+    return ""
+
+
 def _flows(*names: str) -> Any:
     """Humanize for a workspace offering `names`, each declaring one required agent role."""
     role = SimpleNamespace(name="coder", required=True, auto=False)
@@ -275,6 +279,7 @@ def _flows(*names: str) -> Any:
         workspace="/w",
         flows=SimpleNamespace(
             all=lambda: [SimpleNamespace(name=one) for one in names],
+            missing=_no_reason,
             declared=declared,
         ),
         nous=SimpleNamespace(entry=entry),
@@ -313,18 +318,16 @@ def test_a_running_call_names_the_one_that_made_it_by_its_place() -> None:
     assert [one["resumable"] for one in listed] == [True, True, False]
 
 
-def test_a_flow_is_named_bare_nearest_first_and_by_one_of_its_keys(
+def test_a_bare_name_finds_user_and_installed_flows_and_their_entry_points(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def declared(_: object, name: str) -> dict[str, str]:
         return {"name": name}
 
     monkeypatch.setattr(flows, "declared", declared)
-    hmz = _flows("@local/multi:x", "@local/multi:y", "@user/one", "two")
+    hmz = _flows("@user/multi:x", "@user/multi:y", "@user/one", "two", "@local/mine")
     hmz.flows.verses = SimpleNamespace(
-        nearest=lambda: [
-            SimpleNamespace(name=one) for one in ("local", "user", "official")
-        ]
+        nearest=lambda: [SimpleNamespace(name=one) for one in ("user", "official")]
     )
     with pytest.raises(RpcError) as several:
         flows.offered(hmz, "multi")
@@ -332,8 +335,17 @@ def test_a_flow_is_named_bare_nearest_first_and_by_one_of_its_keys(
         several.value.message
         == "multi has 2 entry points, x, y; name one as multi:<key>."
     )
-    for name in ("multi:x", "one", "one:main", "two:main"):
+    for name in ("multi:x", "one", "one:main", "two:main", "@local/mine"):
         assert flows.offered(hmz, name)["name"] == name
+
+    def missing(name: str, *, own: bool) -> str:
+        return f"Use @local/{name}." if own else ""
+
+    hmz.flows.missing = missing
+    with pytest.raises(RpcError) as local:
+        flows.offered(hmz, "mine")
+    assert local.value.code == Code.NOT_FOUND
+    assert "@local/mine" in local.value.message
 
 
 def test_a_flow_not_on_offer_is_not_found() -> None:
@@ -361,7 +373,12 @@ def _offering(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
         ]
         return SimpleNamespace(
             workspace=str(at),
-            flows=SimpleNamespace(all=lambda: offers, running=list, skipped=list),
+            flows=SimpleNamespace(
+                all=lambda: offers,
+                running=list,
+                skipped=list,
+                missing=_no_reason,
+            ),
             settings=SimpleNamespace(flow="theirs"),
         )
 
@@ -763,13 +780,14 @@ def test_a_fork_refused_says_why() -> None:
         "loop is yours already",
     )
 
-    def forks(flow: str) -> str:
-        return f"/w/.hmz/flows/{flow}"
+    def forks(flow: str) -> tuple[str, str]:
+        return f"/w/.hmz/flows/{flow}", f"@local/{flow}"
 
     hmz.flows.fork = forks
     assert flows.forked(hmz, "loop") == {
         "said": "copied loop to /w/.hmz/flows/loop",
         "at": "/w/.hmz/flows/loop",
+        "name": "@local/loop",
     }
 
 

@@ -222,12 +222,11 @@ def test_another_folder_has_no_flow_of_this_one_and_an_unknown_flow_is_refused(
 
     assert _json(capsys, "flows", "list", "-w", str(elsewhere))["flows"] == []
     assert cli.main(["flows", "show", "nothing"]) == 1
-    assert capsys.readouterr().err == (
-        "hmz flows show: nothing is not a flow on offer here.\n"
-    )
-    assert _json(capsys, "flows", "show", "nothing", status=1) == {
-        "error": {"code": 404, "message": "nothing is not a flow on offer here."}
-    }
+    error = capsys.readouterr().err
+    missing = _json(capsys, "flows", "show", "nothing", status=1)["error"]
+    assert missing["code"] == 404
+    assert "nothing" in missing["message"]
+    assert error == f"hmz flows show: {missing['message']}\n"
 
 
 def test_the_backends_name_what_an_environment_can_be_put_on(
@@ -449,6 +448,48 @@ def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
     assert not (data() / "flows" / "mine").exists()
 
 
+def test_workspaces_fetch_different_refs_of_one_repository_independently(
+    capsys: pytest.CaptureFixture[str],
+    team: Path,
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alternate = "refs/pull/1/head"
+    _git(team, "update-ref", alternate, "HEAD")
+    fresh = team / "flows" / "fresh"
+    fresh.mkdir()
+    (fresh / "hmz.toml").write_text(_manifest("fresh", "fresh:fresh", "New on HEAD."))
+    head = _committed(team, "add a flow on the default branch")
+
+    other = workspace.parent / "other"
+    url = f"git+{team.as_uri()}"
+    for folder, source in ((workspace, url), (other, f"{url}@{alternate}")):
+        directory = folder / ".hmz" / "flows" / "team"
+        directory.mkdir(parents=True)
+        (directory / "hmz.toml").write_text(
+            f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{source}"\n'
+        )
+
+    fetch = ("flowverses", "fetch", "team")
+    show = ("flowverses", "show", "team")
+    install = ("flowverses", "install", "@team/held")
+    _json(capsys, *fetch)
+    _json(capsys, *install)
+
+    monkeypatch.chdir(other)
+    assert not _json(capsys, *show)["fetched"]
+    _json(capsys, *fetch)
+    assert "fresh" not in {one["id"] for one in _json(capsys, *show)["flows"]}
+    error = _json(capsys, *install, status=1)["error"]
+    assert error["code"] == 400
+    assert alternate in error["message"]
+
+    monkeypatch.chdir(workspace)
+    assert _json(capsys, *install)["touched"][0]["commit"] == head
+    new = _json(capsys, "flowverses", "install", "@team/fresh")
+    assert new["touched"][0]["commit"] == head
+
+
 def test_a_flowverse_is_read_from_an_archive_and_named_by_a_ref_of_yours(
     capsys: pytest.CaptureFixture[str], team: Path, workspace: Path
 ) -> None:
@@ -587,6 +628,7 @@ def test_the_same_is_asked_through_the_sdk(team: Path, workspace: Path) -> None:
         assert client.flowverses.install("@team/review").updates == ()
         forked = client.flows.fork(here, "@team/review")
         assert forked.at.startswith(here)
+        assert forked.name == "@local/review"
         assert client.flowverses.fetch("team").said == "fetched team"
         assert client.flowverses.uninstall("@team/review").installed == ()
         assert [one.name for one in client.flowverses.remove("team").verses] == [

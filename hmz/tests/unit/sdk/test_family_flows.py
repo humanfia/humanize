@@ -313,10 +313,14 @@ def test_an_epic_is_checked_and_what_was_found_is_typed(client: mock.Mock) -> No
 
 
 def test_a_flow_is_forked_once_under_a_key(client: mock.Mock) -> None:
-    client.call.return_value = {"said": "copied tells to /w/x", "at": "/w/x"}
+    client.call.return_value = {
+        "said": "copied tells to /w/x",
+        "at": "/w/x",
+        "name": "@user/tells",
+    }
 
     assert Flows(client).fork("/w", "tells", idem="k") == Forked(
-        "copied tells to /w/x", "/w/x"
+        "copied tells to /w/x", "/w/x", "@user/tells"
     )
     client.call.assert_called_once_with(
         "flows.fork", {"workspace": "/w", "flow": "tells"}, idem="k", seconds=None

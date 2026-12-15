@@ -368,8 +368,7 @@ export function mount(root, { query }) {
   }
 
   /**
-   * Copies the flow picked into the folder's own flows, where it is edited and from then on is
-   * what its name names: the copy is then picked, and where it was written said over the box.
+   * Copies the picked flow into the folder, selects the copy and shows its path and name.
    */
   async function copyHere(name) {
     // What the menu was opened on, still picked and still to be copied.
@@ -393,14 +392,12 @@ export function mount(root, { query }) {
     }
     // Another folder or flow was picked meanwhile: that one stays.
     if (at !== workspace || choosing !== name) return
-    // The copy is the folder's own, under the name the flow had in its flowverse.
-    const bare = name.replace(/^.*\//, '')
-    const copy = `@local/${bare}`
+    const copy = answer.name
     carried = { name: copy, kept }
     await load(copy)
     carried = null
     if (at !== workspace || !picked || picked.name !== copy) return
-    fill(box.said, h('p', { class: 'note', role: 'status', 'data-hmz': 'flow-copied' }, t('Copied to {path}; edit it there, and {name} now names the copy.', { path: answer.at, name: bare })))
+    fill(box.said, h('p', { class: 'note', role: 'status', 'data-hmz': 'flow-copied' }, t('Copied to {path}; edit it there, and {name} now names the copy.', { path: answer.at, name: copy })))
   }
 
   async function start(task) {

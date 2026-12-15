@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from hmz.model.verses import INDEX, LOCAL, MINE, OFFICIAL, USER
+from hmz.model.verses import LOCAL, MINE, OFFICIAL, USER
 from hmz.places import data
 from hmz.runtime.flowing import verses
 from hmz.runtime.flowing.index import kept
@@ -55,7 +55,7 @@ class Git:
 
     def __init__(self) -> None:
         self.cloned: list[tuple[str, Path, str | None]] = []
-        self.refreshed: list[tuple[Path, str | None]] = []
+        self.refreshed: list[tuple[Path, str | None, str]] = []
         self.fails = False
         self.holds = "flowverse"
         self.inside = ""
@@ -70,8 +70,8 @@ class Git:
         elif self.holds:
             (at / "hmz.toml").write_text(manifest("x"))
 
-    def refresh(self, at: Path, ref: str | None = None) -> None:
-        self.refreshed.append((at, ref))
+    def refresh(self, at: Path, ref: str | None = None, *, url: str) -> None:
+        self.refreshed.append((at, ref, url))
 
 
 @pytest.fixture
@@ -121,10 +121,9 @@ def test_three_places_are_always_there(project: Path) -> None:
         "git",
     )
     assert verses.OFFICIAL_URL == "git+https://github.com/humanfia/flowverse"
-    assert official.at == under() / OFFICIAL / INDEX
     assert local == Flowverse(LOCAL, "", Path(".hmz/flows"), fetched=True, fixed=True)
     assert user.at == data() / "flows"
-    assert [one.name for one in nearest()] == [LOCAL, USER, OFFICIAL]
+    assert [one.name for one in nearest()] == [USER, OFFICIAL]
     assert set(MINE) == {LOCAL, USER}
 
 
@@ -152,16 +151,8 @@ def test_a_flowverse_ref_of_yours_names_a_flowverse(project: Path) -> None:
         False,
     )
     assert alpha.ref == data() / "flows" / "deep" / "down" / "alpha"
-    assert (near.kind, near.at, near.fetched) == (
-        "archive",
-        under() / "near" / INDEX / "v.tar.gz",
-        False,
-    )
-    assert (zeta.kind, zeta.at, zeta.fetched) == (
-        "git",
-        under() / "zeta" / INDEX,
-        False,
-    )
+    assert (near.kind, near.at.name, near.fetched) == ("archive", "v.tar.gz", False)
+    assert (zeta.kind, zeta.fetched) == ("git", False)
     assert (orphan.url, orphan.fetched, orphan.ref) == ("", False, None)
     assert named("alpha") == alpha
     assert named("nothing") is None
@@ -179,16 +170,19 @@ def test_a_relative_path_is_read_from_the_ref(project: Path) -> None:
 
 def test_a_flowverse_ref_whose_name_is_taken_is_passed_over(project: Path) -> None:
     ref(project / ".hmz" / "flows" / "same", "git+file:///srv/a")
-    ref(data() / "flows" / "same", "git+file:///srv/b")
+    user = ref(data() / "flows" / "deep" / "same", "git+file:///srv/b")
     ref(data() / "flows" / "official", "git+file:///srv/c")
     ref(data() / "flows" / "x" / "deeper", "git+file:///srv/d")
     ref(data() / "flows" / "deeper", "git+file:///srv/e")
     one = named("same")
     assert one is not None
-    assert one.url == "git+file:///srv/a"
+    assert one.url == "git+file:///srv/b"
+    assert origin(one) == "user"
+    passed = {one.at: one.why for one in skipped()}
+    assert str(user) in passed[Path(".hmz/flows/same")]
     assert _named("deeper").url == "git+file:///srv/e"
     assert _named(OFFICIAL).url == verses.OFFICIAL_URL
-    whys = sorted(one.why for one in skipped())
+    whys = passed.values()
     assert len(whys) == 3
     assert any("always a flowverse" in why for why in whys)
     assert sum("names a flowverse" in why for why in whys) == 2
@@ -247,7 +241,7 @@ def test_add_writes_a_flowverse_ref_and_fetches_it(git: Git) -> None:
     assert one.name == "sub"
     assert one.kind == "git"
     assert one.fetched
-    assert git.cloned == [("file:///srv/theirs.git", under() / "sub" / INDEX, "main")]
+    assert git.cloned == [("file:///srv/theirs.git", one.at, "main")]
     said = (data() / "flows" / "sub" / "hmz.toml").read_text()
     assert 'type = "ref"' in said
     assert 'of = "flowverse"' in said
@@ -322,28 +316,46 @@ def test_a_failed_add_leaves_nothing_behind(git: Git) -> None:
 def test_fetch_clones_official_the_first_time_and_refreshes_it_after(git: Git) -> None:
     first = fetch(OFFICIAL)
     assert first.fetched
-    assert git.cloned == [
-        ("https://github.com/humanfia/flowverse", under() / OFFICIAL / INDEX, None)
-    ]
+    url = "https://github.com/humanfia/flowverse"
+    assert git.cloned == [(url, first.at, None)]
     (under() / OFFICIAL / TAGS).write_text("{}")
     fetch(OFFICIAL)
-    assert git.refreshed == [(under() / OFFICIAL / INDEX, None)]
+    assert git.refreshed == [(first.at, None, url)]
     assert not (under() / OFFICIAL / TAGS).exists()
+
+
+def test_a_clone_keeps_the_whole_source_but_uses_the_current_login(git: Git) -> None:
+    directory = data() / "flows" / "team"
+    ref(directory, "git+https://first@GitHub.com/org/repo.git@main#catalog")
+    first = fetch("team")
+    url = "https://second@github.com/org/repo"
+    ref(directory, f"git+{url}@main#catalog")
+    assert fetch("team").at == first.at
+    assert git.refreshed == [(first.at, "main", url)]
+    ref(directory, f"git+{url}@main#other")
+    assert not _named("team").fetched
+    assert fetch("team").at != first.at
 
 
 def test_fetch_downloads_an_archive_again(
     git: Git, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     del git
-    got: list[tuple[str, Path]] = []
 
     def download(url: str, at: Path) -> None:
-        got.append((url, at))
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_text(url)
 
     monkeypatch.setattr(verses, "download", download)
     ref(data() / "flows" / "web", "https://x.test/a/v.zip")
-    fetch("web")
-    assert got == [("https://x.test/a/v.zip", under() / "web" / INDEX / "v.zip")]
+    first = fetch("web")
+    assert first.fetched
+    ref(data() / "flows" / "web", "https://x.test/b/v.zip")
+    assert not _named("web").fetched
+    second = fetch("web")
+    assert second.at != first.at
+    assert first.at.read_text() == "https://x.test/a/v.zip"
+    assert second.at.read_text() == "https://x.test/b/v.zip"
 
 
 @pytest.mark.parametrize(
@@ -488,22 +500,22 @@ def test_refresh_says_what_git_said(runs: Runs, tmp_path: Path) -> None:
 
 
 def test_clone_moves_a_whole_clone_into_place(runs: Runs, tmp_path: Path) -> None:
-    at = tmp_path / "v" / INDEX
+    at = tmp_path / "v" / "repo"
     verses.clone("file:///srv/x", at)
     assert (at / ".git").is_dir()
-    assert [one.name for one in at.parent.iterdir()] == [INDEX]
+    assert [one.name for one in at.parent.iterdir()] == [at.name]
     assert runs.asked[0][:4] == ["git", "clone", "--depth", "1"]
 
 
 def test_clone_takes_a_branch_or_a_tag(runs: Runs, tmp_path: Path) -> None:
-    verses.clone("file:///srv/x", tmp_path / INDEX, "v2")
+    verses.clone("file:///srv/x", tmp_path / "repo", "v2")
     assert runs.asked[0][:6] == ["git", "clone", "--depth", "1", "--branch", "v2"]
 
 
 def test_clone_clears_what_is_not_a_repository_out_of_the_way(
     runs: Runs, tmp_path: Path
 ) -> None:
-    at = tmp_path / INDEX
+    at = tmp_path / "repo"
     (at / "junk").mkdir(parents=True)
     verses.clone("file:///srv/x", at)
     assert (at / ".git").is_dir()
@@ -514,17 +526,17 @@ def test_clone_clears_what_is_not_a_repository_out_of_the_way(
 def test_clone_leaves_a_repository_somebody_else_cloned(
     runs: Runs, tmp_path: Path
 ) -> None:
-    at = tmp_path / INDEX
+    at = tmp_path / "repo"
     (at / "theirs").mkdir(parents=True)
     runs.heads[str(at)] = "b" * 40
     verses.clone("file:///srv/x", at)
     assert (at / "theirs").is_dir()
-    assert [one.name for one in tmp_path.iterdir()] == [INDEX]
+    assert [one.name for one in tmp_path.iterdir()] == [at.name]
 
 
 def test_a_clone_that_fails_leaves_nothing(runs: Runs, tmp_path: Path) -> None:
     runs.fails = "fatal: could not read from remote repository"
-    at = tmp_path / INDEX
+    at = tmp_path / "repo"
     with pytest.raises(OSError, match="could not read"):
         verses.clone("file:///srv/x", at)
     assert list(tmp_path.iterdir()) == []

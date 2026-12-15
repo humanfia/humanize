@@ -199,7 +199,7 @@ async def test_an_answer_out_of_shape_is_asked_again() -> None:
     coder = fakes.FakeAgentDriver()
 
     done = await fakes.run_fake(
-        "checked", "add a coupon", agents={"coder": coder, "checker": checker}
+        "@local/checked", "add a coupon", agents={"coder": coder, "checker": checker}
     )
 
     assert done is True

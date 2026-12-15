@@ -8,7 +8,7 @@ granted what it declared -- with the drivers underneath swapped for these::
     async def test_fix_stops_when_the_tests_pass():
         coder = FakeAgentDriver(reply=["patched", "patched again"])
         repo = FakeEnvDriver({"README.md": b"hi"}, run={("make", "test"): (0, "ok", "")})
-        result = await run_fake("fix", "make it green", agents={"coder": coder},
+        result = await run_fake("@local/fix", "make it green", agents={"coder": coder},
                                 envs={"repo": repo}, params={"rounds": 3})
         assert coder.prompts == ["make it green", ...]
 

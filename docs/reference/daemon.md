@@ -139,6 +139,12 @@ Every message of a session travels as one line of NDJSON.
 
 A line longer than 33 554 432 bytes closes the session. A line that is not JSON gets the JSON-RPC error `-32700`.
 
+## Parsing options and loading flows
+
+`flows.parse` reads `agents` and `envs` as lists of `-a` and `-e` values. It accepts an optional `workspace` for driver diagnostics. Project drivers require installation. The method loads no flow and rejects a `flow` or `name` parameter with `-32602`.
+
+`flows.get`, `flows.check` and `flows.params` can load Python code. A bare name searches [user and installed flows](/user/flows#where-flows-come-from). Use `@local/<id>` for a workspace flow. Only `flows.check` also accepts a path. For a read-only Ai-chan session, these methods count as writes for `@local/` flows, paths and repository refs and return `403`.
+
 ## Versions
 
 A client says its protocol version in `session.hello`, the first call of every session. A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.2.0`, and `rpc.discover` answers it as `info.version`. A client must ignore fields and notifications it does not know, so that a daemon of a newer minor version can add them. Other clients are refused with the JSON-RPC error `426`, whose `data` holds the daemon's own `protocol`:

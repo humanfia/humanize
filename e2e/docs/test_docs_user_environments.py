@@ -339,7 +339,7 @@ async def test_a_role_is_placed_in_the_terminal(world: World) -> None:
     _on_box(world)
     async with world.tui((100, 30)) as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow on_box", "enter")
+        await pilot.press(*"/flow @local/on_box", "enter")
         await on(pilot, Flows)
         await onto(pilot, "@box")
         await pilot.press("enter")

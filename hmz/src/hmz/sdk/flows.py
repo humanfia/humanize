@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from hmz.model import Refused
-from hmz.model.verses import FLOWS, LOCAL, MINE, USER, plain, tilded
+from hmz.model.verses import FLOWS, LOCAL, MINE, USER, lookup_order, plain, tilded
 
 if TYPE_CHECKING:
     import os
@@ -243,18 +243,16 @@ class Flowverses:
     def all(self) -> list[Verse]:
         """Every place there is, in the order their flows are offered.
 
-        `official`, then each added one by name, then `local` and `user` -- the two places of
-        your own, fetched from nowhere and always there.
+        `official` comes first, followed by flowverses named by a ref, then those
+        without a ref. Each group is sorted by flowverse name. The two places for
+        your own flows, `local` and `user`, come last.
         """
         with _session() as client:
             return [*client.flowverses.list(self._where()).verses, *_own()]
 
     def nearest(self) -> list[Verse]:
-        """The same places, in the order a flow's name is looked up in: yours first."""
-        held = self.all()
-        return [one for one in held if one.name in MINE] + [
-            one for one in held if one.name not in MINE
-        ]
+        """The places a bare name searches, in lookup order."""
+        return lookup_order({one.name: one for one in self.all()})
 
     def find(self, name: str) -> Verse | None:
         """The place called this, or None for a name none answers to."""
@@ -513,7 +511,7 @@ class Flows:
         """Copies a flow into this project's own flows, whole: what it imports and its skills.
 
         Returns:
-          The directory it was copied to, `.hmz/flows/<name>` of the workspace.
+          The copy's directory in the workspace, or in the user's flows for a former home.
 
         Raises:
           Refused: If nothing of that name is a flow, there is a copy of it here already, or

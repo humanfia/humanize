@@ -48,8 +48,9 @@ the flowverse is fetched again.
 Each flowverse is listed with its source, *git*, *archive* or *local*, and
 its origin: *builtin* for *official*, *workspace* for one a ref to a flowverse in
 the workspace's _.hmz/flows_ names, *user* for any other -- the user's own,
-whether *add* wrote it or not. A ref to a flowverse whose directory's name is
-taken is passed over, with why. Each flow is shown with the entry points its
+whether *add* wrote it or not. User refs are read before workspace refs.
+A ref to a flowverse whose directory's name is taken is passed over, with why.
+Each flow is shown with the entry points its
 *hmz.toml* declares: always for one the flowverse holds, and for a ref to a flow
 where its default version is on the daemon's machine already, nothing being
 fetched to list them.
@@ -70,7 +71,8 @@ fetched to list them.
 
 *fetch*
 	Fetch the flowverse again and forget the tags its refs'
-	repositories were asked for.
+	repositories were asked for. Each Git source, including its ref and
+	subdirectory, has its own clone.
 
 *remove*
 	Remove the ref, what was fetched and every flow installed out
@@ -78,7 +80,11 @@ fetched to list them.
 
 *install*
 	Install _FLOW_, or update it to the default version, or switch it to
-	*--version*.
+	*--version*. A Git source includes the optional *@*_REF_ and *#*_DIR_.
+	Changing either on a flow, or on the flowverse holding it, requires
+	uninstalling and reinstalling the flow. The refusal names both sources
+	without login details. For updates, omit *@*_REF_ on a ref to a flow
+	and publish version tags instead.
 
 *uninstall*
 	Uninstall _FLOW_, asking first.

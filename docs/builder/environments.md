@@ -211,7 +211,7 @@ While the epic runs, open the **Epic** panel and click **Open its 3 environments
 
 ### In the terminal
 
-In `hmz`, run `/flow tested`. The configuration sheet shows one row per agent role and per `Env` role; open **reports** to set its location.
+In `hmz`, run `/flow @local/tested`. The configuration sheet shows one row per agent role and per `Env` role; open **reports** to set its location.
 
 ![The terminal's sheet for the tested flow: a coder row with its agent, and a reports row marked environment and not set](/shots/builder-environments-terminal.svg)
 
@@ -220,7 +220,7 @@ In `hmz`, run `/flow tested`. The configuration sheet shows one row per agent ro
 Pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz exec` for each `Env` role. If you omit a required role, the run fails before starting.
 
 ```sh
-hmz exec -f tested -a coder=claude/claude-haiku-4-5 \
+hmz exec -f @local/tested -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
@@ -229,7 +229,7 @@ hmz exec -f tested -a coder=claude/claude-haiku-4-5 \
 Provide the `reports` directory to run the flow:
 
 ```sh
-hmz exec -f tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
+hmz exec -f @local/tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 

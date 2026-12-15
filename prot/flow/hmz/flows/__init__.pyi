@@ -2071,9 +2071,11 @@ def load(ref: str) -> Flow:
     - `:KEY` -- the entry point `KEY` of the calling flow; in a module no `hmz.toml`
       describes, the flow `KEY` defined beside the caller.
     - `[@verse/]id[:KEY]` -- a bare `id` is looked up in the calling flow's flowverse
-      (`local`, `user`, or the one it was installed from), else in `local`
-      (`.hmz/flows/`), `user`, `official`, then other flowverses alphabetically;
-      `@verse/` in that flowverse alone. Only installed or local flows are found.
+      (`local`, `user`, or the one it was installed from), then in `user`, then in
+      flows installed from `official`, then in flows installed from other flowverses.
+      Among these other flowverses, those named by a ref come before those without a
+      ref. Each group is sorted by flowverse name. Use `@verse/` for that flowverse
+      alone. Only a project flow can find a sibling in `local` by bare name.
     - `.../`, `/...` or `~...` `[:KEY]` -- the flow directory at that path, or the
       archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) there, unpacked.
     - `git+URL[@rev][#subdir][:KEY]` -- the flow directory `subdir` (the root where
@@ -2089,7 +2091,9 @@ def load(ref: str) -> Flow:
     flow must declare exactly one, else `FlowNotFound` lists its keys. `MODULE` is a
     dotted path from the flow's directory, `__init__` being its own `__init__.py`; the
     directory is imported as a package so its modules import one another relatively, and
-    is also on `sys.path`, a module reached both ways being one module. `ATTR` must be a
+    is on `sys.path` during package import. Afterwards, plain names remain available
+    for sibling `.py` files and packages with `__init__.py` present at load time whose
+    names are Python identifiers. Both forms import the same module. `ATTR` must be a
     function decorated with `flow`; the `ref` of a flow so loaded is `id:KEY`.
 
     Raises:
