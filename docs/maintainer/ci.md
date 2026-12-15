@@ -22,7 +22,7 @@ how much of it a commit gets:
 | `js` | the page's modules, by `node --test` | `web/static/`, or the page's tests in `web/tests/` |
 | `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `pnpm-lock.yaml` |
 | `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, or the workspace's `Cargo.toml` or `Cargo.lock` |
-| `landlock (<kernel>)` | the real Landlock ABI and its path, TCP, signal and abstract Unix socket behaviour in QEMU, on Linux 5.15, 6.8, 6.10 and 6.12 | never: full runs only |
+| `landlock (<kernel>)` | the real Landlock ABI in QEMU: on Linux 5.15 that a fence on paths is refused; on 6.8, 6.10 and 6.12 its path (truncation included), TCP, signal and abstract Unix socket behaviour | never: full runs only |
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | never: full runs only |
 
 In `pr.yml`, `plan` reads the filters written in `suite.yml`: a job runs only where the change

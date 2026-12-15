@@ -88,12 +88,14 @@ impl Plain {
         }
         let maps = pairs("map", &args.maps).map_err(usage)?;
         let redirects = pairs("redirect", &args.redirects).map_err(usage)?;
+        // An open fence holds nothing, so it needs nothing to put it up: it is as none.
         let fence = args
             .fence
             .as_deref()
             .map(Fence::loads)
             .transpose()
-            .map_err(|why| (exit::UNFENCED, why))?;
+            .map_err(|why| (exit::UNFENCED, why))?
+            .filter(|fence| !fence.open());
         Ok(Plain {
             fence,
             sandbox: Sandbox::of(args.sandbox.as_deref()),
@@ -552,5 +554,18 @@ mod tests {
             let refused = Plain::of(&args(&["--plain", bad, "--", "true"]).unwrap()).unwrap_err();
             assert_eq!(refused.0, exit::UNFENCED, "{bad}");
         }
+    }
+
+    #[test]
+    fn an_open_fence_asks_nothing_of_the_machine() {
+        let held = |fence: &str| {
+            let fence = format!("--fence={fence}");
+            Plain::of(&args(&["--plain", &fence, "--", "true"]).unwrap())
+                .unwrap()
+                .fence
+        };
+        assert!(held(r#"{"write":["/"]}"#).is_none());
+        assert!(held(r#"{"write":["/"],"online":false}"#).is_some());
+        assert!(held(r#"{"write":["/"],"deny":["/etc"]}"#).is_some());
     }
 }

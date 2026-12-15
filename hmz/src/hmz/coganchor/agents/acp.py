@@ -1416,7 +1416,8 @@ class AcpAgent(AgentBase):
         fence = config.fence
         if fence is None or fence.online or fence.hosts:
             return
-        from hmz.coganchor import backends, settings
+        from hmz import settings
+        from hmz.coganchor import backends
 
         cli = getattr(config, "cli", "") or self.backend
         if backends.declared(cli)[0]:

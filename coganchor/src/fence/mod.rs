@@ -31,7 +31,7 @@ use crate::cli::FenceArgs;
 /// What this machine can hold around a command, as a `HELLO` reply's `fence` says it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Able {
-    /// Paths: Landlock ABI 1 or Seatbelt.
+    /// Paths: Landlock ABI 3 or Seatbelt.
     pub fs: bool,
     /// The network as well: Landlock ABI 4, the socket filter and loopback supervision, or
     /// Seatbelt.

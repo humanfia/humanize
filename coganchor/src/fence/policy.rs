@@ -93,6 +93,9 @@ pub const DARWIN_SYSTEM: &[&str] = &[
 /// The link `xcode-select` keeps to the developer directory it chose (`_XCODE_SELECT`).
 const XCODE_SELECT: &str = "/private/var/db/xcode_select_link";
 
+/// Programs can name their threads through procfs. Bubblewrap mounts its own here.
+pub(super) const PROC: &str = "/proc";
+
 /// What any program needs to write to run at all (`LINUX_DEVICES`).
 pub const LINUX_DEVICES: &[&str] = &[
     "/dev/null",
@@ -104,7 +107,7 @@ pub const LINUX_DEVICES: &[&str] = &[
     "/dev/pts",
     "/dev/ptmx",
     "/dev/shm",
-    "/proc",
+    PROC,
 ];
 
 /// The same on a Mac (`DARWIN_DEVICES`).

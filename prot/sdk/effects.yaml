@@ -31,6 +31,9 @@ filesystem:
     - ${XDG_DATA_HOME}/hmz/
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
+    - ${TMPDIR}/hmz-ssh-{uid}/
+    - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
     - ${TMPDIR}/hmz.*/  # a private daemon's home and machine directory
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
     - "{arg:destination}/"  # the directories an `output` of `Epics.bundled` or `Epics.traced` is in
