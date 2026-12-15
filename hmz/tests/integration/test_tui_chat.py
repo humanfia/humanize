@@ -19,9 +19,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import config
 from hmz.daemon.reach import Conversations
 from hmz.model.epics import Ran
+from hmz.places import config
 from hmz.reach import local
 from hmz.runtime.epic import chats, epics, read
 from hmz.runtime.settings import Settings

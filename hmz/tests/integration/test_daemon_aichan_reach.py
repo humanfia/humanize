@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import data, where
+from hmz import where
+from hmz.places import data
 from hmz.reach import local
 from hmz.rpc import PROTOCOL, Peer, RpcError
 from hmz.rpc.pipe import SocketPipe

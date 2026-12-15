@@ -124,7 +124,7 @@ def taken(call: Call, handle: str) -> tuple[str, Path]:
 
 
 def _create(call: Call) -> dict[str, Any]:
-    from hmz import scratch
+    from hmz.places import scratch
 
     name: str = call.params["name"]
     size: int = call.params["size"]

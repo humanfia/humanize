@@ -260,7 +260,7 @@ class Runs:
           The archive, `<name>.hmzepic`, whose directory whoever asked removes once done;
           and the manifest written into it.
         """
-        from hmz import scratch as made
+        from hmz.places import scratch as made
 
         scratch = made()
         try:
@@ -288,7 +288,7 @@ class Runs:
         Raises:
           RpcError: 400 for a time that cannot be read.
         """
-        from hmz import scratch as made
+        from hmz.places import scratch as made
 
         scratch = made()
         try:

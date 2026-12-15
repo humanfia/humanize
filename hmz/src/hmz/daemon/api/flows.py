@@ -163,7 +163,7 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
     Raises:
       RpcError: 404, if there is no such flow, or it will not load.
     """
-    from hmz import working_in
+    from hmz.places import working_in
 
     # The whole answer is the workspace's: a harness driver in its `.hmz/harnessdrivers/` is
     # a CLI installed there, and the daemon stands in no workspace of its own to find it in.
@@ -349,7 +349,7 @@ def backends(hmz: Any, here: Any = None) -> dict[str, Any]:
       here: Humanize for the workspace a CLI would be opened in, for whether each may be
         fallen back on there; None for the home.
     """
-    from hmz import working_in
+    from hmz.places import working_in
 
     here = hmz if here is None else here
     # Which CLIs are installed is asked where one would be opened: a harness driver of the
@@ -431,8 +431,8 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
     Raises:
       RpcError: 400 with the sentence `hmz exec` prints after `hmz exec: error: `.
     """
-    from hmz import working_in
     from hmz.model import Refused
+    from hmz.places import working_in
 
     flow: str = said["flow"]
     if flow.startswith("git+"):

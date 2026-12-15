@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, TypedDict, cast
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from hmz import data
+from hmz.places import data
 
 if TYPE_CHECKING:
     from collections.abc import Callable

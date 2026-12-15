@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from hmz import data
 from hmz.coganchor import backends, providers
 from hmz.coganchor.providers import (
     ENV,
@@ -30,6 +29,7 @@ from hmz.coganchor.providers import (
     where,
 )
 from hmz.model.accounts import Provider
+from hmz.places import data
 
 
 def humanize() -> Path:

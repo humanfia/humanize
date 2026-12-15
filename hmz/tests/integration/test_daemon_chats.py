@@ -24,9 +24,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz import config, data, state, where
+from hmz import where
 from hmz.model import Refused
 from hmz.model.epics import Drove
+from hmz.places import config, data, state
 from hmz.reach import local
 from hmz.reach.link import Link, dialed, reached
 from hmz.rpc import RpcError

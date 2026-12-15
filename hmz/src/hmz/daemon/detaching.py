@@ -20,7 +20,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from hmz import location_environment
+from hmz.places import location_environment
 
 __all__ = ["settles"]
 

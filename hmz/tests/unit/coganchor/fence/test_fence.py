@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz import config
 from hmz.coganchor import binary, controller
 from hmz.coganchor import fence as fencing
 from hmz.coganchor.fence import (
@@ -45,6 +44,7 @@ from hmz.coganchor.fence import (
     needs,
     unheld,
 )
+from hmz.places import config
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

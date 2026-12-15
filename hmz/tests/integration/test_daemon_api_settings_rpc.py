@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 import hmz.coganchor.models
-from hmz import config
 from hmz.daemon.api import accounts, nous, runtimes, settings
+from hmz.places import config
 from hmz.rpc import PROTOCOL, Call, Dispatcher, Peer, RpcError, admit, document, hello
 from hmz.runtime import Hmz
 

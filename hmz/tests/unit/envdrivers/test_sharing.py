@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-import hmz
+import hmz.places
 from hmz.envdrivers import ResourceUnmet
 from hmz.envdrivers.sharing import (
     CPUS,
@@ -198,7 +198,7 @@ def test_stale_is_a_machine_whose_process_here_is_gone(
 def test_held_keeps_a_second_holder_out_until_let_go(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(hmz, "machine", lambda: tmp_path)
+    monkeypatch.setattr(hmz.places, "machine", lambda: tmp_path)
     order: list[str] = []
     holding = threading.Event()
 
@@ -222,7 +222,7 @@ def test_held_keeps_a_second_holder_out_until_let_go(
 def test_held_runtimes_of_different_names_do_not_wait(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(hmz, "machine", lambda: tmp_path)
+    monkeypatch.setattr(hmz.places, "machine", lambda: tmp_path)
 
     with held("docker", "a"), held("docker", "b"), held("swarm", "a"):
         pass
@@ -237,7 +237,7 @@ def test_held_runtimes_of_different_names_do_not_wait(
 def test_held_async_waits_without_blocking_and_a_cancelled_wait_holds_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(hmz, "machine", lambda: tmp_path)
+    monkeypatch.setattr(hmz.places, "machine", lambda: tmp_path)
 
     async def go() -> list[str]:
         order: list[str] = []
@@ -265,7 +265,7 @@ async def _take(order: list[str], name: str) -> None:
 def test_a_lock_names_no_other_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(hmz, "machine", lambda: tmp_path)
+    monkeypatch.setattr(hmz.places, "machine", lambda: tmp_path)
 
     with held("docker", "team/../a"):
         pass

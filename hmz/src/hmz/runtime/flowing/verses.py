@@ -50,7 +50,6 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import IO, TYPE_CHECKING, Literal
 
-from hmz import data, here
 from hmz.model.verses import (
     INDEX,
     LOCAL,
@@ -61,6 +60,7 @@ from hmz.model.verses import (
     plain,
     tilded,
 )
+from hmz.places import data, here
 
 from .manifest import (
     ARCHIVES,

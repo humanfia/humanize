@@ -10,7 +10,7 @@ there is no marker to write.
 
 | Directory | Holds | Rules |
 | --- | --- | --- |
-| `hmz/tests/unit/<package>/` | one top-level package of `hmz/src/hmz` alone, in the directory named for it; the modules at the top of `hmz/src/hmz/`, `atomic`, `where`, `page` and `model`, in `hmz/tests/unit/hmz/` | only the package's public names, never a `_private` name or module; every other `hmz` package mocked; no subprocess, no socket. Its tests finish in 3 minutes |
+| `hmz/tests/unit/<package>/` | one top-level package of `hmz/src/hmz` alone, in the directory named for it; the modules at the top of `hmz/src/hmz/`, `atomic`, `places`, `where`, `page` and `model`, in `hmz/tests/unit/hmz/` | only the package's public names, never a `_private` name or module; every other `hmz` package mocked; no subprocess, no socket. Its tests finish in 3 minutes |
 | `hmz/tests/integration/test_<topic>_*.py` | packages wired together against fakes this repository writes | flat; the topic is one of `core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`, and CI runs each alone. A topic finishes in 10 minutes. No browser |
 | `e2e/` | real agents on real tasks; in `e2e/web/`, the web page driven in real browsers through Playwright; in `e2e/docs/`, the scenes that make the docs' pictures | never in CI. 5 to 30 minutes and real tokens a test outside `web/` and `docs/`. Run only the file that covers a path you changed |
 

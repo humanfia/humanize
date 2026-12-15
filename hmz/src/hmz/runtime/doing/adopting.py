@@ -23,9 +23,9 @@ import sqlite3
 import urllib.parse
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import data
 from hmz.coganchor import backends
 from hmz.model.agents import Found
+from hmz.places import data
 from hmz.runtime.tracing.session import mapping
 
 if TYPE_CHECKING:

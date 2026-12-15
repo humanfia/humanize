@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz import cli, config
+from hmz import cli
+from hmz.places import config
 from hmz.runtime.epic import Epic
 from hmz.sdk import Refused
 from hmz.sdk.client import Client

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import config
+from hmz.places import config
 from hmz.runtime.flowing import index
 from hmz.tui import Humanize
 from hmz.tui.flows import Flows, Shelf

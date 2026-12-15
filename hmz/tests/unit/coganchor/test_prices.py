@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import machine
 from hmz.coganchor import prices, settings
+from hmz.places import machine
 from tests.homes import setting
 
 if TYPE_CHECKING:

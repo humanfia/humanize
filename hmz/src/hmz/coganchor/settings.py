@@ -23,7 +23,8 @@ import time
 import tomllib
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import atomic, config
+from hmz import atomic
+from hmz.places import config
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, MutableMapping

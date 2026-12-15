@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-import hmz
+import hmz.places
 from hmz import where
 
 
@@ -36,7 +36,7 @@ def test_a_folderless_workspace_is_a_new_private_directory_of_the_state() -> Non
         assert made[0] != made[1]
         for one in made:
             assert one.is_dir()
-            assert one.parent == hmz.state().resolve() / "nofolder"
+            assert one.parent == hmz.places.state().resolve() / "nofolder"
             assert stat.S_IMODE(one.stat().st_mode) == 0o700
             assert where.folderless(one)
     finally:
@@ -45,7 +45,7 @@ def test_a_folderless_workspace_is_a_new_private_directory_of_the_state() -> Non
 
 
 def test_only_a_directory_made_for_no_folder_is_folderless(tmp_path: Path) -> None:
-    holding = hmz.state().resolve() / "nofolder"
+    holding = hmz.places.state().resolve() / "nofolder"
     tmp = Path(tempfile.gettempdir()).resolve()
 
     assert where.folderless(str(holding / "tmpab12cd34"))
