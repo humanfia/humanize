@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 
 import hmz.model
+import hmz.model.asks
 import hmz.runtime
 import hmz.runtime.flowing.fakes
-import hmz.runtime.flowing.spi
 import hmz.sdk
 import hmz.sdk.accounts
 import hmz.sdk.envdrivers
@@ -23,7 +23,7 @@ import hmz.sdk.runtimes
     ("name", "layer"),
     [
         ("Accounts", hmz.sdk.accounts),
-        ("Ask", hmz.runtime.flowing.spi),
+        ("Ask", hmz.model.asks),
         ("Epics", hmz.sdk.epics),
         ("NousBook", hmz.sdk.nous),
         ("Flows", hmz.sdk.flows),

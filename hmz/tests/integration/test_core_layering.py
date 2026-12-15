@@ -310,20 +310,17 @@ EDGES: dict[str, set[str]] = {
         "hmz.daemon.private",
         "hmz.runtime",
         "hmz.runtime.runner",
-        # A role given as a driver object or as a spec: the drivers, `AgentSpec`, `EnvSpec`;
-        # and `fakes`, the drivers a flow is tested on, and the pools they are handed in.
+        # A role given as a driver object: the drivers; and `fakes`, the drivers a flow is
+        # tested on, and the pools they are handed in.
         "hmz.runtime.flowing",
         "hmz.runtime.flowing.fakes",
         "hmz.runtime.flowing.pooling",
-        "hmz.runtime.flowing.specs",
         # A flow handed over as an object or a module: loaded, checked, and its `hmz.toml`
         # found beside it.
         "hmz.runtime.flowing.engine",
         "hmz.runtime.flowing.finding",
         "hmz.runtime.flowing.loading",
         "hmz.runtime.flowing.manifest",
-        # What a role asks the program: `Ask`.
-        "hmz.runtime.flowing.spi",
         # `Client.local(kind="ai-chan")`: Ai-chan's scoped link.
         "hmz.runtime.doing.aichan",
     },
