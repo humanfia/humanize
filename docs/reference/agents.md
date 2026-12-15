@@ -240,7 +240,7 @@ One shared sign-in way applies across harnesses:
 | `anthropic-gateway` | an endpoint speaking Anthropic's Messages API: a proxy, a router, another vendor |  | `DEEPSEEK_BASE_URL`, `DEEPSEEK_API_KEY` |
 | `gemini-gateway` | an endpoint speaking Gemini's API: a proxy, a router, another vendor |  | `DEEPSEEK_BASE_URL`, `DEEPSEEK_API_KEY` |
 
-Under a `key` account, or no account, DeepSeek Harness 0.2 talks to DeepSeek's own endpoint with Anthropic's Messages API, posting to `/v1/messages` under a `DEEPSEEK_BASE_URL` you set yourself. A `DEEPSEEK_BASE_URL` set for 0.1, which spoke chat completions, has to be changed to an endpoint that speaks Messages, such as `https://api.deepseek.com/anthropic`, or to an `openai-gateway` account. A session whose effort or offered tools change after a turn, or whose runtime was stopped, starts a new runtime and resumes its conversation there.
+Under a `key` account, or no account, DeepSeek Harness 0.2 talks to DeepSeek's own endpoint with Anthropic's Messages API, posting to `/v1/messages` under a `DEEPSEEK_BASE_URL` you set yourself. A `DEEPSEEK_BASE_URL` set for 0.1, which spoke chat completions, has to be changed to an endpoint that speaks Messages, such as `https://api.deepseek.com/anthropic`, or to an `openai-gateway` account. A session whose model, effort, or offered tools change after a turn, or whose runtime was stopped, starts a new runtime and resumes its conversation there.
 
 ### grok
 
@@ -447,7 +447,7 @@ print(session("Summarise the README."))
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `model` | required | Model ID. |
-| `effort` | required | Rung on the harness's ladder. `""` or `"auto"` sends none. |
+| `effort` | required | Rung on the harness's ladder. `""` or `"auto"` uses the harness's default, and restores it after an override. |
 | `service_tier` | `"default"` | `"default"` or `"fast"`. `"fast"` requests lower latency at the same reasoning from `claude`, `codex` or `cursor-agent`; any other harness raises `Unserved`. |
 | `machine` | `None` | Where turns run. `None` is this machine. See [Machines and moving sessions](/builder/machines). |
 | `provider` | `""` | Account name. `""` uses this machine's sign-in. |
@@ -459,7 +459,7 @@ print(session("Summarise the README."))
 
 An `-a` spec sets only the harness, `provider`, `model` and `effort`, or `nous` when it names a virtual nous. A flow run fills `machine`, `web_search` and `fence` from the role's environment and permission. You cannot set `service_tier` from a spec or a flow.
 
-Assign `agent.effort = "low"` or `session.effort = "max"` between turns to change effort for subsequent turns. Set `""` on an agent to revert to its configured effort, or on a session to revert to the agent's effort. An unknown rung raises `Unserved`.
+Assign `agent.effort = "low"` or `session.effort = "max"` between turns to change effort for subsequent turns. Set `""` on an agent to revert to its configured effort, or on a session to revert to the agent's effort; set `"auto"` on a session to restore the harness's default even when the agent configures an effort. An unknown rung raises `Unserved`.
 
 ### Budget and Allowance
 

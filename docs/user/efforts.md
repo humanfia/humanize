@@ -13,7 +13,7 @@ Effort sets how hard a model thinks before it answers. It is the last part of an
 
 Each harness uses its own words for effort. Humanize passes your chosen word directly to the harness without translating it.
 
-Harder efforts think longer, use more output tokens, and cost more. Easier efforts answer sooner and cost less. Set `auto`, or omit the effort, to send nothing and run at the harness's default. Every harness accepts `auto`, which the app calls **Default**.
+Harder efforts think longer, use more output tokens, and cost more. Easier efforts answer sooner and cost less. Set `auto`, or omit the effort, to run at the harness's default (restoring it after an override). Every harness accepts `auto`, which the app calls **Default**.
 
 A model may support only a subset of its harness's efforts. Humanize queries the harness and offers only the supported values.
 
