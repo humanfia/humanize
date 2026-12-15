@@ -11,11 +11,24 @@ import pytest
 import sentry_sdk
 import yaml
 
-from hmz.runtime import telemetry
-from tests.unit.runtime import doubles_u12 as doubles
+from hmz import settings, telemetry
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
+
+
+def _settings(
+    monkeypatch: pytest.MonkeyPatch, held: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """The settings file in memory, as `hmz.settings.read` hands it back; never written."""
+    file: dict[str, Any] = held if held is not None else {}
+
+    def written(change: object) -> None:
+        raise AssertionError(f"the settings file was written: {change!r}")
+
+    monkeypatch.setattr(settings, "read", lambda: dict(file))
+    monkeypatch.setattr(settings, "changes", written)
+    return file
 
 
 class Scope:
@@ -91,7 +104,7 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> Iterator[Sentry]:
 
 @pytest.fixture
 def on(monkeypatch: pytest.MonkeyPatch, sent: Sentry) -> Sentry:
-    doubles.store(monkeypatch, {"enable_sentry": True})
+    _settings(monkeypatch, {"enable_sentry": True})
     telemetry.again()
     return sent
 
@@ -123,7 +136,7 @@ def told() -> Iterator[Callable[[str, Callable[[], object]], None]]:
 def test_otherwise_what_was_written_down_is_the_answer(
     stored: dict[str, Any], answer: bool | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    doubles.store(monkeypatch, stored)
+    _settings(monkeypatch, stored)
 
     assert telemetry.enabled() is answer
 
@@ -132,7 +145,7 @@ def test_what_was_written_down_is_read_in_a_directory_since_removed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A daemon outlives the directory it was started in, and the answer is the machine's.
-    doubles.store(monkeypatch, {"enable_sentry": True})
+    _settings(monkeypatch, {"enable_sentry": True})
     gone = tmp_path / "gone"
     gone.mkdir()
     monkeypatch.chdir(gone)
@@ -144,38 +157,24 @@ def test_what_was_written_down_is_read_in_a_directory_since_removed(
 def test_what_was_written_down_is_read_once_until_forgotten(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    held = doubles.store(monkeypatch, {"enable_sentry": True})
+    held = _settings(monkeypatch, {"enable_sentry": True})
     assert telemetry.enabled() is True
 
-    held.held["enable_sentry"] = False
+    held["enable_sentry"] = False
     assert telemetry.enabled() is True
 
     telemetry.again()
     assert telemetry.enabled() is False
 
 
-def test_answering_yes_writes_it_down_and_starts_reporting(
+def test_answering_no_stops_what_was_reporting(
     monkeypatch: pytest.MonkeyPatch, sent: Sentry
 ) -> None:
-    held = doubles.store(monkeypatch)
-
-    telemetry.asked(enable_sentry=True)
-
-    assert held.held["enable_sentry"] is True
-    assert telemetry.enabled() is True
-    assert len(sent.inits) == 1
-    assert sent.inits[0]["dsn"].startswith("https://")
-
-
-def test_answering_no_writes_it_down_and_stops_what_was_reporting(
-    monkeypatch: pytest.MonkeyPatch, sent: Sentry
-) -> None:
-    held = doubles.store(monkeypatch, {"enable_sentry": True})
+    _settings(monkeypatch, {"enable_sentry": True})
     assert telemetry.start() is True
 
-    telemetry.asked(enable_sentry=False)
+    telemetry.answered(enable_sentry=False)
 
-    assert held.held["enable_sentry"] is False
     assert sent.closed == 1
     assert sent.inits[-1] == {"dsn": ""}
     telemetry.crash(RuntimeError("after"))
@@ -185,11 +184,11 @@ def test_answering_no_writes_it_down_and_stops_what_was_reporting(
 def test_an_answer_kept_elsewhere_is_taken_without_reading_or_writing_anything(
     monkeypatch: pytest.MonkeyPatch, sent: Sentry
 ) -> None:
-    held = doubles.store(monkeypatch, {"enable_sentry": False})
+    held = _settings(monkeypatch, {"enable_sentry": False})
 
     telemetry.answered(enable_sentry=True)
 
-    assert held.held == {"enable_sentry": False}
+    assert held == {"enable_sentry": False}
     assert telemetry.enabled() is True
     assert len(sent.inits) == 1
 
@@ -197,7 +196,7 @@ def test_an_answer_kept_elsewhere_is_taken_without_reading_or_writing_anything(
 
     assert telemetry.enabled() is None
     assert sent.inits[-1] == {"dsn": ""}
-    assert held.held == {"enable_sentry": False}
+    assert held == {"enable_sentry": False}
 
 
 # ------------------------------------------------------------------ starting
@@ -208,7 +207,7 @@ def test_nothing_starts_where_the_answer_is_no_or_nobody_asked(
 ) -> None:
     assert telemetry.start() is False
 
-    doubles.store(monkeypatch)
+    _settings(monkeypatch)
     telemetry.again()
     assert telemetry.start() is False
     assert sent.inits == []
@@ -378,7 +377,7 @@ def test_an_exception_is_sent_without_its_frames_variables_or_paths(
                             {
                                 "abs_path": str(ours),
                                 "filename": "telemetry.py",
-                                "module": "hmz.runtime.telemetry",
+                                "module": "hmz.telemetry",
                                 "function": "crash",
                                 "vars": {"task": "secret"},
                                 "context_line": "secret()",
@@ -406,9 +405,9 @@ def test_an_exception_is_sent_without_its_frames_variables_or_paths(
     assert one["value"] == "A command returned non-zero exit status 1 under ~/x"
     ours_frame, theirs_frame, nameless = one["stacktrace"]["frames"]
     assert ours_frame == {
-        "abs_path": "hmz/runtime/telemetry.py",
-        "filename": "hmz/runtime/telemetry.py",
-        "module": "hmz.runtime.telemetry",
+        "abs_path": "hmz/telemetry.py",
+        "filename": "hmz/telemetry.py",
+        "module": "hmz.telemetry",
         "function": "crash",
         "lineno": 3,
     }

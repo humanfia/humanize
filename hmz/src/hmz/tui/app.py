@@ -64,6 +64,7 @@ from textual.theme import Theme
 from textual.widgets import OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
+from hmz import telemetry
 from hmz.daemon import Hmz
 from hmz.model.accounts import written as effort_written
 from hmz.model.agents import NativeCommand, read_back, written
@@ -72,7 +73,6 @@ from hmz.model.chat import resolve
 from hmz.model.figures import short
 from hmz.model.notices import preferences
 from hmz.model.watching import tallied
-from hmz.runtime import telemetry
 from hmz.words import speak, t
 
 from . import humanfia, own
