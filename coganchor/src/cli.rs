@@ -311,9 +311,9 @@ pub struct FenceArgs {
     /// The fence, as JSON, or @PATH for a file holding it.
     #[arg(long, value_name = "JSON")]
     pub policy: Option<String>,
-    /// Inside a network namespace bubblewrap made: carry loopback through DIR.
-    #[arg(long, value_name = "DIR")]
-    pub relay: Option<String>,
+    /// Run as bubblewrap's PID 1, carrying loopback through DIR if given.
+    #[arg(long, value_name = "DIR", num_args = 0..=1)]
+    pub relay: Option<Option<String>>,
     /// What puts the fence up on Linux: auto, landlock or bwrap.
     #[arg(long, value_name = "BACKEND")]
     pub sandbox: Option<String>,
