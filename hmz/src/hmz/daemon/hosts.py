@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import os
+import shlex
 import sys
 import threading
 import time
@@ -21,6 +22,7 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
 from hmz import where
+from hmz.daemon.carrying import RELEASE
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping
@@ -215,6 +217,8 @@ class Hosted:
         self.slot = slot
         self.said: dict[str, Any] = {}
         self.peer: Peer | None = None
+        #: Only a runner in another process can predate this daemon's release.
+        self.older = False
         #: The record of its runner, whose `pid` is what ends it by force.
         self.record: Path | None = None
         #: How it stood as it went, as it said last of all; None while it is up, or where it
@@ -285,12 +289,32 @@ class Hosted:
             raise
         return str(said["client"])
 
+    def check_start(self) -> None:
+        """Refuses new runs on an older runner, leaving its runs and attachments alone."""
+        if not self.older:
+            return
+        from hmz.rpc import Code, RpcError
+        from hmz.trust.machine import host
+
+        stop = ["hmz", "hosts", "stop", "-w", self.workspace]
+        if self.slot:
+            stop.extend(("--slot", self.slot))
+        raise RpcError(
+            Code.CONFLICT,
+            f"The host (pid {self.said['pid']}) runs an earlier release of hmz, "
+            f"so once its runs end, run `{shlex.join(stop)}` "
+            f"on the daemon's machine ({host()}) and retry.",
+        )
+
     def ask(self, client: str, said: dict[str, Any]) -> dict[str, Any]:
         """Asks the host what one frontend asked, as it answers it: `ok`, and `why` where not.
 
         Raises:
           RpcError: 409, where the host could not be asked.
         """
+        do = said.get("do")
+        if do == "start" or (do == "aside" and said.get("runs")):
+            self.check_start()
         answer: Any = self._call("ask", {"client": client, "said": said})
         return answer if isinstance(answer, dict) else {"ok": False, "why": "no answer"}  # pyright: ignore[reportUnknownVariableType]
 
@@ -327,6 +351,8 @@ class Hosted:
         Raises:
           RpcError: 409, where the host could not be asked.
         """
+        if said.get("do") == "start":
+            self.check_start()
         answer: Any = self._call("chat", {"said": said})
         return answer if isinstance(answer, dict) else {"ok": False, "why": "no answer"}  # pyright: ignore[reportUnknownVariableType]
 
@@ -592,9 +618,15 @@ class Hosts:
             )
         elif ai is not None:
             try:
-                ai.after(hosted)
+                # An older runner dialled back while we waited for this slot. Follow its
+                # conversation as in hello, without starting another or closing this one.
+                if hosted.older:
+                    ai.again(hosted)
+                else:
+                    ai.after(hosted)
             except Exception as why:  # noqa: BLE001 -- whoever waits on it is told why
-                hosted.stop()
+                if not hosted.older:
+                    hosted.stop()
                 starting.set_exception(
                     why
                     if isinstance(why, RpcError)
@@ -653,16 +685,23 @@ class Hosts:
 
         Args:
           peer: The daemon's end of the runner's link, which its session came in on.
-          said: What it said of itself: `workspace`, `slot`, `pid`, `started`, `protocol`.
+          said: Its `workspace`, `slot`, `pid`, `started`, `protocol` and optional `version`.
           taken: Told the host as it is taken on, before anybody else can reach it.
 
         Raises:
           RpcError: 409 where another runner holds that workspace and slot here already.
         """
+        from packaging.version import InvalidVersion, Version
+
         from hmz.rpc import Code, RpcError
 
         workspace, slot = str(said["workspace"]), str(said["slot"])
         hosted = Hosted(workspace, slot)
+        try:
+            hosted.older = Version(said.get("version", "")) < Version(RELEASE)
+        except InvalidVersion:
+            # Runners before 0.4.1 said no version. An unreadable one is no better.
+            hosted.older = True
         hosted.said = {
             "pid": said.get("pid"),
             "workspace": workspace,
