@@ -38,7 +38,6 @@ pub fn fenced(
 ) -> Result<Option<Vec<OsString>>, RemoteError> {
     let empty = Map::new();
     let said = said.as_object().unwrap_or(&empty);
-    let net = said.get("online") == Some(&Value::Bool(false));
     let mut run = argv.first().cloned().unwrap_or_default();
     if let Some(program) = program.filter(|one| !one.is_empty()) {
         run = if Path::new(program).exists() {
@@ -51,11 +50,7 @@ pub fn fenced(
         };
     }
     let home = wrap::home();
-    let workdirs: Vec<String> = exports
-        .exports()
-        .iter()
-        .map(|one| one.real.to_string_lossy().into_owned())
-        .collect();
+    let workdirs = workdirs(exports);
     let mut line: Vec<OsString> = vec![run.clone()];
     line.extend(argv.iter().skip(1).cloned());
     let read = if truthy(said, "programs") {
@@ -70,7 +65,7 @@ pub fn fenced(
     if held.open() {
         return Ok(None);
     }
-    if let Some(why) = wrap::unable_with(net, "command", crate::fence::Sandbox::of(sandbox)) {
+    if let Err(why) = wrap::required(!held.online, "command", super::Sandbox::of(sandbox)) {
         let refused = RemoteError::new(libc::EPERM, why);
         return Err(match argv.first() {
             Some(first) => refused.with_filename(first.to_string_lossy()),
@@ -84,6 +79,26 @@ pub fn fenced(
         held.tmp = String::new();
     }
     Ok(Some(wrap::command(&held, &line, sandbox)))
+}
+
+fn workdirs(exports: &ExportTable) -> Vec<String> {
+    exports
+        .exports()
+        .iter()
+        .map(|one| one.real.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Forecast the workdir at session start using this target's paths and
+/// backends. There is no turn yet, so never create a requested scratch path.
+pub(crate) fn readonly(policy: &Map<String, Value>, exports: &ExportTable) -> Option<Value> {
+    let mut held = drawn(policy, &workdirs(exports), &wrap::home(), &[], &[]).ok()?;
+    if held.open() {
+        return None;
+    }
+    held.tmp.clear();
+    let withdrawn = held.prepared(super::Sandbox::Auto).ok()?.2;
+    (!withdrawn.is_empty()).then(|| serde_json::json!(withdrawn))
 }
 
 /// A list of strings out of what was said, or a refusal of one that is not.

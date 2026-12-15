@@ -89,6 +89,13 @@ __all__ = [
     "unheld",
 ]
 
+#: Relative to the directory of each kind on the machine drawing the fence.
+#: Shared with the standalone coganchor. A whole directory covers atomic replacements;
+#: its named stores are also protected if they are links leading outside it.
+_PRIVATE: Final[dict[str, list[str]]] = json.loads(
+    Path(__file__).with_name("private.json").read_text(encoding="utf-8")
+)
+
 #: What `sandbox.backend` may say: Landlock where it can hold a fence and bubblewrap otherwise,
 #: or one of them alone. What `coganchor` is passed as `--sandbox`.
 AUTO: Final = "auto"
@@ -423,6 +430,28 @@ def _under(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
+def _private_paths() -> Iterable[str]:
+    """Existing stores of a caller whose locations may differ from its controller's."""
+    from hmz.places import cache, config, data, former_homes, private_roots, state
+
+    roots = [
+        ("config", config()),
+        ("data", data()),
+        ("state", state()),
+        ("cache", cache()),
+        ("home", Path.home()),
+        *(("former", path) for path in former_homes()),
+        *private_roots(),
+    ]
+    if sys.platform == "darwin":
+        roots.append(("macos", Path.home()))
+    for kind, root in roots:
+        for name in _PRIVATE.get(kind, ()):
+            path = root / name
+            if path.exists():
+                yield str(path)
+
+
 def _ours() -> tuple[str, ...]:
     """Where the Python running Humanize is, and Humanize itself.
 
@@ -490,6 +519,8 @@ class Fence:
         by path. What another machine draws the same fence again from, around its own
         workdir and home: the paths are this machine's, and the rules are what they mean
         anywhere.
+      requested: The writes the rules asked for, including a writable workdir.
+      private: Private paths on this machine in addition to the controller's own stores.
       listen: TCP ports the program may bind while `online` is False: the one exact port a
         CLI that serves itself to its driver over loopback was told to listen on, never 0 and
         never a range. Binding is not a way out -- what is inside still connects to nothing
@@ -508,8 +539,12 @@ class Fence:
     tmp: str = ""
     drawn: tuple[tuple[str, str], ...] = ()
     listen: tuple[int, ...] = ()
+    requested: tuple[str, ...] = ()
+    private: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "requested", _normal(self.requested))
+        object.__setattr__(self, "private", _normal(self.private))
         write = _normal(self.write)
         object.__setattr__(self, "write", write)
         object.__setattr__(
@@ -590,8 +625,11 @@ class Fence:
         dots = _normal((workdir, *((cwd,) if cwd else ())))
         homed = _normal((home,))[0] if home else ""
         held = _compiled(drawn, dots=dots, home=homed)
-        writing: list[str] = []
-        if _deepest(held, dots[0]) == WRITE:
+        # Preserve the workdir's own grant if Landlock must drop a wider
+        # write, for example when the workdir is below the system temp.
+        writing = [dot for dot in dots if _deepest(held, dot) == WRITE]
+        requested = tuple(writing)
+        if dots[0] in writing:
             writing.extend(_temporary())
         # The home written as the home, and not as a workdir it happens to be inside.
         users = [one for one in drawn if one[0].partition("/")[0] != _WORKDIR]
@@ -604,9 +642,9 @@ class Fence:
         # Granted before the rules are set against them, so that a rule carves out what it
         # holds beneath them and loses to them at their own path: the deeper decides, and at
         # one depth the wider.
-        fence = cls(online=online, hosts=tuple(hosts), drawn=drawn).granting(
-            write=writing
-        )
+        fence = cls(
+            online=online, hosts=tuple(hosts), drawn=drawn, requested=requested
+        ).granting(write=writing)
         return fence._at(held).granting(  # noqa: SLF001 -- its own class's
             read=(*SYSTEM, *_developer(), *_ours(), *read),
             write=(*_written(), *write),
@@ -616,18 +654,20 @@ class Fence:
         """This fence with each path compiled rules land on held at their access.
 
         Shallowest first, so that each is set against what those above it already gave: a
-        level wider than that is granted, one narrower is carved out, and one the same needs
-        nothing.
+        level wider than that is granted and one narrower carved out. Keep explicit
+        writes even under another write that Landlock may have to withdraw.
         """
         fence = self
         for path in sorted(held, key=_depth):
             want, now = _rank(held[path]), _rank(fence.level(path))
-            if want > now:
-                fence = (
-                    fence.granting(write=[path])
-                    if LEVELS[want] == WRITE
-                    else fence.granting(read=[path])
+            if LEVELS[want] == WRITE:
+                fence = dataclasses.replace(
+                    fence,
+                    write=(*fence.write, path),
+                    requested=(*fence.requested, path),
                 )
+            elif want > now:
+                fence = fence.granting(read=[path])
             elif path in fence.write:
                 # Written at that very path, which a carve-out there could not take back.
                 continue
@@ -708,6 +748,22 @@ class Fence:
         return any(path not in minimum for path in self.write) and (
             not self.drawn or any(access == WRITE for _, access in self.standing)
         )
+
+    def protection(self, *, supervised: bool = False) -> tuple[Fence, dict[str, str]]:
+        """The effective grants and the stores costing requested paths their writes.
+
+        Helpers acting outside the wall must use the same policy as the
+        program inside it. A locally supervised mirror always uses Landlock.
+        Only the rules cross to a target, which resolves its own stores.
+        """
+        if self.open:
+            return self, {}
+        answer = _asked(policy=self, sandbox=LANDLOCK if supervised else chosen())
+        if why := answer.get("unheld"):
+            raise OSError(str(why))
+        if "policy" not in answer:
+            raise OSError("the controller did not return a protected fence")
+        return Fence.loads(json.dumps(answer["policy"])), answer.get("readonly", {})
 
     def reading(self) -> Fence:
         """This fence with nothing written but the minimum every program needs to run.
@@ -957,7 +1013,11 @@ class Fence:
 
     def dumps(self) -> str:
         """This fence as JSON, which is the fence object a turn is held to."""
-        return json.dumps(dataclasses.asdict(self), separators=(",", ":"))
+        fields = dataclasses.asdict(self)
+        for name in ("requested", "private"):
+            if not fields[name]:
+                del fields[name]
+        return json.dumps(fields, separators=(",", ":"))
 
     @classmethod
     def loads(cls, said: str) -> Self:
@@ -980,7 +1040,7 @@ class Fence:
         names = {one.name for one in dataclasses.fields(cls)}
         if unknown := set(held) - names:
             raise ValueError(f"not a fence's: {', '.join(sorted(unknown))}")
-        for name in ("read", "write", "keep", "deny", "hosts"):
+        for name in ("read", "write", "keep", "deny", "hosts", "requested", "private"):
             listed: object = held.get(name, [])
             if not isinstance(listed, list) or not all(
                 isinstance(one, str) for one in cast("list[object]", listed)
@@ -1184,6 +1244,12 @@ def _asked(*, policy: Fence | None = None, sandbox: str) -> dict[str, Any]:
 
     if binary.found() is None:
         raise FileNotFoundError(errno.ENOENT, "no coganchor is built for this machine")
+    if policy is not None:
+        # Every store of this caller's, judged by `coganchor` where the policy's links lead:
+        # a grant through a link reaches a store that its name does not.
+        policy = dataclasses.replace(
+            policy, private=(*policy.private, *_private_paths())
+        )
     return controller.shared().fence_able(
         policy=json.loads(policy.dumps()) if policy is not None else None,
         sandbox=sandbox,

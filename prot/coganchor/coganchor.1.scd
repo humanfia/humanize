@@ -317,6 +317,9 @@ against the turn's *cwd* where it has one.
 	mirrors in *mirrors*, both refused unless the far user's alone under
 	*owned=1*; with no *argv*, each command runs here as it is. Values are
 	URL-quoted; *cache* and *mirrors* may not hold *$*, *`*, *"* or *\\*.
+	Choose a *cache* directory only Humanize uses. Fences on the target
+	exclude a separate *cache* from broader grants only if the far user owns
+	it, nobody else can write it and it is neither */* nor that user's home.
 	An ssh target passes command arguments intact through a sh-family or
 	csh-family account shell, including quotes, exclamation marks, leading
 	equals signs and newlines.

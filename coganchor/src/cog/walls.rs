@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use crate::fence::Fence;
 use crate::fence::landlock::Ruleset;
 use crate::fence::proxy::Proxy;
-use crate::fence::wrap::expanded;
+use crate::fence::wrap::{Expansion, expanded};
 
 /// The variables every common HTTP client reads its proxy from (`wrap.PROXIES`).
 pub const PROXIES: [&str; 6] = [
@@ -93,6 +93,13 @@ impl Walls {
                 ),
             ));
         }
+        let fence = fence.protected(crate::fence::Backend::Landlock)?;
+        Self::from_grants(&fence, expanded(&fence)?)
+    }
+
+    /// A plain supervised turn already computed these grants when it
+    /// selected Landlock. Only the writable descriptors remain to be opened.
+    pub(super) fn from_grants(fence: &Fence, (read, written): Expansion) -> io::Result<Walls> {
         let (tmp, scratch) = if fence.tmp.is_empty() {
             let made = scratch()?;
             (made.clone(), Some(Scratch(made)))
@@ -110,10 +117,8 @@ impl Walls {
             Some(Proxy::start(&fence.hosts)?)
         };
         let port = proxy.as_ref().map(|proxy| proxy.port);
-        // Taken apart around what is carved out of it, which Landlock cannot say; and what is
-        // written, made and opened here, before the agent is forked, and granted as the very
-        // directories opened: never a link an earlier turn put at one of their names.
-        let (read, written) = expanded(fence)?;
+        // Grant the directories as opened before fork, never a link an
+        // earlier turn put at one of their names.
         let write = held.ready(Some(&written))?;
         let ruleset = Ruleset {
             read: read.iter().map(PathBuf::from).collect(),

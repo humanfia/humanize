@@ -68,6 +68,14 @@ def fences_hold(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(fence, "unheld", held)
 
+    def protection(
+        policy: fence.Fence, *, supervised: bool = False
+    ) -> tuple[fence.Fence, dict[str, str]]:
+        del supervised
+        return policy, {}
+
+    monkeypatch.setattr(fence.Fence, "protection", protection)
+
 
 def turns_are_processes(monkeypatch: pytest.MonkeyPatch) -> None:
     """A coganchor controller that is never reached, its turns started as `subprocess.Popen`.

@@ -292,32 +292,32 @@ fn answered(plain: &Plain, seat: &Seat) -> Ended {
     use crate::cog::router::{Router, RouterConfig};
     use crate::cog::supervisor::{Launch, Options, Supervisor};
     use crate::cog::walls::Walls;
-    use crate::fence::{Backend, backend, wrap};
+    use crate::fence::Prepared;
 
-    if let Some(fence) = &plain.fence {
-        let net = !fence.online;
-        match backend(net, plain.sandbox) {
-            Some(Backend::Landlock) => {}
-            // A wall this process cannot put up around a child it traces: the supervision is
-            // a plain cog of its own, inside it.
-            Some(_) => {
-                let me = match std::env::current_exe() {
-                    Ok(me) => me.into_os_string(),
-                    Err(why) => {
-                        said(seat, &format!("hmz: cannot find this program: {why}"));
-                        return Ended::Code(exit::FAILED);
-                    }
-                };
-                return fenced(fence, plain.sandbox, &plain.answering(me), seat);
-            }
-            None => {
-                let why = wrap::unable_with(net, "program", plain.sandbox)
-                    .unwrap_or_else(|| "this machine cannot fence a program".into());
-                said(seat, &format!("coganchor cog: {why}"));
-                return Ended::Code(exit::UNFENCED);
-            }
+    let prepared = match plain
+        .fence
+        .as_ref()
+        .map(|fence| fence.prepared(plain.sandbox))
+    {
+        None => None,
+        Some(Ok((Prepared::Landlock(grants), held, _))) => Some((held, grants)),
+        // A wall this process cannot put up around a child it traces: the supervision is
+        // a plain cog of its own, inside it.
+        Some(Ok((_, fence, _))) => {
+            let me = match std::env::current_exe() {
+                Ok(me) => me.into_os_string(),
+                Err(why) => {
+                    said(seat, &format!("hmz: cannot find this program: {why}"));
+                    return Ended::Code(exit::FAILED);
+                }
+            };
+            return fenced(&fence, Sandbox::Bwrap, &plain.answering(me), seat);
         }
-    }
+        Some(Err(why)) => {
+            said(seat, &format!("coganchor cog: {why}"));
+            return Ended::Code(exit::UNFENCED);
+        }
+    };
     let mut env: Vec<(OsString, OsString)> = seat.environ();
     let Some(program) = found(&plain.command[0], &env) else {
         said(
@@ -329,7 +329,10 @@ fn answered(plain: &Plain, seat: &Seat) -> Ended {
         );
         return Ended::Code(exit::NOT_INSTALLED);
     };
-    let walls = match plain.fence.as_ref().map(Walls::ready).transpose() {
+    let walls = match prepared
+        .map(|(fence, grants)| Walls::from_grants(&fence, grants))
+        .transpose()
+    {
         Ok(walls) => walls,
         Err(why) => {
             said(

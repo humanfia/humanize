@@ -5,11 +5,33 @@ description: Give a coding agent a named set of credentials, keep several per CL
 
 # Accounts
 
-An account is a named set of credentials for one coding agent CLI. Humanize isolates each account from the CLI's own sign-in and from other accounts, so two agents of the same CLI can run at the same time under different accounts.
+An account is a named set of credentials for one coding agent CLI. Humanize supplies the selected account's variables and redirects the CLI's credential files. Two agents using the same CLI can sign in to different accounts at the same time.
 
 ![Three agents of one CLI: two run as the named accounts work and personal, kept under ~/.local/share/hmz/providers, and one runs as Local, the CLI's own sign-in](/diagrams/user-accounts-1.svg)
 
 An agent without an account name runs as **Local**, using the CLI's existing sign-in on your machine. Humanize stores no credentials for Local, so you cannot edit or remove it.
+
+With **Read only** or **Edit this folder**, the [Humanize fence](/user/sandbox) blocks access to Humanize's cache directory and to other accounts in its store. The CLI and its commands can use the selected credentials. They can also read other CLIs' homes and the rest of the files your user can read outside the [fence's exclusions](/user/permissions#permission-presets). Unrestricted **Full access** and sessions where `sandbox.native` replaces the fence with the CLI's own sandbox are outside this protection. Cutting the network or restricting paths also fences **Full access**. The same store exclusions and [Landlock write limits](/user/permissions#permission-presets) then apply.
+
+## What a turn can change
+
+The fence gives the CLI access to the selected account's credential files or token directories.
+**This release does not isolate successive turns of the same account.** Changes can affect
+even turns that run without a fence. Until Humanize isolates CLI homes, the following grants
+apply.
+
+Static credential files are normally read-only. When a CLI needs write access to a directory
+to replace or lock a credential, it can change any file there, including static credentials.
+
+- Claude Code, Codex, Grok, Devin, Antigravity and Cursor can write to the **parent directory** of a file with a refresh token so the CLI can rename a replacement into place. For a Claude subscription, `home/.claude.json` is writable. The separate `user/.claude.json` copy stays read-only. Changes to Devin's `credentials.toml` can affect what later turns of that account use.
+- Grok's provider-command sign-in can renew an access token without a refresh token. It can update `home/auth.json` in place. A refreshable `mcp_credentials.json` beside it also gets an individual file grant. The account's settings directory stays protected, so replacing either file by rename is unavailable.
+- When Claude's `config/anthropic/` is mapped as a credential directory, the entire directory is writable.
+- Every named Pi account gets a writable `home/`. Pi creates `auth.json` if missing and takes `auth.json.lock` even to read or reload a static key.
+- OpenCode and MiMo Code get read-only access to the stored `home/auth.json` when it holds only API keys. If any provider in that file uses OAuth, token refresh needs write access to the file. That grant covers every entry in it. The separate `mcp-auth.json` keeps its own write grant.
+- In OpenCode, a DigitalOcean API entry with bearer metadata cannot save router cache updates to a read-only `auth.json`. GitLab cannot save its instance URL backfill there either. Both updates are optional.
+- Cursor can read the stored `home/cli-config.json` account display. The copy stays read-only unless another credential grants its parent. The CLI's own home remains writable.
+
+A change left in a writable settings or credential file can run commands in a later turn. Choose which tasks can share a sign-in accordingly.
 
 ## Use an account
 
@@ -139,7 +161,7 @@ See [Agents and harnesses](/reference/agents) for the methods each CLI supports,
 ## Good to know
 
 - Account names must start with a letter or digit and contain only letters, digits, `.`, `-`, and `_`. Names must be unique within each CLI.
-- Accounts are stored in `~/.local/share/hmz/providers/<cli>/<name>/`.
+- Accounts are stored in `$XDG_DATA_HOME/hmz/providers/<cli>/<name>/`, normally `~/.local/share/hmz/providers/<cli>/<name>/`.
 - Running under an account swaps only the credentials. The CLI keeps its sessions, settings, and skills.
 - During a turn under an account, Humanize unsets other credential variables from your shell, such as a stray `ANTHROPIC_API_KEY`.
 - You can add a key account before installing its CLI. The account works once you install the CLI.

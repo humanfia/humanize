@@ -18,6 +18,7 @@ pub mod loopback;
 #[cfg(target_os = "linux")]
 pub mod netfilter;
 pub mod policy;
+mod private;
 pub mod proxy;
 pub mod relay;
 pub mod seat;
@@ -68,6 +69,16 @@ pub enum Backend {
     Seatbelt,
 }
 
+/// What the selected backend needs at launch. Landlock consumes the
+/// snapshot made when checking whether the exclusions could be held.
+#[derive(Debug)]
+pub(crate) enum Prepared {
+    // Read only where Landlock puts fences up.
+    Landlock(#[cfg_attr(not(target_os = "linux"), allow(dead_code))] wrap::Expansion),
+    Bwrap,
+    Seatbelt,
+}
+
 /// What puts a fence up on this machine (one cutting the network too, where `net`), as
 /// `asked` chooses; `None` where nothing can. Never one that was not asked for in place of one
 /// that was: a machine pinned to a backend is refused rather than held some other way.
@@ -107,28 +118,37 @@ pub fn able() -> Able {
     able_with(Sandbox::Auto)
 }
 
-/// What `coganchor internal able` says: what this machine can fence, as `asked` chooses, as
-/// `{"fs": bool, "net": bool}`; and where a `policy` is given, as `"unheld"`, why the backend
-/// that would put it up cannot hold what it carves out of its grants -- Landlock, which grants
-/// what is around a carve-out instead ([`wrap::expanded`]), or bubblewrap, which mounts over
-/// one and so needs it there ([`bubblewrap::carves`]) -- or null where it can. A Mac carves out
-/// of a grant with Seatbelt itself, and holds every carve-out.
+/// Filesystem and network support. With a policy, also return the effective
+/// grants, backend and any writes lost to Landlock, or the cause of refusal.
+/// Selecting a backend may create private mount points and test the mounts.
 pub fn said(policy: Option<&str>, asked: Sandbox) -> serde_json::Value {
     let able = able_with(asked);
     let mut said = serde_json::json!({"fs": able.fs, "net": able.net});
     if let Some(policy) = policy {
-        let unheld = match Fence::loads(policy) {
-            Err(why) => Some(why),
-            Ok(_) if cfg!(target_os = "macos") => None,
-            Ok(fence) if backend(!fence.online, asked) == Some(Backend::Bwrap) => {
-                bubblewrap::carves(&fence)
-                    .err()
-                    .map(|why| policy::spelled(&why))
-            }
-            Ok(fence) => wrap::expanded(&fence)
-                .err()
-                .map(|why| policy::spelled(&why)),
-        };
+        let unheld = Fence::loads(policy)
+            .and_then(|fence| {
+                // An open policy has no backend to require or report.
+                if fence.open() {
+                    said["policy"] = serde_json::json!(fence);
+                    return Ok(());
+                }
+                let (backend, held, withdrawn) = fence.prepared(asked)?;
+                if !withdrawn.is_empty() {
+                    said["readonly"] = serde_json::json!(withdrawn);
+                }
+                said["policy"] = serde_json::json!(held);
+                said["backend"] = match backend {
+                    Prepared::Landlock(_) => "landlock",
+                    Prepared::Bwrap => "bwrap",
+                    Prepared::Seatbelt => "seatbelt",
+                }
+                .into();
+                if matches!(backend, Prepared::Bwrap) {
+                    bubblewrap::carves(&held).map_err(|why| policy::spelled(&why))?;
+                }
+                Ok(())
+            })
+            .err();
         said["unheld"] = serde_json::Value::from(unheld);
     }
     said

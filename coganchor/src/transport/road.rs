@@ -664,16 +664,23 @@ fn sockets(room: usize, under: &str) -> PathBuf {
     }
 }
 
+/// Locations a simultaneous invocation can use for its temporary directory.
+pub(crate) fn temporary_candidates(
+    var: impl Fn(&str) -> Option<OsString>,
+) -> impl Iterator<Item = OsString> {
+    let named = ["TMPDIR", "TEMP", "TMP"]
+        .into_iter()
+        .filter_map(var)
+        .filter(|said| !said.is_empty());
+    let fixed = ["/tmp", "/var/tmp", "/usr/tmp"].map(OsString::from);
+    named.chain(fixed)
+}
+
 /// The temporary directory, as Python's `tempfile.gettempdir` finds it: the first of
 /// `TMPDIR`, `TEMP` and `TMP`, then `/tmp`, `/var/tmp` and `/usr/tmp`, that is a directory
 /// this user can write in, spelled without a trailing `/`.
 pub fn temporary() -> PathBuf {
-    let named = ["TMPDIR", "TEMP", "TMP"]
-        .into_iter()
-        .filter_map(std::env::var_os)
-        .filter(|said| !said.is_empty());
-    let fixed = ["/tmp", "/var/tmp", "/usr/tmp"].map(OsString::from);
-    for candidate in named.chain(fixed) {
+    for candidate in temporary_candidates(|key| std::env::var_os(key)) {
         let bytes = candidate.as_bytes();
         let trimmed = match bytes.iter().rposition(|byte| *byte != b'/') {
             Some(last) => &bytes[..=last],
@@ -693,21 +700,35 @@ pub fn temporary() -> PathBuf {
     PathBuf::from("/tmp")
 }
 
+/// The machine directory, without creating it when drawing a fence.
+pub(crate) fn machine_path() -> PathBuf {
+    let uid = nix::unistd::getuid().as_raw();
+    match running(uid) {
+        Some(run) => run.join("hmz"),
+        None => temporary().join(format!("hmz-{uid}")),
+    }
+}
+
+/// A directory owned by this user that nobody else can write. Never accept a link.
+pub(crate) fn private_directory(path: &Path) -> io::Result<bool> {
+    let found = path.symlink_metadata()?;
+    Ok(
+        found.is_dir()
+            && found.uid() == nix::unistd::getuid().as_raw()
+            && found.mode() & 0o022 == 0,
+    )
+}
+
 /// This machine's own directory for this user: `hmz` in `XDG_RUNTIME_DIR` where that names an
 /// absolute directory of this user's, else `<tmp>/hmz-<uid>`; made `0700` and refused where it
 /// is not a directory of this user's that nobody else can write. Port of `hmz.places.machine`.
 pub fn machine() -> io::Result<PathBuf> {
-    let uid = nix::unistd::getuid().as_raw();
-    let mine = match running(uid) {
-        Some(run) => run.join("hmz"),
-        None => temporary().join(format!("hmz-{uid}")),
-    };
+    let mine = machine_path();
     match fs::DirBuilder::new().mode(0o700).create(&mine) {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
         _ => {}
     }
-    let found = fs::symlink_metadata(&mine)?;
-    if !found.is_dir() || found.uid() != uid || found.mode() & 0o022 != 0 {
+    if !private_directory(&mine)? {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             format!(

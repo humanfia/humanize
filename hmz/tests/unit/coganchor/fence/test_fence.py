@@ -896,13 +896,16 @@ def test_what_a_fence_carves_out_is_held_where_coganchor_says_it_is(
     )
 
     assert unheld(carved) == why
-    assert asked == [
-        [
-            "able",
-            f"--policy={json.dumps(json.loads(carved.dumps()))}",
-            "--sandbox=auto",
-        ]
-    ]
+    ((verb, said, sandbox),) = asked
+    policy = json.loads(said.removeprefix("--policy="))
+    # Every store of this caller's, whatever the fence names: coganchor judges each one where
+    # the fence's links lead.
+    assert str(config() / "settings.toml") in policy.pop("private")
+    assert (verb, policy, sandbox) == (
+        "able",
+        json.loads(carved.dumps()),
+        "--sandbox=auto",
+    )
     answering(monkeypatch, asked, b'{"fs":true,"net":true,"unheld":null}')
     assert unheld(carved) is None
     # Nothing carved out, or a Mac, which carves out with Seatbelt: nothing is asked.
