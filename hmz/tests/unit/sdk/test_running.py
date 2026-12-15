@@ -718,3 +718,25 @@ def test_a_target_the_end_of_an_epic_queues_no_backup_to_is_not_waited_on(
 
     daemon.policies["aside"] = ["session", "end"]
     assert not backed(cast("Any", daemon), "e")
+
+
+@pytest.mark.parametrize(
+    ("missing", "said"),
+    [("hmz.daemon", True), ("hmz.daemon.faking", True), ("hmz.daemo", False)],
+)
+def test_a_private_daemon_not_installed_says_what_to_install(
+    missing: str, said: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib
+
+    from hmz.sdk.running import private
+
+    def import_module(name: str) -> None:
+        del name
+        raise ModuleNotFoundError(f"No module named {missing!r}", name=missing)
+
+    monkeypatch.setattr(importlib, "import_module", import_module)
+    with pytest.raises(RuntimeError if said else ModuleNotFoundError) as raised:
+        private()
+    if said:
+        assert "install the daemon of hmz" in str(raised.value)
