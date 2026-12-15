@@ -457,7 +457,7 @@ def _skip(one: Item, reason: Reason) -> None:
 
 
 def _settings(source: Path) -> str:
-    from hmz.coganchor.settings import from_yaml
+    from hmz.settings import from_yaml
 
     with lines(source) as reading:
         return from_yaml("".join(reading))

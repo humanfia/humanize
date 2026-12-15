@@ -37,7 +37,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor import backends, litellm_params, models, prices, providers, settings
+from hmz import settings
+from hmz.coganchor import backends, litellm_params, models, prices, providers
 from hmz.coganchor.agents._inputs import snapshot
 from hmz.coganchor.agents.acp import (
     _ALWAYS as ACP_ALWAYS,  # pyright: ignore[reportPrivateUsage] -- grok's ACP mode

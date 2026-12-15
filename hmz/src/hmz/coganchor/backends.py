@@ -538,7 +538,7 @@ def broken(name: str) -> str | None:
       What is wrong with it, naming the settings file, or None where nothing is or nothing
       was written down under that name.
     """
-    from hmz.coganchor import settings
+    from hmz import settings
 
     speaking()
     why = _broken.get(name)
@@ -553,7 +553,7 @@ def speaking() -> dict[str, tuple[str, ...]]:
       at all where none has been added or where what was written cannot be read back -- a
       file nobody can read is a list to fill rather than a reason to refuse to start.
     """
-    from hmz.coganchor import settings
+    from hmz import settings
 
     global _added, _added_at, _declared, _broken
     at = settings.where()
@@ -653,7 +653,7 @@ def _write(name: str, argv: Sequence[str] | None) -> bool:
     Returns:
       Whether it was there already.
     """
-    from hmz.coganchor import settings
+    from hmz import settings
 
     found: list[bool] = []
 

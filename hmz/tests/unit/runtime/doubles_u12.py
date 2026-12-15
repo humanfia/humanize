@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 
 class Store:
-    """`hmz.coganchor.settings` held in memory: what `read` hands back and `changes` writes.
+    """`hmz.settings` held in memory: what `read` hands back and `changes` writes.
 
     Attributes:
       held: The file, as a mapping.
@@ -40,8 +40,8 @@ class Store:
 
 
 def store(monkeypatch: pytest.MonkeyPatch, held: dict[str, Any] | None = None) -> Store:
-    """Puts a :class:`Store` where `hmz.coganchor.settings` is read and written."""
-    from hmz.coganchor import settings
+    """Puts a :class:`Store` where `hmz.settings` is read and written."""
+    from hmz import settings
 
     made = Store(held)
     monkeypatch.setattr(settings, "read", made.read)

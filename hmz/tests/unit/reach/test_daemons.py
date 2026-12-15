@@ -96,7 +96,7 @@ def trust(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 @pytest.fixture
 def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """The settings file, as a dict that `read` and `changes` read and write."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     file: dict[str, Any] = {"other": {"kept": True}}
 
