@@ -17,7 +17,7 @@ import pytest
 import tomlkit
 from textual.widgets import OptionList
 
-from hmz import config
+from hmz.places import config
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic, epics
 from hmz.tui import Humanize

@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import config, words
+from hmz import words
+from hmz.places import config
 from hmz.tui import Humanize, humanfia
 from hmz.tui.settings import Adjusts
 from tests.integration.doubles_tui import (

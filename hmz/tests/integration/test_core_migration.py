@@ -14,8 +14,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import atomic, config, data, state
+from hmz import atomic
 from hmz.cli import main
+from hmz.places import config, data, state
 from hmz.runtime import epic
 
 if TYPE_CHECKING:

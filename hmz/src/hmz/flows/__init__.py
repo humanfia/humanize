@@ -42,7 +42,7 @@ structurally. Four things here hand their call to the engine when it is made: :f
 :mod:`~hmz.flows.engine` declares and the runtime's engine registers itself against, imported
 by name the first time it is needed if nothing imported it yet -- so this imports nothing
 above it, and importing it costs pydantic and nothing of Humanize's own but that one light
-module.
+module, `hmz.model`, and `hmz.places`, which `hmz` hands through.
 """
 
 from __future__ import annotations

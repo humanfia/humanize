@@ -40,10 +40,10 @@ import urllib.parse
 import urllib.request
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from hmz import machine
 from hmz.coganchor import launch, providers
 from hmz.coganchor.backends import elsewhere, named, speaking
 from hmz.model.accounts import Model
+from hmz.places import machine
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

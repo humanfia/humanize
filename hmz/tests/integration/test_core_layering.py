@@ -6,7 +6,8 @@ front door costs no other layer.
 
 `ALLOWED` is the table `docs/maintainer/architecture.md` lists; change both at
 once. Under every layer is `BOTTOM`: the modules at the top of `hmz/src/hmz/`, which any layer may
-import and which import nothing of Humanize's but `hmz` itself.
+import and which import nothing of Humanize's but one another, as their rows say. Nothing imports
+`hmz` itself, which hands `hmz.places` through for flows.
 
 `SPLIT` is the distributions `hmz` is to be split into, each the layers it ships: a
 layer may import its own distribution and `core`, and no other, however it spells the import --
@@ -37,15 +38,17 @@ if TYPE_CHECKING:
 SRC = Path(__file__).resolve().parents[2] / "src"
 
 #: The modules at the top of `hmz/src/hmz/`, beside `hmz` itself: what every layer reads and none
-#: of them owns -- a file written whole, where this machine's daemon is, the types and pure
-#: functions every layer names, where the page's files are -- each under every layer, and
-#: naming no layer.
-BOTTOM = ("hmz.atomic", "hmz.model", "hmz.page", "hmz.where")
+#: of them owns -- a file written whole, where Humanize keeps its files, where this machine's
+#: daemon is, the types and pure functions every layer names, where the page's files are -- each
+#: under every layer, and naming no layer.
+BOTTOM = ("hmz.atomic", "hmz.model", "hmz.page", "hmz.places", "hmz.where")
 
-#: What each layer may import besides its own subtree, `hmz` itself and `BOTTOM`. The longest
+#: What each layer may import besides its own subtree and `BOTTOM`. The longest
 #: layer a module is under is its layer, and naming a layer covers every module inside it.
 ALLOWED: dict[str, set[str]] = {
     **{one: set() for one in BOTTOM},
+    # The machine directory the daemon's is in, and the state directory beside it.
+    "hmz.where": {"hmz.places"},
     # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing; and
     # what a harness is, which a harness driver says as Humanize's own harnesses do.
     "hmz.coganchor": {"hmz.harnessdrivers.profile", "hmz.rpc", "hmz.runtime.telemetry"},
@@ -598,10 +601,15 @@ def _by_name(tree: ast.Module, package: str) -> tuple[set[str], set[str]]:
             if name.startswith("hmz"):
                 unread.add(ast.unparse(node))
             each = ()
+        under = [f"{name}.{one}" for one in each]
+        # `hmz` itself is what is imported, but where every `fromlist` entry is a module of it.
+        whole = (
+            () if name == "hmz" and under and all(map(_is_module, under)) else (name,)
+        )
         named |= {
             one
-            for one in (name, *(f"{name}.{one}" for one in each))
-            if one.startswith("hmz.") and _is_module(one)
+            for one in (*whole, *under)
+            if (one == "hmz" or one.startswith("hmz.")) and _is_module(one)
         }
     return named, unread
 
@@ -651,10 +659,10 @@ def test_every_module_imports_only_what_its_layer_may() -> None:
         crossing = {
             one
             for one in _read().by_name[module]
-            if _ships_in(one) != _ships_in(module)
+            if one == "hmz" or _ships_in(one) != _ships_in(module)
         }
         for one in named | crossing:
-            if one != "hmz" and not any(_covers(may, one) for may in _may(layer)):
+            if not any(_covers(may, one) for may in _may(layer)):
                 beyond.setdefault((layer, one), set()).add(module)
     edges = {(layer, one) for layer, named in EDGES.items() for one in named}
     outside = {edge: modules for edge, modules in beyond.items() if edge not in edges}
@@ -664,13 +672,16 @@ def test_every_module_imports_only_what_its_layer_may() -> None:
 
 
 def test_every_module_but_hmz_itself_and_its_main_is_in_a_layer() -> None:
-    """And what those two import, however they spell it: nothing, and the command line."""
+    """And what the two import, however spelled: `hmz.places`, and the command line."""
     outside = {
         module: _imports()[module] | _read().by_name[module]
         for module in _imports()
         if not _layer(module)
     }
-    assert outside == {"hmz": frozenset(), "hmz.__main__": frozenset({"hmz.cli"})}
+    assert outside == {
+        "hmz": frozenset({"hmz.places"}),
+        "hmz.__main__": frozenset({"hmz.cli"}),
+    }
 
 
 def test_every_import_by_name_is_read() -> None:

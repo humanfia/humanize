@@ -151,7 +151,8 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | Layer | Holds | May import |
 | --- | --- | --- |
 | `atomic` | a file written whole, beside itself and then moved over itself | nothing |
-| `where` | where this machine's daemon is, and what is written down beside it | nothing |
+| `places` | where Humanize keeps its files: the config, data, state and cache directories, a project's own, the machine directory, and a scratch directory | nothing |
+| `where` | where this machine's daemon is, and what is written down beside it | `places` |
 | `page` | where the page's files are: the checkout's `web/static`, else the wheel's copy; `web` serves them and `words` reads their catalogs | nothing |
 | `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors and how one flag's items are split, `parse_duration`; `model.agents`, an agent written down, what a chat may type at its prompt, and a session a harness had of its own (`Found`); `model.figures`, how tokens, time, money and bytes are said; `model.budget`, what a run may spend and has spent, the errors a spent budget raises, and `-p` read into params and a budget; `model.kinds`, which harness an agent is and which driver an environment; `model.verses`, what a flow and a flowverse are called; `model.chat`, what a line typed in a chat is; `model.epics`, an epic as its record reads back and how a list of them is found; `model.watching`, a run's graph and bill, and a run read off the figures the daemon tells (`Figures`); `model.flows`, what a flow declares as `flows.get` answers it, its params schema read back into a model; `model.btw`, the snapshot a side question is asked with, and `Btw`, which asks it through the calls it is handed; `model.nous`, a nous, its envelope and its graphs, and how they are carried; `model.machines`, a runtime written down field by field and an ssh config's host; `model.accounts`, an account, the ways into a CLI and what each still asks, a model and its efforts; `model.board`, whose a board line is -- types and pure functions, and objects that hold only what they are told and touch nothing else | nothing |
 | `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
@@ -192,9 +193,10 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `cli` | every command, each parsing its line and handing it on; `hmz daemon serve` hands it to `daemon.serving.serve`, the daemon process's one entry | `sdk`, `words` |
 
 Naming a layer covers every module inside it, and a module's layer is the longest one it is
-under. `atomic`, `where`, `page`
-and `model`, the modules at the top of `hmz/src/hmz/`, are under every layer: any layer may import them,
-as it may `hmz` itself, and they import nothing of Humanize's but `hmz`. A type or a pure
+under. `atomic`, `places`, `where`, `page` and `model`, the modules at the top of `hmz/src/hmz/`,
+are under every layer: any layer may import them, and they import nothing of Humanize's but one
+another, as their rows say. Nothing imports `hmz` itself, which hands `places` through for
+flows, as `hmz.data()` and the rest. A type or a pure
 function two layers would each name goes in `model` rather than in the higher of them, and so
 does an object that holds only what it is told; anything that keeps state of its own or reaches a
 file beyond its own stays in its layer. The test also holds that:
@@ -213,13 +215,14 @@ file beyond its own stays in its layer. The test also holds that:
   harness they ask that seam; nothing in them names a harness of Humanize's own.
   `harnessdrivers` hands the interface to a driver's author with the engine, and nothing below
   it names `harnessdrivers` but its `profile`.
-- **Importing `hmz.flows` loads nothing else of Humanize** but `hmz.coganchor.faking` and
-  `model`, whose budget, errors and kinds the flow API hands a flow as its own.
-- **A layer's front door loads no other layer** but `atomic`, `where`, `page` and `model`, and reading an `hmz exec` line loads neither
+- **Importing `hmz.flows` loads nothing else of Humanize** but `hmz.coganchor.faking`, `places`,
+  which `hmz` hands through, and `model`, whose budget, errors and kinds the flow API hands a
+  flow as its own.
+- **A layer's front door loads no other layer** but `atomic`, `places`, `where`, `page` and `model`, and reading an `hmz exec` line loads neither
   the interface nor the daemon.
 - **Every top-level package is in the table**, and every layer ships in one distribution; under
-  no layer are `hmz` itself, which imports nothing of Humanize's, and `hmz/__main__.py`, which
-  imports the command line alone.
+  no layer are `hmz` itself, which imports `places` alone, and `hmz/__main__.py`, which imports
+  the command line alone.
 - **Every layer keeps to the split**: what its row names, and its own subtree, ships in its own
   distribution or in `core`. An import by name counts where it leaves its own distribution:
   `import_module` or `__import__` of a name the module writes out, as a string, a name bound to
@@ -233,8 +236,8 @@ One rule no test checks: import another layer inside the function that needs it,
 top of the module, so that `hmz exec` pays only for what it uses. Ruff's `PLC0415` is off for
 this.
 
-Nothing sits at the top of `hmz/src/hmz/` but `__init__.py`, `__main__.py` and the four modules
-under every layer, `atomic.py`, `where.py`, `page.py` and the `model/` package. Name a module for what it holds, in
+Nothing sits at the top of `hmz/src/hmz/` but `__init__.py`, `__main__.py` and the five modules
+under every layer, `atomic.py`, `places.py`, `where.py`, `page.py` and the `model/` package. Name a module for what it holds, in
 the words `hmz` and the docs use.
 
 ### The split
@@ -245,7 +248,7 @@ and no other.
 
 | Distribution | Ships |
 | --- | --- |
-| `core` | what every other one stands on: `atomic`, `where`, `page`, `model`, `rpc`, `trust`, `reach`, `words`, `flows` |
+| `core` | what every other one stands on: `atomic`, `places`, `where`, `page`, `model`, `rpc`, `trust`, `reach`, `words`, `flows` |
 | `daemon` | `daemon`, `runtime`, `coganchor`, `envdrivers`, `harnessdrivers`, and the `coganchor` binaries |
 | `client` | `cli`, `sdk` |
 | `tui` | `tui` |
@@ -308,8 +311,9 @@ found as `builtin`:
    models it runs, `CanReadTraces` to read its logs into a trace, `CanTally` to count what a
    run spends as it goes, `CanAdopt`, `CanMirror`, `CanHarnessFlows`, `CanInstall`,
    `CanAccount`, `CanListSkills`. It imports `hmz.harnessdrivers`, `hmz.harnessdrivers.engine`
-   and `hmz.model`, and nothing else of hmz's. What it needs of this Python is hmz's extra of
-   its id, `hmz[<id>]` in `hmz/pyproject.toml`.
+   and the modules under every layer (`hmz.model`, `hmz.places` and the rest), and nothing else
+   of hmz's. What it needs of this Python is hmz's extra of its id, `hmz[<id>]` in
+   `hmz/pyproject.toml`.
 2. **Offer it to flows.** A constant of `HarnessKind` in `model/kinds.py`, and a protocol
    carrying exactly the mixins its `agent-mixins` names and a row of `HARNESS_AGENTS`, in
    `flows/agents.py`; export the protocol from `flows/__init__.py` and state both in

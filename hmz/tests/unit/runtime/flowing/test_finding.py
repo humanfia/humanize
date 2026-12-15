@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from hmz import data
 from hmz.flows import FlowNotFound, FlowRefError
 from hmz.model.verses import INDEX, LOCAL, OFFICIAL, USER
+from hmz.places import data
 from hmz.runtime.flowing.finding import (
     ENTRY,
     Offer,

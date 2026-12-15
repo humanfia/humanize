@@ -910,7 +910,7 @@ def opened(path: Path) -> Path:
         raise ManifestError(
             f"{path} is neither a directory nor an archive: {', '.join(ARCHIVES)}"
         )
-    from hmz import cache
+    from hmz.places import cache
 
     kept = cache() / "archives"
     try:

@@ -140,7 +140,7 @@ class _Place:
     """The temporary home and machine directory of this process's private daemons.
 
     Where Humanize keeps its home and its machine's directory is the process's -- told to
-    `hmz` alone (:data:`hmz._INSTEAD`), since the bases they are in are every program's, and
+    `hmz` alone (:data:`hmz.places._INSTEAD`), since the bases they are in are every program's, and
     the temporary directory its `TMPDIR` -- which every thread shares: the private daemons
     going at once share one place, made as the first comes up -- with a copy of the settings
     file -- and removed, epics and all, as the last goes, the process's own place put back.
@@ -159,18 +159,18 @@ class _Place:
         The home made holds a copy of the settings file, and the user's own flows where they
         are: a link, which a flow named `@user/...` is found through as it is outside.
         """
-        import hmz
+        from hmz import places
 
         with self._lock:
             self._holding += 1
             if self._holding > 1:
                 return
             made = Path(tempfile.mkdtemp(prefix="hmz."))
-            flows = hmz.data() / "flows"
+            flows = places.data() / "flows"
             for kind in _HOMES:
                 (made / kind).mkdir(mode=0o700)
             (made / "tmp").mkdir()
-            settings = hmz.config() / "settings.toml"
+            settings = places.config() / "settings.toml"
             if settings.is_file():
                 shutil.copyfile(settings, made / "config" / settings.name)
             if flows.is_dir():
@@ -178,13 +178,13 @@ class _Place:
             self._made = made
             self._was = os.environ.get("TMPDIR")
             self._tempdir = tempfile.tempdir
-            hmz._INSTEAD |= {kind: made / kind for kind in _HOMES}  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            places._INSTEAD |= {kind: made / kind for kind in _HOMES}  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
             os.environ["TMPDIR"] = str(made / "tmp")
             tempfile.tempdir = str(made / "tmp")
 
     def leaves(self) -> None:
         """Lets go of the place for one private daemon, removing it after the last."""
-        import hmz
+        from hmz import places
 
         with self._lock:
             self._holding -= 1
@@ -195,7 +195,7 @@ class _Place:
                 os.environ.pop("TMPDIR", None)
             else:
                 os.environ["TMPDIR"] = self._was
-            hmz._INSTEAD.clear()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            places._INSTEAD.clear()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
             tempfile.tempdir = self._tempdir
         with contextlib.suppress(OSError):
             shutil.rmtree(made, ignore_errors=True)
@@ -244,7 +244,7 @@ class _Faked(Holding):
         backup: Iterable[str] | None = None,
     ) -> Runner:
         """The flow, loaded in the private daemon, with every object it was given."""
-        from hmz import working_in
+        from hmz.places import working_in
         from hmz.runtime.runner import Runner
 
         fakes = self._fakes

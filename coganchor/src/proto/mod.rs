@@ -1,7 +1,7 @@
 //! What the anchor's operations and the cog's code share: the operations (`Op`), the
 //! metadata they take and answer (`Meta`), the errors they fail with (`RemoteError`, its errno
 //! verbatim, never translated between platforms), and the frames (`Frame`) a long-lived
-//! operation -- a command, a tunnel, a file being written -- hands its output and its end to.
+//! operation -- a command, a tunnel -- hands its output and its end to.
 //! None of it crosses a wire as it is: node to node is gRPC and S3 (`crate::anchor::grpc`,
 //! `crate::client`), and a control channel is JSON-RPC (`crate::node::control`).
 //!

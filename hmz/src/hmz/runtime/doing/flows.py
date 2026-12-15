@@ -470,6 +470,6 @@ def _within(
     workspace: str | os.PathLike[str] | None,
 ) -> contextlib.AbstractContextManager[None]:
     """Where `here` is while flows are asked about: the workspace, where one was named."""
-    from hmz import working_in
+    from hmz.places import working_in
 
     return contextlib.nullcontext() if workspace is None else working_in(workspace)

@@ -128,7 +128,7 @@
     {
       "name": "scope.open",
       "summary": "On an anchor, open a scope of this channel: the exports one turn or session is served from.",
-      "description": "Opens `scope`, serving `exports` (none where empty or absent; an anchor started with `--export` serves those, and refuses other `exports` with 403 `This anchor serves the exports it was started with.`) to this channel's calls that name it as `scope` and to the requests on this channel's edges that name it as their authority, until `scope.close` or the channel's end. Answered `{exports}`, the exports it serves as `node.hello` says them. A scope open already is 409 `There is a scope <scope> already.`",
+      "description": "Opens `scope`, serving `exports` (none where empty or absent; an anchor started with `--export` serves those, and refuses other `exports` with 403 `This anchor serves the exports it was started with.`) to this channel's calls that name it as `scope` and to the requests on this channel's edges that name it as their authority, until `scope.close` or the channel's end. Answered `{exports}`, the exports it serves as `node.hello` says them. An export whose real directory cannot be opened is 400 `cannot open the export '<real>': <strerror>`. A scope open already is 409 `There is a scope <scope> already.`",
       "paramStructure": "by-name",
       "params": [
         {
@@ -762,7 +762,7 @@
     {
       "name": "state.offer",
       "summary": "On a cog, serve the state directories of a turn of `options` to the requests naming `scope` on every edge of this channel whose server side the cog is.",
-      "description": "From then on an edge of this channel whose server side the cog is serves the requests naming `scope` as their authority, by S3, each state directory of a turn of `options` (`coganchor(1)`, `--native`) as bucket `e<index>`, beside the cog's `Node`; options naming none serve none. A scope offered already is 409 `There is a scope <scope> already.` Answered `{}`.",
+      "description": "From then on an edge of this channel whose server side the cog is serves the requests naming `scope` as their authority, by S3, each state directory of a turn of `options` (`coganchor(1)`, `--native`) as bucket `e<index>`, beside the cog's `Node`; options naming none serve none. A state directory that cannot be opened is 400 `cannot open the export '<dir>': <strerror>`. A scope offered already is 409 `There is a scope <scope> already.` Answered `{}`.",
       "params": [
         {
           "name": "scope",
@@ -1192,7 +1192,7 @@
           "$ref": "#/components/errors/NotFound"
         }
       ],
-      "description": "`offset` 0 begins the session's pending write of `path`, replacing any; another `offset` appends where it equals the length written so far, else 409 `Write at <size>.` With `eof` (default true) the write lands atomically: the path holds the old content or the new and no other, a symbolic link at the path is followed, missing parent directories are made, the mode is `mode` masked to 0o7777 or the path's existing mode, and the modification time is `mtime_ns` where given. `data` holds at most 1048576 bytes, else 413. A pending write unused for 600 seconds is dropped."
+      "description": "`offset` 0 begins the session's pending write of `path`, replacing any; another `offset` appends where it equals the length written so far, else 409 `Write at <size>.` With `eof` (default true) the write lands atomically: the path holds the old content or the new and no other, a symbolic link at the path is followed inside its export, missing parent directories are made, the mode is `mode` masked to 0o7777 or the path's existing mode, and the modification time is `mtime_ns` where given. `data` holds at most 1048576 bytes, else 413. A pending write unused for 600 seconds is dropped."
     },
     {
       "name": "fs.mkdir",
@@ -1537,7 +1537,7 @@
           "$ref": "#/components/errors/NotFound"
         }
       ],
-      "description": "Makes `dst` a hard link to what a symbolic link at `src` names, or to `src`."
+      "description": "Makes `dst` a hard link to `src`; a symbolic link at `src` is refused with EOPNOTSUPP."
     },
     {
       "name": "fs.readlink",
@@ -1598,6 +1598,7 @@
     {
       "name": "fs.chmod",
       "summary": "Set a path's mode, masked to 0o7777.",
+      "description": "A symbolic link at `path` is refused with EOPNOTSUPP.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1778,7 +1779,7 @@
           "$ref": "#/components/errors/NotFound"
         }
       ],
-      "description": "An absent time is kept; both absent set both to now."
+      "description": "An absent time is kept; both absent set both to now. A symbolic link at `path` is refused with EOPNOTSUPP."
     },
     {
       "name": "exec.start",
@@ -2440,7 +2441,7 @@
       "Path": {
         "type": "string",
         "pattern": "^/",
-        "description": "An absolute virtual path. `.` and empty segments are dropped and `..` collapsed before it is matched against an export; a leading `//` is kept. Paths compare equal after removing a leading `/private` before `/etc`, `/tmp` or `/var`, and, on `darwin`, after Unicode case folding."
+        "description": "An absolute virtual path. `.` and empty segments are dropped and `..` collapsed before it is matched against an export; a leading `//` is kept. Paths compare equal after removing a leading `/private` before `/etc`, `/tmp` or `/var`, and, on `darwin`, after Unicode case folding. The `fs.*` methods resolve a path beneath its export's real directory, held open since the export was given: a path a symbolic link would lead out of the export is refused with EXDEV, and nothing is done."
       },
       "Data": {
         "type": "string",

@@ -226,7 +226,7 @@ def _within(workspace: str | None) -> AbstractContextManager[None]:
     """
     from pathlib import Path
 
-    from hmz import working_in
+    from hmz.places import working_in
 
     from .workspaces import place
 

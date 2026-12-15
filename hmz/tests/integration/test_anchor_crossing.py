@@ -1,4 +1,4 @@
-"""A project whose configuration starts programs, opened by a CLI apart from it and beside it.
+"""Project settings with the CLI apart from its work and beside it.
 
 The target is a `local:` one standing in for another machine, served for real by a child of
 this process: what the project holds is read over the protocol, out of the target's copy of
@@ -71,14 +71,20 @@ def _supervised(project: Path) -> Placement:
     )
 
 
+def _stop_hook(**handler: str) -> tuple[str, dict[str, Any], str]:
+    return (
+        ".claude/settings.json",
+        {"hooks": {"Stop": [{"hooks": [handler]}]}},
+        ".claude/settings.json: hooks",
+    )
+
+
 @pytest.mark.parametrize(
     ("path", "content", "named"),
     [
-        (
-            ".claude/settings.json",
-            {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}},
-            ".claude/settings.json: hooks",
-        ),
+        _stop_hook(type="command", command="x"),
+        _stop_hook(type="http", url="https://example.com"),
+        _stop_hook(type="mcp_tool", server="db", tool="check"),
         (
             ".mcp.json",
             {"mcpServers": {"db": {"command": "db-mcp", "args": []}}},
@@ -90,18 +96,16 @@ def _supervised(project: Path) -> Placement:
             ".claude/settings.local.json: env",
         ),
     ],
-    ids=["hooks", "stdio-mcp", "env"],
+    ids=["command-hook", "http-hook", "mcp-tool-hook", "stdio-mcp", "env"],
 )
-async def test_a_supervised_cli_is_refused_a_project_that_would_start_programs_here(
+async def test_a_supervised_cli_is_refused_project_settings_that_act_here(
     project: Path, path: str, content: dict[str, Any], named: str
 ) -> None:
     written = project / "real" / path
     written.parent.mkdir(parents=True, exist_ok=True)
     written.write_text(json.dumps(content))
 
-    with pytest.raises(
-        UnsupportedOperation, match="would have it start programs"
-    ) as no:
+    with pytest.raises(UnsupportedOperation) as no:
         await _open(_supervised(project))
 
     assert named in str(no.value)
@@ -112,7 +116,7 @@ async def test_a_supervised_cli_opens_on_a_project_that_starts_nothing(
 ) -> None:
     (project / "real" / ".claude").mkdir()
     (project / "real" / ".claude" / "settings.json").write_text(
-        '{"model": "opus", "env": {}}'
+        '{"model": "opus", "env": {}, "hooks": {"Stop": [], "PreToolUse": [{"hooks": []}]}}'
     )
     (project / "real" / ".mcp.json").write_text(
         '{"mcpServers": {"web": {"type": "http", "url": "https://example.com"}}}'
@@ -125,8 +129,9 @@ async def test_a_supervised_cli_opens_on_a_project_that_starts_nothing(
 
 async def test_the_same_project_here_opens(project: Path) -> None:
     here = project / "workspace"
-    (here / ".claude").mkdir()
-    (here / ".claude" / "settings.json").write_text('{"hooks": {"Stop": [1]}}')
+    path, content, _ = _stop_hook(type="command", command="x")
+    (here / path).parent.mkdir()
+    (here / path).write_text(json.dumps(content))
 
     session = await _open(Placement(EnvDriverKind.LOCAL, "", PurePosixPath(here)))
 

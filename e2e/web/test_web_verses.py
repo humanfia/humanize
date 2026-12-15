@@ -19,7 +19,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.web.doubles_browser import ENGINES, Wire, go, opened
-from hmz import data
+from hmz.places import data
 from hmz.rpc import RpcError
 from tests.integration.doubles_core import install
 from tests.integration.doubles_web import Browser, Session, served

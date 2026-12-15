@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import data
 from hmz.coganchor import harnessed
+from hmz.places import data
 from hmz.runtime import harnessdriving
 from hmz.runtime.envdriving import site
 from hmz.runtime.flowing.manifest import (
