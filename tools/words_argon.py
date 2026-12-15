@@ -7,7 +7,7 @@ that the three interfaces read as one. An area keeps its texts in a file of its 
 
     {"entries": [{"wants": "what the text has to say", "where": "where it is read", "text": ""}]}
 
-This fills each `text` left empty (every one with `--redo`) and keeps the model beside them. An
+This fills each `text` left empty (every one with `--redo`). An
 entry counting something with `{n}` has a `"one": ""` beside its `text`, which is filled with
 what it is for exactly one. What a text is in another language the interfaces speak is written
 beside it by hand, under that language's tag (`"zh-Hans"`, `"zh-Hant"`), and kept as it is
@@ -129,7 +129,6 @@ def main(argv: list[str]) -> int:
             ]
             for (entry, form, _), text in zip(batch, asked(wanted), strict=True):
                 entry[form] = text
-        kept["model"] = os.environ[MODEL_VAR]
         path.write_text(
             json.dumps(kept, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
         )

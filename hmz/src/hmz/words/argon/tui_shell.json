@@ -15,6 +15,5 @@
    "where": "one short sentence with full stop",
    "text": "These keys work from anywhere."
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }
