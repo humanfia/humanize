@@ -11,15 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.tui.envs import (
-    ACK_EVERY,
-    Commit,
-    Credit,
-    Escape,
-    Inbox,
-    Reach,
-    Viewing,
-    bridge,
+from hmz.tui.envs.bridge import bridge
+from hmz.tui.envs.model import (
     default_panel,
     grouped,
     language_of,
@@ -28,6 +21,8 @@ from hmz.tui.envs import (
     unified,
     used,
 )
+from hmz.tui.envs.reach import ACK_EVERY, Credit, Escape, Inbox, Reach, Viewing
+from hmz.tui.envs.sheets import Commit
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping

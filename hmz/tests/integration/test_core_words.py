@@ -46,7 +46,7 @@ SAID_THROUGH_T = (
     "hmz/src/hmz/tui/app.py",
     "hmz/src/hmz/tui/interface",
     "hmz/src/hmz/tui/pick",
-    "hmz/src/hmz/tui/envs.py",
+    "hmz/src/hmz/tui/envs",
     "hmz/src/hmz/tui/monitoring.py",
     "hmz/src/hmz/tui/exomyth.py",
 )

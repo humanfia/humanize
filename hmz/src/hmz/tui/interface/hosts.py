@@ -23,7 +23,8 @@ from textual import work
 from hmz.model.agents import NativeCommand, written
 from hmz.model.figures import short
 from hmz.tui.asking import Asks, blocks, fields, summary
-from hmz.tui.envs import opens_env, used
+from hmz.tui.envs.model import used
+from hmz.tui.envs.pages import opens_env
 from hmz.tui.followed import Followed
 from hmz.tui.monitoring import BoardSeen
 from hmz.tui.pick.calls import _UNREACHED, LOCAL_DAEMON, _rpc, remotes

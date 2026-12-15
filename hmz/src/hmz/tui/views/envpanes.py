@@ -20,7 +20,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.tui.envs import ChangesPane, FilesPane, Pane, Reach, TerminalPane
+from hmz.tui.envs.panes import ChangesPane, FilesPane, Pane
+from hmz.tui.envs.reach import Reach
+from hmz.tui.envs.terminal import TerminalPane
 from hmz.tui.shell import View
 
 if TYPE_CHECKING:
