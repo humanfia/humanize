@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz import where
+from hmz.daemon.carrying import RELEASE
 from hmz.daemon.reach import KIND
 
 if TYPE_CHECKING:
@@ -219,7 +220,7 @@ class _Methods:
             name = f"Ai-chan#{session.reach.id}"
         session.name, session.kind = name, kind
         return {
-            "version": _version(),
+            "version": RELEASE,
             "protocol": PROTOCOL,
             "machine": socket.gethostname().split(".")[0],
             "wsl": os.environ.get("WSL_DISTRO_NAME") or None,
@@ -814,16 +815,6 @@ def _paired_terminals() -> bool:
     if not isinstance(envs, dict):
         return False
     return cast("dict[str, object]", envs).get("paired_terminals") is True
-
-
-def _version() -> str:
-    """This hmz's version."""
-    from importlib.metadata import PackageNotFoundError, version
-
-    try:
-        return version("hmz")
-    except PackageNotFoundError:
-        return "0.0.0"
 
 
 #: How long a hello waits for the first asking of the newest release, where none was kept.
