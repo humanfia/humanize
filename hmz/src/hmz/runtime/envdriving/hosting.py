@@ -171,7 +171,8 @@ class Host:
             loop.close()
             with self._lock:
                 left = self._pending.pop(loop, set())
-            for outcome in left:
+            # A snapshot: settling an outcome takes it out of the set.
+            for outcome in tuple(left):
                 _settled(outcome, error=self._let_go())
 
     def _let_go(self) -> EnvUnavailable:
