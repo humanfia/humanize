@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import errno
 import json
+import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -23,6 +26,8 @@ from hmz.harnessdrivers.builtin.pi.agent import (
 from tests import standing
 from tests.unit.coganchor.agents.doubles_u4 import fenceable
 from tests.unit.coganchor.agents.doubles_u5 import (
+    Process,
+    Script,
     configured,
     heard,
     housed,
@@ -153,7 +158,10 @@ def test_a_turn_is_a_prompt_line_and_what_pi_says_until_it_settles(
     argv = process.args
     assert argv[:5] == ["pi", "--mode", "rpc", "--model", "anthropic/sonnet"]
     assert "--thinking" not in argv
-    assert _told(process.told) == [{"type": "prompt", "message": "hello"}]
+    assert _told(process.told) == [
+        {"type": "get_state", "id": "hmz-default"},
+        {"type": "prompt", "message": "hello"},
+    ]
     assert [(one.kind, one.text) for one in events] == [
         ("reasoning", "hmm"),
         ("tool", "bash ls -la"),
@@ -166,31 +174,238 @@ def test_a_turn_is_a_prompt_line_and_what_pi_says_until_it_settles(
     assert session.named == session.id
 
 
-def test_the_process_is_held_open_and_told_a_new_effort_in_line(
+def _thinking_pi(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    fail_get_state: Callable[[list[str]], bool] | None = None,
+    on_set: Callable[[str], Iterable[str] | None] | None = None,
+) -> tuple[list[Process], list[str]]:
+    """Pi replays the saved level before consulting the new model's default."""
+    saved: dict[str, str] = {}
+    spawned: list[Process] = []
+    prompts: list[str] = []
+
+    def launch(argv: list[str], **kwargs: Any) -> Process:
+        key = option(argv, "--session-id") or ""
+        source = option(argv, "--fork") or key
+        default = "medium" if option(argv, "--model") == "anthropic/sonnet" else "low"
+        level = option(argv, "--thinking") or saved.get(source, default)
+
+        def answers(told: str) -> Iterable[str] | None:
+            nonlocal level
+            cmd = json.loads(told)
+            reply = {"type": "response", "command": cmd["type"], "id": cmd.get("id")}
+            if cmd["type"] == "prompt":
+                saved[key] = level
+                prompts.append(level)
+                return _SAID
+            if cmd["type"] == "get_state" and fail_get_state and fail_get_state(argv):
+                return (line(reply | {"success": False, "error": "unavailable"}),)
+            if cmd["type"] == "set_thinking_level":
+                level = cmd["level"]
+                saved[key] = level
+                if on_set is not None and (outcome := on_set(level)) != ():
+                    return outcome
+            return (line(reply | {"success": True, "data": {"thinkingLevel": level}}),)
+
+        proc = Process(argv, Script(answers), **kwargs)
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    return spawned, prompts
+
+
+def test_each_prompt_runs_at_the_requested_level(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    spawned, levels = _thinking_pi(monkeypatch)
     agent = _agent(effort="low")
     heard(agent)
     session = agent.new(tmp_path)
+    for effort in ("high", "auto", "", "auto"):
+        session.effort = effort
+        _turn(session)
+    assert levels == ["high", "medium", "low", "medium"]
+    assert len(spawned) == 1
+    assert "--thinking" not in spawned[0].args
+    assert "--no-session" not in spawned[0].args
 
+
+def test_fork_reuses_the_default_but_switching_models_replaces_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned, levels = _thinking_pi(monkeypatch)
+    agent = _agent()
+    heard(agent)
+    session = agent.new(tmp_path)
+    _turn(session)
+    child = session.fork()
+    list(child.stream("plain fork"))
+    assert len(spawned) == 2
+    child.effort = "high"
+    list(child.stream("changed"))
+    _turn(session)
+    agent.reconfigure(PiAgentConfig(model="anthropic/other", effort=""))
+    _turn(session)
+    assert levels == ["medium", "medium", "high", "medium", "low"]
+
+
+def test_an_early_lookup_exit_reports_the_cli_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawning(monkeypatch, answers=_rpc(*_SAID))
+    agent = _agent()
+    heard(agent)
+    session = agent.new(tmp_path)
+    _turn(session)
+
+    def exiting(argv: list[str], **kwargs: Any) -> Process:
+        proc = Process(argv, Script(opening=("unknown model\n",), status=3), **kwargs)
+        assert proc.stdin is not None
+        proc.stdin.close()
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", exiting)
+    agent.reconfigure(PiAgentConfig(model="anthropic/other", effort=""))
+    with pytest.raises(Failed, match="unknown model") as caught:
+        _turn(session)
+    assert caught.value.returncode == 3
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_only_the_conversation_receives_a_steer_or_an_abort(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, cut: bool
+) -> None:
+    looking = threading.Event()
+    probing = False
+
+    def answers(told: str) -> Iterable[str]:
+        command = json.loads(told)["type"]
+        if command == "get_state" and probing and not looking.is_set():
+            looking.set()
+            return ()
+        return (state,) if command == "get_state" else _SAID
+
+    state = line(
+        {
+            "type": "response",
+            "command": "get_state",
+            "success": True,
+            "data": {"thinkingLevel": "medium"},
+        }
+    )
+    spawned = spawning(monkeypatch, answers=answers)
+    agent = _agent()
+    heard(agent)
+    session = agent.new(tmp_path)
+    _turn(session)
+    probing = True
+    agent.reconfigure(PiAgentConfig(model="anthropic/other", effort=""))
+    with ThreadPoolExecutor() as pool:
+        turn = pool.submit(_turn, session, "reset")
+        assert looking.wait(5)
+        probe = spawned[-1]
+        if cut:
+            pool.submit(session.cut, why="stop").result(timeout=3)
+        else:
+            session.interject("more")
+            agent.reconfigure(PiAgentConfig(model="anthropic/third", effort=""))
+            probe.stdout.put(state)
+        turn.result(timeout=5)
+
+    assert _told(probe.told) == [{"type": "get_state"}]
+    if cut:
+        assert _turn(session, "next")[-1].text == "done"
+    else:
+        assert option(spawned[-1].args, "--model") == "anthropic/other"
+        assert _told(spawned[-1].told) == [
+            {"type": "prompt", "message": "reset"},
+            {"type": "steer", "message": "more"},
+        ]
+        _turn(session, "next")
+        assert option(spawned[-1].args, "--model") == "anthropic/third"
+
+
+def test_an_accepted_steer_and_turn_settings_survive_a_setter_retry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    setting = threading.Event()
+    proceed = threading.Event()
+    failed = False
+
+    def fail_once(_: str) -> Iterable[str] | None:
+        nonlocal failed
+        if failed:
+            return ()
+        failed = True
+        setting.set()
+        assert proceed.wait(5)
+        return (
+            line(
+                {
+                    "type": "response",
+                    "command": "set_thinking_level",
+                    "success": False,
+                    "error": "connection reset",
+                }
+            ),
+        )
+
+    spawned, levels = _thinking_pi(monkeypatch, on_set=fail_once)
+    agent = _agent(effort="high")
+    heard(agent)
+    session = agent.new(tmp_path)
+    with ThreadPoolExecutor() as pool:
+        turn = pool.submit(_turn, session, "first")
+        assert setting.wait(5)
+        session.interject("important constraint")
+        session.effort = "low"
+        proceed.set()
+        turn.result(timeout=5)
+
+    assert levels == ["high"]
+    assert {"type": "steer", "message": "important constraint"} in _told(
+        spawned[-1].told
+    )
+    _turn(session, "second")
+    assert levels == ["high", "low"]
+
+
+def test_pi_restores_default_after_failed_get_state_and_crashed_setter(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    crashed = False
+
+    def crash_once(_: str) -> Iterable[str] | None:
+        nonlocal crashed
+        if crashed:
+            return ()
+        crashed = True
+        return None
+
+    _, levels = _thinking_pi(
+        monkeypatch,
+        fail_get_state=lambda argv: "--no-session" not in argv,
+        on_set=crash_once,
+    )
+    agent = _agent()
+    heard(agent)
+    session = agent.new(tmp_path)
     _turn(session, "one")
-    session.effort = "high"
-    _turn(session, "two")
 
-    (process,) = spawned
-    assert option(process.args, "--thinking") == "low"
-    assert _told(process.told) == [
-        {"type": "prompt", "message": "one"},
-        {"type": "set_thinking_level", "level": "high"},
-        {"type": "prompt", "message": "two"},
-    ]
+    session.effort = "high"
+    with pytest.raises(Failed):
+        _turn(session, "two")
+
+    session.effort = "auto"
+    _turn(session, "three")
+    assert levels == ["medium", "medium"]
 
 
 @pytest.mark.parametrize(
     ("said", "flags"),
     [
-        ({"effort": "medium"}, ["--thinking", "medium"]),
         (
             {"append_system_prompt": ("be brief", "be kind")},
             ["--append-system-prompt", "be brief", "--append-system-prompt", "be kind"],
@@ -314,23 +529,46 @@ def test_a_bare_agent_adds_nothing_to_the_command_line(
     assert "NODE_COMPILE_CACHE" not in (process.env or {})
 
 
-def test_a_prompt_pi_refuses_fails_the_turn(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("command", ["prompt", "set_thinking_level", "get_state"])
+def test_a_command_pi_refuses_fails_the_turn_before_any_more_is_sent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str
 ) -> None:
     refused = {
         "type": "response",
-        "command": "prompt",
+        "command": command,
         "success": False,
         "error": "no model by that name",
     }
-    spawning(monkeypatch, answers=_rpc(line(refused)))
-    agent = _agent()
+
+    armed = command != "get_state"
+
+    def answers(told: str) -> Iterable[str]:
+        asked = json.loads(told)
+        if armed and asked["type"] == command:
+            return (line(refused),)
+        if asked["type"] in ("get_state", "set_thinking_level"):
+            reply = {"type": "response", "command": asked["type"], "success": True}
+            if "id" in asked:
+                reply["id"] = asked["id"]
+            if asked["type"] == "get_state":
+                reply["data"] = {"thinkingLevel": "medium"}
+            return (line(reply),)
+        return _SAID
+
+    spawned = spawning(monkeypatch, answers=answers)
+    agent = _agent(effort="low" if command == "set_thinking_level" else "")
     heard(agent)
+    session = agent.new(tmp_path)
+    if command == "get_state":
+        _turn(session, "one")
+        armed = True
+        agent.reconfigure(PiAgentConfig(model="anthropic/other", effort=""))
 
     with pytest.raises(Failed) as failed:
-        _turn(agent.new(tmp_path))
+        _turn(session, "two")
 
     assert failed.value.output == "no model by that name"
+    assert _told(spawned[-1].told)[-1]["type"] == command
 
 
 @pytest.mark.parametrize("refused", ["launch", "prompt", ""])
@@ -524,7 +762,7 @@ def test_a_notice_from_an_extension_is_not_answered(
 
     _turn(agent.new(tmp_path))
 
-    assert [one["type"] for one in _told(spawned[0].told)] == ["prompt"]
+    assert [one["type"] for one in _told(spawned[0].told)] == ["get_state", "prompt"]
 
 
 def test_a_word_put_in_with_no_turn_running_is_refused(tmp_path: Path) -> None:
@@ -653,6 +891,7 @@ def test_the_catalog_asked_for_has_the_next_process_list_its_commands(
     _turn(session, "two")
 
     assert [one["type"] for one in _told(spawned[0].told)] == [
+        "get_state",
         "get_commands",
         "prompt",
         "prompt",

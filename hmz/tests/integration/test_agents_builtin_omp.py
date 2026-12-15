@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +28,8 @@ from hmz.harnessdrivers.builtin.omp.agent import (
 from tests import standing
 from tests.unit.coganchor.agents.doubles_u4 import fenceable
 from tests.unit.coganchor.agents.doubles_u5 import (
+    Process,
+    Script,
     configured,
     heard,
     line,
@@ -251,10 +254,87 @@ def test_the_next_process_resumes_the_session_omp_opened(
     assert session.id == "s-1"
 
 
-def test_a_fork_opens_on_top_of_its_parent_and_learns_its_own_id(
+def _thinking_omp(
+    monkeypatch: pytest.MonkeyPatch, *, default: str = "auto"
+) -> tuple[list[Process], list[str]]:
+    """Stateful OMP stand-in tracking saved thinking levels per session."""
+    saved: dict[str, str] = {}
+    spawned: list[Process] = []
+    prompts: list[str] = []
+    seq = 0
+
+    def launch(argv: list[str], **kwargs: Any) -> Process:
+        nonlocal seq
+        resumed = option(argv, "--resume")
+        forked = option(argv, "--fork")
+        if resumed:
+            sid = resumed
+        else:
+            seq += 1
+            sid = f"s-{seq}"
+        source = forked or resumed or sid
+        level = option(argv, "--thinking") or saved.get(source, default)
+
+        def answers(told: str) -> Iterable[str]:
+            nonlocal level
+            cmd = json.loads(told)
+            reply: dict[str, Any] = {
+                "type": "response",
+                "command": cmd["type"],
+                "success": True,
+            }
+            if "id" in cmd:
+                reply["id"] = cmd["id"]
+            if cmd["type"] in ("negotiate_protocol", "set_event_filter"):
+                return (line(reply | {"success": False, "error": "unsupported"}),)
+            if cmd["type"] == "get_state":
+                state: dict[str, Any] = {"sessionId": sid}
+                if level:
+                    state["configuredThinkingLevel"] = level
+                    state["thinkingLevel"] = "low" if level == "auto" else level
+                return (line(reply | {"data": state}),)
+            if cmd["type"] == "set_thinking_level":
+                chosen = str(cmd["level"])
+                level = "" if chosen == "inherit" else chosen
+                if level:
+                    saved[sid] = level
+                return (line(reply),)
+            if cmd["type"] == "prompt":
+                if level:
+                    saved[sid] = level
+                prompts.append(level)
+                return _SAID
+            return ()
+
+        proc = Process(argv, Script(answers), **kwargs)
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    return spawned, prompts
+
+
+def test_fresh_omp_high_then_auto_needs_no_lookup_or_restart(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    spawned, levels = _thinking_omp(monkeypatch, default="auto")
+    agent = _agent(effort="low")
+    heard(agent)
+    session = agent.new(tmp_path)
+    for effort in ("high", "auto", "", "auto"):
+        session.effort = effort
+        _turn(session)
+    assert levels == ["high", "auto", "low", "auto"]
+    assert len(spawned) == 1
+    assert "--thinking" not in spawned[0].args
+    assert "--no-session" not in spawned[0].args
+
+
+@pytest.mark.parametrize("default", ["auto", ""])
+def test_a_fork_inherits_the_default_even_when_the_model_has_no_level(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, default: str
+) -> None:
+    spawned, levels = _thinking_omp(monkeypatch, default=default)
     agent = _agent()
     heard(agent)
     parent = agent.new(tmp_path)
@@ -262,33 +342,57 @@ def test_a_fork_opens_on_top_of_its_parent_and_learns_its_own_id(
 
     child = parent.fork()
     list(child.stream("two"))
-
-    forked = spawned[-1]
-    assert forked.args[1:] == [*_BARE, "--fork", "s-1"]
-    assert _told(forked.told)[2] == {"type": "get_state", "id": "hmz-session"}
+    assert len(spawned) == 2
     assert (parent.id, child.id) == ("s-1", "s-2")
 
+    for effort in ("high", "auto"):
+        child.effort = effort
+        list(child.stream("again"))
+    child.close()
+    list(child.stream("after-close"))
+    _turn(parent, "parent")
 
-@pytest.mark.parametrize(
-    ("said", "flags"),
-    [
-        ({}, []),
-        ({"effort": "high"}, ["--thinking", "high"]),
-    ],
-)
-def test_the_command_line_is_the_model_and_its_effort(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    said: dict[str, Any],
-    flags: list[str],
+    assert levels == [default, default, "high", default, default, default]
+    assert len(spawned) == 3
+    assert sum("--no-session" in proc.args for proc in spawned) == 0
+
+
+def test_a_recalled_fork_restores_an_empty_default_on_auto(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
-    agent = _agent(**said)
+    _, levels = _thinking_omp(monkeypatch, default="")
+    agent = _agent(effort="high")
+    heard(agent)
+    parent = agent.new(tmp_path)
+    _turn(parent, "one")
+    sid = parent.id
+    parent.close()
+
+    kept = tmp_path / "kept"
+    kept.mkdir()
+    (kept / f"{sid}.jsonl").write_text("{}\n")
+    recalled = agent.recall(sid, kept, tmp_path)
+    child = recalled.fork()
+    child.effort = "auto"
+    list(child.stream("two"))
+    assert levels == ["high", ""]
+
+
+def test_the_command_line_is_the_model_and_its_effort(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned, levels = _thinking_omp(monkeypatch, default="medium")
+    agent = _agent(effort="high")
     heard(agent)
 
-    _turn(agent.new(tmp_path))
+    session = agent.new(tmp_path)
+    _turn(session)
+    assert spawned[0].args[1:] == _BARE
 
-    assert spawned[0].args[1:] == [*_BARE, *flags]
+    session.close()
+    _turn(session)
+    assert spawned[1].args[1:] == [*_BARE, "--thinking", "high", "--resume", "s-1"]
+    assert levels == ["high", "high"]
 
 
 @pytest.mark.parametrize("writes", [False, True])

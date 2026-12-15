@@ -28,6 +28,7 @@ import contextlib
 import hashlib
 import json
 import os
+import subprocess
 import tempfile
 import threading
 import urllib.parse
@@ -41,21 +42,26 @@ from hmz.harnessdrivers.engine import (
     AgentBase,
     AgentConfig,
     Event,
+    Failed,
     NativeCommand,
     Question,
     StreamSessionBase,
     Usage,
+    Watchdog,
     arriving,
+    ended,  # pyright: ignore[reportPrivateUsage] -- exported by the driver engine
+    loaded,
     merged,
     merger,
+    popen,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Generator, Iterator, Mapping
 
     from pydantic import BaseModel
 
-    from hmz.harnessdrivers.engine import Fence
+    from hmz.harnessdrivers.engine import Fence, SessionBase
 
 #: What each kind of thing pi says a turn did reads as. A message is a list of parts and pi
 #: says each of them three times -- as it starts, once per fragment, and once with the whole
@@ -166,6 +172,7 @@ _DECLARED = "humanize-"
 #: What the command asking a new process for its commands is sent under, so that its answer
 #: is told from an answer to anything else.
 _LISTING = "hmz-commands"
+_DEFAULT = "hmz-default"
 
 #: What the command a native turn is served by -- a `bash`, a `compact` -- is sent under. Its
 #: answer is the whole of that turn: neither starts a run, so no `agent_settled` follows it.
@@ -478,14 +485,17 @@ class PiSession(StreamSessionBase):
         #: number for the model it ran on, and by the kind each token went on.
         self._spent = 0
         self._costing = Usage()
-        #: What the process now up was last told to think at, so that a flow moving the
-        #: effort mid-session is told to pi rather than left on the flag it was started with.
-        self._at: str | None = None
-        #: Whether a process has been started, and the fence the one now up was started
-        #: inside: what tools it was withheld is read off that fence, and pi cannot be given
-        #: or refused a tool once it is up, so a fence moved by reconfiguring is a process
-        #: started inside the new one before the next turn.
-        self._started = False
+        #: Last accepted level and this turn's request.
+        self._turn_config = agent.config
+        self._at, self._level = "", ""
+        self._default: tuple[str, str] | None = None
+        self._learn = False
+        self._overridden = False
+        self._deferred = ""
+        self._gate = threading.Lock()
+        self._waiting: list[str] | None = None
+        #: The model and fence are fixed when the process starts.
+        self._model: str | None = None
         self._inside: Fence | None = None
         #: Set once pi has answered an `abort`, which is once the run it was told to stop has,
         #: and the thread that would read that answer.
@@ -521,6 +531,19 @@ class PiSession(StreamSessionBase):
         self._wanted = False
         self._listed = False
 
+    def fork(
+        self,
+        *,
+        into: AgentBase | None = None,
+        cwd: str | os.PathLike[str] | None = None,
+    ) -> SessionBase:
+        """A fork on the same model already knows its default, even if that is no level."""
+        child = super().fork(into=into, cwd=cwd)
+        if isinstance(child, PiSession):
+            child._default = self._default  # noqa: SLF001
+            child._overridden = self._overridden  # noqa: SLF001
+        return child
+
     def _command(self) -> list[str]:
         """Builds the ``pi --mode rpc`` that reads commands on stdin and says events on stdout.
 
@@ -532,28 +555,14 @@ class PiSession(StreamSessionBase):
         Everything after the first four flags is a flow's own doing and defaults to absent, so
         an agent nobody has configured is started as a bare `pi` would be.
         """
-        config = self._agent.config
+        config = self._turn_config
         # A fresh id per attempt: an opening turn that failed may still have left pi holding
         # the session it was given, and retrying under that one would resume a turn that never
         # happened. Asked for, and named by nothing until pi has taken a prompt into it.
         pinned = self._id or str(uuid.uuid4())
         if self._id is None:
             self._asked, self._named = pinned, None
-        argv = [
-            "pi",
-            "--mode",
-            "rpc",
-            "--model",
-            spelled(config.model),
-            # Out of pi's own ladder, so it is a rung pi has a word for. One it has not is a
-            # warning on stderr and a turn that runs at the default anyway, which is why the
-            # ladder is written down rather than passed through: pi never refuses this. An
-            # agent at no rung says nothing, and pi leaves the model at its own thinking
-            # level -- the flag carrying "" would be that same warning for no reason.
-            *(["--thinking", self.effort] if self.effort else []),
-            "--session-id",
-            pinned,
-        ]
+        argv = ["pi", "--mode", "rpc", "--model", spelled(config.model)]
         said = dict(self._agent.environment())
         if (gateway := _gateway(said)) is not None:
             # An account on a gateway is one provider of pi's own, declared in the copy of
@@ -577,13 +586,6 @@ class PiSession(StreamSessionBase):
                 raise ValueError(msg)
             argv += ["--provider", named]
         self._declaring = gateway
-        if self._id is None and self._forked_from is not None:
-            # `--fork` opens this session on top of the one it names, so the turns of that
-            # conversation are here and what follows them is not written into it. The id
-            # asked for above is the one it opens under -- pi takes the two flags together
-            # and refuses only where a session of that id is already there, which a freshly
-            # minted one is not.
-            argv += ["--fork", self._forked_from]
         fence = config.fence
         if fence is not None and not fence.writes:
             # Not a mode it is put in but tools it is not given: an agent without the ones
@@ -597,9 +599,6 @@ class PiSession(StreamSessionBase):
             argv.append("--no-context-files")
         if not getattr(config, "extensions", True):
             argv.append("--no-extensions")
-        self._telling = self._agent.toolbox.names()
-        if self._telling:
-            argv += ["--extension", str(self._extension())]
         # Also wherever the fence cuts the network, which is where startup network work would
         # only be refused: not needed for a turn in 1.9.0, whose print and RPC modes do none,
         # but the grep and find tools fetch `rg` and `fd` from GitHub where this machine has
@@ -608,7 +607,96 @@ class PiSession(StreamSessionBase):
             fence is not None and not fence.online
         ):
             argv.append("--offline")
+        self._thinking(argv)
+        argv += ["--session-id", pinned]
+        if self._id is None and self._forked_from is not None:
+            argv += ["--fork", self._forked_from]
+        self._telling = self._agent.toolbox.names()
+        if self._telling:
+            argv += ["--extension", str(self._extension())]
         return argv
+
+    _DEFAULT_QUERY: ClassVar[bool] = True
+
+    def _thinking(self, argv: list[str]) -> None:
+        """Open fresh without --thinking to read the default first; probe on saved/forked."""
+        fresh = self._id is None and self._forked_from is None
+        self._learn = fresh and self._default is None
+        if self._learn:
+            return
+        saved = self._forked_from or (
+            self._id and (self._overridden or self._model != self._turn_config.model)
+        )
+        if saved and not self._level and self._default is None:
+            self._level = self._default_level([*argv, "--no-session"])
+            self._default = self._turn_config.model, self._level
+        if cli := self._cli_level(self._level):
+            self._overridden = True
+            argv += ["--thinking", cli]
+
+    def _cli_level(self, level: str) -> str:
+        """Level that can be passed via `--thinking`, or empty for RPC-only reset tokens."""
+        return level
+
+    def _state_level(self, data: dict[str, Any]) -> str | None:
+        return data.get("thinkingLevel") or None
+
+    def _remember_default(self, data: dict[str, Any]) -> None:
+        level = self._state_level(data)
+        if isinstance(level, str) and self._model is not None:
+            self._default = self._model, level
+            self._at = level
+
+    def _default_level(self, argv: list[str]) -> str:
+        """Ask the same CLI and model without the conversation's recorded override."""
+        # A one-shot command has its own lifetime. Never publish it as the conversation
+        # process: it must take neither a steer nor an RPC abort.
+        where = self._workspace()
+        launch, env, home = self._spawning(argv)
+        with contextlib.ExitStack() as stack:
+            if home is not None:
+                stack.callback(home.drop)
+            proc = stack.enter_context(
+                popen(
+                    launch,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    encoding="utf-8",
+                    errors="replace",
+                    env=env,
+                    cwd=None if self._agent.anchor is not None else where,
+                )
+            )
+            self._underway = proc
+            stack.callback(self._ends_command)
+            if self._cutting():
+                raise Failed(1, argv, "", self._cutting())
+            assert proc.stdout is not None  # noqa: S101
+            assert proc.stdin is not None  # noqa: S101
+            # An early exit can close stdin first. Drain the CLI's diagnostic below.
+            with contextlib.suppress(OSError, ValueError):
+                proc.stdin.write('{"type":"get_state"}\n')
+                proc.stdin.flush()
+            complaints: list[str] = []
+            with Watchdog(self, riding=lambda: proc) as watch:
+                for line in proc.stdout:
+                    watch.saw()
+                    try:
+                        said = loaded(line)
+                    except (TypeError, ValueError):
+                        complaints.append(line)
+                        continue
+                    if said.get("command") != "get_state":
+                        continue
+                    data = said.get("data")
+                    if said.get("success") is True and isinstance(data, dict):
+                        level = self._state_level(cast("dict[str, Any]", data))
+                        if isinstance(level, str):
+                            return level
+                    why = said.get("error") or "missing default thinking level"
+                    raise Failed(1, argv, str(why), "")
+                raise Failed(proc.wait() or 1, argv, "", "".join(complaints))
 
     def _environment(self) -> Mapping[str, str]:
         """What a turn is run with: the provider's, and where node may cache pi.
@@ -626,7 +714,7 @@ class PiSession(StreamSessionBase):
         if (
             not chosen
             and self._agent.anchor is None
-            and getattr(self._agent.config, "compiled", True)
+            and getattr(self._turn_config, "compiled", True)
         ):
             # A machine directory that is not this user's alone is a cache unmade, not a turn
             # refused: the compile it would have saved is all that is lost.
@@ -735,17 +823,38 @@ class PiSession(StreamSessionBase):
         if not ticket and self._wanted and not self._listed and self._LIST:
             self._listed = True
             line = json.dumps({"type": self._LIST, "id": _LISTING}) + "\n" + line
-        if self._at is not None and self._at != self.effort and self.effort:
-            # How hard to think is a command here rather than a flag to restart under: pi
-            # takes it on the session it is already holding, so a flow that moves the effort
-            # is answered by telling it, ahead of the prompt the new effort is for.
-            self._at = self.effort
-            line = (
-                json.dumps({"type": "set_thinking_level", "level": self._at})
+        prefix = ""
+        if not ticket and self._learn:
+            self._learn = False
+            if self._DEFAULT_QUERY:
+                prefix = json.dumps({"type": "get_state", "id": _DEFAULT}) + "\n"
+        if not ticket and (level := self._level) and level != self._at:
+            if self._cli_level(level):
+                self._overridden = True
+            self._deferred = line
+            return (
+                prefix
+                + json.dumps({"type": "set_thinking_level", "level": level})
                 + "\n"
-                + line
             )
-        return line
+        return prefix + line
+
+    def _say(self, text: str, ticket: str = "") -> None:
+        super()._say(text, ticket)
+        if not self._deferred:
+            self._release_steers()
+
+    def _release_steers(self) -> None:
+        """The prompt must reach the conversation before its first steer."""
+        with self._gate:
+            waiting = list(self._waiting or ())
+            for i, text in enumerate(waiting):
+                try:
+                    self._steer(text)
+                except BaseException:
+                    self._waiting = waiting[i:]
+                    raise
+            self._waiting = None
 
     def interject(self, text: str) -> None:
         """Steers the turn under way, which pi takes into the turn it is running.
@@ -761,6 +870,13 @@ class PiSession(StreamSessionBase):
         Raises:
           RuntimeError: If no process is up to hear it, which is a session no turn has opened.
         """
+        with self._gate:
+            if self._waiting is not None:
+                self._waiting.append(text)
+            else:
+                self._steer(text)
+
+    def _steer(self, text: str) -> None:
         if self._proc is None or self._proc.poll() is not None:
             raise RuntimeError("no turn is running to be talked to")
         # Named by its own words: pi splices a steered message into the conversation as the
@@ -772,14 +888,36 @@ class PiSession(StreamSessionBase):
             self.unsteered(text)  # nothing is coming back for a word that never went in
             raise
 
+    @contextlib.contextmanager
+    def _taking(self) -> Generator[None]:
+        """Hold this logical turn's settings and unsent steers across retry attempts."""
+        with super()._taking():
+            self._turn_config = self._agent.config
+            self._level = self.effort
+            if self._default and self._default[0] != self._turn_config.model:
+                self._default = None
+            with self._gate:
+                self._waiting = []
+            try:
+                yield
+            finally:
+                with self._gate:
+                    self._waiting = None
+
     def _stream(
         self, prompt: str, *, schema: type[BaseModel] | None = None
     ) -> Iterator[Event]:
         """The turn, knowing which thread is taking it for as long as it does."""
         self._reading = threading.get_ident()
+        if not self._level and self._default:
+            self._level = self._default[1]
+        with self._gate:
+            if self._waiting is None:
+                self._waiting = []
         try:
             yield from super()._stream(prompt, schema=schema)
         finally:
+            self._deferred = ""
             self._reading = 0
 
     def _cuts(self) -> None:
@@ -790,38 +928,35 @@ class PiSession(StreamSessionBase):
         there the process is ended at once, as it always was.
         """
         proc = self._proc
-        if (
-            proc is not None
-            and proc.poll() is None
-            and threading.get_ident() != self._reading
-        ):
+        if proc is None:
+            self._ends_command()
+            return
+        if proc.poll() is None and threading.get_ident() != self._reading:
             self._aborted.clear()
             self._halting = True
             self._send(json.dumps({"type": "abort"}) + "\n")
             self._aborted.wait(_ABORTING)
-        super()._cuts()
+        ended(proc)
 
     def _stale(self) -> bool:
-        """Whether the process up was started inside another fence, or with other callbacks."""
-        return self._refenced() or self._telling != self._agent.toolbox.names()
+        """Whether startup settings or the extension's callbacks changed."""
+        return self._startup_changed() or self._telling != self._agent.toolbox.names()
 
-    def _refenced(self) -> bool:
-        """Whether the fence moved since the process up was started inside one.
-
-        Returns:
-          True where a process is up and the agent has been reconfigured to another fence,
-          or to none, since: the tools it was given and what it is held inside are both the
-          process's rather than a turn's.
-        """
-        return self._started and self._inside != self._agent.config.fence
+    def _startup_changed(self) -> bool:
+        """Restart on a model or fence change, or when no reset level can be sent."""
+        config = self._turn_config
+        changed = self._model != config.model or self._inside != config.fence
+        reset = bool(self._at) and not self._level
+        return self._model is not None and (changed or reset)
 
     def _restarted(self) -> None:
         """Forgets the turn the last process was in the middle of, which this one is not."""
-        self._started, self._inside = True, self._agent.config.fence
+        self._model, self._inside = self._turn_config.model, self._turn_config.fence
         self._said, self._failed, self._spent, self._costing = "", None, 0, Usage()
         self._stop, self._halting = "", False
         self._reaching, self._calling = set(), {}
-        self._at = self.effort
+        self._at = "" if self._learn else self._cli_level(self._level)
+        self._deferred = ""
         self._listed = False
 
     def _read(self, line: str) -> Iterator[Event]:
@@ -856,6 +991,10 @@ class PiSession(StreamSessionBase):
           command nobody is waiting on.
         """
         match said.get("type"):
+            case "response" if said.get("id") == _DEFAULT:
+                data = said.get("data")
+                if said.get("success") is True and isinstance(data, dict):
+                    self._remember_default(cast("dict[str, Any]", data))
             case "response" if said.get("id") == _LISTING:
                 if said.get("success") is not False:
                     data = cast("dict[str, Any]", said.get("data") or {})
@@ -864,6 +1003,19 @@ class PiSession(StreamSessionBase):
                 yield self._served(said)
             case "response" if said.get("command") == "abort":
                 self._aborted.set()
+            case "response" if said.get("command") == "set_thinking_level":
+                pending, self._deferred = self._deferred, ""
+                if said.get("success") is not True:
+                    error = said.get("error") or f"thinking level {self._level} refused"
+                    yield Event(kind="failed", text=str(error))
+                elif pending:
+                    self._at = self._level
+                    if not self._halting:
+                        try:
+                            self._send(pending)
+                            self._release_steers()
+                        except (BrokenPipeError, OSError, RuntimeError) as err:
+                            yield Event(kind="failed", text=str(err))
             case "response" if said.get("success") is False:
                 # A command pi would not take. The one that matters is the prompt: a turn that
                 # was never started is a failed turn, and there is no `agent_settled` coming.
@@ -1073,7 +1225,7 @@ class PiSession(StreamSessionBase):
         # The turn is over, so what it reached for is nothing the next one has to know about:
         # a session takes thousands of turns, and this would grow with all of them.
         self._reaching, self._calling = set(), {}
-        tokens = {self._agent.config.model: spent} if spent > 0 else {}
+        tokens = {self._turn_config.model: spent} if spent > 0 else {}
         if aborted:
             if self._named is not None:
                 self._adopt(self._named)
@@ -1136,7 +1288,7 @@ class PiSession(StreamSessionBase):
             self._tells(self._named)
         if self._named is not None:
             self._adopt(self._named)  # a turn has landed, so the session is open
-        tokens = {self._agent.config.model: int(spent.total)} if spent.total > 0 else {}
+        tokens = {self._turn_config.model: int(spent.total)} if spent.total > 0 else {}
         return Event(kind="result", text=text, tokens=tokens, spent=spent)
 
     def _answer(self, said: dict[str, Any]) -> None:

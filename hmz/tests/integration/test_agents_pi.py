@@ -24,7 +24,7 @@ from tests.integration.doubles_agents import (
     standins,
 )
 
-CONFIG = PiAgentConfig(model="openai-codex/stand-in", effort="high")
+CONFIG = PiAgentConfig(model="openai-codex/stand-in", effort="")
 
 #: The node pi would run on, found before a stand-in's PATH leaves only the system's own.
 NODE = shutil.which("node")
@@ -86,6 +86,14 @@ while (told := take()) is not None:
                 "customInstructions", "")) + quiet)
         out({"type": "response", "id": told.get("id"), "command": told["type"],
              "success": True, "data": data})
+        continue
+    if told["type"] == "get_state":
+        out({"type": "response", "id": told.get("id"), "command": "get_state",
+             "success": True, "data": {"thinkingLevel": "medium"}})
+        continue
+    if told["type"] == "set_thinking_level":
+        note("set_thinking_level " + told["level"])
+        out({"type": "response", "command": "set_thinking_level", "success": True})
         continue
     if told["type"] != "prompt":
         note(told["type"])
@@ -178,7 +186,7 @@ def test_one_process_holds_the_session_across_turns(pi: Standins) -> None:
     assert len({one.pid for one in pi.calls()}) == 1
     assert launch.argv[:2] == ["--mode", "rpc"]
     assert launch.flag("--model") == "openai-codex/stand-in"
-    assert launch.flag("--thinking") == "high"
+    assert launch.flag("--thinking") is None
     assert launch.flag("--session-id") == session.id
     assert pi.said() == ["one", "two"]
 

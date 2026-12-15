@@ -130,17 +130,13 @@ class OhMyPiSession(PiSession):
         has neither is opened fresh, and is named by what omp says it opened -- asked as its
         first prompt is written, which is the moment there is a process to ask.
         """
-        config = self._agent.config
-        argv = [
-            _COMMAND,
-            "--mode",
-            "rpc",
-            "--model",
-            config.model,
-            # Out of pi's ladder, which omp's is. An agent at no rung says nothing, and omp
-            # leaves the model at its own thinking level.
-            *(["--thinking", self.effort] if self.effort else []),
-        ]
+        config = self._turn_config
+        if (
+            self._id is not None or self._forked_from is not None
+        ) and self._default is None:
+            self._overridden = True
+        argv = [_COMMAND, "--mode", "rpc", "--model", config.model]
+        self._thinking(argv)
         if self._id is not None:
             argv += ["--resume", self._id]
         else:
@@ -154,18 +150,28 @@ class OhMyPiSession(PiSession):
             argv += ["--approval-mode", _UNATTENDED]
         return argv
 
-    def _stale(self) -> bool:
-        """Whether the fence moved since the process up was started inside one.
+    _DEFAULT_QUERY: ClassVar[bool] = False
 
-        A moved fence is also whether omp is told `--approval-mode` at all, so it restarts
-        omp as it restarts pi (:meth:`PiSession._refenced`). Never for the callbacks, which omp is
-        told of without being started again.
-        """
-        return self._refenced() or super(PiSession, self)._stale()
+    def _stale(self) -> bool:
+        return self._startup_changed()
+
+    def _state_level(self, data: dict[str, Any]) -> str:
+        # A fixed-effort model reports neither level; RPC "inherit" clears a saved override.
+        return (
+            data.get("configuredThinkingLevel")
+            or data.get("thinkingLevel")
+            or "inherit"
+        )
+
+    def _cli_level(self, level: str) -> str:
+        # omp rejects `--thinking inherit` on the CLI, so apply "inherit" over RPC instead.
+        return "" if level == "inherit" else level
 
     def _restarted(self) -> None:
         """Forgets what the last process was told of, which this one has not been."""
         super()._restarted()
+        if not self._learn and self._level == "inherit" and not self._overridden:
+            self._at = "inherit"
         self._hosting, self._framed, self._chunking = (), False, None
         with self._hosted:
             self._serving.clear()
@@ -376,6 +382,8 @@ class OhMyPiSession(PiSession):
                     named := cast("dict[str, Any]", data).get("sessionId")
                 ):
                     self._named = str(named)
+                    if not self._at and not self._forked_from:
+                        self._remember_default(cast("dict[str, Any]", data))
                     if self._id is None:
                         # The run's from here, whether or not the turn lands.
                         self._tells(self._named)

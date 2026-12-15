@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.agents import Question
 
-CONFIG = OhMyPiAgentConfig(model="deepseek/stand-in", effort="high")
+CONFIG = OhMyPiAgentConfig(model="deepseek/stand-in", effort="")
 
 OMP = r"""
 import base64, queue, threading
@@ -363,7 +363,7 @@ def test_one_process_holds_the_session_across_turns(omp: Standins) -> None:
     assert len({one.pid for one in omp.calls()}) == 1
     assert launch[:2] == ["--mode", "rpc"]
     assert omp.calls()[0].flag("--model") == "deepseek/stand-in"
-    assert omp.calls()[0].flag("--thinking") == "high"
+    assert omp.calls()[0].flag("--thinking") is None
     # Asked once, ahead of the first prompt, and what it answered is the session's id.
     assert omp.said() == [f"get_state {session.id}", "one", "two"]
 
@@ -467,14 +467,19 @@ def test_a_command_omp_runs_itself_is_a_turn_that_ends(omp: Standins) -> None:
 def test_an_effort_moved_mid_session_is_told_to_the_process_holding_it(
     omp: Standins,
 ) -> None:
-    session = OhMyPiAgent(CONFIG).new()
+    session = OhMyPiAgent(dataclasses.replace(CONFIG, effort="high")).new()
     session("one")
 
     session.effort = "low"
     session("two")
 
     assert len(_launches(omp)) == 1
-    assert omp.said()[1:] == ["one", "set_thinking_level low", "two"]
+    assert omp.said()[1:] == [
+        "set_thinking_level high",
+        "one",
+        "set_thinking_level low",
+        "two",
+    ]
 
 
 def test_a_session_whose_process_went_down_is_resumed_by_the_next(
