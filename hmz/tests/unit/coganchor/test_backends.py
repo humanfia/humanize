@@ -7,6 +7,7 @@ import json
 import os
 import re
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -751,24 +752,27 @@ def test_speaking_reads_a_hand_edited_file_forgivingly(clis: object) -> None:
     assert backends.speaking() == {}
 
 
-def test_speaking_fixes_a_mistyped_key_and_a_lone_host_in_the_file(
+def test_a_mistyped_key_and_a_lone_host_are_read_fixed_and_written_fixed(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    settings.changes(
-        lambda held: held.update(
-            clis={
-                "my-agent": {
-                    "comand": ["my-agent", "--acp"],
-                    "host": "api.mine",
-                    "state": "~/.mine",
-                }
-            }
-        )
+    at = settings.where()
+    at.write_text(
+        at.read_text(encoding="utf-8")
+        + '\n[clis.my-agent]\ncomand = ["my-agent", "--acp"]\nhost = "api.mine"\n'
+        'state = "~/.mine"\n',
+        encoding="utf-8",
     )
+    written = at.read_text(encoding="utf-8")
+
     assert backends.speaking() == {"my-agent": ("my-agent", "--acp")}
     assert backends.declared("my-agent") == (("api.mine",), ("~/.mine",))
     assert backends.broken("my-agent") is None
-    assert settings.read()["clis"]["my-agent"] == {
+    # Read fixed, and the file left as it is: no read writes it.
+    assert at.read_text(encoding="utf-8") == written
+
+    with caplog.at_level("INFO", logger="hmz.settings"):
+        backends.remember("their-agent", ["their-agent"])
+    assert tomllib.loads(at.read_text(encoding="utf-8"))["clis"]["my-agent"] == {
         "command": ["my-agent", "--acp"],
         "hosts": ["api.mine"],
         "state": ["~/.mine"],

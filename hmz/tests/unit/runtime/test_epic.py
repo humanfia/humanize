@@ -14,6 +14,7 @@ import pytest
 from hmz.coganchor import backends, machines
 from hmz.coganchor.machines import store
 from hmz.model.epics import RUNNING, UNFINISHED, Called, Drove, Ran, Session
+from hmz.model.machines import SPELLING
 from hmz.runtime import epic
 from hmz.runtime.epic import CHATTED, JOURNAL, LOCAL, RESUME, SESSIONS, Epic
 from hmz.runtime.tracing import profile
@@ -146,7 +147,7 @@ def test_an_epic_opens_saying_what_it_is_a_run_of(workspace: Path) -> None:
     assert "used" not in began
     assert began["params"] == {"rounds": 3}
     assert began["budget"] == {"cost": 5.0}
-    assert began["spelling"] == store.SPELLING
+    assert began["spelling"] == SPELLING
     assert "profile_flow" not in began
     assert "profile_environment" not in began
     assert began["at"].endswith("Z")
@@ -923,7 +924,7 @@ def test_a_journal_written_by_hand_reads_back_what_it_can(tmp_path: Path) -> Non
             "envs": "nope",
             "params": [1],
             "budget": 3,
-            "spelling": store.SPELLING,
+            "spelling": SPELLING,
         },
         "{half a line",
         {"event": "opened", "agent": "b"},

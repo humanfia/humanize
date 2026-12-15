@@ -12,12 +12,18 @@ from typing import Any
 import pytest
 
 from hmz import settings
+from hmz.model.machines import SPELLING
 
 
 @pytest.fixture(autouse=True)
 def _no_file() -> None:
     """No config directory, rather than the settings file every test's home starts with."""
     shutil.rmtree(settings.where().parent, ignore_errors=True)
+
+
+def _marked(held: dict[str, Any]) -> dict[str, Any]:
+    """What a write writes: `held`, and how the file spells an `-e`."""
+    return {**held, settings.SPELLED: SPELLING}
 
 
 def test_where_is_settings_toml_in_the_home() -> None:
@@ -62,9 +68,9 @@ def test_a_file_that_cannot_be_opened_reads_as_unreadable() -> None:
 
 def test_changes_writes_a_new_file_private() -> None:
     held = settings.changes(lambda held: held.update(a=1))
-    assert held == {"a": 1}
+    assert held == _marked({"a": 1})
     at = settings.where()
-    assert tomllib.loads(at.read_text(encoding="utf-8")) == {"a": 1}
+    assert tomllib.loads(at.read_text(encoding="utf-8")) == _marked({"a": 1})
     assert at.stat().st_mode & 0o777 == 0o600
 
 
@@ -78,8 +84,8 @@ def test_changes_keeps_every_other_part_and_the_files_mode() -> None:
         held["change"] = 2
         held["new"] = "ü"
 
-    assert settings.changes(change) == {"keep": "me", "change": 2, "new": "ü"}
-    assert settings.read() == {"keep": "me", "change": 2, "new": "ü"}
+    assert settings.changes(change) == _marked({"keep": "me", "change": 2, "new": "ü"})
+    assert settings.read() == _marked({"keep": "me", "change": 2, "new": "ü"})
     assert at.stat().st_mode & 0o777 == 0o640
     assert "ü" in at.read_text(encoding="utf-8")  # unicode written as itself
 
@@ -95,14 +101,14 @@ def test_changes_keeps_the_comments_beside_what_it_leaves() -> None:
     assert "# mine" in said
     assert "# and this" in said
     assert "# inside" in said
-    assert settings.read() == {"keep": "me", "table": {"x": 1, "y": 2}}
+    assert settings.read() == _marked({"keep": "me", "table": {"x": 1, "y": 2}})
 
 
 def test_a_part_set_to_none_is_taken_out() -> None:
     settings.changes(lambda held: held.update(a=1, b={"c": 2, "d": 3}))
     held = settings.changes(lambda held: held.update(a=None, b={"c": None, "d": 3}))
-    assert held == {"b": {"d": 3}}
-    assert settings.read() == {"b": {"d": 3}}
+    assert held == _marked({"b": {"d": 3}})
+    assert settings.read() == _marked({"b": {"d": 3}})
 
 
 def test_every_kind_of_value_comes_back_as_it_went() -> None:
@@ -121,7 +127,7 @@ def test_every_kind_of_value_comes_back_as_it_went() -> None:
     }
     settings.changes(lambda held: held.update(given))
     held = settings.read()
-    assert held == given
+    assert held == _marked(given)
     assert type(held["nested"]) is dict
     rows: list[object] = held["rows"]
     assert type(rows) is list
@@ -132,7 +138,7 @@ def test_changes_reads_the_file_again_rather_than_an_earlier_reading() -> None:
     settings.changes(lambda held: held.update(first=1))
     settings.where().write_text("first = 1\nbetween = 2\n", encoding="utf-8")
     settings.changes(lambda held: held.update(last=3))
-    assert settings.read() == {"first": 1, "between": 2, "last": 3}
+    assert settings.read() == _marked({"first": 1, "between": 2, "last": 3})
 
 
 def test_changes_never_writes_over_a_file_it_cannot_read() -> None:
@@ -153,7 +159,7 @@ def test_a_change_that_raises_leaves_the_file_as_it_was() -> None:
 
     with pytest.raises(RuntimeError, match="halfway"):
         settings.changes(change)
-    assert settings.read() == {"a": 1}
+    assert settings.read() == _marked({"a": 1})
 
 
 def test_a_change_toml_cannot_hold_is_refused() -> None:
@@ -173,7 +179,7 @@ def test_a_yaml_file_from_before_is_left_in_place_by_reads_and_writes() -> None:
     former = _former("a: 1\n")
     assert settings.read() == {}
     assert not settings.where().exists()
-    assert settings.changes(lambda held: held.update(b=2)) == {"b": 2}
+    assert settings.changes(lambda held: held.update(b=2)) == _marked({"b": 2})
     assert former.read_text() == "a: 1\n"
 
 
@@ -193,6 +199,99 @@ def test_a_change_of_type_alone_is_written() -> None:
         lambda held: held.update(details=True, flags=[True, False], cost=20.0)
     )
     held = settings.read()
-    assert held == {"details": True, "flags": [True, False], "cost": 20.0}
+    assert held == _marked({"details": True, "flags": [True, False], "cost": 20.0})
     assert type(held["details"]) is bool
     assert type(held["cost"]) is float
+
+
+#: A file as an earlier release, or somebody, wrote it: an added CLI with a key one typo away
+#: and a host written alone, and environments spelled before an `@` was a provider's alone,
+#: beside the runtimes saved then.
+_EARLIER = """
+[clis.mine]
+command = ["mine", "--acp"]
+host = "api.mine"
+
+[workspaces."/work".flows.ralph.envs]
+box = "ssh@gpu/x"
+saved = "ssh@lab/x"
+here = "local@/x"
+
+[runtimes.ssh.lab]
+host = "lab.example.test"
+"""
+
+#: What it is read as, and written as: fixed, against the runtimes it holds.
+_FIXED = {
+    "clis": {"mine": {"command": ["mine", "--acp"], "hosts": ["api.mine"]}},
+    "workspaces": {
+        "/work": {
+            "flows": {
+                "ralph": {
+                    "envs": {
+                        "box": "ssh@[gpu]/x",
+                        "saved": "ssh@lab/x",
+                        "here": "local/x",
+                    }
+                }
+            }
+        }
+    },
+    "runtimes": {"ssh": {"lab": {"host": "lab.example.test"}}},
+}
+
+
+@pytest.mark.parametrize("marked", ["", "spelling = 1\n", 'spelling = "2"\n'])
+def test_a_file_is_read_fixed_and_left_as_it_is_until_a_write_writes_it_fixed(
+    marked: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    at = settings.where()
+    at.parent.mkdir(parents=True)
+    at.write_text(marked + _EARLIER, encoding="utf-8")
+
+    read = settings.read()
+    read.pop(settings.SPELLED, None)
+    assert read == _FIXED
+    assert at.read_text(encoding="utf-8") == marked + _EARLIER
+
+    with caplog.at_level("INFO", logger="hmz.settings"):
+        settings.changes(lambda held: held.update(details=True))
+    assert tomllib.loads(at.read_text(encoding="utf-8")) == _marked(
+        {**_FIXED, "details": True}
+    )
+    assert "clis.mine: 'host' renamed to 'hosts'" in caplog.text
+
+
+def test_an_environment_is_respelled_against_the_runtimes_before_a_write_changes_them() -> (
+    None
+):
+    at = settings.where()
+    at.parent.mkdir(parents=True)
+    at.write_text(_EARLIER, encoding="utf-8")
+
+    # Kept before a runtime `gpu` was saved: the host `gpu`, whatever is saved now.
+    settings.changes(
+        lambda held: held["runtimes"]["ssh"].update(gpu={"host": "gpu.example.test"})
+    )
+
+    envs = settings.read()["workspaces"]["/work"]["flows"]["ralph"]["envs"]
+    assert envs["box"] == "ssh@[gpu]/x"
+
+
+def test_a_yaml_file_is_converted_fixed_as_toml_holds_its_keys() -> None:
+    # `on` and `123` are keys YAML reads as a boolean and a number, which TOML names a
+    # runtime by as text: an `-e` naming either is the runtime saved under it.
+    said = settings.from_yaml(
+        "runtimes:\n  ssh:\n    on:\n      host: one.example.test\n"
+        "    123:\n      host: two.example.test\n"
+        "workspaces:\n  /x:\n    flows:\n      build:\n        envs:\n"
+        "          one: ssh@on/x\n          two: ssh@123/x\n          host: ssh@gpu/x\n"
+    )
+
+    held = tomllib.loads(said)
+    assert held["workspaces"]["/x"]["flows"]["build"]["envs"] == {
+        "one": "ssh@on/x",
+        "two": "ssh@123/x",
+        "host": "ssh@[gpu]/x",
+    }
+    assert held[settings.SPELLED] == SPELLING

@@ -13,17 +13,24 @@ and a command line write the workspaces through :mod:`hmz.runtime.settings`, whi
 through this.
 
 TOML has no null, so a part set to None is a part taken out.
+
+What the file has one fix for -- a key of an added CLI one typo away, an environment spelled the
+way it was before -- is read fixed, and written fixed by the next write of anything: never by a
+read, so that reading the file changes nothing in it (:func:`read`, :func:`changes`).
 """
 
 from __future__ import annotations
 
 import contextlib
+import difflib
+import logging
 import os
 import time
 import tomllib
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz import atomic
+from hmz.model.machines import SPELLING, named, respelled
 from hmz.places import config
 
 if TYPE_CHECKING:
@@ -31,6 +38,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 __all__ = [
+    "CLIS",
+    "CLI_KEYS",
+    "RUNTIMES",
+    "SPELLED",
     "changes",
     "from_yaml",
     "number",
@@ -49,6 +60,29 @@ _PATIENCE = 30.0
 
 #: What a key YAML read as a boolean was written as.
 _KEYS = {True: "on", False: "off"}
+
+#: Where the CLIs somebody added themselves are written down. A setting of the machine rather
+#: than of one workspace: a CLI is installed on a machine, and a flow run in the next directory
+#: along is run against the same one.
+#:
+#: One entry per CLI, by name: the command that starts it, as a list -- or, for a CLI to be
+#: held to a flow's permission, a table of :data:`CLI_KEYS`: its `command`, that list; its
+#: `hosts`, what it cannot take a turn without reaching while the flow grants no network; and
+#: its `state`, where it keeps what it writes as it runs. The protocol says neither, so they
+#: are the person's to write down (:func:`hmz.coganchor.backends.declared`).
+CLIS = "clis"
+
+#: The keys the table of an added CLI may have.
+CLI_KEYS = ("command", "hosts", "state")
+
+#: Where the runtimes are kept, by driver and then by name.
+RUNTIMES = "runtimes"
+
+#: Where the file says how it spells an `-e`: :data:`hmz.model.machines.SPELLING`, once it
+#: does.
+SPELLED = "spelling"
+
+_log = logging.getLogger(__name__)
 
 
 def where() -> Path:
@@ -72,13 +106,17 @@ def reading() -> dict[str, Any] | None:
 
 
 def read() -> dict[str, Any]:
-    """Everything the file holds, which is nothing at all when it cannot be read.
+    """Everything the file holds, fixed, which is nothing at all when it cannot be read.
 
     A settings file that is missing, unreadable, or not what this writes is a machine with
-    nothing set -- never a reason not to start.
+    nothing set -- never a reason not to start. What it has one fix for is read fixed
+    (:func:`_fixed`), and the file left as it is: the next write writes it fixed.
     """
     held = reading()
-    return {} if held is None else held
+    if not held:
+        return {}
+    _fixed(held)
+    return held
 
 
 def switch(*key: str, otherwise: bool) -> bool:
@@ -177,11 +215,92 @@ def changes(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
             held = None
         if held is None:
             raise OSError(f"{at} cannot be read: correct or remove it")
+        fixed = _fixed(held)
+        # Spelled now, whatever the change writes: an `-e` it writes is spelled as one is now.
+        held[SPELLED] = SPELLING
         change(held)
         held = _tomlable(held)
         _onto(kept, held)
         atomic.writes(at, tomlkit.dumps(kept), mode=None if at.exists() else 0o600)
+    for one in fixed:
+        _log.info("%s in %s", one, at)
     return held
+
+
+def _fixed(held: dict[str, Any]) -> list[str]:
+    """Fixes, in place, what one reading of the file has one fix for, as reads and writes do.
+
+    The table of an added CLI with a key one typo away from one of :data:`CLI_KEYS`, such as
+    `host`, or a `hosts` or `state` written as one string, which becomes a list; a command is
+    never fixed, and an entry whose command is not a non-empty list is left to be refused
+    where it is read. And every `-e` a workspace kept before the file said how it spells one,
+    with :data:`SPELLED` not :data:`hmz.model.machines.SPELLING`: respelled against the
+    runtimes this same reading holds. A write marks what it writes (:func:`changes`).
+
+    Args:
+      held: The reading.
+
+    Returns:
+      What was fixed of the CLIs added, a line each, said where a write writes it.
+    """
+    clis = held.get(CLIS)
+    fixed = _mended(cast("dict[str, object]", clis)) if isinstance(clis, dict) else []
+    if held.get(SPELLED) != SPELLING:
+        runtimes = held.get(RUNTIMES)
+        table = (
+            cast("dict[str, object]", runtimes) if isinstance(runtimes, dict) else {}
+        )
+
+        def saved(driver: str, name: str) -> bool:
+            kept = table.get(driver)
+            return isinstance(kept, dict) and named(name) in kept
+
+        for place in _mappings(held.get("workspaces")):
+            for flow in _mappings(place.get("flows")):
+                envs = flow.get("envs")
+                kept = cast("dict[str, object]", envs) if isinstance(envs, dict) else {}
+                for role, spec in kept.items():
+                    if isinstance(spec, str):
+                        kept[role] = respelled(spec, saved)
+    return fixed
+
+
+def _mended(entries: dict[str, object]) -> list[str]:
+    """Fixes, in place, what a hand-written added CLI has one obvious fix for.
+
+    A key one typo away from one of :data:`CLI_KEYS`, such as `host`, and a `hosts` or `state`
+    written as one string rather than a list of them. A command is never mended.
+
+    Args:
+      entries: The added CLIs, as the file holds them.
+
+    Returns:
+      What was fixed, one line each; nothing where nothing was.
+    """
+    fixed: list[str] = []
+    for name, entry in entries.items():
+        if not isinstance(entry, dict):
+            continue
+        said = cast("dict[object, object]", entry)
+        for key in [one for one in said if one not in CLI_KEYS]:
+            close = difflib.get_close_matches(str(key), CLI_KEYS, n=1, cutoff=0.6)
+            if close and close[0] not in said:
+                said[close[0]] = said.pop(key)
+                fixed.append(f"{CLIS}.{name}: {key!r} renamed to {close[0]!r}")
+        for key in ("hosts", "state"):
+            one = said.get(key)
+            if isinstance(one, str):
+                said[key] = [one]
+                fixed.append(f"{CLIS}.{name}.{key}: {one!r} made a list")
+    return fixed
+
+
+def _mappings(said: object) -> list[dict[str, Any]]:
+    """The tables among a table's values, as a reading of the file holds them."""
+    held = cast("dict[str, object]", said) if isinstance(said, dict) else {}
+    return [
+        cast("dict[str, Any]", one) for one in held.values() if isinstance(one, dict)
+    ]
 
 
 def from_yaml(said: str) -> str:
@@ -199,7 +318,12 @@ def from_yaml(said: str) -> str:
     if not isinstance(held, dict):
         raise ValueError("YAML settings must be a mapping")  # noqa: TRY004 -- invalid document
     try:
-        return tomlkit.dumps(_tomlable(held))
+        written = cast("dict[str, Any]", _tomlable(held))
+        # In the format a write writes, fixed as TOML holds it -- every key a string, as the
+        # runtimes are named -- and marked.
+        _fixed(written)
+        written[SPELLED] = SPELLING
+        return tomlkit.dumps(written)
     except (TOMLKitError, TypeError, ValueError, RecursionError) as why:
         raise ValueError("YAML settings cannot be represented in TOML") from why
 
