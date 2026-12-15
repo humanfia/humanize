@@ -35,9 +35,9 @@ from hmz.flows import (
     read_only,
 )
 from hmz.places import machine
+from hmz.reach.unix import LINK, linked
 
 if TYPE_CHECKING:
-    import socket
     from collections.abc import AsyncGenerator, Awaitable, Callable
     from pathlib import Path
 
@@ -45,18 +45,13 @@ if TYPE_CHECKING:
     from hmz.runtime.chatting import Role
 
 __all__ = [
-    "LINK",
     "Link",
     "Reach",
     "briefing",
-    "linked",
     "offered",
     "permission",
     "role",
 ]
-
-#: The variable naming the socket of her conversation's scoped link.
-LINK = "HUMANIZE_AICHAN_LINK"
 
 #: The most of one answer she reads back, in characters: a transcript can be far longer than
 #: anything a turn could hold, and what is cut says so.
@@ -65,38 +60,8 @@ MOST = 200_000
 #: What a call is refused with whose session ended under it.
 _WENT = 503
 
-#: How long the daemon is given to take her session.
-_PATIENCE = 10.0
-
 #: A mapping, as a tool is given one and as a command line is typed one: JSON text.
 type Mapping = dict[str, Any] | pydantic.Json[dict[str, Any]]
-
-
-def linked() -> socket.socket:
-    """A connection to the daemon over the scoped link `HUMANIZE_AICHAN_LINK` names.
-
-    Raises:
-      NotOurs: Where what listens there is another user's, or the system names nobody.
-      OSError: Where the variable is unset, or nothing listens there.
-    """
-    import socket
-
-    from hmz import where
-    from hmz.reach import unix
-
-    at = os.environ.get(LINK, "")
-    if not at:
-        raise OSError(f"{LINK} is unset: no scoped link to speak over")
-    one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        one.settimeout(_PATIENCE)
-        with unix.reached(at) as reaching:
-            one.connect(reaching)
-    except OSError:
-        one.close()
-        raise
-    one.settimeout(None)
-    return where.mine(one, at)
 
 
 def _session() -> Client:

@@ -321,8 +321,6 @@ EDGES: dict[str, set[str]] = {
         "hmz.runtime.flowing.finding",
         "hmz.runtime.flowing.loading",
         "hmz.runtime.flowing.manifest",
-        # `Client.local(kind="ai-chan")`: Ai-chan's scoped link.
-        "hmz.runtime.doing.aichan",
     },
     "hmz.tui": {
         # The CLIs and how each is driven, for the pickers of agents and accounts: `backends`,
