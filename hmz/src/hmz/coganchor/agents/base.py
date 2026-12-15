@@ -109,7 +109,7 @@ KEEPING = "sessions_in_epic"
 
 def _unkept() -> bool:
     """Whether Humanize was told to keep no session of its own (:data:`KEEPING`)."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     return not settings.switch(KEEPING, otherwise=True)
 

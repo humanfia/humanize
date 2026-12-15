@@ -160,7 +160,7 @@ def _call(method: str, sub: str = "s1", **params: object) -> Call:
 @pytest.fixture
 def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     """The settings file, as the daemon reads it: empty until a test fills it."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     file: dict[str, object] = {}
     monkeypatch.setattr(settings, "read", lambda: file)

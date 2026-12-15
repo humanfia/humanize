@@ -38,10 +38,17 @@ if TYPE_CHECKING:
 SRC = Path(__file__).resolve().parents[2] / "src"
 
 #: The modules at the top of `hmz/src/hmz/`, beside `hmz` itself: what every layer reads and none
-#: of them owns -- a file written whole, where Humanize keeps its files, where this machine's
-#: daemon is, the types and pure functions every layer names, where the page's files are -- each
-#: under every layer, and naming no layer.
-BOTTOM = ("hmz.atomic", "hmz.model", "hmz.page", "hmz.places", "hmz.where")
+#: of them owns -- a file written whole, where Humanize keeps its files, the one settings file,
+#: where this machine's daemon is, the types and pure functions every layer names, where the
+#: page's files are -- each under every layer, and naming no layer.
+BOTTOM = (
+    "hmz.atomic",
+    "hmz.model",
+    "hmz.page",
+    "hmz.places",
+    "hmz.settings",
+    "hmz.where",
+)
 
 #: What each layer may import besides its own subtree and `BOTTOM`. The longest
 #: layer a module is under is its layer, and naming a layer covers every module inside it.
@@ -49,6 +56,8 @@ ALLOWED: dict[str, set[str]] = {
     **{one: set() for one in BOTTOM},
     # The machine directory the daemon's is in, and the state directory beside it.
     "hmz.where": {"hmz.places"},
+    # Written whole, in the config directory.
+    "hmz.settings": {"hmz.atomic", "hmz.places"},
     # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing; and
     # what a harness is, which a harness driver says as Humanize's own harnesses do.
     "hmz.coganchor": {"hmz.harnessdrivers.profile", "hmz.rpc", "hmz.runtime.telemetry"},
@@ -71,14 +80,10 @@ ALLOWED: dict[str, set[str]] = {
     # errors a driver raises, raised again here.
     "hmz.runtime": {"hmz.envdrivers", "hmz.flows", "hmz.rpc"},
     "hmz.runtime.kept": {"hmz.coganchor.backends"},
-    "hmz.runtime.settings": {
-        "hmz.runtime.kept",
-        "hmz.coganchor.machines.store",
-        "hmz.coganchor.settings",
-    },
+    "hmz.runtime.settings": {"hmz.runtime.kept", "hmz.coganchor.machines.store"},
     "hmz.runtime.telemetry": {"hmz.runtime.settings"},
     "hmz.runtime.epic": {"hmz.coganchor", "hmz.runtime.tracing"},
-    "hmz.runtime.migration": {"hmz.coganchor.settings", "hmz.runtime.epic"},
+    "hmz.runtime.migration": {"hmz.runtime.epic"},
     "hmz.runtime.tracing": {"hmz.coganchor"},
     # A run read as it happens, which every frontend draws: the same figures in each of them.
     "hmz.runtime.watching": {"hmz.coganchor"},
@@ -292,16 +297,12 @@ EDGES: dict[str, set[str]] = {
     # The ssh line a route is reached by, as the anchor's is: `Road`, `Target`.
     "hmz.reach": {"hmz.coganchor.transport"},
     "hmz.reach.daemons": {
-        # The daemons written down in the settings, and the ICE servers a p2p route meets by.
-        "hmz.coganchor.settings",
         # The ssh line the `hmz` on a route's host is probed and installed over: `Road`,
         # `Target`.
         "hmz.coganchor.transport",
         # The p2p carrier a route is dialled over, which ships with the network connectors.
         "hmz.p2p",
     },
-    # The name a frontend is called by where it is given none: the setting `name`.
-    "hmz.reach.link": {"hmz.coganchor.settings"},
     "hmz.sdk": {
         # `Hmz`, the runtime's workspace with its epics run by a daemon; and the stores, the
         # runner and the daemon a program's private daemon is made of, for a role given as a

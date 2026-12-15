@@ -1103,7 +1103,7 @@ def natives() -> frozenset[str]:
 
 def _sandbox() -> dict[str, Any]:
     """`sandbox` out of this machine's settings, or nothing where it is not a mapping."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     said = settings.read().get("sandbox")
     return cast("dict[str, Any]", said) if isinstance(said, dict) else {}

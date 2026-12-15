@@ -359,7 +359,7 @@ def _changes(change: Callable[[list[dict[str, Any]]], None]) -> None:
     Raises:
       OSError: If the file cannot be written.
     """
-    from hmz.coganchor import settings
+    from hmz import settings
 
     def changing(held: dict[str, Any]) -> None:
         daemons = _read(held)
@@ -393,7 +393,7 @@ class Daemons:
 
     def all(self) -> list[dict[str, Any]]:
         """Every daemon written down, `{name, routes, secret?}`, in order."""
-        from hmz.coganchor import settings
+        from hmz import settings
 
         return _read(settings.read())
 
@@ -955,7 +955,7 @@ class Client:
 
 def _ice() -> list[dict[str, Any]]:
     """The STUN and TURN servers the settings file names, which a `p2p` route meets through."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     servers: object = settings.read().get("ice_servers")
     listed = cast("list[object]", servers) if isinstance(servers, list) else []

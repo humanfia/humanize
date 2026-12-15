@@ -476,7 +476,7 @@ def _refusing(whence: str) -> bool:
 
 def _whence() -> str:
     """The source, which the setting `prices` may point elsewhere or turn off entirely."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     return settings.source(WHENCE, otherwise=SOURCE)
 

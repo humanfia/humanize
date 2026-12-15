@@ -137,7 +137,7 @@ def fetch() -> str | None:
 
 def _whence() -> str:
     """The source, which the setting `releases` may point elsewhere or turn off."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     return settings.source(WHENCE, otherwise=SOURCE)
 
