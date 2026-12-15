@@ -281,8 +281,6 @@ EDGES: dict[str, set[str]] = {
     # The p2p listener, which its connector takes over.
     "hmz.daemon": {"hmz.p2p"},
     "hmz.flows": {
-        # The reflective tools a flow hands an agent, which are coganchor's own (see FAKING).
-        "hmz.coganchor.faking",
         # The engine a flow defined before any registered itself is handed to, imported by
         # name (`DEFAULT`): the daemon's.
         "hmz.runtime.flowing.engine",
@@ -348,10 +346,6 @@ EDGES: dict[str, set[str]] = {
         "hmz.runtime.telemetry",
     },
 }
-
-#: The one module of another layer the flow API imports at import: the values of a reflective
-#: tool, one type each for a flow and for the drivers that offer them.
-FAKING = "hmz.coganchor.faking"
 
 
 def _module(source: Path) -> str:
@@ -768,12 +762,12 @@ def test_no_import_cycle_crosses_a_layer() -> None:
     assert not cycles, f"these cross-layer imports are part of a cycle: {cycles}"
 
 
-def test_the_flow_api_names_nothing_outside_it_but_the_reflective_tools() -> None:
+def test_the_flow_api_names_nothing_outside_it() -> None:
     """Not even lazily, inside a function: the engine is registered with it, not imported.
 
-    Nothing but those and `BOTTOM`, which is under every layer: the budget, the errors a run
-    that spent one raises and the kinds of harness and environment are `hmz.model`'s, and the
-    flow API hands a flow those same classes.
+    Nothing but `BOTTOM`, which is under every layer: the budget, the errors a run that spent
+    one raises, the kinds of harness and environment and the reflective tools are
+    `hmz.model`'s, and the flow API hands a flow those same classes.
     """
     reached: dict[str, set[str]] = {}
     for source in sorted((SRC / "hmz" / "flows").rglob("*.py")):
@@ -781,7 +775,7 @@ def test_the_flow_api_names_nothing_outside_it_but_the_reflective_tools() -> Non
             for name in _spelled(node, _package(source)):
                 if name.split(".")[0] != "hmz" or _covers("hmz.flows", name):
                     continue
-                if name != FAKING and not any(_covers(one, name) for one in BOTTOM):
+                if not any(_covers(one, name) for one in BOTTOM):
                     reached.setdefault(source.name, set()).add(ast.unparse(node))
     assert not reached, f"the flow API reaches past itself: {reached}"
 
@@ -845,9 +839,7 @@ def test_importing_a_layer_loads_no_other_layer(front: str) -> None:
     """Every cross-layer import is made inside the call that needs it, not at import."""
     loaded = _loaded(f"import {front}")
     assert front in loaded, "the probe imported nothing, so this checks nothing"
-    # The flow API's one module of coganchor, and the front door it is reached through.
-    faking: set[str] = {"hmz.coganchor", FAKING} if front == "hmz.flows" else set()
-    assert loaded <= {"hmz", *BOTTOM, *faking} | {
+    assert loaded <= {"hmz", *BOTTOM} | {
         one
         for one in loaded
         if _covers(front, one) or any(_covers(bottom, one) for bottom in BOTTOM)
