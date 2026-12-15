@@ -56,7 +56,7 @@ UNWRITTEN = {
     "sessions_in_epic": "hmz.coganchor.agents.base",
     "watchdog": "hmz.coganchor.agents.watchdog",
     "name": "hmz.reach.link",
-    "ssh_reuse": "hmz.coganchor.transport",
+    "ssh_reuse": "hmz.reach.ssh",
     "coganchor": "hmz.coganchor.binary",
 }
 

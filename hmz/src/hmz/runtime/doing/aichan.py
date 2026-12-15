@@ -80,7 +80,7 @@ def linked() -> socket.socket:
     """
     import socket
 
-    from hmz.coganchor import unix
+    from hmz.reach import unix
 
     at = os.environ.get(LINK, "")
     if not at:

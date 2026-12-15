@@ -7,7 +7,7 @@ description: Know how Humanize holds an agent to its permission, see a refusal, 
 
 Agents never ask for approval. Instead, the sandbox enforces the agent's [permission](/user/permissions) by putting an operating system fence around the agent and every command it runs.
 
-![The fence surrounds the agent CLI and the commands it runs: it writes the workdir, reads other files, cannot touch denied paths, and reaches the network through one proxy that passes the model's host and refuses other hosts](/diagrams/user-sandbox-1.svg)
+![The fence surrounds the agent CLI and the commands it runs: it writes the workdir, reads other files, can neither read nor write denied paths, and reaches the network through one proxy that passes the model's host and refuses other hosts](/diagrams/user-sandbox-1.svg)
 
 *The fence with the default permission and the network cut.*
 
@@ -17,6 +17,7 @@ Every agent with a restricted permission runs inside a fence in both chats and f
 
 - The fence holds the agent CLI and its entire process tree, including any scripts the agent writes and runs. The machine's cog, the one process that starts every agent turn on it, puts up each turn's own fence around that turn's CLI and stays outside them all, serving each fence's one proxy out where the network is cut. When the CLI runs as a named account on Linux, the cog also answers that turn's credential paths, and whatever the CLI left running when it exits, even in a session of its own, ends with the turn.
 - Each path is held to what the permission allows: write, read, or nothing.
+- Under Landlock, the fence holds what files contain and which files a folder holds, not their metadata. A process can still change the mode, owner, times and extended attributes (`chmod`, `chown`, `utime`, `setxattr`) of a path it may only read or not reach, wherever your user account may, and can still read a denied path's metadata, such as its size and times. Bubblewrap refuses those changes.
 - The agent can always read files needed to start programs (system programs, libraries, certificates). It can always write its own settings and sign-in, its sessions, devices, and its own scratch directory (`TMPDIR`).
 - When the permission lets the agent write its workdir, it can also write `/tmp` and `/var/tmp`.
 - Humanize never runs an agent with wider access than its permission. If the machine cannot put the fence up, Humanize refuses the session before its first turn.
@@ -42,10 +43,10 @@ Run `hmz exec` to see the same turn printed in the terminal. This project flow h
 | System | Backend | Needs |
 | --- | --- | --- |
 | macOS | Seatbelt | Humanize must not itself run inside another sandbox |
-| Linux | Landlock, with seccomp | kernel 5.13 or later with Landlock enabled; kernel 6.7 or later to cut the network; kernel 6.12 or later to scope signals and abstract Unix sockets |
+| Linux | Landlock, with seccomp | kernel 6.2 or later with Landlock enabled; kernel 6.7 or later to cut the network; kernel 6.12 or later to scope signals and abstract Unix sockets |
 | Linux | bubblewrap | a `bwrap` program that starts on this machine |
 
-On Linux, Humanize uses Landlock when it can enforce the permission, and bubblewrap otherwise.
+On Linux, Humanize uses Landlock when it can enforce the permission, and bubblewrap otherwise. Before kernel 6.2, Landlock cannot stop a process from emptying a file it may only read, so on those kernels Humanize fences with bubblewrap, or refuses the session if bubblewrap cannot start there.
 
 ## Cut the network
 
@@ -102,7 +103,7 @@ Where the agent's CLI runs decides where the fences run. The flow chooses it for
 | The CLI | Fenced |
 | --- | --- |
 | installed on the other machine, running there | the agent CLI and its commands, on the other machine. That machine needs Seatbelt, Landlock or bubblewrap |
-| Humanize's own, on this machine | the agent CLI here, by Landlock, whatever `sandbox.backend` says (this machine must be Linux); its commands on the other machine |
+| Humanize's own, on this machine | the agent CLI here, by Landlock, whatever `sandbox.backend` says (this machine must be Linux, kernel 6.2 or later); its commands on the other machine |
 | Humanize's own, carried to another machine | nothing can be fenced: only a role with **Full access** and the network may run so |
 
 - The remote machine chooses its own backend and ignores your local `sandbox.backend` setting.

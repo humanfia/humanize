@@ -20,7 +20,7 @@ three, the network has exactly one gate -- a proxy that passes a connection only
 the backend cannot run without.
 
 What cannot be fenced is refused rather than run wider. A Linux host with no backend that
-starts -- a kernel older than 5.13 or booted without Landlock, or older than 6.7 where the
+starts -- a kernel older than 6.2 or booted without Landlock, or older than 6.7 where the
 network is to be cut, and no bubblewrap -- or a Mac already inside a sandbox of its own
 enforces nothing, and :func:`enforceable` is what says so before a session is opened, having
 asked the controller (`fence.able`).
@@ -37,7 +37,10 @@ service is the same. Where the network is cut on Linux, TCP is cut by port rathe
 address: the proxy's port is reachable on any address, which is reachable by number only,
 there being no name resolution left inside the fence to find one. And where it is cut on a
 Mac, Seatbelt cannot tell loopback from every address when a socket is bound: a program
-inside may listen on every address, though it still connects to nothing but the proxy.
+inside may listen on every address, though it still connects to nothing but the proxy. Nor
+does Landlock govern a path's metadata: what may only be read, or not be reached at all, can
+still have its mode, owner, times and extended attributes changed, and what may not be
+reached its metadata read, as far as the user may.
 """
 
 from __future__ import annotations
@@ -1131,7 +1134,7 @@ def needs(*, net: bool) -> str:
     landlock = (
         "Landlock ABI 4 (Linux 6.7 or later) and seccomp to cut the network"
         if net
-        else "Landlock (Linux 5.13 or later, with landlock in its lsm= list)"
+        else "Landlock ABI 3 (Linux 6.2 or later, with landlock in its lsm= list)"
     )
     bwrap = "a bubblewrap (bwrap) that starts here" + (
         ", with a network namespace of its own" if net else ""

@@ -16,11 +16,11 @@ writes down what it is to answer.
 import json
 import pathlib
 
-from hmz.coganchor import transport
 from hmz.coganchor.transport import APPLE, EXEC, SLURM, Road, Target
+from hmz.reach import ssh
 
 # As the Rust side reads them: no connection reuse, whose control path is this machine's.
-transport.reused = lambda: False
+ssh.reused = lambda: False
 
 SPELLINGS = [
     "local",

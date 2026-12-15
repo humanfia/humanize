@@ -84,14 +84,17 @@ pub fn main(args: FenceArgs) -> i32 {
 }
 
 /// The command line that runs `argv` inside `fence`: this binary's own `internal fence`.
-pub fn command(fence: &Fence, argv: &[OsString]) -> Vec<OsString> {
+pub fn command(fence: &Fence, argv: &[OsString], sandbox: Option<&str>) -> Vec<OsString> {
     let mut line: Vec<OsString> = vec![
         std::env::current_exe().map_or_else(|_| "coganchor".into(), OsString::from),
         "internal".into(),
         "fence".into(),
         format!("--policy={}", fence.dumps()).into(),
-        "--".into(),
     ];
+    if let Some(sandbox) = sandbox {
+        line.push(format!("--sandbox={sandbox}").into());
+    }
+    line.push("--".into());
     line.extend(argv.iter().cloned());
     line
 }
@@ -332,13 +335,8 @@ impl Drop for Scratch {
     }
 }
 
-/// Why this machine cannot hold a fence around a `what` (one cutting the network too where
-/// `net`), as `wrap.run` and `fencing.fenced` say it; `None` where it can.
-pub(crate) fn unable(net: bool, what: &str) -> Option<String> {
-    unable_with(net, what, Sandbox::Auto)
-}
-
-/// [`unable`], as `asked` chooses the backend.
+/// Why the requested backend cannot hold a fence around a `what`, cutting the network
+/// too where `net`. `None` where it can.
 pub(crate) fn unable_with(net: bool, what: &str, asked: Sandbox) -> Option<String> {
     if crate::fence::backend(net, asked).is_some() {
         return None;
@@ -346,7 +344,7 @@ pub(crate) fn unable_with(net: bool, what: &str, asked: Sandbox) -> Option<Strin
     let landlock = if net {
         "Landlock ABI 4 and seccomp"
     } else {
-        "Landlock"
+        "Landlock ABI 3"
     };
     let bwrap = if net {
         "a bwrap that starts here with a network namespace of its own"
@@ -407,6 +405,10 @@ pub fn run_seated(
     asked: Sandbox,
     seat: &Seat,
 ) -> Result<Ended, String> {
+    // An open fence holds nothing, so it needs nothing to put it up: the program as it is.
+    if fence.open() {
+        return Ok(as_it_is(argv, seat));
+    }
     if let Some(why) = unable_with(!fence.online, "program", asked) {
         return Err(why);
     }
@@ -426,6 +428,41 @@ pub fn run_seated(
     let status = put_up(fence, &walled, argv, seat);
     drop(tmp);
     status
+}
+
+/// The program as it is, in `seat`: started and waited for as a fenced one is, and 127 where
+/// it cannot be started, said as a fenced one says it.
+fn as_it_is(argv: &[OsString], seat: &Seat) -> Ended {
+    let mut line = std::process::Command::new(&argv[0]);
+    line.args(&argv[1..]).env_clear().envs(seat.environ());
+    let started = seat.seat(&mut line).and_then(|()| {
+        let _forking = crate::fence::seat::forking();
+        line.spawn()
+    });
+    // The seat's streams as this process holds them for the program, closed once it has its own.
+    drop(line);
+    match started {
+        Ok(child) => {
+            let pid = child.id() as libc::pid_t;
+            seat.tell(pid);
+            waited_in(seat, pid, pid)
+        }
+        Err(why) => {
+            let said = format!(
+                "hmz internal fence: cannot run {}: {}\n",
+                argv[0].to_string_lossy(),
+                spelled(&why)
+            );
+            match seat.stdio {
+                // SAFETY: writing a buffer we own to a descriptor the seat holds open.
+                Some(fds) => unsafe {
+                    libc::write(fds[2], said.as_ptr().cast(), said.len());
+                },
+                None => eprint!("{said}"),
+            }
+            Ended::Code(exit::NOT_INSTALLED)
+        }
+    }
 }
 
 /// Waits for the program `pid` of `seat`: one this process stands for as [`waited_aimed`]
@@ -991,7 +1028,7 @@ mod tests {
 
     #[test]
     fn the_command_is_this_binarys_own_fence() {
-        let line = command(&Fence::default(), &["true".into()]);
+        let line = command(&Fence::default(), &["true".into()], None);
         assert_eq!(&line[1..3], &[OsString::from("internal"), "fence".into()]);
         assert!(line[3].to_string_lossy().starts_with("--policy={\"read\""));
         assert_eq!(&line[4..], &[OsString::from("--"), "true".into()]);

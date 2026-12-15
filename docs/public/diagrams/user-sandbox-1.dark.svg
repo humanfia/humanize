@@ -13,7 +13,7 @@
 <rect x="24" y="136" width="176" height="48" rx="8" fill="#0f161a" stroke="#435058" stroke-width="1.5"/>
 <text x="112" y="165" text-anchor="middle">Other files: read</text>
 <rect x="24" y="216" width="176" height="48" rx="8" fill="#3b1f2c" stroke="#ff94c2" stroke-width="1.5"/>
-<text x="112" y="245" text-anchor="middle">Denied paths: nothing</text>
+<text x="112" y="245" text-anchor="middle">Denied: no read or write</text>
 <!-- fence -->
 <rect x="272" y="40" width="216" height="240" rx="8" fill="#12343b" stroke="#4fd8ea" stroke-width="1.5" stroke-dasharray="6 4"/>
 <text x="380" y="68" text-anchor="middle" font-size="16" font-weight="600" fill="#4fd8ea">The fence</text>

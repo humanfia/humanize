@@ -58,9 +58,17 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.where": {"hmz.places"},
     # Written whole, in the config directory.
     "hmz.settings": {"hmz.atomic", "hmz.places"},
-    # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing; and
-    # what a harness is, which a harness driver says as Humanize's own harnesses do.
-    "hmz.coganchor": {"hmz.harnessdrivers.profile", "hmz.rpc", "hmz.runtime.telemetry"},
+    # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing, at a
+    # path short enough to reach (`reach.unix`); an `ssh://` target is reached over the ssh line
+    # a route is (`reach.ssh`); and what a harness is, which a harness driver says as Humanize's
+    # own harnesses do.
+    "hmz.coganchor": {
+        "hmz.harnessdrivers.profile",
+        "hmz.reach.ssh",
+        "hmz.reach.unix",
+        "hmz.rpc",
+        "hmz.runtime.telemetry",
+    },
     # What is true of one coding agent CLI: facts, under every layer that reads one.
     "hmz.harnessdrivers.profile": set(),
     # The harness driver interface, declared in coganchor and handed out here with the engine
@@ -153,8 +161,10 @@ ALLOWED: dict[str, set[str]] = {
         # host that driver runs in.
         "hmz.envdrivers",
         "hmz.runtime.envdriving",
-        # The daemons a frontend may switch between, which `Hmz.daemons` and ai-chan hold.
+        # The daemons a frontend may switch between, which `Hmz.daemons` and ai-chan hold; and
+        # ai-chan's scoped link, at a path short enough to reach.
         "hmz.reach.daemons",
+        "hmz.reach.unix",
         "hmz.rpc",
         "hmz.flows",
         "hmz.runtime.backing",
@@ -294,15 +304,8 @@ EDGES: dict[str, set[str]] = {
         # name (`DEFAULT`): the daemon's.
         "hmz.runtime.flowing.engine",
     },
-    # The ssh line a route is reached by, as the anchor's is: `Road`, `Target`.
-    "hmz.reach": {"hmz.coganchor.transport"},
-    "hmz.reach.daemons": {
-        # The ssh line the `hmz` on a route's host is probed and installed over: `Road`,
-        # `Target`.
-        "hmz.coganchor.transport",
-        # The p2p carrier a route is dialled over, which ships with the network connectors.
-        "hmz.p2p",
-    },
+    # The p2p carrier a route is dialled over, which ships with the network connectors.
+    "hmz.reach.daemons": {"hmz.p2p"},
     "hmz.sdk": {
         # `Hmz`, the runtime's workspace with its epics run by a daemon; and the stores, the
         # runner and the daemon a program's private daemon is made of, for a role given as a
