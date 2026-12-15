@@ -162,13 +162,13 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `harnessdrivers.profile` | what is true of one coding agent CLI, `Profile` and the shapes of its fields: facts, under every layer that reads one | nothing |
 | `harnessdrivers` | the harness driver API: the interface a driver implements, declared in `coganchor.harnessed` and handed out here, and `harnessdrivers.engine`, the engine objects a driver is written with and the session readers a trace is made of | `coganchor`, `runtime.tracing` |
 | `harnessdrivers.builtin` | hmz's own harness drivers, each a package under `harnessdrivers/builtin/<module>/` found and loaded as any other is: `acp`, `agy`, `claude`, `codex`, `cursor_agent`, `devin`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | `harnessdrivers` |
-| `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `rpc.pipe` |
+| `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing, and the hosts an ssh config names (`reach.sshconfig`) | `rpc.pipe` |
 | `reach.daemons` | the daemons a frontend may switch between, and the client each is reached as over its routes | `reach`, `rpc`, `trust` |
 | `reach.link` | a frontend's end of a workspace's runs, `Link`: through this machine's daemon over its socket, or another machine's over the session it is reached by | `rpc` |
 | `reach.local` | this machine's daemon as a client reaches it: started where none runs, and the hosts it holds asked about and attached to | `reach.link`, `rpc` |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports, `model.budget`'s, `model.kinds`' and `model.reflective`'s among them | nothing |
 | `envdrivers` | the env driver API: the interface a driver implements, and sharing a runtime's machines between runs; and the bridge an `exec://` target runs commands through | `flows` |
-| `envdrivers.builtin` | hmz's own env drivers, each a package under `envdrivers/builtin/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `envdrivers`, `flows`, `rpc` |
+| `envdrivers.builtin` | hmz's own env drivers, each a package under `envdrivers/builtin/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `envdrivers`, `flows`, `reach.sshconfig`, `rpc` |
 | `runtime` | the rest of `runtime/` not named below, `runtime.envdriving` among it: env driver packages found, installed, and called through the host each runs in | `envdrivers`, `flows`, `rpc` |
 | `runtime.harnessdriving` | harness drivers found, installed, and loaded into this process: registered with `coganchor.harnessed` when imported, their dependencies installed as an env driver's are | `coganchor`, `runtime.envdriving`, `runtime.flowing.manifest` |
 | `runtime.kept` | an agent read back off this machine's settings, where a harness's name is no virtual nous | `coganchor.backends` |
@@ -187,7 +187,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `reach`, `rpc`, `runtime`, `trust` |
 | `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.local`, `reach.routes`, `rpc`, `runtime`, `words` (the languages the terminal interface may be set to) |
 | `sdk` | the Python API another program calls: a client of a daemon | `flows`, `reach`, `rpc` |
-| `tui` | the terminal interface | `flows`, `reach.daemons`, `reach.link`, `reach.local`, `reach.routes`, `rpc`, `words` |
+| `tui` | the terminal interface | `flows`, `reach.daemons`, `reach.link`, `reach.local`, `reach.routes`, `reach.sshconfig`, `rpc`, `words` |
 | `web` | the page under `web/static/`, and its server: `site.py` serves its files, `bridge.py` bridges `/rpc` and `/dial` to daemons | `reach`, `rpc` |
 | `words` | what the command line and the terminal interface say: texts, read from the page's catalogs and its own (`words/argon/`), and nothing that runs | nothing |
 | `cli` | every command, each parsing its line and handing it on; `hmz daemon serve` hands it to `daemon.serving.serve`, the daemon process's one entry | `sdk`, `words` |

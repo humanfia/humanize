@@ -455,7 +455,7 @@ class Daemons:
         Raises:
           OSError: If the ssh config cannot be read.
         """
-        from hmz.coganchor.machines import sshconfig
+        from hmz.reach import sshconfig
 
         daemons = self.all()
         names = {one["name"] for one in daemons}
@@ -482,7 +482,7 @@ class Daemons:
           LookupError: For a host the ssh config does not name.
           OSError: If the ssh config cannot be read, or the file written.
         """
-        from hmz.coganchor.machines import sshconfig
+        from hmz.reach import sshconfig
 
         if not wanted:
             raise ValueError("Say aliases as the hosts to bring in, by their Host.")
