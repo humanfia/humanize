@@ -8620,6 +8620,79 @@
       "x-hmz-writes": true
     },
     {
+      "name": "accounts.preview",
+      "summary": "Where an account not made yet could be copied.",
+      "description": "Answers serves: the other CLIs an account of cli made by way could be copied to, as accounts.list says of the account once it is made, in the order backends lists them and installed or not. Only the names of the variables it would set are read: nothing is made, signed into, asked or written. names are the variables an account of the way of variables of your own (env) would set; any other way sets those it asks for and keeps, and those it sets, whatever names says. 400 for a CLI nothing drives, a way it does not offer, or a name that is not text.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cli",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "way",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "names",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "preview",
+        "schema": {
+          "type": "object",
+          "required": [
+            "serves"
+          ],
+          "properties": {
+            "serves": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "any"
+      },
+      "x-hmz-writes": false
+    },
+    {
       "name": "nous.list",
       "summary": "Every nous.",
       "description": "nous (name, virtual, tries, policy, timeout, graph, then), policies, default, strategies, faults, concrete, scanning. concrete is from the kept answers; no harness is asked.",

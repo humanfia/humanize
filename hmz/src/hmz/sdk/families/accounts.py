@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from . import Family
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 __all__ = ["Account", "Accounts", "Ask", "Backend", "Listing", "Login", "Way"]
 
@@ -180,6 +180,7 @@ class Accounts(Family):
         "accounts.remove",
         "accounts.models",
         "accounts.copy",
+        "accounts.preview",
     )
 
     def list(self) -> Listing:
@@ -348,3 +349,24 @@ class Accounts(Family):
         return _listing(
             self._call("accounts.copy", cli=cli, name=name, into=into, idem=idem)
         )
+
+    def preview(self, cli: str, way: str, names: Sequence[str] = ()) -> tuple[str, ...]:
+        """Which other harnesses an account not made yet could be copied to.
+
+        What its `serves` would say once it is made. Only the names of the variables it would
+        set are read: nothing is made or written down.
+
+        Args:
+          cli: The harness it would be for.
+          way: The way of signing in it would be made by.
+          names: The variables it would set, for the way of variables of your own (`env`); any
+            other way sets those it asks for and keeps, and those it sets.
+
+        Returns:
+          Those harnesses, in the order they are listed.
+
+        Raises:
+          hmz.sdk.Refused: 400 for a harness nothing drives or a way it does not offer.
+        """
+        said = self._call("accounts.preview", cli=cli, way=way, names=list(names))
+        return tuple(said.get("serves") or ())
