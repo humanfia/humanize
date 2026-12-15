@@ -135,7 +135,7 @@ The navigator lists every chat, epic and harness session of this machine's daemo
 | Harness session | `Open`, `Pin`, `Mark as unread`, `Copy session ID` |
 | Folder | `New chat here` and `New epic here`, which open the New chat page and the New epic page on that folder (not offered for a folder that is gone), `Search here`, `Copy path`, `Host status`, `Let clients go`, `Stop host`, `Collapse`, `Forget` for an empty folder |
 
-`Host status`, `Let clients go` and `Stop host` act on every host the daemon holds for that folder, as `hmz hosts list`, `hmz hosts detach` and `hmz hosts stop` do: `Host status` shows each host's slot, process id, start time, attached clients and what it runs; `Let clients go` disconnects every web page, terminal and command following them and leaves their epics and chats running; `Stop host` closes them, stopping what they run. With no host in the folder, each says `No host runs in this folder.`
+`Host status`, `Let clients go` and `Stop host` act on every host the daemon holds for that folder, as `hmz host list`, `hmz host detach` and `hmz host stop` do: `Host status` shows each host's slot, process id, start time, attached clients and what it runs; `Let clients go` disconnects every web page, terminal and command following them and leaves their epics and chats running; `Stop host` closes them, stopping what they run. With no host in the folder, each says `No host runs in this folder.`
 
 `Delete`, `Forget` and `Stop host` ask first. `Resume`, `Export`, `Exomyth` and `Copy path` of an epic are on the sheet that `Open` goes to. A chat of another folder is listed but not opened: run `hmz` in that folder.
 

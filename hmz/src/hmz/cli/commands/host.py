@@ -1,4 +1,4 @@
-"""`hmz hosts`: the hosts a daemon holds epics and chats in, listed and closed."""
+"""`hmz host`: the hosts a daemon holds epics and chats in, listed and closed."""
 
 from __future__ import annotations
 
@@ -71,12 +71,12 @@ def _stop(call: Call) -> None:
     call.answers({"workspace": at, "slot": call.slot}, [t("Host closed.")])
 
 
-#: What `hosts.open` answers of a host, as `hmz hosts open --json` writes it.
+#: What `hosts.open` answers of a host, as `hmz host open --json` writes it.
 _OPENED = ("pid", "workspace", "started", "kind", "protocol", "slot")
 
 _SLOT = Arg(
     ("--slot",),
-    "the host's slot, as `hmz hosts list` prints it, or the workspace's own host",
+    "the host's slot, as `hmz host list` prints it, or the workspace's own host",
     metavar="SLOT",
     default="",
 )
@@ -84,7 +84,7 @@ _SLOT = Arg(
 
 COMMANDS = (
     Command(
-        "hosts",
+        "host",
         "list and close the hosts this daemon holds epics and chats in",
         says="A host is the process the daemon holds one workspace's epic, or one "
         "chat, in. It is named by its workspace and its slot: empty for the "
@@ -101,9 +101,9 @@ COMMANDS = (
                     ),
                 ),
                 examples=(
-                    Example("hmz hosts list", "list every host of this daemon"),
+                    Example("hmz host list", "list every host of this daemon"),
                     Example(
-                        "hmz hosts list --running --json | jq -r '.hosts[] | "
+                        "hmz host list --running --json | jq -r '.hosts[] | "
                         "select(.asking != []) | .workspace'",
                         "print the workspaces whose epics wait on an answer",
                     ),
@@ -146,7 +146,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("hosts.list", "hosts.running"),
-                see=("epic status", "hosts stop"),
+                see=("epic status", "host stop"),
                 run=_list,
             ),
             Command(
@@ -161,7 +161,7 @@ COMMANDS = (
                     WORKSPACE,
                     Arg(
                         ("--slot",),
-                        "the slot to open, as `hmz hosts list` prints it; `exec:` or "
+                        "the slot to open, as `hmz host list` prints it; `exec:` or "
                         "`chat:` alone for a new slot of that kind; when not given, "
                         "the workspace's own host",
                         metavar="SLOT",
@@ -169,9 +169,9 @@ COMMANDS = (
                     ),
                 ),
                 examples=(
-                    Example("hmz hosts open", "start the host of this folder"),
+                    Example("hmz host open", "start the host of this folder"),
                     Example(
-                        "hmz hosts open --slot exec: --json | jq -r .slot",
+                        "hmz host open --slot exec: --json | jq -r .slot",
                         "make a new exec slot in this folder and print its name",
                     ),
                 ),
@@ -189,7 +189,7 @@ COMMANDS = (
                     Field("slot", "string", "the host's slot"),
                 ),
                 methods=("hosts.open",),
-                see=("epic start", "hosts list", "hosts stop"),
+                see=("epic start", "host list", "host stop"),
                 run=_open,
             ),
             Command(
@@ -202,11 +202,11 @@ COMMANDS = (
                 args=(WORKSPACE, _SLOT),
                 examples=(
                     Example(
-                        "hmz hosts detach",
+                        "hmz host detach",
                         "let go every frontend of the host of this folder",
                     ),
                     Example(
-                        "hmz hosts detach --json | jq .let_go",
+                        "hmz host detach --json | jq .let_go",
                         "print how many frontends were let go",
                     ),
                 ),
@@ -217,7 +217,7 @@ COMMANDS = (
                     Field("let_go", "integer", "how many frontends were let go"),
                 ),
                 methods=("hosts.detach",),
-                see=("hosts list", "epic attach", "hosts stop"),
+                see=("host list", "epic attach", "host stop"),
                 run=_detach,
             ),
             Command(
@@ -228,9 +228,9 @@ COMMANDS = (
                 "`hmz epic stop`.",
                 args=(WORKSPACE, _SLOT),
                 examples=(
-                    Example("hmz hosts stop", "close the host of this directory"),
+                    Example("hmz host stop", "close the host of this directory"),
                     Example(
-                        "hmz hosts stop -w ~/work/app --slot exec:1f2e",
+                        "hmz host stop -w ~/work/app --slot exec:1f2e",
                         "close the host of one epic of another workspace",
                     ),
                 ),
@@ -240,7 +240,7 @@ COMMANDS = (
                     Field("slot", "string", "the slot of the host closed"),
                 ),
                 methods=("hosts.stop",),
-                see=("hosts list", "epic stop"),
+                see=("host list", "epic stop"),
                 run=_stop,
             ),
         ),

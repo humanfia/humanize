@@ -148,7 +148,7 @@ Until it restarts, the old daemon can still start new epics on its existing host
 - If you use the Linux login service, let runs finish before restarting the daemon because systemd stops the hosts the service started.
 - If you run `hmz daemon serve` in a terminal or use the macOS login service, restart the daemon to switch versions. Its hosts keep running.
 
-If the new `hmz` reaches a 0.4.0 daemon, the daemon refuses the newer protocol (error 426). Plain `hmz` exits with status 1 and prints this message. Commands declared to exit with status 3 when the daemon cannot be reached, such as `hmz hosts list`, exit with status 3 and print it prefixed with their name; others exit with status 1.
+If the new `hmz` reaches a 0.4.0 daemon, the daemon refuses the newer protocol (error 426). Plain `hmz` exits with status 1 and prints this message. Commands declared to exit with status 3 when the daemon cannot be reached, such as `hmz host list`, exit with status 3 and print it prefixed with their name; others exit with status 1.
 
 ```text
 hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it with that version
@@ -158,7 +158,7 @@ hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it
 
 The new daemon picks up any hosts still running from the earlier release. You can attach to their epics and chats. Further chat turns and side questions about sessions they hold still run on the earlier release. Even when an older host is idle, the new daemon won't start another epic or chat on it. It also refuses side questions that need a new agent on that host.
 
-**Run the following commands on the daemon's machine**, even if you connected from another machine. `hmz hosts list` shows what each host is running. Wait for the host's runs to finish, since stopping it interrupts them. If `hmz hosts list --json` still shows the host's process ID from the 409 refusal, run `hmz hosts stop -w <workspace>`, adding `--slot <slot>` for a named slot. Then try again.
+**Run the following commands on the daemon's machine**, even if you connected from another machine. `hmz host list` shows what each host is running. Wait for the host's runs to finish, since stopping it interrupts them. If `hmz host list --json` still shows the host's process ID from the 409 refusal, run `hmz host stop -w <workspace>`, adding `--slot <slot>` for a named slot. Then try again.
 
 The `coganchor controller`, through which Humanize runs every agent and reaches other machines, also outlives an update, until nothing has used it for ten minutes. If it speaks a protocol that the new `hmz` cannot use, agents fail to start with `This machine's coganchor controller (pid <pid>) speaks protocol ...`. Let the old runs finish, then stop it with `kill <pid>`. The next agent starts a new controller.
 

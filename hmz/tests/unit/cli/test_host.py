@@ -1,4 +1,4 @@
-"""`hmz hosts`: a daemon's hosts listed, one opened, its frontends let go, one closed."""
+"""`hmz host`: a daemon's hosts listed, one opened, its frontends let go, one closed."""
 
 from __future__ import annotations
 
@@ -51,12 +51,12 @@ def test_every_host_is_listed_with_what_it_runs(
 ) -> None:
     _two(hosts)
 
-    assert main(["hosts", "list"]) == 0
+    assert main(["host", "list"]) == 0
     assert capsys.readouterr().out == (
         "/w           idle\n/w  exec:ab  running  goal  win\n"
     )
 
-    assert main(["hosts", "list", "--json"]) == 0
+    assert main(["host", "list", "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)["hosts"]
     assert listed[0] == {
         "workspace": "/w",
@@ -79,7 +79,7 @@ def test_only_the_hosts_running_something_are_listed_where_asked(
 ) -> None:
     _two(hosts)
 
-    assert main(["hosts", "list", "--running"]) == 0
+    assert main(["host", "list", "--running"]) == 0
 
     assert capsys.readouterr().out == "/w  exec:ab  running  goal  win\n"
 
@@ -92,12 +92,12 @@ def test_a_host_is_closed_by_its_workspace_and_slot(
 ) -> None:
     monkeypatch.chdir(tmp_path)
 
-    assert main(["hosts", "stop"]) == 0
+    assert main(["host", "stop"]) == 0
     assert capsys.readouterr().out == "Host closed.\n"
     (workspace, slot), _ = hosts.stop.call_args
     assert (workspace, slot) == (str(tmp_path.resolve()), "")
 
-    assert main(["hosts", "stop", "-w", "/w", "--slot", "exec:ab", "--json"]) == 0
+    assert main(["host", "stop", "-w", "/w", "--slot", "exec:ab", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"workspace": "/w", "slot": "exec:ab"}
     hosts.stop.assert_called_with("/w", "exec:ab")
 
@@ -115,11 +115,11 @@ def test_a_host_is_opened_without_attaching_and_its_slot_said(
         "more": "not said",
     }
 
-    assert main(["hosts", "open", "-w", "/w", "--slot", "exec:"]) == 0
+    assert main(["host", "open", "-w", "/w", "--slot", "exec:"]) == 0
     assert capsys.readouterr().out == "41  /w  exec:ab\n"
     hosts.open.assert_called_once_with("/w", "exec:")
 
-    assert main(["hosts", "open", "-w", "/w", "--json"]) == 0
+    assert main(["host", "open", "-w", "/w", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "pid": 41,
         "workspace": "/w",
@@ -136,12 +136,12 @@ def test_every_frontend_of_a_host_is_let_go_and_counted(
 ) -> None:
     hosts.detach.return_value = 1
 
-    assert main(["hosts", "detach", "-w", "/w"]) == 0
+    assert main(["host", "detach", "-w", "/w"]) == 0
     assert capsys.readouterr().out == "1 frontend let go.\n"
     hosts.detach.assert_called_once_with("/w", "")
 
     hosts.detach.return_value = 3
-    assert main(["hosts", "detach", "-w", "/w", "--slot", "chat:1f", "--json"]) == 0
+    assert main(["host", "detach", "-w", "/w", "--slot", "chat:1f", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "workspace": "/w",
         "slot": "chat:1f",

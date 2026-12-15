@@ -512,6 +512,23 @@ def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     if not arguments:
         return _tui()
+    from . import spellings
+
+    try:
+        # A spelling of the release before this one is taken as its new spelling is.
+        arguments, old = spellings.respelled(arguments)
+    except spellings.Unlisted as why:
+        from hmz.words import t
+
+        new = " ".join(("hmz", *spellings.OLD[why.old]))
+        print(
+            f"{' '.join(('hmz', *why.old))}: {t('no command named {name}', name=why.word)}\n"
+            f"{t('Run `{line}` for help.', line=f'{new} --help')}",
+            file=sys.stderr,
+        )
+        return 2
+    if old is not None and not spellings.machine(arguments):
+        print(f"hmz: {spellings.notice(old)}", file=sys.stderr, flush=True)
     if arguments[0] not in COMMANDS:
         from . import tree
 
