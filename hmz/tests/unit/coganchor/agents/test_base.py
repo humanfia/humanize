@@ -45,11 +45,11 @@ from hmz.coganchor.agents.event import (
 from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.anchor import AnchorConfig
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers import at
 from hmz.model.accounts import Provider
+from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_core import (
     Scripted,

@@ -376,7 +376,7 @@ def _last(said: str, status: int) -> str:
 
 def _offered(source: str) -> list[SSHConfig]:
     """The hosts of an ssh config as :meth:`SSHDriver.discover` offers them, read here."""
-    from hmz.coganchor.machines import sshconfig
+    from hmz.reach import sshconfig
 
     config = expanded(source, "the config") if source else None
     where = str(Path(config).resolve()) if config is not None else ""

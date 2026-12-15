@@ -3,14 +3,15 @@
 //! names, less `anchor` and with the `scope` they are of. Closing a scope ends the commands,
 //! tunnels and pending writes started in it, and nothing else of the channel's.
 //!
-//! The work is the anchor's own: [`fsops`] for the metadata operations and for a file being
-//! written, [`sessions::exec`] for a command and [`tunnel::connect`] for a tunnel, each a
-//! [`Sink`] fed in order from a thread of its own, whose output comes back as notifications.
+//! The work is the anchor's own: [`fsops`] for the metadata operations and, by a `Landing`, a
+//! file being written; [`sessions::exec`] for a command and [`tunnel::connect`] for a tunnel,
+//! each a [`Sink`] fed in order from a thread of its own, whose output comes back as
+//! notifications.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs::File;
-use std::io::{Read as _, Seek as _, SeekFrom};
-use std::os::unix::fs::MetadataExt as _;
+use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -19,10 +20,12 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use serde_json::{Map, Value, json};
 
-use crate::anchor::{ExportTable, Outbox, Sink, fsops, sessions, tunnel};
+use crate::anchor::fsops::{self, Landing};
+use crate::anchor::{ExportTable, Outbox, Sink, sessions, tunnel};
+use crate::beneath::Last;
 use crate::node::control::{Context, Notify, Ops, Refusal, refuse};
 use crate::node::edges::{BoxFuture, Scopes, is_edge_name};
-use crate::proto::{Frame, Kind, Meta, Op, ProtocolError, RemoteError, Stream};
+use crate::proto::{Frame, Kind, Op, ProtocolError, RemoteError, Stream};
 
 /// The most bytes one `fs.read` or `fs.write` carries.
 pub const MOST: usize = 1 << 20;
@@ -176,22 +179,23 @@ impl Outbox for Notified {
     }
 }
 
-/// A file being written in pieces (`fs.write`), not yet landed.
+/// A file being written in pieces (`fs.write`), not yet landed: a temporary file beside
+/// where it lands, removed unless it lands.
 struct Pending {
-    writer: Box<dyn Sink>,
+    landing: Landing,
+    temp: OsString,
+    /// The temporary, open to write; `None` once it has landed, or failed to.
+    file: Option<File>,
+    mode: Option<u32>,
     size: usize,
     touched: Instant,
 }
 
-/// What the file a pending write landed as says of itself.
-struct Landed(Mutex<Option<Meta>>);
-
-impl Outbox for Landed {
-    fn send(&self, frame: Frame) -> Result<(), ProtocolError> {
-        if frame.kind == Kind::Rsp {
-            *locked(&self.0) = Some(frame.meta);
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if self.file.take().is_some() {
+            self.landing.discard(&self.temp);
         }
-        Ok(())
     }
 }
 
@@ -392,7 +396,7 @@ impl AnchorOps {
         }
         let served = scopes.get(&scope).flatten();
         Ok(json!({
-            "exports": served.map_or_else(|| json!([]), |table| crate::node::control::buckets(&table)),
+            "exports": served.map_or_else(|| json!([]), |table| table.hello()),
         }))
     }
 
@@ -440,17 +444,27 @@ impl AnchorOps {
         let mut pending = locked(&self.pending);
         pending.retain(|_, one| one.touched.elapsed() < PENDING);
         if offset == 0 {
-            let mut request = Meta::new();
-            request.insert("path".into(), Value::from(path.1.clone()));
-            if let Some(mode) = params.get("mode").filter(|mode| !mode.is_null()) {
-                request.insert("mode".into(), mode.clone());
-            }
-            let landed = Arc::new(Landed(Mutex::new(None)));
-            let writer = fsops::write(0, &request, &[], exports, landed).map_err(|e| failed(&e))?;
+            // Any integer, masked to 0o7777 as it lands.
+            let mode = match params.get("mode") {
+                None | Some(Value::Null) => None,
+                Some(said) => Some(
+                    said.as_i64()
+                        .ok_or_else(|| params_refused(METHOD, "mode as an integer"))?
+                        as u32,
+                ),
+            };
+            let landing = exports
+                .walk(&path.1, Last::Landing)
+                .map_err(|e| failed(&e))?;
+            let landing = Landing::at(landing);
+            let (temp, file) = landing.spare().map_err(|e| failed(&e))?;
             pending.insert(
                 path.clone(),
                 Pending {
-                    writer,
+                    landing,
+                    temp,
+                    file: Some(file),
+                    mode,
                     size: 0,
                     touched: Instant::now(),
                 },
@@ -462,7 +476,9 @@ impl AnchorOps {
             return Err(refuse(409, format!("Write at {had}.")));
         };
         if !data.is_empty() {
-            if let Err(error) = one.writer.feed(Stream::Data, &data) {
+            let written = one.file.as_mut().map(|file| file.write_all(&data));
+            if let Some(Err(error)) = written {
+                let error = RemoteError::from_io(&error, Some(&one.landing.beside(&one.temp)));
                 pending.remove(&path);
                 return Err(failed(&error));
             }
@@ -475,13 +491,13 @@ impl AnchorOps {
         }
         let mut one = pending.remove(&path).expect("pending");
         drop(pending);
-        one.writer.end(Stream::Data).map_err(|e| failed(&e))?;
-        if let Some(mtime_ns) = mtime_ns {
-            let mut request = Meta::new();
-            request.insert("path".into(), Value::from(path.1));
-            request.insert("mtime_ns".into(), Value::from(mtime_ns));
-            fsops::run(Op::Utime, &request, exports).map_err(|e| failed(&e))?;
-        }
+        let file = one
+            .file
+            .take()
+            .expect("a pending write holds its file until it lands");
+        one.landing
+            .commit(&one.temp, file, one.mode, mtime_ns)
+            .map_err(|e| failed(&e))?;
         Ok(json!({"size": size}))
     }
 }
@@ -521,24 +537,21 @@ fn read(params: &Map<String, Value>, exports: &ExportTable) -> Answer {
     };
     let offset = number("offset", 0)?;
     let length = number("length", MOST as u64)?.min(MOST as u64);
-    let real = exports.resolve(path).map_err(|e| failed(&e))?;
-    let named = crate::proto::json::from_os(real.as_os_str());
-    let os = |error: std::io::Error| failed(&RemoteError::from_io(&error, Some(&named)));
-    let mut file = File::open(&real).map_err(os)?;
-    let info = file.metadata().map_err(os)?;
-    if info.is_dir() {
-        return Err(os(std::io::Error::from_raw_os_error(libc::EISDIR)));
-    }
+    let (mut file, info, real) = exports
+        .walk(path, Last::Referent)
+        .and_then(fsops::open_read)
+        .map_err(|e| failed(&e))?;
+    let os = |error: std::io::Error| failed(&RemoteError::from_io(&error, Some(&real)));
     file.seek(SeekFrom::Start(offset)).map_err(os)?;
-    let mut held = Vec::with_capacity(length.min(info.size()) as usize);
+    let size = info.size() as u64;
+    let mut held = Vec::with_capacity(length.min(size) as usize);
     file.take(length).read_to_end(&mut held).map_err(os)?;
-    let size = info.size();
     Ok(json!({
         "data": b64(&held),
         "eof": offset + held.len() as u64 >= size,
         "size": size,
         "mode": info.mode(),
-        "mtime_ns": info.mtime() * 1_000_000_000 + info.mtime_nsec(),
+        "mtime_ns": info.mtime_ns(),
     }))
 }
 

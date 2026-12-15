@@ -27,7 +27,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from hmz import cache
+from hmz.places import cache
 from hmz.runtime.flowing.manifest import (
     EnvDriver,
     ManifestError,

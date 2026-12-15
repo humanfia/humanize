@@ -109,9 +109,13 @@ Where the agent's CLI runs decides where the fences run. The flow chooses it for
 - With the network cut and the CLI on this machine, the commands on the other machine reach no host at all. With the CLI installed on the other machine, they share the CLI's fence and its allowed hosts.
 - A container whose seccomp profile blocks Landlock can fence only with a bubblewrap that starts there.
 
-### A project's own programs
+### Project settings on a different machine
 
-Projects can configure their CLI to start programs like hooks, MCP servers, plugins, or key helpers. The CLI runs these programs on its own host machine. If the CLI runs on a different machine than the work, it would start the project's programs on a machine that never agreed to run them. The `env` of Claude Code's project settings counts too: Claude Code applies it to its own process, which runs on the CLI's machine, so a project's `env` is refused there like hooks. Humanize refuses the session and lists the offending files and keys, such as `.codex/config.toml: hooks`. To fix this, install the CLI on the machine with the work so it runs there, or remove those entries from the project.
+When the CLI runs on a different machine from the work, Humanize refuses sessions with project settings that could act on the CLI's machine, such as hooks, MCP servers the CLI starts, plugins and key helpers. Permission to act on the project's machine does not extend to the CLI's machine. For Claude Code, Humanize also refuses a project's `env`, which changes the CLI's own environment.
+
+In `.claude/settings.json` and `.claude/settings.local.json`, any hook handler counts, including command, HTTP, MCP tool, prompt and agent handlers. An HTTP hook, for example, sends a request from the CLI's machine. For Grok and Devin, which also read hooks from these files, any hook handler counts too. Events with no handlers are allowed.
+
+Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`. Run the CLI on the machine with the work or remove those entries from the project.
 
 ## Good to know
 

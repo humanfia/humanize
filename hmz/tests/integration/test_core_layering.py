@@ -6,7 +6,8 @@ front door costs no other layer.
 
 `ALLOWED` is the table `docs/maintainer/architecture.md` lists; change both at
 once. Under every layer is `BOTTOM`: the modules at the top of `hmz/src/hmz/`, which any layer may
-import and which import nothing of Humanize's but `hmz` itself.
+import and which import nothing of Humanize's but one another, as their rows say. Nothing imports
+`hmz` itself, which hands `hmz.places` through for flows.
 
 `SPLIT` is the distributions `hmz` is to be split into, each the layers it ships: a
 layer may import its own distribution and `core`, and no other, however it spells the import --
@@ -37,15 +38,17 @@ if TYPE_CHECKING:
 SRC = Path(__file__).resolve().parents[2] / "src"
 
 #: The modules at the top of `hmz/src/hmz/`, beside `hmz` itself: what every layer reads and none
-#: of them owns -- a file written whole, where this machine's daemon is, the types and pure
-#: functions every layer names, where the page's files are -- each under every layer, and
-#: naming no layer.
-BOTTOM = ("hmz.atomic", "hmz.model", "hmz.page", "hmz.where")
+#: of them owns -- a file written whole, where Humanize keeps its files, where this machine's
+#: daemon is, the types and pure functions every layer names, where the page's files are -- each
+#: under every layer, and naming no layer.
+BOTTOM = ("hmz.atomic", "hmz.model", "hmz.page", "hmz.places", "hmz.where")
 
-#: What each layer may import besides its own subtree, `hmz` itself and `BOTTOM`. The longest
+#: What each layer may import besides its own subtree and `BOTTOM`. The longest
 #: layer a module is under is its layer, and naming a layer covers every module inside it.
 ALLOWED: dict[str, set[str]] = {
     **{one: set() for one in BOTTOM},
+    # The machine directory the daemon's is in, and the state directory beside it.
+    "hmz.where": {"hmz.places"},
     # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing; and
     # what a harness is, which a harness driver says as Humanize's own harnesses do.
     "hmz.coganchor": {"hmz.harnessdrivers.profile", "hmz.rpc", "hmz.runtime.telemetry"},
@@ -135,6 +138,8 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.coganchor",
         "hmz.envdrivers",
         "hmz.flows",
+        # The hosts of an ssh config, which the ssh driver discovers as machines.
+        "hmz.reach.sshconfig",
         "hmz.rpc",
     },
     "hmz.runtime.doing": {
@@ -204,6 +209,8 @@ ALLOWED: dict[str, set[str]] = {
         # The daemons of other machines written down here, which this interface reaches, and
         # the calls a batch apply carries to them.
         "hmz.reach.daemons",
+        # The hosts of the ssh config, offered as daemons.
+        "hmz.reach.sshconfig",
         "hmz.rpc",
         # Every text it says, which is the page's.
         "hmz.words",
@@ -278,8 +285,6 @@ EDGES: dict[str, set[str]] = {
     # The p2p listener, which its connector takes over.
     "hmz.daemon": {"hmz.p2p"},
     "hmz.flows": {
-        # The reflective tools a flow hands an agent, which are coganchor's own (see FAKING).
-        "hmz.coganchor.faking",
         # The engine a flow defined before any registered itself is handed to, imported by
         # name (`DEFAULT`): the daemon's.
         "hmz.runtime.flowing.engine",
@@ -287,8 +292,6 @@ EDGES: dict[str, set[str]] = {
     # The ssh line a route is reached by, as the anchor's is: `Road`, `Target`.
     "hmz.reach": {"hmz.coganchor.transport"},
     "hmz.reach.daemons": {
-        # The hosts of the ssh config, offered and brought in as daemons.
-        "hmz.coganchor.machines.sshconfig",
         # The daemons written down in the settings, and the ICE servers a p2p route meets by.
         "hmz.coganchor.settings",
         # The ssh line the `hmz` on a route's host is probed and installed over: `Road`,
@@ -325,15 +328,12 @@ EDGES: dict[str, set[str]] = {
     },
     "hmz.tui": {
         # The CLIs and how each is driven, for the pickers of agents and accounts: `backends`,
-        # `AgentBase`, `driver`, how its accounts are made, which other CLIs an account could
-        # be written down for, whether an account's models are due to be asked again.
+        # `AgentBase`, `driver`, how its accounts are made, and which other CLIs an account
+        # could be written down for.
         "hmz.coganchor.agents",
         "hmz.coganchor.backends",
         "hmz.coganchor.harnessed",
-        "hmz.coganchor.models",
         "hmz.coganchor.providers",
-        # The hosts of the ssh config, offered as daemons.
-        "hmz.coganchor.machines.sshconfig",
         # `Hmz`, the one object every sheet reaches a store through, in this process.
         "hmz.daemon",
         # An `-e` read and spelled as the runtime does it, and where a flowverse is kept and
@@ -345,10 +345,6 @@ EDGES: dict[str, set[str]] = {
         "hmz.runtime.telemetry",
     },
 }
-
-#: The one module of another layer the flow API imports at import: the values of a reflective
-#: tool, one type each for a flow and for the drivers that offer them.
-FAKING = "hmz.coganchor.faking"
 
 
 def _module(source: Path) -> str:
@@ -598,10 +594,15 @@ def _by_name(tree: ast.Module, package: str) -> tuple[set[str], set[str]]:
             if name.startswith("hmz"):
                 unread.add(ast.unparse(node))
             each = ()
+        under = [f"{name}.{one}" for one in each]
+        # `hmz` itself is what is imported, but where every `fromlist` entry is a module of it.
+        whole = (
+            () if name == "hmz" and under and all(map(_is_module, under)) else (name,)
+        )
         named |= {
             one
-            for one in (name, *(f"{name}.{one}" for one in each))
-            if one.startswith("hmz.") and _is_module(one)
+            for one in (*whole, *under)
+            if (one == "hmz" or one.startswith("hmz.")) and _is_module(one)
         }
     return named, unread
 
@@ -651,10 +652,10 @@ def test_every_module_imports_only_what_its_layer_may() -> None:
         crossing = {
             one
             for one in _read().by_name[module]
-            if _ships_in(one) != _ships_in(module)
+            if one == "hmz" or _ships_in(one) != _ships_in(module)
         }
         for one in named | crossing:
-            if one != "hmz" and not any(_covers(may, one) for may in _may(layer)):
+            if not any(_covers(may, one) for may in _may(layer)):
                 beyond.setdefault((layer, one), set()).add(module)
     edges = {(layer, one) for layer, named in EDGES.items() for one in named}
     outside = {edge: modules for edge, modules in beyond.items() if edge not in edges}
@@ -664,13 +665,16 @@ def test_every_module_imports_only_what_its_layer_may() -> None:
 
 
 def test_every_module_but_hmz_itself_and_its_main_is_in_a_layer() -> None:
-    """And what those two import, however they spell it: nothing, and the command line."""
+    """And what the two import, however spelled: `hmz.places`, and the command line."""
     outside = {
         module: _imports()[module] | _read().by_name[module]
         for module in _imports()
         if not _layer(module)
     }
-    assert outside == {"hmz": frozenset(), "hmz.__main__": frozenset({"hmz.cli"})}
+    assert outside == {
+        "hmz": frozenset({"hmz.places"}),
+        "hmz.__main__": frozenset({"hmz.cli"}),
+    }
 
 
 def test_every_import_by_name_is_read() -> None:
@@ -757,12 +761,12 @@ def test_no_import_cycle_crosses_a_layer() -> None:
     assert not cycles, f"these cross-layer imports are part of a cycle: {cycles}"
 
 
-def test_the_flow_api_names_nothing_outside_it_but_the_reflective_tools() -> None:
+def test_the_flow_api_names_nothing_outside_it() -> None:
     """Not even lazily, inside a function: the engine is registered with it, not imported.
 
-    Nothing but those and `BOTTOM`, which is under every layer: the budget, the errors a run
-    that spent one raises and the kinds of harness and environment are `hmz.model`'s, and the
-    flow API hands a flow those same classes.
+    Nothing but `BOTTOM`, which is under every layer: the budget, the errors a run that spent
+    one raises, the kinds of harness and environment and the reflective tools are
+    `hmz.model`'s, and the flow API hands a flow those same classes.
     """
     reached: dict[str, set[str]] = {}
     for source in sorted((SRC / "hmz" / "flows").rglob("*.py")):
@@ -770,7 +774,7 @@ def test_the_flow_api_names_nothing_outside_it_but_the_reflective_tools() -> Non
             for name in _spelled(node, _package(source)):
                 if name.split(".")[0] != "hmz" or _covers("hmz.flows", name):
                     continue
-                if name != FAKING and not any(_covers(one, name) for one in BOTTOM):
+                if not any(_covers(one, name) for one in BOTTOM):
                     reached.setdefault(source.name, set()).add(ast.unparse(node))
     assert not reached, f"the flow API reaches past itself: {reached}"
 
@@ -834,9 +838,7 @@ def test_importing_a_layer_loads_no_other_layer(front: str) -> None:
     """Every cross-layer import is made inside the call that needs it, not at import."""
     loaded = _loaded(f"import {front}")
     assert front in loaded, "the probe imported nothing, so this checks nothing"
-    # The flow API's one module of coganchor, and the front door it is reached through.
-    faking: set[str] = {"hmz.coganchor", FAKING} if front == "hmz.flows" else set()
-    assert loaded <= {"hmz", *BOTTOM, *faking} | {
+    assert loaded <= {"hmz", *BOTTOM} | {
         one
         for one in loaded
         if _covers(front, one) or any(_covers(bottom, one) for bottom in BOTTOM)

@@ -30,8 +30,8 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from hmz import data, here
 from hmz.model.verses import AT, MINE, called, renamed, split
+from hmz.places import data, here
 
 from .manifest import Flow, ManifestError, Ref, Skipped, opened, scan
 from .verses import flowverses, holds, named, nearest, pathed
@@ -223,7 +223,7 @@ def beside(at_: Path, name: str) -> Path | None:
       flow in no place, one named by its path -- of a flow directory of that id beside it.
       None where there is neither.
     """
-    from hmz import cache
+    from hmz.places import cache
 
     real = Path(os.path.realpath(at_))
     for verse in flowverses():
@@ -566,7 +566,7 @@ def _path(said: str) -> str:
     """The directory a path names a flow by, or "" for one that names none.
 
     A directory, whatever it holds -- loading one with no `hmz.toml` says so -- or an archive,
-    unpacked. A relative one is read from the workspace :func:`hmz.working_in` names, where
+    unpacked. A relative one is read from the workspace :func:`hmz.places.working_in` names, where
     there is one, rather than from wherever the process serving that workspace happens to be
     run in.
     """

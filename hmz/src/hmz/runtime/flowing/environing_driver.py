@@ -89,7 +89,7 @@ def _mirrors(name: str) -> Path:
     nobody else here can have made it first; nothing is made here, and it goes with the
     machine.
     """
-    from hmz import state
+    from hmz.places import state
 
     from .environing import ENVS
 

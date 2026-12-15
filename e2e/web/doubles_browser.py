@@ -518,7 +518,7 @@ def backed_up_elsewhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
     import tomlkit
 
-    from hmz import config
+    from hmz.places import config
     from hmz.runtime.epic import every
     from tests.integration.doubles_core import AGENT, hmz_exec
 

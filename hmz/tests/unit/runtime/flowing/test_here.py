@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from hmz import state
 from hmz.flows import (
     EnvDriverKind,
     EnvError,
@@ -22,6 +21,7 @@ from hmz.flows import (
     EnvUnavailable,
     TempCloneBusy,
 )
+from hmz.places import state
 from hmz.runtime.flowing.here import Here
 from hmz.runtime.flowing.spi import EnvEntry, Placement
 

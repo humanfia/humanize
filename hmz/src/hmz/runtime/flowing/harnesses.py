@@ -444,9 +444,8 @@ class FlowHarness:
           UnsupportedOperation: If the harness cannot fork, or not into `placement`; or
             `carry_on` was kept by another harness, or the CLI that would carry it on runs on
             another machine -- or, forking only in place, here in a mirror of that machine's
-            work apart from it; or the CLI runs on another machine than its work, and the
-            work's project configuration would have it start programs there (hooks, MCP
-            servers and the like).
+            work apart from it; or the CLI runs apart from its work and the project's
+            configuration could act on the CLI's machine.
           HarnessDropped: If the work's machine cannot be reached to read that configuration.
           HarnessNotInstalled: If the CLI is not installed on the machine its harness runs
             on: this one, or the environment's where `placement.harness` asks for `env`.
@@ -1008,7 +1007,7 @@ class FlowHarness:
           HarnessSandboxed: If its fence can be held neither by the CLI nor here.
           UnsupportedOperation: If the CLI will not fork into `cwd`, or will not carry the
             kept conversation on in a mirror of another machine's work apart from it; or it
-            runs on another machine than its work, whose project would have it start programs.
+            runs apart from its work and project settings could act on the CLI's machine.
           HarnessDropped: If the work's machine cannot be reached to read that project.
           SessionError: If the session to fork cannot be carried on from, or the kept
             conversation is not where it says.
@@ -1042,7 +1041,7 @@ class FlowHarness:
         return agent, agent.new(cwd)
 
     def crossed(self, machine: MachineConfig | None, cwd: str | None) -> None:
-        """Refuses a CLI run apart from its work where the work's project would start programs.
+        """Checks for project settings that could act on the CLI's machine.
 
         Its hooks, the MCP servers it spawns and the like run where the CLI does, which -- in a
         mirror here, or under a harness on a third machine -- is not the work's machine: see
@@ -1050,7 +1049,7 @@ class FlowHarness:
         them where the project is, and are not asked.
 
         Raises:
-          UnsupportedOperation: If the work's project would.
+          UnsupportedOperation: If the CLI runs apart from its work and such settings are found.
           HarnessDropped: If the work's machine cannot be reached to read it.
           HarnessUnrecoverable: If what reaches it cannot be read.
         """
