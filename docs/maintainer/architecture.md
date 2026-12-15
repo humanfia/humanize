@@ -226,9 +226,14 @@ file beyond its own stays in its layer. The test also holds that:
   the command line alone.
 - **Every layer keeps to the split**: what its row names, and its own subtree, ships in its own
   distribution or in `core`. An import by name counts where it leaves its own distribution:
-  `import_module` or `__import__` of a name the module writes out, as a string, a name bound to
-  strings alone or an f-string of those. One whose name shows it is Humanize's but is computed
-  past what is written, and either function taken anywhere but into a call, is refused.
+  `import_module` or `__import__` of a name the module writes out, as a string, a name whose every
+  binding is the same string, or an f-string of those; or, given the name alone, a key looked up
+  (`[key]`, or a dict's `.get(key)`) in a table -- a name given a dict, list or tuple of whole names
+  by one plain assignment to it alone, and otherwise only looked up, asked whether it holds a key,
+  or handed to a loader, as a lazy front door's `_WRITTEN` is -- which counts as each of them. Any
+  other lookup in a name, a name that shows it is Humanize's but is computed past what is written, a
+  relative import it cannot read, a call whose arguments are unpacked, and either function taken
+  anywhere but into a call, are refused.
 - **`EDGES` only shrinks**: what a layer imports beyond its row is exactly what `EDGES` names for
   it, so an edge taken away, or one its row allows, comes off it. Nothing is added to it: an
   import a layer may not make is taken out where it is written, which review holds to.
