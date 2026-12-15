@@ -24,6 +24,7 @@ from hmz.harnessdrivers import (
     Profile,
     Sign,
 )
+from hmz.harnessdrivers.builtin.claude.claude_profile import CLAUDE_HOOK_HANDLER
 from hmz.harnessdrivers.engine import mapping
 from hmz.model.accounts import Asked, Model, Way
 
@@ -47,13 +48,13 @@ _GROK = ("xhigh", "high", "medium", "low")
 #: What Grok Build is, as everything outside its driver needs to know it.
 PROFILE = Profile(
     name="grok",
-    # Its project config's MCP servers and plugins, its hook files, and the hooks of a
-    # project's Claude settings, which it honours too.
+    # Its project config's MCP servers and plugins, its hook files, and command and HTTP
+    # hooks from the project's Claude settings.
     launchers=(
         Launcher(".grok/config.toml", ("mcp_servers.*.command", "plugins")),
         Launcher(".grok/hooks/"),
-        Launcher(".claude/settings.json", ("hooks.*.*.hooks.*.command",)),
-        Launcher(".claude/settings.local.json", ("hooks.*.*.hooks.*.command",)),
+        Launcher(".claude/settings.json", (CLAUDE_HOOK_HANDLER,)),
+        Launcher(".claude/settings.local.json", (CLAUDE_HOOK_HANDLER,)),
     ),
     # Its log is two hosts: the OIDC issuer a sign-in is refreshed at, and the chat proxy
     # every turn goes to. The API is the key way's.

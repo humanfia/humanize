@@ -1,4 +1,4 @@
-"""A project's configuration that would start programs on a machine that is not its own."""
+"""Project settings that could act on the CLI's machine when it runs apart from its work."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def test_claude_s_own_settings_hold_a_command_hook_and_not_a_plugin_turned_off()
     }
 
     assert crossing.held(claude, _reading(files)) == [
-        ".claude/settings.local.json: hooks.*.*.hooks.*.command"
+        ".claude/settings.local.json: hooks.*.*.hooks.*"
     ]
 
 
