@@ -690,10 +690,14 @@ fn a_fence_the_target_cannot_hold_refuses_the_turn() {
     let said = fenced(&fake, Some(&held), "/home/me").unwrap_err();
     assert_eq!(
         said.to_string(),
-        "[Errno 1] the target cannot fence the CLI: it needs Landlock ABI 4 and seccomp"
+        "[Errno 1] the target cannot fence the CLI: it needs Landlock ABI 4 and seccomp, or a \
+         bwrap that starts there with a network namespace of its own"
     );
     let said = fenced(&fake, Some(&fence(true, &[])), "/home/me").unwrap_err();
-    assert!(said.to_string().ends_with("it needs Landlock"));
+    assert!(
+        said.to_string()
+            .ends_with("it needs Landlock ABI 3, or a bwrap that starts there")
+    );
     // Fencing nothing at all is no fence; carving something out of everything is one.
     assert!(
         fenced(&fake, Some(&fence(true, &["/"])), "/home/me")

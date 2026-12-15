@@ -645,8 +645,13 @@ impl Running {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     format!(
-                        "the target cannot fence the commands it runs: it needs Landlock{}",
-                        if net { " ABI 4 and seccomp" } else { "" }
+                        "the target cannot fence the commands it runs: it needs Landlock {}",
+                        if net {
+                            "ABI 4 and seccomp, or a bwrap that starts there with a network \
+                             namespace of its own"
+                        } else {
+                            "ABI 3, or a bwrap that starts there"
+                        }
                     ),
                 ));
             }

@@ -980,14 +980,18 @@ class AgentBase(ABC):
             raise Unfenced(
                 f"{name} cannot be held to its permission: it is supervised on this "
                 "machine, which has no Landlock"
-                + ("" if fence.online else " ABI 4 and seccomp to cut the network")
+                + (
+                    " ABI 3"
+                    if fence.online
+                    else " ABI 4 and seccomp to cut the network"
+                )
             )
 
     def _reached(self, anchor: AnchorConfig, fence: Fence) -> None:
         """Refuses a target that cannot fence the commands run on it, asked once per target.
 
         The target's own answer, which it gives at the handshake: a Linux machine without
-        Landlock -- a kernel before 5.13 or booted without it, a container whose seccomp
+        Landlock -- a kernel before 6.2 or booted without it, a container whose seccomp
         profile refuses the calls -- or older than 6.7 where the network is to be cut, cannot,
         nor can a Mac already inside a sandbox, and neither can one running a Humanize from
         before fences, which says nothing. A target
@@ -1012,7 +1016,7 @@ class AgentBase(ABC):
         if not hello_fences(check(anchor), net=net):
             raise Unfenced(
                 f"{self._id}: {anchor.target} cannot fence the commands the agent runs "
-                "there: it needs Seatbelt on a Mac, or Landlock (Linux 5.13 or later, not "
+                "there: it needs Seatbelt on a Mac, or Landlock (Linux 6.2 or later, not "
                 "refused by a container's seccomp profile)"
                 + (
                     ", at ABI 4 (Linux 6.7) with seccomp, to cut the network"

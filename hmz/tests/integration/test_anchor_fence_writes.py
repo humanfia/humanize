@@ -131,10 +131,11 @@ def test_a_scratch_swapped_for_a_link_out_is_refused_where_the_fence_is_put_up_a
         f"os.symlink({str(home)!r}, {str(scratch)!r})",
         backend,
     )
-    if sys.platform == "darwin" or backend == "bwrap":
+    if sys.platform == "darwin" or backend == "bwrap" or not landlocked(net=False):
         # Seatbelt lets no directory it writes be taken from its name, nor any root be made
-        # a link, and a directory bubblewrap mounts cannot be moved; one is put there as a
-        # fence from before that, or a program outside any, could have left it.
+        # a link, and a directory bubblewrap mounts cannot be moved (`auto` is bubblewrap
+        # where Landlock cannot hold the fence); one is put there as a fence from before
+        # that, or a program outside any, could have left it.
         assert swapped.returncode != 0
         assert scratch.is_dir()
         assert not scratch.is_symlink()

@@ -247,7 +247,7 @@ def read_only(path: str) -> Rule:
 
 
 def deny(path: str) -> Rule:
-    """A rule that keeps `path` from being touched at all."""
+    """A rule that keeps `path` from being read or written; under Landlock, not its metadata."""
     return Rule(path, Access.NONE)
 
 
@@ -282,12 +282,14 @@ class Permission:
     The preset is where the rules start -- `read-only` reads the whole machine,
     `workspace-write` writes the workdir besides, `danger-full-access` writes everything --
     and `granular` follows it. Each rule matches its path and everything beneath it, and the
-    last that matches a path decides it; a path no rule matches is not touched at all. A
-    session that may write its workdir may write the temporary directories as well, and
+    last that matches a path decides it; a path no rule matches is neither read nor written.
+    A session that may write its workdir may write the temporary directories as well, and
     whatever the rules say, a harness keeps its own state, its sign-in and its temporary
     files. `network` is the network, the harness's own web search and fetching included, and
     is independent of the rules. Left alone, an agent may change its workdir, read the rest
-    of the machine, and go online.
+    of the machine, and go online. Under Landlock on Linux, metadata is not held: a path the
+    agent may not write can still have its mode, owner, times and extended attributes
+    changed, and one it may not reach its metadata read, as far as the harness user may.
 
     Whatever is granted, an agent's actions are never put to anybody for approval: every
     harness runs with approvals bypassed, or where a managed policy refuses that, in the most

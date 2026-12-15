@@ -141,6 +141,8 @@ hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it
 
 Let the runs finish or stop them, then stop the process with `kill <pid>`. Run `hmz` again to start the new daemon.
 
+The `coganchor controller`, through which Humanize runs every agent and reaches other machines, also outlives an update, until nothing has used it for ten minutes. If it speaks a protocol that the new `hmz` cannot use, agents fail to start with `This machine's coganchor controller (pid <pid>) speaks protocol ...`. Let the old runs finish, then stop it with `kill <pid>`. The next agent starts a new controller.
+
 ## Good to know
 
 - Each user on a machine has one daemon. Two users on the same machine have separate daemons.

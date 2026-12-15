@@ -87,10 +87,12 @@ impl AnchorConfig {
             .map(Virtual::loads)
             .transpose()
             .map_err(Refusal::Usage)?;
+        // An open fence holds nothing, so it needs nothing to put it up: it is as none.
         let fence = given(&args.fence)
             .map(Fence::loads)
             .transpose()
-            .map_err(Refusal::Usage)?;
+            .map_err(Refusal::Usage)?
+            .filter(|fence| !fence.open());
         let target = Target::parse(&args.target).map_err(Refusal::Usage)?;
         // `os.path.abspath(self.workspace or os.getcwd())`: this directory only where needed.
         let workspace = match given(&args.workspace) {
@@ -741,6 +743,9 @@ mod tests {
         assert_eq!(config.redirects, vec![("/a".into(), "/b=c".into())]);
         assert_eq!(config.workspace, "/w/x");
         assert_eq!(config.command, ["claude", "--model", "opus"]);
+        // An open fence holds nothing, and asks nothing of the machine.
+        let open = AnchorConfig::from_args(&args(&[r#"--fence={"write":["/"]}"#, "claude"]));
+        assert!(open.unwrap().fence.is_none());
         for bad in [
             "--redirect=relative=/b",
             "--map=/a=relative",

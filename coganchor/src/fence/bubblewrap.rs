@@ -1,7 +1,8 @@
 //! Bubblewrap: a fence put up with namespaces, where Landlock cannot hold it.
 //!
-//! A Linux kernel older than 5.13, or booted without Landlock, holds no fence with Landlock at
-//! all, and one older than 6.7 cannot cut the network with it. Most such kernels still lend an
+//! A Linux kernel older than 6.2 (Landlock ABI 3, the first that can keep a file that may only
+//! be read from being truncated), or one booted without Landlock, holds no fence with Landlock
+//! at all, and one older than 6.7 cannot cut the network with it. Most such kernels still lend an
 //! unprivileged process a user namespace, and with it a mount namespace and a network
 //! namespace of its own -- which is what `bwrap` builds a sandbox out of. So where `--sandbox`
 //! leaves the choice to this machine and Landlock cannot, or where it names `bwrap`, a fence is
