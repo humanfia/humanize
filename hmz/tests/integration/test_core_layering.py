@@ -460,11 +460,16 @@ def _literal(node: ast.expr | None) -> TypeGuard[ast.Constant | ast.Tuple | ast.
 def _binds(node: ast.AST) -> str:
     """The name a node binds other than by assigning a value: "" where it binds none.
 
-    A parameter, an import, a definition, a caught exception, or any target not assigned a
-    value of its own -- a loop's, a `with`'s, an unpacking's, an augmented assignment's.
+    A parameter, an import, a definition, a caught exception, a pattern's capture, or any
+    target not assigned a value of its own -- a loop's, a `with`'s, an unpacking's, an
+    augmented assignment's.
     """
     if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
         return node.id
+    if isinstance(node, ast.MatchAs | ast.MatchStar):
+        return node.name or ""
+    if isinstance(node, ast.MatchMapping):
+        return node.rest or ""
     if isinstance(node, ast.arg):
         return node.arg
     if isinstance(node, ast.alias):
@@ -479,11 +484,18 @@ def _by_name(tree: ast.Module, package: str) -> tuple[set[str], set[str]]:
 
     A name is read where it is written out: a string, a name every binding of which in the
     module is that one string (as `DEFAULT`'s is), or an f-string of those; relative to the
-    package given; with each of a `fromlist`. A name computed from anything else is a run's to
-    know, and is let be -- but where it may begin with something of Humanize's (`hmz` or `.`)
-    as written, through any binding, default, branch, concatenation or format, it is refused;
-    so is a `fromlist` of Humanize's it cannot read, and `import_module` or `__import__` taken
-    anywhere but into a call, as renamed or handed on.
+    package given; with each of a `fromlist`. A key looked up -- `[key]`, or a dict's
+    `.get(key)` -- in a table of whole names written out is read as each of them, where the
+    call gives the name alone, directly or through a name every binding of which is that
+    lookup: a table being a name given a dict, list or tuple of strings by one plain
+    assignment to it alone, and otherwise only looked up, asked whether it holds a key, or
+    handed to a loader (as a lazy front door's `_WRITTEN` is). A
+    name computed from anything else is a run's to know, and is let be -- but where it may
+    begin with something of Humanize's (`hmz` or `.`) as written, through any binding, default,
+    branch, concatenation or format, it is refused; so is any other lookup in a name (`[key]`,
+    `.get`, `.pop` or `.setdefault`), a relative import it cannot read, a call whose arguments
+    are unpacked or whose depth it cannot read, a `fromlist` of Humanize's it cannot read, and
+    `import_module` or `__import__` taken anywhere but into a call, as renamed or handed on.
     """
     nodes = list(ast.walk(tree))
     called = {id(node.func) for node in nodes if isinstance(node, ast.Call)}
@@ -496,6 +508,12 @@ def _by_name(tree: ast.Module, package: str) -> tuple[set[str], set[str]]:
                 if isinstance(target, ast.Name):
                     bound.setdefault(target.id, []).append(node.value)
                     assigned.add(id(target))
+                elif isinstance(target, ast.Tuple | ast.List) and node.value:
+                    # Each name unpacked is one of what the value holds: unknown, but
+                    # begun as that is (see `doubted`).
+                    for one in ast.walk(target):
+                        if isinstance(one, ast.Name) and isinstance(one.ctx, ast.Store):
+                            bound.setdefault(one.id, []).append(node.value)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
             given = node.args
             ordered = [*given.posonlyargs, *given.args]
@@ -512,15 +530,63 @@ def _by_name(tree: ast.Module, package: str) -> tuple[set[str], set[str]]:
     for node in nodes:
         if id(node) not in assigned and (name := _binds(node)):
             bound.setdefault(name, []).append(None)
+    # What `__package__` is where the module does not bind it: the package it is in.
+    bound.setdefault("__package__", [ast.Constant(package)])
+    parents = {
+        id(child): node for node in nodes for child in ast.iter_child_nodes(node)
+    }
+
+    def kept(name: str) -> bool:
+        """Whether a name is bound once and nothing could change what it holds after.
+
+        Every other use of it reads it: looked up by a key, asked whether it holds one, or
+        handed to a loader.
+        """
+        stores = 0
+        for node in nodes:
+            if not isinstance(node, ast.Name) or node.id != name:
+                continue
+            up = parents.get(id(node))
+            if isinstance(node.ctx, ast.Store):
+                stores += 1
+                if not isinstance(up, ast.Assign) or up.targets != [node]:
+                    return False
+            elif isinstance(up, ast.Subscript) and up.value is node:
+                if not isinstance(up.ctx, ast.Load) or isinstance(up.slice, ast.Slice):
+                    return False
+            elif (
+                isinstance(up, ast.Attribute) and up.value is node and up.attr == "get"
+            ):
+                call = parents.get(id(up))
+                if not isinstance(call, ast.Call) or call.func is not up:
+                    return False
+            elif isinstance(up, ast.Compare):
+                # Asked whether it holds a key, and handed to nothing else's comparison.
+                if node is not up.comparators[-1] or not isinstance(
+                    up.ops[-1], ast.In | ast.NotIn
+                ):
+                    return False
+            elif isinstance(up, ast.keyword):
+                call = parents.get(id(up))
+                if not isinstance(call, ast.Call) or not _loader(call.func):
+                    return False
+            elif not (
+                isinstance(up, ast.Call) and _loader(up.func) and node in up.args
+            ):
+                return False
+        return stores == 1
 
     def said(node: ast.expr | None) -> object:
         if isinstance(node, ast.Name):
-            if node.id == "__package__":
-                return package
             values = bound.get(node.id, [])
             read = {repr(said(one)) for one in values if _literal(one)}
             literal = values and all(map(_literal, values)) and len(read) == 1
+            if literal and isinstance(values[0], ast.Tuple | ast.List):
+                # A list or a tuple is what it is written as only where nothing changes it.
+                literal = kept(node.id)
             return said(values[0]) if literal else None
+        if isinstance(node, ast.NamedExpr):
+            return said(node.value)
         if isinstance(node, ast.Tuple | ast.List):
             return tuple(said(one) for one in node.elts)
         if isinstance(node, ast.FormattedValue):
@@ -531,33 +597,95 @@ def _by_name(tree: ast.Module, package: str) -> tuple[set[str], set[str]]:
             return "".join(text) if len(text) == len(parts) else None
         return node.value if isinstance(node, ast.Constant) else None
 
-    def written(node: ast.expr | None, seen: frozenset[str] = frozenset()) -> set[str]:
-        """What a name may begin with, as far as it is written in the module."""
+    def picked(
+        node: ast.expr | None, seen: frozenset[str] = frozenset()
+    ) -> set[str] | None:
+        """Every name a key looked up in a table of whole names may be: None for no such lookup."""
+        table: ast.expr | None = None
+        if isinstance(node, ast.Subscript) and not isinstance(node.slice, ast.Slice):
+            table = node.value
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and len(node.args) == 1
+            and not isinstance(node.args[0], ast.Starred)
+            and not node.keywords
+        ):
+            table = node.func.value
+        elif isinstance(node, ast.NamedExpr):
+            return picked(node.value, seen)
+        elif isinstance(node, ast.Name) and node.id not in seen and bound.get(node.id):
+            names: set[str] = set()
+            for one in bound[node.id]:
+                got = picked(one, seen | {node.id})
+                if got is None:
+                    return None
+                names |= got
+            return names
+        if (
+            not isinstance(table, ast.Name)
+            or len(bound.get(table.id, [])) != 1
+            or not kept(table.id)
+        ):
+            return None
+        (written_as,) = bound[table.id]
+        if isinstance(written_as, ast.Dict) and None not in written_as.keys:
+            items = written_as.values
+        elif isinstance(written_as, ast.List | ast.Tuple) and isinstance(
+            node, ast.Subscript
+        ):
+            items = written_as.elts
+        else:
+            return None
+        whole: set[str] = set()
+        for one in items:
+            if not isinstance(one, ast.Constant) or not isinstance(one.value, str):
+                return None
+            whole.add(one.value)
+        return whole
+
+    def doubted(node: ast.expr | None, seen: frozenset[str] = frozenset()) -> bool:
+        """Whether a name may begin with something of Humanize's, as far as it is written.
+
+        `hmz` or `.`, or a key looked up in a name, through any binding, branch, walrus,
+        concatenation, format or a lookup's default.
+        """
         if isinstance(node, ast.Constant):
-            return {node.value} if isinstance(node.value, str) else set()
-        if isinstance(node, ast.Name) and node.id not in seen:
-            begins: set[str] = set()
-            for one in bound.get(node.id, []):
-                begins |= written(one, seen | {node.id})
-            return begins
-        if isinstance(node, ast.JoinedStr):
-            return written(node.values[0], seen) if node.values else set()
-        if isinstance(node, ast.FormattedValue):
-            return written(node.value, seen)
-        if isinstance(node, ast.BinOp):
-            return written(node.left, seen)
-        if isinstance(node, ast.IfExp):
-            return written(node.body, seen) | written(node.orelse, seen)
-        if isinstance(node, ast.BoolOp):
-            begins = set[str]()
-            for one in node.values:
-                begins |= written(one, seen)
-            return begins
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            return (
-                written(node.func.value, seen) if node.func.attr == "format" else set()
+            return isinstance(node.value, str) and node.value.startswith(("hmz", "."))
+        if isinstance(node, ast.Name):
+            return node.id not in seen and any(
+                doubted(one, seen | {node.id}) for one in bound.get(node.id, [])
             )
-        return set()
+        if isinstance(node, ast.Subscript):
+            return isinstance(node.value, ast.Name) or doubted(node.value, seen)
+        if isinstance(node, ast.JoinedStr):
+            return bool(node.values) and doubted(node.values[0], seen)
+        if isinstance(node, ast.FormattedValue | ast.NamedExpr):
+            return doubted(node.value, seen)
+        if isinstance(node, ast.BinOp):
+            return doubted(node.left, seen)
+        if isinstance(node, ast.IfExp):
+            return doubted(node.body, seen) or doubted(node.orelse, seen)
+        if isinstance(node, ast.BoolOp):
+            return any(doubted(one, seen) for one in node.values)
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            return False
+        if node.func.attr == "format":
+            return doubted(node.func.value, seen)
+        if node.func.attr not in {"get", "pop", "setdefault"}:
+            return False
+        # A lookup in a name or in what is doubted, or a lookup's default as written.
+        default = [
+            *node.args[1:2],
+            *(one.value for one in node.keywords if one.arg == "default"),
+        ]
+        receiver = node.func.value
+        return (
+            isinstance(receiver, ast.Name)
+            or doubted(receiver, seen)
+            or any(doubted(one, seen) for one in default)
+        )
 
     named: set[str] = set()
     unread: set[str] = set()
@@ -578,9 +706,18 @@ def _by_name(tree: ast.Module, package: str) -> tuple[set[str], set[str]]:
             zip(spots if builtin else ("name", "package"), node.args, strict=False)
         )
         given |= {one.arg: one.value for one in node.keywords if one.arg}
-        name, level = said(given.get("name")), said(given.get("level")) or 0
+        name = said(given.get("name"))
+        level = said(given["level"]) if "level" in given else 0
         base = package if builtin else said(given.get("package"))
-        if isinstance(name, str) and isinstance(level, int):
+        if (
+            any(isinstance(one, ast.Starred) for one in node.args)
+            or any(one.arg is None for one in node.keywords)
+            or not isinstance(level, int)
+        ):
+            # Unpacked, or of a depth it cannot read: where it goes is a run's to know.
+            unread.add(ast.unparse(node))
+            continue
+        if isinstance(name, str):
             name = "." * level + name
             if name.startswith("."):
                 name = (
@@ -589,7 +726,19 @@ def _by_name(tree: ast.Module, package: str) -> tuple[set[str], set[str]]:
                     else None
                 )
         if not isinstance(name, str):
-            if any(one.startswith(("hmz", ".")) for one in written(given.get("name"))):
+            looked_up = picked(given.get("name"))
+            if (
+                looked_up is not None
+                and set(given) == {"name"}
+                and not any(one.startswith(".") for one in looked_up)
+            ):
+                # A key looked up in a table of whole names, as a lazy front door's
+                # `_WRITTEN` is: each of them.
+                named |= {
+                    one for one in looked_up if _covers("hmz", one) and _is_module(one)
+                }
+            elif level or doubted(given.get("name")):
+                # Relative, and so Humanize's; or begun with Humanize's as written.
                 unread.add(ast.unparse(node))
             continue
         froms = said(given["fromlist"]) if "fromlist" in given else ()
@@ -686,6 +835,31 @@ def test_every_import_by_name_is_read() -> None:
     unread = {module: one for module, one in _read().unread.items() if one}
     assert not unread, (
         f"write these imports by name out, or import the module: {unread}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("table", "read"),
+    [
+        # A lazy front door: a key looked up in its table is each name in it.
+        ('_WRITTEN = {"a": "hmz.rpc", "b": "hmz.trust"}', {"hmz.rpc", "hmz.trust"}),
+        # A table changed after it is written: refused, whatever it held at first.
+        ('_WRITTEN = {"a": "json"}\n_WRITTEN["b"] = "hmz.trust"', None),
+    ],
+)
+def test_a_name_looked_up_in_a_table_is_read_as_each_name_in_it(
+    table: str, read: set[str] | None
+) -> None:
+    """Every name the table holds, or the import refused where the table may change."""
+    module = (
+        f"from importlib import import_module\n{table}\n"
+        "def __getattr__(name):\n"
+        "    where_ = _WRITTEN.get(name)\n"
+        "    return import_module(where_)\n"
+    )
+    named, unread = _by_name(ast.parse(module), "hmz.sdk")
+    assert (named, bool(unread)) == (
+        (read, False) if read is not None else (set(), True)
     )
 
 
