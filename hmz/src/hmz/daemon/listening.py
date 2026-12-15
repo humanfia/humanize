@@ -20,7 +20,7 @@ import threading
 from typing import TYPE_CHECKING, Any, cast
 
 # Imported here, before any listener's thread: two threads importing one module at once deadlock.
-from hmz.coganchor import settings
+from hmz import settings
 from hmz.reach import Backoff, TcpListener
 from hmz.trust import psk
 

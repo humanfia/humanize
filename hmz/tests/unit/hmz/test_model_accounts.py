@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime
+
 import pytest
 
 from hmz.model.accounts import (
@@ -12,6 +14,7 @@ from hmz.model.accounts import (
     asks,
     env,
     name_refused,
+    overdue,
     written,
 )
 
@@ -62,3 +65,25 @@ def test_a_name_that_is_one_plain_path_component_is_a_name(name: str) -> None:
 @pytest.mark.parametrize("name", ["", "..", ".hidden", "team/a", "a b", "-x"])
 def test_a_name_that_is_not_says_why(name: str) -> None:
     assert "is not a valid account name" in name_refused(name)
+
+
+def _stamp(when: datetime.datetime) -> str:
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@pytest.mark.parametrize(
+    ("ago", "due"),
+    [
+        (datetime.timedelta(days=6), False),
+        (datetime.timedelta(days=8), True),
+    ],
+)
+def test_a_moment_as_asked_is_overdue_after_a_week(
+    ago: datetime.timedelta, due: bool
+) -> None:
+    assert overdue(_stamp(datetime.datetime.now(datetime.UTC) - ago)) is due
+
+
+@pytest.mark.parametrize("when", ["", "yesterday"])
+def test_never_or_an_unreadable_moment_is_overdue(when: str) -> None:
+    assert overdue(when)

@@ -339,7 +339,7 @@ def _no(
 
 def _user() -> str:
     """Who is at this end, which a frontend is named for until it says otherwise."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     said = settings.text("name")
     if said:

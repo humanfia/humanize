@@ -15,6 +15,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+// The integration tests' helper, for the programs a test writes and runs at once.
+#[path = "../../../tests/common/mod.rs"]
+mod common;
 use super::remote::{Feed, Running, exchanged, request, status};
 use super::*;
 use crate::client::Event;
@@ -1182,12 +1185,10 @@ fn parse_target_path_accepts_structured_and_plain_outputs() {
 fn path_of_script_strips_motd_and_reports_a_broken_login_shell() {
     let dir = tempfile::tempdir().unwrap();
     let noisy_shell = dir.path().join("noisy-sh");
-    fs::write(
+    common::write_executable(
         &noisy_shell,
         "#!/bin/sh\necho 'Welcome to HPC MOTD'\nexport PATH=\"/opt/nvm/bin:$HOME/.local/bin:/usr/bin:/bin\"\nshift\nexec /bin/sh -c \"$1\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&noisy_shell, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let out = std::process::Command::new("/bin/sh")
         .args(["-c", PATH_OF, "humanize"])
@@ -1210,8 +1211,7 @@ fn path_of_script_strips_motd_and_reports_a_broken_login_shell() {
 
     // A failed login must reach the caller's fallback and stay out of its success cache.
     let failing_shell = dir.path().join("bad-sh");
-    fs::write(&failing_shell, "#!/bin/sh\necho broken >&2\nexit 1\n").unwrap();
-    fs::set_permissions(&failing_shell, fs::Permissions::from_mode(0o755)).unwrap();
+    common::write_executable(&failing_shell, "#!/bin/sh\necho broken >&2\nexit 1\n");
     let out = std::process::Command::new("/bin/sh")
         .args(["-c", PATH_OF, "humanize"])
         .env("SHELL", &failing_shell)

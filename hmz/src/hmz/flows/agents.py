@@ -56,7 +56,7 @@ from .engine import registered
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
 
-    from hmz.coganchor.faking import ReflectiveTool
+    from hmz.model.reflective import ReflectiveTool
 
     from .asking import Block
     from .envs import Env, Machine

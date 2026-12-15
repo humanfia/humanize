@@ -12233,7 +12233,7 @@ _MODE, _ROUTES, _SECRET = "mode", "routes", "secret"
 
 def _aliases() -> list[str]:
     """Every host of the ssh config, or none where it cannot be read."""
-    from hmz.coganchor.machines import sshconfig
+    from hmz.reach import sshconfig
 
     try:
         return sshconfig.aliases()

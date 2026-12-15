@@ -467,7 +467,7 @@ def _named(name: str, kind: str) -> str:
     """What a frontend is called: its name, or whoever is at this end and its kind."""
     if name:
         return name
-    from hmz.coganchor import settings
+    from hmz import settings
 
     user = settings.text("name")
     if not user:

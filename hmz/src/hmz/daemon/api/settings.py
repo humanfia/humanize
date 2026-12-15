@@ -48,7 +48,7 @@ def read(hmz: Any) -> dict[str, Any]:
       `details`, `harness_sessions`, `every_epic`, `reports`, `notifications`, `look`,
       `flows`, `backup`, `listen` and `ice_servers`, with nothing signed in.
     """
-    from hmz.coganchor import settings as kept
+    from hmz import settings as kept
     from hmz.runtime.kept import written
 
     settings, held = hmz.settings, kept.read()
@@ -106,7 +106,7 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         side or a listener that is not one, a backup target that is not one, or a credential
         still struck.
     """
-    from hmz.coganchor import settings as kept
+    from hmz import settings as kept
     from hmz.runtime.doing.hosting import assistant
 
     # All of it read before any of it is written: a request refused changes nothing.
@@ -182,7 +182,7 @@ def listening(held: Mapping[str, Any]) -> list[str]:
     """The listeners one reading of the settings file names, as it names them.
 
     Args:
-      held: The file, as `hmz.coganchor.settings.read` reads it.
+      held: The file, as `hmz.settings.read` reads it.
     """
     said: object = held.get("listen")
     if not isinstance(said, list):
@@ -194,7 +194,7 @@ def looks(held: Mapping[str, Any]) -> dict[str, str]:
     """How the terminal interface looks, as one reading of the settings file keeps it.
 
     Args:
-      held: The file, as `hmz.coganchor.settings.read` reads it.
+      held: The file, as `hmz.settings.read` reads it.
 
     Returns:
       `theme`, "" where none is kept; `appearance`, `auto` where none is kept or what is

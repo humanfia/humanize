@@ -45,7 +45,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
 
 def listens(*specs: str) -> None:
     """Writes the setting `listen`."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     settings.changes(lambda held: held.__setitem__("listen", list(specs)))
 

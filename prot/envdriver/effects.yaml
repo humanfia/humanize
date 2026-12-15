@@ -39,6 +39,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
   create:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: check's ssh ControlPath directory, mode 0700
+    - ${TMPDIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same, where XDG_RUNTIME_DIR is not set
     - /tmp/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same, where XDG_RUNTIME_DIR leaves too short a socket path
     - ${XDG_RUNTIME_DIR}/hmz/  # the machine directory, mode 0700, where missing
     - ${TMPDIR}/hmz-{uid}/

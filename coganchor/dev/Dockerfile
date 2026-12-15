@@ -1,4 +1,4 @@
-# The Linux machine coganchor's port is tested on from a Mac: Rust, uv and Python 3.12, and
+# The Linux machine coganchor's port is tested on from a Mac: Rust, uv and Python 3.13, and
 # zig for the static musl builds. Run through linux-test.sh, which mounts the checkout at /src.
 FROM rust:1-bookworm
 
@@ -8,12 +8,12 @@ RUN apt-get update \
 
 # uv, which brings the Python the tests run under.
 COPY --from=ghcr.io/astral-sh/uv:0.12 /uv /uvx /usr/local/bin/
-ENV UV_PYTHON=3.12 \
+ENV UV_PYTHON=3.13 \
     UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/venv \
     CARGO_TARGET_DIR=/target \
     PATH=/venv/bin:$PATH
-RUN uv python install 3.12
+RUN uv python install 3.13
 
 RUN rustup component add clippy rustfmt \
  && rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
