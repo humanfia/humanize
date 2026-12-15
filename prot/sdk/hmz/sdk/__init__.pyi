@@ -13,8 +13,8 @@ given: where that is not installed, giving one raises `RuntimeError` saying so.
 Importing `hmz.sdk` imports no other `hmz` module, and an offered name imports only
 what it needs. A name not in `__all__` raises
 `AttributeError("module 'hmz.sdk' has no attribute '<name>'")`. `from hmz.sdk import
-fakes` works and always gives the same module object; `import hmz.sdk.fakes` raises
-`ModuleNotFoundError`.
+fakes` works and always gives the same module object, whether or not the daemon of hmz
+is installed; `import hmz.sdk.fakes` raises `ModuleNotFoundError`.
 
 The `@type_check_only` classes are returned types: not importable, and only the members
 stated here are part of the API.

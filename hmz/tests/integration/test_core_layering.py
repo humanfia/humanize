@@ -290,6 +290,8 @@ HANDOFFS: frozenset[tuple[str, str]] = frozenset(
         ("hmz.sdk.running", "hmz.daemon.faking"),
         # A flow made in this process: where it was loaded from, and the entry point it is.
         ("hmz.sdk.running", "hmz.runtime.flowing.loading"),
+        # `fakes`: the drivers a flow is tested on, and running it on them.
+        ("hmz.sdk.faking", "hmz.runtime.doing.faking"),
     }
 )
 
@@ -322,17 +324,6 @@ EDGES: dict[str, set[str]] = {
     },
     # The p2p carrier a route is dialled over, which ships with the network connectors.
     "hmz.reach.daemons": {"hmz.p2p"},
-    "hmz.sdk": {
-        # A role given as a driver object: the drivers; and `fakes`, the drivers a flow is
-        # tested on, and the pools they are handed in.
-        "hmz.runtime.flowing",
-        "hmz.runtime.flowing.fakes",
-        "hmz.runtime.flowing.pooling",
-        # `fakes.run_fake`, handed a module or refused: the flow loaded out of a module, and
-        # checked as the engine checks one.
-        "hmz.runtime.flowing.engine",
-        "hmz.runtime.flowing.loading",
-    },
     "hmz.tui": {
         # The CLIs and how each is driven, for the pickers of agents and accounts: `backends`,
         # `AgentBase`, `driver`, how its accounts are made, and which other CLIs an account

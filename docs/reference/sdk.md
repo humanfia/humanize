@@ -476,7 +476,7 @@ Access via `Hmz().backups`. The daemon does every backup and fetch. See [Back up
 
 ## fakes {#fakes}
 
-In-memory drivers for testing flows without real agents. See [Test a flow](/builder/testing).
+In-memory drivers for testing flows without real agents. See [Test a flow](/builder/testing). They ship with the daemon of hmz: without it, `from hmz.sdk import fakes` still works, and looking up any of its names raises `RuntimeError` saying to install it.
 
 ```python
 async def run_fake(

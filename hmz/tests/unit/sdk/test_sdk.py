@@ -6,8 +6,6 @@ import pytest
 
 import hmz.model
 import hmz.model.asks
-import hmz.runtime
-import hmz.runtime.flowing.fakes
 import hmz.sdk
 import hmz.sdk.accounts
 import hmz.sdk.envdrivers
@@ -58,7 +56,7 @@ def test_all_is_exactly_the_thirteen_names() -> None:
     ]
 
 
-def test_fakes_is_one_module_offering_the_runtimes_drivers() -> None:
+def test_fakes_is_one_module_offering_the_nine_names() -> None:
     fakes = hmz.sdk.fakes
     assert fakes is hmz.sdk.fakes
     assert sorted(fakes.__all__) == [
@@ -72,7 +70,6 @@ def test_fakes_is_one_module_offering_the_runtimes_drivers() -> None:
         "Reply",
         "run_fake",
     ]
-    assert fakes.FakeAgentDriver is hmz.runtime.flowing.fakes.FakeAgentDriver
 
 
 def test_fakes_is_reached_as_a_name_and_not_as_a_module() -> None:
