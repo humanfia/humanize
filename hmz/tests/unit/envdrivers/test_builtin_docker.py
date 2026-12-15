@@ -16,7 +16,7 @@ from typing import Any
 import pydantic
 import pytest
 
-import hmz
+import hmz.places
 from hmz.coganchor import machines
 from hmz.coganchor.machines import Allocation, docker, store
 from hmz.coganchor.transport import Endpoint
@@ -49,8 +49,7 @@ def _listing(devices: Any, kind: str = "") -> tuple[str, ...]:
 @pytest.fixture(autouse=True)
 def _here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Lock files under the test's own directory; endpoints read as written."""
-    monkeypatch.setattr(hmz, "machine", lambda: tmp_path / "machine")
-    monkeypatch.setattr(hmz, "state", lambda: tmp_path / "state")
+    monkeypatch.setattr(hmz.places, "machine", lambda: tmp_path / "machine")
     (tmp_path / "machine").mkdir()
 
     def daemon_of(endpoint: str, tls_dir: str = "") -> Endpoint:

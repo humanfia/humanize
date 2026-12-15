@@ -459,7 +459,7 @@ class Conversations:
     @functools.cached_property
     def at(self) -> Path:
         """`<data>/ai/<machine>/`, which holds them, and is the workspace of a `daemon` scope."""
-        from hmz import data
+        from hmz.places import data
         from hmz.trust.machine import machine_id
 
         return data() / "ai" / machine_id()

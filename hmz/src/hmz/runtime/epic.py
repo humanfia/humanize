@@ -77,7 +77,6 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
-from hmz import data
 from hmz.coganchor import backends
 from hmz.model.epics import (
     CHAT,
@@ -89,6 +88,7 @@ from hmz.model.epics import (
     Ran,
     Session,
 )
+from hmz.places import data
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence

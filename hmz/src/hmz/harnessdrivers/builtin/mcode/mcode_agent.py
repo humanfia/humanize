@@ -709,7 +709,7 @@ class MiniMaxCodeAgent(AgentBase):
         """
         keeps = self.keeps
         if keeps is None:
-            from hmz import machine
+            from hmz.places import machine
 
             return machine() / _COMMAND
         return keeps / _COMMAND

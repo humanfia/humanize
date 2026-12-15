@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cli, data
+from hmz import cli
+from hmz.places import data
 from hmz.sdk import EnvDrivers
 from tests.integration.doubles_daemon import hosting, project
 

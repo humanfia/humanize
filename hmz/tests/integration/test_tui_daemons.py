@@ -25,9 +25,10 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 from textual.widgets import OptionList
 
-from hmz import config, where
+from hmz import where
 from hmz.coganchor.machines import sshconfig
 from hmz.model import machines
+from hmz.places import config
 from hmz.reach import link
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic

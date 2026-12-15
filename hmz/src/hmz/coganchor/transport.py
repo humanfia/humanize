@@ -281,7 +281,7 @@ def _ssh_shim(options: Sequence[tuple[str, str]]) -> str:
     Raises:
       OSError: If it cannot be written.
     """
-    from hmz import machine
+    from hmz.places import machine
 
     flags = " ".join(shlex.quote(flag) for flag in ssh_flags(options))
     at = machine() / "docker-ssh" / hashlib.sha256(flags.encode()).hexdigest()[:16]

@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cli, machine
+from hmz import cli
 from hmz.model.figures import money
+from hmz.places import machine
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
 from tests.integration.doubles_core import AGENT, MODEL, install, started

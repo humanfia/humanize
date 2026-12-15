@@ -454,7 +454,7 @@ class Flowverses:
         if one.name == USER:
             from pathlib import Path
 
-            from hmz import data
+            from hmz.places import data
 
             home = Path("~").expanduser()
             return f"your own flows in {tilded(data() / FLOWS, home)}"
