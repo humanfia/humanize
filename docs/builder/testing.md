@@ -265,7 +265,7 @@ See [Hooks](/builder/hooks) and [Tools the agent can call](/builder/tools) for m
 
 ## Fake an environment
 
-`FakeEnvDriver(files=None, *, run=None, ...)` holds a working directory in a dictionary. Reads, writes, listings, worktrees, temporary clones, scratch directories, and snapshots operate on copies of that dictionary.
+`FakeEnvDriver(files=None, *, run=None, ...)` holds a working directory in a dictionary. Reads, writes, listings, worktrees, temporary clones, scratch directories, and snapshots operate on copies of that dictionary. A path under `~` is under `/home` on the fake machine, the same for every environment on it, and a relative path stays inside the environment's workspace, as on a real machine.
 
 Pass `run` to script command execution:
 

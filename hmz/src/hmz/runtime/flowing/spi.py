@@ -1177,6 +1177,13 @@ class EnvDriver(Protocol):
         """
         ...
 
+    async def released(self) -> None:
+        """The flow let go of it: what is held open for it alone is let go of.
+
+        It may still be used, and holds again what it needs; its commands go on.
+        """
+        ...
+
     async def close(self) -> None:
         """Lets go of the machine: connections, and processes still running. Idempotent.
 
