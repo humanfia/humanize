@@ -63,7 +63,7 @@ hmz chat say --json "$id" "And how is it tested?" | jq -r .answer
 | `hmz chat list` | List this directory's chats, newest first: id, state, title. |
 | `hmz chat show CHAT` | Print one chat. `--json` gives its `state` for a script to poll. |
 | `hmz chat stop CHAT` | Stop the turn a chat is taking. |
-| `hmz chat rename`, `fork`, `archive`, `unarchive`, `delete` | Manage a chat without taking a turn. See [Organise chats](/user/manage-chats). |
+| `hmz chat rename`, `fork`, `archive`, `unarchive`, `rm` | Manage a chat without taking a turn. See [Organise chats](/user/manage-chats). |
 
 | Option of `start` and `say` | What it does |
 | --- | --- |

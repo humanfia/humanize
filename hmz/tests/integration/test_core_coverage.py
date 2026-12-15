@@ -57,7 +57,7 @@ UNTYPED = {
         "ends never has open"
     ),
     "hosts.env.read": (
-        "`hmz env cat` reads the same file through `env.read`, which also reads it whole "
+        "`hmz env read` reads the same file through `env.read`, which also reads it whole "
         "against the etag it was first read with"
     ),
     "hosts.env.write": (

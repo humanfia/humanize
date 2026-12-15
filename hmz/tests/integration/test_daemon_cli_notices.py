@@ -201,7 +201,7 @@ def test_ai_chan_is_talked_to_renamed_and_forgotten(
     (config() / "settings.toml").write_text(QUIET + 'sandbox = {backend = "bwrap"}\n')
     assert _said(capsys, "ai", "list") == {"conversations": []}
 
-    made = _said(capsys, "ai", "new", "hello there", "--nous", AGENT, "--wait")
+    made = _said(capsys, "ai", "start", "hello there", "--nous", AGENT, "--wait")
     assert made["id"] == 1
     assert made["slot"].startswith("ai:")
     # Briefed with what she was made with, which the stand-in did, and her turn over.
@@ -232,9 +232,9 @@ def test_ai_chan_is_talked_to_renamed_and_forgotten(
     )
 
     # Asked of nobody under `--json`, and so not forgotten until told to.
-    assert cli.main(["ai", "forget", "1", "--json"]) == 1
+    assert cli.main(["ai", "rm", "1", "--json"]) == 1
     assert "`-y`" in json.loads(capsys.readouterr().out)["error"]["message"]
-    assert _said(capsys, "ai", "forget", "1", "--yes") == {"id": 1}
+    assert _said(capsys, "ai", "rm", "1", "--yes") == {"id": 1}
     assert _said(capsys, "ai", "list") == {"conversations": []}
     assert cli.main(["ai", "say", "1", "anyone?"]) == 1
     assert capsys.readouterr().err == "hmz ai say: There is no Ai-chan #1.\n"

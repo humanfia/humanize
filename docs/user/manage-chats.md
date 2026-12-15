@@ -169,12 +169,12 @@ hmz chat rename 20261121T041901.042Z-f214a8 "Discount codes"
 | `archive CHAT` | Removes the chat from the lists. | The chat's line. |
 | `unarchive CHAT` | Restores an archived chat. | The chat's line. |
 | `backup CHAT` | Backs the chat up to its backup targets, or to each `--to TARGET`. | The targets. |
-| `delete CHAT` | Permanently deletes the chat after asking `[y/N]`. | Nothing. |
-| `delete CHAT --yes` | Deletes the chat without asking. | Nothing. |
+| `rm CHAT` | Permanently deletes the chat after asking `[y/N]`. | Nothing. |
+| `rm CHAT --yes` | Deletes the chat without asking. | Nothing. |
 | `harness list` | Lists the sessions a harness ran on its own in this directory. | One line per session. |
 | `harness adopt HARNESS SESSION` | Continues a harness session in a new chat. | The new chat's ID. |
 
-Add `--json` to any command to print one JSON document instead. Without `--yes`, `delete` prompts only in an interactive terminal; in a script, it deletes nothing and exits with status 1. To continue a chat by ID, run `hmz chat say` (see [Chat with an agent](/user/chat)).
+Add `--json` to any command to print one JSON document instead. Without `--yes`, `rm` prompts only in an interactive terminal; in a script, it deletes nothing and exits with status 1. To continue a chat by ID, run `hmz chat say` (see [Chat with an agent](/user/chat)).
 
 ## Good to know
 

@@ -1081,7 +1081,7 @@ COMMANDS = (
                 run=_unarchive,
             ),
             Command(
-                "delete",
+                "rm",
                 "permanently delete a chat and its harness sessions",
                 says="Asks before deleting unless `--yes` is given; without a "
                 "terminal on standard input it deletes nothing without "
@@ -1089,11 +1089,11 @@ COMMANDS = (
                 args=(_CHAT, YES),
                 examples=(
                     Example(
-                        f"hmz chat delete {_ID}",
+                        f"hmz chat rm {_ID}",
                         "delete a chat after confirming at the terminal",
                     ),
                     Example(
-                        'hmz chat delete --yes "$id"',
+                        'hmz chat rm --yes "$id"',
                         "delete a chat from a script without being asked",
                     ),
                 ),

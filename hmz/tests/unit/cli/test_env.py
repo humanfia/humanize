@@ -175,12 +175,12 @@ def test_a_file_is_printed_as_it_is_or_described(
         data=b"h\xffi\n", size=4, mtime=1.5, etag="e1", eof=True
     )
 
-    assert main(["env", "cat", "a.bin"]) == 0
+    assert main(["env", "read", "a.bin"]) == 0
     assert capsysbinary.readouterr().out == b"h\xffi\n"
     env.files.read.assert_called_once_with("a.bin", offset=None, length=None)
 
     assert (
-        main(["env", "cat", "a.bin", "--offset", "1", "--length", "2", "--json"]) == 0
+        main(["env", "read", "a.bin", "--offset", "1", "--length", "2", "--json"]) == 0
     )
     assert json.loads(capsysbinary.readouterr().out) == {
         "path": "a.bin",

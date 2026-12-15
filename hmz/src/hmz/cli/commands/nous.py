@@ -363,7 +363,7 @@ COMMANDS = (
                 prints="The line `Saved.`.",
                 output=NOUS,
                 methods=("nous.list", "nous.set"),
-                see=("nous list", "nous clear"),
+                see=("nous list", "nous rm"),
                 run=_set,
                 several=True,
             ),
@@ -389,16 +389,14 @@ COMMANDS = (
                 run=_rename,
             ),
             Command(
-                "clear",
+                "rm",
                 "forget what is written of a nous",
                 says="Removes the tries, limit and graph written of a nous; a "
                 "virtual nous is removed whole. A nous that another nous "
                 "names in its graph is refused.",
                 args=(_NAME,),
                 examples=(
-                    Example(
-                        "hmz nous clear careful", "remove the virtual nous `careful`"
-                    ),
+                    Example("hmz nous rm careful", "remove the virtual nous `careful`"),
                 ),
                 prints="The line `Removed`.",
                 output=NOUS,
