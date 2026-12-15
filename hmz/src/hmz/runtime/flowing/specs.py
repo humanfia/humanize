@@ -19,7 +19,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from hmz.model import AgentSpecError, EnvSpecError, flag_items
-from hmz.model.kinds import EnvDriverKind, HarnessKind
+from hmz.model.kinds import EnvDriverKind, HarnessKind, where
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -33,7 +33,6 @@ __all__ = [
     "parse_agents",
     "parse_envs",
     "spelled",
-    "where",
 ]
 
 
@@ -364,23 +363,6 @@ def _workdir_of(driver: str, provider: str) -> str | None:
     if not saved:
         return None
     return saved if saved.startswith("/") else f"/{saved}"
-
-
-def where(driver: str, provider: str, workdir: str | PurePosixPath = "") -> str:
-    """Where an environment is, as `-e` spells it after `<role>=`.
-
-    Args:
-      driver: Which kind of machine.
-      provider: Which one: a saved runtime's name, an ssh host in brackets, or "" for this
-        machine.
-      workdir: The directory there -- absolute, or `~/...` --, or "" for none written.
-
-    Returns:
-      `<driver>[@<provider>][/<workdir>]`.
-    """
-    named = f"@{provider}" if provider else ""
-    at = str(workdir).lstrip("/")
-    return f"{driver}{named}/{at}" if workdir else f"{driver}{named}"
 
 
 def spelled(driver: str, provider: str, workdir: str | PurePosixPath = "") -> str:

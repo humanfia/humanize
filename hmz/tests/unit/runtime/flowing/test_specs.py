@@ -20,7 +20,6 @@ from hmz.runtime.flowing.specs import (
     parse_agents,
     parse_envs,
     spelled,
-    where,
 )
 
 
@@ -249,19 +248,6 @@ def test_parse_envs_refuses_an_empty_item(saved: Saved) -> None:
     del saved
     with pytest.raises(EnvSpecError, match="empty"):
         parse_envs([""])
-
-
-@pytest.mark.parametrize(
-    ("args", "expected"),
-    [
-        (("local", "", "/x"), "local/x"),
-        (("ssh", "[h]", "~/r"), "ssh@[h]/~/r"),
-        (("docker", "box", ""), "docker@box"),
-        (("docker", "", ""), "docker"),
-    ],
-)
-def test_where_spells_a_place(args: tuple[str, str, str], expected: str) -> None:
-    assert where(*args) == expected
 
 
 def test_spelled_is_where_as_the_store_respells_it(saved: Saved) -> None:
