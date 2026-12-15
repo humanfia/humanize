@@ -5748,7 +5748,7 @@
     {
       "name": "flows.backends",
       "summary": "The CLIs installed, their accounts and models.",
-      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be picked as a fallback unasked in workspace (the user's home where absent; never litellm; dsh only once its local account there is configured); installable; adding {cli: what is missing and the command that adds it} for every CLI hmz drives; and envs (env kinds, `local` first).",
+      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be picked as a fallback unasked in workspace (the user's home where absent; never litellm; dsh only once its local account there is configured); installable; adding {cli: what is missing and the command that adds it} for every CLI hmz drives; and envs (env kinds, `local` first). Every CLI clis or installable names is one a harness driver here drives, ACP for one added by hand. swarms: the unique canonical CLI names in clis or installable whose turns can run wide, as a fleet, in harness listing order, those with no models listed included.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5766,13 +5766,21 @@
             "clis",
             "installable",
             "adding",
-            "envs"
+            "envs",
+            "swarms"
           ],
           "properties": {
             "clis": {},
             "installable": {},
             "adding": {},
-            "envs": {}
+            "envs": {},
+            "swarms": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
           }
         }
       },

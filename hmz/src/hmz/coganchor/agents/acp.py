@@ -1381,7 +1381,7 @@ class AcpAgent(AgentBase):
         given = tuple(getattr(self.config, "command", ()) or ())
         if given:
             return given
-        found = backends.speaking().get(self.backend)
+        found = backends.unclaimed().get(self.backend)
         if not found:
             raise ValueError(
                 f"{self.backend}: no command to start it with; the accounts page of "

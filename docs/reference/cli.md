@@ -3243,6 +3243,7 @@ Under Installed, one line per harness, account and model, written as `-a` takes 
 | `installable` | `object` | The harnesses that can be installed, by name, each a list of models with `name` and `efforts`. |
 | `adding` | `object` | Every harness hmz drives, by name, to what is missing for it and the command that adds it. |
 | `envs` | `list` | The env drivers an environment can be put on, as `-e` writes each. |
+| `swarms` | `list` | The harnesses, installed or not, whose turns can run wide, as a fleet. |
 
 ### hmz flows check
 

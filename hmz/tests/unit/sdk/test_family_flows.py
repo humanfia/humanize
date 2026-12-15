@@ -231,6 +231,7 @@ def test_the_backends_are_each_harness_with_its_accounts_and_models(
         },
         "installable": {"codex": [{"name": "gpt", "efforts": []}]},
         "envs": ["local", "ssh"],
+        "swarms": ["codex"],
     }
 
     backends = Flows(client).backends()
@@ -243,6 +244,7 @@ def test_the_backends_are_each_harness_with_its_accounts_and_models(
     }
     assert backends.installable == {"codex": (Model("gpt", ()),)}
     assert backends.envs == ("local", "ssh")
+    assert backends.swarms == ("codex",)
     client.call.assert_called_once_with("flows.backends", {}, idem=None, seconds=None)
 
 

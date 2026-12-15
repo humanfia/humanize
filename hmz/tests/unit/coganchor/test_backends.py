@@ -614,6 +614,49 @@ def test_remember_makes_a_backend_of_an_added_cli() -> None:
     assert backends.read("my-agent/whatever")[1] == added
 
 
+def test_a_cli_added_under_a_name_a_harness_driver_claims_is_that_drivers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor import harnessed
+
+    def driver(id_: str, *aliases: str) -> harnessed.Described:
+        return harnessed.Described(
+            id=id_,
+            name=id_,
+            description="",
+            aliases=aliases,
+            agent_mixins=(),
+            reflective=frozenset(),
+            environment=False,
+            origin="local",
+            at=Path(id_),
+        )
+
+    added = ("mine", "aliased", "profiled", "broken", "broken-alias")
+    settings.changes(lambda held: held.update(clis={one: [one] for one in added}))
+    # A driver answering to `aliased`, whose profile answers to `profiled` as well, and one
+    # called `broken`, answering to `broken-alias`, that will not load.
+    monkeypatch.setattr(
+        backends, "harnesses", lambda: (_profile(aliases=("x", "aliased", "profiled")),)
+    )
+    monkeypatch.setattr(
+        harnessed,
+        "described",
+        lambda: {
+            "x": driver("x", "aliased"),
+            "broken": driver("broken", "broken-alias"),
+        },
+    )
+
+    assert backends.unclaimed() == {"mine": ("mine",)}
+    assert [one.name for one in backends.profiles()] == ["x", "mine"]
+    # Kept for wherever no driver claims them, and none of those names added again.
+    assert set(backends.speaking()) == set(added)
+    for claimed in ("aliased", "profiled", "broken", "broken-alias"):
+        with pytest.raises(ValueError, match="already a backend"):
+            backends.remember("", [claimed])
+
+
 @pytest.mark.parametrize(
     ("name", "command", "why"),
     [

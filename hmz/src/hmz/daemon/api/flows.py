@@ -388,16 +388,22 @@ def _backends_of(hmz: Any, here: Any) -> dict[str, Any]:
         }
 
     installable = hmz.installable()
+    clis = {cli: held(cli) for cli in hmz.installed()}
+    profiles = hmz.backends()
     return {
-        "clis": {cli: held(cli) for cli in hmz.installed()},
+        "clis": clis,
         "installable": {
             cli: [{"name": one.name, "efforts": list(one.efforts)} for one in found]
             for cli, found in installable.items()
         },
-        "adding": {
-            profile.name: hmz.adding(profile.name) for profile in hmz.backends()
-        },
+        "adding": {profile.name: hmz.adding(profile.name) for profile in profiles},
         "envs": hmz.runtimes.kinds(),
+        # Whose turns run wide: of every model and account alike, so said once per CLI.
+        "swarms": [
+            one.name
+            for one in profiles
+            if one.swarms and (one.name in clis or one.name in installable)
+        ],
     }
 
 
