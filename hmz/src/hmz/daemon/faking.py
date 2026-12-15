@@ -105,51 +105,75 @@ class _Place:
         """Holds the place for one more private daemon, making it for the first.
 
         The home made holds a copy of the settings file, and the user's own flows where they
-        are: a link, which a flow named `@user/...` is found through as it is outside.
+        are: a link, which a flow named `@user/...` is found through as it is outside. A home
+        that could not be made whole and put in the process's places is removed, the process's
+        own put back, and held by nobody: the next private daemon makes it again rather than
+        going on in the process's own place, where tearing it down would remove this machine's
+        daemon's socket.
+
+        Raises:
+          OSError: If it could not be made.
         """
         from hmz import places
 
         with self._lock:
-            self._holding += 1
-            if self._holding > 1:
+            if self._holding:
+                self._holding += 1
                 return
+            was, tempdir = os.environ.get("TMPDIR"), tempfile.tempdir
             made = Path(tempfile.mkdtemp(prefix="hmz."))
-            flows = places.data() / "flows"
-            for kind in _HOMES:
-                (made / kind).mkdir(mode=0o700)
-            (made / "tmp").mkdir()
-            settings = places.config() / "settings.toml"
-            if settings.is_file():
-                shutil.copyfile(settings, made / "config" / settings.name)
-            if flows.is_dir():
-                (made / "data" / "flows").symlink_to(flows)
-            self._made = made
-            self._was = os.environ.get("TMPDIR")
-            self._tempdir = tempfile.tempdir
-            places._INSTEAD |= {kind: made / kind for kind in _HOMES}  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-            # The original temporary directory still holds the user's
-            # machine store when another process runs without a login.
-            places._INSTEAD["host_tmp"] = made.parent  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-            os.environ["TMPDIR"] = str(made / "tmp")
-            tempfile.tempdir = str(made / "tmp")
+            try:
+                flows = places.data() / "flows"
+                for kind in _HOMES:
+                    (made / kind).mkdir(mode=0o700)
+                (made / "tmp").mkdir()
+                settings = places.config() / "settings.toml"
+                if settings.is_file():
+                    shutil.copyfile(settings, made / "config" / settings.name)
+                if flows.is_dir():
+                    (made / "data" / "flows").symlink_to(flows)
+                places._INSTEAD |= {kind: made / kind for kind in _HOMES}  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+                # The original temporary directory still holds the user's
+                # machine store when another process runs without a login.
+                places._INSTEAD["host_tmp"] = made.parent  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+                os.environ["TMPDIR"] = str(made / "tmp")
+                tempfile.tempdir = str(made / "tmp")
+            except BaseException:
+                _put_back(was, tempdir)
+                shutil.rmtree(made, ignore_errors=True)
+                raise
+            self._made, self._was, self._tempdir = made, was, tempdir
+            self._holding = 1
 
     def leaves(self) -> None:
         """Lets go of the place for one private daemon, removing it after the last."""
-        from hmz import places
-
         with self._lock:
             self._holding -= 1
             if self._holding or self._made is None:
                 return
             made, self._made = self._made, None
-            if self._was is None:
-                os.environ.pop("TMPDIR", None)
-            else:
-                os.environ["TMPDIR"] = self._was
-            places._INSTEAD.clear()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-            tempfile.tempdir = self._tempdir
+            _put_back(self._was, self._tempdir)
         with contextlib.suppress(OSError):
             shutil.rmtree(made, ignore_errors=True)
+
+
+def _put_back(was: str | None, tempdir: str | None) -> None:
+    """Puts the process's own places back, where a private daemon's home had stood for them.
+
+    Args:
+      was: The process's `TMPDIR`, or None for none.
+      tempdir: What :data:`tempfile.tempdir` was.
+    """
+    from hmz import places
+
+    places._INSTEAD.clear()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    tempfile.tempdir = tempdir
+    if os.environ.get("TMPDIR") == was:
+        return
+    if was is None:
+        os.environ.pop("TMPDIR", None)
+    else:
+        os.environ["TMPDIR"] = was
 
 
 _PLACE = _Place()

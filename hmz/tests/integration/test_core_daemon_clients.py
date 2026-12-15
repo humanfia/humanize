@@ -8,6 +8,7 @@ which leaves nothing behind in this machine's daemon directory and goes as the e
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -79,6 +80,43 @@ async def faked(task, *, agents, envs, params, ctx):
     if said == "break":
         raise KeyError(said)
     return Made(said)
+"""
+
+
+#: A private daemon whose home could not be made whole, and the next one, in a process of
+#: their own: where private daemons keep their home is the process's to say.
+HOMES = """
+import errno
+import json
+import shutil
+
+from hmz import places
+from hmz.daemon.faking import Fakes
+
+own = places.machine()
+copying = shutil.copyfile
+
+
+def full(*_):
+    raise OSError(errno.ENOSPC, "No space left on device")
+
+
+shutil.copyfile = full
+refused = ""
+first = Fakes()
+try:
+    first.paired()
+except OSError as why:
+    refused = str(why)
+first.close()
+shutil.copyfile = copying
+second = Fakes()
+pipe = second.paired()
+held = places.machine()
+pipe.close()
+second.close()
+print(json.dumps({"refused": refused, "own": str(own), "held": str(held),
+                  "after": str(places.machine())}))
 """
 
 
@@ -244,6 +282,32 @@ async def test_run_fake_runs_through_a_private_daemon_that_leaves_nothing_behind
     assert not (machine / where.SOCKET).exists()
     assert _temporaries() == before
     assert Hmz(project).epics.all() == []
+
+
+def test_a_private_daemon_whose_home_was_not_made_whole_leaves_the_next_one_its_own() -> (
+    None
+):
+    where.at()
+    before = _temporaries()
+
+    ran = subprocess.run(
+        [sys.executable, "-c", HOMES],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert ran.returncode == 0, ran.stderr
+    said = json.loads(ran.stdout)
+    assert "No space left on device" in said["refused"]
+    # Torn down in the process's own machine directory, a private daemon would take this
+    # machine's daemon's socket and record with it.
+    assert said["held"] != said["own"]
+    assert said["after"] == said["own"]
+    # Neither home is left: the one not made whole, nor the one made and torn down.
+    assert _temporaries() == before
 
 
 #: A flow whose one role asks for a mixin not every CLI serves, and whose params are typed.
