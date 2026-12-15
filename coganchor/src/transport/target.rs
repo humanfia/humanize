@@ -344,7 +344,7 @@ impl fmt::Display for Endpoint {
 
 /// What `ssh` is told for a target's options, in the order written: `-F FILE` for `F`, and
 /// `-o KEYWORD=VALUE` for the rest, a value holding whitespace in double quotes. Port of
-/// `transport.ssh_flags`.
+/// `reach.ssh.flags`.
 pub fn ssh_flags(options: &[(String, String)]) -> Vec<String> {
     let mut flags = Vec::new();
     for (key, value) in options {

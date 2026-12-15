@@ -201,6 +201,7 @@ starting itself and is not an interface.
 	(Landlock, or bubblewrap, on Linux; Seatbelt on macOS), its scratch as
 	*TMPDIR*, *TMP* and *TEMP* and, where the fence cuts the network, a
 	loopback proxy passing only the fence's hosts as every client's proxy.
+	An open fence (_openrpc.json_ *Fence*) holds nothing, and is as none given.
 	Given *--map* or *--redirect*, every path the program and everything it
 	starts name that one of them answers is replaced by its answer before the
 	call runs, and a call whose path cannot be replaced fails with EIO.

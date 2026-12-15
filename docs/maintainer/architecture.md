@@ -159,11 +159,11 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
-| `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller; the harness driver interface and the seam its registry registers with (`coganchor.harnessed`) | `harnessdrivers.profile`, `rpc`, `runtime.telemetry` |
+| `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller; the harness driver interface and the seam its registry registers with (`coganchor.harnessed`) | `harnessdrivers.profile`, `reach.ssh`, `reach.unix`, `rpc`, `runtime.telemetry` |
 | `harnessdrivers.profile` | what is true of one coding agent CLI, `Profile` and the shapes of its fields: facts, under every layer that reads one | nothing |
 | `harnessdrivers` | the harness driver API: the interface a driver implements, declared in `coganchor.harnessed` and handed out here, and `harnessdrivers.engine`, the engine objects a driver is written with and the session readers a trace is made of | `coganchor`, `runtime.tracing` |
 | `harnessdrivers.builtin` | hmz's own harness drivers, each a package under `harnessdrivers/builtin/<module>/` found and loaded as any other is: `acp`, `agy`, `claude`, `codex`, `cursor_agent`, `devin`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | `harnessdrivers` |
-| `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing, and the hosts an ssh config names (`reach.sshconfig`) | `rpc.pipe` |
+| `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing; the ssh line a route's host and the anchor's `ssh://` targets are reached by, with the connections it shares (`reach.ssh`); where a Unix socket goes so that its path fits (`reach.unix`); and the hosts an ssh config names (`reach.sshconfig`) | `rpc.pipe` |
 | `reach.daemons` | the daemons a frontend may switch between, and the client each is reached as over its routes | `reach`, `rpc`, `trust` |
 | `reach.link` | a frontend's end of a workspace's runs, `Link`: through this machine's daemon over its socket, or another machine's over the session it is reached by | `rpc` |
 | `reach.local` | this machine's daemon as a client reaches it: started where none runs, and the hosts it holds asked about and attached to | `reach.link`, `rpc` |
@@ -184,7 +184,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers; and where flows come from: the `hmz.toml` of flows and flowverses, finding, loading and installing them | `coganchor`, `envdrivers`, `flows`, `runtime.envdriving` (which env drivers there are, and the host each runs in), `runtime.epic`, `runtime.migration`, `runtime.telemetry` |
 | `runtime.runner` | the `hmz exec` line | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings`, `.telemetry` |
 | `runtime.chatting` | a chat: one agent, one conversation | what `runtime.runner` may, and `runtime.runner` |
-| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `envdrivers`, `reach.daemons`, `rpc`, `flows`, and `runtime.backing`, `.envdriving` (a runtime of a driver that is a package, checked and discovered by the driver imported into this process), `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
+| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `envdrivers`, `reach.daemons`, `reach.unix`, `rpc`, `flows`, and `runtime.backing`, `.envdriving` (a runtime of a driver that is a package, checked and discovered by the driver imported into this process), `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
 | `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `reach`, `rpc`, `runtime`, `trust` |
 | `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.local`, `reach.routes`, `rpc`, `runtime`, `words` (the languages the terminal interface may be set to) |
 | `sdk` | the Python API another program calls: a client of a daemon | `flows`, `reach`, `rpc` |
@@ -226,9 +226,14 @@ file beyond its own stays in its layer. The test also holds that:
   the command line alone.
 - **Every layer keeps to the split**: what its row names, and its own subtree, ships in its own
   distribution or in `core`. An import by name counts where it leaves its own distribution:
-  `import_module` or `__import__` of a name the module writes out, as a string, a name bound to
-  strings alone or an f-string of those. One whose name shows it is Humanize's but is computed
-  past what is written, and either function taken anywhere but into a call, is refused.
+  `import_module` or `__import__` of a name the module writes out, as a string, a name whose every
+  binding is the same string, or an f-string of those; or, given the name alone, a key looked up
+  (`[key]`, or a dict's `.get(key)`) in a table -- a name given a dict, list or tuple of whole names
+  by one plain assignment to it alone, and otherwise only looked up, asked whether it holds a key,
+  or handed to a loader, as a lazy front door's `_WRITTEN` is -- which counts as each of them. Any
+  other lookup in a name, a name that shows it is Humanize's but is computed past what is written, a
+  relative import it cannot read, a call whose arguments are unpacked, and either function taken
+  anywhere but into a call, are refused.
 - **`EDGES` only shrinks**: what a layer imports beyond its row is exactly what `EDGES` names for
   it, so an edge taken away, or one its row allows, comes off it. Nothing is added to it: an
   import a layer may not make is taken out where it is written, which review holds to.

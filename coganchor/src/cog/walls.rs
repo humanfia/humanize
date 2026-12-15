@@ -74,21 +74,21 @@ impl Walls {
     /// Opens what `fence` lets be written and starts its proxy.
     ///
     /// # Errors
-    /// `PermissionDenied` where this machine cannot put the wall up; `InvalidInput` where the
+    /// `PermissionDenied` where Landlock here cannot put the wall up; `InvalidInput` where the
     /// fence was drawn path by path; what [`expanded`] (a carve-out that cannot be held),
     /// [`Fence::ready`] and [`Proxy::start`] fail with.
     pub fn ready(fence: &Fence) -> io::Result<Walls> {
-        let able = crate::fence::able();
+        let able = crate::fence::landlock::able();
         let landlocked = if fence.online { able.fs } else { able.net };
         if !landlocked {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 format!(
-                    "this machine cannot fence the agent: it needs Landlock{}",
+                    "this machine cannot fence the agent: it needs Landlock {}",
                     if fence.online {
-                        ""
+                        "ABI 3"
                     } else {
-                        " ABI 4 and seccomp"
+                        "ABI 4 and seccomp"
                     }
                 ),
             ));

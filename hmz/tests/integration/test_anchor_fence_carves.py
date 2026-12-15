@@ -17,7 +17,16 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from hmz.coganchor import binary
-from hmz.coganchor.fence import BWRAP, NONE, READ, WRITE, Fence, able, enforceable
+from hmz.coganchor.fence import (
+    BWRAP,
+    NONE,
+    READ,
+    WRITE,
+    Fence,
+    able,
+    enforceable,
+    landlocked,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -137,17 +146,21 @@ def test_a_fence_holds_what_it_carves_out_of_the_workdir(
         cwd=work,
     )
 
+    # Bubblewrap holds it where asked for, and on Linux where Landlock cannot.
+    bwrapped = backend == "bwrap" or (
+        sys.platform == "linux" and not landlocked(net=False)
+    )
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == {
         "write ok": True,
         "read secret": False,
         # Bubblewrap keeps it out of reach by mounting an empty directory over it.
-        "list secret": backend == "bwrap",
+        "list secret": bwrapped,
         "write ro": False,
         "read ro": True,
         # Seatbelt and bubblewrap carve out of a grant; Landlock grants what was there,
         # entry by entry.
-        "make new": sys.platform == "darwin" or backend == "bwrap",
+        "make new": sys.platform == "darwin" or bwrapped,
         "move secret": False,
         "link secret": False,
     }
