@@ -141,7 +141,9 @@ def user() -> Path:
 
 def verses() -> Path:
     """Where the flowverses are kept: each one's installed drivers are in `envdrivers/`."""
-    return data() / "flowverses"
+    from hmz.model.verses import KEPT
+
+    return data() / KEPT
 
 
 def builtin() -> Path:

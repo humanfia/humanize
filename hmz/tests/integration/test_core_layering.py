@@ -337,11 +337,8 @@ EDGES: dict[str, set[str]] = {
         "hmz.coganchor.providers",
         # `Hmz`, the one object every sheet reaches a store through, in this process.
         "hmz.daemon",
-        # An `-e` read and spelled as the runtime does it, and where a flowverse is kept and
-        # when it was fetched.
+        # An `-e` read as the runtime reads it: `parse_envs`.
         "hmz.runtime.flowing",
-        "hmz.runtime.flowing.specs",
-        "hmz.runtime.flowing.verses",
         # Crash reports, as this process makes them.
         "hmz.runtime.telemetry",
     },
