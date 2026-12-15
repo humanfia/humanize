@@ -7,31 +7,16 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from unittest import mock
 
 import pytest
 
 from hmz import where
-from hmz.reach import ProcessPipe, Route, SocketPipe, StreamPipe, command, dial
+from hmz.reach import ProcessPipe, Route, SocketPipe, StreamPipe, command, dial, ssh
 
 if TYPE_CHECKING:
     from hmz.rpc import Pipe
-
-
-class Road:
-    """`hmz.coganchor.transport.Road`, answering with what it was asked to reach."""
-
-    @classmethod
-    def to(cls, target: Any) -> Road:
-        road = cls()
-        road.target = target
-        return road
-
-    target: Any = None
-
-    def line(self, argv: list[str]) -> list[str]:
-        return ["ssh-to", repr(self.target), *argv]
 
 
 def test_wsl_runs_connect_in_the_distribution_named_or_the_default() -> None:
@@ -49,16 +34,14 @@ def test_wsl_runs_connect_in_the_distribution_named_or_the_default() -> None:
 def test_ssh_runs_ssh_in_batch_mode_before_what_the_route_says(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("hmz.coganchor.transport.Road", Road)
-    target = mock.Mock()
-    monkeypatch.setattr("hmz.coganchor.transport.Target", target)
+    prefix = mock.Mock(return_value=("ssh-to",))
+    monkeypatch.setattr(ssh, "prefix", prefix)
     route = Route.parse("ssh://me@box:2222?identity=k&jump=j&option=BatchMode=no")
-    assert command(route)[2:] == command(Route.parse("wsl"))[2:]
-    target.assert_called_once_with(
-        "ssh",
-        host="me@box",
-        port=2222,
-        options=(
+    assert command(route) == ["ssh-to", ssh.remote(command(Route.parse("wsl"))[2:])]
+    prefix.assert_called_once_with(
+        "me@box",
+        2222,
+        (
             ("BatchMode", "yes"),
             ("ConnectTimeout", "30"),
             ("IdentityFile", "k"),
@@ -138,8 +121,7 @@ def test_unix_without_a_way_to_start_one_fails_as_the_socket_did(
 
 
 def test_ssh_is_a_trusted_child(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("hmz.coganchor.transport.Road", Road)
-    monkeypatch.setattr("hmz.coganchor.transport.Target", mock.Mock())
+    monkeypatch.setattr(ssh, "prefix", mock.Mock(return_value=("ssh-to",)))
     child = mock.Mock(stdin=io.BytesIO(), stdout=io.BytesIO(), stderr=io.BytesIO())
     popen = mock.Mock(return_value=child)
     monkeypatch.setattr(subprocess, "Popen", popen)

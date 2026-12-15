@@ -125,6 +125,7 @@ jobs:
               - hmz/tests/unit/coganchor/doubles_controller.py
               - hmz/tests/unit/coganchor/agents/doubles_*.py
               - hmz/src/hmz/envdrivers/**
+              - hmz/src/hmz/reach/**
               - hmz/src/hmz/rpc/**
             integration-daemon:
               - *shared
@@ -206,7 +207,7 @@ jobs:
               - hmz/tests/integration/doubles_daemon.py
               - hmz/tests/integration/doubles_ssh.py
             # A daemon reached over each carrier: ssh through its double, tcp under TLS-PSK, and
-            # p2p over a fake signalling medium. reach dials ssh through coganchor.
+            # p2p over a fake signalling medium.
             integration-reach:
               - *shared
               - *kernel
