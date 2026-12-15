@@ -78,6 +78,7 @@ import functools
 import json
 import math
 import os
+import subprocess
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -228,6 +229,73 @@ _NOT_FOUND: Final = 69
 #: How long a machine is given to say whether it has a CLI: long enough to put Humanize there
 #: the first time, which is most of what asking costs.
 _ASKING: Final = 300.0
+
+
+class _Question:
+    """A question put to a machine as a turn of the controller's, started on a thread.
+
+    Whoever asks may give the answer up at any time, and the turn is then taken down with
+    everything it started: off the asker's loop -- on it only where no thread can be started
+    -- and by the thread starting it where it is still being started, so that none outlives
+    the question whatever becomes of that loop.
+
+    Args:
+      argv: The launch that asks.
+    """
+
+    def __init__(self, argv: list[str]) -> None:
+        self._argv = argv
+        self._held = threading.Lock()
+        self._given_up = False
+        self._asked: subprocess.Popen[bytes] | None = None
+
+    def start(self) -> subprocess.Popen[bytes]:
+        """Starts it, on the calling thread, and takes it down at once where it was given up.
+
+        Raises:
+          OSError: Where it could not be started.
+        """
+        from hmz.coganchor.launch import popen
+
+        asked: subprocess.Popen[bytes] = popen(
+            self._argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        with self._held:
+            if not self._given_up:
+                self._asked = asked
+                return asked
+        _taken_down(asked)
+        return asked
+
+    def give_up(self) -> None:
+        """Gives the answer up: its turn taken down, now or as soon as it is started."""
+        with self._held:
+            self._given_up = True
+            asked, self._asked = self._asked, None
+        if asked is None:
+            return
+        downing = threading.Thread(
+            target=_taken_down, args=(asked,), name="hmz-asked", daemon=True
+        )
+        try:
+            downing.start()
+        except RuntimeError:
+            # No thread can be started: taken down here instead, holding the loop meanwhile.
+            _taken_down(asked)
+
+
+def _taken_down(asked: subprocess.Popen[bytes]) -> None:
+    """Takes down a question's turn with everything it started, and lets go of its streams."""
+    with contextlib.suppress(OSError):
+        asked.kill()
+    for stream in (asked.stdout, asked.stderr):
+        if stream is not None:
+            with contextlib.suppress(OSError, ValueError):
+                stream.close()
+
 
 #: The moments whose hook decides whether a tool runs.
 _GATES: Final = frozenset({HookKind.PRE_TOOL_USE, HookKind.PERMISSION_REQUEST})
@@ -863,54 +931,49 @@ class FlowHarness:
         """Whether the machine has the CLI, asked by driving its shell as a native turn would.
 
         Exactly what a turn there would find: the same road, the same `PATH`, the same login.
-        A turn of the controller's, taken down with everything it started when a run is
-        stopped while it asks rather than waited for.
+        A turn of the controller's, which has :data:`_ASKING` to start and answer in all; one
+        not waited for -- a run stopped while it asks, or its time up -- is taken down with
+        everything it started, even one still being started then (:class:`_Question`). Each
+        on a thread of its own, which nothing waits for once the question is given up.
 
         Returns:
           None where it is there; otherwise what refuses it, and why.
         """
         import posixpath
-        import subprocess
 
         from hmz.coganchor import backends
-        from hmz.coganchor.launch import popen
 
         program = self._program()
         asking = dataclasses.replace(anchor, native=True, shadow=None, fence=None)
         argv = asking.command(
             ["/bin/sh", "-c", _HAS, "humanize", program, posixpath.basename(program)]
         )
+        question = _Question(argv)
+        deadline = asyncio.timeout(_ASKING)
         try:
-            asked = await asyncio.to_thread(
-                popen,
-                argv,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
+            async with deadline:
+                asked = await _threaded(question.start, name="hmz-asking")
+                _, err = await _threaded(asked.communicate, name="hmz-asking")
         except OSError as why:
-            return (
-                HarnessUnrecoverable,
-                f"{where} could not be asked whether {self._named()} is there: {why}",
-            )
-        try:
-            _, err = await asyncio.wait_for(
-                asyncio.to_thread(asked.communicate), _ASKING
-            )
-        except BaseException as why:
-            # A turn of the controller's, which takes down everything it started.
-            with contextlib.suppress(OSError):
-                asked.kill()
-            await asyncio.to_thread(asked.wait)
-            if not isinstance(why, TimeoutError):
-                raise
+            question.give_up()
+            if deadline.expired():
+                return (
+                    HarnessUnrecoverable,
+                    (
+                        f"{where} did not say within {_ASKING:.0f}s whether "
+                        f"{self._named()} is there"
+                    ),
+                )
             return (
                 HarnessUnrecoverable,
                 (
-                    f"{where} did not say within {_ASKING:.0f}s whether "
-                    f"{self._named()} is there"
+                    f"{where} could not be asked whether {self._named()} is there: "
+                    f"{str(why) or type(why).__name__}"
                 ),
             )
+        except BaseException:
+            question.give_up()
+            raise
         err = err or b""
         if asked.returncode == _NOT_FOUND:
             return (
@@ -2424,7 +2487,7 @@ class HumanOutworlder:
         """
         if self.away_for(role):
             return away_answer(ask.model)
-        said = await _threaded(lambda: self._asked(ask, role))
+        said = await _threaded(lambda: self._asked(ask, role), name="outworlder")
         if said is None:
             raise OutworlderAway("nobody answered")
         if ask.schema is None:
@@ -2476,8 +2539,8 @@ def _read(said: str, ask: Ask) -> pydantic.BaseModel | dict[str, Any]:
     return cast("dict[str, Any]", value)
 
 
-async def _threaded[T](work: Callable[[], T]) -> T:
-    """Runs blocking work on a thread of its own, and answers with its result."""
+async def _threaded[T](work: Callable[[], T], *, name: str) -> T:
+    """Runs blocking work on a thread of its own, named `name`, and answers with its result."""
     loop = asyncio.get_running_loop()
     landed: asyncio.Future[T] = loop.create_future()
     landed.add_done_callback(_retrieved)
@@ -2490,7 +2553,7 @@ async def _threaded[T](work: Callable[[], T]) -> T:
         else:
             _posted(loop, _landed, landed, answered)
 
-    threading.Thread(target=carry, name="outworlder", daemon=True).start()
+    threading.Thread(target=carry, name=name, daemon=True).start()
     return await landed
 
 
