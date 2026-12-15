@@ -151,6 +151,10 @@ async def test_a_preset_is_shown_as_the_cursor_moves_kept_on_enter_and_opened_in
         await onto(pilot, "mode:light")
         await until(pilot, lambda: app.theme == "devoted-pink-light", "its light side")
         await pilot.press("enter")
+        # Kept a moment after the key: what the next run reads, and what Esc puts back.
+        await until(
+            pilot, lambda: kept().get("appearance") == "light", "the light side kept"
+        )
         await pilot.press("escape")
         await shows(pilot, "Devoted Pink · Light")
         await pilot.press("escape")
