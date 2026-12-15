@@ -268,7 +268,10 @@ class DevinSession(StreamSessionBase):
         self._saying: Saying = Saying()
         self._turn_usage: Usage = Usage()
         self._last_update_raw: tuple[int, int, int, int] | None = None
+        self._turn_config, self._turn_effort = agent.config, ""
         self._serving_model: str = ""
+        # The opening level and whether we changed it, keyed by Devin's model option.
+        self._levels: dict[str, tuple[str, bool]] = {}
         self._refused: str | None = None
         self._launched: tuple[object, ...] | None = None
         self._requested: tuple[object, ...] = ()
@@ -281,8 +284,8 @@ class DevinSession(StreamSessionBase):
     def _settings(self) -> tuple[object, ...]:
         """What the held-open process was started with, so changes trigger a clean restart."""
         return (
-            self._agent.config,
-            self.effort,
+            self._turn_config,
+            self._turn_effort,
             self._carrying(),
             tuple(sorted((self._environ() or {}).items())),
             self._agent.toolbox.names(),
@@ -300,7 +303,7 @@ class DevinSession(StreamSessionBase):
 
     def _command(self) -> list[str]:
         """Builds the `devin acp --process-model in-process` command line."""
-        config = self._agent.config
+        config = self._turn_config
         argv = [_COMMAND]
         if cfg := self._config_path():
             argv += ["--config", cfg]
@@ -330,6 +333,7 @@ class DevinSession(StreamSessionBase):
         """
         del schema
         with self._lock:
+            self._turn_config, self._turn_effort = self._agent.config, self.effort
             self._requested = self._settings()
             self._said, self._final_said = [], []
             self._message_id = None
@@ -338,7 +342,7 @@ class DevinSession(StreamSessionBase):
             self._saying = Saying()
             self._turn_usage = Usage()
             self._last_update_raw = None
-            self._serving_model = self._agent.config.model
+            self._serving_model = self._turn_config.model
             self._refused = None
             try:
                 yield from super()._stream(prompt, schema=None)
@@ -406,9 +410,9 @@ class DevinSession(StreamSessionBase):
         *,
         loaded: bool,
     ) -> None:
-        """Sets bypass mode under a fence, applies model on load, and applies `thought_level`."""
+        """Sets mode and model, then overrides only a `thought_level` that auto can restore."""
         current_opened = opened
-        if self._agent.config.fence is not None and _needs_bypass(current_opened):
+        if self._turn_config.fence is not None and _needs_bypass(current_opened):
             self._settle(
                 proc,
                 self._ask(
@@ -416,10 +420,10 @@ class DevinSession(StreamSessionBase):
                     {"sessionId": session_id, "modeId": "bypass"},
                 ),
             )
+        model, available = _option(current_opened, "model")
+        wanted = self._turn_config.model
         if loaded and (
-            target_model := _model_option_to_set(
-                current_opened, self._agent.config.model
-            )
+            target_model := _model_option_to_set(model, available or [], wanted)
         ):
             updated = self._settle(
                 proc,
@@ -433,18 +437,30 @@ class DevinSession(StreamSessionBase):
                 ),
                 refused=Unrecoverable,
             )
-            if isinstance(updated.get("configOptions"), list):
-                current_opened = updated
-        if self.effort:
-            action = _thought_level_action(current_opened, self.effort)
-            if action == "unsupported":
+            current_opened = updated
+            model = _option(updated, "model")[0] or target_model
+        model = model or wanted
+        current, choices = _option(current_opened, "thought_level")
+        # A later session/load can echo our override, even after switching away and back.
+        initial, changed = self._levels.get(model, (current, False))
+        effort = self._turn_effort or (initial if changed else "")
+        if effort:
+            if choices is not None and effort not in choices:
                 raise Unrecoverable(
                     1,
                     self._command(),
                     "",
-                    f"invalid value {self.effort!r} for config option 'thought_level'",
+                    f"invalid value {effort!r} for config option 'thought_level'",
                 )
-            if action == "set":
+            if not initial:
+                raise Unrecoverable(
+                    1,
+                    self._command(),
+                    "",
+                    f"Devin did not report the initial 'thought_level' for {model!r}",
+                )
+            if current != effort:
+                self._levels[model] = initial, True
                 self._settle(
                     proc,
                     self._ask(
@@ -452,11 +468,13 @@ class DevinSession(StreamSessionBase):
                         {
                             "sessionId": session_id,
                             "configId": "thought_level",
-                            "value": self.effort,
+                            "value": effort,
                         },
                     ),
                     refused=Unrecoverable,
                 )
+        if initial:
+            self._levels[model] = initial, bool(effort and effort != initial)
 
     def _ask(self, method: str, params: dict[str, Any]) -> int:
         """Writes one JSON-RPC request during handshake/setup."""
@@ -506,7 +524,7 @@ class DevinSession(StreamSessionBase):
     def _answers(self, at: object, method: str, params: dict[str, Any]) -> None:
         """Answers inbound JSON-RPC requests from `devin acp`."""
         if method == "session/request_permission":
-            granted = self._agent.config.fence is not None
+            granted = self._turn_config.fence is not None
             self._send(
                 json.dumps(
                     {
@@ -813,57 +831,35 @@ def _needs_bypass(opened: dict[str, Any]) -> bool:
     return True
 
 
-def _model_option_to_set(opened: dict[str, Any], wanted: str) -> str:
-    """Returns a `model` config-option value to switch to on `session/load`, or empty string."""
-    options = opened.get("configOptions")
-    if not isinstance(options, list) or not wanted:
-        return ""
-    for item in cast("list[Any]", options):
-        if not isinstance(item, dict):
-            continue
-        opt = cast("dict[str, Any]", item)
-        if opt.get("id") != "model":
-            continue
-        current = str(opt.get("currentValue") or "").strip()
-        if current == wanted:
-            return ""
-        available = [
-            str(cast("dict[str, Any]", one).get("value") or "").strip()
-            for one in cast("list[Any]", opt.get("options") or [])
-            if isinstance(one, dict)
-        ]
-        if wanted in available:
-            return wanted
-        # Family-slug match (e.g. `claude-opus-5` matches `claude-opus-5-medium`).
-        prefix = f"{wanted.replace('.', '-')}-"
-        if current.startswith(prefix):
-            return ""
-        return next((val for val in available if val.startswith(prefix)), "")
-    return ""
-
-
-def _thought_level_action(opened: dict[str, Any], effort: str) -> str:
-    """Returns `'skip'`, `'set'`, or `'unsupported'` for an explicit `effort`."""
+def _option(opened: dict[str, Any], name: str) -> tuple[str, list[str] | None]:
+    """A reported option and its choices. None means unspecified, [] means absent."""
     options = opened.get("configOptions")
     if not isinstance(options, list):
-        return "skip"
+        return "", None
     for item in cast("list[Any]", options):
         if not isinstance(item, dict):
             continue
         opt = cast("dict[str, Any]", item)
-        if opt.get("id") != "thought_level":
-            continue
-        raw_choices = opt.get("options")
-        if isinstance(raw_choices, list) and raw_choices:
-            choices = {
-                str(cast("dict[str, Any]", one).get("value") or "")
-                for one in cast("list[Any]", raw_choices)
+        if opt.get("id") == name:
+            choices = [
+                str(cast("dict[str, Any]", one).get("value") or "").strip()
+                for one in cast("list[Any]", opt.get("options") or [])
                 if isinstance(one, dict)
-            }
-            if choices and effort not in choices:
-                return "unsupported"
-        return "skip" if str(opt.get("currentValue") or "") == effort else "set"
-    return "unsupported"
+            ]
+            return str(opt.get("currentValue") or "").strip(), choices or None
+    return "", []
+
+
+def _model_option_to_set(current: str, available: list[str], wanted: str) -> str:
+    """The model to select on load, allowing a family slug such as claude-opus-5."""
+    if not wanted or current == wanted:
+        return ""
+    if wanted in available:
+        return wanted
+    prefix = f"{wanted.replace('.', '-')}-"
+    if current.startswith(prefix):
+        return ""
+    return next((val for val in available if val.startswith(prefix)), "")
 
 
 def _acp_usage_tuple(
