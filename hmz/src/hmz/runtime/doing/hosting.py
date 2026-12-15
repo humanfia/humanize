@@ -1938,10 +1938,10 @@ class Host:
         import asyncio
         import traceback
 
+        from hmz import telemetry
         from hmz.coganchor.agents import Stopped
         from hmz.flows import BudgetExceeded, FlowException
         from hmz.model import Refused
-        from hmz.runtime import telemetry
         from hmz.runtime.chatting import ChatEnd
 
         how, why, result = "done", "", None

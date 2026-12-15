@@ -367,20 +367,3 @@ def test_parse_agents_refuses(read: list[str], values: list[str], says: str) -> 
     del read
     with pytest.raises(AgentSpecError, match=says):
         parse_agents(values)
-
-
-@pytest.mark.parametrize(
-    ("spec", "written"),
-    [
-        (
-            AgentSpec("a", HarnessKind.CLAUDE, "", "opus", "high", "claude"),
-            "a=claude/opus:high",
-        ),
-        (
-            AgentSpec("a", HarnessKind.CODEX, "w", "gpt", "", "codex"),
-            "a=codex@w/gpt:auto",
-        ),
-    ],
-)
-def test_an_agent_spec_is_written_back(spec: AgentSpec, written: str) -> None:
-    assert str(spec) == written

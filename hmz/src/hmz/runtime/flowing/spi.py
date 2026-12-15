@@ -65,6 +65,7 @@ from hmz.flows import (
     SubdirEnvMixin,
     TemporaryClonedDirEnvMixin,
 )
+from hmz.model.asks import Ask
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
@@ -1190,37 +1191,6 @@ class EnvDriver(Protocol):
         Does not remove temporary copies or scratch directories; the engine does that.
         """
         ...
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class Ask:
-    """One turn an outworlder is asked to take: the whole of what it is asked, at once.
-
-    The same for whoever answers -- a calling flow's hook, an SDK driver, a person at a
-    frontend -- so a caller sees exactly what a person would. A schema is asked whole, never
-    a field at a time, and the answer is a value of it.
-
-    Attributes:
-      prompt: What is asked.
-      schema: The JSON Schema of the answer, which is `output_schema.model_json_schema()`, or
-        None for text.
-      model: The model the schema is of, where the asker holds it: None on the SDK side,
-        which has only the schema.
-      context: What the person reads before answering, each block in its JSON form.
-      face: The hash of the face the session was opened with, or "" for none.
-      session: The outworlder session asking, as `<role>/<n>`: stable across that session's
-        asks, so a frontend keeps one face mounted for all of them.
-      errors: Why the last try was refused, as `{"path": [...], "message": ...}`, or nothing
-        on a first try.
-    """
-
-    prompt: str
-    schema: dict[str, Any] | None
-    model: type[pydantic.BaseModel] | None = None
-    context: tuple[dict[str, Any], ...] = ()
-    face: str = ""
-    session: str = ""
-    errors: tuple[dict[str, Any], ...] = ()
 
 
 def away_answer(
