@@ -118,7 +118,7 @@ Pass `-f`, a budget, and a single `TASK` argument. Put options in any order, bef
 | `-p`, `--params` | `KEY=VALUE[,...]` | A flow param, or a budget limit. Repeatable. |
 | `--profile-flow` | | Samples the flow's own Python into the run's trace. |
 | `--profile-environment` | | Samples the programs the agents start into the run's trace. |
-| `--resume` | | Resumes the newest stopped run of this flow here that saved progress. |
+| `--resume` | | Resumes the newest epic of this flow here that no epic resumed, passing over one that is running and one that saved no progress. Where anything else stands in that epic's way, the run is refused rather than started from an older epic. Under a finite `budget.cost`, what the epics it goes on from spent counts against that cost. |
 | `--json` | | Writes the run to stdout as NDJSON. |
 | `--backup` | `NAME` | A backup target from settings. Repeatable for named targets. Use `none` alone to disable backups; it cannot be combined with named targets. Omitting this option uses the default targets. |
 
@@ -2648,7 +2648,7 @@ hmz epic start FLOW [TASK] [options]
 | `-a, --agents ROLE=SPEC` | What an agent role runs, as `&lt;harness>[@&lt;account>]/&lt;model>[:&lt;effort>]` or a nous name. May be given more than once. |
 | `-e, --envs ROLE=SPEC` | Where an environment role is, as `&lt;driver>[@&lt;runtime>][/&lt;directory>]`. May be given more than once. |
 | `-p, --params KEY=VALUE` | A param of the flow, or a limit of the budget as `budget.cost=5`, `budget.duration=30m` or `budget.output_tokens=200k`. May be given more than once. |
-| `--resume` | Pick up the newest epic of this flow in the workspace. |
+| `--resume` | Pick up the epic `hmz exec --resume` would: the newest of its line in the workspace. |
 | `--resume-from EPIC` | Pick up this epic, named as `hmz runs list` prints it. |
 | `--backup NAME` | A backup target the epic goes to, in place of the defaults. May be given more than once. |
 | `--no-backup` | Back the epic up to no target. |
@@ -2665,7 +2665,7 @@ hmz epic start FLOW [TASK] [options]
 | --- | --- |
 | `hmz epic start goal 'fix the failing test' -a worker=claude/claude-haiku-4-5:low -p budget.cost=2` | Start the flow `goal` in the current directory and return. |
 | `hmz epic start goal 'fix it' -p budget.cost=2 --slot exec: --away --follow --json` | Start it on a new slot beside other epics, with nobody to ask, and write its messages as JSON lines until it ends. |
-| `hmz epic start goal --resume -p budget.duration=1h` | Pick up the newest epic of `goal` here with an hour more. |
+| `hmz epic start stateful_ralph --resume -p budget.duration=1h` | Resume `stateful_ralph` here as `hmz exec --resume` would, with an hour more. |
 
 One line naming the epic's number, workspace and slot. With `--follow`, that line and then what `hmz epic attach` prints.
 
@@ -3084,6 +3084,7 @@ The flow's name and description, its ref, whether it is resumable, each agent ro
 | `description` | `string` | What the flow says it does. |
 | `resumable` | `boolean` | Whether an epic of the flow can be resumed. |
 | `resumes` | `boolean` | Whether the workspace has an epic of the flow to resume now. |
+| `resumed` | `string` | The epic `--resume` resumes, by name, or an empty string for none. |
 | `agents` | `list` | The agent roles the flow declares. |
 | `agents[].name` | `string` | The role, as `-a ROLE=` names it. |
 | `agents[].required` | `boolean` | Whether the role must be given an agent. |
@@ -3157,13 +3158,13 @@ hmz flows check FLOW [options]
 | `--profile-flow` | Profile the flow's own Python code during the epic. |
 | `--profile-environment` | Profile the programs the epic's agents start. |
 | `--backup NAME` | A backup target the epic is backed up to; `none` for no backup; the default targets when not given. May be given more than once. |
-| `--resume` | Check resuming the newest epic of this flow in the workspace instead of starting a new one. |
+| `--resume` | Check resuming the epic `hmz exec --resume` would pick up instead of starting a new one. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
 
 | Example | What it does |
 | --- | --- |
 | `hmz flows check ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5` | Check an epic of `ralph_loop` with one agent and a cost limit of five dollars. |
-| `hmz flows check ralph_loop --resume -p budget.cost=5 --json \| jq .names` | Check resuming the newest epic of `ralph_loop` and print the agent filling each role as JSON. |
+| `hmz flows check stateful_ralph --resume -p budget.cost=5 --json \| jq .names` | Check resuming `stateful_ralph` as `hmz exec --resume` would, and print the agent filling each role as JSON. |
 
 A line saying the epic can start, then the flow's ref, the agent filling each role, the budget and the backup targets, and any limit of the budget that cannot be enforced.
 
@@ -3210,6 +3211,7 @@ One line saying the set-up was saved.
 | `description` | `string` | What the flow says it does. |
 | `resumable` | `boolean` | Whether an epic of the flow can be resumed. |
 | `resumes` | `boolean` | Whether the workspace has an epic of the flow to resume now. |
+| `resumed` | `string` | The epic `--resume` resumes, by name, or an empty string for none. |
 | `agents` | `list` | The agent roles the flow declares. |
 | `agents[].name` | `string` | The role, as `-a ROLE=` names it. |
 | `agents[].required` | `boolean` | Whether the role must be given an agent. |
@@ -4511,9 +4513,13 @@ Prints one line per field, the field's name and then its value, with the whole t
 | `params` | `object` | The params the epic was started with. |
 | `budget` | `object\|null` | The budget the epic was started with, or null for none. |
 | `picked_up` | `string` | Name of the epic this one resumed from, or an empty string. |
+| `spent_before` | `number\|null` | US dollars its line spent before it, or null where that was not counted. |
 | `profile_flow` | `boolean` | Whether the flow's own Python was profiled. |
 | `profile_environment` | `boolean` | Whether the programs its agents ran were profiled. |
+| `liveness` | `string` | Whether its run is going: `running`, `stopped`, or `unknown` where nothing can tell. |
+| `line` | `list` | The epics of its line by name, oldest first; the newest is the one to resume. |
 | `picks_up` | `boolean` | Whether a new epic can resume from this one. |
+| `barred` | `string` | What stands in the way of resuming from it now, or an empty string. |
 | `foreign` | `string` | Why an imported epic cannot be resumed on this machine, or an empty string. |
 | `calls` | `list` | The tree of flows the epic called, each with `flow`, `task`, `began`, `ended`, `how` and `calls`. |
 

@@ -151,6 +151,7 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `opened` | A session's harness first states the session's id. | See below. |
 | `called` | The flow calls a flow. | `flow` (the called flow's reference), `task`, `epic` (the file name of the call record). |
 | `returned` | That call ends, however it ends. | `flow` and `epic`, equal to those of its `called`. |
+| `spending` | As the epic begins, and each time one of its turns ends. | As `usage`: what the budget had counted so far. |
 | `usage` | Just before each `ended`. | `cost` (US dollars, left out where it is not a finite number), `output_tokens`, `seconds`: what the budget counted since the record began or was last reopened. |
 | `ended` | The flow stops. | `how`: `done`, `failed` or `stopped`. `error`: the exception class of `hmz.flows` it ended with, named as in the `ended` message above. Only where one ended it. |
 | `backed` | Each time the epic is backed up. | `to` (the target), `ok`, `error` (`""` when `ok`), `why`: `session`, `interval`, `end` or `manual`. |
@@ -167,9 +168,11 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `task` | The task. |
 | `workspace` | The absolute path of the workspace. |
 | `ai` | `true` only for an Ai-chan conversation. Omitted otherwise. |
+| `pid` | The process that writes the epic. The daemon ends as `failed` only an epic whose process it saw go. |
 | `resumable` | Whether the flow can be picked up. |
 | `ref` | The flow's canonical reference. Only where known. |
-| `picked_up` | The name of the epic this one resumes. Only for an epic that resumes another. |
+| `picked_up` | The name of the epic this one resumes, an epic beside it of the same workspace. Only for an epic that resumes another. |
+| `spent_before` | What the epics this one goes on from spent, in US dollars, as their records counted it when this one began; `null` where that could not be counted. Only for an epic that resumes another. |
 | `agents` | One object per role: `agent` (the role), `name` (the agent filling it), `backend` (the harness), `model`, `effort`, `provider` (the account, `""` for none). |
 | `envs` | The env specs given, one per env. |
 | `used` | Where each env was placed. Only where it differs from `envs`. |
@@ -203,10 +206,10 @@ A call record holds only `began`, `opened`, `called`, `returned` and `ended`. It
 
 | `event` | Written when | Keys |
 | --- | --- | --- |
-| `began` | The chat begins. Always first, and written once. | `task` (the first message), `workspace`, `agents` (one object, whose `agent` is `assistant`), and where they apply `backup`, `prefer`, `permission`, `workdir`, `env`, `title`, `adopted`, `forked`. |
+| `began` | The chat begins. Always first, and written once. | `task` (the first message), `workspace`, `pid` (as in an epic record), `agents` (one object, whose `agent` is `assistant`), and where they apply `backup`, `prefer`, `permission`, `workdir`, `env`, `title`, `adopted`, `forked`. |
 | `set` | The chat's preference, agent, permission, env or title changes, or it is archived or put back. | Any of `prefer`, `agents`, `permission` (here also `workspace-write`), `env`, `title`, `archived` (a boolean). |
 | `opened` | As in an epic record. | As in an epic record. |
-| `reopened` | The chat is carried on. | `task`, the message that carried it on. |
+| `reopened` | The chat is carried on. | `task`, the message that carried it on, and `pid`, the process carrying it on. |
 | `usage` | Just before each `ended`. | As in an epic record. |
 | `ended` | The chat folds away. | `how`: `stopped` or `failed`. |
 | `backed` | As in an epic record. | As in an epic record. |
@@ -228,8 +231,12 @@ Read `prefer`, `agents`, `permission`, `env`, `title` and `archived` from the la
 
 - An absent `ai` reads as `false`. A run is also hers where a conversation's `record` names it ([Ai-chan's files](/reference/files#ai-chan)).
 - A record has ended when an `ended` follows its last `reopened`. An epic record never has `reopened`.
-- A record with no such `ended` is running or unfinished. It is running while a shared lock on `.held` in its directory cannot be taken.
-- Total spend for an epic or chat is the sum of its `usage` events.
+- Every line ends in a newline. A last line without one is what a process was writing as it went: it is no line. An empty line is no line either.
+- Every other line is a JSON object, and the first is `began`. A record that breaks either cannot be read: neither what its epic was nor what it spent is known, and the daemon answers `503` with data `{unreadable: true}` for it rather than read part of it.
+- Whether a record's run is going is what its lock, `.held` in its directory, says: running while a shared lock on it cannot be taken, stopped once one can. Where the lock cannot be asked, nothing can hold it, and a record that ended is stopped and any other is unknown; where there is no lock, a record that ended or was imported is stopped and any other is unknown. Unknown is never read as ended. A chat is carried on only by a process that holds its lock.
+- To append to a record from outside its run, take a shared lock on `.held` without waiting, then an exclusive lock on the record itself. Where the shared lock cannot be taken, as while a run holds the epic, cut nothing: start your line on a line of its own. Where it can be taken, cut off a last line without its newline before you append.
+- A record with no `ended` after its last `reopened` whose run is stopped is unfinished.
+- What an epic or chat spent is, for each time it was opened, its `usage` where it has one, otherwise its last `spending`: what an epic whose process went had spent as its last turn ended.
 - `backed` and `imported` may follow the last `ended`.
 - Ignore `backup` on `began` and every `backed` before the last `imported`.
 - Side questions are never recorded.

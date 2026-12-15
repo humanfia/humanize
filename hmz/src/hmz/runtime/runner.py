@@ -26,6 +26,7 @@ import asyncio
 import contextlib
 import dataclasses
 import json
+import logging
 import math
 import threading
 import time
@@ -35,6 +36,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hmz import telemetry
 from hmz.model import Refused
+
+log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import os
@@ -158,6 +161,9 @@ class Runner:
                 "budget.cost=...,budget.duration=...,budget.output_tokens=..."
             )
         self._budget = budget if isinstance(budget, Budget) else _budget(budget)
+        #: What this epic may spend: the budget, but where it picks an epic up, its cost less
+        #: what the line it goes on spent before it, which its cost cap counts too.
+        self._effective = self._budget
         self._profile_flow = profile_flow
         self._profile_environment = profile_environment
         self._picked_up = self._picks_up(resume)
@@ -362,10 +368,19 @@ class Runner:
     def _picks_up(self, resume: bool | str | os.PathLike[str]) -> Path | None:  # noqa: FBT001
         """The epic this run picks up, or None for a run from the top.
 
+        Chosen once, here, and checked again as it is picked up (:meth:`arun`): never
+        another in its place.
+
         Raises:
-          Refused: For a flow that cannot be picked up, or no run of it to pick up.
+          Refused: For a flow that cannot be picked up, no run of it to pick up, and one
+            that cannot be picked up now, saying why.
         """
-        from .epic import foreign, picks_up, resumed
+        import os
+
+        from hmz.model.epics import Liveness
+
+        from .epic import Uncarried, liveness, outlay, resumed, under
+        from .epic.lines import Unreadable, checked, newest
 
         if resume is False:
             return None
@@ -376,16 +391,65 @@ class Runner:
         if resume is True:
             found = resumed(self._impl.ref, self._workspace)
             if found is None:
-                raise Refused(
-                    f"{self._named} has no run to resume here: none saved any progress"
+                # Passed over for going on, said as such: it is no run that saved nothing.
+                going = next(
+                    (
+                        one
+                        for one in newest(self._impl.ref, self._workspace)
+                        if liveness(one) is Liveness.RUNNING
+                    ),
+                    None,
                 )
-            return found
-        found = Path(resume)
-        if why := foreign(found):
-            raise Refused(f"{found.name} cannot be resumed here: {why}")
-        if not picks_up(found):
-            raise Refused(f"{found.name} has no saved progress to resume from")
+                raise Refused(
+                    f"{self._named} has no run to resume here: "
+                    + (
+                        f"{going.name}, the newest epic of its line, is still going"
+                        if going is not None
+                        else "none saved any progress"
+                    )
+                )
+        else:
+            said = os.fspath(resume)
+            # An epic by its name, as `hmz runs list` prints one: of this workspace's.
+            plain = said and not {"/", os.sep} & set(said) and not said.startswith(".")
+            found = under(self._workspace) / said if plain else Path(said)
+        try:
+            checked(found, self._workspace, (self._impl.ref, self._named))
+        except Unreadable as why:
+            # What cannot be read now may be read again: unknown, never not there.
+            raise Refused(str(why), code=503, data={"unreadable": True}) from why
+        except Uncarried as why:
+            raise Refused(str(why)) from why
+        self._effective = self._held_to(outlay(found), found)
         return found
+
+    def _held_to(self, spent: float | None, found: Path) -> Budget:
+        """What this epic may spend, picking up one whose line spent `spent` before it.
+
+        Its cost cap is the line's: what the line spent before it counts against it, once.
+        Its duration and output tokens are its own.
+
+        Raises:
+          Refused: Under a finite cost cap, for a line whose spend cannot be counted, or one
+            that has spent all of it already.
+        """
+        from hmz.model.figures import money
+
+        cost = self._budget.cost
+        if cost is None or math.isinf(cost):
+            return self._budget
+        if spent is None:
+            raise Refused(
+                f"{found.name} cannot be resumed: what its line spent cannot be counted, so "
+                f"cost={cost:g} cannot hold what it goes on to spend; resume it with "
+                "budget.cost=inf"
+            )
+        if spent >= cost:
+            raise Refused(
+                f"{found.name} cannot be resumed: its line has spent {money(spent)} of "
+                f"cost={cost:g} already; raise budget.cost to go on"
+            )
+        return self._budget.model_copy(update={"cost": cost - spent})
 
     # ----------------------------------------------------------------------- what it is
 
@@ -434,8 +498,8 @@ class Runner:
 
     @property
     def budget(self) -> Budget:
-        """What the run may spend."""
-        return self._budget
+        """What this epic may spend: where it picks one up, less what its line spent before it."""
+        return self._effective
 
     @property
     def backup(self) -> tuple[str, ...]:
@@ -613,7 +677,7 @@ class Runner:
         from hmz.runtime.flowing import local_env, open_outworlder, run_flow
 
         from .backing import Keeping
-        from .epic import Epic, Uncarried
+        from .epic import Uncarried
 
         local: EnvDriver | None = None
         try:
@@ -635,38 +699,13 @@ class Runner:
             raise
         impl = self._impl
         try:
-            epic = Epic(
-                self._named,
-                task,
-                self._workspace,
-                ai=ai,
-                ref=impl.ref,
-                agents=[
-                    drove(role, spec, self._agents[role].name)
-                    for role, spec in self._specs.items()
-                ],
-                envs=[f"{role}={spec}" for role, spec in self._places.items()],
-                used=[f"{role}={spec}" for role, spec in self._used.items()],
-                # Through JSON text rather than `mode="json"`, which leaves an infinite cost a
-                # float: `Budget(cost=inf)` is written as the string it reads back from. The
-                # record says a duration in seconds, where that JSON says it in ISO 8601.
-                params=json.loads(self._params.model_dump_json()),
-                budget=json.loads(self._budget.model_dump_json())
-                | {
-                    "duration": None
-                    if self._budget.duration is None
-                    else self._budget.duration.total_seconds()
-                },
-                resumable=impl.resumable,
-                picked_up=self._picked_up,
-                profile_flow=self._profile_flow,
-                profile_environment=self._profile_environment,
-                backup=self._backup,
-            )
-        except Uncarried as why:
+            epic = self._opens(task, ai=ai)
+        except (Refused, Uncarried) as why:
             # Nothing of it ran: what it was given goes, and the epic it would have picked
             # up is there to be picked up again.
             await asyncio.shield(self._closed(local))
+            if isinstance(why, Refused):
+                raise
             raise Refused(str(why)) from why.__cause__
         # Backed up as its targets' policies say, each on a thread of its own: as a session
         # closes, every so often while it runs, and once it has ended.
@@ -694,7 +733,7 @@ class Runner:
                         agents=self._agents,
                         envs=self._envs,
                         params=self._params,
-                        budget=self._budget,
+                        budget=self._effective,
                         outworlder=outworlder,
                         journal=self._journal[0]
                         if self._journal is not None
@@ -734,6 +773,52 @@ class Runner:
             finally:
                 # Once it says how it ended, and what it made has been let go of.
                 keeping.ended()
+
+    def _opens(self, task: str, *, ai: bool) -> Epic:
+        """Makes the epic the run is written into: picking up the one it picks up, if any.
+
+        That one is checked again as it is picked up (:func:`taking`), and claimed by the
+        new epic before it is put in place: what its line spent must be counted where a cost
+        cap is to hold it, which the epic's budget is then held to.
+
+        Raises:
+          Uncarried: Where the epic it picks up cannot be picked up now, saying why.
+          Refused: Where its cost cap cannot hold what it goes on to spend.
+        """
+        from .epic import Epic, taking
+
+        impl = self._impl
+        given: dict[str, Any] = {
+            "ai": ai,
+            "ref": impl.ref,
+            "agents": [
+                drove(role, spec, self._agents[role].name)
+                for role, spec in self._specs.items()
+            ],
+            "envs": [f"{role}={spec}" for role, spec in self._places.items()],
+            "used": [f"{role}={spec}" for role, spec in self._used.items()],
+            # Through JSON text rather than `mode="json"`, which leaves an infinite cost a
+            # float: `Budget(cost=inf)` is written as the string it reads back from. The
+            # record says a duration in seconds, where that JSON says it in ISO 8601. The
+            # budget as it was asked for: what the line spent before it is said beside it.
+            "params": json.loads(self._params.model_dump_json()),
+            "budget": json.loads(self._budget.model_dump_json())
+            | {
+                "duration": None
+                if self._budget.duration is None
+                else self._budget.duration.total_seconds()
+            },
+            "resumable": impl.resumable,
+            "profile_flow": self._profile_flow,
+            "profile_environment": self._profile_environment,
+            "backup": self._backup,
+        }
+        picked = self._picked_up
+        if picked is None:
+            return Epic(self._named, task, self._workspace, **given)
+        took = taking(picked, self._workspace, (impl.ref, self._named))
+        self._effective = self._held_to(took.spent, picked)
+        return Epic(self._named, task, self._workspace, taken=took, **given)
 
     async def _settled(self, noticed: Callable[[str], None] | None) -> None:
         """Probes every environment, each given as an `-e` falling back where it is not held.
@@ -933,6 +1018,22 @@ class Recorder:
     def began(self, spent: Callable[[], Usage]) -> None:
         """The run began, and `spent()` is what it has spent so far."""
         self._spent = spent
+
+    def turned(self) -> bool:
+        """A turn of the run is over: what it has spent so far is written down.
+
+        What a run killed later is counted to.
+
+        Returns:
+          Whether it was: a record that cannot be written to is said in the log, never in
+          place of what the turn raised, and the engine takes no further turn of the run.
+        """
+        try:
+            spent(self._epic, self.usage(), event="spending")
+        except OSError:
+            log.exception("what the run has spent could not be written down")
+            return False
+        return True
 
     def entered(self, call: LiveCall) -> None:
         """A flow call started: the run's own, or one written into a record of its own."""
@@ -1210,15 +1311,19 @@ def ending(
     return "crashed", None, Flow
 
 
-def spent(epic: Epic, usage: Usage) -> None:
+def spent(epic: Epic, usage: Usage, *, event: str = "usage") -> None:
     """Writes what an epic spent since it began or was opened again, as it is about to end.
 
     Args:
       epic: The epic.
       usage: What it spent.
+      event: `usage` as it is about to end; `spending` for what it had spent so far, as it
+        began and each time a turn of it ended.
     """
-    epic.write(
-        "usage",
+    # Lasting a crash of the machine: what the run goes on to keep is never on disk without
+    # what it spent getting there.
+    epic.keep(
+        event,
         # Left out where it is not a number, which a price list gone bad under the epic
         # leaves: nothing reading it back could add it up.
         **({"cost": usage.cost} if math.isfinite(usage.cost) else {}),

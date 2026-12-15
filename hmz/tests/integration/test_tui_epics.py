@@ -134,7 +134,8 @@ async def test_a_run_another_process_holds_is_listed_as_still_going(
             await typed(pilot, "/epics")
             await on(pilot, Epics)
 
-            await shows(pilot, "elsewhere · 0 sessions · still going")
+            # What it has spent so far, as it said as it began: nothing.
+            await shows(pilot, "elsewhere · $0.00 · 0 sessions · still going")
 
 
 async def test_a_run_exported_from_epics_is_an_archive_where_it_was_asked_for(

@@ -166,6 +166,11 @@
    "text": "whether the workspace has an epic of the flow to resume now"
   },
   {
+   "wants": "JSON field resumed: the epic `--resume` resumes, by name, or an empty string for none; keep the backticks",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the epic `--resume` resumes, by name, or an empty string for none"
+  },
+  {
    "wants": "JSON field agents: the agent roles the flow declares",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the agent roles the flow declares"
@@ -416,9 +421,9 @@
    "text": "profile the programs the epic's agents start"
   },
   {
-   "wants": "the --resume switch of `hmz flows check`: check resuming the newest epic of this flow in the workspace instead of starting a new one",
+   "wants": "the --resume switch of `hmz flows check`: check resuming the epic `hmz exec --resume` would pick up instead of starting a new one; keep the backticks",
    "where": "option description, lower case start, no full stop",
-   "text": "check resuming the newest epic of this flow in the workspace instead of starting a new one"
+   "text": "check resuming the epic `hmz exec --resume` would pick up instead of starting a new one"
   },
   {
    "wants": "the --backup NAME option: a backup target the epic is backed up to; `none` for no backup; the default targets when not given; keep the backticks",
@@ -436,9 +441,9 @@
    "text": "check an epic of `ralph_loop` with one agent and a cost limit of five dollars"
   },
   {
-   "wants": "example: check resuming the newest epic of `ralph_loop` and print the agent filling each role as JSON",
+   "wants": "example: check resuming `stateful_ralph` as `hmz exec --resume` would, and print the agent filling each role as JSON",
    "where": "what an example command does, lower case start, no full stop",
-   "text": "check resuming the newest epic of `ralph_loop` and print the agent filling each role as JSON"
+   "text": "check resuming `stateful_ralph` as `hmz exec --resume` would, and print the agent filling each role as JSON"
   },
   {
    "wants": "said by `hmz flows check` when nothing was refused: an epic set up like this can start",

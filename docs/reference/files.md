@@ -209,6 +209,8 @@ A directory ending in `….part.<pid>` is a copy in progress; `….part.gone.<ra
 ├── profile.jsonl
 ├── flow-profile.jsonl
 ├── .held
+├── .taken
+├── resume.lost
 ├── host.log
 ├── sessions/<cli>/
 └── traces/
@@ -221,7 +223,9 @@ A directory ending in `….part.<pid>` is a copy in progress; `….part.gone.<ra
 | `resume.jsonl` | Resumable flows only | The resume journal: one compact JSON object a line, starting with `{"t":"journal","v":1}`. An epic that resumes another starts from a copy of that epic's journal. |
 | `profile.jsonl` | When the environment was profiled | One JSON object a line for each process seen. |
 | `flow-profile.jsonl` | When the flow was profiled | One JSON object a line: `t`, `dt`, `stack`. Written when the epic ends. |
-| `.held` | Always | Empty, mode `0600`. The process running the epic holds a lock on it until the epic ends. A locked `.held` means the epic is running. |
+| `.held` | Always | Empty, mode `0600`. The process running the epic holds an exclusive lock on it until the epic ends. Whatever writes to the epic's record from outside the run holds it shared for that moment. An exclusively locked `.held` means the epic is running. |
+| `.taken` | Once an epic resumed it | Mode `0600`: the name of the epic that resumed this one, or of one imported beside it that goes on from it, and a newline. Made once and whole, before that epic is put in place, so that an epic is resumed once. It stays when that epic is deleted, or could not be put in place: once nothing is making that epic any more, delete `.taken` to resume this one again. |
+| `resume.lost` | Where a run could not write all it had to into its journal | `resume.jsonl`, put aside: what it holds is not all the run kept, and the epic cannot be resumed. |
 | `host.log` | Epics a daemon holds | What the daemon's host process and the CLIs it started wrote to standard error. Mode `0600`. Appended, never rotated. |
 | `sessions/<cli>/` | When sessions were kept | The sessions of that CLI, laid out as the CLI lays them out under its own home. This is the only copy. |
 | `sessions/<cli>/.kept/<id>/` | When a flow stored a session in its state | A copy of that session. |
@@ -230,6 +234,10 @@ A directory ending in `….part.<pid>` is a copy in progress; `….part.gone.<ra
 | `manifest.json`, `transcript.md` | Imported epics only | Copies of those members of the `.hmzepic` archive. |
 
 Humanize never deletes an epic's directory or its files. You can delete the directory when the epic is not running.
+
+Whether an epic is running, and whether it was resumed already, is known across machines only where the file system carries `flock` locks and exclusive file creation between them and shows each machine what another made at once. Elsewhere an epic running on another machine can read as stopped here, and be resumed from both.
+
+A new epic is made in a directory `.<epic name>.<8 hex digits>/` beside the others and moved into place once its first lines are written. One left by a process that was killed while making it holds no epic: you can delete it.
 
 An exported epic is one file, `<epic name>.hmzepic` by default: a gzip-compressed tar archive of mode `0600`, written where you choose.
 
@@ -242,7 +250,7 @@ Importing an epic writes to `<data>/epics/<ws>/<epic name>/`, using `<ws>` from 
 | File | Holds |
 | --- | --- |
 | `chat.jsonl` | The chat record: one JSON event a line, appended, never rewritten. |
-| `.held` | As an epic's. Locked while the chat is going. |
+| `.held` | As an epic's. Locked exclusively while the chat is going. |
 | `sessions/<cli>/` | The conversation, laid out as the CLI lays it out. This is the only copy. |
 | `host.log` | As an epic's. |
 | `manifest.json` | Only in a chat downloaded from a backup target. |

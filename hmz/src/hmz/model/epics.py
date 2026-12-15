@@ -9,6 +9,7 @@ reaching up into the runtime that writes it: types, words and pure functions, to
 
 from __future__ import annotations
 
+import enum
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
@@ -23,6 +24,7 @@ __all__ = [
     "UNFINISHED",
     "Called",
     "Drove",
+    "Liveness",
     "Ran",
     "Session",
     "found",
@@ -40,6 +42,19 @@ ENDINGS = (RUNNING, "done", "failed", "stopped", UNFINISHED)
 
 #: The kind of an epic a flow runs, and of every epic whose record says no kind.
 FLOW = "flow"
+
+
+class Liveness(enum.StrEnum):
+    """Whether an epic's run is going, as its lock says it, and where nothing can say.
+
+    `unknown` is never read as ended: a lock that cannot be asked, or a run that could hold
+    none, may be a run going on.
+    """
+
+    RUNNING = "running"
+    STOPPED = "stopped"
+    UNKNOWN = "unknown"
+
 
 #: The kind of every chat's record, and of the epic an earlier Humanize wrote for a chat, which
 #: `hmz migrate` copies among the chats.
@@ -219,6 +234,9 @@ class Ran(NamedTuple):
       ai: Whether the first event marks this as an Ai-chan conversation.
       error: The exception class of the flow API it ended with, by name -- the limit a
         budget ran out of, a harness that was throttled -- or "" for none.
+      spent_before: What the epics of its line before it had spent as it began, in US
+        dollars: nothing for one that picked none up, and None where that could not be
+        counted, or an epic written before epics said it picked one up.
     """
 
     at: Path
@@ -256,6 +274,7 @@ class Ran(NamedTuple):
     updated: str = ""
     ai: bool = False
     error: str = ""
+    spent_before: float | None = 0.0
 
     @property
     def chat(self) -> bool:

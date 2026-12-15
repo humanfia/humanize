@@ -34,7 +34,15 @@ def _run(workspace: Path, flow: str = "ralph", *, resumable: bool = False) -> Pa
                 "\n".join(
                     json.dumps(said)
                     for said in (
-                        {"t": "call", "id": 1, "parent": 0, "ref": f"official/{flow}"},
+                        {"t": "journal", "v": 1},
+                        {
+                            "t": "call",
+                            "id": 1,
+                            "parent": 0,
+                            "digest": "d",
+                            "seq": 0,
+                            "ref": f"official/{flow}",
+                        },
                         {"t": "set", "id": 1, "key": "round", "value": 4},
                     )
                 )

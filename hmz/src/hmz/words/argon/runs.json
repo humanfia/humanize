@@ -267,6 +267,11 @@
    "text": "name of the epic this one resumed from, or an empty string"
   },
   {
+   "wants": "field `spent_before` of `hmz runs show --json`: US dollars its line spent before it, or null where that was not counted",
+   "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
+   "text": "US dollars its line spent before it, or null where that was not counted"
+  },
+  {
    "wants": "field `profile_flow` of `hmz runs show --json`: whether the flow's own Python was profiled",
    "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
    "text": "whether the flow's own Python was profiled"
@@ -277,9 +282,24 @@
    "text": "whether the programs its agents ran were profiled"
   },
   {
+   "wants": "field `liveness` of `hmz runs show --json`: whether its run is going: `running`, `stopped`, or `unknown` where nothing can tell; keep the backticks",
+   "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
+   "text": "whether its run is going: `running`, `stopped`, or `unknown` where nothing can tell"
+  },
+  {
+   "wants": "field `line` of `hmz runs show --json`: the epics of its line by name, oldest first; the newest is the one to resume",
+   "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
+   "text": "the epics of its line by name, oldest first; the newest is the one to resume"
+  },
+  {
    "wants": "field `picks_up` of `hmz runs show --json`: whether a new epic can resume from this one",
    "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
    "text": "whether a new epic can resume from this one"
+  },
+  {
+   "wants": "field `barred` of `hmz runs show --json`: what stands in the way of resuming from it now, or an empty string",
+   "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
+   "text": "what stands in the way of resuming from it now, or an empty string"
   },
   {
    "wants": "field `foreign` of `hmz runs show --json`: why an imported epic cannot be resumed on this machine, or an empty string",

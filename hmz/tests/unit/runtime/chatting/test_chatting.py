@@ -1370,7 +1370,7 @@ def test_what_is_not_a_chat_here_is_not_carried_on(wired: Wired) -> None:
         _had(wired, Person(), resume=other.path)
     with (
         epic.Epic("", "t", wired.workspace, kind="chat") as going,
-        pytest.raises(Refused, match="is going on already"),
+        pytest.raises(Refused, match="goes on in another process already"),
     ):
         _had(wired, Person(), resume=going.path)
     assert wired.driver.opened == []

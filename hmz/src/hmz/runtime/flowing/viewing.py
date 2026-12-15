@@ -702,7 +702,9 @@ class AgentView:
                     f"{self._role}: /loop needs LoopCommandAgentMixin on the role"
                 )
         node = self._node
-        limits, hard = node.limits(budget)
+        # A run that could not say what an earlier turn of it spent takes no further turn.
+        node.run.accounted(node.ref)
+        asked, hard = node.limits(budget)
         if taken._busy:
             raise SessionError(f"{self._role}: a turn of this session is under way")
         if taken._closed:
@@ -710,6 +712,15 @@ class AgentView:
         taken._busy = True
         try:
             handle = await self._placed(taken, placement)
+            # Again, now it is placed: what turns that ended meanwhile spent is spent -- or
+            # could not be said, which no turn goes on past. Each deadline stands as it was
+            # when the turn was asked for: placing it took none.
+            node.run.accounted(node.ref)
+            limits = dataclasses.replace(
+                node.limits(budget)[0],
+                deadline=asked.deadline,
+                deadline_graceful=asked.deadline_graceful,
+            )
         except BaseException:
             taken._busy = False
             raise
@@ -750,6 +761,15 @@ class AgentView:
             if taken._naming and handle.id is not None:
                 # Named by its CLI as this turn went, and nothing it spent said so sooner.
                 taken._named()
+            # What the run has spent stands now: what a run killed later is counted to.
+            # Where it could not be written down, nothing the run goes on to do counts: it
+            # takes no further turn, and keeps none of its progress (`Journal.stop`).
+            if (
+                recorder := node.run.recorder
+            ) is not None and recorder.turned() is False:
+                node.run.unaccounted = True
+                if (journal := node.run.journal) is not None:
+                    journal.stop("what the run spent could not be written down")
         # A fork is cut by now, and the session it was cut from may go.
         taken._parent = None
         failed = taken._error

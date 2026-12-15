@@ -569,10 +569,14 @@ class _Hosts(_Prompt):
             return ran, t(
                 "{name} cannot be resumed here: {why}", name=ran.name, why=why
             )
-        # A journal with nothing in it is a run killed before it wrote down where it had got
-        # to, and carrying it on would be a run starting from the top wearing a line that
-        # says which run it came from -- a record of something that did not happen.
         if not whole.get("picks_up"):
+            # Going, not to be told going or not, picked up already: said as the daemon says
+            # it, which is what starting it would be refused with.
+            if barred := str(whole.get("barred") or ""):
+                return ran, barred
+            # A journal with nothing in it is a run killed before it wrote down where it had
+            # got to, and carrying it on would be a run starting from the top wearing a line
+            # that says which run it came from -- a record of something that did not happen.
             return ran, t(
                 "{name} has no saved state to resume; enter a task to start the flow "
                 "from the beginning.",

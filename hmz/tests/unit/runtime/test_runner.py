@@ -542,12 +542,22 @@ def test_any_other_refusal_opening_an_environment_is_refused(engine_: Flowing) -
 # ------------------------------------------------------------------ picking up
 
 
-def _picked_up(at: Path) -> Path:
-    at.mkdir(parents=True, exist_ok=True)
-    (at / epic.RESUME).write_text(
-        json.dumps({"t": "call", "id": 1, "parent": 0}) + "\n"
-    )
-    return at
+#: A journal a run going on from it replays: the header, and a call at the top.
+SAVED = (
+    {"t": "journal", "v": 1},
+    {"t": "call", "id": 1, "parent": 0, "digest": "d", "seq": 0},
+)
+
+
+def _picked_up(workspace: Path, *, saved: bool = True) -> Path:
+    """An epic of `ralph` in `workspace`, over and done, that saved progress where `saved`."""
+    with epic.Epic(
+        "ralph", "t", workspace, ref="official/ralph", resumable=True
+    ) as one:
+        if saved:
+            one.resume.write_text("".join(json.dumps(said) + "\n" for said in SAVED))
+        one.write("usage", cost=1.0, output_tokens=1, seconds=1.0)
+    return one.path
 
 
 def test_a_flow_that_cannot_be_picked_up_is_not(engine_: Flowing) -> None:
@@ -563,28 +573,72 @@ def test_resuming_with_nothing_to_resume_is_refused(
     with pytest.raises(Refused, match="has no run to resume here"):
         _runner(resume=True, workspace=tmp_path)
     with pytest.raises(Refused, match="has no saved progress"):
-        _runner(resume=tmp_path / "empty")
+        _runner(resume=_picked_up(tmp_path, saved=False), workspace=tmp_path)
+    with pytest.raises(Refused, match="no epic is kept at"):
+        _runner(resume=tmp_path / "empty", workspace=tmp_path)
+    # The newest of a line still going is passed over, and nothing older of it is picked
+    # up in its place: said as such, never as nothing saved.
+    first = _picked_up(tmp_path)
+    with epic.Epic(
+        "ralph",
+        "t",
+        tmp_path,
+        ref="official/ralph",
+        resumable=True,
+        taken=epic.taking(first, tmp_path),
+    ) as going:
+        with pytest.raises(Refused) as refused:
+            _runner(resume=True, workspace=tmp_path)
+        assert str(refused.value).endswith(
+            f"has no run to resume here: {going.path.name}, the newest epic of its "
+            "line, is still going"
+        )
 
 
 def test_a_run_is_picked_up_from_the_epic_named_or_the_newest(
     engine_: Flowing, tmp_path: Path
 ) -> None:
     engine_.impl.resumable = True
-    named = _picked_up(tmp_path / "named")
+    named = _picked_up(tmp_path)
 
-    assert _runner(resume=named).picked_up == named
-    assert _runner(resume=str(named)).picked_up == named
+    assert _runner(resume=named, workspace=tmp_path).picked_up == named
+    assert _runner(resume=str(named), workspace=tmp_path).picked_up == named
+    # By its name alone, as `hmz runs list` prints one: of the workspace's epics.
+    assert _runner(resume=named.name, workspace=tmp_path).picked_up == named
 
-    with epic.Epic("ralph", "t", tmp_path, ref="official/ralph", resumable=True) as one:
-        _picked_up(one.path)
-    assert _runner(resume=True, workspace=tmp_path).picked_up == one.path
+    newest = _picked_up(tmp_path)
+    assert _runner(resume=True, workspace=tmp_path).picked_up == newest
+
+
+def test_a_cost_cap_holds_the_line_or_refuses_before_any_work(
+    engine_: Flowing, tmp_path: Path
+) -> None:
+    engine_.impl.resumable = True
+    picked = _picked_up(tmp_path)
+
+    # What the line spent counts against the cost once: 1 of the 5 is left 4.
+    assert _runner(resume=picked, workspace=tmp_path).budget == Budget(cost=4.0)
+    with pytest.raises(Refused, match=r"its line has spent \$1\.00 of cost=1 already"):
+        _runner(resume=picked, workspace=tmp_path, budget=Budget(cost=1.0))
+    # A line whose spend cannot be counted holds no finite cost, and no infinite one less.
+    (picked / epic.JOURNAL).write_text(
+        (picked / epic.JOURNAL).read_text().replace('"cost": 1.0', '"cost": null')
+    )
+    with pytest.raises(Refused, match="what its line spent cannot be counted"):
+        _runner(resume=picked, workspace=tmp_path)
+    unlimited = Budget(cost=math.inf)
+    assert _runner(resume=picked, workspace=tmp_path, budget=unlimited).budget == (
+        unlimited
+    )
 
 
 def test_a_run_imported_from_a_workspace_not_here_is_not_picked_up(
     engine_: Flowing, tmp_path: Path
 ) -> None:
     engine_.impl.resumable = True
-    named = _picked_up(tmp_path / "named")
+    named = tmp_path / "named"
+    named.mkdir()
+    (named / epic.RESUME).write_text("".join(json.dumps(said) + "\n" for said in SAVED))
     (named / epic.JOURNAL).write_text(
         json.dumps({"event": "began", "workspace": str(tmp_path / "gone")})
         + "\n"
@@ -937,7 +991,7 @@ def test_a_resumable_flow_keeps_its_journal_in_the_epic(
     engine_: Flowing, tmp_path: Path
 ) -> None:
     engine_.impl.resumable = True
-    picked = _picked_up(tmp_path / "before")
+    picked = _picked_up(tmp_path)
     runner = _runner(resume=picked, workspace=tmp_path, profile_environment=False)
 
     runner.run("again")
@@ -945,7 +999,9 @@ def test_a_resumable_flow_keeps_its_journal_in_the_epic(
     said = engine_.ran[0]
     assert said["journal"] == _ran(runner)["at"] / epic.RESUME
     assert said["resume"] is True
-    assert _ran(runner)["picked_up"] == "before"
+    assert _ran(runner)["picked_up"] == picked.name
+    # Its cost cap counts what the line spent before it, once: 1 of the 5.
+    assert said["budget"] == Budget(cost=4.0)
 
 
 def test_the_engine_refusing_before_the_flow_was_called_is_a_refusal(

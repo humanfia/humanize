@@ -814,6 +814,8 @@ class Run:
         self._names: dict[str, str] = dict(runner.checked.get("names") or {})
         self._epic = ""
         self._usage: Any = None
+        # The budget the run is held to, as its `usage` snapshots say it, once they do.
+        self._held_to: Any = None
         self._sub = ""
         self._over = False
         # Whether the host let go of this for falling behind, to attach again.
@@ -852,10 +854,16 @@ class Run:
 
     @property
     def budget(self) -> Budget:
-        """What the epic may spend."""
+        """What the epic may spend: once it runs, as its `usage` snapshots say it.
+
+        Which is what the run is held to: where it picks an epic up, its cost less what its
+        line spent before it, settled as the epic picked it up.
+        """
         from hmz.flows import Budget
 
-        budget = self._said("budget") or self._runner.started["budget"]
+        with self._lock:
+            held = self._held_to
+        budget = held or self._said("budget") or self._runner.started["budget"]
         return Budget.model_validate(budget or {})
 
     @property
@@ -1201,6 +1209,7 @@ class Run:
                 self._open = [str(one) for one in message.get("open") or ()]
             elif kind == "usage" and message.get("usage") is not None:
                 self._usage = message["usage"]
+                self._held_to = message.get("budget") or self._held_to
         if kind == "started" and not self._runner.checked:
             self._claims_late([str(one) for one in message.get("outworlders") or ()])
 

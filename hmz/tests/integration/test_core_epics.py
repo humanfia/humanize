@@ -68,6 +68,12 @@ def test_resume_carries_on_from_what_the_newest_run_kept(project: Path) -> None:
     assert ran is not None
     assert ran.picked_up == first
     assert set(epics.state(second)) == {"turn"}
+    # Picked up once: the line goes on from its newest, which carries what it spent.
+    assert ran.spent_before is not None
+    assert epics.line(first) == [first, second]
+    assert not epics.picks_up(first)
+    assert f"picked up already by {second}" in epics.barred(first)
+    assert epics.resumed("flame_chase") == second
 
 
 def test_resume_of_a_flow_that_cannot_be_picked_up_is_refused(
@@ -175,7 +181,6 @@ def test_an_exported_epic_imports_on_another_machine_and_picks_up_where_it_can(
         assert set(logs(after.at, now)) == set(logs(before.at, was))
         assert logs(after.at, now)
     assert epics.picks_up(back)
-    assert epics.resumed("flame_chase") == back
     with pytest.raises(ValueError, match="already here"):
         epics.imported(landed)
 

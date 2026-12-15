@@ -474,8 +474,15 @@ def test_copied_flow_with_an_existing_project_cannot_resume(
         "flow": "sample",
         "workspace": str(workspace),
     }
-    put(old / epic.JOURNAL, json.dumps(began) + "\n").chmod(0o400)
-    journal = put(old / epic.RESUME, '{"t":"call","ref":"sample"}\n')
+    ended = {"event": "ended", "how": "stopped"}
+    put(old / epic.JOURNAL, json.dumps(began) + "\n" + json.dumps(ended) + "\n").chmod(
+        0o400
+    )
+    journal = put(
+        old / epic.RESUME,
+        '{"t":"journal","v":1}\n'
+        '{"t":"call","id":1,"parent":0,"digest":"d","seq":0,"ref":"sample"}\n',
+    )
     work = put(home / ".hmz/envs/project/clones/sample/work", "edited in the old run")
     assert epic.picks_up(old)
 

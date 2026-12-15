@@ -439,6 +439,12 @@ COMMANDS = (
                         "name of the epic this one resumed from, or an empty string",
                     ),
                     Field(
+                        "spent_before",
+                        "number|null",
+                        "US dollars its line spent before it, or null where that was not "
+                        "counted",
+                    ),
+                    Field(
                         "profile_flow",
                         "boolean",
                         "whether the flow's own Python was profiled",
@@ -449,9 +455,26 @@ COMMANDS = (
                         "whether the programs its agents ran were profiled",
                     ),
                     Field(
+                        "liveness",
+                        "string",
+                        "whether its run is going: `running`, `stopped`, or `unknown` where "
+                        "nothing can tell",
+                    ),
+                    Field(
+                        "line",
+                        "list",
+                        "the epics of its line by name, oldest first; the newest is the one "
+                        "to resume",
+                    ),
+                    Field(
                         "picks_up",
                         "boolean",
                         "whether a new epic can resume from this one",
+                    ),
+                    Field(
+                        "barred",
+                        "string",
+                        "what stands in the way of resuming from it now, or an empty string",
                     ),
                     Field(
                         "foreign",

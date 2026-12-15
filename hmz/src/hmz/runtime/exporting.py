@@ -78,6 +78,7 @@ from hmz.runtime.epic import (
     under,
     where,
 )
+from hmz.runtime.epic.lines import claims, predecessor, recorded
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -444,8 +445,9 @@ def _places(
       Where the epic now is.
 
     Raises:
-      ValueError: For a run that says no workspace, and for an epic already here.
-      OSError: Where it cannot be written.
+      ValueError: For a record that cannot be read whole, a run that says no workspace, an
+        epic already here, and one that goes on from an epic here that cannot be read.
+      OSError: Where it cannot be written, or the epic it goes on from cannot be claimed.
     """
     head = _head_of(manifest)
     kept = under(_workspace_of(name, journal))
@@ -473,6 +475,13 @@ def _places(
             into.mkdir(parents=True, exist_ok=True)
             (epic / JOURNAL).rename(epic / CHATTED)
         note(epic, "imported", **{"from": origin, "head": head})
+        # One that goes on from an epic here claims it, as one picking it up does, before
+        # it is put in place: of the two, one does, and the other forks the line there, for
+        # all to see. A claim made stays, as a pick-up's does, should it then not be put in
+        # place.
+        source = None if chatted(epic) else predecessor(epic, into)
+        if source is not None:
+            claims(source, name)
         try:
             epic.rename(into / name)
         except OSError as why:
@@ -531,25 +540,23 @@ def _head_of(manifest: bytes | None) -> str:
 
 
 def _workspace_of(name: str, journal: bytes | None) -> str:
-    """Where the run says it ran, off the line its record began with.
+    """Where the run says it ran, off the `began` its record, read whole, begins with.
 
     Raises:
-      ValueError: For a run that says nowhere, which is nowhere to put it.
+      ValueError: For a record that cannot be read -- as no record here can be, read whole
+        (:func:`hmz.runtime.epic.lines.recorded`) -- and for a run that says nowhere, which
+        is nowhere to put it.
     """
-    for line in journal.splitlines() if journal is not None else ():
-        try:
-            said = json.loads(line)
-        except ValueError:
-            continue
-        if (
-            isinstance(said, dict)
-            and cast("dict[str, Any]", said).get("event") == "began"
-        ):
-            ran_in = str(cast("dict[str, Any]", said).get("workspace") or "")
-            if ran_in and Path(ran_in).is_absolute():
-                return ran_in
-            break
-    raise ValueError(f"{name} says no workspace it ran in")
+    try:
+        events = recorded(journal or b"")
+    except ValueError as why:
+        raise ValueError(
+            f"{name} cannot be imported: its record cannot be read ({why})"
+        ) from why
+    ran_in = str(events[0].get("workspace") or "") if events else ""
+    if not ran_in or not Path(ran_in).is_absolute():
+        raise ValueError(f"{name} says no workspace it ran in")
+    return ran_in
 
 
 def _settle(epic: Path, beside: Path) -> None:
@@ -588,7 +595,10 @@ def _rehomed(epic: Path) -> None:
       epic: The epic, read out of the bundle.
     """
     for record in records(epic):
-        lines = record.read_text(encoding="utf-8", errors="replace").splitlines()
+        said = record.read_text(encoding="utf-8", errors="replace")
+        # A last line without its newline is what a run killed while writing it left: no
+        # line, and dropped here rather than made one nothing can read.
+        lines = said.split("\n")[:-1]
         record.write_text(
             "".join(f"{_rehome(record, one)}\n" for one in lines), encoding="utf-8"
         )
@@ -691,9 +701,9 @@ def lands(epic: str, at: str | os.PathLike[str]) -> Path:
 def _files(epic: Path) -> Iterator[tuple[str, Path]]:
     """Everything one run wrote down about itself, by the name it goes in the archive under.
 
-    The run's own record first, then a record per flow it called, then the journal a
-    resumable flow kept, the profiles of the programs it ran and of the flow's own Python, and
-    every trace gathered of it.
+    The journal a resumable flow kept first, then the run's own record and a record per flow
+    it called, the profiles of the programs it ran and of the flow's own Python, and every
+    trace gathered of it.
     Each is absent from a run that never wrote one -- a flow that is not resumable, a run
     nobody profiled -- and an absent one is left out rather than carried as an empty file.
 
@@ -705,9 +715,13 @@ def _files(epic: Path) -> Iterator[tuple[str, Path]]:
     """
     from hmz.runtime.tracing.profile import FLOW_PROFILE, PROFILE
 
+    # The journal before the records: copied while the run goes on, what the records say it
+    # spent then covers at least what the journal says it got to, never less.
+    if (epic / RESUME).is_file():
+        yield RESUME, epic / RESUME
     for one in records(epic):
         yield one.name, one
-    for name in (RESUME, PROFILE, FLOW_PROFILE):
+    for name in (PROFILE, FLOW_PROFILE):
         if (epic / name).is_file():
             yield name, epic / name
     with contextlib.suppress(OSError):
