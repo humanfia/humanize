@@ -1,11 +1,11 @@
 # Tells the maintainers that `main` is red. Whenever a `check.yml` run on `main` ends, whichever it
-# was, this looks at the newest `check.yml` push run on `main`, at its newest attempt, and does
-# nothing while that one is still running. Once it has ended: a failed job, a job that never got a
-# runner, a cancellation (an execution timeout) or no jobs at all opens an issue, or comments on the
-# one that is open, once for that attempt; a pass closes the issue. So an older run, such as one a
-# newer push cancelled, never speaks for `main`, and an alert that GitHub drops while another waits
-# loses nothing: the one that runs does the same look, and the newest run's own end triggers one
-# after it.
+# was, this looks at the newest `check.yml` run on `main`, nightly or by hand, at its newest
+# attempt, and does nothing while that one is still running or waiting its turn. Once it has
+# ended: a failed job, a job that never got a runner, a cancellation (an execution timeout) or no
+# jobs at all opens an issue, or comments on the one that is open, once for that attempt; a pass
+# closes the issue. So an older run never speaks for `main`, and an alert that GitHub drops while
+# another waits loses nothing: the one that runs does the same look, and the newest run's own end
+# triggers one after it.
 # docs/maintainer/ci.md has the rest.
 #
 # `workflow_run` runs this file as it is on `main`, with a token that can write, whatever the run it
@@ -44,8 +44,8 @@ jobs:
         shell: bash # with -e and pipefail, which the default shell lacks
         run: |
           title="main is red: check.yml did not pass"
-          # The newest run on a push to main, at its newest attempt.
-          newest="$(gh api "repos/$GH_REPO/actions/workflows/check.yml/runs?event=push&branch=main&per_page=1" \
+          # The newest run on main, nightly or by hand, at its newest attempt.
+          newest="$(gh api "repos/$GH_REPO/actions/workflows/check.yml/runs?branch=main&per_page=1" \
             --jq '.workflow_runs[0] | [.id, .run_attempt, .status, .conclusion // "none", .html_url, .head_sha] | @tsv')"
           IFS=$'\t' read -r RUN_ID RUN_ATTEMPT status RUN_CONCLUSION RUN_URL SHA <<< "$newest"
           [[ "$status" == completed ]] || exit 0

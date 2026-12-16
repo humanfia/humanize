@@ -20,15 +20,17 @@ branch the same way, and on a commit that contains the gate below. Only administ
 move or delete a `v*` tag, and `release/0.1`, `0.2` and `0.3`, which publish from their own old
 workflows, take no pushes.
 
-**`publish.yml`**, on the tag's push, starts with its **gate**, which needs two runs of `check.yml`
-(the full matrix, for a push) to have ended `success`: the newest for `main`'s current commit, and
-the newest for the tagged commit, on `main` or on its `release/X.Y` branch. A run that is missing,
-still running, cancelled or failed stops the release, so a release waits for `main`'s newest
-post-merge run, even when the tagged commit is an older one. `publish to PyPI` and
-`publish the release` ask for the first again right before they act, after the environment's
-approval, and not by comparing commits: a push to `main` meanwhile starts a run that must pass, and
-a rerun of the same commit is failed or pending until it ends. Then the workflow runs every check of
-`suite.yml` on every system, as `check.yml` does, and stops there if one fails. Then it writes the tag's version where it
+**`publish.yml`**, on the tag's push, starts with its **gate**, which needs `check.yml` (the full
+matrix) to have passed twice over, by one run or two: the newest run for `main`'s current commit,
+which the release keeps as its **baseline**, and the newest run for the tagged commit, on `main` or
+on its `release/X.Y` branch. A commit's newest run decides, at its newest attempt, passing over a
+first attempt still requested, pending or queued with no job started, such as a nightly one
+waiting behind the release: a run that is missing, still running, being rerun, cancelled or failed
+stops the release, so a release waits for a green `main`, even when the tagged commit is an older
+one. `publish to PyPI` and `publish the release` ask about the same baseline again right before
+they act, after the environment's approval: a merge meanwhile does not hold the release up, and a
+rerun of the baseline that fails stops it. Then the workflow runs every
+check of `suite.yml` on every system, as `check.yml` does, and stops there if one fails. Then it writes the tag's version where it
 builds; builds `coganchor` for Linux and macOS on x86-64 and arm64, a wheel carrying all four,
 and an sdist; runs `twine check --strict`; publishes to [PyPI](https://pypi.org/project/hmz/)
 by trusted publishing, from the `pypi` environment, with attestations; builds and attests
@@ -60,14 +62,27 @@ pre-release on GitHub and never the latest release; the newest tag without one i
 1. **Run the end-to-end tests that cover what changed** since the last release, on the commit you
    are about to release, a file at a time: `uv run pytest e2e/test_flows_ralph.py`.
    CI never runs them.
-2. **Tag the commit and push the tag.**
+2. **Run the full matrix on `main`'s current commit**: `gh workflow run` prints the run's URL
+   (gh 2.87 or later).
+   Wait for that run to pass, and take the commit it ran on, which must be the one step 1 tested.
+   Where the nightly run already passed on `main`'s current commit, set `run` to that run's id
+   instead. A merge that lands before you push the tag makes the gate ask for a run of the new
+   commit.
 
    ```sh
-   git tag v0.2.0-beta.1 origin/main
+   run="$(gh workflow run check.yml --ref main | grep -o '[0-9]*$')"
+   gh run watch "$run" --exit-status
+   sha="$(gh run view "$run" --json headSha --jq .headSha)"
+   ```
+
+3. **Tag that commit and push the tag.**
+
+   ```sh
+   git tag v0.2.0-beta.1 "$sha"
    git push origin v0.2.0-beta.1
    ```
 
-3. **Check it worked.**
+4. **Check it worked.**
 
    ```sh
    gh run watch "$(gh run list --workflow publish.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
@@ -80,9 +95,10 @@ pre-release on GitHub and never the latest release; the newest tag without one i
 
 A patch to an older release: branch `release/X.Y` from its tag, cherry-pick the fix, push the
 branch, which runs `check.yml` on it, and tag its tip. A tag runs the `publish.yml` of its own
-commit, so a line cut from a release before the gate first needs the current `publish.yml` and
-`.github/scripts/release-gate.sh` in a commit of its own: without them the tag publishes with no
-gate, and the gate takes only runs on `main` and on that line's `release/X.Y`. **Checking the package without releasing**: copy in what
+commit, so a line cut from an earlier release first needs the current `publish.yml`, `check.yml`,
+`.github/scripts/release-gate.sh` and `.github/actionlint.yaml` in a commit of its own: without
+them the tag publishes with no gate, or the two workflows do not share the queue (and the lint
+fails on it), and the gate takes only runs on `main` and on that line's `release/X.Y`. **Checking the package without releasing**: copy in what
 `publish.yml` copies (`rm -rf hmz/src/hmz/web/static && cp -R web/static hmz/src/hmz/web/static` and
 `cp prot/daemon/openrpc.json hmz/src/hmz/rpc/`), `uv build --package hmz --no-sources`, then
 `uvx --from dist/hmz-*.whl hmz --version`, and remove both copies again.
@@ -98,8 +114,8 @@ same file name twice.
 
 | The run fails with | Do |
 | --- | --- |
-| `gate` | nothing was published: `main`'s newest `check.yml` run, or the tagged commit's own push run, is missing, running or red. Rerun that run, or wait for or fix `main`, then `gh run rerun <run-id> --failed`; if the commit must not be released, delete the tag instead |
-| the `main` check in `publish to PyPI` or `publish the release` | the same wait, then `gh run rerun <run-id> --failed`: it reruns only what did not finish. Never delete the tag once PyPI has the version |
+| `gate` | nothing was published: `main`'s current commit, or the tagged commit, has no `check.yml` run that passed, or its newest is still running or red. Start one (`gh workflow run check.yml --ref main`) or rerun it, or fix `main`, then `gh run rerun <run-id> --failed`; if the commit must not be released, delete the tag instead |
+| the baseline check in `publish to PyPI` or `publish the release` | the baseline's newest run is no longer one that passed: a rerun or a newer run of that commit is running or red. Wait for it, or rerun it, then `gh run rerun <run-id> --failed`: it reruns only what did not finish. Before PyPI has the version you may instead delete the tag and release again; once PyPI has it, never delete the tag |
 | a failure before `publish to PyPI` | nothing was published: delete the tag (`git push origin :refs/tags/vX.Y.Z`), fix it on `main`, tag again |
 | `invalid-publisher` in `publish to PyPI` | PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi`; then `gh run rerun <run-id> --failed` |
 | `File already exists` | PyPI has this version: tag the next one |
