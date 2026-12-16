@@ -5,9 +5,10 @@
 version: 2
 
 updates:
-  # The workflows.
+  # The workflows, and the composite actions in .github/actions, which `/` alone would not reach:
+  # it covers .github/workflows and an action.yml at the root.
   - package-ecosystem: github-actions
-    directory: /
+    directories: ["/", "/.github/actions/*"]
     # No labels: this repository manages nothing by them.
     labels: []
     schedule:

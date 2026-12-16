@@ -251,6 +251,9 @@ jobs:
             # This file: what each job runs is read out of it by the next step.
             workflow:
               - .github/workflows/suite.yml
+            # A step of the `tests` job kept apart: it runs every shard, as a change to the job does.
+            tests:
+              - .github/actions/coganchor-debug/**
 
       # A change to this file runs a job only where it changed what that job runs: the job's own
       # definition but its `if`, or the `env`, `permissions` and inputs every job has. Its
@@ -431,23 +434,8 @@ jobs:
       # workspace's target/; a unit test starts no program, so a shard of unit packages alone builds none.
       # The build is kept by what it is built from, so a change that leaves the crate alone
       # compiles nothing.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: coganchor
+      - uses: ./.github/actions/coganchor-debug
         if: ${{ matrix.suites != 'unit' }}
-        with:
-          path: target/debug/coganchor
-          key: coganchor-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'coganchor/Cargo.toml', 'coganchor/build.rs', 'coganchor/src/**', 'coganchor/proto/**') }}
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
-        with:
-          # The cache the `coganchor` job keeps, under its key.
-          shared-key: coganchor-native
-          save-if: false
-
-      - name: cargo build -p coganchor
-        if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
-        run: cargo build --locked -p coganchor
 
       # The fence's second backend on Linux, for the tests that put a program inside it: bwrap,
       # and the namespaces an ordinary user may make, which Ubuntu's AppArmor holds back.

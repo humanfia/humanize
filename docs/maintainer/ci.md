@@ -61,7 +61,7 @@ built from, and a run that hits a cache writes nothing:
 | pre-commit's hooks | `.pre-commit-config.yaml` |
 | the npm package pyright fetches | `uv.lock` |
 | the npm packages that validate `prot/` | their versions, in `static`'s `env` |
-| the debug `coganchor` the integration tests run | the crate's sources, so a change that leaves the crate alone compiles nothing |
+| the debug `coganchor` the integration tests run | the system, the workspace's Cargo files and the crate's sources, so a change that leaves them alone compiles nothing once it is cached; `warm.yml` builds it for `main` on Linux once a merge changed them |
 | Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
 | each Landlock kernel | its version, `ci/kernel.config` and the script that builds it |
 | pnpm's store | the workspace's `pnpm-lock.yaml` |
