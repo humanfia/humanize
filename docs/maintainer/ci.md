@@ -18,7 +18,7 @@ how much of it a commit gets:
 | --- | --- | --- |
 | `plan` | decides what the rest runs | always |
 | `static` | every pre-commit hook, the specs of `prot/` through their validators, then the wheel and sdist built with the page copied in, as a release builds them, and checked with `twine` | always |
-| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `hmz/tests/integration/test_<topic>_*.py`. Four shards a system, which `.github/test-shards.yml` lays out by the time of each suite | that package, or what that topic's tests import |
+| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `hmz/tests/integration/test_<topic>_*.py`. Four shards on Linux and two on macOS, which `.github/test-shards.yml` lays out by the time of each suite | that package, or what that topic's tests import |
 | `js` | the page's modules, by `node --test` | `web/static/`, or the page's tests in `web/tests/` |
 | `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `pnpm-lock.yaml` |
 | `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, or the workspace's `Cargo.toml` or `Cargo.lock` |

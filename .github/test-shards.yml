@@ -1,7 +1,7 @@
 # How suite.yml's `tests` job splits the suites into jobs: a shard is the suites that run one
-# after another in one job on each system. `unit` is every unit package; any other suite is the
-# topic of hmz/tests/integration/test_<topic>_*.py. hmz/tests/integration/test_core_ci_filters.py
-# holds every suite to exactly one shard.
+# after another in one job. `unit` is every unit package; any other suite is the topic of
+# hmz/tests/integration/test_<topic>_*.py. `shards` lays them out for Linux and `macos` for macOS;
+# hmz/tests/integration/test_core_ci_filters.py holds every suite to exactly one shard of each.
 #
 # Under each suite, the seconds its pytest took: the median of the runs on 2026-12-14 that
 # followed the dev profile's change to line tables (a full run and pull requests), `ubuntu` on
@@ -18,3 +18,10 @@ shards:
     core: {ubuntu: 61, macos: 110}
     reach: {ubuntu: 8, macos: 11}
     web: {ubuntu: 4, macos: 10}
+
+# macOS takes the same suites in two shards, by their `macos` times above, so that a full run asks
+# for four macOS jobs (these two, coganchor and the desktop app) of the five the organisation may
+# run at once; each stays well under the 20 minutes.
+macos:
+  - [agents, anchor, daemon]
+  - [tui, unit, core, reach, web]
