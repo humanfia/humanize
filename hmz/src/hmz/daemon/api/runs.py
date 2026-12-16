@@ -260,9 +260,7 @@ class Runs:
           The archive, `<name>.hmzepic`, whose directory whoever asked removes once done;
           and the manifest written into it.
         """
-        from hmz.places import scratch as made
-
-        scratch = made()
+        scratch = files.scratch()
         try:
             return self.hmz(ran).epics.bundled(ran.at, output=scratch)
         except Exception:
@@ -288,9 +286,7 @@ class Runs:
         Raises:
           RpcError: 400 for a time that cannot be read.
         """
-        from hmz.places import scratch as made
-
-        scratch = made()
+        scratch = files.scratch()
         try:
             try:
                 at, _ = self.hmz(ran).epics.traced(

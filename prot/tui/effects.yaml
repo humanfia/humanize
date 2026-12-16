@@ -22,6 +22,8 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/prices.json
     - ${HOME}/.ssh/config  # and the files it includes
     - "{user:archive}"  # a .hmzepic the user names
+    - ${XDG_CACHE_HOME}/hmz/edits/hmz.*/*  # a copy of one file of an env, read back once the editor has closed
+    - ${XDG_CACHE_HOME}/hmz/faces/hmz.*/  # whether the directory this process writes faces to is still there
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # under its lock
     - ${XDG_STATE_HOME}/hmz/history.jsonl  # appended
@@ -30,7 +32,8 @@ filesystem:
     - ${XDG_DATA_HOME}/hmz/flows/**  # Copy here
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
     - ${TMPDIR}/hmz-{uid}/daemon.log
-    - ${TMPDIR}/hmz.*/**  # a copy of one file of an env, for the editor
+    - ${XDG_CACHE_HOME}/hmz/edits/hmz.*/*  # a copy of one file of an env, for the editor
+    - ${XDG_CACHE_HOME}/hmz/faces/hmz.*/*.html  # a face of a flow, for the browser
     - "{user:destination}"  # an exported archive
   create:
     - ${XDG_CONFIG_HOME}/hmz/
@@ -38,11 +41,15 @@ filesystem:
     - ${XDG_STATE_HOME}/hmz/
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
+    - ${XDG_CACHE_HOME}/hmz/
+    - ${XDG_CACHE_HOME}/hmz/{edits,faces}/
+    - ${XDG_CACHE_HOME}/hmz/{edits,faces}/hmz.*/**
     - ${TMPDIR}/hmz.*/
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
   delete:
+    - ${XDG_CACHE_HOME}/hmz/edits/hmz.*/  # that copy, with its directory, once the editor has closed
     - ${TMPDIR}/hmz.*/**
     - ${XDG_DATA_HOME}/hmz/flowverses/**  # a flowverse or a flow removed
   tmpdir: true

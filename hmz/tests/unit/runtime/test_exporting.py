@@ -10,7 +10,7 @@ import stat
 import subprocess
 import tarfile
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import pytest
 
@@ -303,6 +303,53 @@ def test_a_directory_not_made_yet_is_one_to_write_into(
 
     assert landed == tmp_path / "out" / f"{ran.name}.hmzepic"
     assert landed.is_file()
+
+
+def _past_a_megabyte(ran: Path) -> bytes:
+    """Makes the run's one log longer than an archive member is held in memory, and says it."""
+    said = ('{"said": "' + "word " * 200 + '"}\n') * 2048
+    (ran / SESSIONS / "claude" / "projects" / "p" / "s1.jsonl").write_text(said)
+    return said.encode()
+
+
+def test_a_log_past_a_megabyte_goes_in_whole_spilling_only_beside_the_archive(
+    world: World, ran: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tempfile
+
+    said = _past_a_megabyte(ran)
+    # No temporary directory to spill into.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "nowhere"))
+
+    landed, _ = bundle(ran, tmp_path / "out.hmzepic")
+
+    name = f"{ran.name}/{SESSIONS}/NeiKos496-claude@work-s1/projects/p/s1.jsonl"
+    assert _members(landed)[name] == said
+
+
+def test_an_export_that_cannot_spill_fails_and_leaves_the_last_archive_as_it_was(
+    world: World, ran: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+    import tempfile
+
+    landed, _ = bundle(ran, tmp_path / "out.hmzepic")
+    before = landed.read_bytes()
+    _past_a_megabyte(ran)
+
+    def full(*args: object, **kwargs: object) -> NoReturn:
+        del args, kwargs
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    # Room for the archive, and none for a member spilled to disk on its way in.
+    monkeypatch.setattr(tempfile, "TemporaryFile", full)
+    with pytest.raises(OSError, match="No space left on device"):
+        bundle(ran, tmp_path / "out.hmzepic")
+
+    assert landed.read_bytes() == before
+    assert [
+        one.name for one in tmp_path.iterdir() if one.name.startswith(".out.")
+    ] == []
 
 
 def test_exporting_twice_replaces_the_first(

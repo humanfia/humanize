@@ -72,6 +72,8 @@ class Agent:
     config: Config = field(default_factory=Config)
     sessions: list[Session] = field(default_factory=list[Session])
     waiting: object = None
+    #: Where it keeps its sessions, where somebody has said.
+    keeps: Path | None = None
 
     def kept(self) -> Path | None:
         return None
@@ -2782,16 +2784,23 @@ class Copied(Agent):
     """An agent that can be copied, which is what a side conversation is opened on."""
 
     copies: list[Agent] = field(default_factory=list[Agent])
+    #: What opening a conversation of it, or of a copy of it, raises.
+    refuses: BaseException | None = None
 
     def clone(self, *, config: Config, name: str, skills: tuple[str, ...]) -> Agent:
         del skills
-        self.copies.append(Copied(id=name, backend=self.backend, config=config))
-        return self.copies[-1]
+        copy = Copied(
+            id=name, backend=self.backend, config=config, refuses=self.refuses
+        )
+        self.copies.append(copy)
+        return copy
 
     def watch(self, listener: object) -> None:
         del listener
 
     def new(self, cwd: str | None) -> Session:
+        if self.refuses is not None:
+            raise self.refuses
         return Working(cwd=cwd or "")
 
 
@@ -2846,6 +2855,161 @@ def test_an_aside_of_a_codex_agent_is_asked_nothing_whatever_hooks_its_source_ha
     assert copy.features == (("shell_snapshot", False),)
     assert driver.hung == [frozenset()]
     assert cast("Hooked", agent.config).approvals == "untrusted"
+    run.released.set()
+
+
+@dataclass
+class Spoken(Config):
+    """An agent's settings as `-a` spells them, which a side conversation's copy is held by."""
+
+    effort: str = ""
+    provider: str | None = None
+    nous: object = None
+    fence: Reading = field(default_factory=Reading)
+    goals: bool = True
+
+
+@dataclass(eq=False)
+class Forked(Working):
+    """A conversation carried on from another, as a side conversation is."""
+
+    def loads(self, skills: object) -> None:
+        del skills
+
+    def offers(self, tools: object) -> None:
+        del tools
+
+
+@dataclass(eq=False)
+class Recalled(Working):
+    """A conversation an earlier run kept, brought back: forked as a session forks one."""
+
+    forks: bool = True
+    #: Where the agent it was brought back to keeps its sessions.
+    keeps: Path | None = None
+    fails: bool = False
+
+    def fork(self, *, into: Agent) -> Session:
+        if self.fails:
+            raise RuntimeError("the conversation cannot be carried on")
+        # The child is kept where the conversation is.
+        into.keeps = self.keeps
+        return Forked()
+
+
+@dataclass(eq=False)
+class Recalling(Copied):
+    """An agent a side conversation about an earlier run's session is opened on."""
+
+    config: Config = field(default_factory=Spoken)
+    forking_fails: bool = False
+
+    def recall(self, ident: str, kept: str, cwd: str) -> Session:
+        del ident, kept, cwd
+        return Recalled(keeps=self.keeps, fails=self.forking_fails)
+
+
+def _unflowing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Has a side conversation's copy configured by no harness driver, as one nobody packaged."""
+    from hmz.coganchor import harnessed
+
+    capable = harnessed.capable
+
+    def unflowing(name: str, capability: Any) -> Any:
+        return (
+            None
+            if capability is harnessed.CanHarnessFlows
+            else capable(name, capability)
+        )
+
+    monkeypatch.setattr(harnessed, "capable", unflowing)
+
+
+def _recalling(monkeypatch: pytest.MonkeyPatch, made: Recalling) -> None:
+    """Has every agent an aside about an earlier run asks for made as `made`."""
+    from hmz.coganchor import agents
+
+    def driver(cli: str) -> tuple[Callable[[object], Recalling], type[Spoken]]:
+        del cli
+        return lambda _config: made, Spoken
+
+    monkeypatch.setattr(agents, "driver", driver)
+    _unflowing(monkeypatch)
+
+
+@pytest.mark.parametrize(
+    ("fork", "forking_fails", "forked"),
+    [(True, False, True), (True, True, False), (False, False, False)],
+    ids=["forked", "afresh-as-the-fork-fails", "afresh"],
+)
+def test_an_aside_about_an_earlier_runs_session_is_kept_apart_until_it_closes(
+    fork: bool,
+    forking_fails: bool,
+    forked: bool,
+    host: Host,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz import places
+
+    made = Recalling(forking_fails=forking_fails)
+    _recalling(monkeypatch, made)
+    alice = Told(host, "alice")
+
+    said = alice.asks(
+        "aside", runs="claude/opus", recall="c0ffee42", kept="/k", cwd="/w", fork=fork
+    )
+
+    assert said == {"ok": True, "side": "s1", "forked": forked}
+    kept = made.keeps
+    assert kept is not None
+    assert kept.parent == places.state() / "asides"
+    # Its copy, forked into or opened afresh, is kept there too, never in its CLI's home.
+    assert made.copies[-1].keeps == kept
+    assert alice.asks("unaside", side="s1") == {"ok": True}
+    assert not kept.exists()
+
+
+def test_an_aside_that_cannot_be_opened_leaves_nothing_behind(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz import places
+
+    _recalling(monkeypatch, Recalling(refuses=OSError("no claude here")))
+
+    said = Told(host, "alice").asks(
+        "aside", runs="claude/opus", recall="c0ffee42", kept="/k", cwd="/w"
+    )
+
+    assert said == {"ok": False, "why": "no claude here"}
+    assert list((places.state() / "asides").iterdir()) == []
+
+
+def test_a_fresh_aside_about_a_live_session_is_kept_apart_from_the_runs_sessions(
+    host: Host, where: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz import places
+
+    _unflowing(monkeypatch)
+    alice = Told(host, "alice")
+    run = _started(alice, where)
+    # Where the run keeps its agent's sessions, which each fork of the run carries along.
+    kept = tmp_path / "epic" / "sessions"
+    kept.mkdir(parents=True)
+    agent = Copied(config=Spoken(), keeps=kept)
+    _opened(run, agent, Working())
+    alice.told("opened", key="NeiKos496/1")
+
+    assert alice.asks("aside", key="NeiKos496/1") == {
+        "ok": True,
+        "side": "s1",
+        "forked": False,
+    }
+
+    apart = agent.copies[-1].keeps
+    assert apart is not None
+    assert apart.parent == places.state() / "asides"
+    assert alice.asks("unaside", side="s1") == {"ok": True}
+    assert not apart.exists()
     run.released.set()
 
 

@@ -118,6 +118,10 @@ def _unkept() -> bool:
 #: of the litellm way each went through: an account made by one is refused (`_unrouted`).
 _ROUTED = "litellm-"
 
+#: Where in the machine directory each agent keeps the directory its native turns say where
+#: they projected the CLI's home to (`AgentBase._telling`).
+_TOLD = "told"
+
 
 def _unheard(agent: AgentBase, session: SessionBase | None, event: Event) -> None:
     """Hears a stand-in's words for the agent whose turn they come back through, and drops them.
@@ -1901,18 +1905,18 @@ class AgentBase(ABC):
         """Where each native turn says where it projected the CLI's home to, for as long as it runs.
 
         Returns:
-          A directory of this agent's own that only this user may enter, taken away with the
-          agent.
+          A directory of this agent's own in `told/` of the machine directory, that only this
+          user may enter, taken away with the agent.
         """
         import shutil
-        import tempfile
-        from pathlib import Path
+
+        from hmz.places import machine, scratch
 
         with self._holding:
             if self._told is None:
-                made = tempfile.mkdtemp(prefix="hmz.")
+                made = scratch(machine() / _TOLD)
                 weakref.finalize(self, shutil.rmtree, made, ignore_errors=True)
-                self._told = Path(made)
+                self._told = made
             return self._told
 
     def virtual(

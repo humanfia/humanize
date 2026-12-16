@@ -181,7 +181,6 @@ class Epics:
         import datetime
 
         from hmz.runtime.epic import TRACES
-        from hmz.runtime.tracing.profile import FLOW_PROFILE, PROFILE
 
         agents = self.opened(epic)
         where = Path(output) if output is not None else None
@@ -189,24 +188,13 @@ class Epics:
             stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
             where = epic / TRACES / f"{stamp}.trace.json"
         where.parent.mkdir(parents=True, exist_ok=True)
-        # No workspace at all: the ids are exactly this run's, wherever they were logged.
-        document = Epics().trace(
-            sessions=[ident for ids in agents.values() for ident in ids],
-            agents=agents or None,
-            output=where,
-            start=start,
-            end=end,
-            profile=epic / PROFILE,
-            flow_profile=epic / FLOW_PROFILE,
-            kept=self._kept(epic),
-        )
-        return where, document
+        return where, self._gathered(epic, agents, output=where, start=start, end=end)
 
     def transcripts(self, epic: Path) -> list[dict[str, Any]]:
         """What each session of one run said and did, read back out of the logs it kept.
 
-        Gathered as a trace of the run is, somewhere nothing keeps it: reading a run must not
-        leave a file in it. Slow -- every log the run kept is read.
+        Gathered as a trace of the run is, and written nowhere: reading a run must not leave a
+        file in it. Slow -- every log the run kept is read.
 
         Args:
           epic: The run, by the directory it is written in.
@@ -217,11 +205,42 @@ class Epics:
           turns, model calls, tools, words and the rest -- each with when it started, how
           long it took, and what it carried.
         """
-        import tempfile
+        return transcribed(self._gathered(epic, self.opened(epic)))
 
-        with tempfile.TemporaryDirectory(prefix="hmz.") as scratch:
-            _, document = self.traced(epic, output=Path(scratch) / "trace.json")
-        return transcribed(document)
+    def _gathered(
+        self,
+        epic: Path,
+        agents: dict[str, list[str]],
+        *,
+        output: Path | None = None,
+        start: str | None = None,
+        end: str | None = None,
+    ) -> dict[str, Any]:
+        """A trace of one run, as :meth:`traced` says it, written to `output` where one is named.
+
+        Args:
+          epic: The run, by the directory it is written in.
+          agents: What each of its agents opened (:meth:`opened`).
+          output: Where to write it, or None to write it nowhere.
+          start: As :meth:`traced` takes it.
+          end: As :meth:`traced` takes it.
+
+        Returns:
+          The trace.
+        """
+        from hmz.runtime.tracing.profile import FLOW_PROFILE, PROFILE
+
+        # No workspace at all: the ids are exactly this run's, wherever they were logged.
+        return Epics().trace(
+            sessions=[ident for ids in agents.values() for ident in ids],
+            agents=agents or None,
+            output=output,
+            start=start,
+            end=end,
+            profile=epic / PROFILE,
+            flow_profile=epic / FLOW_PROFILE,
+            kept=self._kept(epic),
+        )
 
     def timeline(self, epic: Path) -> Timeline:
         """Lays one run out as an Exomyth timeline: its sessions, flows, Python and programs.

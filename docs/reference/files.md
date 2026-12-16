@@ -15,8 +15,8 @@ Every file and directory Humanize writes: the home, the machine directory, a wor
 | --- | --- | --- |
 | Config directory | `${XDG_CONFIG_HOME:-~/.config}/hmz/` | Settings. |
 | Data directory | `${XDG_DATA_HOME:-~/.local/share}/hmz/` | Accounts, flowverses and installed flows and env drivers, your own flows, env drivers and harness drivers, epics, chats, the secrets this machine's daemon accepts, Ai-chan. |
-| State directory | `${XDG_STATE_HOME:-~/.local/state}/hmz/` | Prompt history, the last web port, directories derived from a working directory, folderless workspaces, mirror records and LiteLLM sessions. |
-| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | What can be made again: flows and env drivers that came as archives, unpacked, what env drivers and harness drivers depend on, and the homes of private daemons. See [The cache directory](#the-cache-directory). |
+| State directory | `${XDG_STATE_HOME:-~/.local/state}/hmz/` | Prompt history, the last web port, directories derived from a working directory, folderless workspaces, mirror records, LiteLLM sessions, sessions a flow stored for an epic with no resume journal, and the sessions of side questions. |
+| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | What can be made again: flows and env drivers that came as archives, unpacked, what env drivers and harness drivers depend on, archives and traces on their way to or from a client, the homes of private daemons, copies of files open in your editor, and the faces the terminal interface opened in your browser. See [The cache directory](#the-cache-directory). |
 | Workspace directory | `<workspace>/.hmz/` | Flows of the flowverse `local`. |
 | Machine directory | `$XDG_RUNTIME_DIR/hmz/`, else `<tmp>/hmz-<uid>/` | The daemon's socket and log, caches, locks. `$XDG_RUNTIME_DIR` counts only when it names an absolute path to a directory you own. `<tmp>` is the temporary directory: the first of `$TMPDIR`, `$TEMP`, `$TMP` that exists and is writable, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is. `<uid>` is your numeric user id. |
 
@@ -86,6 +86,8 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 ├── web-port
 ├── envs/
 ├── nofolder/<random>/
+├── sessions/hmz.<random>/
+├── asides/hmz.<random>/
 └── migration.json
 ```
 
@@ -108,6 +110,8 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 | `<data>/flows/<verse>/hmz.toml` | A ref to a flowverse: `format = "0"`, `type = "ref"` and a `[ref]` of `of = "flowverse"` and the flowverse's `url`. `hmz flowverses add` writes it and `remove` deletes it. A ref to a flowverse anywhere under `<data>/flows/` or `<workspace>/.hmz/flows/` adds the flowverse under its folder's name, unless the name is taken. | umask | The flowverse is no longer listed. |
 | `<state>/envs/` | Directories derived from a working directory. See [Environment state](#environment-state). | umask | Copies, scratch and worktrees are gone. |
 | `<state>/nofolder/<random>/` | The working directory of an epic or a chat started in no folder. See [Folderless workspaces](#folderless-workspaces). | `0700` | The epic or chat has no files left in its folder. |
+| `<state>/sessions/hmz.<random>/` | Sessions a flow stored in its state, for an epic with no resume journal, laid out as an epic's `sessions/`. Removed when the epic ends. | `0700` | The epic cannot carry those sessions on. |
+| `<state>/asides/hmz.<random>/` | The sessions of one side question, except a fork of a session still held by its host, which is kept with that session. Removed when the side question closes. | `0700` | The side question cannot go on. |
 | `<data>/secrets.json` | The named secrets this machine's daemon accepts. See [Secrets](#secrets). | `0600` | Every secret is revoked: no client reaches the daemon over `tcp` or `p2p` until you make new ones. |
 | `<data>/ai/<machine>/` | Ai-chan conversations. See [Ai-chan](#ai-chan). | `0700` | Every conversation is forgotten. Each one's chat stays, as an ordinary chat. |
 | `<data>/chats/<ws>/<stamp>-<hex6>/` | One chat. See [A chat's directory](#chat-directory). | umask | The chat no longer exists. |
@@ -296,6 +300,7 @@ For chats that an earlier release recorded under `<data>/epics/`, `hmz migrate` 
 | `staged/hmz.<pid>-<16 hex digits>-<8 hex digits>/` | Linux only. Copies of an account's credential files staged for one CLI process that no sandbox holds, or for a sign-in. Mode `0700`. | When that process ends, or as a later one finds the process that made it gone |
 | `homes/hmz.<random>/unpacked/` | What a dsh runtime of one agent's unpacks to load: its native modules. Mode `0700`. That agent's sandbox may write it, and no other agent's reaches it. | With the agent's directory |
 | `sdk/hmz.<random>/` | The machine directory of the private daemons of one Python process. Its home is in [the cache directory](#the-cache-directory). Mode `0700`. | When the last of them closes |
+| `told/hmz.<random>/` | A file for each running turn of one agent that runs the target's own CLI, naming where that turn put the CLI's home on the target. Mode `0700`. | Each file when its turn ends; the directory with its agent |
 | `.<kind>.<runtime>.lock` | A lock for one runtime. `<kind>` is `docker`, `swarm`, `slurm` or `apple-container`. | Never |
 | `web-<port>.html` | A page that redirects to `hmz web`, with its key. Mode `0600`. | When `hmz web` stops |
 
@@ -311,14 +316,9 @@ Every directory Humanize makes for one process alone in the temporary directory 
 
 | Holds | Removed |
 | --- | --- |
-| An archive being imported or exported, or a trace being computed. | When the request ends |
-| The sessions of one side question. | When the side question closes |
 | The temporary directory of one sandboxed agent process. | When the agent ends |
 | The directory one turn that reaches back to its flow is given by its cog, first on its `PATH`: `coganchor`, a program per command line of the flow's, and the preload of a Node CLI. Made on the machine the turn runs on. | When the turn ends |
 | The virtual home of a turn whose CLI runs natively on its target, made there. | When the turn ends |
-| Sessions a flow stored in its state, for an epic with no resume journal. | When the epic ends |
-| A copy of a file of an environment while your editor has it open from the terminal interface. | When the editor closes |
-| The pages of faces the terminal interface opened in your browser. | Never |
 | The temporary directory of the private daemons of one Python process. | When the last of them closes |
 | The container id and a mirror for one container, service or job of an environment. | With the container, service or job |
 
@@ -366,6 +366,9 @@ Releases up to 0.3.0 kept these under `~/.cache/humanize/`. Run `hmz migrate` to
 | `<cache>/harnessdrivers/<id>/<digest>/site/` | The Python packages a harness driver's `dependencies` name, installed as an env driver's are. | Never; you can delete it, and it is installed again when next needed |
 | `<cache>/harnessdrivers/<id>/.<digest>.<hex32>/` | Dependencies being installed, renamed to `<digest>/` when done. | When the install ends |
 | `<cache>/sdk/hmz.<random>/` | The home of the private daemons of one Python process: their config, data, state and cache directories, with a copy of `settings.toml` and a link to your own flows. Mode `0700`. | When the last of them closes |
+| `<cache>/files/hmz.<random>/` | A file carried over a client's session: an archive being imported or exported, or a trace being sent to a client. Mode `0700`. | When the client closes its handle, when the handle has gone unused for 600 seconds and Humanize next makes or looks up a handle, or when the client's session ends; for an archive sent to be imported, once the import has taken it |
+| `<cache>/edits/hmz.<random>/` | A copy of a file of an environment while your editor has it open from the terminal interface. Mode `0700`. | When the editor closes |
+| `<cache>/faces/hmz.<random>/<hash>.html` | A face the terminal interface opened in your browser. Each terminal interface writes its faces in a directory of its own, mode `0700`. | Never; you can delete it once the page is closed |
 
 ## A backup target
 
