@@ -417,20 +417,15 @@ impl Fence {
     /// This fence with each read and carve-out also named where it led as it was judged.
     /// A backend grants a read only at a path that leads to itself, so a link changed since
     /// leads nowhere granted. Writes are reached from their names when the fence is put up,
-    /// through no link a fenced program could have made ([`Fence::reach`]).
+    /// through no link a fenced program could have made ([`Fence::reach`]). Where a path kept
+    /// to reading leads is carved out with it and never granted: a carve-out takes away and
+    /// gives nothing.
     fn with_leads(mut self, leads: &Leads) -> Fence {
         let to = |paths: &[String]| -> Vec<String> {
             paths.iter().map(|one| leads.to(one).to_owned()).collect()
         };
-        // A path kept to reading is read where it leads, too: there no grant above holds it.
-        let kept: Vec<String> = self
-            .keep
-            .iter()
-            .filter(|one| leads.to(one) != one.as_str() && self.allows(one, false))
-            .map(|one| leads.to(one).to_owned())
-            .collect();
         let (read, keep, deny) = (to(&self.read), to(&self.keep), to(&self.deny));
-        self.read.extend(read.into_iter().chain(kept));
+        self.read.extend(read);
         self.keep.extend(keep);
         self.deny.extend(deny);
         self.settled().expect("a fence protected keeps its rules")
@@ -684,6 +679,32 @@ mod tests {
             wrap::expanded(&held).unwrap(),
             (vec![path(".config/other")], vec![])
         );
+    }
+
+    /// A path kept to reading that is a link grants nothing where it leads: what it leads to,
+    /// and everything beneath that, stays as the rest of the fence says.
+    #[test]
+    fn a_kept_link_grants_nothing_where_it_leads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let _held = at(&root);
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        fs::create_dir_all(root.join("out/deeper")).unwrap();
+        fs::write(root.join("out/deeper/file"), "").unwrap();
+        fs::create_dir(root.join("work")).unwrap();
+        std::os::unix::fs::symlink(root.join("out"), root.join("work/link")).unwrap();
+        let fence = Fence {
+            read: vec!["/".into()],
+            write: vec![path("work")],
+            keep: vec![path("work/link")],
+            deny: vec![path("out")],
+            ..Fence::default()
+        };
+        let held = fence.protected(Backend::Landlock).unwrap();
+        assert!(!held.allows(&path("out"), false));
+        assert!(!held.allows(&path("out/deeper/file"), false));
+        assert!(held.allows(&path("work/new"), true));
+        assert!(!held.read.contains(&path("out")));
     }
 
     #[test]
