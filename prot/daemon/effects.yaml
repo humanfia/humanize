@@ -128,6 +128,7 @@ network:
     - "{ref:url}"  # git+<repository> (ls-remote --tags, clone of the version installed) or an https:// archive
     - git+{flow:repository}
     - "{env-driver:source}"  # git+<repository> (ls-remote, clone) or an https:// archive, downloaded through no proxy
+    - "{harness-driver:source}"  # the same, for `harnessdrivers.install`
     - https://pypi.org:443/simple/**  # by `uv`, for an env driver's dependencies
     - https://files.pythonhosted.org:443/**  # by `uv`
     - "{uv:index}"  # by `uv`: an index its own configuration names
