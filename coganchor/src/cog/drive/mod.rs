@@ -29,21 +29,23 @@ mod untar;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
-use std::os::unix::fs::PermissionsExt;
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use nix::unistd::{UnlinkatFlags, unlinkat};
 use serde_json::Value;
 use tracing::{info, warn};
 
+use crate::beneath::Root;
 use crate::client::RemoteClient;
 use crate::cog::config::AnchorConfig;
 use crate::cog::lending;
 use crate::fence::Fence;
 use crate::proto::{Meta, RemoteError, hello_fences, json};
 
-use local::{join, joined, normpath};
+use local::{AT_MOST, Carried, Source, join, joined, normpath};
 pub use remote::Signals;
 pub(crate) use remote::{Feed, SETTLING};
 use remote::{Interrupted, Io, Remote, Watched, drives, exchanged, ran};
@@ -133,7 +135,7 @@ pub fn drive(
     let started_in = settled(config, command)?;
     // A sign-in that refreshes itself is held for the whole turn before anything is reached:
     // one copy of it out at a time, and that copy brought back over the original at the end.
-    let refreshing = local::refreshing(config.projects.iter().map(|(_, whence)| whence.as_str()));
+    let refreshing = refreshing(&config.projects)?;
     let _held = if refreshing.is_empty() {
         None
     } else {
@@ -203,10 +205,15 @@ fn home() -> String {
 }
 
 /// A sign-in that refreshes itself, as it was put on the target for one turn (`_Lent`).
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct Lent {
-    /// The file on this machine it is a copy of.
+    /// The file on this machine it is a copy of, as its account's directory names it.
     here: PathBuf,
+    /// The directory it was read in, held since: where the copy is written back, through no
+    /// link.
+    dir: OwnedFd,
+    /// Its name there.
+    name: OsString,
     /// Where the copy is on the target.
     there: String,
     /// What the copy held as it was sent, which the original must still hold for the copy to
@@ -221,8 +228,9 @@ struct Left {
     session: String,
     /// Where each projected variable landed, in the order projected.
     projected: Vec<(String, String)>,
-    /// The file here naming where they landed, for the turn's `--tell`.
-    told: String,
+    /// The file here naming where they landed, for the turn's `--tell`: the directory it was
+    /// written in, held since, and its name there.
+    told: Option<(Root, OsString)>,
 }
 
 /// The turn, against a connection, then everything it left taken away whatever became of it
@@ -254,8 +262,8 @@ fn driven(
     {
         written_back(remote, &left.session, virtual_home, &config.workspace);
     }
-    if !left.told.is_empty() {
-        let _ = std::fs::remove_file(&left.told);
+    if let Some((told, whose)) = &left.told {
+        let _ = unlinkat(told.fd(), whose.as_os_str(), UnlinkatFlags::NoRemoveDir);
     }
     swept(remote, &left.session, &config.workspace);
     match ran {
@@ -325,14 +333,17 @@ fn turn(
         said.extend(left.projected.iter().cloned());
         if !config.tell.is_empty() {
             // Nobody told is a session copied as the turn ends rather than as it goes.
-            let whose = hex::encode(rand::random::<[u8; 16]>());
-            left.told = join(&config.tell, &whose);
+            let whose = OsString::from(hex::encode(rand::random::<[u8; 16]>()));
             let lines: String = left
                 .projected
                 .iter()
                 .map(|(name, landed)| format!("{name}={landed}\n"))
                 .collect();
-            let _ = local::writes(Path::new(&left.told), lines.as_bytes());
+            if let Ok(told) = Root::reach(Path::new(&config.tell))
+                && local::writes(told.fd(), &whose, lines.as_bytes(), None).is_ok()
+            {
+                left.told = Some((told, whose));
+            }
         }
     }
     if let Some(virtual_home) = &config.home {
@@ -714,9 +725,11 @@ fn put(pairs: &mut Vec<(String, String)>, name: &str, value: String) {
 }
 
 /// Puts this turn's credentials on the target, one file at a time through the command that
-/// writes it, the contents on its stdin and never in an argument (`_projected`). Each sign-in
-/// that refreshes itself is noted in `lent` as it lands, so it is brought back however the
-/// turn ends; answers where each variable landed.
+/// writes it, the contents on its stdin and never in an argument (`_projected`). Each is read
+/// from its account's directory through no link, a regular file no larger than a credential
+/// and none of Humanize's stores ([`Source`]). Each sign-in that refreshes itself is noted in
+/// `lent` as it lands, so it is brought back however the turn ends; answers where each
+/// variable landed.
 fn projected(
     remote: &dyn Remote,
     projects: &[(String, String)],
@@ -725,32 +738,85 @@ fn projected(
     refreshing: &BTreeSet<PathBuf>,
     lent: &mut Vec<Lent>,
 ) -> anyhow::Result<Vec<(String, String)>> {
-    let mut named = Vec::new();
-    for (variable, whence) in projects {
-        let landed = join(session, &variable.to_lowercase());
-        for (one, parts) in local::files(whence) {
-            let at = joined(&landed, parts.iter().map(String::as_str));
-            let sent = std::fs::read(&one)?;
-            let (status, said) = ran(remote, &sh(WRITE_PRIVATELY, &[&at]), workspace, &sent)?;
-            if status != 0 {
-                return Err(RemoteError::new(
-                    libc::EACCES,
-                    format!("could not put {variable} on the target: {said}"),
-                )
-                .with_filename(at)
-                .into());
-            }
-            if refreshing.contains(&one) {
-                lent.push(Lent {
-                    here: one,
-                    there: at,
-                    sent,
-                });
-            }
+    let landed = |variable: &str| join(session, &variable.to_lowercase());
+    carried(projects, |variable, parts, here, one| {
+        let at = joined(&landed(variable), parts.iter().map(String::as_str));
+        let (status, said) = ran(remote, &sh(WRITE_PRIVATELY, &[&at]), workspace, &one.said)?;
+        if status != 0 {
+            return Err(RemoteError::new(
+                libc::EACCES,
+                format!("could not put {variable} on the target: {said}"),
+            )
+            .with_filename(at)
+            .into());
         }
-        put(&mut named, variable, landed);
+        if refreshing.contains(&here) {
+            lent.push(Lent {
+                here,
+                dir: one.dir,
+                name: one.name,
+                there: at,
+                sent: one.said,
+            });
+        }
+        Ok(())
+    })?;
+    let mut named = Vec::new();
+    for (variable, _) in projects {
+        put(&mut named, variable, landed(variable));
     }
     Ok(named)
+}
+
+/// The sign-ins that refresh themselves among what a turn projects (`_lending.refreshing`,
+/// looking inside), each by its path, found as [`projected`] finds and reads what it carries.
+fn refreshing(projects: &[(String, String)]) -> anyhow::Result<BTreeSet<PathBuf>> {
+    let mut found = BTreeSet::new();
+    carried(projects, |_, _, here, one| {
+        if local::refreshes(&one.said) {
+            found.insert(here);
+        }
+        Ok(())
+    })?;
+    Ok(found)
+}
+
+/// Each file `projects` carries to the target, given to `each` with its variable, its parts
+/// beneath its directory and its path here, read through no link as a credential is
+/// ([`Source::read`]); a directory missing is nothing to carry. Where a directory cannot be
+/// opened or listed, or a file read, the turn fails ([`unread`]).
+fn carried(
+    projects: &[(String, String)],
+    mut each: impl FnMut(&str, &[String], PathBuf, Carried) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    for (variable, whence) in projects {
+        let what = format!("{variable} for the target");
+        let unsaid = |at: &Path, why: std::io::Error| unread(&what, at, &why);
+        let Some(source) = Source::at(whence).map_err(|why| unsaid(Path::new(whence), why))? else {
+            continue;
+        };
+        let files = source
+            .files()
+            .map_err(|why| unsaid(Path::new(whence), why))?;
+        for parts in files {
+            let here = source.path(&parts);
+            let one = source
+                .read(&parts, Some(AT_MOST))
+                .map_err(|why| unsaid(&here, why))?;
+            each(variable, &parts, here, one)?;
+        }
+    }
+    Ok(())
+}
+
+/// The turn's failure where a file it was to carry to the target as `what` could not be read
+/// here, worded as the target's failures are: why, and the file.
+fn unread(what: &str, here: &Path, why: &std::io::Error) -> anyhow::Error {
+    let errno = why.raw_os_error().unwrap_or(libc::EACCES);
+    let said = RemoteError::from_io(why, None).strerror;
+    RemoteError::new(errno, format!("could not read {what}: {said}"))
+        .with_filename(here.display().to_string())
+        .into()
 }
 
 /// Builds the CLI's virtual home in the turn's directory on the target and writes the flow's
@@ -780,20 +846,30 @@ fn homed(
         .into());
     }
     for (name, whence) in &spec.skills {
-        for (one, parts) in local::files(whence) {
+        let what = format!("the skill {name}");
+        let found = Source::at(whence).map_err(|why| unread(&what, Path::new(whence), &why))?;
+        let Some(source) = found else {
+            continue;
+        };
+        let files = source
+            .files()
+            .map_err(|why| unread(&what, Path::new(whence), &why))?;
+        for parts in files {
             let at = joined(
                 &landed,
                 [spec.lodges.as_str(), name.as_str()]
                     .into_iter()
                     .chain(parts.iter().map(String::as_str)),
             );
+            // Read as a credential is, through no link and none of Humanize's stores; whole,
+            // as a skill's file has no size a credential has.
+            let one = source
+                .read(&parts, None)
+                .map_err(|why| unread(&what, &source.path(&parts), &why))?;
             // Its owner's bits alone, a script's among them: the target need not be one user's.
-            let mode = format!(
-                "{:o}",
-                std::fs::metadata(&one)?.permissions().mode() & 0o700
-            );
-            let feeding = std::fs::read(&one)?;
-            let (status, said) = ran(remote, &sh(WRITE_WHOLE, &[&at, &mode]), workspace, &feeding)?;
+            let mode = format!("{:o}", one.mode & 0o700);
+            let feeding = &one.said;
+            let (status, said) = ran(remote, &sh(WRITE_WHOLE, &[&at, &mode]), workspace, feeding)?;
             if status != 0 {
                 // A skill that could not be written is a turn that runs without it, and
                 // without all of it rather than half.
@@ -836,6 +912,15 @@ fn brought_back(remote: &dyn Remote, lent: &[Lent], workspace: &str) {
         if now == one.sent {
             continue; // not refreshed, which is most turns
         }
+        if now.len() as u64 > AT_MOST {
+            warn!(
+                "could not bring {here} back from the target, where it grew larger than a \
+                 sign-in may be ({} bytes); if the account was refreshed there, it needs \
+                 signing in again",
+                now.len()
+            );
+            continue;
+        }
         if status != 0
             || !local::refreshes(&now)
             || (local::is_json(&one.sent) && !local::is_json(&now))
@@ -846,13 +931,15 @@ fn brought_back(remote: &dyn Remote, lent: &[Lent], workspace: &str) {
             );
             continue;
         }
-        match std::fs::read(&one.here) {
-            Ok(was) if was != one.sent => warn!(
+        // What the original holds now and its mode, and the copy put over it, each in the
+        // directory it was read in, held since, and never through a link.
+        match local::read_in(&one.dir, &one.name, Some(AT_MOST), |_| true) {
+            Ok((was, _)) if was != one.sent => warn!(
                 "{here} was refreshed both here and on the target during one turn; the vendor \
                  may have revoked it, and the account may need signing in again"
             ),
-            Ok(_) => {
-                if let Err(why) = local::writes(&one.here, &now) {
+            Ok((_, mode)) => {
+                if let Err(why) = local::writes(&one.dir, &one.name, &now, Some(mode)) {
                     warn!("could not bring {here} back from the target: {why}");
                 }
             }

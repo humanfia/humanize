@@ -61,9 +61,20 @@ pub(crate) fn unlinked(
     path: &Path,
     make: &dyn Fn(&str, BorrowedFd<'_>) -> bool,
 ) -> io::Result<OwnedFd> {
-    let mut fd = open("/", passing(), Mode::empty())?;
-    let mut at = String::new();
-    for one in Root::spelled(path)? {
+    let top = open("/", passing(), Mode::empty())?;
+    descended(top, String::new(), Root::spelled(path)?, make)
+}
+
+/// The directory `names` lead to from the one `fd` holds, which is at `at`: each a directory
+/// in the one before it, none of them a link, a missing one made only where `make` says so, as
+/// [`unlinked`] has it.
+fn descended(
+    mut fd: OwnedFd,
+    mut at: String,
+    names: Vec<String>,
+    make: &dyn Fn(&str, BorrowedFd<'_>) -> bool,
+) -> io::Result<OwnedFd> {
+    for one in names {
         at = format!("{at}/{one}");
         let name = to_os(&one);
         fd = match directory(&fd, &name, false) {
@@ -229,6 +240,27 @@ impl Root {
     /// The root itself, held open.
     pub(crate) fn fd(&self) -> &OwnedFd {
         &self.fd
+    }
+
+    /// The directory at `below`, a path relative to the root with no `..`, reached from the
+    /// root as [`unlinked`] reaches one from `/`: one name at a time, none of them a link, a
+    /// missing one made only where `make` says so.
+    pub(crate) fn unlinked(
+        &self,
+        below: &str,
+        make: &dyn Fn(&str, BorrowedFd<'_>) -> bool,
+    ) -> io::Result<OwnedFd> {
+        let names: Vec<String> = components(below).map(str::to_owned).collect();
+        if below.starts_with('/') || names.iter().any(|one| one == "..") {
+            return Err(Errno::EINVAL.into());
+        }
+        let at = from_os(self.named.as_os_str());
+        descended(
+            self.fd.try_clone()?,
+            at.trim_end_matches('/').to_owned(),
+            names,
+            make,
+        )
     }
 
     /// The components of `path` below the root, or [`ESCAPES`] for a path that is not beneath

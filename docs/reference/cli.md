@@ -5945,10 +5945,10 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--force` | | Uses the mirror directory even if it holds something else. |
 | `--native` | | Runs the CLI installed on the target. |
 | `--hush` | `NAME` | A file in the CLI's home excluded from the target. Repeatable. |
-| `--project` | `NAME=DIR` | A project directory to keep for the CLI. Repeatable. |
+| `--project` | `NAME=DIR` | A project directory to keep for the CLI. Each regular file in it is carried to the target through no link; a link in it is not carried, and a file over 1 MiB fails the turn. A refreshed sign-in is written back only where it is no larger than 1 MiB. Repeatable. |
 | `--bring` | `NAME/PATH=DIR` | A file to retrieve from the target. Repeatable. |
 | `--tell` | `DIR` | Where to tell the target's CLI its state is kept. |
-| `--home` | `JSON` | The CLI's virtual home. |
+| `--home` | `JSON` | The CLI's virtual home. Under `--native`, the files of its skills are carried as those of `--project` are, whatever their size; a relative skill path is taken from the turn's directory. |
 | `--installs` | `LINE` | The shell command to install CLI dependencies on the target. |
 | `--fence` | `JSON` | The fence policy applied to the agent. |
 | `--sandbox` | `auto`, `landlock` or `bwrap` | Under `--plain`, the Linux sandbox backend. The controller gives it, never the `cog` object. |

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -275,22 +275,24 @@ fn turned(
             stdout: &mut stdout,
             stderr: &mut stderr,
         };
-        let refreshing =
-            local::refreshing(config.projects.iter().map(|(_, whence)| whence.as_str()));
         let command = words(command);
         let started_in = settled(config, &command).unwrap();
-        driven(
-            fake,
-            config,
-            &command,
-            &started_in,
-            "ssh://box",
-            &refreshing,
-            environ,
-            "/home/me",
-            &mut io,
-            None,
-        )
+        // As `drive` has it: the first look for sign-ins to lend fails the turn where it cannot
+        // read what is projected.
+        refreshing(&config.projects).and_then(|refreshing| {
+            driven(
+                fake,
+                config,
+                &command,
+                &started_in,
+                "ssh://box",
+                &refreshing,
+                environ,
+                "/home/me",
+                &mut io,
+                None,
+            )
+        })
     };
     Turned {
         said,
@@ -505,7 +507,8 @@ const SIGNED_IN: &str = "{\"tokens\": {\"access_token\": \"a1\", \"refresh_token
 const REFRESHED: &str = "{\"tokens\": {\"access_token\": \"a2\", \"refresh_token\": \"r2\"}}\n";
 
 /// A target whose copy of the sign-in reads back as `now`.
-fn reads_back(now: &'static str, status: i64) -> Fake {
+fn reads_back(now: impl AsRef<[u8]>, status: i64) -> Fake {
+    let now = now.as_ref().to_vec();
     Fake::new(move |asked, _| {
         let argv = asked.argv();
         if argv[0] == "env" {
@@ -514,7 +517,7 @@ fn reads_back(now: &'static str, status: i64) -> Fake {
         match argv[2].as_str() {
             FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
             MAKE_SESSION => says(0, b"/tmp/tmp.S"),
-            READ_BACK => says(status, now.as_bytes()),
+            READ_BACK => says(status, &now),
             _ => exits(0),
         }
     })
@@ -657,6 +660,8 @@ fn a_sign_in_refreshed_here_too_is_left_as_it_is() {
     let held = creds(dir.path(), SIGNED_IN);
     let lent = [Lent {
         here: held.join("auth.json"),
+        dir: fs::File::open(&held).unwrap().into(),
+        name: "auth.json".into(),
         there: "/tmp/tmp.S/codex_home/auth.json".into(),
         sent: SIGNED_IN.as_bytes().to_vec(),
     }];
@@ -665,6 +670,256 @@ fn a_sign_in_refreshed_here_too_is_left_as_it_is() {
     assert_eq!(
         fs::read_to_string(held.join("auth.json")).unwrap(),
         "{\"refresh_token\": \"here\"}"
+    );
+}
+
+/// What a fenced program may write beside an account's credentials is no way to carry another
+/// file to the target: a link planted there, to a file or to a directory, is not projected. A
+/// dummy file stands in for what the links lead to.
+#[test]
+fn a_link_planted_beside_a_credential_is_not_projected() {
+    let dir = tempfile::tempdir().unwrap();
+    let (config, held) = projecting(dir.path(), "key\n");
+    let elsewhere = dir.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    fs::write(elsewhere.join("secret"), "not the account's\n").unwrap();
+    symlink(elsewhere.join("secret"), held.join("z.json")).unwrap();
+    symlink(&elsewhere, held.join("d")).unwrap();
+    let fake = reads_back("", 0);
+    let turn = turned(&fake, &config, &["codex"], Meta::new(), b"");
+    assert_eq!(turn.said.unwrap(), 0);
+    let asked = fake.asked();
+    let written: Vec<String> = asked
+        .iter()
+        .filter(|one| one.script() == WRITE_PRIVATELY)
+        .map(|one| one.argv()[4].clone())
+        .collect();
+    assert_eq!(written, ["/tmp/tmp.S/codex_home/auth.json"]);
+    assert!(
+        !asked
+            .iter()
+            .any(|one| String::from_utf8_lossy(&one.stdin).contains("not the account's"))
+    );
+}
+
+/// Nor is one of Humanize's own stores, put beside a credential by a hard link: the turn fails
+/// rather than carry it, told by device and inode as the cog tells one acting for a program
+/// outside its fence. A dummy file stands in for the store.
+#[test]
+fn a_store_linked_beside_a_credential_is_not_projected() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let store = home.join(".local/share/hmz/secrets.json");
+    fs::create_dir_all(store.parent().unwrap()).unwrap();
+    fs::write(&store, "a dummy store\n").unwrap();
+    let _held = crate::fence::seat::hold(
+        Some(
+            ["HOME", "XDG_RUNTIME_DIR", "TMPDIR"]
+                .map(|name| (name.into(), home.clone().into_os_string()))
+                .to_vec(),
+        ),
+        None,
+    );
+    let (config, held) = projecting(dir.path(), "key\n");
+    fs::hard_link(&store, held.join("z.json")).unwrap();
+    let fake = reads_back("", 0);
+    let said = turned(&fake, &config, &["codex"], Meta::new(), b"")
+        .said
+        .unwrap_err()
+        .to_string();
+    assert!(said.contains("one of Humanize's own stores"), "{said}");
+    assert!(
+        !fake
+            .asked()
+            .iter()
+            .any(|one| String::from_utf8_lossy(&one.stdin).contains("a dummy store"))
+    );
+}
+
+/// A lent sign-in is written back in the directory it was read from, held since, and never
+/// through a link: not where a directory on the way to it was swapped for a link while the CLI
+/// ran, nor where the sign-in itself was. Dummy files stand in for what the links lead to, each
+/// holding what was sent, as the write-back asks of the original.
+#[test]
+fn a_lent_sign_in_is_written_back_through_no_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let held = creds(dir.path(), SIGNED_IN);
+    fs::create_dir(held.join("sub")).unwrap();
+    fs::write(held.join("sub/token.json"), SIGNED_IN).unwrap();
+    let elsewhere = dir.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    for name in ["token.json", "auth.json"] {
+        fs::write(elsewhere.join(name), SIGNED_IN).unwrap();
+    }
+    let mut config = config("/w");
+    config.projects = vec![("CODEX_HOME".into(), held.to_str().unwrap().into())];
+    let (swapped, there) = (held.clone(), elsewhere.clone());
+    let fake = Fake::new(move |asked, _| {
+        let argv = asked.argv();
+        if argv[0] == "env" {
+            fs::rename(swapped.join("sub"), swapped.join("sub.moved")).unwrap();
+            symlink(&there, swapped.join("sub")).unwrap();
+            fs::remove_file(swapped.join("auth.json")).unwrap();
+            symlink(there.join("auth.json"), swapped.join("auth.json")).unwrap();
+            return exits(0);
+        }
+        match argv[2].as_str() {
+            FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
+            MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+            READ_BACK => says(0, REFRESHED.as_bytes()),
+            _ => exits(0),
+        }
+    });
+    turned(&fake, &config, &["codex"], Meta::new(), b"")
+        .said
+        .unwrap();
+    for name in ["token.json", "auth.json"] {
+        let now = fs::read_to_string(elsewhere.join(name)).unwrap();
+        assert_eq!(now, SIGNED_IN, "{name}");
+    }
+    assert_eq!(
+        fs::read_to_string(held.join("sub.moved/token.json")).unwrap(),
+        REFRESHED
+    );
+}
+
+/// A credential is carried up to the size of a sign-in and no further, and a refreshed copy is
+/// written back up to that size and no further: a byte more fails the turn, or leaves the
+/// original as it was.
+#[test]
+fn a_sign_in_is_carried_and_written_back_up_to_its_size_and_no_further() {
+    let most = AT_MOST as usize;
+    for (size, carried) in [(most, true), (most + 1, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, _) = projecting(dir.path(), &"k".repeat(size));
+        let fake = reads_back("", 0);
+        let said = turned(&fake, &config, &["codex"], Meta::new(), b"").said;
+        match said {
+            Ok(status) => assert!(carried && status == 0, "{size}"),
+            Err(why) => assert!(
+                !carried && why.to_string().contains("File too large"),
+                "{why}"
+            ),
+        }
+        let sent: Vec<usize> = fake
+            .asked()
+            .iter()
+            .filter(|one| one.argv()[0] != "env" && one.script() == WRITE_PRIVATELY)
+            .map(|one| one.stdin.len())
+            .collect();
+        assert_eq!(sent, if carried { vec![size] } else { vec![] }, "{size}");
+    }
+    let refreshed = |size: usize| {
+        let (head, tail) = (
+            "{\"tokens\": {\"refresh_token\": \"r2\", \"pad\": \"",
+            "\"}}\n",
+        );
+        format!("{head}{}{tail}", "x".repeat(size - head.len() - tail.len()))
+    };
+    for (size, written) in [(most, true), (most + 1, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, held) = projecting(dir.path(), SIGNED_IN);
+        let now = refreshed(size);
+        turned(&reads_back(&now, 0), &config, &["codex"], Meta::new(), b"")
+            .said
+            .unwrap();
+        let after = fs::read_to_string(held.join("auth.json")).unwrap();
+        assert_eq!(
+            after,
+            if written { now } else { SIGNED_IN.into() },
+            "{size}"
+        );
+    }
+}
+
+/// A directory of credentials that cannot be listed fails the turn, as a file that cannot be
+/// read does, rather than looking empty: the account's directory itself, or one in it.
+#[test]
+fn a_directory_of_credentials_that_cannot_be_listed_fails_the_turn() {
+    if nix::unistd::geteuid().is_root() {
+        eprintln!("skipped: root lists what it may not read");
+        return;
+    }
+    for unlisted in ["", "sub"] {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, held) = projecting(dir.path(), "key\n");
+        fs::create_dir(held.join("sub")).unwrap();
+        fs::write(held.join("sub/token.json"), "key\n").unwrap();
+        let shut = held.join(unlisted);
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o300)).unwrap();
+        let fake = reads_back("", 0);
+        let said = turned(&fake, &config, &["codex"], Meta::new(), b"").said;
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o700)).unwrap();
+        let said = said.unwrap_err().to_string();
+        assert!(
+            said.contains("could not read CODEX_HOME for the target"),
+            "{said}"
+        );
+        assert!(!fake.asked().iter().any(|one| one.argv()[0] == "env"));
+    }
+}
+
+/// The first look at what a turn projects, for the sign-ins it lends, finds them as projecting
+/// reads them, and fails as projecting would where a directory cannot be listed, rather than
+/// finding none.
+#[test]
+fn the_first_look_for_sign_ins_fails_where_a_directory_cannot_be_listed() {
+    if nix::unistd::geteuid().is_root() {
+        eprintln!("skipped: root lists what it may not read");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let held = creds(dir.path(), SIGNED_IN);
+    symlink(held.join("auth.json"), held.join("linked.json")).unwrap();
+    let projects = vec![("CODEX_HOME".to_owned(), held.to_str().unwrap().to_owned())];
+    assert_eq!(
+        refreshing(&projects).unwrap(),
+        BTreeSet::from([held.join("auth.json")])
+    );
+    fs::set_permissions(&held, fs::Permissions::from_mode(0o300)).unwrap();
+    let said = refreshing(&projects).map_err(|why| why.to_string());
+    fs::set_permissions(&held, fs::Permissions::from_mode(0o700)).unwrap();
+    let said = said.unwrap_err();
+    assert!(
+        said.contains("could not read CODEX_HOME for the target"),
+        "{said}"
+    );
+}
+
+/// What a turn told is taken away from the directory it was written in, held since, rather
+/// than by its path: not where a link was put at that directory's name while the CLI ran. A
+/// dummy file of the same name stands in for what the link leads to.
+#[test]
+fn what_a_turn_told_is_taken_away_where_it_was_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut config, _) = projecting(dir.path(), "key\n");
+    let (tell, elsewhere) = (dir.path().join("tell"), dir.path().join("elsewhere"));
+    fs::create_dir(&tell).unwrap();
+    fs::create_dir(&elsewhere).unwrap();
+    config.tell = tell.to_str().unwrap().into();
+    let (swapped, there) = (tell.clone(), elsewhere.clone());
+    let fake = Fake::new(move |asked, _| {
+        let argv = asked.argv();
+        if argv[0] == "env" {
+            let whose = fs::read_dir(&swapped).unwrap().next().unwrap().unwrap();
+            fs::write(there.join(whose.file_name()), "not the turn's").unwrap();
+            fs::rename(&swapped, swapped.with_file_name("tell.moved")).unwrap();
+            symlink(&there, &swapped).unwrap();
+            return exits(0);
+        }
+        match argv[2].as_str() {
+            FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
+            MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+            _ => exits(0),
+        }
+    });
+    turned(&fake, &config, &["codex"], Meta::new(), b"")
+        .said
+        .unwrap();
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_dir(dir.path().join("tell.moved")).unwrap().count(),
+        0
     );
 }
 
@@ -879,6 +1134,51 @@ fn a_skill_that_could_not_be_carried_is_left_out_whole() {
     assert_eq!(fake.asked()[6].argv()[0], "env");
 }
 
+/// A skill named by a relative path is read from the turn's own directory, and one that is
+/// there but is no directory fails the turn rather than being left out unsaid.
+#[test]
+fn a_skill_is_found_from_the_turns_directory_and_one_that_is_no_directory_fails_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    skill(dir.path());
+    fs::write(dir.path().join("plain"), "not a directory").unwrap();
+    let _held = crate::fence::seat::hold(None, Some(dir.path().to_path_buf()));
+    let target = || {
+        Fake::new(|asked, _| match asked.argv()[0].as_str() {
+            "env" => exits(0),
+            _ => match asked.script().as_str() {
+                FIND_PROGRAM => says(0, b"/usr/bin/claude\n"),
+                MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+                _ => exits(0),
+            },
+        })
+    };
+    let mut config = config("/w");
+    config.home = Some(virtual_home(Path::new("review"), ""));
+    let fake = target();
+    turned(&fake, &config, &["claude"], Meta::new(), b"")
+        .said
+        .unwrap();
+    let carried: Vec<String> = fake
+        .asked()
+        .iter()
+        .filter(|one| one.argv()[0] != "env" && one.script() == WRITE_WHOLE)
+        .map(|one| one.argv()[4].clone())
+        .collect();
+    assert_eq!(
+        carried,
+        [
+            "/tmp/tmp.S/claude_config_dir/skills/review/SKILL.md",
+            "/tmp/tmp.S/claude_config_dir/skills/review/run.sh"
+        ]
+    );
+    config.home = Some(virtual_home(Path::new("plain"), ""));
+    let said = turned(&target(), &config, &["claude"], Meta::new(), b"")
+        .said
+        .unwrap_err()
+        .to_string();
+    assert!(said.contains("could not read the skill review"), "{said}");
+}
+
 // ---------------------------------------------------------------- the turn Python took
 
 /// The fixture `unit13_capture.py` wrote.
@@ -940,8 +1240,7 @@ fn a_native_turn_asks_the_target_what_pythons_asked_in_the_same_order() {
         .map(|one| one.as_str().unwrap())
         .collect();
     let environ = meta(fixture["environ"].clone());
-    let refreshing: BTreeSet<PathBuf> =
-        local::refreshing(config.projects.iter().map(|(_, whence)| whence.as_str()));
+    let refreshing: BTreeSet<PathBuf> = refreshing(&config.projects).unwrap();
     let (read, write) = nix::unistd::pipe().unwrap();
     nix::unistd::write(&write, b"from stdin\n").unwrap();
     drop(write);

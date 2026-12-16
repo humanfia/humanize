@@ -504,7 +504,6 @@ impl Fence {
 
 /// What the cog may do outside a fence for the program in it: a path judged where its links
 /// lead, by the fence as [`seen`], and clear of Humanize's stores.
-#[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub(crate) struct Outside {
     seen: Fence,
@@ -517,7 +516,6 @@ pub(crate) struct Outside {
 /// `hmz/src/hmz/coganchor/agents/base.py`): every root also where it is reached
 /// ([`Fence::reach`]), its scratch among what it writes, and every carve-out also where it
 /// resolves, which can only keep out more.
-#[cfg(target_os = "linux")]
 fn seen(fence: &Fence) -> Fence {
     let reached = |roots: Vec<String>| -> Vec<String> {
         let led: Vec<String> = roots
@@ -543,7 +541,6 @@ fn seen(fence: &Fence) -> Fence {
     }
 }
 
-#[cfg(target_os = "linux")]
 impl Outside {
     /// `fence`, protected, as it reaches and resolves now, with the stores the environment
     /// held for this thread names.
@@ -577,12 +574,11 @@ impl Outside {
         write: bool,
     ) -> bool {
         use nix::sys::stat::{fstat, stat};
-        use nix::sys::statfs::{PROC_SUPER_MAGIC, fstatfs};
         let identity = super::policy::identity;
         // Each by device and inode, and whether it is on procfs; nothing that cannot be told.
         let Ok(held) = held
             .iter()
-            .map(|fd| Ok((identity(&fstat(fd)?), fstatfs(fd)?.filesystem_type())))
+            .map(|fd| Ok((identity(&fstat(fd)?), on_proc(*fd)?)))
             .collect::<nix::Result<Vec<_>>>()
         else {
             return false;
@@ -592,7 +588,7 @@ impl Outside {
         // and nothing on procfs, whose entries are those of the process that reads them.
         self.seen.allows(at, write)
             && !under(at, PROC)
-            && held.iter().all(|(_, kind)| *kind != PROC_SUPER_MAGIC)
+            && held.iter().all(|(_, proc)| !proc)
             && !self.stores.iter().any(|store| {
                 under(store, at)
                     || parent == Some(store.as_str())
@@ -603,6 +599,19 @@ impl Outside {
                     }
             })
     }
+}
+
+/// Whether what `fd` holds is on procfs, as the file system it is on says.
+#[cfg(target_os = "linux")]
+fn on_proc(fd: std::os::fd::BorrowedFd<'_>) -> nix::Result<bool> {
+    use nix::sys::statfs::{PROC_SUPER_MAGIC, fstatfs};
+    Ok(fstatfs(fd)?.filesystem_type() == PROC_SUPER_MAGIC)
+}
+
+/// Whether what `fd` holds is on procfs: there is none here.
+#[cfg(not(target_os = "linux"))]
+fn on_proc(_: std::os::fd::BorrowedFd<'_>) -> nix::Result<bool> {
+    Ok(false)
 }
 
 #[cfg(test)]

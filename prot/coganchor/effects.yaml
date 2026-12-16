@@ -37,6 +37,8 @@ filesystem:
     - "{arg:stage}/"  # the same, where `--stage` names the directory
     - "{fence:stage}/"  # the same, where a fence names it
     - "{fence:tmp}/"  # the same, in a fence's scratch where it names none
+    - "{arg:project}/**"  # under --native: each regular file beneath a --project directory, reached from it through no link, carried to the target
+    - "{arg:home-skills}/**"  # the same, beneath each directory --home's skills name, a relative one taken from the turn's directory
   write:
     - ${XDG_STATE_HOME}/hmz/shadows/*.json
     - ${XDG_STATE_HOME}/hmz/shadows/*.journal
@@ -46,7 +48,9 @@ filesystem:
     - "{arg:record}.*.tmp"  # a record written aside, then renamed over it
     - "{arg:record-stem}.log"  # `anchor --listen`'s or `cog --listen`'s log: the record with `.log` for its extension
     - "{arg:tell}/*"  # a native turn's file of `VARIABLE=where it landed` lines, kept while it runs
-    - "{arg:tell}/.*.new"  # that file written aside, then renamed into place
+    - "{arg:tell}/.hmz.*.new"  # that file written aside, then renamed into place
+    - "{arg:project}/**"  # under --native: a sign-in that refreshes itself, replaced by the target's refreshed copy in the directory it was read from
+    - "{arg:project}/**/.hmz.*.new"  # that copy written aside, then renamed over it
     - ${XDG_RUNTIME_DIR}/hmz/anchor.json  # the shared anchor's record, lock and log, as `attach anchor` names them
     - ${XDG_RUNTIME_DIR}/hmz/anchor.json.lock
     - ${XDG_RUNTIME_DIR}/hmz/anchor.json.*.tmp
@@ -125,7 +129,8 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/**
     - "{harness:home}/v2/sqlite/"  # the same: where its databases are, made where the home's v2 link led -- the harness's real home, or where its sessions are kept -- before that link is replaced
     - "{arg:tell}/*"  # that file
-    - "{arg:tell}/.*.new"
+    - "{arg:tell}/.hmz.*.new"
+    - "{arg:project}/**/.hmz.*.new"  # a refreshed sign-in written aside
     - "{arg:map}.coganchor-*"  # a rename or link across filesystems between a path of a `--map` pair (either side, or beneath it) and one beside it: copied, then renamed into place
     - "{arg:redirect}.coganchor-*"
     - "{fence:tmp}/"  # mode 0700
@@ -170,7 +175,8 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2/migration/migration.lock*
     - "{arg:tell}/*"  # that file, as the turn ends
-    - "{arg:tell}/.*.new"  # where it could not be renamed into place
+    - "{arg:tell}/.hmz.*.new"  # where it could not be renamed into place
+    - "{arg:project}/**/.hmz.*.new"  # a refreshed sign-in written aside that could not be renamed into place
     - "{arg:map}"  # the source of such a rename, once copied into place
     - "{arg:redirect}"
     - "{arg:socket}"
