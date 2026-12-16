@@ -5,12 +5,14 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import sys
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from hmz import places
+from hmz.coganchor import beneath
 from hmz.coganchor.beneath import Resolved, unlinked
 
 
@@ -40,6 +42,66 @@ def test_what_procfs_holds_open_is_never_acted_on() -> None:
 
 def _under(path: str, root: Path) -> bool:
     return Path(os.path.realpath(path)).is_relative_to(root)
+
+
+def test_a_directory_standing_for_dev_fd_is_never_acted_on_however_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Told by what the directory is, held on the way or holding the file, however it is named.
+
+    A directory here stands in for a Mac's `/dev/fd` and `/.vol`.
+    """
+    own = tmp_path / "own"
+    (own / "inner").mkdir(parents=True)
+    (own / "inner" / "file").write_text("held")
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "file").write_text("held")
+    monkeypatch.setattr(beneath, "_OWN", (str(own),))
+
+    with Resolved.of(os.path.realpath(own / "inner" / "file")) as found:
+        assert not found.allowed(lambda _path: True, found.entry())
+    held = os.open(own, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        found = Resolved(at="/elsewhere/inner", dir=held, name="inner")
+        assert not found.allowed(lambda _path: True, found.entry())
+    finally:
+        os.close(held)
+    with Resolved.of(os.path.realpath(tmp_path / "other" / "file")) as found:
+        assert found.allowed(lambda _path: True, found.entry())
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="a Mac's /dev/fd and /.vol")
+def test_a_mac_descriptor_or_inode_path_is_never_acted_on(tmp_path: Path) -> None:
+    """Neither `/dev/fd/N` nor `/.vol/<device>/<inode>` is acted on for an agent."""
+    mine = tmp_path / "mine"
+    mine.write_text("held")
+    seen = mine.stat()
+    with mine.open() as held:
+        named = f"/dev/fd/{held.fileno()}"
+        through = os.open(named, os.O_RDONLY)
+        try:
+            assert os.pread(through, 4, 0) == b"held"  # it names the file here
+        finally:
+            os.close(through)
+        with Resolved.of(named) as found:
+            assert not found.allowed(lambda _path: True, found.entry())
+    by_inode = f"/.vol/{seen.st_dev}/{seen.st_ino}"
+    # The system resolves it as a whole path.
+    resolved = Path(by_inode).stat()
+    assert (resolved.st_dev, resolved.st_ino) == (seen.st_dev, seen.st_ino)
+    try:
+        found = Resolved.of(by_inode)
+    except OSError as walked:
+        failed = walked.errno
+    else:
+        with found:
+            assert not found.allowed(lambda _path: True, found.entry())
+        return
+    # A walk one name at a time never meets it: no such directory under `/.vol` as named.
+    assert failed in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
+    # `/.vol` itself, where a walk does reach, is refused by what it is.
+    with Resolved.of("/.vol/none") as found:
+        assert not found.allowed(lambda _path: True, found.entry())
 
 
 def test_a_store_named_otherwise_is_judged_as_it_names_itself(data_store: Path) -> None:
