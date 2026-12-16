@@ -38,7 +38,7 @@ import pytest
 import hmz.coganchor.backends
 import hmz.coganchor.models
 import hmz.runtime.flowing.verses
-from hmz.runtime import telemetry
+from hmz import telemetry
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
@@ -244,7 +244,7 @@ def _temporary() -> Iterator[Path]:
 def _suite_places(_temporary: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
     """A home and a `TMPDIR` of the suite's own under every test's, never given back.
 
-    `hmz.data()` and `hmz.machine()` read the environment at each call, and a test's own
+    `hmz.places` reads the environment at each call, and a test's own
     (`_humanize_home`, `_machine_temp`) are undone as it ends: a thread that outlives its test
     -- a host letting go of a chat, a flowverse fetch -- would write into the home, and reach
     the daemon, of whoever runs the suite. What a test's are undone to is the suite's, which

@@ -20,12 +20,15 @@
 //! The dispatcher reads the tracee through [`Memory`] and the session through [`Session`], so
 //! its decisions are tested against fakes; the supervisor gives it the real ones.
 
+mod paths;
+
+use paths::{cstring, dirname, fd_path, raw};
+pub use paths::{plant, scratch};
+
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
 
 use serde_json::Value;
 
@@ -33,7 +36,7 @@ use crate::cog::pathcalls::PathCall;
 use crate::cog::staging::Staging;
 use crate::cog::swaps::{self, Moving};
 use crate::meta;
-use crate::proto::json::{from_os, to_os};
+use crate::proto::json::from_os;
 use crate::proto::{Meta, Op, RemoteError};
 use crate::sys::ARCH;
 
@@ -64,6 +67,7 @@ pub const AT_SYMLINK_NOFOLLOW: u64 = 0x100;
 pub const O_WRONLY: u64 = 0o1;
 pub const O_RDWR: u64 = 0o2;
 pub const O_CREAT: u64 = 0o100;
+pub const O_EXCL: u64 = 0o200;
 pub const O_TRUNC: u64 = 0o1000;
 pub const O_ACCMODE: u64 = 0o3;
 
@@ -162,12 +166,6 @@ impl Call {
     }
 }
 
-/// Where `size` bytes may be written below the tracee's stack pointer, clear of the red zone
-/// (`Registers.scratch`).
-pub fn scratch(sp: u64, size: usize) -> u64 {
-    sp.wrapping_sub(ARCH.red_zone).wrapping_sub(size as u64)
-}
-
 /// A stopped tracee, as the dispatcher reads it. Errors carrying `ESRCH` mean it is gone.
 pub trait Memory {
     /// The NUL-terminated string at `addr` (never called with 0).
@@ -192,20 +190,27 @@ pub trait Session {
     fn swap(&self, path: &str) -> Option<(String, bool)>;
     /// The path the target knows `path` by, where it is the mirror's; `None` for a local one.
     fn remote(&self, path: &str) -> Option<String>;
+    /// Whether the cog may act for the agent at `at`, a path with every link in it followed,
+    /// held open by `held`: reading it, or writing it where `write`. Within the turn's file
+    /// grants and clear of Humanize's stores, never in a mirror.
+    fn may_copy(&self, at: &str, held: &[std::os::fd::BorrowedFd<'_>], write: bool) -> bool;
     /// Makes the directories an answered path about to be created lives in; false where that
     /// failed, so it is tried again next time.
     fn make_parents(&self, path: &str) -> bool;
     /// False where the fence lets nothing in the workspace be written.
     fn writes(&self) -> bool;
-    fn ensure_path(&self, path: &str) -> Result<(), RemoteError>;
+    fn ensure_path(&self, path: &str) -> Result<String, RemoteError>;
     fn ensure_directory(&self, path: &str) -> Result<(), RemoteError>;
     fn ensure_content(&self, path: &str) -> Result<(), RemoteError>;
+    /// `EXDEV` for a call going through what `path` names, its last component followed,
+    /// where that leads out of the mirror.
+    fn ensure_inside(&self, path: &str, missing_leaf: bool) -> Result<String, RemoteError>;
+    /// Whether `path` is itself a link.
+    fn is_link(&self, path: &str) -> Result<bool, RemoteError>;
     fn note_write(&self, path: &str);
-    fn note_removed(&self, path: &str);
     fn note_renamed(&self, from: &str, to: &str);
-    fn flush(&self) -> Result<(), RemoteError>;
-    /// One request to the target.
-    fn call(&self, op: Op, request: Meta) -> Result<Meta, RemoteError>;
+    /// Flush and translate the checked local operands before issuing a mutation.
+    fn replay_mutation(&self, op: Op, request: Meta) -> Result<Meta, RemoteError>;
     /// Where the network proxy sends a connection to `dest`; `None` without a proxy.
     fn redirect(&self, dest: SocketAddr) -> Option<io::Result<Option<SocketAddr>>>;
     /// The time, in nanoseconds since the epoch, `UTIME_NOW` and a null pointer mean.
@@ -332,81 +337,6 @@ fn timespec_ns(seconds: i64, nanoseconds: i64, now: i64) -> Option<i64> {
     }
 }
 
-/// `os.path.normpath` for a POSIX path.
-pub fn normpath(path: &str) -> String {
-    if path.is_empty() {
-        return ".".into();
-    }
-    let slashes = if path.starts_with("//") && !path.starts_with("///") {
-        2
-    } else if path.starts_with('/') {
-        1
-    } else {
-        0
-    };
-    let mut parts: Vec<&str> = Vec::new();
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                if parts.last().is_some_and(|last| *last != "..") {
-                    parts.pop();
-                } else if slashes == 0 {
-                    parts.push("..");
-                }
-            }
-            _ => parts.push(part),
-        }
-    }
-    let joined = format!("{}{}", "/".repeat(slashes), parts.join("/"));
-    if joined.is_empty() {
-        ".".into()
-    } else {
-        joined
-    }
-}
-
-/// `os.path.join(base, path)` for a relative `path`.
-fn join(base: &str, path: &str) -> String {
-    if path.starts_with('/') {
-        path.to_owned()
-    } else if base.is_empty() || base.ends_with('/') {
-        format!("{base}{path}")
-    } else {
-        format!("{base}/{path}")
-    }
-}
-
-/// The parent directory of `path` (`os.path.dirname`).
-fn dirname(path: &str) -> &str {
-    match path.rfind('/') {
-        Some(0) => "/",
-        Some(cut) => path[..cut].trim_end_matches('/'),
-        None => "",
-    }
-}
-
-/// Writes `path` into the tracee below its stack pointer, past the `taken` bytes earlier paths
-/// of this call used, and points argument `arg` at it (`_plant`). Returns the bytes it took,
-/// confirmed by reading them back, or `None` where it could not be written.
-pub fn plant(
-    memory: &dyn Memory,
-    call: &mut Call,
-    taken: usize,
-    arg: usize,
-    path: &str,
-) -> Option<usize> {
-    let mut blob = to_os(path).as_bytes().to_vec();
-    blob.push(0);
-    let address = scratch(call.sp, taken + blob.len());
-    memory.write_mem(address, &blob).ok()?;
-    if memory.read_mem(address, blob.len()).ok()? != blob {
-        return None;
-    }
-    call.set_arg(arg, address);
-    Some(blob.len())
-}
-
 /// A `connect` destination: the family, as the tracee's socket has it, and where.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Endpoint {
@@ -478,10 +408,11 @@ impl Dispatcher {
         Dispatcher::default()
     }
 
-    /// A dispatcher staging its copies under `root` rather than the temporary directory.
-    pub fn staging_under(root: PathBuf) -> Dispatcher {
+    /// A dispatcher staging its copies under `root`, held open, rather than the temporary
+    /// directory; staging nothing where there is none.
+    pub(crate) fn staging_under(root: Option<crate::beneath::Root>) -> Dispatcher {
         Dispatcher {
-            staging: Staging::under(root),
+            staging: Staging::within(root),
             ..Dispatcher::default()
         }
     }
@@ -586,7 +517,12 @@ impl Dispatcher {
                     if swaps::changes(table, flags) {
                         self.staging.wrote(to);
                     } else if swaps::copyable(table)
-                        && let Some(copy) = self.staging.reading(to)
+                        && self.staging.root().is_some_and(|root| {
+                            session.may_copy(&from_os(root.as_os_str()), &[], true)
+                        })
+                        && let Some(copy) = self
+                            .staging
+                            .reading(to, &|at, held, write| session.may_copy(at, held, write))
                     {
                         instead = copy.to_string_lossy().into_owned();
                     }
@@ -629,7 +565,8 @@ impl Dispatcher {
             && let [Some(from), Some(to)] = &reached[..]
         {
             let unique = format!("coganchor-{:08x}", rand::random::<u32>());
-            match moving.across(from, to, &unique) {
+            let may: &crate::beneath::May = &|at, held, write| session.may_copy(at, held, write);
+            match moving.across(from, to, &unique, may) {
                 Ok(false) => {}
                 // Skipped, and answered as having succeeded.
                 Ok(true) => return Ok(Some(Verdict::Fail(0))),
@@ -689,57 +626,15 @@ fn confined(memory: &dyn Memory, call: &Call) -> bool {
         .is_some_and(|resolve| resolve & RESOLVE_CONFINED != 0)
 }
 
-/// The string at `addr`, `None` for a null pointer or one that cannot be read.
-fn cstring(memory: &dyn Memory, addr: u64) -> Option<String> {
-    if addr == 0 {
-        return None;
-    }
-    memory.read_cstring(addr).ok().map(|s| from_os(&s))
-}
-
-/// What descriptor `fd` names, where it is a path (`_fd_path`).
-fn fd_path(memory: &dyn Memory, fd: i32) -> Option<String> {
-    memory.fd_path(fd).ok().filter(|p| p.starts_with('/'))
-}
-
-/// The path a syscall argument names, as the tracee spelled it but with `/proc` magic links
-/// followed (`_raw`): an empty path is the descriptor's own file, a relative one is joined to
-/// the working directory or the descriptor's, and `..` is collapsed only after links are
-/// followed. An unresolvable magic link fails the call.
-fn raw(memory: &dyn Memory, dirfd: i32, addr: u64) -> Step<Option<String>> {
-    let Some(said) = cstring(memory, addr) else {
-        return Ok(None);
-    };
-    if said.is_empty() {
-        return Ok(if dirfd == AT_FDCWD {
-            None
-        } else {
-            fd_path(memory, dirfd)
-        });
-    }
-    let named = if said.starts_with('/') {
-        said
-    } else {
-        let base = if dirfd == AT_FDCWD {
-            Some(memory.cwd()?)
-        } else {
-            fd_path(memory, dirfd)
-        };
-        let Some(base) = base else {
-            return Ok(None);
-        };
-        join(&base, &said)
-    };
-    Ok(Some(normpath(&memory.resolve_magic(&named)?)))
-}
-
 /// `renameat2`'s `RENAME_NOREPLACE`, which the target's `rename` can honour (`replace`).
 const RENAME_NOREPLACE: u64 = 1;
 
 /// Which two-path mutation [`Handler::relate`] replays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Relate {
-    Link,
+    Link {
+        follow: bool,
+    },
     /// A rename, with `renameat2`'s flags.
     Rename(u64),
 }
@@ -804,11 +699,19 @@ impl Handler<'_> {
                 self.path(call.fd(2), a[3])?,
                 Relate::Rename(a[4]),
             )?,
-            "link" => self.relate(self.path(cwd, a[0])?, self.path(cwd, a[1])?, Relate::Link)?,
+            "link" => self.relate(
+                self.path(cwd, a[0])?,
+                self.path(cwd, a[1])?,
+                Relate::Link { follow: false },
+            )?,
             "linkat" => self.relate(
                 self.path(call.fd(0), a[1])?,
                 self.path(call.fd(2), a[3])?,
-                Relate::Link,
+                Relate::Link {
+                    follow: a[4] & libc::AT_SYMLINK_FOLLOW as u64 != 0
+                        && !(a[4] & libc::AT_EMPTY_PATH as u64 != 0
+                            && cstring(self.memory, a[1]).is_some_and(|path| path.is_empty())),
+                },
             )?,
             "symlink" => self.make_symlink(cstring(self.memory, a[0]), self.path(cwd, a[1])?)?,
             "symlinkat" => {
@@ -816,9 +719,13 @@ impl Handler<'_> {
             }
             "mknod" => self.make_node(self.path(cwd, a[0])?, a[1])?,
             "mknodat" => self.make_node(self.path(call.fd(0), a[1])?, a[2])?,
-            "chmod" => self.change_mode(self.path(cwd, a[0])?, a[1])?,
-            "fchmodat" => self.change_mode(self.path(call.fd(0), a[1])?, a[2])?,
-            "fchmodat2" => self.fchmodat2(call)?,
+            "chmod" => self.change_mode(self.path(cwd, a[0])?, a[1], false)?,
+            "fchmodat" => self.change_mode(self.path(call.fd(0), a[1])?, a[2], false)?,
+            "fchmodat2" => self.change_mode(
+                self.path(call.fd(0), a[1])?,
+                a[2],
+                a[3] & AT_SYMLINK_NOFOLLOW != 0,
+            )?,
             "truncate" => self.truncate(self.path(cwd, a[0])?)?,
             "utimensat" => self.timing(call, Some(0), 1, 2, Times::Timespec)?,
             "utimes" => self.timing(call, None, 0, 1, Times::Timeval)?,
@@ -839,6 +746,14 @@ impl Handler<'_> {
                     && let Some(path) = &path
                     && self.session.remote(path).is_some()
                 {
+                    let nofollow = matches!(name, "lchown" | "lsetxattr" | "lremovexattr")
+                        || (name == "fchownat" && a[4] & AT_SYMLINK_NOFOLLOW != 0);
+                    if nofollow {
+                        let entry = self.session.ensure_path(path)?;
+                        if self.session.is_link(&entry)? {
+                            return Ok(Outcome::Verdict(Verdict::Allow));
+                        }
+                    }
                     self.session.ensure_content(path)?;
                 }
                 self.peek(path.as_deref())?
@@ -850,11 +765,6 @@ impl Handler<'_> {
     /// The path an argument names, as this machine spells it (`_path`).
     fn path(&self, dirfd: i32, addr: u64) -> Step<Option<String>> {
         Ok(raw(self.memory, dirfd, addr)?.map(|p| self.session.canonical(&p)))
-    }
-
-    /// The target's name for a path already known to be the mirror's.
-    fn virtual_path(&self, path: &str) -> String {
-        self.session.remote(path).unwrap_or_else(|| path.to_owned())
     }
 
     fn is_remote(&self, path: &Option<String>) -> Option<String> {
@@ -878,18 +788,40 @@ impl Handler<'_> {
             return Ok(Verdict::Allow);
         };
         let shadow = self.session;
-        shadow.ensure_path(&path)?;
+        let entry = shadow.ensure_path(&path)?;
+        let nofollow = flags & libc::O_NOFOLLOW as u64 != 0;
+        if flags & libc::O_PATH as u64 != 0 {
+            if !nofollow {
+                shadow.ensure_inside(&entry, false)?;
+            }
+            return Ok(Verdict::Allow);
+        }
+        let create = flags & O_CREAT != 0;
+        let exclusive = create && flags & O_EXCL != 0;
+        let path = if nofollow || exclusive {
+            match shadow.is_link(&entry) {
+                // The kernel returns the open's own errno. Nothing was opened for writing.
+                Ok(link) if link || exclusive => return Ok(Verdict::Allow),
+                Err(why) if create && why.errno == libc::ENOENT => {}
+                found => {
+                    found?;
+                }
+            }
+            entry
+        } else {
+            shadow.ensure_inside(&entry, create)?
+        };
         if flags & ARCH.o_directory as u64 != 0 {
             shadow.ensure_directory(&path)?;
             return Ok(Verdict::Allow);
         }
-        let writable = flags & (O_WRONLY | O_RDWR | O_CREAT) != 0;
-        // A truncating write never needs the old bytes; everything else does.
-        if !(flags & O_TRUNC != 0 && flags & O_ACCMODE == O_WRONLY) {
-            shadow.ensure_content(&path)?;
+        if !(flags & O_TRUNC != 0 && flags & O_ACCMODE == O_WRONLY)
+            && let Err(why) = shadow.ensure_content(&path)
+            && !(create && why.errno == libc::ENOENT)
+        {
+            return Err(why.into());
         }
-        if writable && shadow.writes() {
-            // Where the workspace may not be written, the wall refuses the open itself.
+        if flags & (O_WRONLY | O_RDWR | O_CREAT) != 0 && shadow.writes() {
             shadow.note_write(&path);
         }
         Ok(Verdict::Allow)
@@ -897,11 +829,7 @@ impl Handler<'_> {
 
     /// Performs a mutation on the target, its errno the syscall's (`_replay`).
     fn replay(&self, op: Op, request: Meta) -> Verdict {
-        let done = self
-            .session
-            .flush()
-            .and_then(|()| self.session.call(op, request));
-        match done {
+        match self.session.replay_mutation(op, request) {
             Ok(_) => Verdict::Allow,
             Err(error) => Verdict::fails(error.errno),
         }
@@ -914,9 +842,9 @@ impl Handler<'_> {
         if !self.session.writes() {
             return Ok(Verdict::Fail(libc::EACCES));
         }
-        self.session.ensure_path(&path)?;
+        let path = self.session.ensure_path(&path)?;
         let request = meta! {
-            "path" => self.virtual_path(&path),
+            "path" => path,
             "mode" => mode & 0o7777,
             "parents" => false,
         };
@@ -930,13 +858,8 @@ impl Handler<'_> {
         if !self.session.writes() {
             return Ok(Verdict::Fail(libc::EACCES));
         }
-        self.session.ensure_path(&path)?;
         let op = if is_dir { Op::Rmdir } else { Op::Unlink };
-        let verdict = self.replay(op, meta! {"path" => self.virtual_path(&path)});
-        if verdict == Verdict::Allow {
-            self.session.note_removed(&path);
-        }
-        Ok(verdict)
+        Ok(self.replay(op, meta! {"path" => path}))
     }
 
     /// Replays a two-path mutation (`rename`, `link`) on the target, then mirrors it.
@@ -945,13 +868,11 @@ impl Handler<'_> {
             return Ok(Verdict::Allow);
         };
         let (from, to) = (self.session.remote(&source), self.session.remote(&target));
-        let (from, to) = match (from, to) {
+        match (from, to) {
             (None, None) => return Ok(Verdict::Allow),
-            (Some(from), Some(to)) => (from, to),
-            // Crossing the boundary would need a copy: refused as a cross-device rename is,
-            // so callers fall back.
+            (Some(_), Some(_)) => {}
             _ => return Ok(Verdict::Fail(libc::EXDEV)),
-        };
+        }
         if !self.session.writes() {
             return Ok(Verdict::Fail(libc::EACCES));
         }
@@ -962,21 +883,26 @@ impl Handler<'_> {
                 return Ok(Verdict::Fail(libc::EINVAL));
             }
             Relate::Rename(flags) => flags,
-            Relate::Link => 0,
+            Relate::Link { .. } => 0,
         };
-        self.session.ensure_path(&source)?;
-        self.session.ensure_path(&target)?;
-        if how == Relate::Link {
-            // The mirror cannot yet record a second name for a placeholder (`duplicate`), so
-            // the first name's content is made real before the link shares it. Best effort:
-            // what the target says of the link is the syscall's answer.
-            let _ = self.session.ensure_content(&source);
-            return Ok(self.replay(Op::Link, meta! {"src" => from, "dst" => to}));
+        let source = self.session.ensure_path(&source)?;
+        let target = self.session.ensure_path(&target)?;
+        if let Relate::Link { follow } = how {
+            let source = if follow {
+                self.session.ensure_inside(&source, false)?
+            } else {
+                if self.session.is_link(&source)? {
+                    return Ok(Verdict::Fail(libc::EOPNOTSUPP));
+                }
+                source
+            };
+            self.session.ensure_content(&source)?;
+            return Ok(self.replay(Op::Link, meta! {"src" => source, "dst" => target}));
         }
         let replace = flags & RENAME_NOREPLACE == 0;
         let verdict = self.replay(
             Op::Rename,
-            meta! {"src" => from, "dst" => to, "replace" => replace},
+            meta! {"src" => source.as_str(), "dst" => target.as_str(), "replace" => replace},
         );
         if verdict == Verdict::Allow {
             self.session.note_renamed(&source, &target);
@@ -991,26 +917,8 @@ impl Handler<'_> {
         if !self.session.writes() {
             return Ok(Verdict::Fail(libc::EACCES));
         }
-        self.session.ensure_path(&path)?;
-        Ok(self.replay(
-            Op::Symlink,
-            meta! {"target" => target, "path" => self.virtual_path(&path)},
-        ))
-    }
-
-    /// `fchmodat` with flags: Linux keeps no mode on a link, so a `NOFOLLOW` on one is left
-    /// to the kernel (`EOPNOTSUPP`) rather than replayed through the link on the target.
-    fn fchmodat2(&self, call: &Call) -> Step<Verdict> {
-        let path = self.path(call.fd(0), call.args[1])?;
-        if let Some(path) = &path
-            && call.args[3] & AT_SYMLINK_NOFOLLOW != 0
-        {
-            self.peek(Some(path))?;
-            if std::fs::symlink_metadata(to_os(path)).is_ok_and(|m| m.file_type().is_symlink()) {
-                return Ok(Verdict::Allow);
-            }
-        }
-        self.change_mode(path, call.args[2])
+        let path = self.session.ensure_path(&path)?;
+        Ok(self.replay(Op::Symlink, meta! {"target" => target, "path" => path}))
     }
 
     /// Makes room for a node; a plain file reaches the target with the next flush, while a
@@ -1022,25 +930,33 @@ impl Handler<'_> {
         if !self.session.writes() {
             return Ok(Verdict::Fail(libc::EACCES));
         }
-        self.session.ensure_path(&path)?;
+        let path = self.session.ensure_path(&path)?;
         if matches!(mode & S_IFMT, 0 | S_IFREG) {
             self.session.note_write(&path);
         }
         Ok(Verdict::Allow)
     }
 
-    fn change_mode(&self, path: Option<String>, mode: u64) -> Step<Verdict> {
+    /// For an entry-only metadata change on a link, let the native syscall answer.
+    fn metadata_operand(&self, path: &str, nofollow: bool) -> Step<Option<String>> {
+        if !self.session.writes() {
+            return Err(Halt::Errno(libc::EACCES));
+        }
+        if nofollow {
+            let entry = self.session.ensure_path(path)?;
+            return Ok((!self.session.is_link(&entry)?).then_some(entry));
+        }
+        Ok(Some(self.session.ensure_inside(path, false)?))
+    }
+
+    fn change_mode(&self, path: Option<String>, mode: u64, nofollow: bool) -> Step<Verdict> {
         let Some(path) = self.is_remote(&path) else {
             return Ok(Verdict::Allow);
         };
-        if !self.session.writes() {
-            return Ok(Verdict::Fail(libc::EACCES));
-        }
-        self.session.ensure_path(&path)?;
-        Ok(self.replay(
-            Op::Chmod,
-            meta! {"path" => self.virtual_path(&path), "mode" => mode & 0o7777},
-        ))
+        let Some(path) = self.metadata_operand(&path, nofollow)? else {
+            return Ok(Verdict::Allow);
+        };
+        Ok(self.replay(Op::Chmod, meta! {"path" => path, "mode" => mode & 0o7777}))
     }
 
     /// Truncation reshapes local content, which the next flush pushes: no call of its own.
@@ -1051,6 +967,7 @@ impl Handler<'_> {
         if !self.session.writes() {
             return Ok(Verdict::Fail(libc::EACCES));
         }
+        let path = self.session.ensure_inside(&path, false)?;
         self.session.ensure_content(&path)?;
         self.session.note_write(&path);
         Ok(Verdict::Allow)
@@ -1086,12 +1003,12 @@ impl Handler<'_> {
         if atime.is_none() && mtime.is_none() {
             return Ok(Verdict::Allow); // both omitted: no change at all
         }
-        if !self.session.writes() {
-            return Ok(Verdict::Fail(libc::EACCES));
-        }
-        self.session.ensure_path(&path)?;
+        let nofollow = call.name == "utimensat" && call.args[3] & AT_SYMLINK_NOFOLLOW != 0;
+        let Some(path) = self.metadata_operand(&path, nofollow)? else {
+            return Ok(Verdict::Allow);
+        };
         let request = meta! {
-            "path" => self.virtual_path(&path),
+            "path" => path,
             "atime_ns" => atime.map_or(Value::Null, Value::from),
             "mtime_ns" => mtime.map_or(Value::Null, Value::from),
         };
@@ -1135,21 +1052,7 @@ impl Handler<'_> {
         argv: u64,
         envp: u64,
     ) -> Step<ExecAsk> {
-        let program = match dirfd {
-            None => cstring(self.memory, call.args[0]),
-            Some(dirfd) => raw(self.memory, dirfd, call.args[1])?,
-        };
-        let named = match program {
-            None => None,
-            Some(program) => {
-                let joined = if program.starts_with('/') {
-                    program
-                } else {
-                    join(&self.memory.cwd()?, &program)
-                };
-                Some(normpath(&self.memory.resolve_magic(&joined)?))
-            }
-        };
+        let named = raw(self.memory, dirfd.unwrap_or(AT_FDCWD), call.args[path_arg])?;
         let resolved = named.as_deref().map(|n| self.session.canonical(n));
         Ok(ExecAsk {
             named,
@@ -1162,863 +1065,4 @@ impl Handler<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::cell::RefCell;
-    use std::collections::HashMap;
-
-    use super::*;
-    use crate::cog::pathcalls::PathArg;
-
-    const ONE: &[PathArg] = &[PathArg {
-        path: 1,
-        dirfd: Some(0),
-    }];
-    const ZERO: &[PathArg] = &[PathArg {
-        path: 0,
-        dirfd: None,
-    }];
-    const TWO: &[PathArg] = &[
-        PathArg {
-            path: 1,
-            dirfd: Some(0),
-        },
-        PathArg {
-            path: 3,
-            dirfd: Some(2),
-        },
-    ];
-
-    fn entry(name: &'static str, args: &'static [PathArg], looks: bool, makes: bool) -> PathCall {
-        PathCall {
-            name,
-            args,
-            looks,
-            makes,
-        }
-    }
-
-    static TABLE: std::sync::LazyLock<Vec<PathCall>> = std::sync::LazyLock::new(|| {
-        vec![
-            entry("openat", ONE, false, false),
-            entry("openat2", ONE, false, false),
-            entry("mkdirat", ONE, false, true),
-            entry("unlinkat", ONE, false, false),
-            entry("renameat2", TWO, false, true),
-            entry("linkat", TWO, false, true),
-            entry(
-                "symlinkat",
-                &[PathArg {
-                    path: 2,
-                    dirfd: Some(1),
-                }],
-                false,
-                true,
-            ),
-            entry("fchmodat", ONE, false, false),
-            entry("utimensat", ONE, false, false),
-            entry("truncate", ZERO, false, false),
-            entry("mknodat", ONE, false, true),
-            entry("newfstatat", ONE, true, false),
-            entry("fchownat", ONE, false, false),
-        ]
-    });
-
-    /// The tracee's strings and bytes, by address; its working directory is `/m/cwd`.
-    #[derive(Default)]
-    struct Fake {
-        strings: HashMap<u64, String>,
-        bytes: RefCell<HashMap<u64, Vec<u8>>>,
-        gone: bool,
-    }
-
-    impl Memory for Fake {
-        fn read_cstring(&self, addr: u64) -> io::Result<OsString> {
-            if self.gone {
-                return Err(io::Error::from_raw_os_error(libc::ESRCH));
-            }
-            if let Some(s) = self.strings.get(&addr) {
-                return Ok(s.into());
-            }
-            let held = self.bytes.borrow();
-            let blob = held
-                .get(&addr)
-                .ok_or(io::Error::from_raw_os_error(libc::EFAULT))?;
-            let end = blob.iter().position(|b| *b == 0).unwrap_or(blob.len());
-            Ok(OsString::from(
-                String::from_utf8(blob[..end].to_vec()).unwrap(),
-            ))
-        }
-        fn read_mem(&self, addr: u64, len: usize) -> io::Result<Vec<u8>> {
-            let held = self.bytes.borrow();
-            let blob = held
-                .get(&addr)
-                .ok_or(io::Error::from_raw_os_error(libc::EFAULT))?;
-            Ok(blob[..len.min(blob.len())].to_vec())
-        }
-        fn write_mem(&self, addr: u64, data: &[u8]) -> io::Result<()> {
-            self.bytes.borrow_mut().insert(addr, data.to_vec());
-            Ok(())
-        }
-        fn resolve_magic(&self, path: &str) -> io::Result<String> {
-            if path.starts_with("/proc/self/fd/9") {
-                return Err(io::Error::from_raw_os_error(libc::EBADF));
-            }
-            Ok(path.to_owned())
-        }
-        fn cwd(&self) -> io::Result<String> {
-            Ok("/m/cwd".into())
-        }
-        fn fd_path(&self, fd: i32) -> io::Result<String> {
-            Ok(format!("/m/fd{fd}"))
-        }
-    }
-
-    /// Everything under `/m` is the target's `/v`; records every call, failing those in
-    /// `fails`.
-    #[derive(Default)]
-    struct World {
-        calls: RefCell<Vec<(String, String)>>,
-        fails: HashMap<&'static str, i32>,
-        readonly: bool,
-        settles: bool,
-        redirects: Vec<(String, String)>,
-        maps: Vec<(String, String)>,
-        net: Option<SocketAddr>,
-    }
-
-    impl World {
-        fn note(&self, what: &str, detail: impl Into<String>) {
-            self.calls.borrow_mut().push((what.into(), detail.into()));
-        }
-        fn named(&self) -> Vec<String> {
-            self.calls.borrow().iter().map(|(n, _)| n.clone()).collect()
-        }
-        fn remote_calls(&self) -> Vec<(String, String)> {
-            self.calls
-                .borrow()
-                .iter()
-                .filter(|(n, _)| n.starts_with("rpc:"))
-                .cloned()
-                .collect()
-        }
-        fn shadow(&self, what: &str, path: &str) -> Result<(), RemoteError> {
-            self.note(what, path);
-            Ok(())
-        }
-    }
-
-    impl Session for World {
-        fn path_call(&self, name: &str) -> Option<&'static PathCall> {
-            TABLE.iter().find(|c| c.name == name)
-        }
-        fn settles(&self) -> bool {
-            self.settles || !self.redirects.is_empty() || !self.maps.is_empty()
-        }
-        fn canonical(&self, path: &str) -> String {
-            match path.strip_prefix("/M/") {
-                Some(rest) => format!("/m/{rest}"),
-                None => path.to_owned(),
-            }
-        }
-        fn swap(&self, path: &str) -> Option<(String, bool)> {
-            let found = |held: &[(String, String)]| {
-                held.iter()
-                    .find(|(from, _)| from == path)
-                    .map(|(_, to)| to.clone())
-            };
-            found(&self.redirects)
-                .map(|to| (to, true))
-                .or_else(|| found(&self.maps).map(|to| (to, false)))
-        }
-        fn remote(&self, path: &str) -> Option<String> {
-            if path == "/m" || path.starts_with("/m/") {
-                Some(format!("/v{}", &path[2..]))
-            } else {
-                None
-            }
-        }
-        fn make_parents(&self, path: &str) -> bool {
-            self.note("parents", path);
-            true
-        }
-        fn writes(&self) -> bool {
-            !self.readonly
-        }
-        fn ensure_path(&self, path: &str) -> Result<(), RemoteError> {
-            self.shadow("ensure_path", path)
-        }
-        fn ensure_directory(&self, path: &str) -> Result<(), RemoteError> {
-            self.shadow("ensure_directory", path)
-        }
-        fn ensure_content(&self, path: &str) -> Result<(), RemoteError> {
-            self.shadow("ensure_content", path)
-        }
-        fn note_write(&self, path: &str) {
-            self.note("note_write", path);
-        }
-        fn note_removed(&self, path: &str) {
-            self.note("note_removed", path);
-        }
-        fn note_renamed(&self, from: &str, to: &str) {
-            self.note("note_renamed", format!("{from}>{to}"));
-        }
-        fn flush(&self) -> Result<(), RemoteError> {
-            self.note("flush", "");
-            Ok(())
-        }
-        fn call(&self, op: Op, request: Meta) -> Result<Meta, RemoteError> {
-            let said = serde_json::to_string(&request).unwrap();
-            self.note(&format!("rpc:{}", op.as_str()), said);
-            match self.fails.get(op.as_str()) {
-                Some(errno) => Err(RemoteError::errno(*errno)),
-                None => Ok(Meta::new()),
-            }
-        }
-        fn redirect(&self, dest: SocketAddr) -> Option<io::Result<Option<SocketAddr>>> {
-            self.net.map(|to| {
-                Ok(if dest.ip().is_loopback() {
-                    None
-                } else {
-                    Some(to)
-                })
-            })
-        }
-        fn now_ns(&self) -> i64 {
-            42
-        }
-    }
-
-    const FDCWD: u64 = AT_FDCWD as i64 as u64;
-    const SP: u64 = 0x7fff_0000;
-
-    fn stopped(name: &'static str, given: &[u64]) -> Call {
-        let mut args = [0; 6];
-        args[..given.len()].copy_from_slice(given);
-        Call::new(name, args, SP)
-    }
-
-    fn fake(strings: &[(u64, &str)]) -> Fake {
-        Fake {
-            strings: strings.iter().map(|(a, s)| (*a, (*s).to_owned())).collect(),
-            ..Fake::default()
-        }
-    }
-
-    fn dispatch(memory: &Fake, world: &World, call: &mut Call) -> Outcome {
-        Dispatcher::new().dispatch(memory, world, call)
-    }
-
-    fn verdict(memory: &Fake, world: &World, mut call: Call) -> Verdict {
-        match dispatch(memory, world, &mut call) {
-            Outcome::Verdict(verdict) => verdict,
-            other => panic!("not a verdict: {other:?}"),
-        }
-    }
-
-    const ALLOW: Verdict = Verdict::Allow;
-
-    #[test]
-    fn the_three_answers() {
-        assert_eq!(Verdict::fails(libc::EEXIST), Verdict::Fail(libc::EEXIST));
-        assert_eq!(Verdict::fails(0), Verdict::Fail(libc::EIO));
-    }
-
-    #[test]
-    fn a_syscall_nothing_handles_is_allowed() {
-        let world = World::default();
-        assert_eq!(verdict(&fake(&[]), &world, stopped("getpid", &[])), ALLOW);
-        assert!(world.named().is_empty());
-    }
-
-    #[test]
-    fn a_directory_made_in_the_workspace_is_made_on_the_target_first() {
-        let world = World::default();
-        let call = stopped("mkdirat", &[FDCWD, 1, 0o40755]);
-        assert_eq!(verdict(&fake(&[(1, "/m/new")]), &world, call), ALLOW);
-        assert_eq!(
-            world.remote_calls(),
-            [(
-                "rpc:mkdir".into(),
-                r#"{"path":"/v/new","mode":493,"parents":false}"#.into()
-            )]
-        );
-        assert!(world.named().contains(&"ensure_path".into()));
-        // Replayed after a flush, so pushed edits land before the change.
-        let named = world.named();
-        let flush = named.iter().position(|n| n == "flush").unwrap();
-        assert!(flush < named.iter().position(|n| n == "rpc:mkdir").unwrap());
-    }
-
-    #[test]
-    fn the_targets_error_is_the_syscalls() {
-        let world = World {
-            fails: HashMap::from([("mkdir", libc::EEXIST)]),
-            ..World::default()
-        };
-        let call = stopped("mkdirat", &[FDCWD, 1, 0o755]);
-        assert_eq!(
-            verdict(&fake(&[(1, "/m/there")]), &world, call),
-            Verdict::Fail(libc::EEXIST)
-        );
-    }
-
-    #[test]
-    fn a_relative_path_is_read_against_the_working_directory() {
-        let world = World::default();
-        verdict(
-            &fake(&[(1, "sub/../d")]),
-            &world,
-            stopped("mkdirat", &[FDCWD, 1, 0o700]),
-        );
-        assert_eq!(
-            world.remote_calls()[0].1,
-            r#"{"path":"/v/cwd/d","mode":448,"parents":false}"#
-        );
-    }
-
-    #[test]
-    fn a_relative_path_is_read_against_its_descriptor() {
-        let world = World::default();
-        verdict(
-            &fake(&[(1, "d")]),
-            &world,
-            stopped("mkdirat", &[5, 1, 0o700]),
-        );
-        assert!(world.remote_calls()[0].1.contains("/v/fd5/d"));
-    }
-
-    #[test]
-    fn a_path_outside_the_workspace_runs_here() {
-        let world = World::default();
-        let memory = fake(&[(1, "/tmp/x")]);
-        assert_eq!(
-            verdict(&memory, &world, stopped("mkdirat", &[FDCWD, 1, 0o755])),
-            ALLOW
-        );
-        assert_eq!(
-            verdict(&memory, &world, stopped("unlinkat", &[FDCWD, 1, 0])),
-            ALLOW
-        );
-        assert!(world.remote_calls().is_empty());
-    }
-
-    #[test]
-    fn a_removal_is_made_on_the_target_and_forgotten_here() {
-        for (flags, removes) in [(0, "rpc:unlink"), (AT_REMOVEDIR, "rpc:rmdir")] {
-            let world = World::default();
-            let call = stopped("unlinkat", &[FDCWD, 1, flags]);
-            assert_eq!(verdict(&fake(&[(1, "/m/gone")]), &world, call), ALLOW);
-            assert_eq!(
-                world.remote_calls(),
-                [(removes.into(), r#"{"path":"/v/gone"}"#.into())]
-            );
-            assert!(
-                world
-                    .calls
-                    .borrow()
-                    .contains(&("note_removed".into(), "/m/gone".into()))
-            );
-        }
-    }
-
-    #[test]
-    fn a_removal_the_target_refuses_is_not_forgotten() {
-        let world = World {
-            fails: HashMap::from([("unlink", libc::EACCES)]),
-            ..World::default()
-        };
-        let call = stopped("unlinkat", &[FDCWD, 1, 0]);
-        assert_eq!(
-            verdict(&fake(&[(1, "/m/kept")]), &world, call),
-            Verdict::Fail(libc::EACCES)
-        );
-        assert!(!world.named().contains(&"note_removed".into()));
-    }
-
-    #[test]
-    fn an_open_makes_the_mirror_tell_the_truth_first() {
-        let o_directory = ARCH.o_directory as u64;
-        let cases: [(u64, &[&str]); 4] = [
-            (0, &["ensure_path", "ensure_content"]),
-            (
-                O_WRONLY | O_CREAT,
-                &["ensure_path", "ensure_content", "note_write"],
-            ),
-            (O_WRONLY | O_TRUNC, &["ensure_path", "note_write"]),
-            (o_directory, &["ensure_path", "ensure_directory"]),
-        ];
-        for (flags, asked) in cases {
-            let world = World::default();
-            let call = stopped("openat", &[FDCWD, 1, flags]);
-            assert_eq!(verdict(&fake(&[(1, "/m/f")]), &world, call), ALLOW);
-            assert_eq!(world.named(), asked, "flags {flags:o}");
-        }
-    }
-
-    #[test]
-    fn an_openat2_reads_its_flags_from_open_how() {
-        let world = World::default();
-        let memory = fake(&[(1, "/m/f")]);
-        let mut how = (O_WRONLY | O_TRUNC).to_le_bytes().to_vec();
-        how.extend_from_slice(&[0; 16]);
-        memory.bytes.borrow_mut().insert(0x900, how);
-        let call = stopped("openat2", &[FDCWD, 1, 0x900, 24]);
-        assert_eq!(verdict(&memory, &world, call), ALLOW);
-        assert_eq!(world.named(), ["ensure_path", "note_write"]);
-    }
-
-    /// Every call that changes the workspace: the paths at 1 and 2.
-    fn changes() -> Vec<Call> {
-        vec![
-            stopped("mkdirat", &[FDCWD, 1, 0o755]),
-            stopped("unlinkat", &[FDCWD, 1, 0]),
-            stopped("unlinkat", &[FDCWD, 1, AT_REMOVEDIR]),
-            stopped("renameat2", &[FDCWD, 1, FDCWD, 2, 0]),
-            stopped("linkat", &[FDCWD, 1, FDCWD, 2, 0]),
-            stopped("symlinkat", &[1, FDCWD, 2]),
-            stopped("fchmodat", &[FDCWD, 1, 0o600]),
-            stopped("utimensat", &[FDCWD, 1, 0, 0]),
-            stopped("truncate", &[1, 0]),
-            stopped("mknodat", &[FDCWD, 1, 0o100644, 0]),
-        ]
-    }
-
-    #[test]
-    fn a_workspace_the_agent_may_not_write_is_never_changed_on_the_target() {
-        for call in changes() {
-            let name = call.name;
-            let world = World {
-                readonly: true,
-                ..World::default()
-            };
-            let memory = fake(&[(1, "/m/a"), (2, "/m/b")]);
-            assert_eq!(
-                verdict(&memory, &world, call),
-                Verdict::Fail(libc::EACCES),
-                "{name}"
-            );
-            assert!(world.remote_calls().is_empty(), "{name}");
-            assert!(!world.named().contains(&"note_write".into()), "{name}");
-        }
-    }
-
-    #[test]
-    fn a_workspace_the_agent_may_write_is_changed_as_ever() {
-        for call in changes() {
-            let name = call.name;
-            let world = World::default();
-            let memory = fake(&[(1, "/m/a"), (2, "/m/b")]);
-            assert_eq!(verdict(&memory, &world, call), ALLOW, "{name}");
-            assert!(
-                !world.remote_calls().is_empty() || world.named().contains(&"note_write".into()),
-                "{name}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_workspace_the_agent_may_not_write_is_still_read() {
-        let world = World {
-            readonly: true,
-            ..World::default()
-        };
-        let memory = fake(&[(1, "/m/f")]);
-        assert_eq!(
-            verdict(&memory, &world, stopped("openat", &[FDCWD, 1, 0])),
-            ALLOW
-        );
-        assert_eq!(world.named(), ["ensure_path", "ensure_content"]);
-        let call = stopped("openat", &[FDCWD, 1, O_WRONLY | O_CREAT]);
-        assert_eq!(verdict(&memory, &world, call), ALLOW);
-        assert!(!world.named().contains(&"note_write".into()));
-        assert!(world.remote_calls().is_empty());
-    }
-
-    #[test]
-    fn a_rename_is_replayed_and_carried_across() {
-        let world = World::default();
-        let memory = fake(&[(1, "/m/a"), (2, "/m/b")]);
-        let call = stopped("renameat2", &[FDCWD, 1, FDCWD, 2, 0]);
-        assert_eq!(verdict(&memory, &world, call), ALLOW);
-        assert_eq!(
-            world.remote_calls()[0].1,
-            r#"{"src":"/v/a","dst":"/v/b","replace":true}"#
-        );
-        assert!(
-            world
-                .calls
-                .borrow()
-                .contains(&("note_renamed".into(), "/m/a>/m/b".into()))
-        );
-    }
-
-    #[test]
-    fn a_rename_that_may_not_replace_says_so_and_an_exchange_is_refused() {
-        let memory = fake(&[(1, "/m/a"), (2, "/m/b")]);
-        let world = World::default();
-        let call = stopped("renameat2", &[FDCWD, 1, FDCWD, 2, RENAME_NOREPLACE]);
-        assert_eq!(verdict(&memory, &world, call), ALLOW);
-        assert_eq!(
-            world.remote_calls()[0].1,
-            r#"{"src":"/v/a","dst":"/v/b","replace":false}"#
-        );
-        let world = World::default();
-        let call = stopped("renameat2", &[FDCWD, 1, FDCWD, 2, 2]); // RENAME_EXCHANGE
-        assert_eq!(verdict(&memory, &world, call), Verdict::Fail(libc::EINVAL));
-        assert!(world.remote_calls().is_empty());
-    }
-
-    #[test]
-    fn a_rename_across_the_mirror_is_cross_device() {
-        let world = World::default();
-        let memory = fake(&[(1, "/m/a"), (2, "/tmp/b")]);
-        let call = stopped("renameat2", &[FDCWD, 1, FDCWD, 2, 0]);
-        assert_eq!(verdict(&memory, &world, call), Verdict::Fail(libc::EXDEV));
-        let call = stopped("linkat", &[FDCWD, 1, FDCWD, 2, 0]);
-        assert_eq!(verdict(&memory, &world, call), Verdict::Fail(libc::EXDEV));
-        assert!(world.remote_calls().is_empty());
-    }
-
-    #[test]
-    fn a_device_made_in_the_workspace_stays_here() {
-        let world = World::default();
-        let call = stopped("mknodat", &[FDCWD, 1, 0o010644, 0]); // a FIFO
-        assert_eq!(verdict(&fake(&[(1, "/m/p")]), &world, call), ALLOW);
-        assert_eq!(world.named(), ["ensure_path"]);
-    }
-
-    #[test]
-    fn a_null_path_is_left_to_the_kernel() {
-        let world = World::default();
-        assert_eq!(
-            verdict(&fake(&[]), &world, stopped("openat", &[FDCWD, 0, 0])),
-            ALLOW
-        );
-        assert!(world.named().is_empty());
-    }
-
-    #[test]
-    fn a_tracee_gone_mid_call_is_let_go() {
-        let world = World::default();
-        let memory = Fake {
-            gone: true,
-            ..Fake::default()
-        };
-        // A string that cannot be read is no path; a vanished one is let go either way.
-        assert_eq!(
-            verdict(&memory, &world, stopped("mkdirat", &[FDCWD, 1, 0])),
-            ALLOW
-        );
-    }
-
-    #[test]
-    fn an_unresolved_magic_link_fails_with_its_errno() {
-        let world = World::default();
-        let memory = fake(&[(1, "/proc/self/fd/9/x")]);
-        let call = stopped("mkdirat", &[FDCWD, 1, 0]);
-        assert_eq!(verdict(&memory, &world, call), Verdict::Fail(libc::EBADF));
-    }
-
-    #[test]
-    fn lookups_and_kept_changes_materialise_the_path() {
-        let world = World::default();
-        let memory = fake(&[(1, "/m/a")]);
-        assert_eq!(
-            verdict(&memory, &world, stopped("newfstatat", &[FDCWD, 1])),
-            ALLOW
-        );
-        assert_eq!(world.named(), ["ensure_path"]);
-        let world = World::default();
-        assert_eq!(
-            verdict(&memory, &world, stopped("fchownat", &[FDCWD, 1])),
-            ALLOW
-        );
-        assert_eq!(world.named(), ["ensure_content", "ensure_path"]);
-    }
-
-    #[test]
-    fn times_are_replayed_with_now_and_omit() {
-        let world = World::default();
-        let memory = fake(&[(1, "/m/a")]);
-        let mut pair = Vec::new();
-        for word in [5i64, UTIME_NOW, 7, UTIME_OMIT] {
-            pair.extend_from_slice(&word.to_le_bytes());
-        }
-        memory.bytes.borrow_mut().insert(0x500, pair);
-        let call = stopped("utimensat", &[FDCWD, 1, 0x500, 0]);
-        assert_eq!(verdict(&memory, &world, call), ALLOW);
-        assert_eq!(
-            world.remote_calls()[0].1,
-            r#"{"path":"/v/a","atime_ns":42,"mtime_ns":null}"#
-        );
-    }
-
-    #[test]
-    fn times_both_omitted_change_nothing() {
-        let world = World::default();
-        let memory = fake(&[(1, "/m/a")]);
-        let mut pair = Vec::new();
-        for word in [0i64, UTIME_OMIT, 0, UTIME_OMIT] {
-            pair.extend_from_slice(&word.to_le_bytes());
-        }
-        memory.bytes.borrow_mut().insert(0x500, pair);
-        let call = stopped("utimensat", &[FDCWD, 1, 0x500, 0]);
-        assert_eq!(verdict(&memory, &world, call), ALLOW);
-        assert!(world.named().is_empty());
-    }
-
-    #[test]
-    fn a_futimens_names_its_descriptor() {
-        let world = World::default();
-        let call = stopped("utimensat", &[3, 0, 0, 0]);
-        let memory = Fake::default();
-        assert_eq!(verdict(&memory, &world, call), ALLOW);
-        // /m/fd3 is the mirror's: replayed, both times now.
-        assert_eq!(
-            world.remote_calls()[0].1,
-            r#"{"path":"/v/fd3","atime_ns":42,"mtime_ns":42}"#
-        );
-    }
-
-    #[test]
-    fn time_shapes_decode() {
-        let words = |w: [i64; 4]| w.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
-        assert_eq!(decode_times(Times::Timespec, None, 9), (Some(9), Some(9)));
-        assert_eq!(
-            decode_times(Times::Timeval, Some(&words([1, 2, 3, 4])), 0),
-            (Some(1_000_002_000), Some(3_000_004_000))
-        );
-        assert_eq!(
-            decode_times(Times::Utimbuf, Some(&words([1, 2, 0, 0])[..16]), 0),
-            (Some(1_000_000_000), Some(2_000_000_000))
-        );
-        assert_eq!(
-            decode_times(Times::Timespec, Some(&words([1, 2, 3, UTIME_OMIT])), 0),
-            (Some(1_000_000_002), None)
-        );
-        assert_eq!(
-            decode_times(Times::Timespec, Some(&[0; 8]), 0),
-            (None, None)
-        );
-        // Nonsense from a tracee wraps rather than taking the supervisor down.
-        let huge = decode_times(Times::Timeval, Some(&words([i64::MAX, i64::MAX, 0, 0])), 0);
-        assert!(huge.0.is_some());
-    }
-
-    #[test]
-    fn paths_normalise_as_python_does() {
-        for (said, want) in [
-            ("/a/b/../c", "/a/c"),
-            ("/../x", "/x"),
-            ("a/./b/", "a/b"),
-            ("../a", "../a"),
-            ("//x/y", "//x/y"),
-            ("///x", "/x"),
-            ("", "."),
-            ("a/..", "."),
-        ] {
-            assert_eq!(normpath(said), want, "{said}");
-        }
-        assert_eq!(dirname("/a/b"), "/a");
-        assert_eq!(dirname("/a"), "/");
-    }
-
-    #[test]
-    fn a_spelling_only_the_target_has_is_planted() {
-        let world = World {
-            settles: true,
-            ..World::default()
-        };
-        let memory = fake(&[(1, "/M/f")]);
-        let mut call = stopped("openat", &[FDCWD, 1, 0]);
-        assert_eq!(
-            dispatch(&memory, &world, &mut call),
-            Outcome::Verdict(ALLOW)
-        );
-        let blob = b"/m/f\0";
-        let at = scratch(SP, blob.len());
-        assert_eq!(call.args[1], at);
-        assert!(call.changed);
-        assert_eq!(memory.bytes.borrow()[&at], blob);
-        // The handler read the settled path back from where it was planted.
-        assert_eq!(
-            world.calls.borrow()[0],
-            ("ensure_path".into(), "/m/f".into())
-        );
-    }
-
-    #[test]
-    fn two_paths_are_planted_one_below_the_other() {
-        let world = World {
-            redirects: vec![
-                ("/h/a".into(), "/r/a".into()),
-                ("/h/b".into(), "/r/bb".into()),
-            ],
-            ..World::default()
-        };
-        let memory = fake(&[(1, "/h/a"), (2, "/h/b")]);
-        let mut call = stopped("renameat2", &[FDCWD, 1, FDCWD, 2, 0]);
-        assert_eq!(
-            dispatch(&memory, &world, &mut call),
-            Outcome::Verdict(ALLOW)
-        );
-        let first = scratch(SP, 5);
-        let second = scratch(SP, 5 + 6);
-        assert_eq!((call.args[1], call.args[3]), (first, second));
-        assert_eq!(memory.bytes.borrow()[&second], b"/r/bb\0");
-        // A rename makes its target: the directory it is answered in is made first, once.
-        let parents: Vec<_> = world
-            .calls
-            .borrow()
-            .iter()
-            .filter(|(n, _)| n == "parents")
-            .cloned()
-            .collect();
-        assert_eq!(parents.len(), 1);
-    }
-
-    /// The path planted for argument 1 of `call`, as the tracee would read it.
-    fn planted(memory: &Fake, call: &Call) -> String {
-        let blob = memory.bytes.borrow()[&call.args[1]].clone();
-        String::from_utf8(blob[..blob.len() - 1].to_vec()).unwrap()
-    }
-
-    #[test]
-    fn a_mapped_path_is_read_from_a_copy_and_written_where_it_is() {
-        let dir = tempfile::tempdir().unwrap();
-        let own = dir.path().join("creds.json");
-        std::fs::write(&own, b"{\"token\": 1}").unwrap();
-        let own = own.to_str().unwrap().to_owned();
-        let world = World {
-            maps: vec![("/h/creds.json".into(), own.clone())],
-            ..World::default()
-        };
-        let memory = fake(&[(1, "/h/creds.json")]);
-        let mut dispatcher = Dispatcher::new();
-
-        let mut read = stopped("openat", &[FDCWD, 1, libc::O_RDONLY as u64]);
-        assert_eq!(
-            dispatcher.dispatch(&memory, &world, &mut read),
-            Outcome::Verdict(ALLOW)
-        );
-        let copy = planted(&memory, &read);
-        assert_ne!(copy, own);
-        assert_eq!(std::fs::read(&copy).unwrap(), b"{\"token\": 1}");
-
-        let mut write = stopped("openat", &[FDCWD, 1, libc::O_WRONLY as u64]);
-        assert_eq!(
-            dispatcher.dispatch(&memory, &world, &mut write),
-            Outcome::Verdict(ALLOW)
-        );
-        assert_eq!(planted(&memory, &write), own);
-        // The write dropped the copy it would otherwise have gone on reading.
-        assert!(!std::path::Path::new(&copy).exists());
-        dispatcher.close();
-    }
-
-    #[test]
-    fn a_kept_path_is_never_read_from_a_copy() {
-        let dir = tempfile::tempdir().unwrap();
-        let own = dir.path().join("session.jsonl");
-        std::fs::write(&own, b"{}").unwrap();
-        let own = own.to_str().unwrap().to_owned();
-        let world = World {
-            redirects: vec![("/h/session.jsonl".into(), own.clone())],
-            ..World::default()
-        };
-        let memory = fake(&[(1, "/h/session.jsonl")]);
-        let mut read = stopped("openat", &[FDCWD, 1, libc::O_RDONLY as u64]);
-        assert_eq!(
-            dispatch(&memory, &world, &mut read),
-            Outcome::Verdict(ALLOW)
-        );
-        assert_eq!(planted(&memory, &read), own);
-    }
-
-    #[test]
-    fn a_confined_openat2_cannot_be_answered() {
-        let world = World {
-            redirects: vec![("/h/a".into(), "/r/a".into())],
-            ..World::default()
-        };
-        let memory = fake(&[(1, "/h/a")]);
-        let mut how = vec![0u8; 16];
-        how.extend_from_slice(&0x08u64.to_le_bytes());
-        memory.bytes.borrow_mut().insert(0x900, how);
-        let call = stopped("openat2", &[FDCWD, 1, 0x900, 24]);
-        assert_eq!(verdict(&memory, &world, call), Verdict::Fail(libc::EIO));
-    }
-
-    #[test]
-    fn an_exec_is_read_for_the_supervisor() {
-        let world = World::default();
-        let memory = fake(&[(1, "bin/../tool")]);
-        let mut call = stopped("execve", &[1, 0x10, 0x20]);
-        assert_eq!(
-            dispatch(&memory, &world, &mut call),
-            Outcome::Exec(ExecAsk {
-                named: Some("/m/cwd/tool".into()),
-                resolved: Some("/m/cwd/tool".into()),
-                path_arg: 0,
-                argv: 0x10,
-                envp: 0x20,
-            })
-        );
-        let memory = fake(&[(1, "/M/x")]);
-        let mut call = stopped("execveat", &[FDCWD, 1, 0x10, 0x20, 0]);
-        let Outcome::Exec(ask) = dispatch(&memory, &world, &mut call) else {
-            panic!("not an exec");
-        };
-        assert_eq!(ask.named.as_deref(), Some("/M/x"));
-        assert_eq!(ask.resolved.as_deref(), Some("/m/x"));
-        assert_eq!(ask.path_arg, 1);
-    }
-
-    #[test]
-    fn a_connect_is_pointed_at_the_proxy_in_its_family() {
-        let world = World {
-            net: Some("127.0.0.1:4000".parse().unwrap()),
-            ..World::default()
-        };
-        let memory = Fake::default();
-        let mut v4 = vec![2, 0, 0x01, 0xbb, 93, 184, 216, 34];
-        v4.extend_from_slice(&[0; 8]);
-        memory.bytes.borrow_mut().insert(0x700, v4);
-        let mut call = stopped("connect", &[3, 0x700, 16]);
-        assert_eq!(
-            dispatch(&memory, &world, &mut call),
-            Outcome::Verdict(ALLOW)
-        );
-        let written = memory.bytes.borrow()[&0x700].clone();
-        assert_eq!(&written[..8], &[2, 0, 0x0f, 0xa0, 127, 0, 0, 1]);
-        assert_eq!(call.args[2], 16);
-
-        let mut v6 = vec![10, 0, 0, 80, 0, 0, 0, 0];
-        v6.extend_from_slice(&"2001:db8::1".parse::<Ipv6Addr>().unwrap().octets());
-        v6.extend_from_slice(&[0; 4]);
-        memory.bytes.borrow_mut().insert(0x800, v6);
-        let mut call = stopped("connect", &[3, 0x800, 28]);
-        dispatch(&memory, &world, &mut call);
-        let written = memory.bytes.borrow()[&0x800].clone();
-        let back = decode_sockaddr(&written).unwrap();
-        assert_eq!(back.family, libc::AF_INET6);
-        assert_eq!(
-            back.addr,
-            "[::ffff:127.0.0.1]:4000"
-                .parse::<std::net::SocketAddr>()
-                .unwrap()
-        );
-        assert_eq!(call.args[2], 28);
-    }
-
-    #[test]
-    fn a_connect_without_a_proxy_is_left_alone() {
-        let world = World::default();
-        let mut call = stopped("connect", &[3, 0x700, 16]);
-        assert_eq!(
-            dispatch(&Fake::default(), &world, &mut call),
-            Outcome::Verdict(ALLOW)
-        );
-        assert!(!call.changed);
-    }
-}
+mod tests;

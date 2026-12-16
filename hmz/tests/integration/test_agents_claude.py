@@ -861,6 +861,35 @@ def test_a_word_put_in_mid_turn_reaches_the_running_turn(claude: Standins) -> No
     assert claude.said() == ["long", "also this"]
 
 
+def test_a_session_closed_mid_turn_cuts_the_turn_off(claude: Standins) -> None:
+    session = ClaudeCodeAgent(CONFIG).new()
+    said: list[Event] = []
+    ended: list[BaseException] = []
+    spoke = threading.Event()
+
+    def runs() -> None:
+        try:
+            for event in session.stream("hang"):
+                said.append(event)
+                if event.kind == "text":
+                    spoke.set()
+        except BaseException as failed:  # noqa: BLE001 -- whatever ended it is the answer
+            ended.append(failed)
+
+    turn = threading.Thread(target=runs, daemon=True)
+    turn.start()
+    assert spoke.wait(30)
+    session.close()
+    turn.join(30)
+
+    assert not turn.is_alive()
+    assert ended == []
+    assert said[-1].kind == "result"
+    assert said[-1].text == "a"
+    # Ended where it was, and not taken again in a process of its own.
+    assert len({one.pid for one in claude.calls("claude")}) == 1
+
+
 def test_a_turn_cut_off_from_another_thread_ends(claude: Standins) -> None:
     session = ClaudeCodeAgent(CONFIG).new()
     ended: list[BaseException | None] = []

@@ -357,7 +357,7 @@ def test_nobody_is_there_from_the_command_line(world: World) -> None:
             "hmz",
             "exec",
             "-f",
-            "ship_it",
+            "@local/ship_it",
             "-a",
             f"coder={AGENT}",
             "-p",

@@ -6,7 +6,7 @@ hmz-envdriver-bridge - run a command on an env driver's machine through the driv
 
 # SYNOPSIS
 
-_PYTHON_ *-m hmz.envdrivers.bridge* [*--site* _DIR_] _PACKAGE_ _RUNTIME_ _HANDLE_ *--* _ARGV_...
+_PYTHON_ *-Pm hmz.envdrivers.bridge* [*--site* _DIR_] _PACKAGE_ _RUNTIME_ _HANDLE_ *--* _ARGV_...
 
 # DESCRIPTION
 
@@ -59,6 +59,6 @@ _PACKAGE/\*\*_, _DIR/\*\*_
 # EXAMPLES
 
 ```
-/usr/local/bin/python3 -m hmz.envdrivers.bridge ~/proj/.hmz/envdrivers/sandbox \\
+/usr/local/bin/python3 -Pm hmz.envdrivers.bridge ~/.local/share/hmz/envdrivers/sandbox \\
     gpu box-1 -- /bin/sh -c 'uname -a'
 ```

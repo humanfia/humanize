@@ -216,7 +216,15 @@ def test_a_fork_answers_where_the_copy_is(
     daemon: Callable[[dict[str, Any]], _Daemon], tmp_path: Path
 ) -> None:
     at = str(tmp_path / ".hmz" / "flows" / "review")
-    one = daemon({"flows.fork": {"said": f"copied @team/review to {at}", "at": at}})
+    one = daemon(
+        {
+            "flows.fork": {
+                "said": f"copied @team/review to {at}",
+                "at": at,
+                "name": "@local/review",
+            }
+        }
+    )
 
     assert Flows(tmp_path).fork("@team/review") == at
     assert one.calls == [
@@ -276,7 +284,6 @@ def test_every_flowverse_ends_with_the_two_of_your_own(
 
     assert [one.name for one in verses.all()] == ["official", "team", "local", "user"]
     assert [one.name for one in verses.nearest()] == [
-        "local",
         "user",
         "official",
         "team",

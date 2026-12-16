@@ -10,9 +10,9 @@
 # These are the effects of hmz.envdrivers itself and of what a driver calls of it, run in
 # whichever process imports a driver: each process of hmz's that opens environments of it --
 # the daemon and its flow runners, whose manifest prot/daemon/effects.yaml declares every one
-# of these as its own -- and the bridge (`python -m hmz.envdrivers.bridge`,
+# of these as its own -- and the bridge (`python -Pm hmz.envdrivers.bridge`,
 # hmz-envdriver-bridge(1)), an exec:// target's {target:argv} in prot/coganchor/effects.yaml.
-# A driver has no process of its own. What a driver installed from elsewhere (local, user,
+# A driver has no process of its own. What a driver installed from elsewhere (user,
 # flowverse) does -- the commands it runs, the hosts it reaches -- is that driver's, and is in
 # no manifest of hmz's; what Humanize's own drivers do is declared here (below). The bridge's
 # standard input and output carry those of its command: an inbound interface, not
@@ -39,6 +39,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
   create:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: check's ssh ControlPath directory, mode 0700
+    - ${TMPDIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same, where XDG_RUNTIME_DIR is not set
     - /tmp/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same, where XDG_RUNTIME_DIR leaves too short a socket path
     - ${XDG_RUNTIME_DIR}/hmz/  # the machine directory, mode 0700, where missing
     - ${TMPDIR}/hmz-{uid}/

@@ -11,7 +11,8 @@ import pytest
 from hmz.model.accounts import Model
 from hmz.model.agents import Runs
 from hmz.model.flows import AgentRole
-from hmz.tui import pick
+from hmz.tui.pick.agents import adding, complete, opens_on, serves, settled
+from hmz.tui.pick.calls import agents_here
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable
@@ -48,7 +49,7 @@ def _heard(ready: Iterable[str], adding: dict[str, str] | None = None) -> None:
         "envs": ["local"],
     }
     with _daemon(answer):
-        pick.agents_here()
+        agents_here()
 
 
 @pytest.fixture(autouse=True)
@@ -72,21 +73,21 @@ def ready() -> None:
 def test_serves_is_what_the_daemon_said_fills_the_role(
     backend: str, role: AgentRole | None, answer: bool
 ) -> None:
-    assert pick.serves(backend, role) is answer
+    assert serves(backend, role) is answer
 
 
 def test_a_cli_still_to_install_serves_a_role_that_names_no_other_harness() -> None:
     _heard({"claude"}, {"kimi": "install kimi"})
 
-    assert pick.serves("kimi", _role("r", clis=("claude",)))
-    assert pick.serves("kimi", _role("r", "kimi"))
-    assert not pick.serves("kimi", _role("r", "claude", ("claude",)))
-    assert not pick.serves("nowhere", _role("r"))
-    assert pick.adding("kimi") == "install kimi"
-    assert pick.adding("claude") == "install claude"
-    assert pick.adding("nowhere") == ""
+    assert serves("kimi", _role("r", clis=("claude",)))
+    assert serves("kimi", _role("r", "kimi"))
+    assert not serves("kimi", _role("r", "claude", ("claude",)))
+    assert not serves("nowhere", _role("r"))
+    assert adding("kimi") == "install kimi"
+    assert adding("claude") == "install claude"
+    assert adding("nowhere") == ""
     # An installed CLI the daemon did not name for the role does not fill it.
-    assert not pick.serves("codex", _role("r", clis=("claude",)))
+    assert not serves("codex", _role("r", clis=("claude",)))
 
 
 @pytest.mark.parametrize(
@@ -102,7 +103,7 @@ def test_opens_on_the_first_model_at_high_or_its_least(
 ) -> None:
     agents = {"claude": (Model("opus", efforts), Model("sonnet", ("high",)))}
 
-    assert pick.opens_on(agents) == [Runs(spec)]
+    assert opens_on(agents) == [Runs(spec)]
 
 
 def test_opens_on_skips_a_backend_that_said_nothing_or_will_not_open() -> None:
@@ -113,13 +114,13 @@ def test_opens_on_skips_a_backend_that_said_nothing_or_will_not_open() -> None:
         "mine": (Model("m", ("high",)),),
     }
 
-    assert pick.opens_on(agents) == [Runs("mine/m:high")]
+    assert opens_on(agents) == [Runs("mine/m:high")]
 
 
 def test_opens_on_skips_a_backend_that_cannot_fill_the_role() -> None:
     agents = {"mine": (Model("m", ()),), "codex": (Model("gpt", ("high",)),)}
 
-    assert pick.opens_on(agents, _role("r", clis=("claude", "codex"))) == [
+    assert opens_on(agents, _role("r", clis=("claude", "codex"))) == [
         Runs("codex/gpt:high")
     ]
 
@@ -127,12 +128,12 @@ def test_opens_on_skips_a_backend_that_cannot_fill_the_role() -> None:
 def test_opens_on_nothing_where_nothing_will_do() -> None:
     _heard(())
 
-    assert pick.opens_on({"claude": (Model("opus", ("high",)),)}) == []
-    assert pick.opens_on({}) == []
+    assert opens_on({"claude": (Model("opus", ("high",)),)}) == []
+    assert opens_on({}) == []
 
 
 def test_opens_on_nothing_the_daemon_has_not_said_opens() -> None:
-    assert pick.opens_on({"other": (Model("x", ("high",)),)}) == []
+    assert opens_on({"other": (Model("x", ("high",)),)}) == []
 
 
 def test_settled_keeps_what_was_remembered_in_the_flows_order() -> None:
@@ -143,20 +144,20 @@ def test_settled_keeps_what_was_remembered_in_the_flows_order() -> None:
         "old": Runs("x/y"),
     }
 
-    held = pick.settled(runs, roles)
+    held = settled(runs, roles)
 
     assert list(held.items()) == [("b", runs["b"]), ("a", runs["a"])]
 
 
 def test_settled_leaves_a_new_role_unanswered_with_nothing_to_fall_back_on() -> None:
-    assert pick.settled({}, [_role("a")]) == {}
+    assert settled({}, [_role("a")]) == {}
 
 
 def test_settled_falls_back_for_a_new_role_on_an_agent_that_serves_it() -> None:
     agents = {"mine": (Model("m", ("high",)),), "claude": (Model("opus", ("high",)),)}
     roles = [_role("kept"), _role("new", "claude", ("claude",))]
 
-    held = pick.settled({"kept": Runs("codex/gpt:low")}, roles, agents)
+    held = settled({"kept": Runs("codex/gpt:low")}, roles, agents)
 
     assert held == {"kept": Runs("codex/gpt:low"), "new": Runs("claude/opus:high")}
 
@@ -164,7 +165,7 @@ def test_settled_falls_back_for_a_new_role_on_an_agent_that_serves_it() -> None:
 def test_settled_leaves_a_role_unanswered_where_no_agent_serves_it() -> None:
     agents = {"codex": (Model("gpt", ("high",)),)}
 
-    assert pick.settled({}, [_role("r", "claude", ("claude",))], agents) == {}
+    assert settled({}, [_role("r", "claude", ("claude",))], agents) == {}
 
 
 @pytest.mark.parametrize(
@@ -180,4 +181,4 @@ def test_settled_leaves_a_role_unanswered_where_no_agent_serves_it() -> None:
     ],
 )
 def test_complete_needs_a_cli_and_a_model(spec: str, answer: bool) -> None:
-    assert pick.complete(Runs(spec)) is answer
+    assert complete(Runs(spec)) is answer

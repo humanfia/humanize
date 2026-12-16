@@ -74,7 +74,7 @@ def site_of(package: Package) -> Path | None:
     """
     if package.origin == "builtin":
         return None
-    return where_installed(package.manifest, "harnessdrivers")
+    return where_installed(package.manifest)
 
 
 def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
@@ -123,7 +123,7 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
                     f"{said.id} depends on {', '.join(said.dependencies)}, which are not "
                     "installed: install it with hmz harness-drivers install, or drive it once"
                 )
-            prepared(said, "harnessdrivers")
+            prepared(said)
         if held is not None:
             forget_modules(root)
         try:

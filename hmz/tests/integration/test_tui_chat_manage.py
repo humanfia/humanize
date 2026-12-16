@@ -14,13 +14,13 @@ from typing import TYPE_CHECKING
 import pytest
 import tomlkit
 
-from hmz import config
 from hmz.model.epics import Ran
+from hmz.places import config
 from hmz.runtime import Hmz
 from hmz.runtime.epic import chats, read
 from hmz.tui import Humanize
 from hmz.tui.chats import Archived, Deletes, Renames, Resumes
-from hmz.tui.pick import Acts
+from hmz.tui.pick.sheet import Acts
 from hmz.tui.settings import Adjusts
 from tests.homes import QUIET
 from tests.integration.doubles_tui import (

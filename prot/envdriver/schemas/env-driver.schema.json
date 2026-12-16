@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://humanfia.ai/hmz/envdriver/env-driver.schema.json",
   "title": "hmz.toml of an env driver",
-  "description": "The hmz.toml at the root of an env driver's directory, or of the one top-level directory of its archive, read as TOML. Keys not stated here are ignored, so that a file written for a later hmz of the same format reads in this one.",
+  "description": "The hmz.toml at the root of an env driver's directory, or of the one top-level directory of its archive, read as TOML. Project sources in .hmz/envdrivers require explicit installation as a copy without symbolic links. Keys not stated here are ignored, so that a file written for a later hmz of the same format reads in this one.",
   "type": "object",
   "required": ["format", "type", "id", "name", "driver"],
   "properties": {
@@ -16,7 +16,7 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*$",
-      "description": "The driver: what -e <id>@<runtime>/<path> and runtimes.<id> name. Of two drivers found under one id, the one of the workspace (.hmz/envdrivers) wins over the user's, the user's over a flowverse's, and a flowverse's over hmz's own."
+      "description": "The driver: what -e <id>@<runtime>/<path> and runtimes.<id> name. Of two drivers found under one id, the user's wins over a flowverse's, and a flowverse's over hmz's own."
     },
     "name": {
       "type": "string",
@@ -37,7 +37,7 @@
       "items": {
         "type": "string",
         "minLength": 1,
-        "description": "A PEP 508 requirement."
+        "description": "A PEP 508 requirement without a local file or path reference."
       },
       "default": [],
       "description": "What the driver's module imports beyond the standard library, pydantic and hmz: installed into a site of the driver's own, which its process finds first."

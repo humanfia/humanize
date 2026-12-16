@@ -1,6 +1,6 @@
 """A driver's package, loaded into the process the bridge (:mod:`.bridge`) runs as.
 
-It runs as `python -m` on Humanize's interpreter, handed the package's directory and, for one
+It runs as `python -Pm` on Humanize's interpreter, handed the package's directory and, for one
 that depends on something, the site that is installed into (`--site`). As in every process a
 driver is imported into, that site goes last on the module path, with whatever its `.pth`
 files add, and the package's directory after it: what the driver depends on comes after what

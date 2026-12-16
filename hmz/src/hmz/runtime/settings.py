@@ -82,7 +82,7 @@ class Settings:
         Args:
           workspace: Which project this is for, defaulting to this directory.
         """
-        from hmz.coganchor import settings
+        from hmz import settings
 
         self._where = str(Path(workspace or Path.cwd()).resolve())
         self._held = settings.read()
@@ -603,7 +603,7 @@ class Settings:
         Two of these are alive at once wherever a menu writes a setting while the interface
         goes on remembering flows, and wherever two `hmz` share a home -- so what this holds
         is never written back: the change is made to the file as it is now, under the lock
-        :func:`hmz.coganchor.settings.changes` takes, and what this holds from then on is the
+        :func:`hmz.settings.changes` takes, and what this holds from then on is the
         file as it wrote it.
 
         A file nobody can write, or one that cannot be read and so is not written over, is
@@ -617,7 +617,7 @@ class Settings:
             the file as it is now, and -- where that could not be written -- to what this
             holds.
         """
-        from hmz.coganchor import settings
+        from hmz import settings
 
         def marked(held: dict[str, Any]) -> None:
             change(held)

@@ -129,9 +129,9 @@ The flow's page under **Flows** lists each param by its `title`, or its key when
 
 ## In the terminal
 
-Select the flow in the `/flow` menu. If the flow has params, the **Set up polish** sheet opens before role assignment. You can reopen it from the `Parameters` row on the flow's page.
+Select the flow in the `/flow` menu. If the flow has params, the **Set up @local/polish** sheet opens before role assignment. You can reopen it from the `Parameters` row on the flow's page.
 
-![The terminal's Set up polish sheet: rounds and focus under the heading Review, commit and Commit message under After, each with its value at the right and its description below, and a Set button](/shots/builder-params-terminal.svg)
+![The terminal's Set up @local/polish sheet: rounds and focus under the heading Review, commit and Commit message under After, each with its value at the right and its description below, and a Set button](/shots/builder-params-terminal.svg)
 
 | Field type | On the sheet |
 | --- | --- |
@@ -148,7 +148,7 @@ Choose **Set** to validate the model. If validation fails, the error appears in 
 Pass `-p key=value` to `hmz exec`.
 
 ```sh
-hmz exec -f polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m \
+hmz exec -f @local/polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m \
     -p rounds=1,focus=tests -p commit=true "Add a discount code to checkout"
 ```
 
@@ -170,7 +170,7 @@ Pass a mapping (parsed like `-p`) or a model instance to the [SDK](/builder/sdk)
 from hmz.sdk import Hmz
 
 Hmz().run(
-    "polish",
+    "@local/polish",
     "Add a discount code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     params={"rounds": 3, "focus": "tests"},
@@ -181,7 +181,7 @@ Hmz().run(
 When a flow [calls another flow](/builder/calling-flows), construct the callee's params with `expected_params`:
 
 ```python
-polish = load("polish")
+polish = load("@local/polish")
 await polish(task, agents=agents, envs=envs, params=polish.expected_params(rounds=3))
 ```
 
@@ -198,7 +198,7 @@ from hmz.sdk import fakes
 async def test_rounds_and_focus_reach_the_prompts() -> None:
     coder = fakes.FakeAgentDriver()
     await fakes.run_fake(
-        "polish", "add a discount code", agents={"coder": coder},
+        "@local/polish", "add a discount code", agents={"coder": coder},
         params={"rounds": 1, "focus": "tests"},
     )
     assert coder.prompts == [
@@ -211,7 +211,7 @@ async def test_a_message_without_commit_is_refused() -> None:
     coder = fakes.FakeAgentDriver()
     with pytest.raises(ParamsError, match="a message needs commit=true"):
         await fakes.run_fake(
-            "polish", "x", agents={"coder": coder}, params={"message": "hi"}
+            "@local/polish", "x", agents={"coder": coder}, params={"message": "hi"}
         )
     assert coder.prompts == []
 ```

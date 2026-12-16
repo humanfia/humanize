@@ -259,6 +259,10 @@ def test_a_flowverse_is_its_flows_each_with_every_version() -> None:
     assert said["skipped"] == [{"at": "/f/b", "why": "no"}]
 
 
+def _no_reason(name: str, *, own: bool) -> str:
+    return ""
+
+
 def _flows(*names: str) -> Any:
     """Humanize for a workspace offering `names`, each declaring one required agent role."""
     role = SimpleNamespace(name="coder", required=True, auto=False)
@@ -275,6 +279,7 @@ def _flows(*names: str) -> Any:
         workspace="/w",
         flows=SimpleNamespace(
             all=lambda: [SimpleNamespace(name=one) for one in names],
+            missing=_no_reason,
             declared=declared,
         ),
         nous=SimpleNamespace(entry=entry),
@@ -313,18 +318,16 @@ def test_a_running_call_names_the_one_that_made_it_by_its_place() -> None:
     assert [one["resumable"] for one in listed] == [True, True, False]
 
 
-def test_a_flow_is_named_bare_nearest_first_and_by_one_of_its_keys(
+def test_a_bare_name_finds_user_and_installed_flows_and_their_entry_points(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def declared(_: object, name: str) -> dict[str, str]:
         return {"name": name}
 
     monkeypatch.setattr(flows, "declared", declared)
-    hmz = _flows("@local/multi:x", "@local/multi:y", "@user/one", "two")
+    hmz = _flows("@user/multi:x", "@user/multi:y", "@user/one", "two", "@local/mine")
     hmz.flows.verses = SimpleNamespace(
-        nearest=lambda: [
-            SimpleNamespace(name=one) for one in ("local", "user", "official")
-        ]
+        nearest=lambda: [SimpleNamespace(name=one) for one in ("user", "official")]
     )
     with pytest.raises(RpcError) as several:
         flows.offered(hmz, "multi")
@@ -332,8 +335,17 @@ def test_a_flow_is_named_bare_nearest_first_and_by_one_of_its_keys(
         several.value.message
         == "multi has 2 entry points, x, y; name one as multi:<key>."
     )
-    for name in ("multi:x", "one", "one:main", "two:main"):
+    for name in ("multi:x", "one", "one:main", "two:main", "@local/mine"):
         assert flows.offered(hmz, name)["name"] == name
+
+    def missing(name: str, *, own: bool) -> str:
+        return f"Use @local/{name}." if own else ""
+
+    hmz.flows.missing = missing
+    with pytest.raises(RpcError) as local:
+        flows.offered(hmz, "mine")
+    assert local.value.code == Code.NOT_FOUND
+    assert "@local/mine" in local.value.message
 
 
 def test_a_flow_not_on_offer_is_not_found() -> None:
@@ -361,7 +373,12 @@ def _offering(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
         ]
         return SimpleNamespace(
             workspace=str(at),
-            flows=SimpleNamespace(all=lambda: offers, running=list, skipped=list),
+            flows=SimpleNamespace(
+                all=lambda: offers,
+                running=list,
+                skipped=list,
+                missing=_no_reason,
+            ),
             settings=SimpleNamespace(flow="theirs"),
         )
 
@@ -569,6 +586,63 @@ def test_a_check_reaches_no_other_machine_and_takes_specs_as_text() -> None:
     assert targets.value.message == "backup is a list of backup target names."
 
 
+def test_specs_are_read_as_a_run_reads_them_field_by_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pathlib import PurePosixPath
+
+    from hmz.model import AgentSpecError
+    from hmz.model.kinds import AgentSpec, EnvSpec, HarnessKind
+    from hmz.runtime.flowing import specs
+
+    told: list[list[str]] = []
+
+    def agents(values: list[str]) -> list[AgentSpec]:
+        told.append(values)
+        if "twice" in values:
+            raise AgentSpecError("-a 'twice': coder is given twice")
+        return [
+            AgentSpec("coder", HarnessKind.CLAUDE, "work", "opus", "high", "claude")
+        ]
+
+    def envs(values: list[str]) -> list[EnvSpec]:
+        told.append(values)
+        return [EnvSpec("box", EnvDriverKind.SSH, "gpu", PurePosixPath("/srv"))]
+
+    monkeypatch.setattr(specs, "parse_agents", agents)
+    monkeypatch.setattr(specs, "parse_envs", envs)
+
+    said = flows.parsed(
+        {"agents": ["coder=claude@work/opus:high"], "envs": ["box=ssh@gpu/srv"]}
+    )
+    assert told == [["coder=claude@work/opus:high"], ["box=ssh@gpu/srv"]]
+    assert said == {
+        "agents": [
+            {
+                "role": "coder",
+                "harness": "claude",
+                "provider": "work",
+                "model": "opus",
+                "effort": "high",
+                "cli": "claude",
+                "nous": "",
+            }
+        ],
+        "envs": [
+            {"role": "box", "driver": "ssh", "provider": "gpu", "workdir": "/srv"}
+        ],
+    }
+    with pytest.raises(RpcError) as refused:
+        flows.parsed({"agents": ["twice"]})
+    assert (refused.value.code, refused.value.message) == (
+        Code.REFUSED,
+        "-a 'twice': coder is given twice",
+    )
+    with pytest.raises(RpcError) as untyped:
+        flows.parsed({"envs": [3]})
+    assert untyped.value.message == "envs is what each -e was given, as text."
+
+
 def test_backends_say_which_may_be_picked_unasked_and_what_each_is_missing() -> None:
     def nothing(*_: str) -> tuple[()]:
         return ()
@@ -600,15 +674,15 @@ def test_backends_say_which_may_be_picked_unasked_and_what_each_is_missing() -> 
     assert said["adding"] == {"claude": "add claude", "kimi": "add kimi"}
 
 
-def test_the_clis_installed_are_the_workspaces_own_where_one_is_named(
+def test_backend_queries_use_the_requested_workspace(
     tmp_path: Path,
 ) -> None:
-    import hmz as humanize
+    from hmz import places
 
     seen: list[Path] = []
 
     def installed() -> dict[str, tuple[()]]:
-        seen.append(humanize.here())
+        seen.append(places.here())
         return {}
 
     def nothing(*_: str) -> tuple[()]:
@@ -633,10 +707,10 @@ def test_the_clis_installed_are_the_workspaces_own_where_one_is_named(
     assert seen == [tmp_path / "shop" / ".hmz", tmp_path / "home" / ".hmz"]
 
 
-def test_a_set_up_offers_the_clis_the_workspace_itself_installs(
+def test_a_set_up_checks_cli_availability_in_the_requested_workspace(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import hmz as humanize
+    from hmz import places
 
     class Params(BaseModel):
         """A flow taking nothing."""
@@ -652,8 +726,7 @@ def test_a_set_up_offers_the_clis_the_workspace_itself_installs(
         return SimpleNamespace(settings=Kept())
 
     def installed() -> dict[str, tuple[()]]:
-        # A driver in the workspace's `.hmz/harnessdrivers/` is found from `here`.
-        return {"parrot": ()} if humanize.here() == tmp_path / ".hmz" else {}
+        return {"parrot": ()} if places.here() == tmp_path / ".hmz" else {}
 
     coder = SimpleNamespace(
         name="coder",
@@ -707,13 +780,14 @@ def test_a_fork_refused_says_why() -> None:
         "loop is yours already",
     )
 
-    def forks(flow: str) -> str:
-        return f"/w/.hmz/flows/{flow}"
+    def forks(flow: str) -> tuple[str, str]:
+        return f"/w/.hmz/flows/{flow}", f"@local/{flow}"
 
     hmz.flows.fork = forks
     assert flows.forked(hmz, "loop") == {
         "said": "copied loop to /w/.hmz/flows/loop",
         "at": "/w/.hmz/flows/loop",
+        "name": "@local/loop",
     }
 
 

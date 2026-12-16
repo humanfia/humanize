@@ -89,6 +89,8 @@ function = "__init__:fix"
 
 Script all three roles, run the flow with `run_fake`, and assert on the return value and what each fake recorded.
 
+When upgrading, change project flow names in tests to `@local/<id>` or a path. This also applies to tests under `.hmz/tests/`. A bare `fix` now searches user and installed flows, even when `.hmz/flows/fix/` exists.
+
 ```python
 # tests/test_fix.py
 import pytest
@@ -107,7 +109,7 @@ async def test_it_ships_once_the_tests_pass() -> None:
     human = fakes.FakeOutworlder(reply={"ship": True})
 
     result = await fakes.run_fake(
-        "fix",
+        "@local/fix",
         "add a discount code to checkout",
         agents={"coder": coder},
         local=workspace,
@@ -127,7 +129,7 @@ async def test_it_ships_once_the_tests_pass() -> None:
 async def test_it_gives_up_after_its_rounds() -> None:
     workspace = fakes.FakeEnvDriver(run={("pytest", "-q"): (1, "1 failed", "")})
 
-    result = await fakes.run_fake("fix", "x", local=workspace, params={"rounds": 2})
+    result = await fakes.run_fake("@local/fix", "x", local=workspace, params={"rounds": 2})
 
     assert result == "gave up"
     assert len(workspace.commands) == 2
@@ -136,14 +138,14 @@ async def test_it_gives_up_after_its_rounds() -> None:
 async def test_nobody_there_means_held() -> None:
     workspace = fakes.FakeEnvDriver(run={("pytest", "-q"): (0, "5 passed", "")})
 
-    assert await fakes.run_fake("fix", "x", local=workspace) == "held"
+    assert await fakes.run_fake("@local/fix", "x", local=workspace) == "held"
 
 
 async def test_wrong_params_are_refused_before_anything_runs() -> None:
     coder = fakes.FakeAgentDriver()
 
     with pytest.raises(ParamsError):
-        await fakes.run_fake("fix", "x", agents={"coder": coder}, params={"rounds": "many"})
+        await fakes.run_fake("@local/fix", "x", agents={"coder": coder}, params={"rounds": "many"})
 
     assert coder.sessions == []
 ```
@@ -168,7 +170,7 @@ from hmz.sdk import fakes
 def test_nobody_there_means_held() -> None:
     workspace = fakes.FakeEnvDriver(run={("pytest", "-q"): (0, "5 passed", "")})
 
-    assert asyncio.run(fakes.run_fake("fix", "x", local=workspace)) == "held"
+    assert asyncio.run(fakes.run_fake("@local/fix", "x", local=workspace)) == "held"
 ```
 
 Run pytest from the workspace root:
@@ -253,7 +255,7 @@ async def test_one_session_takes_every_round() -> None:
     coder = fakes.FakeAgentDriver("codex", reply=careful, output_tokens=400)
     workspace = fakes.FakeEnvDriver(run=lambda command, env: next(results))
 
-    await fakes.run_fake("fix", "add a discount code", agents={"coder": coder}, local=workspace)
+    await fakes.run_fake("@local/fix", "add a discount code", agents={"coder": coder}, local=workspace)
 
     (session,) = coder.sessions
     assert session.tools == [("Bash", {"command": "pytest -q"}, True)] * 2
@@ -265,7 +267,7 @@ See [Hooks](/builder/hooks) and [Tools the agent can call](/builder/tools) for m
 
 ## Fake an environment
 
-`FakeEnvDriver(files=None, *, run=None, ...)` holds a working directory in a dictionary. Reads, writes, listings, worktrees, temporary clones, scratch directories, and snapshots operate on copies of that dictionary.
+`FakeEnvDriver(files=None, *, run=None, ...)` holds a working directory in a dictionary. Reads, writes, listings, worktrees, temporary clones, scratch directories, and snapshots operate on copies of that dictionary. A path under `~` is under `/home` on the fake machine, the same for every environment on it, and a relative path stays inside the environment's workspace, as on a real machine.
 
 Pass `run` to script command execution:
 
@@ -294,7 +296,7 @@ Use `FakeOutworlder(reply=None, *, away=False)` to answer questions sent to `Out
 Pass it to `outworlder=`, or pass the reply directly in `agents` (ignored when `outworlder=` is also given):
 
 ```python
-result = await fakes.run_fake("fix", "x", local=workspace, agents={"human": {"ship": True}})
+result = await fakes.run_fake("@local/fix", "x", local=workspace, agents={"human": {"ship": True}})
 ```
 
 Use `FakeOutworlder(away=True)`, or leave `outworlder` out, to simulate an unavailable person: nothing is asked, and `asked` stays empty. See [The person as an agent](/builder/outworlder).

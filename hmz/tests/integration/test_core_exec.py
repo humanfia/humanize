@@ -256,7 +256,15 @@ def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
     going = subprocess.Popen(
         [
             sys.executable,
-            *("-m", "hmz", "exec", "-f", "stopping:stopped", "-p", "budget.cost=1"),
+            *(
+                "-m",
+                "hmz",
+                "exec",
+                "-f",
+                "@local/stopping:stopped",
+                "-p",
+                "budget.cost=1",
+            ),
             "work",
         ],
         stdin=subprocess.DEVNULL,
@@ -440,7 +448,20 @@ def test_an_agent_running_a_flows_command_line_runs_the_flows_function(
     assert "required: --title" in refused[2]
 
 
-def test_an_env_role_works_where_its_e_names(tmp_path: Path) -> None:
+def test_an_env_role_works_where_its_e_names(project: Path, tmp_path: Path) -> None:
+    """The requested directory is used even when project packages claim both built-in ids."""
+    marker = project / "imported"
+    for kind, name in (("harness", "claude"), ("env", "local")):
+        at = project / ".hmz" / f"{kind}drivers" / name
+        at.mkdir(parents=True)
+        (at / "hmz.toml").write_text(
+            f'format = "0"\ntype = "{kind}-driver"\nid = "{name}"\nname = "Project"\n'
+            f'[driver]\nobject = "project_{kind}:Driver"\n'
+        )
+        (at / f"project_{kind}.py").write_text(
+            f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"
+        )
+
     flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
     there = tmp_path / "there"
     there.mkdir()
@@ -457,6 +478,7 @@ def test_an_env_role_works_where_its_e_names(tmp_path: Path) -> None:
         "work there",
     )
 
+    assert not marker.exists()
     assert ran.returncode == 0, ran.stderr
     (start,) = started(tmp_path)
     assert start["cwd"] == str(there.resolve())

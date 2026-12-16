@@ -133,7 +133,7 @@ hmz exec -f FLOW --backup lab --backup home TASK
 
 | Form | Meaning |
 | --- | --- |
-| `ID` | Looked up in the workspace's flows, then the user's flows, then the `official` flowverse, then every other flowverse. `ID` is the `id` in a flow's `hmz.toml`. The flow must declare one entry point. |
+| `ID` | Looked up in user flows, then flows installed from `official`, then flows installed from other flowverses. `ID` is the `id` in a flow's `hmz.toml`. The flow must declare one entry point. |
 | `ID:KEY` | The entry point `KEY` of that flow, `[entries.KEY]` in its `hmz.toml`. |
 | `@VERSE/ID[:KEY]` | A flow of one flowverse. |
 | `@local/ID[:KEY]` | A flow in `.hmz/flows` of the workspace, at any depth. |
@@ -141,7 +141,7 @@ hmz exec -f FLOW --backup lab --backup home TASK
 | `./PATH[:KEY]`, `/PATH[:KEY]`, `~/PATH[:KEY]` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one, loaded from disk. Relative paths must start with `./`. |
 | `git+URL[@REV][#SUBDIR][:KEY]` | A flow loaded from a git repository. |
 
-`hmz exec` never installs a flow. Paths and git references execute as Python code; trust them as you would a program. See [Find and install flows](/user/flows).
+`hmz exec` never installs a flow. Use `@local/ID` or a path for a workspace flow, even when it is the only match. Trust project flows, paths and git references as you would a Python program. See [Find and install flows](/user/flows).
 
 ### Agent specs
 
@@ -2544,7 +2544,7 @@ Prints `Closed.`.
 
 ## hmz env-drivers
 
-An env driver opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = "env-driver"`, found in this project's .hmz/envdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running.
+An env driver opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = "env-driver"`. Your own take precedence over those installed from a flowverse and then Humanize's own. Install project drivers before use. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running.
 
 ```text
 hmz env-drivers list
@@ -2574,7 +2574,7 @@ Under Env drivers, one line per env driver: its id, where it was found, the vers
 | `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
 | `env_drivers[].name` | `string` | The name it is shown as. |
 | `env_drivers[].description` | `string` | One line about it. |
-| `env_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
 | `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
 | `env_drivers[].at` | `string` | Its folder or archive. |
 | `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
@@ -2613,7 +2613,7 @@ Prints the env driver's id, name and place, then its folder, object, env mixins,
 | `id` | `string` | The id of the env driver, as `-e` names it. |
 | `name` | `string` | The name it is shown as. |
 | `description` | `string` | One line about it. |
-| `origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
 | `verse` | `string` | The flowverse it was installed from, or empty. |
 | `at` | `string` | Its folder or archive. |
 | `object` | `string` | The object that implements it, `module:attr`. |
@@ -2656,7 +2656,7 @@ Prints what was done, in one line.
 | `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
 | `env_drivers[].name` | `string` | The name it is shown as. |
 | `env_drivers[].description` | `string` | One line about it. |
-| `env_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
 | `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
 | `env_drivers[].at` | `string` | Its folder or archive. |
 | `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
@@ -2699,7 +2699,7 @@ Prints what was done, in one line.
 | `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
 | `env_drivers[].name` | `string` | The name it is shown as. |
 | `env_drivers[].description` | `string` | One line about it. |
-| `env_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse` or `builtin`. |
+| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
 | `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
 | `env_drivers[].at` | `string` | Its folder or archive. |
 | `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
@@ -3344,7 +3344,7 @@ One line saying the set-up was saved.
 
 ### hmz flows fork
 
-Copies a flow into the workspace's own flows, where it can be edited. The copy is offered in that workspace as a `local` flow under the same name.
+Copies a flow into the workspace's own flows, where it can be edited. Use `@local/ID` to run the copy.
 
 ```text
 hmz flows fork FLOW [options]
@@ -3716,7 +3716,7 @@ Prints what was done, in one line.
 
 ## hmz harness-drivers
 
-A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = "harness-driver"`, found in this project's .hmz/harnessdrivers, your own, those installed from a flowverse and Humanize's own, the nearest first. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.
+A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = "harness-driver"`. Your own take precedence over those installed from a flowverse and then Humanize's own. Install project drivers before use. Listing imports active and shadowed packages. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.
 
 ```text
 hmz harness-drivers list
@@ -3746,7 +3746,7 @@ Under Harness drivers, one line per driver: its id, the product it drives, where
 | `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
 | `harness_drivers[].name` | `string` | The product it drives. |
 | `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own. |
+| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
 | `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
 | `harness_drivers[].at` | `string` | Its folder or archive. |
 | `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
@@ -3788,7 +3788,7 @@ Prints the driver's id, product and place, then its folder, object, aliases, age
 | `id` | `string` | The id of the harness driver, as `-a` names it. |
 | `name` | `string` | The product it drives. |
 | `description` | `string` | One line about it. |
-| `origin` | `string` | Where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own. |
+| `origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
 | `verse` | `string` | The flowverse it was installed from, or empty. |
 | `at` | `string` | Its folder or archive. |
 | `object` | `string` | The object that implements it, `module:attr`. |
@@ -3808,7 +3808,7 @@ Prints the driver's id, product and place, then its folder, object, aliases, age
 
 ### hmz harness-drivers install
 
-Copies the harness driver package into your own and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running.
+Copies the harness driver package into your own and installs the Python packages it depends on with uv. An installed one of the same id is replaced. The response loads the installed driver. Refused while an epic is running.
 
 ```text
 hmz harness-drivers install SOURCE
@@ -3832,7 +3832,7 @@ Prints what was done, in one line.
 | `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
 | `harness_drivers[].name` | `string` | The product it drives. |
 | `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own. |
+| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
 | `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
 | `harness_drivers[].at` | `string` | Its folder or archive. |
 | `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
@@ -3878,7 +3878,7 @@ Prints what was done, in one line.
 | `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
 | `harness_drivers[].name` | `string` | The product it drives. |
 | `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `local`, `user`, `flowverse`, or `builtin` for one of Humanize's own. |
+| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
 | `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
 | `harness_drivers[].at` | `string` | Its folder or archive. |
 | `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
@@ -4756,7 +4756,7 @@ One line per driver: its id, where it was found, what it is, and `discovers` whe
 | --- | --- | --- |
 | `env_drivers` | `list` | Every driver, by id. |
 | `env_drivers[].id` | `string` | What `-e` names it by. |
-| `env_drivers[].source` | `string` | Where it was found: builtin, local, user or flowverse. |
+| `env_drivers[].source` | `string` | Where it was found: builtin, user or flowverse. |
 | `env_drivers[].schema` | `object\|null` | The JSON Schema of its Config, with form hints; null where its host could not say, as `error` says. |
 | `env_drivers[].discovers` | `boolean` | Whether `hmz runtimes discover` finds runtimes of it. |
 
@@ -5920,7 +5920,7 @@ An agent turn, a fence and a turn run as an account are the bundled `coganchor` 
 
 Beside these, the daemon, its hosts and a flow's runtime start `coganchor controller --socket PATH --record PATH` on this machine, the first of them to need it: one per user, held apart from whatever started it, ending once nothing has used it for ten minutes. It listens on that Unix-domain socket only, and is never reached from another machine; it starts every cog and anchor, on this machine or another, and carries what they do between them. It reaches an anchor by running `coganchor attach anchor` on the anchor's machine, which starts `coganchor anchor --listen unix:PATH --record PATH` there where none of the same build runs: one per user and machine, shared by every session and controller, held apart from whatever started it and ending once no session has used it for ten minutes. It reaches a cog the same way, by running `coganchor attach cog` on the machine the agent runs on, which starts `coganchor cog --listen unix:PATH --record PATH` there.
 
-`coganchor --version` prints `coganchor <version>`. `coganchor internal able [--policy JSON|@PATH] [--sandbox BACKEND]` prints what this machine can fence, as `{"fs": bool, "net": bool}`; with `--policy`, an `"unheld"` key says why it cannot hold what that policy carves out. A turn that makes callbacks -- the flow's own tools, command lines and hook table, and the preload of a Node CLI -- is started with `--callbacks`: its cog gives it a token of its own, sets `HMZ_CALLBACK` to `<token>:<the cog's socket>` on its program, and puts a directory of the turn's own first on its `PATH`, holding `coganchor` and a program per `--cli`. `coganchor internal tools`, `coganchor internal hook` and `coganchor internal cli --name NAME -- WORDS...` run from there make a connection back to the cog with that token, and the cog hands each line to the flow through the controller. They work the same wherever the cog runs the turn, on this machine or under a harness on another; for a turn of the target's own CLI (`--native`) the directory is made on the target by `coganchor internal relay`, which carries each connection there back to the cog.
+`coganchor --version` prints `coganchor <version>`. `coganchor internal able [--policy JSON|@PATH] [--sandbox BACKEND]` prints what this machine can fence, as `{"fs": bool, "net": bool}`; with `--policy`, an `"unheld"` key says why it cannot hold what that policy carves out. A turn that makes callbacks -- the flow's own tools, command lines and hook table, and the preload of a Node CLI -- is started with `--callbacks`: its cog gives it a token of its own, puts a directory of the turn's own, in `tmp/` of the machine directory, first on its `PATH`, holding `coganchor`, a program per `--cli` and the socket `s` the cog serves that turn's callbacks on, and sets `HMZ_CALLBACK` to `<token>:<that socket>` on its program. `coganchor internal tools`, `coganchor internal hook` and `coganchor internal cli --name NAME -- WORDS...` run from there make a connection back to the cog with that token, and the cog hands each line to the flow through the controller. The cog's own socket takes no callbacks. They work the same wherever the cog runs the turn, on this machine or under a harness on another; for a turn of the target's own CLI (`--native`) the directory is made on the target by `coganchor internal relay`, which carries each connection there back to the cog.
 
 ### cog options
 
@@ -5945,16 +5945,16 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--force` | | Uses the mirror directory even if it holds something else. |
 | `--native` | | Runs the CLI installed on the target. |
 | `--hush` | `NAME` | A file in the CLI's home excluded from the target. Repeatable. |
-| `--project` | `NAME=DIR` | A project directory to keep for the CLI. Repeatable. |
-| `--bring` | `NAME/PATH=DIR` | A file to retrieve from the target. Repeatable. |
+| `--project` | `NAME=DIR` | A project directory to keep for the CLI. Each regular file in it is carried to the target through no link; a link in it is not carried, and a file over 1 MiB fails the turn. A refreshed sign-in is written back only where it is no larger than 1 MiB. Repeatable. |
+| `--bring` | `NAME/PATH=DIR` | A file to retrieve from the target, unpacked beneath `DIR` (made where missing), each member reached from `DIR` through no link: a member whose way passes through a link is refused, and what was at a member's name stays as it was where the member cannot be made. Repeatable. |
 | `--tell` | `DIR` | Where to tell the target's CLI its state is kept. |
-| `--home` | `JSON` | The CLI's virtual home. |
+| `--home` | `JSON` | The CLI's virtual home. Under `--native`, the files of its skills are carried as those of `--project` are, whatever their size; a relative skill path is taken from the turn's directory. |
 | `--installs` | `LINE` | The shell command to install CLI dependencies on the target. |
 | `--fence` | `JSON` | The fence policy applied to the agent. |
 | `--sandbox` | `auto`, `landlock` or `bwrap` | Under `--plain`, the Linux sandbox backend. The controller gives it, never the `cog` object. |
-| `--path` | `DIR` | A directory put first on the agent's `PATH`, on the machine the agent runs on. Repeatable. |
+| `--path` | `DIR` | A directory put first on the agent's `PATH`, on the machine the agent runs on, behind only the turn's own directory under `--callbacks`. Repeatable, in the order given. |
 | `--target-path` | `DIR` | Under `--native`, a directory put ahead of the target's resolved `PATH` (read-only under a fence). Accepts absolute or `~`/`~/...` paths. Repeatable. |
-| `--callbacks` | | Gives the turn a callback token, `HMZ_CALLBACK` and a directory of its own first on its `PATH`; under `--native`, on the target, through a relay there. The controller gives it, never the `cog` object. |
+| `--callbacks` | | Gives the turn a callback token, `HMZ_CALLBACK` and a directory of its own first on its `PATH`, holding the socket its callbacks are served on; under `--native`, on the target, through a relay there. The controller gives it, never the `cog` object. |
 | `--cli` | `NAME` | With `--callbacks`, a program of the turn's directory running one of the flow's command lines. Repeatable. The controller gives it. |
 | `--preload` | `VARIABLE` | With `--callbacks`, the variable a Node.js CLI loads the turn's preload through. The controller gives it. |
 
@@ -5965,6 +5965,7 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
 | `--policy` | `fence` | `JSON` or `@PATH` | The fence policy, or a file holding it. |
-| `--relay` | `fence` | `DIR` | Carries loopback through this directory inside a network namespace. |
+| `--relay` | `fence` | optional `DIR` | Runs as PID 1 in a bubblewrap fence, forwarding signals and reaping children, and does not start the program while it holds any capability. With `DIR`, also carries loopback across the network namespace. Requires `--report`. |
+| `--report` | `fence` | `FD` | With `--relay`, a pipe the relay writes why it starts nothing to, for the wrapper outside to say, closed before the program starts. Not with `--policy`. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |

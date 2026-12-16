@@ -57,10 +57,10 @@ from typing import TYPE_CHECKING, Any
 import psutil
 import pytest
 
-import hmz
+import hmz.places
 from e2e.docs import shots
 from e2e.web.doubles_browser import Wire, opened
-from hmz.runtime import telemetry
+from hmz import telemetry
 from tests.homes import QUIET, hide_agents, own
 from tests.integration.conftest import FLOWS, let_go_of_drivers
 from tests.integration.doubles_core import AGENT, CLAUDE, MODEL
@@ -629,12 +629,12 @@ class World:
     @property
     def data(self) -> Path:
         """Where Humanize keeps the person's epics and chats: `~/.local/share/humanize`."""
-        return hmz.data()
+        return hmz.places.data()
 
     @property
     def state(self) -> Path:
         """Where it keeps what environments derive: `~/.local/state/humanize`."""
-        return hmz.state()
+        return hmz.places.state()
 
     # -- the interfaces -----------------------------------------------------------------
 

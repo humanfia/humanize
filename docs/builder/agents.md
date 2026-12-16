@@ -209,7 +209,7 @@ Open **New epic** and pick the flow in the **Flow** menu under the message box t
 
 ### In the terminal
 
-Run `/flow careful` to open the flow setup with one row per role.
+Run `/flow @local/careful` to open the flow setup with one row per role.
 
 ![The terminal interface's setup of careful: rows for coder and reviewer, each an agent, then budget and the rest](/shots/builder-agents-tui.svg)
 

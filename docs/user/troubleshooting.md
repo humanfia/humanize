@@ -41,7 +41,7 @@ A failure Humanize could not classify ends with no brackets: read what the CLI p
 | `(unlisted: …)` | The account may not use that model. | Pick a model the account lists: see [Coding agents](/user/agents). |
 | `(retired: …)` | The model is gone. | Pick another model or nous. |
 | `(missing: …)` | The CLI is not installed. | Run the install command the line names. |
-| `(sandboxed: …)` | The CLI could not start its own sandbox on this machine, as in a container without user namespaces. | See [Sandbox refusals](#sandbox-refusals). |
+| `(sandboxed: …)` | The CLI could not start its own sandbox, or the Linux supervisor could not verify its `/proc` mount. | See [Sandbox refusals](#sandbox-refusals). |
 | `(fenced: …)` | The flow gave the role no network, and the agent tried another host. | Nothing to sign in to. The flow must give the role network access. |
 | `(unmirrored: …)` | A remote workdir's path cannot be created on this machine. | Use a workdir whose path you can create here, or install the CLI on the runtime so it runs there: see [Runtimes](/user/runtimes#where-the-agent-s-cli-runs). |
 | `(contended: …)` | Two turns of one CLI share one database. | Humanize retries. |
@@ -109,6 +109,10 @@ If the CLI supports resuming, the next retry picks up the conversation. On `code
 
 A run waiting for your input is not stalled: see [Answer a flow's questions](/user/questions). To stop a run yourself, see [Stop a run](/user/stopping).
 
+When you enable [Claude background tasks](/reference/agents#claude-background-tasks), Humanize checks `claude --version` where the harness runs, using the same account as the turn. If the command cannot run there, the turn fails with its error, as the launch itself would. If it reports a version older than 2.1.339 or one Humanize cannot read, update Claude Code there, or set `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` to turn waiting off.
+
+Silence while Claude waits for its own background work is expected. Humanize waits up to 2 hours and 10 minutes from the first reply it holds for that work. Activity, new tasks and a Stop hook that sends the agent on cannot reset the limit, and it still applies with the watchdog off. At the limit, Humanize asks Claude to stop the remaining tasks and allows 15 seconds for confirmation and a final answer. The turn fails if either is missing. A hard budget, cancellation, interruption or closing the session can end the wait earlier.
+
 ## Continue a Codex conversation after a crash
 
 Each `codex` process runs in a temporary home of its own, and Codex records each conversation's file under that home. When the process ends normally, Humanize rewrites the records to point at the conversation's lasting place. If the process was killed instead, or the machine restarted, the records still point into the old home. Earlier releases then failed the next message with `invalid paginated history lineage for <id>: missing source rollout`. Humanize now repairs these records before it starts the next `codex` process, so the next message in that chat works.
@@ -117,8 +121,8 @@ Each `codex` process runs in a temporary home of its own, and Codex records each
 
 | What you see | Cause | Fix |
 | --- | --- | --- |
-| `… cannot be held to its permission on this machine: …` or `… cannot fence the agent to its permission: it needs Landlock…`, before the first turn | The machine cannot enforce the agent's permission. Humanize refuses rather than run the agent with wider access. | On Linux, use a kernel with Landlock (5.13 or later; 6.7 or later for a role with no network) or install `bwrap`. See [The sandbox](/user/sandbox). |
-| A turn fails with a line ending `(sandboxed: …)` | The coding agent CLI could not start its own sandbox on this machine. | Run the agent on a machine where its sandbox can start. |
+| `… cannot be held to its permission on this machine: …` or `… cannot fence the agent to its permission: it needs Landlock…`, before the first turn | The machine cannot enforce the agent's permission. Humanize refuses rather than run the agent with wider access. | On Linux, use Landlock (kernel 6.2 or later, 6.7 or later to cut the network) or install `bwrap` (0.2.0 or later) and allow it to create a private PID namespace and mount a fresh `/proc`. Cutting the network with `bwrap` also requires a private network namespace. As root, the machine must also allow `capset`. See [The sandbox](/user/sandbox). |
+| A turn fails with a line ending `(sandboxed: …)` | The CLI could not start its own sandbox (for example, in a container without user namespaces), or the Linux supervisor could not verify that `/proc` belongs to its PID namespace. | For a CLI sandbox failure, run the agent where its sandbox can start. For `cannot start the supervisor in this PID namespace`, see the [Linux procfs guidance](/user/accounts#good-to-know). |
 | A command inside a run fails with `permission denied` or a refused connection | The sandbox is enforcing its rules. | Give the chat or the role a wider permission: see [Permissions](/user/permissions). |
 
 ## Fix an unresponsive remote runtime

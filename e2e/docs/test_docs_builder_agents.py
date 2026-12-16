@@ -174,7 +174,7 @@ async def test_the_terminal_asks_for_an_agent_per_role(world: World) -> None:
     _own(world)
     async with world.tui() as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow careful", "enter")
+        await pilot.press(*"/flow @local/careful", "enter")
         await on(pilot, Flows)
         await shows(pilot, "reviewer")
         await pilot.pause(0.5)

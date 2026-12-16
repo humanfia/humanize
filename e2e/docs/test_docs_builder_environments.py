@@ -117,7 +117,7 @@ def _exec(*envs: str) -> list[str]:
         "hmz",
         "exec",
         "-f",
-        "tested",
+        "@local/tested",
         "-a",
         f"coder={AGENT}",
         *(part for one in envs for part in ("-e", one)),
@@ -252,7 +252,7 @@ async def test_the_terminal_asks_where_each_role_works(world: World) -> None:
     _own(world)
     async with world.tui((100, 30)) as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow tested", "enter")
+        await pilot.press(*"/flow @local/tested", "enter")
         await on(pilot, Flows)
         await onto(pilot, "@reports")
         await pilot.pause(0.6)

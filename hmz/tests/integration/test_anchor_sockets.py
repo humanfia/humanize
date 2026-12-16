@@ -23,7 +23,7 @@ import pytest
 
 from hmz.coganchor import binary
 from hmz.coganchor.transport import Road, Target
-from hmz.coganchor.unix import LONGEST
+from hmz.reach.unix import LONGEST
 from tests.homes import setting
 from tests.integration.doubles_anchor import RpcError, controlled, fakes
 
@@ -43,24 +43,44 @@ def _binds(path: str) -> None:
     Path(path).unlink()
 
 
-def test_a_native_turns_relay_socket_fits(long: Path) -> None:
+def test_a_native_turns_relay_binds_its_socket_however_long_its_path(
+    long: Path,
+) -> None:
+    # Its directory is the machine directory's, never one of a temporary directory every
+    # fenced program may write in, however long that leaves its socket's path: bound through
+    # the directory, and reached from inside it.
     exe = binary.found()
     assert exe is not None
+    environ = {k: v for k, v in os.environ.items() if k != "XDG_RUNTIME_DIR"}
     relay = subprocess.Popen(
         [str(exe), "internal", "relay", "--cli", "tix"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        env={**os.environ, "TMPDIR": str(long)},
+        env={**environ, "TMPDIR": str(long)},
     )
     try:
         assert relay.stdout is not None
         dir_ = Path(relay.stdout.readline().decode().strip())
         sock = dir_ / "s"
-        assert not str(sock).startswith(str(long))
-        assert len(str(sock).encode()) <= LONGEST
+        assert str(sock).startswith(str(long.resolve()))
+        assert len(str(sock).encode()) > LONGEST
         assert sock.is_socket()
         assert (dir_ / "tix").is_file()
         assert (dir_ / "coganchor").resolve() == Path(exe).resolve()
+        reached = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import os, socket, sys; os.chdir(sys.argv[1]); "
+                    "socket.socket(socket.AF_UNIX).connect('s')"
+                ),
+                str(dir_),
+            ],
+            check=False,
+            timeout=30,
+        )
+        assert reached.returncode == 0
     finally:
         assert relay.stdin is not None
         relay.stdin.close()

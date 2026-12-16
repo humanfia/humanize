@@ -355,6 +355,10 @@ class Flows:
 
     `named` is a flow by the name it is offered under, as `Offer.name` says it. Every
     member raises `OSError` where the daemon cannot be reached or started.
+
+    Bare names search user and installed flows. A workspace flow needs
+    `@local/<id>`. The daemon's separate `flows.parse` call reads only agent and
+    environment specs and loads no flow. Use `Hmz.read` to parse an exec line.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
@@ -383,8 +387,9 @@ class Flows:
     def fork(self, named: str) -> str:
         """Copy the flow, the files it imports from its directory and its skills; return the copy.
 
-        Into the workspace's `.hmz/flows/`, as a path of the daemon's machine; never an
-        installation record.
+        Return the directory on the daemon's machine, in the workspace's `.hmz/flows/`
+        or the user's flows if `.hmz` is a former Humanize home. No installation record
+        is copied.
 
         Raises:
             Refused: `named` is not a flow, is already a copy there, or the copy fails.
@@ -394,7 +399,7 @@ class Flows:
         """Every flow call in progress in the daemon, oldest first."""
 
 class Flowverses:
-    """The flowverses: `official`, the ones refs to flowverses name, and `local` and `user`.
+    """The flowverses and the two places for your own flows, `local` and `user`.
 
     A flowverse is a directory or archive whose root `hmz.toml` says `type = "flowverse"`;
     it lists the flows it holds and the refs to flows it points at. Asked of this machine's
@@ -405,10 +410,14 @@ class Flowverses:
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
     def all(self) -> list[Flowverse]:
-        """`official`, each one a ref to a flowverse names by name, `local`, `user`."""
+        """List all flowverses in offer order.
+
+        After `official` come flowverses named by a ref, then those without a ref.
+        Each group is sorted by flowverse name. `local` and `user` come last, in that order.
+        """
 
     def nearest(self) -> list[Flowverse]:
-        """In lookup order: `local`, `user`, `official`, the rest."""
+        """Bare name lookup follows `all()` with `user` moved first and `local` omitted."""
 
     def find(self, name: str) -> Flowverse | None: ...
     def add(self, url: str, name: str = "") -> Flowverse:
@@ -427,6 +436,7 @@ class Flowverses:
     def fetch(self, name: str) -> Flowverse:
         """Fetch it again, discarding changes to a clone; installed flows are unchanged.
 
+        Git clones are separate per source, including the ref and subdirectory.
         The tags of its refs' repositories are asked again when it is next listed.
 
         Raises:
@@ -456,12 +466,14 @@ class Flowverses:
 
         `version=""` is the default: the newest `v<semver>` or `<id>-v<semver>` tag that is
         not a prerelease, else the newest prerelease, else the one version there is. Another
-        installed version is switched. Installing copies files and executes none.
+        installed version is switched. A change of source, including a different Git
+        ref or subdirectory, requires uninstalling first. Login details do not affect
+        source identity. Installing copies files and executes none.
 
         Raises:
-            Refused: An unknown or unfetched flowverse, flow or version, a version with no
-                `hmz.toml` of type `flow` and that id, or fetching or copying fails; 409
-                while an epic is going.
+            Refused: A change of source, an unknown or unfetched flowverse, flow or
+                version, a version with no `hmz.toml` of type `flow` and that id, or a failed
+                fetch or copy. 409 while an epic is going.
         """
 
     def uninstall(self, flow: str) -> bool:
@@ -475,7 +487,7 @@ class Flowverses:
         """Every installed flow, by flowverse then id."""
 
     def updates(self) -> list[Update]:
-        """Every installed flow at a `v<semver>` tag whose ref to a flow has a newer one."""
+        """Every installed flow at a `v<semver>` tag with a newer one from the same source."""
 
     def edited(self, one: Flowverse) -> bool:
         """Whether its clone holds changes a fetch would discard; `False` for a non-clone."""
@@ -495,10 +507,10 @@ class EnvDrivers:
     """The env drivers of a workspace and its daemon's machine (`envdrivers.*`).
 
     An env driver is a directory or archive whose root `hmz.toml` says
-    `type = "env-driver"`, found in `.hmz/envdrivers` of the workspace (`local`), the user
-    drivers (`user`), those installed out of a flowverse (`flowverse`) and those shipped in
-    hmz (`builtin`); an id is answered by the nearest. Every member raises `OSError` where the
-    daemon cannot be reached or started.
+    `type = "env-driver"`. An id resolves in order to a user driver (`user`), one installed
+    from a flowverse (`flowverse`) or one shipped in hmz (`builtin`). A project source
+    under `.hmz/envdrivers` requires `install` first. Reinstall after editing the source.
+    Every member raises `OSError` where the daemon cannot be reached or started.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
@@ -528,18 +540,19 @@ class EnvDrivers:
         """Remove the nearest installed copy of `id`, or `@<verse>/<id>`'s; return whether one was.
 
         Raises:
-            Refused: A driver of the workspace or shipped in hmz; 409 while an epic is going.
+            Refused: A project source or a driver without an install record.
+                Also refused with 409 while an epic is going.
         """
 
 class HarnessDrivers:
     """The harness drivers of a workspace and its daemon's machine (`harnessdrivers.*`).
 
     A harness driver drives one coding agent CLI. A harness driver package is a directory or
-    archive whose root `hmz.toml` says `type = "harness-driver"`, found in
-    `.hmz/harnessdrivers` of the workspace (`local`), the user harness drivers (`user`),
-    those installed out of a flowverse (`flowverse`) and those shipped in hmz (`builtin`); a
-    name is answered by the nearest. Every member raises `OSError` where the daemon cannot be
-    reached or started.
+    archive whose root `hmz.toml` says `type = "harness-driver"`. Names resolve in order to
+    user drivers (`user`), drivers installed from a flowverse (`flowverse`) and those shipped
+    in hmz (`builtin`). Project sources under `.hmz/harnessdrivers` require `install` first.
+    Reinstall after edits. Listing can import active and shadowed drivers on the daemon.
+    Every member raises `OSError` where the daemon cannot be reached or started.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
@@ -554,8 +567,9 @@ class HarnessDrivers:
 
         `source` is an absolute path to a directory or archive on the daemon's machine,
         `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, installed into the user
-        harness drivers. An installed one of the same id is replaced. Installing copies files
-        and runs `uv pip install --target`; it executes no file of the driver. Returns it.
+        harness drivers. An installed one of the same id is replaced. The daemon
+        attempts to load the installed driver and the other active and shadowed packages
+        when building its response. Returns the installed package.
 
         Raises:
             Refused: No harness driver there, `@<verse>/<id>`, a `requires-python` excluding
@@ -567,7 +581,8 @@ class HarnessDrivers:
         """Remove the user's installed copy of `id`; return whether there was one.
 
         Raises:
-            Refused: A driver of the workspace or shipped in hmz; 409 while an epic is going.
+            Refused: A project source or a driver without an install record.
+                Also refused with 409 while an epic is going.
         """
 
 class Accounts:
@@ -960,7 +975,7 @@ class EnvDriverInstall:
 class EnvDriverRecord:
     """One env driver.
 
-    `origin` is `local`, `user`, `flowverse` or `builtin`; `verse` is its flowverse or `""`;
+    `origin` is `user`, `flowverse` or `builtin`; `verse` is its flowverse or `""`;
     `at` its directory or archive and `site` the directory its dependencies are installed in,
     `""` for none, both on the daemon's machine; `object` is `<module>:<attr>`; `pool` is
     `accelerated`, `compute` or `none`; `installed` is `None` for one no install put there;
@@ -997,7 +1012,7 @@ class HarnessDriverInstall:
 class HarnessDriverPackage:
     """One harness driver.
 
-    `name` is the product it drives; `origin` is `local`, `user`, `flowverse` or `builtin`;
+    `name` is the product it drives; `origin` is `user`, `flowverse` or `builtin`;
     `verse` is its flowverse or `""`; `at` its directory or archive and `site` the directory
     its dependencies are installed in, `""` for none, both on the daemon's machine; `object`
     is `<module>:<attr>`; `aliases` every other name `-a` may call it; `agent_mixins` the

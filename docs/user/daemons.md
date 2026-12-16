@@ -15,7 +15,7 @@ Every machine running Humanize has its own [daemon](/user/daemon). Add another m
 | --- | --- | --- |
 | SSH | Nothing. Your `ssh` keys must already work. | You can `ssh` to it. |
 | WSL | Nothing. | The daemon runs in a WSL distribution on this Windows machine. |
-| TCP | A `tcp://` listener and a named secret. | You can reach a port on it. |
+| TCP | A `tcp://` listener and a named secret. | You can reach a port on it, such as [over Tailscale](#over-tailscale). |
 | P2P | A `p2p` listener and a named secret. | Neither machine can reach a port on the other, and there is no SSH. |
 
 Over SSH and WSL, Humanize starts the remote daemon itself and needs no secret: whoever can log in there can already run `hmz`. TCP and P2P carry TLS 1.3 keyed by a secret you make on the other machine and type into this one.
@@ -47,6 +47,34 @@ A `tcp` or `p2p` listener opens only while at least one secret exists; until the
 ```toml
 listen = ["tcp://0.0.0.0:41817", "p2p"]
 ```
+
+## Over Tailscale
+
+A `tcp` route reaches the daemon of another machine on your tailnet by that machine's Tailscale
+name or address, as long as the tailnet's access rules and the machine's firewall let the port
+through. On the machine you want to reach, make a secret as above, and listen on its Tailscale
+address rather than on every address it has. Put that address, which `tailscale ip -4` prints
+and the Tailscale app's menu shows, in place of `100.101.102.103` below:
+
+```sh
+hmz daemon serve --listen tcp://100.101.102.103:41817
+```
+
+The `listen` key takes the same `tcp://` address. If the daemon starts before Tailscale is up,
+the listener keeps trying until the address is there. On Windows, `hmz` runs in WSL 2, which by
+default has an address of its own rather than the Windows machine's Tailscale address, so a
+daemon there cannot listen on that address.
+
+On your own machine, add it by its MagicDNS name, or by its Tailscale address where MagicDNS is
+off, and type the secret when asked:
+
+```sh
+hmz daemons add studio tcp://studio.tailnet-name.ts.net:41817
+```
+
+Write the port: a `tcp` route has no default one. The secret is still needed: Tailscale decides
+which devices can reach the port, and the secret decides whom the daemon lets in. In the app,
+add a **TCP** machine with `studio.tailnet-name.ts.net:41817` as its **Address**.
 
 ## In the app
 

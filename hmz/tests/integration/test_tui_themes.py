@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import config, words
+from hmz import words
+from hmz.places import config
 from hmz.tui import Humanize, humanfia
 from hmz.tui.settings import Adjusts
 from tests.integration.doubles_tui import (
@@ -150,6 +151,10 @@ async def test_a_preset_is_shown_as_the_cursor_moves_kept_on_enter_and_opened_in
         await onto(pilot, "mode:light")
         await until(pilot, lambda: app.theme == "devoted-pink-light", "its light side")
         await pilot.press("enter")
+        # Kept a moment after the key: what the next run reads, and what Esc puts back.
+        await until(
+            pilot, lambda: kept().get("appearance") == "light", "the light side kept"
+        )
         await pilot.press("escape")
         await shows(pilot, "Devoted Pink · Light")
         await pilot.press("escape")
@@ -169,12 +174,18 @@ async def test_the_terminals_own_colours_are_an_appearance_and_a_preset_leaves_t
     async with app.run_test(size=SIZE) as pilot:
         await into(pilot, "themes")
         await opens(pilot, "mode:terminal")
-        await until(pilot, lambda: app.theme == "terminal", "the terminal's colours")
-        assert kept()["appearance"] == "terminal"
+        # The theme is previewed on the row, before enter keeps it: wait for what is kept.
+        await until(
+            pilot, lambda: kept().get("appearance") == "terminal", "the terminal kept"
+        )
+        assert app.theme == "terminal"
 
         # A preset is chosen to be seen: it goes back to following the terminal.
         await opens(pilot, "pair:surviving-jade")
-        await until(pilot, lambda: app.theme == "surviving-jade-dark", "the preset")
+        await until(
+            pilot, lambda: kept().get("appearance") == "auto", "the preset kept"
+        )
+        assert app.theme == "surviving-jade-dark"
         assert kept() == {
             "theme": "surviving-jade",
             "appearance": "auto",

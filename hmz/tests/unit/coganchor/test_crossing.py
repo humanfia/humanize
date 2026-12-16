@@ -1,4 +1,4 @@
-"""A project's configuration that would start programs on a machine that is not its own."""
+"""Project settings that could act on the CLI's machine when it runs apart from its work."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def test_claude_s_own_settings_hold_a_command_hook_and_not_a_plugin_turned_off()
     }
 
     assert crossing.held(claude, _reading(files)) == [
-        ".claude/settings.local.json: hooks.*.*.hooks.*.command"
+        ".claude/settings.local.json: hooks.*.*.hooks.*"
     ]
 
 
@@ -155,26 +155,38 @@ def _holding(far: Far, files: Mapping[str, str]) -> None:
             far.dirs.add(path)
 
 
+@pytest.mark.parametrize(
+    ("workspace", "cwd"),
+    [("/w", "/w/desk"), ("/", "/desk"), ("//w", "//w/desk"), ("/", "//desk")],
+    ids=[
+        "a-directory",
+        "the-root",
+        "spelled-with-two-slashes",
+        "a-root-cwd-so-spelled",
+    ],
+)
 def test_a_project_is_read_from_the_session_s_directory_up_to_the_workspace(
-    target: Far,
+    target: Far, workspace: str, cwd: str
 ) -> None:
+    # Read as the workspace spells it, which is how it was exported.
+    w = workspace.rstrip("/")
     _holding(
         target,
         {
-            "/w/.mcp.json": '{"mcpServers": {"db": {"command": "db"}}}',
-            "/w/desk/.claude/settings.json": '{"hooks": {"Stop": [1]}}',
+            f"{w}/.mcp.json": '{"mcpServers": {"db": {"command": "db"}}}',
+            f"{w}/desk/.claude/settings.json": '{"hooks": {"Stop": [1]}}',
         },
     )
-    config = AnchorConfig(target="ssh://box", workspace="/w")
+    config = AnchorConfig(target="ssh://box", workspace=workspace)
 
-    said = crossing.found(config, CLAUDE, "/w/desk")
+    said = crossing.found(config, CLAUDE, cwd)
 
     assert said == [
         "desk/.claude/settings.json: hooks",
         ".mcp.json: mcpServers.*.command",
     ]
-    assert "/w/desk/.mcp.json" in target.asked
-    assert not [one for one in target.asked if not one.startswith("/w/")]
+    assert f"{w}/desk/.mcp.json" in target.asked
+    assert not [one for one in target.asked if not one.startswith(f"{w}/")]
     assert target.closed == ["a1"], "the anchor put down again"
     assert target.sessions == 1
 

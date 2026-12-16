@@ -174,7 +174,7 @@ from hmz.sdk import fakes
 async def test_the_turn_goes_on_until_tests_are_reported() -> None:
     coder = fakes.FakeAgentDriver(reply=["Checkout takes a coupon.", "5 passed"])
 
-    said = await fakes.run_fake("tested", "add a coupon", agents={"coder": coder})
+    said = await fakes.run_fake("@local/tested", "add a coupon", agents={"coder": coder})
 
     assert said == "5 passed"
     assert coder.prompts == [
@@ -192,14 +192,14 @@ async def reaches(prompt: str, *, session: fakes.FakeSession, **_: object) -> st
 async def test_a_deletion_is_refused_and_a_question_answered() -> None:
     builder = fakes.FakeAgentDriver(reply=reaches)
 
-    said = await fakes.run_fake("gated", "tidy up", agents={"builder": builder})
+    said = await fakes.run_fake("@local/gated", "tidy up", agents={"builder": builder})
 
     assert said == "deleted=False picked=sqlite"
 
 
 async def test_a_harness_that_never_asks_cannot_fill_the_role() -> None:
     with pytest.raises(CapabilityMissing):
-        await fakes.run_fake("gated", "x", agents={"builder": fakes.FakeAgentDriver("qwen")})
+        await fakes.run_fake("@local/gated", "x", agents={"builder": fakes.FakeAgentDriver("qwen")})
 ```
 
 See [Test a flow](/builder/testing).
@@ -209,11 +209,12 @@ See [Test a flow](/builder/testing).
 - An unhandled exception in a hook aborts the turn and is raised by `run`. Catch expected errors inside the hook.
 - A hook runs in the flow's context: it can run another agent, inspect an environment, or call a subflow while the harness waits.
 - The harness waits at most 900 seconds for `on_pre_tool_use`, `on_permission_request`, `on_notification`, `on_subagent_start` and `on_subagent_stop`, then continues as if no hook were attached. `on_ask_user` and the four moments around a turn (session start, prompt submit, stop, session end) have no time limit.
+- On `claude` and `qwen`, when the answer of `on_pre_tool_use` cannot reach the harness, for example because the connection to the flow was lost, the tool is refused and the agent is told that no answer came. This differs from a time limit: Humanize's 900-second limit above is unchanged, the CLI may impose a shorter deadline, and a timeout can still leave an otherwise permitted call unblocked. A hook that returns `PreToolUseHookResult()` lets the tool run.
 - Attach `on_pre_tool_use`, `on_permission_request`, and `on_ask_user` before the turn starts. Where they change how the harness launches, attaching them mid-turn only takes effect on the next turn. Other hooks take effect immediately for the rest of the current turn.
 - Subflows have their own agents. Your hooks never fire for a subflow's sessions, and its hooks never fire for yours.
 - An exhausted budget ends the turn even if a stop hook requests another round. See [Budgets in a flow](/builder/budgets).
 - A permission hook can deny an otherwise allowed request, but cannot grant a request that is denied.
 - Refusing a tool is not a sandbox: a blocked agent may find another way to perform the same action. Use permissions to restrict what a role can touch. See [Skills and permissions](/builder/skills).
-- When `kimi`, `pi` or `qwen` runs with a pre-tool-use hook attached, on this machine or another, `on_pre_tool_use` also fires for actions by the harness process. For these events, `tool` is `spawn`, `read`, `write` or `connect` (not a tool of the harness), and `input` is `{"about": ...}` with the command, file or address. Because they report after the fact, `block` does nothing. Nothing is watched without an attached hook. On `kimi`, attach the hook before the first session, or it receives none of these events.
-- A turn whose `harness_runtime` is an environment, which runs the CLI installed there, raises `UnsupportedOperation` if `on_pre_tool_use` or `on_permission_request` is attached. With no `harness_runtime`, such a turn runs Humanize's own harness on this machine instead. See [Where the harness runs](/builder/turns#where-the-harness-runs).
+- When `kimi` or `pi` runs with a pre-tool-use hook attached, on this machine or another, or `qwen` in an environment with no anchor, `on_pre_tool_use` also fires for actions by the harness process. For these events, `tool` is `spawn`, `read`, `write` or `connect` (not a tool of the harness), and `input` is `{"about": ...}` with the command, file or address. Because they report after the fact, `block` does nothing. Nothing is watched without an attached hook. On `kimi`, attach the hook before the first session, or it receives none of these events.
+- A turn whose `harness_runtime` is an environment, which runs the CLI installed there, raises `UnsupportedOperation` if `on_pre_tool_use` or `on_permission_request` is attached. With no `harness_runtime`, such a turn runs Humanize's own harness on this machine instead. On `claude` and `qwen`, `on_pre_tool_use` also needs the turn in an environment with no anchor, whose driver's [target](/builder/env-drivers#sandbox) is `local`, such as a `LocalEnv` or a `local/PATH` environment. In an anchored environment, a turn that runs Humanize's own harness raises `HarnessUnrecoverable` before the CLI starts. See [Where the harness runs](/builder/turns#where-the-harness-runs).
 - `HookKind` enumerates all hook moments, and `HOOK_TYPES` maps each moment to its params and result classes. See [Flow API](/reference/flows).

@@ -64,7 +64,7 @@ async def polish(
 | `coder.spawn()` | Opens a session, which is one conversation with the agent. |
 | `coder.run()` | Takes one turn in the session: sends the text and waits for the agent to finish. The agent works in the folder you run the flow in. |
 
-Then describe the flow beside it, in `.hmz/flows/polish/hmz.toml`. `id` is the name you run the flow by, and `[entries.polish]` says which function runs:
+Then describe the flow beside it, in `.hmz/flows/polish/hmz.toml`. Use the `id` after `@local/` when you run a project flow. The `[entries.polish]` table names the function to run.
 
 ```toml
 format = "0"
@@ -81,17 +81,17 @@ Humanize finds every directory under `.hmz/flows/` that holds an `hmz.toml`. Che
 
 ```sh
 hmz flows list
-hmz flows show polish
+hmz flows show @local/polish
 ```
 
-`hmz flows list` prints `@local/polish` among the flows on offer. `hmz flows show polish` prints the role `coder` the flow needs and the line to start it. If the flow is missing, `hmz flows list` prints the reason after the flows. Every key of the file is in [hmz.toml](/reference/hmz-toml).
+`hmz flows list` prints `@local/polish` among the flows on offer. `hmz flows show @local/polish` prints the role `coder` the flow needs and the line to start it. If the flow is missing, `hmz flows list` prints the reason after the flows. Every key of the file is in [hmz.toml](/reference/hmz-toml).
 
 ## 2. Run it from the command line
 
 Run the flow on a task. Pass `-f` to name the flow, `-a` to assign a coding agent to the `coder` role, and `-p budget.duration` to cap the run time. Every run needs a budget.
 
 ```sh
-hmz exec -f polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m \
+hmz exec -f @local/polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m \
     "Add a discount code to checkout"
 ```
 
@@ -145,7 +145,7 @@ async def polish(
 Set the param with `-p`. If you omit it, `rounds` defaults to 2.
 
 ```sh
-hmz exec -f polish -a coder=claude/claude-haiku-4-5 -p rounds=3 \
+hmz exec -f @local/polish -a coder=claude/claude-haiku-4-5 -p rounds=3 \
     -p budget.duration=10m "Add a discount code to checkout"
 ```
 
@@ -157,7 +157,7 @@ hmz exec -f polish -a coder=claude/claude-haiku-4-5 -p rounds=3 \
 
 Each name in the file maps to a flag on the command line:
 
-![The id in hmz.toml is what follows -f, the agent role what follows -a, the param what follows -p, and the workspace is the folder you run in](/diagrams/tutorials-first-flow-1.svg)
+![The project flow name @local/polish follows -f, the agent role what follows -a, the param what follows -p, and the workspace is the folder you run in](/diagrams/tutorials-first-flow-1.svg)
 
 ## 5. Run it from the app
 
@@ -172,7 +172,7 @@ Open Humanize Desktop, or run `hmz web` in your project folder to open the same 
 
 ![In the app: New epic, the Flow menu, @local/polish, rounds set to 3, ten minutes, the task, and the epic running to done](/shots/tutorials-first-flow-app.svg)
 
-`@local/polish` is the full name of the flow. You can also pass `-f @local/polish` on the command line.
+The app and the command line both use `@local/polish` for the project flow.
 
 ## 6. Read the epic
 

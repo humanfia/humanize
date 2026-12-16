@@ -912,8 +912,7 @@ COMMANDS = (
                 "fork",
                 "copy a flow into a workspace to change it there",
                 says="Copies a flow into the workspace's own flows, where it can "
-                "be edited. The copy is offered in that workspace as a "
-                "`local` flow under the same name.",
+                "be edited. Use `@local/ID` to run the copy.",
                 args=(
                     Arg(
                         ("flow",),

@@ -250,9 +250,9 @@ async def test_the_person_is_asked_in_the_terminal(world: World) -> None:
 
 def test_nobody_is_there_from_the_command_line(world: World) -> None:
     _own(world)
-    _exec("approve", ("coder",), f"{_PAGE}-exec-away")
+    _exec("@local/approve", ("coder",), f"{_PAGE}-exec-away")
 
 
 def test_an_agent_answers_for_the_person(world: World) -> None:
     _own(world)
-    _exec("judged", ("coder", "judge"), f"{_PAGE}-exec-judged")
+    _exec("@local/judged", ("coder", "judge"), f"{_PAGE}-exec-judged")

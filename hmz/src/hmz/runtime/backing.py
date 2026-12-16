@@ -12,8 +12,9 @@ waiting in a queue is not queued twice: the one already waiting will carry whate
 since. How each went is written into the epic itself, as a `backed` line, which is what anybody
 reading the epic -- here, in another process, tomorrow -- reads it back from.
 
-The clone a target is committed in is a cache, this machine's alone, under `hmz.machine()`: what
-the repository holds is on its remote, and a clone lost is fetched again.
+The clone a target is committed in is a cache, this machine's alone, under
+`hmz.places.machine()`: what the repository holds is on its remote, and a clone lost is fetched
+again.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from hmz import machine
+from hmz.places import machine
 from hmz.runtime.epic import BACKED, chatted, journal, note
 from hmz.runtime.exporting import MANIFEST, placed, plain, unpacked
 from hmz.runtime.settings import Settings
@@ -385,6 +386,8 @@ def _commits(target: Target, epic: Path, why: str) -> None:
         into = where(epic)
         for tried in (False, True):
             _fetches(at, target.branch)
+            if not _inside(at, at / into):
+                raise ValueError(f"{into} is not a plain directory in the backup")
             shutil.rmtree(at / into, ignore_errors=True)
             unpacked(epic, at / into)
             _unbacked(journal(at / into))

@@ -274,7 +274,7 @@ if [ "$1" = DARWIN_USER_TEMP_DIR ]; then echo "{tmp}/"; else exec /usr/bin/getco
 
 def written(*daemons: dict[str, object]) -> None:
     """Writes these daemons down in this machine's settings, as `daemons`."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     settings.changes(lambda held: held.__setitem__("daemons", list(daemons)))
     assert tomllib.loads(settings.where().read_text())["daemons"]

@@ -8,9 +8,9 @@ reading what Humanize was told is reading one thing, and a file per part was a d
 them to find it in -- and because whoever writes one part has to leave every other part as it
 was, which is one lock and one file to keep it on.
 
-Here rather than above, because the parts `coganchor` keeps are written by `coganchor`: the
-interface and a command line write the workspaces through :mod:`hmz.runtime.settings`, which
-writes through this.
+Under every layer, because the daemon and its clients share one settings file: the interface
+and a command line write the workspaces through :mod:`hmz.runtime.settings`, which writes
+through this.
 
 TOML has no null, so a part set to None is a part taken out.
 """
@@ -23,7 +23,8 @@ import time
 import tomllib
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import atomic, config
+from hmz import atomic
+from hmz.places import config
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, MutableMapping

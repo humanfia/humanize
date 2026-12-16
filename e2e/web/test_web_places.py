@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-import hmz
+import hmz.places
 from e2e.web.doubles_browser import ENGINES, Wire, chatted, go, opened, stop
 from hmz.rpc import RpcError
 from tests.integration.doubles_core import install, write_flow
@@ -486,16 +486,18 @@ def test_a_flow_is_copied_into_the_folder_picked(
     project: Path, other: Path, engine: str
 ) -> None:
     """`Copy here` makes the flow picked the folder's own, picks the copy and says where it is."""
-    write_flow(hmz.data() / "flows", "mine", _OWN)
+    write_flow(hmz.places.data() / "flows", "mine", _OWN)
     with served() as site, opened(site, engine=engine) as page:
         go(page, f"/new?workspace={other}&flow=@user/mine")
         picker = page.locator("[data-hmz=flow]")
         expect(picker.locator("b")).to_have_text("@user/mine")
+        # The name appears before the declaration needed to offer Copy here arrives.
+        page.locator("[data-hmz=options]:not([aria-busy])").wait_for(state="attached")
         picker.click()
         page.get_by_role("menuitem", name=re.compile("^Copy here")).click()
         said = page.locator("[data-hmz=flow-copied]")
         expect(said).to_contain_text(str(other / ".hmz" / "flows" / "mine"))
-        expect(said).to_contain_text("mine now names the copy.")
+        expect(said).to_contain_text("@local/mine now names the copy.")
         assert (other / ".hmz" / "flows" / "mine" / "__init__.py").is_file()
         expect(picker.locator("b")).to_have_text("@local/mine")
         # The folder's own is not copied again into it.

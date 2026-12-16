@@ -154,7 +154,7 @@ def _exec(*params: str) -> list[str]:
         "hmz",
         "exec",
         "-f",
-        "polish",
+        "@local/polish",
         "-a",
         f"coder={AGENT}",
         "-p",
@@ -226,18 +226,18 @@ def test_the_app_asks_each_param_as_a_field_of_its_type(world: World) -> None:
 async def test_the_terminal_asks_them_on_one_sheet(world: World) -> None:
     from hmz.tui.dropdown import Dropdown
     from hmz.tui.flows import Flows
-    from hmz.tui.pick import Configures
+    from hmz.tui.pick.flowsetup import Configures
 
     _written(world)
     async with world.tui(size=(100, 32)) as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow polish", "enter")
+        await pilot.press(*"/flow @local/polish", "enter")
         await on(pilot, Flows)
         await shows(pilot, "coder")
         await onto(pilot, "\x1eparams")
         await pilot.press("enter")
         await on(pilot, Configures)
-        await shows(pilot, "Set up polish")
+        await shows(pilot, "Set up @local/polish")
         await _settled(pilot)
         shots.tui(app, f"{_PAGE}-terminal")
 

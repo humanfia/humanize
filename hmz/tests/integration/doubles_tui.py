@@ -48,7 +48,8 @@ from hmz.model.agents import NativeCommand
 from hmz.tui import Humanize
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.flows import Flows
-from hmz.tui.pick import Configures, Confirms
+from hmz.tui.pick.flowsetup import Configures
+from hmz.tui.pick.form import Confirms
 
 if TYPE_CHECKING:
     import threading

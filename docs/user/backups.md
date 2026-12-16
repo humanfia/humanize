@@ -149,5 +149,6 @@ Humanize replaces secrets with `[redacted]` before committing, matching the beha
 - Downloading an epic that already exists locally fails with `is already here`.
 - A downloaded chat lands in this machine's chat list. Continue it with `/resume` in a chat.
 - Starting an epic with an unknown target name fails immediately before the epic runs.
+- Never name a repository that a sandboxed agent can write as a target, or download from one: pushing to it runs its hooks, and cloning or fetching from it with a git that lacks the fix for CVE-2024-32004 can run commands it names. See [Security](/user/security#good-to-know).
 - Every git command times out after 120 seconds and never prompts. An error like `Permission denied (publickey)` means git could not authenticate; check that `git ls-remote` succeeds on the URL without prompting.
 - If a backup is still running on exit, `hmz exec` waits up to 60 seconds and `hmz` waits up to 15 seconds. Run `hmz backup run EPIC` to retry an interrupted backup.

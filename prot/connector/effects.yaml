@@ -1,0 +1,135 @@
+# The network connector, which `hmz daemon serve` runs as its child (hmz-daemon(1)): it listens
+# on the network for this machine's daemon, which never does, completes each client's TLS-PSK
+# under the daemon's secrets, and hands the session to the daemon over `ingress.sock`
+# (prot/daemon/asyncapi.yaml, servers `tcp`, `p2p` and `ingress`). It starts no daemon.
+# ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
+# ($HOME/.config, $HOME/.local/share; /tmp) where unset.
+# {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml;
+# {listen:tcp} the <addr>:<port> of each tcp:// listener spec the setting `listen` or serve's
+# `--listen` names; {ice:candidate} a client's ICE candidate; {dht:node} a Mainline DHT node;
+# {proxy:variable} and {proxy:url} the proxy variables and the proxies they or the system name;
+# {tls:ca} the certificates a medium's TLS is verified against; {media:redirect} where a medium
+# redirects; {libc:candidate} a file the search for the C library looks at; {python:variable}
+# what the Python interpreter and its standard library read of their own, as in every Python unit.
+# The p2p media are reached through aiortc, aioice, paho-mqtt, httpx and websockets: what each of
+# those does of its own is declared here as this unit's, saying whose it is. The TLS of a
+# client's session is hmz's own context, which none of their configuration reaches.
+# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+version: 1
+unit: connector
+
+filesystem:
+  read:
+    - ${XDG_RUNTIME_DIR}/  # whether it names a directory of this user's, which the machine directory is in
+    - ${XDG_RUNTIME_DIR}/hmz/  # the machine directory, checked as every process of hmz checks it
+    - ${TMPDIR}/hmz-{uid}/
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # listen and ice_servers, read again as it changes
+    - ${XDG_DATA_HOME}/hmz/secrets.json  # the daemon's secrets, read afresh, never written
+    - "{tls:ca}"  # certifi's bundle (httpx), OpenSSL's default store, or what SSL_CERT_FILE and SSL_CERT_DIR name
+    - "{libc:candidate}"  # by ctypes.util.find_library, as ifaddr (under aioice) finds the C library: on macOS the paths dyld searches, on Linux what ldconfig, gcc or ld report
+  write:
+    - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of the media's connections, appended by Python's ssl
+  create:
+    - ${SSLKEYLOGFILE}
+  delete: []
+  tmpdir: true  # the effective temporary directory is probed where the machine directory uses it
+
+network:
+  outbound:
+    - stun:stun.l.google.com:19302
+    - stun:stun1.l.google.com:19302
+    - stun:stun.cloudflare.com:3478
+    - stun:global.stun.twilio.com:3478
+    - "{settings:ice_servers}"  # STUN and TURN
+    - udp://{ice:candidate}:*  # a client's ICE candidates, WebRTC data channel
+    - udp://224.0.0.251:5353  # mDNS, by aioice: a client's candidate named `<name>.local`, resolved
+    - mqtts://broker.emqx.io:8883
+    - mqtts://broker.hivemq.com:8883
+    - mqtts://test.mosquitto.org:8886
+    - mqtts://broker-cn.emqx.io:8883
+    - udp://router.bittorrent.com:6881
+    - udp://dht.transmissionbt.com:6881
+    - udp://router.utorrent.com:6881
+    - udp://dht.libtorrent.org:25401
+    - udp://{dht:node}:*  # the Mainline DHT nodes the bootstrap nodes lead to
+    - https://delegated-ipfs.dev:443/routing/v1
+    - wss://tracker.openwebtorrent.com:443
+    - wss://tracker.webtorrent.dev:443
+    - wss://tracker.novage.com.ua:443
+    - wss://tracker.peerweb.site:443
+    - wss://relay.damus.io:443
+    - wss://nos.lol:443
+    - wss://relay.primal.net:443
+    - wss://nostr.mom:443
+    - wss://relay.snort.social:443
+    - wss://offchain.pub:443
+    - wss://relay.nostr.net:443
+    - wss://relay.nos.social:443
+    - wss://relay.coinos.io:443
+    - "{media:redirect}"  # by websockets: where a tracker or relay redirects, wss alone, at most WEBSOCKETS_MAX_REDIRECTS times
+    - "{proxy:url}"  # by httpx, websockets and paho-mqtt: the proxy a proxy variable or, on macOS, the system's proxy settings name, for a medium not exempted
+  listen:
+    - tcp://{listen:tcp}  # TLS-PSK, only while the daemon's secrets file holds a secret
+    - udp://*:*  # p2p: ICE, DTLS, SCTP, likewise; and 5353 for mDNS while aioice resolves a candidate
+
+env:
+  read:
+    - XDG_CONFIG_HOME
+    - XDG_DATA_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR
+    - TEMP
+    - TMP
+    - HOME
+    - "{python:variable}"  # PYTHON* as the interpreter starts, PYTHONASYNCIODEBUG, PYTHONUSERBASE, _PYTHON_PROJECT_BASE, _PYTHON_SUBPROCESS_USE_POSIX_SPAWN
+    - "{proxy:variable}"  # by Python's urllib, for httpx, websockets and paho-mqtt: every variable whose name ends in _proxy, in any case (mqtt_proxy among them); on macOS also the system's proxy settings
+    - REQUEST_METHOD  # by Python's urllib, beside those
+    - SSL_CERT_FILE  # by httpx and OpenSSL
+    - SSL_CERT_DIR
+    - SSLKEYLOGFILE  # by Python's ssl
+    - WEBSOCKETS_MAX_REDIRECTS  # by websockets, as it is imported, as are the rest of these
+    - WEBSOCKETS_MAX_NUM_HEADERS
+    - WEBSOCKETS_MAX_LINE_LENGTH
+    - WEBSOCKETS_MAX_BODY_SIZE
+    - WEBSOCKETS_MAX_LOG_SIZE
+    - WEBSOCKETS_BACKOFF_INITIAL_DELAY
+    - WEBSOCKETS_BACKOFF_MIN_DELAY
+    - WEBSOCKETS_BACKOFF_MAX_DELAY
+    - WEBSOCKETS_BACKOFF_FACTOR
+    - WEBSOCKETS_USER_AGENT
+    - WEBSOCKETS_SERVER
+    - PATH  # by ctypes.util, finding gcc, cc and objdump where ldconfig finds no C library
+    - LD_LIBRARY_PATH  # the same, for ld
+    - DYLD_FRAMEWORK_PATH  # by ctypes.util on macOS, as dyld does, as are the rest of these
+    - DYLD_LIBRARY_PATH
+    - DYLD_FALLBACK_FRAMEWORK_PATH
+    - DYLD_FALLBACK_LIBRARY_PATH
+    - DYLD_IMAGE_SUFFIX
+  write:
+    - LC_ALL  # C, on the commands ctypes.util runs
+    - LANG
+
+subprocess:
+  exec:
+    - /sbin/ldconfig  # by ctypes.util.find_library on Linux, as ifaddr (under aioice) finds the C library: ldconfig -p
+    - gcc  # the same, where ldconfig finds none: gcc, else cc, then objdump, else ld
+    - cc
+    - objdump
+    - ld
+  ipc:
+    - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # the daemon's, never daemon.sock
+    - unix://${TMPDIR}/hmz-{uid}/ingress.sock
+    - "pipe:{python}"  # its standard input, which serve holds: it ends once that pipe ends, however serve ended
+    - "pipe:{ldconfig,gcc,cc,objdump,ld}"  # their output, read
+    - signal:SIGHUP  # ignored, as serve ignores it
+    - signal:SIGINT  # ignored: serve stops on it, and ends the connector as it stops
+
+system:
+  clock: true  # the hour of a p2p room, and the waits between tries
+  random: true  # TLS, and the p2p signals' nonces
+  hardware: []
+
+observability:
+  stdout: false  # its output: `hmz daemon: listening on <route>`, as each listener opens
+  stderr: true  # why a listener is not open, a setting entry skipped, and each client refused
+  endpoints: []

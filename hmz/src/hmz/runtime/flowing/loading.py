@@ -19,8 +19,8 @@ function decorated with `@flow`.
 
 A flow's directory is imported as a package of its own -- named after its `id` where that name
 is free -- so that its modules import one another relatively, `__init__` being the directory's
-own `__init__.py`; and the directory itself is on `sys.path` too, so that what it keeps beside
-its entry points -- `_humanize1/` -- is imported by its plain name as well, which is the same
+own `__init__.py`. The directory is on `sys.path` during package import. The finder serves
+its sibling modules by plain name afterwards too, so `_humanize1` and `._humanize1` are one
 module either way rather than two copies of it. Those names are the flow's while a run uses
 it: nothing a run imported is taken out of `sys.modules` while that run goes, two flows
 claiming one name in one run is a :class:`~hmz.flows.FlowLoadConflict`, and a flow whose files
@@ -652,8 +652,6 @@ def _imported(at: Path) -> FlowModule:
         held = FlowModule(at, said, name, there, claims, stamp)
         _registered(held)
         return held
-    if str(at) not in sys.path:
-        sys.path.insert(0, str(at))
     importlib.invalidate_caches()
     own = at / ENTRY
     if own.is_file():
@@ -670,6 +668,9 @@ def _imported(at: Path) -> FlowModule:
     _registered(held)
     sys.modules[name] = module
     if own.is_file() and spec.loader is not None:
+        added = str(at) not in sys.path
+        if added:
+            sys.path.append(str(at))
         try:
             spec.loader.exec_module(module)
         except BaseException as error:
@@ -679,6 +680,10 @@ def _imported(at: Path) -> FlowModule:
             raise FlowDefinitionError(
                 f"importing the flow at {at} failed: {error!r}"
             ) from error
+        finally:
+            if added:
+                with contextlib.suppress(ValueError):
+                    sys.path.remove(str(at))
     return held
 
 
@@ -689,7 +694,7 @@ def _registered(held: FlowModule) -> None:
 
 
 def _evict(held: FlowModule) -> None:
-    """Forgets a flow nobody is running: out of `sys.modules`, off `sys.path`."""
+    """Releases the modules and names of a flow nobody is running."""
     if _MODULES.get(str(held.at)) is held:
         del _MODULES[str(held.at)]
     for claimed in held.claims:
@@ -701,8 +706,6 @@ def _evict(held: FlowModule) -> None:
             module is held.module or _from(module, held.at)
         ):
             del sys.modules[name]
-    with contextlib.suppress(ValueError):
-        sys.path.remove(str(held.at))
 
 
 def forget(under: str | os.PathLike[str] | None = None) -> None:
@@ -774,21 +777,21 @@ def load(ref: str, caller_globals: Mapping[str, Any]) -> FlowImpl | Remote:
 
 
 def _found(where: str, ref: str) -> Path:
-    """The directory of a flow named where no flow is asking: nearest first, or a path.
+    """Find a flow by qualified name, bare name in protected storage, or path.
 
     Raises:
       FlowNotFound: For a name nothing answers to.
     """
-    from .finding import find
+    from .finding import find, missing
 
     found = find(where)
-    if not found:
-        raise FlowNotFound(
-            f"{ref}: there is no flow at {where}"
-            if pathed(where)
-            else f"{ref}: no flow is called {where!r}"
-        )
-    return Path(found)
+    if found:
+        return Path(found)
+    if pathed(where):
+        raise FlowNotFound(f"{ref}: there is no flow at {where}")
+    why = missing(ref.strip())
+    hint = f" -- {why}" if why else ""
+    raise FlowNotFound(f"{ref}: no flow is called {where!r}{hint}")
 
 
 class _Scope:
@@ -1017,7 +1020,7 @@ _FETCHING_LOCK = threading.Lock()
 
 def _pins(url: str) -> Path:
     """Where the checkouts of one repository, one per commit, are kept."""
-    from hmz import machine
+    from hmz.places import machine
 
     return (
         machine() / "pinned" / hashlib.blake2b(url.encode(), digest_size=8).hexdigest()

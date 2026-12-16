@@ -87,6 +87,7 @@ fn every_profile_is_named_once_with_state_under_the_home() {
             "claude",
             "codex",
             "cursor-agent",
+            "devin",
             "dsh",
             "grok",
             "kimi",

@@ -14,7 +14,6 @@ import pytest
 
 import hmz.envdrivers
 from hmz.coganchor import transport
-from hmz.coganchor.machines import sshconfig
 from hmz.envdrivers import (
     CanAddress,
     CanDiscover,
@@ -24,6 +23,7 @@ from hmz.envdrivers import (
     OpenRequest,
     Resources,
 )
+from hmz.reach import sshconfig
 
 if TYPE_CHECKING:
     from types import ModuleType

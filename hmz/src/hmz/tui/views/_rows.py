@@ -7,10 +7,6 @@ Everything is asked of this machine's daemon, which is whose they are; nothing i
 their files.
 """
 
-# The views are part of one interface laid out over several files, and the one name borrowed
-# here is what would be a private name within one of them.
-# pyright: reportPrivateUsage=false
-
 from __future__ import annotations
 
 import asyncio
@@ -114,7 +110,7 @@ def local(method: str, **params: Any) -> dict[str, Any]:
             return link.asked({"do": "stop"}, seconds=_PATIENCE)
         finally:
             link.close()
-    from hmz.tui.pick import LOCAL_DAEMON, _rpc
+    from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
 
     return dict(_rpc(LOCAL_DAEMON, method, given, writes=method in _WRITES) or {})
 

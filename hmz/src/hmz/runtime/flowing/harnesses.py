@@ -78,12 +78,14 @@ import functools
 import json
 import math
 import os
+import subprocess
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from hmz.flows import (
     AskUserHookAgentMixin,
+    BlockingPreToolUseHookAgentMixin,
     CostExceeded,
     DurationExceeded,
     GoalCommandAgentMixin,
@@ -228,6 +230,73 @@ _NOT_FOUND: Final = 69
 #: How long a machine is given to say whether it has a CLI: long enough to put Humanize there
 #: the first time, which is most of what asking costs.
 _ASKING: Final = 300.0
+
+
+class _Question:
+    """A question put to a machine as a turn of the controller's, started on a thread.
+
+    Whoever asks may give the answer up at any time, and the turn is then taken down with
+    everything it started: off the asker's loop -- on it only where no thread can be started
+    -- and by the thread starting it where it is still being started, so that none outlives
+    the question whatever becomes of that loop.
+
+    Args:
+      argv: The launch that asks.
+    """
+
+    def __init__(self, argv: list[str]) -> None:
+        self._argv = argv
+        self._held = threading.Lock()
+        self._given_up = False
+        self._asked: subprocess.Popen[bytes] | None = None
+
+    def start(self) -> subprocess.Popen[bytes]:
+        """Starts it, on the calling thread, and takes it down at once where it was given up.
+
+        Raises:
+          OSError: Where it could not be started.
+        """
+        from hmz.coganchor.launch import popen
+
+        asked: subprocess.Popen[bytes] = popen(
+            self._argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        with self._held:
+            if not self._given_up:
+                self._asked = asked
+                return asked
+        _taken_down(asked)
+        return asked
+
+    def give_up(self) -> None:
+        """Gives the answer up: its turn taken down, now or as soon as it is started."""
+        with self._held:
+            self._given_up = True
+            asked, self._asked = self._asked, None
+        if asked is None:
+            return
+        downing = threading.Thread(
+            target=_taken_down, args=(asked,), name="hmz-asked", daemon=True
+        )
+        try:
+            downing.start()
+        except RuntimeError:
+            # No thread can be started: taken down here instead, holding the loop meanwhile.
+            _taken_down(asked)
+
+
+def _taken_down(asked: subprocess.Popen[bytes]) -> None:
+    """Takes down a question's turn with everything it started, and lets go of its streams."""
+    with contextlib.suppress(OSError):
+        asked.kill()
+    for stream in (asked.stdout, asked.stderr):
+        if stream is not None:
+            with contextlib.suppress(OSError, ValueError):
+                stream.close()
+
 
 #: The moments whose hook decides whether a tool runs.
 _GATES: Final = frozenset({HookKind.PRE_TOOL_USE, HookKind.PERMISSION_REQUEST})
@@ -444,9 +513,8 @@ class FlowHarness:
           UnsupportedOperation: If the harness cannot fork, or not into `placement`; or
             `carry_on` was kept by another harness, or the CLI that would carry it on runs on
             another machine -- or, forking only in place, here in a mirror of that machine's
-            work apart from it; or the CLI runs on another machine than its work, and the
-            work's project configuration would have it start programs there (hooks, MCP
-            servers and the like).
+            work apart from it; or the CLI runs apart from its work and the project's
+            configuration could act on the CLI's machine.
           HarnessDropped: If the work's machine cannot be reached to read that configuration.
           HarnessNotInstalled: If the CLI is not installed on the machine its harness runs
             on: this one, or the environment's where `placement.harness` asks for `env`.
@@ -790,7 +858,7 @@ class FlowHarness:
         if asked.kind == "auto":
             if was is not None:
                 if isinstance(was, AnchoredConfig) and was.anchor.native:
-                    _ungated(hung)
+                    _ungated(hung, self.capabilities)
                     return _native(machine)
                 return machine
             if here:
@@ -798,7 +866,7 @@ class FlowHarness:
             why = await self._native_on(machine.anchor, config.fence, placement)
             return machine if why is not None else _native(machine)
         if asked.kind == "env":
-            _ungated(hung)
+            _ungated(hung, self.capabilities)
             why = await self._native_on(machine.anchor, config.fence, placement)
             if why is not None:
                 kind, said = why
@@ -864,54 +932,49 @@ class FlowHarness:
         """Whether the machine has the CLI, asked by driving its shell as a native turn would.
 
         Exactly what a turn there would find: the same road, the same `PATH`, the same login.
-        A turn of the controller's, taken down with everything it started when a run is
-        stopped while it asks rather than waited for.
+        A turn of the controller's, which has :data:`_ASKING` to start and answer in all; one
+        not waited for -- a run stopped while it asks, or its time up -- is taken down with
+        everything it started, even one still being started then (:class:`_Question`). Each
+        on a thread of its own, which nothing waits for once the question is given up.
 
         Returns:
           None where it is there; otherwise what refuses it, and why.
         """
         import posixpath
-        import subprocess
 
         from hmz.coganchor import backends
-        from hmz.coganchor.launch import popen
 
         program = self._program()
         asking = dataclasses.replace(anchor, native=True, shadow=None, fence=None)
         argv = asking.command(
             ["/bin/sh", "-c", _HAS, "humanize", program, posixpath.basename(program)]
         )
+        question = _Question(argv)
+        deadline = asyncio.timeout(_ASKING)
         try:
-            asked = await asyncio.to_thread(
-                popen,
-                argv,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
+            async with deadline:
+                asked = await _threaded(question.start, name="hmz-asking")
+                _, err = await _threaded(asked.communicate, name="hmz-asking")
         except OSError as why:
-            return (
-                HarnessUnrecoverable,
-                f"{where} could not be asked whether {self._named()} is there: {why}",
-            )
-        try:
-            _, err = await asyncio.wait_for(
-                asyncio.to_thread(asked.communicate), _ASKING
-            )
-        except BaseException as why:
-            # A turn of the controller's, which takes down everything it started.
-            with contextlib.suppress(OSError):
-                asked.kill()
-            await asyncio.to_thread(asked.wait)
-            if not isinstance(why, TimeoutError):
-                raise
+            question.give_up()
+            if deadline.expired():
+                return (
+                    HarnessUnrecoverable,
+                    (
+                        f"{where} did not say within {_ASKING:.0f}s whether "
+                        f"{self._named()} is there"
+                    ),
+                )
             return (
                 HarnessUnrecoverable,
                 (
-                    f"{where} did not say within {_ASKING:.0f}s whether "
-                    f"{self._named()} is there"
+                    f"{where} could not be asked whether {self._named()} is there: "
+                    f"{str(why) or type(why).__name__}"
                 ),
             )
+        except BaseException:
+            question.give_up()
+            raise
         err = err or b""
         if asked.returncode == _NOT_FOUND:
             return (
@@ -958,8 +1021,10 @@ class FlowHarness:
             HarnessSandboxed,
             (
                 f"{where} cannot fence the agent to its permission: it needs Landlock"
-                f"{'' if fence.online else ' ABI 4 and seccomp'}; grant the agent "
-                "everything, or run it with harness_runtime=<a LocalEnv>.machine"
+                f"{' ABI 3' if fence.online else ' ABI 4 and seccomp'}, or a bubblewrap "
+                "that starts there"
+                f"{'' if fence.online else ' with a network namespace of its own'}; grant "
+                "the agent everything, or run it with harness_runtime=<a LocalEnv>.machine"
             ),
         )
 
@@ -1008,7 +1073,7 @@ class FlowHarness:
           HarnessSandboxed: If its fence can be held neither by the CLI nor here.
           UnsupportedOperation: If the CLI will not fork into `cwd`, or will not carry the
             kept conversation on in a mirror of another machine's work apart from it; or it
-            runs on another machine than its work, whose project would have it start programs.
+            runs apart from its work and project settings could act on the CLI's machine.
           HarnessDropped: If the work's machine cannot be reached to read that project.
           SessionError: If the session to fork cannot be carried on from, or the kept
             conversation is not where it says.
@@ -1042,7 +1107,7 @@ class FlowHarness:
         return agent, agent.new(cwd)
 
     def crossed(self, machine: MachineConfig | None, cwd: str | None) -> None:
-        """Refuses a CLI run apart from its work where the work's project would start programs.
+        """Checks for project settings that could act on the CLI's machine.
 
         Its hooks, the MCP servers it spawns and the like run where the CLI does, which -- in a
         mirror here, or under a harness on a third machine -- is not the work's machine: see
@@ -1050,7 +1115,7 @@ class FlowHarness:
         them where the project is, and are not asked.
 
         Raises:
-          UnsupportedOperation: If the work's project would.
+          UnsupportedOperation: If the CLI runs apart from its work and such settings are found.
           HarnessDropped: If the work's machine cannot be reached to read it.
           HarnessUnrecoverable: If what reaches it cannot be read.
         """
@@ -1102,19 +1167,34 @@ def _runs_at(machine: MachineConfig | None) -> tuple[bool, str]:
     return machine.anchor.native, machine.anchor.harness
 
 
-def _ungated(hung: frozenset[HookKind]) -> None:
+def _ungated(hung: frozenset[HookKind], capabilities: frozenset[type]) -> None:
     """Refuses the hooks that gate a CLI's tools to a CLI driven natively on another machine.
 
-    Its hook table names a program on this machine, which a CLI there cannot run.
+    Its hook table names a program on this machine, which a CLI there cannot run. The refusal
+    points at a harness here, in a mirror of that machine's work -- but not for a
+    `pre_tool_use` hook on a harness where it blocks, which a mirror cannot hold either.
+
+    Args:
+      hung: The hooks among :data:`_STARTING` hung on it.
+      capabilities: Its harness's capabilities.
 
     Raises:
       UnsupportedOperation: If any of them is hung.
     """
-    if hung & _GATES:
+    gating = hung & _GATES
+    if gating:
+        blocking = (
+            HookKind.PRE_TOOL_USE in gating
+            and BlockingPreToolUseHookAgentMixin in capabilities
+        )
         raise UnsupportedOperation(
-            f"a {' and a '.join(sorted(hung & _GATES))} hook cannot gate the "
-            "tools of a CLI on another machine; pass "
-            "harness_runtime=<a LocalEnv>.machine"
+            f"a {' and a '.join(sorted(gating))} hook cannot gate the tools of a CLI on "
+            "another machine; "
+            + (
+                "run the role in a LocalEnv or a local/PATH environment"
+                if blocking
+                else "pass harness_runtime=<a LocalEnv>.machine"
+            )
         )
 
 
@@ -1267,6 +1347,7 @@ class HarnessSession:
         "_lock",
         "_loop",
         "_native",
+        "_onward",
         "_over",
         "_permission",
         "_placement",
@@ -1351,6 +1432,7 @@ class HarnessSession:
         # The turn in flight, if one is.
         self._flying = False
         self._native = False
+        self._onward = False
         self._sink: UsageSink | None = None
         self._limits: Limits | None = None
         self._last = 0.0
@@ -1607,6 +1689,7 @@ class HarnessSession:
             self._over = None
             self._steers = []
             self._steer_cut = False
+            self._onward = False
         try:
             body, goal = self._opening(request)
             # Asked again before every turn and not only as the session opened: the CLI reads
@@ -1637,6 +1720,8 @@ class HarnessSession:
             again = 0
             while True:
                 said = await self._taken(body, request.output_schema, goal=goal)
+                # Every round after the first goes on with this turn (`stream`'s `onward`).
+                self._onward = True
                 if self._over is not None:
                     break
                 if self._interrupted:
@@ -1820,6 +1905,8 @@ class HarnessSession:
         said = ""
         # Said only where it is so, so that a session written before chats were is still one.
         natively = {"native": True} if self._native else {}
+        if self._onward:
+            natively["onward"] = True
         for event in self._session.stream(body, schema=schema, **natively):
             if event.kind == "result":
                 said = event.text
@@ -1846,7 +1933,7 @@ class HarnessSession:
         hung = frozenset(kind for kind in _STARTING if kind in self._hooks)
         if isinstance(was.machine, AnchoredConfig) and was.machine.anchor.native:
             try:
-                _ungated(hung)
+                _ungated(hung, driver.capabilities)
             except UnsupportedOperation as why:
                 raise driver.refusal(self._placement, why) from why
         self._settle_pre_tool_use()
@@ -2423,7 +2510,7 @@ class HumanOutworlder:
         """
         if self.away_for(role):
             return away_answer(ask.model)
-        said = await _threaded(lambda: self._asked(ask, role))
+        said = await _threaded(lambda: self._asked(ask, role), name="outworlder")
         if said is None:
             raise OutworlderAway("nobody answered")
         if ask.schema is None:
@@ -2475,8 +2562,8 @@ def _read(said: str, ask: Ask) -> pydantic.BaseModel | dict[str, Any]:
     return cast("dict[str, Any]", value)
 
 
-async def _threaded[T](work: Callable[[], T]) -> T:
-    """Runs blocking work on a thread of its own, and answers with its result."""
+async def _threaded[T](work: Callable[[], T], *, name: str) -> T:
+    """Runs blocking work on a thread of its own, named `name`, and answers with its result."""
     loop = asyncio.get_running_loop()
     landed: asyncio.Future[T] = loop.create_future()
     landed.add_done_callback(_retrieved)
@@ -2489,7 +2576,7 @@ async def _threaded[T](work: Callable[[], T]) -> T:
         else:
             _posted(loop, _landed, landed, answered)
 
-    threading.Thread(target=carry, name="outworlder", daemon=True).start()
+    threading.Thread(target=carry, name=name, daemon=True).start()
     return await landed
 
 

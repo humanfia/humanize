@@ -6,21 +6,23 @@ import asyncio
 import hashlib
 import logging
 import os
+import subprocess
 import sys
 import threading
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.coganchor.transport import Road, Target
 from hmz.envdrivers import OpenRequest
 from hmz.flows import EnvError, EnvUnavailable, ResourceUnmet
-from hmz.runtime.envdriving import hosting, loaded
-from hmz.runtime.envdriving.finding import Driver
-from hmz.runtime.flowing.manifest import EnvDriver, read
+from hmz.runtime.envdriving import hosting, install, loaded, named
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from hmz.runtime.envdriving.finding import Driver
 
 #: A driver whose every call is written down, with the thread it was called on.
 _MODULE = """
@@ -83,6 +85,7 @@ class Toy:
         return [ToyConfig(name="found")]
 
     async def exec(self, handle, argv, stdin, stdout, stderr):
+        await stdout(handle.encode())
         return 0
 """
 
@@ -98,9 +101,8 @@ def toy(tmp_path: Path) -> Iterator[Driver]:
         f'[driver]\nobject = "{module}:Toy"\n'
     )
     (root / f"{module}.py").write_text(_MODULE)
-    said = read(root)
-    assert isinstance(said, EnvDriver)
-    found = Driver("toy", "local", root, root, said)
+    found = install(str(root))
+    root = found.root
     yield found
     loaded.forget()
     sys.modules.pop(module, None)
@@ -172,14 +174,28 @@ def test_every_call_is_carried_out_on_the_one_loop_however_it_is_asked(
     assert len(_module(toy).MADE) == 1
 
 
-async def test_a_sandbox_to_reach_through_the_driver_is_reached_through_its_bridge(
-    toy: Driver,
+async def test_the_bridge_uses_the_hosts_package_from_an_unrelated_working_directory(
+    tmp_path: Path,
     host: hosting.Host,
 ) -> None:
     box = await host.open({"name": "r", "way": "bridge"}, _request())
 
-    assert box.target.startswith("exec://exec-")
-    assert "hmz.envdrivers.bridge" in box.target
+    # A controller need not share the daemon's data directory. Its working directory
+    # must not supply Python modules, even one with Humanize's own name.
+    (tmp_path / "hmz.py").touch()
+    command = Road.to(Target.parse(box.target)).line(["true"])
+    ran = await asyncio.to_thread(
+        subprocess.run,
+        command,
+        cwd=tmp_path,
+        env={**os.environ, "XDG_DATA_HOME": str(tmp_path / "other-data")},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout == box.handle.encode()
     # What the driver did not say of the machine is left unsaid.
     assert "resources" not in box.model_fields_set
 
@@ -251,9 +267,8 @@ async def test_a_driver_whose_module_is_imported_from_elsewhere_is_unavailable(
         'format = "0"\ntype = "env-driver"\nid = "toy"\nname = "Toy"\n'
         '[driver]\nobject = "json:JSONDecoder"\n'
     )
-    said = read(toy.root)
-    assert isinstance(said, EnvDriver)
-    other = Driver("toy", "local", toy.root, toy.root, said)
+    other = named("toy")
+    assert other is not None
 
     with pytest.raises(
         EnvUnavailable, match="a module json is imported from elsewhere"

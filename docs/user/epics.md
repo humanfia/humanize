@@ -62,7 +62,7 @@ If no flow is installed, the page shows `No flow installed yet.` and a button fo
 
 ## In the terminal {#in-the-terminal}
 
-Type `/flow review_loop` in `hmz` and press <kbd>enter</kbd> to open the flow's setup page. Type plain `/flow` to list installed flows first.
+Type `/flow @local/review_loop` in `hmz` and press <kbd>enter</kbd> to open the flow's setup page. Type plain `/flow` to list installed flows first.
 
 ![The page of a flow in the terminal interface: a row for each role, Parameters, Budget, profiling and Backup](/shots/user-epics-roles.svg)
 
@@ -86,7 +86,7 @@ Changes apply only when you save. Press <kbd>tab</kbd> to reach **Save**, or pre
 Start the flow on a task:
 
 ```text
-/flow review_loop Add a discount code to checkout
+/flow @local/review_loop Add a discount code to checkout
 ```
 
 ![Setting a flow up in the terminal, saving it and starting it on a task](/shots/user-epics-terminal.svg)

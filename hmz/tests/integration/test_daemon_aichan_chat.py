@@ -16,8 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import config, data, where
+from hmz import where
 from hmz.coganchor.fence import BWRAP, able
+from hmz.places import config, data
 from hmz.rpc import PROTOCOL, Peer
 from hmz.rpc.pipe import SocketPipe
 from tests.homes import QUIET
@@ -32,9 +33,7 @@ pytestmark = [pytest.mark.timeout(180)]
 
 
 def _fenced() -> bool:
-    """Whether her confinement can be held here: Seatbelt, or a bubblewrap that starts."""
-    if sys.platform == "darwin":
-        return True
+    """Whether her confinement can be held here: a bubblewrap that starts."""
     try:
         return sys.platform == "linux" and able(BWRAP)[0]
     except OSError:
@@ -44,14 +43,11 @@ def _fenced() -> bool:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     if not _fenced():
-        pytest.skip("Ai-chan is held by Seatbelt or bubblewrap, and neither is here")
+        pytest.skip("Ai-chan is held by bubblewrap alone, and there is none here")
     at = install(tmp_path, monkeypatch)
-    if sys.platform == "linux":
-        # Landlock cannot keep her off the daemon's socket (Section 20.3.2 of daemon/agents.md).
-        config().mkdir(parents=True, exist_ok=True)
-        (config() / "settings.toml").write_text(
-            QUIET + 'sandbox = {backend = "bwrap"}\n'
-        )
+    # Her harness runs under bubblewrap alone, which the settings choose.
+    config().mkdir(parents=True, exist_ok=True)
+    (config() / "settings.toml").write_text(QUIET + 'sandbox = {backend = "bwrap"}\n')
     with hosting():
         yield at
 

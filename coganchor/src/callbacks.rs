@@ -2,15 +2,16 @@
 //! anything its program runs.
 //!
 //! Each is what the directory of a turn started with `--callbacks` holds `coganchor` for
-//! ([`crate::cog::callbacks`]): it finds the turn's token and the cog's socket in
-//! `HMZ_CALLBACK` -- its own, or, for a program a CLI started with an environment of its own
-//! choosing, that of the nearest process above it that has one -- connects to the socket, says
+//! ([`crate::cog::callbacks`]): it finds the turn's token and its socket in `HMZ_CALLBACK` --
+//! its own, or, for a program a CLI started with an environment of its own choosing, that of
+//! the nearest process above it that has one -- connects to the socket, says
 //! `callback.hello` with the token and its kind, and then speaks the kind's protocol, one line
 //! at a time, which the cog hands to the flow that started the turn.
 //!
 //! `tools` relays the CLI's tool protocol, one JSON object a line, between its standard input
 //! and output and the connection. `hook` sends the one call a CLI's hook table writes on its
-//! standard input as one line, and writes the one line it is answered with. `cli` is one run of
+//! standard input as one line, and writes the one line it is answered with -- or, for a
+//! `PreToolUse` call that line does not answer, a refusal of the tool. `cli` is one run of
 //! a command line: it sends `{"name": NAME, "argv": [WORD, ...]}`, reads
 //! `{"code": N, "out": TEXT, "err": TEXT}` back, prints it and exits with it.
 //!
@@ -48,28 +49,93 @@ pub fn tools() -> i32 {
     0
 }
 
+/// The hook event a flow gates these CLIs' tools at: they wait on it before running a tool,
+/// and run the tool where the hook says nothing.
+const GATED: &str = "PreToolUse";
+
+/// What the agent is told of a tool call refused for want of the flow's answer.
+const UNANSWERED: &str =
+    "No answer came from the flow's PreToolUse hook, so this tool call is refused.";
+
 /// `coganchor internal hook`: 0 once the answer, if any, is written; 1 where the turn cannot
-/// be reached. Never 2, which these CLIs read as the hook itself refusing the tool.
+/// be reached. A `PreToolUse` call is answered with a refusal of the tool instead, and 0,
+/// where the turn cannot be reached, the connection closes without a line, or the line is no
+/// answer to it: a gate that could not be asked has not let the tool through. Never 2, which
+/// these CLIs read as the hook itself refusing the tool.
 pub fn hook() -> i32 {
     let mut said = Vec::new();
     let _ = std::io::stdin().lock().read_to_end(&mut said);
-    let Some(mut held) = connected("hook") else {
-        return 1;
+    let answered = connected("hook").and_then(|mut held| {
+        let mut line = String::new();
+        held.write_all(&one_line(&said))
+            .and_then(|()| held.write_all(b"\n"))
+            .and_then(|()| {
+                let _ = held.shutdown(Shutdown::Write);
+                BufReader::new(&held).read_line(&mut line)
+            })
+            .ok()
+            .map(|_| line)
+    });
+    let line = if gated(&said) {
+        answered
+            .filter(|line| answers(line))
+            .unwrap_or_else(refused)
+    } else {
+        let Some(line) = answered else {
+            return 1;
+        };
+        line
     };
-    let mut line = String::new();
-    let exchanged = held
-        .write_all(&one_line(&said))
-        .and_then(|()| held.write_all(b"\n"))
-        .and_then(|()| {
-            let _ = held.shutdown(Shutdown::Write);
-            BufReader::new(&held).read_line(&mut line)
-        });
-    if exchanged.is_err() {
-        return 1;
-    }
     let _ = std::io::stdout().lock().write_all(line.as_bytes());
     let _ = std::io::stdout().flush();
     0
+}
+
+/// Whether what a hook table wrote is a call about [`GATED`].
+fn gated(said: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(said).is_ok_and(|call| {
+        call.get("hook_event_name")
+            .and_then(serde_json::Value::as_str)
+            == Some(GATED)
+    })
+}
+
+/// Whether `line` is one of the answers a flow's gate gives a call about [`GATED`], which these
+/// CLIs read as it was meant: `{}`, or `hookSpecificOutput` alone, naming the event, with a
+/// refusal -- `permissionDecision` `deny` and a `permissionDecisionReason` -- an
+/// `additionalContext`, or both, each of them text.
+fn answers(line: &str) -> bool {
+    let Ok(serde_json::Value::Object(answer)) = serde_json::from_str(line) else {
+        return false;
+    };
+    if answer.is_empty() {
+        return true;
+    }
+    let Some(serde_json::Value::Object(specific)) = answer.get("hookSpecificOutput") else {
+        return false;
+    };
+    let text = |key: &str| specific.get(key).and_then(serde_json::Value::as_str);
+    let refused =
+        text("permissionDecision") == Some("deny") && text("permissionDecisionReason").is_some();
+    let told = text("additionalContext").is_some();
+    // No key but the ones counted, each of its kind.
+    let named = 1 + 2 * usize::from(refused) + usize::from(told);
+    answer.len() == 1
+        && text("hookEventName") == Some(GATED)
+        && (refused || told)
+        && specific.len() == named
+}
+
+/// A call about [`GATED`] refused, as these CLIs read a hook's refusal: one line.
+fn refused() -> String {
+    let refusal = serde_json::json!({
+        "hookSpecificOutput": {
+            "hookEventName": GATED,
+            "permissionDecision": "deny",
+            "permissionDecisionReason": UNANSWERED,
+        },
+    });
+    format!("{refusal}\n")
 }
 
 /// What a hook table wrote, as the one line the connection carries a message on: written
@@ -120,16 +186,24 @@ fn moved(from: &mut dyn std::io::Read, to: &mut dyn std::io::Write) {
 pub fn relay(args: &RelayArgs) -> i32 {
     use crate::cog::callbacks::{Asked, Dir, furnished};
     use crate::cog::relay::{Frame, Frames, MOST, Writer, reader, writer};
+    use nix::poll::{PollFd, PollFlags, poll};
     use std::collections::HashMap;
+    use std::os::fd::AsFd as _;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
+
+    /// How long the accepting thread waits for a connection, in milliseconds, before it looks
+    /// again at whether the relay is ending.
+    const ACCEPTING: u16 = 200;
 
     let asked = Asked {
         clis: &args.clis,
         preload: args.preload.as_deref(),
     };
-    let made = Dir::made("/s".len()).and_then(|dir| {
+    let made = Dir::made().and_then(|dir| {
         furnished(dir.path(), &asked)?;
-        let listening = std::os::unix::net::UnixListener::bind(dir.path().join("s"))?;
+        let listening = dir.bound()?;
+        listening.set_nonblocking(true)?;
         Ok((dir, listening))
     });
     let (dir, listening) = match made {
@@ -150,14 +224,30 @@ pub fn relay(args: &RelayArgs) -> i32 {
         return 1;
     }
     let held: Arc<Mutex<HashMap<u32, Writer>>> = Arc::default();
-    {
-        let (out, held) = (Arc::clone(&out), Arc::clone(&held));
+    // Set once standard input ends: the accepting thread then closes the socket, which has to
+    // be closed before the directory is taken away -- a network file system keeps a socket
+    // still bound, renamed aside, in it.
+    let ending = Arc::new(AtomicBool::new(false));
+    let accepting = {
+        let (out, held, ending) = (Arc::clone(&out), Arc::clone(&held), Arc::clone(&ending));
         std::thread::spawn(move || {
-            for (id, stream) in (1u32..).zip(listening.incoming()) {
-                let Ok(stream) = stream else { continue };
-                let Ok(reading) = stream.try_clone() else {
+            let mut id = 0u32;
+            while !ending.load(Ordering::SeqCst) {
+                // A moment at most between looks at `ending`.
+                let mut ready = [PollFd::new(listening.as_fd(), PollFlags::POLLIN)];
+                if !matches!(poll(&mut ready, ACCEPTING), Ok(1..)) {
+                    continue;
+                }
+                let Ok((stream, _)) = listening.accept() else {
                     continue;
                 };
+                let Ok(reading) = stream
+                    .set_nonblocking(false)
+                    .and_then(|()| stream.try_clone())
+                else {
+                    continue;
+                };
+                id += 1;
                 held.lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .insert(id, writer(stream));
@@ -167,8 +257,8 @@ pub fn relay(args: &RelayArgs) -> i32 {
                 let out = Arc::clone(&out);
                 std::thread::spawn(move || reader(id, reading, |frame| said(&out, frame)));
             }
-        });
-    }
+        })
+    };
     let mut frames = Frames::default();
     let mut buffer = vec![0u8; MOST];
     let mut stdin = std::io::stdin().lock();
@@ -199,6 +289,13 @@ pub fn relay(args: &RelayArgs) -> i32 {
             }
         }
     }
+    ending.store(true, Ordering::SeqCst);
+    let _ = accepting.join();
+    // Each connection's writing end closed, as its reading end is once the other side has
+    // gone: then the directory, which a socket still open would hold on a network file system.
+    held.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
     drop(dir);
     0
 }
@@ -244,19 +341,26 @@ pub fn cli(args: CliArgs) -> i32 {
     i32::try_from(code).unwrap_or(1)
 }
 
-/// A connection to the turn's cog, `kind` said; `None`, having said why on standard error,
-/// where there is no turn to reach or it cannot be reached.
+/// A connection to the turn's callback socket, `kind` said; `None`, having said why on standard
+/// error, where there is no turn to reach, it cannot be reached, or another user's listens there.
 fn connected(kind: &str) -> Option<UnixStream> {
-    let Some(said) = std::env::var_os(VARIABLE).or_else(above) else {
-        eprintln!("coganchor internal {kind}: no turn to call back: {VARIABLE} is not set");
-        return None;
+    let said = match std::env::var_os(VARIABLE).map_or_else(above, Ok) {
+        Ok(said) => said,
+        Err(why) => {
+            eprintln!("coganchor internal {kind}: no turn to call back: {why}");
+            return None;
+        }
     };
     let said = said.to_string_lossy().into_owned();
     let Some((token, socket)) = endpoint(&said) else {
         eprintln!("coganchor internal {kind}: {VARIABLE} is not <token>:<socket>");
         return None;
     };
-    let mut held = match UnixStream::connect(socket) {
+    // From inside its directory where the path is too long for an address: safe here, before
+    // any thread of this program starts. What listens there has to be this user's.
+    let connected = crate::node::attach::connect(std::path::Path::new(socket))
+        .and_then(|held| crate::detach::mine(held, std::path::Path::new(socket)));
+    let mut held = match connected {
         Ok(held) => held,
         Err(why) => {
             eprintln!("coganchor internal {kind}: {socket}: {why}");
@@ -280,18 +384,22 @@ fn endpoint(said: &str) -> Option<(&str, &str)> {
 
 /// `HMZ_CALLBACK` of the nearest process above this one that has it: what a program started
 /// by a CLI that hands its children an environment of its own choosing finds its turn by.
-fn above() -> Option<OsString> {
-    let mut pid = parent(std::process::id())?;
+fn above() -> Result<OsString, String> {
+    #[cfg(target_os = "linux")]
+    crate::sys::procfs::verify_pid_namespace().map_err(|why| {
+        format!("the ancestor search for {VARIABLE} cannot start in this PID namespace: {why}")
+    })?;
+    let mut pid = std::process::id();
     for _ in 0..64 {
-        if pid <= 1 {
-            return None;
+        let Some(ppid) = parent(pid).filter(|&ppid| ppid > 1) else {
+            break;
+        };
+        if let Some(found) = environ_of(ppid).and_then(|env| variable_in(&env)) {
+            return Ok(found);
         }
-        if let Some(found) = environ_of(pid).and_then(|env| variable_in(&env)) {
-            return Some(found);
-        }
-        pid = parent(pid)?;
+        pid = ppid;
     }
-    None
+    Err(format!("{VARIABLE} is not set"))
 }
 
 /// The value of `HMZ_CALLBACK` in an environment block, `NAME=VALUE` entries each ended by a

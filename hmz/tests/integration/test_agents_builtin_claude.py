@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import plistlib
 import re
+import subprocess
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -26,7 +27,7 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.agents.base import KEEPING, AgentBase
-from hmz.coganchor.agents.hooks import WAITING
+from hmz.coganchor.agents.hooks import UNTABLED, WAITING
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.harnessdrivers.builtin.claude import claude_agent as driver
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.coganchor.agents import Occasion
+    from hmz.coganchor.launch import Launch
 
 
 @pytest.fixture(autouse=True)
@@ -702,6 +704,30 @@ def test_a_result_that_did_not_finish_the_turn_fails_it(
         _ = session.id
 
 
+def test_a_session_closed_while_its_stop_hook_decides_keeps_the_answer(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    claude.answers = [_says("first"), _says("second")]
+    agent = _agent()
+    said: list[Any] = []
+    agent.watch(lambda _agent, _session, event: said.append(event))
+    session = agent.new(tmp_path)
+
+    def keep_going(occasion: Occasion) -> Verdict:
+        del occasion
+        # Closed while the hook is still deciding whether to send the agent on.
+        session.close()
+        return Verdict(refused=True, because="go on")
+
+    agent.hooks.on(Moment.STOP, keep_going)
+    assert session("go") == "first"
+    assert [one.text for one in said if one.kind == "notice"] == [
+        "turn cut off: the session was closed"
+    ]
+    # The continuation is not sent: no second `claude` is started to take it.
+    assert len(spawner.started) == 1
+
+
 _CEILING = (
     "API Error: Claude's response exceeded the 128000 output token maximum. To configure "
     "this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable."
@@ -1115,6 +1141,18 @@ def test_a_gate_the_policy_drops_from_settings_is_served_over_the_stream(
     assert [(one.tool, one.about) for one in seen] == [("Bash", "rm")]
 
 
+def test_a_turn_run_in_a_mirror_is_refused_a_gate(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    """Refused before Claude starts, saying what to do instead."""
+    agent, _ = _shadowed(tmp_path)
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda occasion: Verdict())
+    with pytest.raises(Unserved, match="cannot gate this turn") as refused:
+        agent.new("/far/desk")("go")
+    assert str(refused.value) == UNTABLED
+    assert spawner.started == []
+
+
 def test_with_no_policy_the_gate_is_a_table_and_nothing_is_registered(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
@@ -1447,6 +1485,47 @@ def test_a_live_conversation_is_forked_from_the_mirror_it_was_had_in(
     moved = _transcript(home, tmp_path / "mirror" / "other").with_name(name)
     assert moved.read_text() == "the word is papaya\n"
     assert not (home / "projects" / "-far-other").exists()
+
+
+@pytest.mark.parametrize(("native", "harness"), [(True, "local"), (False, "ssh://gpu")])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_the_version_probe_runs_where_claude_runs(
+    spawner: Spawner,
+    claude: _Claude,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    native: bool,
+    harness: str,
+    enabled: bool,
+) -> None:
+    probes: list[Launch] = []
+
+    def probe(argv: Launch, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        probes.append(argv)
+        assert kwargs["cwd"] is None
+        assert kwargs["env"]["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "0"
+        return subprocess.CompletedProcess(argv, 0, "2.1.339 (Claude Code)")
+
+    switch = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
+    if enabled:
+        monkeypatch.setenv(switch, "0")
+    else:
+        monkeypatch.delenv(switch, raising=False)
+    monkeypatch.setattr(driver, "run", probe)
+    agent, _ = _shadowed(tmp_path, native=native, harness=harness)
+    agent.new("/far/desk")("go")
+    (started,) = spawner.started
+    assert started.environ[switch] == ("0" if enabled else "1")
+    if not enabled:
+        assert probes == []
+        return
+    (checked,) = probes
+    assert checked == ["claude", "--version"]
+    assert checked.cog is not None
+    assert started.launch is not None
+    assert checked.cog == started.launch["cog"]
+    assert checked.cog["target"] == "ssh://box"
+    assert checked.cog.get("harness", "local") == harness
 
 
 @pytest.mark.parametrize(

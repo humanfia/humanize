@@ -25,7 +25,7 @@ Humanize Desktop is a window onto the Humanize CLI, `hmz`, which runs a coding a
 On a Mac, install `hmz` in a terminal:
 
 ```sh
-uv tool install hmz
+uv tool install --python '>=3.13' hmz
 ```
 
 On Windows, skip this step. The app installs `hmz` in WSL. If you do not have WSL yet, run `wsl --install` in PowerShell first.

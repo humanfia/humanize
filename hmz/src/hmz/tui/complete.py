@@ -252,7 +252,7 @@ def _read(where: str, moment: int) -> tuple[str, ...]:
       moment too, so that it is asked again once that has passed rather than at every
       keystroke, the last names read standing meanwhile.
     """
-    from .pick import flows_here
+    from .pick.calls import flows_here
 
     names = flows_here(where)
     if names is None:

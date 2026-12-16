@@ -136,7 +136,7 @@ def _driver(at: str) -> tuple[Field, ...]:
         f(
             "origin",
             "string",
-            "where it was found: `local`, `user`, `flowverse`, or `builtin` for one "
+            "where it was found: `user`, `flowverse`, or `builtin` for one "
             "of Humanize's own",
         ),
         f("verse", "string", "the flowverse it was installed from, or empty"),
@@ -192,9 +192,10 @@ COMMANDS = (
         "list, install and remove harness drivers",
         says="A harness driver drives one coding agent CLI, the `claude` of "
         "`-a ROLE=claude/MODEL`. A harness driver package is a folder or archive "
-        'whose hmz.toml says `type = "harness-driver"`, found in this project\'s '
-        ".hmz/harnessdrivers, your own, those installed from a flowverse and "
-        "Humanize's own, the nearest first. These commands list them, show one, "
+        'whose hmz.toml says `type = "harness-driver"`. Your own take precedence '
+        "over those installed from a flowverse and then Humanize's own. Install "
+        "project drivers before use. Listing imports active and shadowed packages. "
+        "These commands list them, show one, "
         "install a package with the Python packages it depends on, and remove one. "
         "Harness drivers cannot be installed or removed while an epic is running.",
         commands=(
@@ -254,7 +255,8 @@ COMMANDS = (
                 "install a harness driver package and what it depends on",
                 says="Copies the harness driver package into your own and installs "
                 "the Python packages it depends on with uv. An installed one of the "
-                "same id is replaced. Refused while an epic is running.",
+                "same id is replaced. The response loads the installed driver. "
+                "Refused while an epic is running.",
                 args=(
                     Arg(
                         ("source",),

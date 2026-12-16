@@ -44,10 +44,13 @@ limit    = "duration" / "cost" / "output_tokens"
 ```
 
 - A _REF_ beginning *git+* or containing *#* is a _vcs_; one beginning *.*,
-  */* or *~* a _path_; any other a _name_. A _name_ with no flowverse is of
-  *official*; *@local/*_ID_ is in the workspace's *.hmz/flows*, *@user/*_ID_
-  in the user's flows; a bare _ID_ is looked up in *local*, *user*,
-  *official*, then every other flowverse. _ID_ is the *id* of a flow's
+  */* or *~* a _path_; any other a _name_. For a bare _ID_, *hmz exec*
+  searches *user* first, then flows installed from *official*, then flows
+  installed from other flowverses. Among these other flowverses, those
+  named by a ref come before those without a ref. Each group is sorted
+  by flowverse name. A bare _ID_ skips *local*.
+  Use *@local/*_ID_ or a path for the workspace's *.hmz/flows* and
+  *@user/*_ID_ for the user's flows. _ID_ is the *id* of a flow's
   *hmz.toml*, found in any directory, or any *.zip*, *.tar*, *.tar.gz*, *.tgz* or
   *.tar.xz* archive, holding one at any depth of those places. *:*_KEY_ names one
   of the entry points the *hmz.toml* declares as *[entries.*_KEY_*]*; it may be

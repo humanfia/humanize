@@ -9,7 +9,7 @@ from unittest import mock
 import pytest
 from textual.content import Content
 
-import hmz.tui.pick
+import hmz.tui.pick.flowsetup
 from hmz.model.board import ANYONE, FLOW
 from hmz.model.flows import EnvRole
 from hmz.model.watching import Shape, Under
@@ -123,10 +123,10 @@ def _drawn(flow: str) -> tuple[EnvRole, ...]:
 
 @pytest.fixture
 def daemon() -> Iterator[None]:
-    hmz.tui.pick.forget_declared()
+    hmz.tui.pick.flowsetup.forget_declared()
     with mock.patch("hmz.reach.local.start"), mock.patch("hmz.where.at"):
         yield
-    hmz.tui.pick.forget_declared()
+    hmz.tui.pick.flowsetup.forget_declared()
 
 
 @pytest.mark.usefixtures("daemon")

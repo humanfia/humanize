@@ -221,10 +221,15 @@ pub(super) fn drives(
     cwd: &str,
     environ: Meta,
     fence: Option<&Meta>,
+    callback: Option<String>,
     io: &mut Io<'_>,
 ) -> anyhow::Result<i32> {
     let seen = remote.interrupts();
-    let running = remote.exec(request(argv, cwd, environ, fence))?;
+    let mut asked = request(argv, cwd, environ, fence);
+    if let Some(callback) = callback {
+        asked.insert("callback".into(), Value::from(callback));
+    }
+    let running = remote.exec(asked)?;
     let onward = remote.onward(running.feed.clone())?;
     let done = Arc::new(AtomicBool::new(false));
     let (over, ended) = mpsc::channel::<()>();

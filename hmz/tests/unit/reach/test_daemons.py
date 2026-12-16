@@ -96,7 +96,7 @@ def trust(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 @pytest.fixture
 def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """The settings file, as a dict that `read` and `changes` read and write."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     file: dict[str, Any] = {"other": {"kept": True}}
 
@@ -115,7 +115,7 @@ def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 @pytest.fixture
 def config(monkeypatch: pytest.MonkeyPatch) -> None:
     """An ssh config naming `gpu` and `box.one`."""
-    from hmz.coganchor.machines import sshconfig
+    from hmz.reach import sshconfig
 
     def aliases(*_: object) -> list[str]:
         return ["gpu", "box.one", "local"]

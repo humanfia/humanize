@@ -32,11 +32,14 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
+from .config import Unserved
 from .event import Stopped
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from types import TracebackType
+
+    from hmz.coganchor import AnchorConfig
 
 __all__ = [
     "COMMAND",
@@ -422,6 +425,13 @@ _MATCHES = "*"
 #: finds first on its PATH (`coganchor(1)`, `--callbacks`).
 COMMAND = ("coganchor", "internal", "hook")
 
+#: Why a turn run in a mirror is refused a gate, and what to do instead.
+UNTABLED = (
+    "a PreToolUse hook cannot gate this turn, whose CLI runs in a mirror of the machine its "
+    "work is on. Run this role in a LocalEnv or a local/PATH environment, or remove the "
+    "PreToolUse hook"
+)
+
 #: What a gate answers where it has nothing to say, which is a tool the CLI goes on to run.
 _NOTHING = "{}"
 
@@ -584,12 +594,12 @@ class Gate:
 
     A CLI takes a hook as a program to run, so there is a program -- `coganchor internal hook`,
     the one a turn that takes callbacks finds first on its PATH (`coganchor(1)`,
-    `--callbacks`), which does nothing but carry the one call to the cog, and the cog to this
-    process (:mod:`hmz.coganchor.agents.callbacks`) -- and what answers is the flow's own
-    :class:`Hooks`: the same callables a turn fires from its own thread, fired from the CLI's
-    instead (:meth:`answer`). Which is the whole of the difference this makes -- the CLI is
-    *waiting* for the answer, so a refusal stops the tool rather than describing one that has
-    already run.
+    `--callbacks`), which carries the one call to the cog, and the cog to this process
+    (:mod:`hmz.coganchor.agents.callbacks`), refusing the tool where no answer comes back --
+    and what answers is the flow's own :class:`Hooks`: the same callables a turn fires from
+    its own thread, fired from the CLI's instead (:meth:`answer`). Which is the whole of the
+    difference this makes -- the CLI is *waiting* for the answer, so a refusal stops the tool
+    rather than describing one that has already run.
 
     Scoped to the run and to nothing else. Every table this is written into is one the CLI was
     told about on its own command line or through a file of ours, for the length of one run:
@@ -625,6 +635,22 @@ class Gate:
         #: always been: a word in the turn. Per gate, so one agent's moments wait on each
         #: other and nobody else's do.
         self._one_at_a_time = threading.Lock()
+
+    @staticmethod
+    def tabled(anchor: AnchorConfig | None) -> None:
+        """Refuses a gate to a turn whose CLI runs in a mirror of the machine its work is on.
+
+        A turn anchored to another machine and not run there natively is such a turn. It holds
+        a gate neither through a table nor over its CLI's stream.
+
+        Args:
+          anchor: Where the agent's turns land (`AgentBase.anchor`), or None for this machine.
+
+        Raises:
+          Unserved: For such a turn, saying what to do instead.
+        """
+        if anchor is not None and not anchor.native:
+            raise Unserved(UNTABLED)
 
     def command(self) -> list[str]:
         """What a CLI's own hook table is told to run to reach these moments.

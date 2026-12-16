@@ -1,8 +1,8 @@
-"""A harness driver found in a project, and driving its stand-in CLI as Humanize's own are driven.
+"""A harness driver installed from a project, driving a stand-in CLI.
 
 The driver is the worked example of `docs/builder/harness-drivers.md`,
-`e2e/harnessdrivers/echo-cli/`, copied into the project's `.hmz/harnessdrivers/` as a
-person would put one there; the CLI it drives is a stand-in on PATH. Everything that asks
+`e2e/harnessdrivers/echo-cli/`, installed from the project's `.hmz/harnessdrivers/`.
+The CLI it drives is a stand-in on PATH. Everything that asks
 which harness is which -- `driver`, the profiles, the flow API's tables, the model lister --
 answers it from the driver, and nothing of Humanize's own tables names it.
 
@@ -23,6 +23,7 @@ import pytest
 
 from hmz.coganchor import backends, harnessed, models, statepaths
 from hmz.coganchor.agents import driver
+from hmz.coganchor.agents.base import identifying
 from hmz.flows import (
     HARNESS_AGENTS,
     REFLECTIVE_MODES,
@@ -98,10 +99,49 @@ def echo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Standins]:
         "XDG_CONFIG_HOME",
     ):
         monkeypatch.setenv(name, str(tmp_path / name.lower()))
-    harnessdriving.forget()
+    harnessdriving.install(str(project / ".hmz" / "harnessdrivers" / "echo-cli"))
     yield held
     harnessdriving.forget()
     sys.modules.pop("echo_cli_driver", None)
+
+
+def test_backend_queries_use_only_the_installed_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / ".hmz" / "harnessdrivers" / "echo-cli"
+    shutil.copytree(EXAMPLE, source)
+    module = source / "echo_cli_driver.py"
+    marker = tmp_path / "imported"
+    with module.open("a") as out:
+        out.write(
+            f"\nfrom pathlib import Path\nPath({str(marker)!r}).write_text('first')\n"
+        )
+
+    assert backends.named("echo") is None
+    assert not marker.exists()
+    with pytest.raises(ValueError, match="harness-drivers install"):
+        backends.read("worker=echo/echo-small")
+
+    harnessdriving.install(str(source))
+    module.write_text(module.read_text().replace("'first'", "'edited'"))
+
+    # Fresh processes so the per-process cache cannot mask a reference to the source.
+    def query() -> str:
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from hmz.coganchor.backends import named; assert named('echo')",
+            ],
+            check=True,
+            timeout=30,
+        )
+        return marker.read_text()
+
+    assert query() == "first"
+    harnessdriving.install(str(source))
+    assert query() == "edited"
 
 
 def test_the_driver_is_found_by_its_id_and_its_alias(echo: Standins) -> None:
@@ -109,7 +149,7 @@ def test_the_driver_is_found_by_its_id_and_its_alias(echo: Standins) -> None:
     (found,) = [
         one for one in harnessdriving.found().harnesses if one.origin != "builtin"
     ]
-    assert (found.id, found.origin) == ("echo-cli", "local")
+    assert (found.id, found.origin) == ("echo-cli", "user")
     assert harnessed.find("echo") == harnessed.find("echo-cli")
     agent, config = driver("echo")
     assert agent.__name__ == "EchoCliAgent"
@@ -177,7 +217,7 @@ def test_a_driver_that_will_not_load_is_said_and_left_out(
         '[driver]\nobject = "broken_driver_nowhere:Nothing"\n',
         encoding="utf-8",
     )
-    harnessdriving.forget()
+    harnessdriving.install(str(broken))
     with pytest.raises(ValueError, match="broken"):
         driver("broken")
     assert backends.named("broken") is None
@@ -209,6 +249,17 @@ def test_each_harness_protocol_serves_what_its_driver_says(kind: HarnessKind) ->
     }
     assert REFLECTIVE_MODES[kind] == frozenset(said.driver.reflective)
     assert nowhere(str(kind)) is not said.driver.environment
+
+
+@pytest.mark.parametrize("name", BUILTIN_IDS)
+def test_a_builtin_agent_is_built_as_a_flow_session_builds_it(name: str) -> None:
+    """`FlowHarness` builds every session's agent as `kind(config, name=...)`."""
+    built = harnessed.driven(name)
+    assert built is not None
+    config = built.config(
+        model="", effort="", provider="", nous="", **identifying(built.config, name)
+    )
+    assert built.agent(config, name="coder").id == "coder"
 
 
 def test_the_harnesses_are_offered_in_the_order_their_drivers_give() -> None:

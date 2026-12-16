@@ -89,7 +89,7 @@ Refs that `load` takes:
 | Ref | Names |
 | --- | --- |
 | `:<key>` | Another entry point of the caller's flow, as its `hmz.toml` declares it. |
-| `<id>`, `<id>:<key>` | A flow by its `id`, looked up in the calling flow's own place first, then in `.hmz/flows/`, `~/.local/share/hmz/flows/`, the official flowverse and every other flowverse, in that order. The bare form is allowed only for a flow that declares one entry point; otherwise `FlowNotFound` lists its keys. |
+| `<id>`, `<id>:<key>` | Search the caller's own location for a sibling, then user flows, then flows installed from `official`, then flows installed from other flowverses. Only project callers search `.hmz/flows/` for siblings. Omitting the key requires a single entry point. Otherwise `FlowNotFound` lists the keys. |
 | `@<flowverse>/<id>`, with an optional `:<key>` | A flow of that flowverse only, as in `@local/shipped:shipped`. |
 | `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<key>` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. |
 | `<pip-style-vcs-url>[#<subdir>][:<key>]` | A flow in a repository, at its root or in the directory (or archive) after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr`, RLCR at one of its tags. |
@@ -109,7 +109,7 @@ name = "Shipped"                 # optional: shown instead of the flow's own nam
 description = "..."              # optional: shown instead of its docstring
 ```
 
-`<module>` is a dotted path from the flow's directory, `__init__` for its own `__init__.py`. The directory is imported as a package, so its modules can import one another relatively; it is also on `sys.path`, and a module imported both ways is one module. A loaded flow's `ref` is `<id>:<key>`.
+`<module>` is a dotted path from the flow's directory, `__init__` for its own `__init__.py`. Humanize imports the directory as a package for relative imports and adds it to `sys.path` only during package import. After import, plain names remain available for sibling `.py` files and packages with `__init__.py` present at load time whose names are Python identifiers. Both forms refer to the same module. Namespace directories, extension modules and standalone `.pyc` files do not get these plain names. A loaded flow's `ref` is `<id>:<key>`.
 
 ### Flow
 
@@ -507,8 +507,8 @@ A `Deriving` is a coroutine (every method of `collections.abc.Coroutine`) and an
 | `ShellEnvMixin` | `getenv`, `environ` | The value of one variable (`None` if unset), or every variable, that `exec` would give a program: the machine's own, with the environment's `setenv` values on top. Asks the machine with `env -0`. Raises `ValueError` for a name that is empty or holds `=` or NUL, or `EnvError` if the machine cannot be asked. |
 | `ShellEnvMixin` | `setenv` | Gives a variable `value` in every later `exec` and `shell`, or unsets it there, the machine's own value included, if `value` is `None`. It overrides the machine's value, and a Docker runtime's `exec_env`. Raises `ValueError` for a name that is empty or holds `=` or NUL, or a value that holds NUL. |
 | `BashEnvMixin` | `exec`, `shell` | Run a script string via `bash -c`. Requires `bash` on the machine. A string `exec` on a role without this mixin raises `CapabilityNotGranted`. |
-| `SubdirEnvMixin` | `derive_subdir` | An environment at `subdir` inside `workdir`, creating the directory if needed. Raises `ValueError` if `subdir` is absolute or escapes `workdir`, or `EnvError` if creation fails. |
-| `FilesEnvMixin` | `read` | Reads file bytes at a relative or absolute `path`. Raises `EnvFileNotFound` or `EnvPermissionDenied`. |
+| `SubdirEnvMixin` | `derive_subdir` | An environment at `subdir` inside `workdir`, creating the directory and those above it if needed; a symbolic link at `subdir` itself must lead to a directory that exists. It shares this environment's workspace (see below). Raises `ValueError` if `subdir` is absolute or escapes `workdir`, `EnvPermissionDenied` if a symbolic link on the way leads out of the workspace, or `EnvError` if creation fails. |
+| `FilesEnvMixin` | `read` | Reads file bytes at `path`: relative to `workdir`, absolute, or `~/...`. Raises `EnvFileNotFound` or `EnvPermissionDenied`. |
 | `FilesEnvMixin` | `write` | Writes bytes to `path`, creating parent directories. Raises `EnvPermissionDenied`. |
 | `GitWorktreeEnvMixin` | `derive_worktree` | Returns an environment in a new git worktree detached at `ref` (`None` uses current HEAD) in `dir` (`None` uses a fresh directory). Requires `git`. Raises `WorktreeError`. |
 | `RewindableEnvMixin` | `snapshot`, `rewind`, `snapshots` | Interface implemented by `GitEnvMixin`. Declare `GitEnvMixin` on roles. |
@@ -519,6 +519,8 @@ A `Deriving` is a coroutine (every method of `collections.abc.Coroutine`) and an
 | `TemporaryClonedDirEnvMixin` | `destroy_temp_clone` | Deletes the temporary copy for `id` and frees the ID. |
 | `ScratchDirEnvMixin` | `derive_scratch` | Returns an environment in an empty directory beside `workdir` keyed by `id`. With `as_`, it is granted exactly that type's mixins, which must be ones this environment was granted and no git ones, else `CapabilityMissing`. Raises `ScratchError`. |
 | `ScratchDirEnvMixin` | `destroy_scratch` | Deletes the scratch directory for `id`. Raises `ScratchError`. |
+
+A relative `path` given to `read` or `write` stays inside the environment's workspace: its `workdir`, or for an environment from `derive_subdir`, the workspace of the environment it was derived from. Its `.` and `..` are taken as written, and a symbolic link on the way is followed only while it stays inside; a link with an absolute target counts as inside only where it names the workspace by its path as given. A path that would lead outside raises `EnvPermissionDenied`, and nothing outside is read or written. The workspace is the directory at its path at each call; on a runtime, the one found at the first such call, held open until the environment it is the workspace of (never one from `derive_subdir`, which shares it) is released or destroyed and the calls in flight through it have ended, or until that environment is closed or the connection is made again; the next such call finds it again. An absolute or `~/...` path is read or written as given, every link on the way followed.
 
 Temporary clones and scratch directories are deleted when the flow call that created them ends, unless the run's top flow is resumable. `GitEnvMixin` ignores git-ignored files and a top-level `.hmz/` directory. Declaring `BashEnvMixin`, `GitWorktreeEnvMixin`, or `GitEnvMixin` on a machine without the required binary raises `CapabilityMissing` before the flow starts.
 
@@ -782,7 +784,7 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | `EnvConnectionError` | `EnvError`, `ConnectionError` | Connection to a remote environment failed or dropped. |
 | `EnvCommandTimeout` | `EnvError`, `TimeoutError` | `exec` exceeded `timeout` and was killed. Partial output is on `stdout` and `stderr`. |
 | `EnvFileNotFound` | `EnvError`, `FileNotFoundError` | `read` target does not exist. |
-| `EnvPermissionDenied` | `EnvError`, `PermissionError` | The environment refused a read, a write or a command. |
+| `EnvPermissionDenied` | `EnvError`, `PermissionError` | The environment refused a read, a write or a command, or a relative path led out of the workspace. |
 | `WorktreeError` | `EnvError` | `derive_worktree` failed (not a git repo, bad ref, or target directory exists). |
 | `TempCloneBusy` | `EnvError` | `derive_temp_clone` was called with an `id` already in use. |
 | `ScratchError` | `EnvError` | Creating or removing a scratch directory failed. |

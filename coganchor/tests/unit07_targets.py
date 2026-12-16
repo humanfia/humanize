@@ -8,19 +8,19 @@ Run from the repository root, and commit what it writes beside it:
 
 `tests/unit07_targets.rs` reads the file and checks the Rust port makes the same of each:
 the same spelling back, the same fields, the same road and the same refusals. Where coganchor
-and the mirrors are kept on a target, and whether those directories are checked to be its
-user's alone, is the Rust side's alone -- Python's road no longer ships anything -- so
-:func:`kept` writes down what it is to answer.
+and the mirrors are kept on a target, and whether the cache is checked to be its user's
+alone, is the Rust side's alone -- Python's road no longer ships anything -- so :func:`kept`
+writes down what it is to answer.
 """
 
 import json
 import pathlib
 
-from hmz.coganchor import transport
 from hmz.coganchor.transport import APPLE, EXEC, SLURM, Road, Target
+from hmz.reach import ssh
 
 # As the Rust side reads them: no connection reuse, whose control path is this machine's.
-transport.reused = lambda: False
+ssh.reused = lambda: False
 
 SPELLINGS = [
     "local",
@@ -149,13 +149,13 @@ SPELLINGS = [
 
 
 def kept(target: Target) -> dict[str, object]:
-    """Where coganchor and the mirrors are kept on a target, and whether they are owned.
+    """Where coganchor and the mirrors are kept on a target, and whether the cache is owned.
 
     The cache and the mirrors beside it in that user's XDG cache directory on a machine
     reached over ssh or srun, and on one reached through an `exec://` prefix unless it names
     them; under `/tmp` in a container, `-UID` after each for a docker target naming its user,
-    which is what makes them to be checked as that user's alone, as `owned=1` makes an
-    `exec://` target's; none on this machine.
+    the cache checked there as the user's alone, as `owned=1` makes an `exec://` target's;
+    none on this machine.
     """
     remote = (
         "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
@@ -175,7 +175,7 @@ def kept(target: Target) -> dict[str, object]:
         # A container's own `/tmp`, not this machine's.
         cache = f"/tmp/hmz{own}"  # noqa: S108
         mirrors = f"/tmp/hmz-mirrors{own}"  # noqa: S108
-        owned = bool(own)
+        owned = True
     return {"cache": cache, "mirrors": mirrors, "owned": owned}
 
 

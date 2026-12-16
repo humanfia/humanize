@@ -56,10 +56,10 @@ On first launch, the app installs its matching version of `hmz` into your defaul
 Run this in a terminal on macOS or Linux, or in a WSL terminal on Windows:
 
 ```sh
-uv tool install hmz
+uv tool install --python '>=3.13' hmz
 ```
 
-If you need uv, install it first with `curl -LsSf https://astral.sh/uv/install.sh | sh`. uv fetches the Python version that `hmz` needs (3.13 or later).
+If you need uv, install it first with `curl -LsSf https://astral.sh/uv/install.sh | sh`. `--python '>=3.13'` makes uv use, or fetch, a Python that `hmz` runs on. Without it, uv can pick an older Python and install the newest release that Python supports, which may lack recent security fixes.
 
 Other ways to install or run it:
 
@@ -67,9 +67,11 @@ Other ways to install or run it:
 | --- | --- |
 | `pipx install hmz` | Installs `hmz` in an isolated environment, like `uv tool`. |
 | `pip install hmz` | Installs into the active Python environment. |
-| `uvx hmz` | Runs `hmz` without installing it. |
+| `uvx --python '>=3.13' hmz` | Runs `hmz` without installing it. |
 
-Three coding agents need an extra, such as `uv tool install 'hmz[all]'`: see [Coding agents](/user/agents). Updates keep the extras you installed.
+With `pipx` or `pip`, use Python 3.13 or newer; on an older Python they install the newest release that Python supports.
+
+Three coding agents need an extra, such as `uv tool install --python '>=3.13' 'hmz[all]'`: see [Coding agents](/user/agents). Updates keep the extras you installed.
 
 Verify the installation:
 
@@ -110,9 +112,11 @@ hmz update
 
 This asks the daemon, which checks PyPI at most once a day, for the newest release and updates `hmz` using the tool that installed it: `uv tool`, `pipx`, or `pip`. If you are already current, it reports that and changes nothing.
 
+A `uv tool` installation made on an older Python stays on the newest release that Python supports, and `hmz update` cannot move it. Reinstall it on Python 3.13 or newer with `uv tool install --force --python '>=3.13' hmz`, adding the extras you used, such as `'hmz[all]'`. For `pipx` or `pip`, uninstall it and install again with Python 3.13 or newer.
+
 ![The command hmz update saying the installed version is the newest release](/shots/user-install-update.svg)
 
-The terminal interface and the web page sidebar both notify you when a newer `hmz` is out; the daemon bar's menu gains an **Update** item that copies `hmz update`. With `uvx`, run `uvx hmz@latest` instead.
+The terminal interface and the web page sidebar both notify you when a newer `hmz` is out; the daemon bar's menu gains an **Update** item that copies `hmz update`. With `uvx`, run `uvx --python '>=3.13' hmz@latest` instead.
 
 ## Shell completion
 
@@ -134,7 +138,7 @@ To erase your epics, chats, accounts, and installed flows, delete `~/.local/shar
 
 ## Good to know
 
-- After `hmz update`, running epics and chats keep the old release until they end, and `hmz update` tells you so. The daemon moves to the new release once it restarts, without stopping them.
+- After `hmz update`, running epics and chats keep the old release until they end, and `hmz update` tells you so. The daemon moves to the new release once it restarts, without stopping them, except under the Linux login service and when upgrading from a release before 0.4.0: see [The daemon](/user/daemon#update-while-a-daemon-is-running).
 - `hmz update` refuses to update an installation made from a checkout or URL. Update those at their source.
 - `hmz update` only installs full releases, never pre-releases. The app updates to a pre-release only if it is already running one.
 - The app cannot update itself while running from the disk image. Move it to Applications first.

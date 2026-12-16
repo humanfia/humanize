@@ -18,7 +18,8 @@ from e2e.docs import shots
 from e2e.docs.conftest import AGENT, MODEL, flow_files
 from e2e.web.doubles_browser import go
 from hmz.tui.flows import Flows
-from hmz.tui.pick import Configures, Confirms
+from hmz.tui.pick.flowsetup import Configures
+from hmz.tui.pick.form import Confirms
 from tests.integration.doubles_tui import on, onto, shows
 
 if TYPE_CHECKING:
@@ -153,7 +154,7 @@ def test_changes_then_approve() -> None:
     coder = fakes.FakeAgentDriver(reply=["done", "added a test"])
     result = asyncio.run(
         fakes.run_fake(
-            "sign_off", "add a discount code", agents={"coder": coder}, outworlder=you
+            "@local/sign_off", "add a discount code", agents={"coder": coder}, outworlder=you
         )
     )
     assert result == "approved"
@@ -242,7 +243,7 @@ async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
 
 async def _budgeted(pilot: Pilot[None]) -> None:
     """Gives `sign_off` ten minutes on its page of `/flow`, and saves it, as the page says."""
-    await pilot.press(*"/flow sign_off", "enter")
+    await pilot.press(*"/flow @local/sign_off", "enter")
     await on(pilot, Flows)
     await shows(pilot, "an epic needs one")
     await onto(pilot, "\x1ebudget")
@@ -261,7 +262,7 @@ async def _budgeted(pilot: Pilot[None]) -> None:
     await pilot.press("escape")
     await on(pilot, Confirms)
     await pilot.press("enter")
-    await shows(pilot, "Flow set up; `/flow sign_off <task>` starts it.")
+    await shows(pilot, "Flow set up; `/flow @local/sign_off <task>` starts it.")
 
 
 def test_the_question_is_asked_and_answered_in_the_app(world: World) -> None:
@@ -340,7 +341,7 @@ async def test_the_question_is_answered_in_the_terminal(world: World) -> None:
     async with world.tui(size=(100, 34)) as (app, pilot):
         await shows(pilot, MODEL)
         await _budgeted(pilot)
-        await pilot.press(*f"/flow sign_off {_TASK}", "enter")
+        await pilot.press(*f"/flow @local/sign_off {_TASK}", "enter")
         await shows(pilot, "Sign off this change?", "Enter opens it")
         await _settled(pilot, 1.0)
         reel = shots.Reel(f"{_PAGE}-terminal")
@@ -373,7 +374,7 @@ def _exec(name: str) -> None:
             "hmz",
             "exec",
             "-f",
-            "sign_off",
+            "@local/sign_off",
             "-a",
             f"coder={AGENT}",
             "-p",

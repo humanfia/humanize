@@ -7,7 +7,7 @@ from unittest import mock
 
 import pytest
 
-from hmz.tui.pick import (
+from hmz.tui.pick.aichan import (
     AI_NEW,
     AiAsked,
     AiChanNew,

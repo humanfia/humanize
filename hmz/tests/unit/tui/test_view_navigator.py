@@ -11,7 +11,7 @@ from textual.app import App, ComposeResult
 from textual.widgets import Input, OptionList, Static
 
 from hmz.tui import humanfia
-from hmz.tui.pick import Acts
+from hmz.tui.pick.sheet import Acts
 from hmz.tui.shell import Hints, Shell, Zone
 from hmz.tui.views import navigator
 from hmz.tui.views.navigator import Kept, Navigator

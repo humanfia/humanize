@@ -70,7 +70,7 @@ const STARTING: Duration = Duration::from_secs(30);
 const AGAIN: Duration = Duration::from_millis(100);
 
 /// The longest path a Unix socket is reached by, in bytes: macOS's, the shorter of the two.
-const LONGEST: usize = 103;
+pub(crate) const LONGEST: usize = 103;
 
 /// Runs `coganchor attach anchor` or `coganchor attach cog`.
 pub fn main(kind: Kind, args: AttachArgs) -> i32 {
@@ -96,6 +96,12 @@ pub fn main(kind: Kind, args: AttachArgs) -> i32 {
     loop {
         match connect(&socket) {
             Ok(stream) => {
+                // A listener another user put there is no node of this user's, nor absent:
+                // refused at once, never waited out, and never a reason to start one.
+                let stream = match crate::detach::mine(stream, &socket) {
+                    Ok(stream) => stream,
+                    Err(why) => return exit::failed(why),
+                };
                 // Connected, so the record is that of the node holding the lock: it is written
                 // before the socket is bound.
                 match running(&record) {
@@ -218,8 +224,9 @@ fn start(kind: Kind, socket: &Path, record: &Path, args: &AttachArgs) -> Started
 }
 
 /// Connects to `socket` however long its path: one too long for an address is reached from
-/// inside its directory, which is safe here, where the process has a single thread.
-fn connect(socket: &Path) -> io::Result<UnixStream> {
+/// inside its directory, which is safe only in a process with a single thread, as this one and
+/// the callback programs ([`crate::callbacks`]) are while they connect.
+pub(crate) fn connect(socket: &Path) -> io::Result<UnixStream> {
     if socket.as_os_str().len() <= LONGEST {
         return UnixStream::connect(socket);
     }

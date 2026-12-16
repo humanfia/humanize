@@ -68,14 +68,15 @@ import fcntl
 import json
 import os
 import re
+import reprlib
 import shutil
 import subprocess
 import threading
 import uuid
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
-from hmz import data
 from hmz.coganchor import backends
 from hmz.model.epics import (
     CHAT,
@@ -87,6 +88,7 @@ from hmz.model.epics import (
     Ran,
     Session,
 )
+from hmz.places import data
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -102,6 +104,7 @@ __all__ = [
     "CHATTED",
     "JOURNAL",
     "LOCAL",
+    "MANIFEST",
     "MIGRATED",
     "RECORD",
     "RECORDS",
@@ -118,6 +121,7 @@ __all__ = [
     "chat_began",
     "chats",
     "chatted",
+    "checked_event_paths",
     "ending",
     "epics",
     "foreign",
@@ -152,6 +156,9 @@ _LEGIBLE = re.compile(r"[^A-Za-z0-9._@-]+")
 
 #: The file an epic's own record is written to, inside the epic's directory.
 JOURNAL = "epic.jsonl"
+
+#: The manifest an imported epic retains from its bundle or backup.
+MANIFEST = "manifest.json"
 
 #: What a line saying how one backup of the epic went is, in its own record.
 BACKED = "backed"
@@ -420,23 +427,40 @@ def _holds(at: Path, head: str) -> bool:
       False for a repository without it, and True otherwise -- a directory that is not one,
       or a machine with no git to ask, being a workspace with nothing to check.
     """
-
-    def git(*said: str) -> int:
-        try:
-            return subprocess.run(
-                ["git", "-C", str(at), *said],
-                capture_output=True,
-                timeout=20.0,
-                check=False,
-                stdin=subprocess.DEVNULL,
-            ).returncode
-        except (OSError, subprocess.SubprocessError):
-            return 0
-
     return (
-        git("cat-file", "-e", f"{head}^{{commit}}") == 0
-        or git("rev-parse", "--git-dir") != 0
+        _git_here(at, "cat-file", "-e", f"{head}^{{commit}}") == 0
+        or _git_here(at, "rev-parse", "--git-dir") != 0
     )
+
+
+#: What git is run with where it only looks at a repository on this machine: no transport
+#: allowed, an empty list that outranks whatever the repository configures, and no lazy fetch
+#: of what a partial clone left out -- either of which would send git to another machine for
+#: a look.
+_NOWHERE = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
+
+
+def _git_here(at: Path, *said: str) -> int:
+    """How `git -C at said...` ends, reaching no other machine (:data:`_NOWHERE`).
+
+    Args:
+      at: The repository, or a directory that may be one.
+      said: What git is told.
+
+    Returns:
+      Its status, or 0 where git could not be run.
+    """
+    try:
+        return subprocess.run(
+            ["git", "-C", str(at), *said],
+            capture_output=True,
+            timeout=20.0,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            env={**os.environ, **_NOWHERE},
+        ).returncode
+    except (OSError, subprocess.SubprocessError):
+        return 0
 
 
 def _hold(at: Path) -> int | None:
@@ -1418,11 +1442,13 @@ def records(epic: Path) -> list[Path]:
       order is what the lines themselves say.
     """
     at = journal(epic)
-    held = [at] if at.is_file() else []
+    held = [at] if at.is_file(follow_symlinks=False) else []
     # A directory that went while it was being read is the records that were read, the way
     # a record that cannot be read at all is an epic with nothing in it.
     with contextlib.suppress(OSError):
-        held += sorted(one for one in epic.glob(RECORDS) if one.is_file())
+        held += sorted(
+            one for one in epic.glob(RECORDS) if one.is_file(follow_symlinks=False)
+        )
     return held
 
 
@@ -1446,6 +1472,83 @@ def opened(epic: Path) -> dict[str, list[str]]:
     return held
 
 
+def checked_event_paths(
+    record: Path, said: Mapping[str, Any], flow: str = "", *, imported: bool
+) -> Session | None:
+    """Checks the paths in a record event.
+
+    Args:
+      record: The journal containing the event.
+      said: The decoded event.
+      flow: The flow that opened the session, when known.
+      imported: Whether the event came from a bundle or backup. A local backend's
+        session ID can be opaque.
+
+    Returns:
+      The session for an opened event, with an imported absolute home relocated
+      under the epic. None for any other event.
+
+    Raises:
+      ValueError: If a field cannot be used as the path the record says it is.
+    """
+    event = said.get("event")
+    if event not in ("opened", "called"):
+        return None
+
+    def invalid(field: str) -> ValueError:
+        value = said.get(field)
+        detail = reprlib.repr(value) if isinstance(value, str) else type(value).__name__
+        return ValueError(f"{record.name}: invalid {event}.{field} {detail}")
+
+    def text(field: str) -> str:
+        value = said.get(field)
+        if not isinstance(value, str) or not value:
+            raise invalid(field)
+        return value
+
+    def component(field: str) -> str:
+        value = text(field)
+        if value in {".", ".."} or any(mark in value for mark in "/\\\0*?["):
+            raise invalid(field)
+        return value
+
+    if event == "called":
+        if "epic" in said and not Path(component("epic")).match(RECORDS):
+            raise invalid("epic")
+        return None
+
+    home = said.get("where", "")
+    if not isinstance(home, str) or "\0" in home:
+        raise invalid("where")
+    path = Path(home)
+    # At the epic root a log could replace a record after validation.
+    if (
+        home
+        and not path.is_absolute()
+        and (
+            not path.parts
+            or ".." in path.parts
+            or path.parts[0] in {JOURNAL, CHATTED, RESUME}
+            or Path(path.parts[0]).match(RECORDS)
+        )
+    ):
+        raise invalid("where")
+    backend = component("backend")
+    return Session(
+        agent=str(said.get("agent") or ""),
+        backend=backend,
+        provider=str(said.get("provider") or LOCAL),
+        ident=component("session") if imported else text("session"),
+        name=component("name"),
+        at=str(said.get("at") or ""),
+        flow=flow,
+        parent=str(said.get("parent") or ""),
+        record=record.name,
+        where=f"{SESSIONS}/{backend}" if imported and path.is_absolute() else home,
+        harness=str(said.get("harness") or ""),
+    )
+
+
 def sessions(epic: Path) -> list[Session]:
     """Every session one epic opened, oldest first.
 
@@ -1462,8 +1565,15 @@ def sessions(epic: Path) -> list[Session]:
       where it was cut from one.
     """
     held: list[Session] = []
+    imported = (epic / MANIFEST).is_file(follow_symlinks=False)
     for at in records(epic):
         events = _events(at)
+        # Only the main journal is reopened here. Called flows belong to the original run.
+        local_from = _here(events) if at.name in (JOURNAL, CHATTED) else 0
+        if local_from:
+            imported = True
+        elif imported:
+            local_from = len(events)
         flow = next(
             (
                 str(one.get("flow") or "")
@@ -1472,30 +1582,11 @@ def sessions(epic: Path) -> list[Session]:
             ),
             "",
         )
-        for said in events:
-            if said.get("event") != "opened" or not said.get("session"):
-                continue
-            agent, backend = (
-                str(said.get("agent") or ""),
-                str(said.get("backend") or ""),
-            )
-            ident = str(said["session"])
-            provider = str(said.get("provider") or LOCAL)
-            held.append(
-                Session(
-                    agent=agent,
-                    backend=backend,
-                    provider=provider,
-                    ident=ident,
-                    name=str(said.get("name") or ""),
-                    at=str(said.get("at") or ""),
-                    flow=flow,
-                    parent=str(said.get("parent") or ""),
-                    record=at.name,
-                    where=str(said.get("where") or ""),
-                    harness=str(said.get("harness") or ""),
-                )
-            )
+        for index, said in enumerate(events):
+            with contextlib.suppress(ValueError):
+                one = checked_event_paths(at, said, flow, imported=index < local_from)
+                if one is not None:
+                    held.append(one)
     # By when each was opened rather than by which record it is in: the records are one run,
     # and a run happened in one order.
     return sorted(held, key=lambda one: one.at)
@@ -1741,13 +1832,14 @@ def tree(epic: Path) -> tuple[Called, ...]:
       in turn under `calls`. Two calls going at once are two of these, with times that
       overlap and a record apiece -- which is what tells them from one another.
     """
-    return _tree(epic, _events(epic / JOURNAL), JOURNAL, frozenset())
+    files = {at.name: at for at in records(epic)}
+    root = files.pop(JOURNAL, None)
+    return _tree(files, _events(root), frozenset()) if root is not None else ()
 
 
 def _tree(
-    epic: Path,
+    files: Mapping[str, Path],
     events: Sequence[dict[str, Any]],
-    record: str,
     walked: frozenset[str],
 ) -> tuple[Called, ...]:
     """What one record of an epic called, and what each of those called in turn.
@@ -1757,27 +1849,26 @@ def _tree(
     over is the whole of the walk paid for twice.
 
     Args:
-      epic: The epic's directory.
+      files: The regular child records in this epic, by name.
       events: What that record holds, already read.
-      record: The record, by its name inside that directory.
       walked: The records already read on the way here, so that an epic somebody wrote by
         hand into a ring is read once rather than forever.
 
     Returns:
       One apiece, in the order that record called them.
     """
-    walked = walked | {record}
     held: list[Called] = []
     for one in _calls(events):
-        if not one.record:
+        child = files.get(one.record)
+        if child is None:
             held.append(one)
             continue
-        said = _events(epic / one.record)
+        said = _events(child)
         held.append(
             one._replace(
                 calls=()
                 if one.record in walked
-                else _tree(epic, said, one.record, walked),
+                else _tree(files, said, walked | {one.record}),
                 how=_how(said),
             )
         )
@@ -1827,37 +1918,43 @@ def logs(epic: Path, session: Session) -> dict[str, Path]:
 
     Args:
       epic: The epic's directory.
-      session: The session.
+      session: The session decoded by :func:`sessions`.
 
     Returns:
       Each by where it is under :func:`where` -- the CLI's own layout, such as
       `projects/<dir>/<id>.jsonl` -- and nothing at all for a backend that logs none or a
       session whose logs have gone. For an epic written before sessions were kept, each link
-      that still leads somewhere, by the name the link is under.
+      that still leads somewhere, by the name the link is under. Sessions brought in by
+      an import can supply only files inside the epic. A session opened here afterwards
+      can use its local CLI home.
     """
-    at = where(epic, session)
+    home = where(epic, session)
+    at = home.resolve()
+    root = epic.resolve()
+
+    @cache
+    def local() -> bool:
+        if Path(session.where).is_absolute():
+            return True
+        if (epic / MANIFEST).is_file(follow_symlinks=False):
+            return False
+        record = journal(epic)
+        if record.is_file(follow_symlinks=False):
+            return not _here(_events(record))
+        return not record.exists(follow_symlinks=False)
+
+    if not at.is_relative_to(root) and not local():
+        return {}
+    if home == epic / SESSIONS / session.name:
+        patterns = ("*",)  # A link per log in the original layout.
+    else:
+        profile = backends.named(session.backend)
+        patterns = profile.logged(session.ident) if profile is not None else ()
     held: dict[str, Path] = {}
-    if at == epic / SESSIONS / session.name:
-        # An epic written before sessions were kept: a link per log, read through.
-        try:
-            found = sorted(at.iterdir())
-        except OSError:
-            return held
-        for link in found:
-            # `is_file` follows the link, and answers no for one that leads nowhere now.
-            with contextlib.suppress(OSError):
-                if link.is_file():
-                    held[link.name] = link.resolve()
-        return held
-    profile = backends.named(session.backend)
-    if profile is None:
-        return held
-    for pattern in profile.logged(session.ident):
-        try:
-            found = sorted(at.glob(pattern))
-        except (OSError, ValueError):
-            continue  # a directory that cannot be read is a session with no logs
-        for one in found:
-            if one.is_file():
-                held[one.relative_to(at).as_posix()] = one
+    for pattern in patterns:
+        with contextlib.suppress(OSError, ValueError):
+            for one in sorted(at.glob(pattern)):
+                source = one.resolve()
+                if (source.is_relative_to(root) or local()) and source.is_file():
+                    held[one.relative_to(at).as_posix()] = source
     return held

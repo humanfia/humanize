@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from hmz.coganchor import backends, settings
+from hmz import settings
+from hmz.coganchor import backends
 from hmz.coganchor.backends import Profile
 from hmz.model.accounts import AUTO, Asked, Model, Way
 
@@ -87,9 +88,25 @@ def test_takes(given: dict[str, object], effort: str, takes: bool) -> None:
     assert _profile(**given).takes(effort) is takes
 
 
-@pytest.mark.parametrize(("encodes", "spelled"), [(False, "abc"), (True, "YWJj")])
-def test_logged(encodes: bool, spelled: str) -> None:
-    assert _profile(encodes=encodes).logged("abc") == (f"logs/{spelled}.jsonl",)
+@pytest.mark.parametrize(
+    ("encodes", "ident"), [(False, r"run\[12]*?"), (True, r"team/run\[12]*?")]
+)
+def test_logged_matches_only_the_sessions_filename(
+    encodes: bool, ident: str, tmp_path: Path
+) -> None:
+    spelled = (
+        base64.urlsafe_b64encode(ident.encode()).decode().rstrip("=")
+        if encodes
+        else ident
+    )
+    log = tmp_path / "logs" / f"{spelled}.jsonl"
+    log.parent.mkdir()
+    log.touch()
+    (log.parent / r"run\1-other.jsonl").touch()
+
+    (pattern,) = _profile(encodes=encodes).logged(ident)
+
+    assert list(tmp_path.glob(pattern)) == [log]
 
 
 def test_mcode_names_a_session_in_base64() -> None:
@@ -319,6 +336,12 @@ def test_reachable_refuses_a_region_that_is_not_a_label() -> None:
     ("said", "status", "fault"),
     [
         ((), 126, "missing"),
+        # A fence bubblewrap left capabilities in is the machine's sandbox.
+        (
+            ("coganchor cog: bubblewrap did not drop the fence's capabilities",),
+            126,
+            "sandboxed",
+        ),
         ((), 127, "missing"),
         ((), -9, "killed"),
         ((), 137, "killed"),

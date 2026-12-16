@@ -11,7 +11,7 @@ shelved in the turn's own directory, first on its PATH (`coganchor(1)`, `--cli`)
 turn runs; what it runs is `coganchor internal cli`, which carries the words it was run with to
 the cog, and the cog to this process (:mod:`hmz.coganchor.agents.callbacks`), and carries back
 what to print and what to exit with. The parsing happens in this process too, in
-:meth:`~hmz.coganchor.faking.ReflectiveTool.run`, with :mod:`argparse` and a parser built from
+:meth:`~hmz.model.reflective.ReflectiveTool.run`, with :mod:`argparse` and a parser built from
 the pydantic models the flow declared, so that `--help`, a misspelt flag and a missing argument
 are answered exactly as a real program's would be -- usage on stderr and status 2 -- and the
 call itself is the flow's function, running in the flow's process with the flow's variables,
@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from hmz.coganchor.faking import ReflectiveTool
+    from hmz.model.reflective import ReflectiveTool
 
 __all__ = ["Shelf"]
 
