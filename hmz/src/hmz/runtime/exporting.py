@@ -193,7 +193,7 @@ def bundle(
                 ran,
                 transcript,
                 lambda name, source, struck: _copies(
-                    writing, f"{epic.name}/{name}", source, struck
+                    writing, f"{epic.name}/{name}", source, struck, landed.parent
                 ),
                 lambda name, data: _puts(writing, f"{epic.name}/{name}", data),
             )
@@ -717,7 +717,11 @@ def _files(epic: Path) -> Iterator[tuple[str, Path]]:
 
 
 def _copies(
-    writing: tarfile.TarFile, name: str, source: Path, struck: Sequence[str]
+    writing: tarfile.TarFile,
+    name: str,
+    source: Path,
+    struck: Sequence[str],
+    spill: Path,
 ) -> bool:
     """Puts one file in the archive with every credential in it taken out.
 
@@ -730,21 +734,34 @@ def _copies(
       name: What to call it inside it.
       source: The file to read.
       struck: The values to strike out as well as the patterns.
+      spill: Where it spills to: the directory the archive is written in.
 
     Returns:
       Whether it went in. A file that went while it was being read is a bundle without it,
       and what the manifest says the bundle holds is what actually went in it.
+
+    Raises:
+      OSError: If what it spills to could not be written: a bundle without a file it could
+        read is no bundle of the run.
     """
-    with tempfile.SpooledTemporaryFile(max_size=_SPOOL) as holder:
+    with tempfile.SpooledTemporaryFile(max_size=_SPOOL, dir=os.fspath(spill)) as holder:
         size = 0
         try:
-            with source.open("r", encoding="utf-8", errors="replace") as reading:
-                for line in reading:
-                    said = plain(line, struck).encode("utf-8")
-                    holder.write(said)
-                    size += len(said)
+            reading = source.open("r", encoding="utf-8", errors="replace")
         except OSError:
             return False
+        with reading:
+            lines = iter(reading)
+            while True:
+                try:
+                    line = next(lines, None)
+                except OSError:
+                    return False
+                if line is None:
+                    break
+                said = plain(line, struck).encode("utf-8")
+                holder.write(said)
+                size += len(said)
         holder.seek(0)
         writing.addfile(_about(name, size), holder)
     return True

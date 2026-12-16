@@ -31,13 +31,12 @@ import posixpath
 import queue
 import select
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self, cast
 
 import pyte
@@ -1987,17 +1986,27 @@ async def _outside(host: App[Any], desk: Desk, path: str) -> None:
         desk.reach.say(f"hmz: {why}", "red")
 
 
+#: Where in the cache directory a file opened in the user's own editor is copied to, in a
+#: directory of its own until the editor closes.
+_EDITS = "edits"
+
+
 async def _edits_outside(host: App[Any], desk: Desk, path: str) -> None:
+    from hmz.places import cache, scratch
+
     say = desk.reach.say
     read = await _read(desk, path, cap=sys.maxsize)
     editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
-    with tempfile.TemporaryDirectory(prefix="hmz.") as kept:
-        copy = Path(kept) / (posixpath.basename(path) or "file")
+    kept = scratch(cache() / _EDITS)
+    try:
+        copy = kept / (posixpath.basename(path) or "file")
         copy.write_bytes(read.data)
         with handed_over(cast("App[None]", host)):
             # Waited on where it stands, as a shell is: the terminal is the editor's now.
             subprocess.call([*shlex.split(editor), str(copy)])  # noqa: ASYNC221
         after = copy.read_bytes()
+    finally:
+        shutil.rmtree(kept, ignore_errors=True)
     if after == read.data:
         return
     etag: str | None = read.etag

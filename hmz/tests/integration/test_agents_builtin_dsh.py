@@ -513,6 +513,22 @@ def test_a_fenced_agent_is_pinned_at_full_access_whatever_preset_its_home_picks(
     assert (dsh_home / "settings.yaml").read_text() == settings
 
 
+def test_a_fenced_runtime_loads_and_unpacks_only_in_its_agents_own_directories(
+    made: Callable[..., DshAgent],
+    runtime: _Runtime,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fence, "enforceable", fenceable)
+    agent = made(fence=Fence(online=False))
+
+    _turn(agent.new(tmp_path))
+
+    (harness,) = runtime.harnesses
+    assert harness.made["env"]["PKG_NATIVE_CACHE_PATH"] == str(agent.unpacked())
+    assert Path(_option(harness.launch, "--patch")).is_relative_to(agent.given())
+
+
 def test_an_agent_no_fence_holds_keeps_its_homes_own_preset(
     made: Callable[..., DshAgent], runtime: _Runtime, tmp_path: Path
 ) -> None:

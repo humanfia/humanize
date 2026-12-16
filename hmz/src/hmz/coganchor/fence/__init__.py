@@ -521,6 +521,9 @@ class Fence:
         anywhere.
       requested: The writes the rules asked for, including a writable workdir.
       private: Private paths on this machine in addition to the controller's own stores.
+      stage: Where a supervisor keeps copies of the program's credentials that it answers
+        reads with, on this machine alone: a directory of the agent's own that no other
+        agent's fence reaches, granted to write as the scratch is -- or "" for the scratch.
       listen: TCP ports the program may bind while `online` is False: the one exact port a
         CLI that serves itself to its driver over loopback was told to listen on, never 0 and
         never a range. Binding is not a way out -- what is inside still connects to nothing
@@ -541,6 +544,7 @@ class Fence:
     listen: tuple[int, ...] = ()
     requested: tuple[str, ...] = ()
     private: tuple[str, ...] = ()
+    stage: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "requested", _normal(self.requested))
@@ -567,6 +571,8 @@ class Fence:
             drawn.append((_anchored(path), str(access)))
         object.__setattr__(self, "drawn", tuple(drawn))
         object.__setattr__(self, "listen", tuple(dict.fromkeys(self.listen)))
+        if self.stage and not Path(self.stage).is_absolute():
+            raise ValueError("a fence's stage is an absolute path, or empty")
 
     @classmethod
     def of(
@@ -1014,7 +1020,7 @@ class Fence:
     def dumps(self) -> str:
         """This fence as JSON, which is the fence object a turn is held to."""
         fields = dataclasses.asdict(self)
-        for name in ("requested", "private"):
+        for name in ("requested", "private", "stage"):
             if not fields[name]:
                 del fields[name]
         return json.dumps(fields, separators=(",", ":"))
@@ -1066,8 +1072,9 @@ class Fence:
         )
         if not isinstance(held.get("online", True), bool):
             raise ValueError("a fence's online is true or false")  # noqa: TRY004
-        if not isinstance(held.get("tmp", ""), str):
-            raise ValueError("a fence's tmp is a path")  # noqa: TRY004
+        for name in ("tmp", "stage"):
+            if not isinstance(held.get(name, ""), str):
+                raise ValueError(f"a fence's {name} is a path")  # noqa: TRY004
         return cls(**held)
 
 

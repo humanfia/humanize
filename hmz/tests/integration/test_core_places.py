@@ -1,12 +1,23 @@
-"""Where Humanize keeps its files: the user's base directories, and what a release left behind."""
+"""Where Humanize keeps its files.
+
+The user's base directories, the directories it makes for one use of its own, and what a
+release left behind.
+"""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
 import hmz.places
+from hmz.flows import Agent, AgentCollection, FlowContext, flow
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from hmz.rpc import Call
 
 #: Each of Humanize's directories, by the variable naming its base and the base otherwise.
 BASES = {
@@ -80,8 +91,141 @@ def test_the_machine_directory_is_hmz_in_the_runtime_directory_or_the_temporary_
 
 
 def test_a_scratch_directory_is_hmz_dot_something_and_private(tmp_path: Path) -> None:
-    made = hmz.places.scratch(tmp_path)
+    made = hmz.places.scratch(tmp_path / "kind")
 
-    assert made.parent == tmp_path
+    assert made.parent == tmp_path / "kind"
     assert made.name.startswith("hmz.")
-    assert made.stat().st_mode & 0o777 == 0o700
+    for one in (made, made.parent):
+        assert one.stat().st_mode & 0o777 == 0o700
+
+
+def test_where_a_private_daemon_keeps_its_home_and_its_machine_directory() -> None:
+    # Its home in `sdk/` of the user's cache directory, its machine directory in `sdk/` of the
+    # user's machine directory, its temporary directory where the process's own is, and the
+    # user's machine directory among what its fences keep out; nothing of it is left once it
+    # closes.
+    import tempfile
+
+    from hmz.sdk.private import Fakes
+
+    cache, mine = hmz.places.cache(), hmz.places.machine()
+    temporary = Path(tempfile.gettempdir())
+    fakes = Fakes()
+    client = fakes.client()
+    try:
+        home = hmz.places.config().parent
+        machine = hmz.places.machine()
+        held = Path(tempfile.gettempdir())
+        roots = set(hmz.places.private_roots())
+
+        assert home.parent == cache / "sdk"
+        assert machine.parent == mine / "sdk"
+        assert held.parent == temporary
+        assert {
+            ("config", home / "config"),
+            ("machine", machine),
+            ("machine", mine),
+        } <= roots
+    finally:
+        client.close()
+        fakes.close()
+    assert not any(one.exists() for one in (home, machine, held))
+    assert hmz.places.machine() == mine
+
+
+def test_a_private_daemon_not_placed_leaves_nothing_and_the_next_is() -> None:
+    from hmz.sdk.private import Fakes
+
+    config, cache, mine = hmz.places.config(), hmz.places.cache(), hmz.places.machine()
+    # In the way of its machine directory, which is made once its home is.
+    (mine / "sdk").touch()
+    with pytest.raises(FileExistsError):
+        Fakes().client()
+    assert list((cache / "sdk").iterdir()) == []
+    assert hmz.places.config() == config
+
+    (mine / "sdk").unlink()
+    fakes = Fakes()
+    client = fakes.client()
+    try:
+        assert hmz.places.config().parent.parent == cache / "sdk"
+        assert hmz.places.machine().parent == mine / "sdk"
+    finally:
+        client.close()
+        fakes.close()
+
+
+class _Solo(AgentCollection):
+    coder: Agent
+
+
+@flow(agents=_Solo, resumable=True)
+async def _stores(task: str, *, agents: _Solo, ctx: FlowContext) -> None:
+    """Stores a session in its state, and carries it on from there."""
+    coder = agents["coder"]
+    session = await coder.spawn()
+    await coder.run(task, session=session)
+    state = ctx.state
+    assert state is not None
+    state["kept"] = session
+    await coder.run(task, session=state["kept"])
+
+
+def _stored() -> Path:
+    """Where a run with no journal keeps a session its flow stored in its state."""
+    import asyncio
+
+    from hmz.runtime.flowing.fakes import FakeAgentDriver, run_fake
+
+    coder = FakeAgentDriver(reply="ok")
+    asyncio.run(run_fake(_stores, "remember", agents={"coder": coder}))
+    _, carried = coder.sessions
+    assert carried.carried_on is not None
+    return carried.carried_on.at
+
+
+class _Peer:
+    """A session as a file handle is held by one, until it closes."""
+
+    def __init__(self) -> None:
+        self.closed = False
+        self._closing: list[Callable[[], None]] = []
+
+    def closing(self, told: Callable[[], None]) -> None:
+        self._closing.append(told)
+
+    def close(self) -> None:
+        self.closed = True
+        for told in self._closing:
+            told()
+
+
+def _sent() -> Path:
+    """Where the bytes a client sends the daemon through a file handle are held."""
+    import shutil
+    from types import SimpleNamespace
+
+    from hmz.daemon.api.files import METHODS, taken
+
+    peer = _Peer()
+    create = SimpleNamespace(peer=peer, params={"name": "e.hmzepic", "size": 0})
+    handle = METHODS["files.create"](cast("Call", create))["handle"]
+    _, at = taken(cast("Call", SimpleNamespace(peer=peer)), handle)
+    # Taken away by the method the bytes were taken for, once it is done with them.
+    shutil.rmtree(at.parent)
+    peer.close()
+    return at
+
+
+@pytest.mark.parametrize(
+    ("made", "under"),
+    [
+        (_stored, lambda: hmz.places.state() / "sessions"),
+        (_sent, lambda: hmz.places.cache() / "files"),
+    ],
+    ids=["a-session-a-flow-stored", "a-file-sent-to-the-daemon"],
+)
+def test_what_humanize_copies_for_its_own_use_is_in_its_own_directories(
+    made: Callable[[], Path], under: Callable[[], Path]
+) -> None:
+    assert made().is_relative_to(under())

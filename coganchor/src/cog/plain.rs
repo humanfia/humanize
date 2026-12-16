@@ -24,6 +24,7 @@
 //! cannot be put up, 127 where the program cannot be run.
 
 use std::ffi::OsString;
+use std::path::PathBuf;
 
 use crate::cli::{CogArgs, CogMode};
 use crate::exit;
@@ -39,6 +40,8 @@ pub struct Plain {
     pub maps: Vec<(String, String)>,
     /// `--redirect FROM=TO`: what is answered with the file itself, always.
     pub redirects: Vec<(String, String)>,
+    /// `--stage DIR`: where copies of what `--map` answers are kept, walled in by nothing.
+    pub stage: Option<PathBuf>,
     pub command: Vec<OsString>,
 }
 
@@ -72,8 +75,8 @@ impl Plain {
             || !args.target_paths.is_empty();
         if held_elsewhere {
             return Err(usage(
-                "a plain cog runs its program here as it is: it takes --fence, --sandbox, --map \
-                 and --redirect alone"
+                "a plain cog runs its program here as it is: it takes --fence, --sandbox, --map, \
+                 --redirect and --stage alone"
                     .into(),
             ));
         }
@@ -88,6 +91,15 @@ impl Plain {
         }
         let maps = pairs("map", &args.maps).map_err(usage)?;
         let redirects = pairs("redirect", &args.redirects).map_err(usage)?;
+        let stage = match args.stage.as_deref() {
+            None => None,
+            Some(stage) if stage.starts_with('/') => Some(PathBuf::from(stage)),
+            Some(stage) => {
+                return Err(usage(format!(
+                    "unsupported stage '{stage}'; expected an absolute path"
+                )));
+            }
+        };
         // An open fence holds nothing, so it needs nothing to put it up: it is as none.
         let fence = args
             .fence
@@ -101,6 +113,7 @@ impl Plain {
             sandbox: Sandbox::of(args.sandbox.as_deref()),
             maps,
             redirects,
+            stage,
             command,
         })
     }
@@ -111,14 +124,17 @@ impl Plain {
     }
 
     /// The command line of a plain cog answering this one's paths alone, around the same
-    /// program: what is run inside a wall bubblewrap puts up.
-    pub fn answering(&self, me: OsString) -> Vec<OsString> {
+    /// program, keeping the copies it answers reads with in `stage`: what is run inside a wall
+    /// bubblewrap puts up, told where they go rather than left to choose as a cog walled in by
+    /// nothing chooses.
+    pub fn answering(&self, me: OsString, stage: &str) -> Vec<OsString> {
         let mut line: Vec<OsString> = vec![me, "cog".into(), "--plain".into()];
         for (key, held) in [("map", &self.maps), ("redirect", &self.redirects)] {
             for (named, instead) in held {
                 line.push(format!("--{key}={named}={instead}").into());
             }
         }
+        line.push(format!("--stage={stage}").into());
         line.push("--".into());
         line.extend(self.command.iter().cloned());
         line
@@ -150,6 +166,9 @@ pub fn args_of(mode: &CogMode) -> Result<CogArgs, String> {
     }
     words.extend(mode.maps.iter().map(|map| format!("--map={map}")));
     words.extend(mode.redirects.iter().map(|one| format!("--redirect={one}")));
+    if let Some(stage) = &mode.stage {
+        words.push(format!("--stage={stage}"));
+    }
     crate::cog::options::parsed(&words, &mode.command)
 }
 
@@ -285,7 +304,6 @@ fn answered(_: &Plain, seat: &Seat) -> Ended {
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 fn answered(plain: &Plain, seat: &Seat) -> Ended {
-    use std::path::PathBuf;
     use std::sync::Arc;
 
     use crate::cog::lending;
@@ -311,7 +329,25 @@ fn answered(plain: &Plain, seat: &Seat) -> Ended {
                     return Ended::Code(exit::FAILED);
                 }
             };
-            return fenced(&fence, Sandbox::Bwrap, &plain.answering(me), seat);
+            // Its copies kept where the fence keeps them, or else in the scratch the wall
+            // gives the program, as Landlock's walls keep them: made here, to be named.
+            let scratch = match crate::fence::wrap::Scratch::of(&fence) {
+                Ok(scratch) => scratch,
+                Err(why) => {
+                    said(seat, &format!("coganchor cog: {why}"));
+                    return Ended::Code(exit::UNFENCED);
+                }
+            };
+            let fence = Fence {
+                tmp: scratch.path.clone(),
+                ..fence
+            };
+            let stage = if fence.stage.is_empty() {
+                &fence.tmp
+            } else {
+                &fence.stage
+            };
+            return fenced(&fence, Sandbox::Bwrap, &plain.answering(me, stage), seat);
         }
         Some(Err(why)) => {
             said(seat, &format!("coganchor cog: {why}"));
@@ -389,6 +425,7 @@ fn answered(plain: &Plain, seat: &Seat) -> Ended {
         writes: true,
         fence: None,
         walls,
+        stage: plain.stage.clone(),
     };
     match Supervisor::here(launch, Arc::new(router), options).run() {
         Ok(status) => Ended::Code(status),
@@ -525,13 +562,14 @@ mod tests {
         assert_eq!(plain.command, ["claude", "--print"]);
         assert!(plain.fence.is_none() && plain.answers());
         assert_eq!(
-            plain.answering("/bin/coganchor".into()),
+            plain.answering("/bin/coganchor".into(), "/s"),
             [
                 "/bin/coganchor",
                 "cog",
                 "--plain",
                 "--map=/h/creds=/p/creds",
                 "--redirect=/h/s=/r/s=x",
+                "--stage=/s",
                 "--",
                 "claude",
                 "--print",

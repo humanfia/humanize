@@ -188,7 +188,10 @@ fn supervise(_: &AnchorConfig, _: Arc<RemoteClient>, _: &Seat) -> anyhow::Result
 fn supervise(config: &AnchorConfig, client: Arc<RemoteClient>, seat: &Seat) -> anyhow::Result<i32> {
     use crate::cog::homes;
 
-    let home = config.home.as_ref().map(homes::build).transpose()?;
+    let home = match &config.home {
+        Some(spec) => Some(homes::build(spec, homes::homing()?)?),
+        None => None,
+    };
     let ran = supervised::supervised(config, home.as_ref(), client, seat);
     if let Some(home) = home
         && let Err(why) = home.drop_home()
@@ -409,6 +412,7 @@ mod supervised {
             writes: walls.as_ref().is_none_or(|walls| walls.writes),
             fence: walls.as_ref().map(|walls| walls.told.clone()),
             walls,
+            stage: None,
         };
         tracing::info!(
             "running {} against {}",

@@ -297,12 +297,118 @@ pub struct Home {
     /// The names of `linked` that were links into `keeps`.
     held: Vec<OsString>,
     options: Options,
+    /// The directory it was built in, held while it is and taken away as it goes
+    /// ([`Homing`]); `None` for one built where its caller said.
+    homed: Option<Homing>,
 }
 
-/// Builds `virtual_home` under this machine's temporary directory, for a process started with
-/// this process's environment.
-pub fn build(virtual_home: &Virtual) -> io::Result<Home> {
-    build_with(virtual_home, &environment(), Options::default())
+/// Builds `virtual_home` for a process started with this process's environment, in `homing`
+/// ([`homing`]): a supervised turn's, which is held to no fence (`refused`), so that what is
+/// copied into it and written back out of it is the user's own to read and write.
+pub fn build(virtual_home: &Virtual, homing: Homing) -> io::Result<Home> {
+    let options = Options {
+        under: Some(homing.dir.clone()),
+        ..Options::default()
+    };
+    let mut home = build_with(virtual_home, &environment(), options)?;
+    home.homed = Some(homing);
+    Ok(home)
+}
+
+/// A directory a home is built in: `hmz.<8>` in `homes` of this machine's directory, `0700`,
+/// which no fence reaches, locked for as long as this is held, as `homes.homing` makes one for
+/// an agent of this machine's; taken away, with all in it, as this is dropped.
+pub struct Homing {
+    dir: PathBuf,
+    /// Its lock, which a sweep finds taken.
+    lock: fs::File,
+}
+
+impl Drop for Homing {
+    fn drop(&mut self) {
+        // Before its lock goes, with the rest of it.
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// How long a directory of homes is left alone before a sweep may take it as one left behind:
+/// its maker locks it as soon as it is made, so this only covers the moment between the two
+/// (`homes._SWEPT_AFTER`).
+const SWEPT_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Makes a [`Homing`]; those whose maker went without taking theirs away -- killed, or
+/// crashed -- swept away first, as `homes.homing` sweeps them.
+pub fn homing() -> io::Result<Homing> {
+    homing_in(&crate::transport::road::machine()?.join("homes"))
+}
+
+/// [`homing`], in `root`.
+fn homing_in(root: &Path) -> io::Result<Homing> {
+    match fs::DirBuilder::new().mode(0o700).create(root) {
+        Err(why) if why.kind() != io::ErrorKind::AlreadyExists => return Err(why),
+        _ => {}
+    }
+    swept(root);
+    let made = realpath(&mkdtemp(Some(root))?);
+    let lock = fs::File::open(&made).inspect_err(|_| {
+        let _ = fs::remove_dir(&made);
+    })?;
+    let homing = Homing { dir: made, lock };
+    locked(&homing.lock)?;
+    Ok(homing)
+}
+
+/// Takes the lock on a directory `held` opens, never waiting.
+fn locked(held: &fs::File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: `flock` on a descriptor `held` owns, never waiting.
+    if unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Takes away each directory of homes in `root` its maker left behind (`homes._swept`): one
+/// named as [`mkdtemp`] names them, held through no link, old enough that no maker can still
+/// be about to lock it -- told before its lock is tried, since a lock tried on one just made
+/// would fail its maker's, and again under the lock -- and found unlocked; the lock held until
+/// it is gone.
+fn swept(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !homed(&entry.file_name()) {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(held) = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(&path)
+        else {
+            continue;
+        };
+        let old = || {
+            held.metadata()
+                .and_then(|seen| seen.modified())
+                .ok()
+                .and_then(|when| when.elapsed().ok())
+                .is_some_and(|age| age > SWEPT_AFTER)
+        };
+        if old() && locked(&held).is_ok() && old() {
+            let _ = fs::remove_dir_all(&path);
+        }
+    }
+}
+
+/// Whether `name` is one [`mkdtemp`] makes, a virtual home's or a directory of homes': `hmz.`
+/// and eight of [`CHARACTERS`] (`homes._HOMED`).
+fn homed(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .and_then(|name| name.strip_prefix("hmz."))
+        .is_some_and(|rest| rest.len() == 8 && rest.bytes().all(|one| CHARACTERS.contains(&one)))
 }
 
 /// This process's environment, as Python's `os.environ` holds it (what is not UTF-8 left out).
@@ -388,12 +494,15 @@ pub fn build_with(
         keeps: (!spec.keeps.is_empty()).then(|| paths::pure(&spec.keeps)),
         held,
         options,
+        homed: None,
     })
 }
 
+/// What may follow `hmz.` in a name [`mkdtemp`] picks, as `tempfile.mkdtemp` picks them.
+const CHARACTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
+
 /// `tempfile.mkdtemp(prefix="hmz.", dir=under)`: a directory of its own, `0700`.
 fn mkdtemp(under: Option<&Path>) -> io::Result<PathBuf> {
-    const CHARACTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
     let under = match under {
         Some(one) => one.to_path_buf(),
         None => std::env::temp_dir(),
@@ -657,6 +766,7 @@ impl Home {
         if let Err(why) = fs::remove_dir_all(&self.dir) {
             tracing::warn!("could not remove {}: {why}", self.dir.display());
         }
+        // And the directory it was built in goes with `homed`.
         Ok(())
     }
 
@@ -757,4 +867,63 @@ fn writes(at: &Path, reading: &mut dyn Read, mode: u32) -> io::Result<()> {
         let _ = fs::remove_file(&beside);
     }
     written
+}
+
+#[cfg(test)]
+mod tests {
+    /// A directory of homes its maker left behind is swept as a later one is made; one its
+    /// maker still holds, one just made, one of another name, and a link are not.
+    #[test]
+    fn a_directory_of_homes_left_behind_is_swept_and_nothing_else_is() {
+        let root = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let live = super::homing_in(root.path()).unwrap();
+        let at = |name: &str| root.path().join(name);
+        let (left, young, alien, linked) = (
+            at("hmz.k1ll3d00"),
+            at("hmz.y0ung000"),
+            at("hmz.n0t-ours"),
+            at("hmz.l1nk0000"),
+        );
+        for one in [&left, &young, &alien] {
+            std::fs::create_dir(one).unwrap();
+        }
+        std::os::unix::fs::symlink(elsewhere.path(), &linked).unwrap();
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for one in [&live.dir, &left, &alien, elsewhere.path()] {
+            std::fs::File::open(one)
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+        }
+        let made = super::homing_in(root.path()).unwrap();
+        assert!(!left.exists());
+        for kept in [&live.dir, &young, &alien, &linked, elsewhere.path()] {
+            assert!(
+                std::fs::symlink_metadata(kept).is_ok(),
+                "{} was swept",
+                kept.display()
+            );
+        }
+        assert!(made.dir.starts_with(super::realpath(root.path())));
+    }
+
+    /// A home that cannot be built takes the directory made for it away with it.
+    #[test]
+    fn a_home_that_cannot_be_built_leaves_no_directory_behind() {
+        let user = tempfile::tempdir().unwrap();
+        let _held = crate::fence::seat::hold(
+            Some(vec![("HOME".into(), user.path().as_os_str().to_owned())]),
+            None,
+        );
+        let root = user.path().join("homes");
+        let spec = super::Virtual {
+            variable: "X".into(),
+            default: ".x".into(),
+            merges: vec![("no merger's".into(), "{}".into())],
+            ..super::Virtual::default()
+        };
+        assert!(super::build(&spec, super::homing_in(&root).unwrap()).is_err());
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+    }
 }

@@ -27,11 +27,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import secrets
-import tempfile
 import time
 import webbrowser
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 from weakref import WeakKeyDictionary
 
@@ -65,6 +63,7 @@ from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
 
     from textual import events
     from textual.app import App, ComposeResult
@@ -95,8 +94,12 @@ _FAILS = (LookupError, OSError, RuntimeError, ValueError)
 #: What a row of a face is known by, before its hash.
 _FACE = "\x1fface:"
 
-#: The directory faces are written to, to be opened in the browser: one this process made in
-#: the system's temporary directory, its user's alone, as it first wrote a face.
+#: Where in the cache directory the faces of each process are written, to be opened in the
+#: browser.
+_FACES = "faces"
+
+#: The directory faces are written to: one this process made in `faces/` of the cache
+#: directory, its user's alone, as it first wrote a face.
 _faces: Path | None = None
 
 
@@ -106,10 +109,12 @@ def _face_file(html: str) -> Path:
     No more than hexadecimal is ever put in the path, whatever the host said, and the
     directory is this process's own, so that nobody else's file is written through.
     """
+    from hmz.places import cache, scratch
+
     global _faces  # noqa: PLW0603 -- one directory a process, made once
-    temporary = Path(tempfile.gettempdir())
-    if _faces is None or _faces.parent != temporary or not _faces.is_dir():
-        _faces = Path(tempfile.mkdtemp(prefix="hmz.", dir=temporary))
+    held = cache() / _FACES
+    if _faces is None or _faces.parent != held or not _faces.is_dir():
+        _faces = scratch(held)
     at = _faces / f"{hashlib.sha256(html.encode()).hexdigest()}.html"
     at.write_text(html, encoding="utf-8")
     return at

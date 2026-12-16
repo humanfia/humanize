@@ -350,7 +350,7 @@ impl Scratch {
     }
 
     /// The fence's own, or a fresh `hmz.XXXXXX` under the temporary directory.
-    fn of(fence: &Fence) -> Result<Scratch, String> {
+    pub(crate) fn of(fence: &Fence) -> Result<Scratch, String> {
         if !fence.tmp.is_empty() {
             return Ok(Scratch {
                 path: fence.tmp.clone(),

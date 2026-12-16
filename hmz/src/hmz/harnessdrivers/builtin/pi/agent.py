@@ -638,11 +638,13 @@ class PiSession(StreamSessionBase):
         """The extension registering the flow's callbacks, written for the process to start.
 
         In a directory of this session's own, removed with it: the bridge's argv is written
-        into it, so that nothing but the file pi is told to load says what to run.
+        into it, so that nothing but the file pi is told to load says what to run. Made among
+        what is given the agent's CLI to load (`AgentBase.given`), which only this agent's
+        processes read and none of them changes.
         """
         if self._extending is None:
             self._extending = tempfile.TemporaryDirectory(
-                prefix="hmz.", ignore_cleanup_errors=True
+                prefix="hmz.", dir=self._agent.given(), ignore_cleanup_errors=True
             )
         at = Path(self._extending.name) / "tools.cjs"
         at.write_text(

@@ -8,7 +8,6 @@ it; the epic view lists the face and opens it in a browser, which is stood in fo
 from __future__ import annotations
 
 import shutil
-import tempfile
 import webbrowser
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -18,6 +17,7 @@ from urllib.request import url2pathname
 import pytest
 from textual.widgets import OptionList
 
+from hmz.places import cache
 from hmz.tui import Humanize
 from hmz.tui.pick import Acts
 from hmz.tui.views import _rows
@@ -178,12 +178,13 @@ async def test_a_face_is_listed_on_details_and_opened_in_the_browser(
 def _read_and_removed(url: str) -> str:
     """What the face at a `file:` URL holds, after checking where it lies and removing it.
 
-    It lies in a directory of this process's own under the temporary directory, which goes.
+    It lies in a directory of this process's own in `faces/` of the cache directory, which
+    goes.
     """
     written = Path(url2pathname(urlsplit(url).path))
     try:
         assert written.parent.name.startswith("hmz.")
-        assert written.parent.parent.resolve() == Path(tempfile.gettempdir()).resolve()
+        assert written.parent.parent.resolve() == (cache() / "faces").resolve()
         return written.read_text(encoding="utf-8")
     finally:
         shutil.rmtree(written.parent, ignore_errors=True)

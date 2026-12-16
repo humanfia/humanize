@@ -427,23 +427,40 @@ def _holds(at: Path, head: str) -> bool:
       False for a repository without it, and True otherwise -- a directory that is not one,
       or a machine with no git to ask, being a workspace with nothing to check.
     """
-
-    def git(*said: str) -> int:
-        try:
-            return subprocess.run(
-                ["git", "-C", str(at), *said],
-                capture_output=True,
-                timeout=20.0,
-                check=False,
-                stdin=subprocess.DEVNULL,
-            ).returncode
-        except (OSError, subprocess.SubprocessError):
-            return 0
-
     return (
-        git("cat-file", "-e", f"{head}^{{commit}}") == 0
-        or git("rev-parse", "--git-dir") != 0
+        _git_here(at, "cat-file", "-e", f"{head}^{{commit}}") == 0
+        or _git_here(at, "rev-parse", "--git-dir") != 0
     )
+
+
+#: What git is run with where it only looks at a repository on this machine: no transport
+#: allowed, an empty list that outranks whatever the repository configures, and no lazy fetch
+#: of what a partial clone left out -- either of which would send git to another machine for
+#: a look.
+_NOWHERE = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
+
+
+def _git_here(at: Path, *said: str) -> int:
+    """How `git -C at said...` ends, reaching no other machine (:data:`_NOWHERE`).
+
+    Args:
+      at: The repository, or a directory that may be one.
+      said: What git is told.
+
+    Returns:
+      Its status, or 0 where git could not be run.
+    """
+    try:
+        return subprocess.run(
+            ["git", "-C", str(at), *said],
+            capture_output=True,
+            timeout=20.0,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            env={**os.environ, **_NOWHERE},
+        ).returncode
+    except (OSError, subprocess.SubprocessError):
+        return 0
 
 
 def _hold(at: Path) -> int | None:

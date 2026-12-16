@@ -84,6 +84,9 @@ pub struct Options {
     pub writes: bool,
     /// The fence's walls, put up in the child.
     pub walls: Option<Walls>,
+    /// Where staged copies are kept where there are no walls: the directory a caller names
+    /// (`cog --plain --stage`), or `None` for `staged` of this machine's directory.
+    pub stage: Option<PathBuf>,
     /// The fence's `EXEC` rules, sent with every remote command.
     pub fence: Option<serde_json::Value>,
 }
@@ -544,14 +547,20 @@ impl Running {
             router: sup.router,
             shadow: sup.shadow,
             net: sup.net,
-            // A staged copy is read where the walls let the agent read: in its scratch, as the
-            // walls hold it.
-            dispatcher: match &sup.options.walls {
-                Some(walls) => Dispatcher::staging_under(
-                    crate::beneath::Root::held(walls.scratch.try_clone()?, &walls.tmp).ok(),
-                ),
-                None => Dispatcher::new(),
-            },
+            // A staged copy is read where the walls let the agent read: where the fence keeps
+            // its copies, or in its scratch, as the walls hold it. Walled in by nothing, it is
+            // kept where no fence reaches: where the caller says, or this machine's directory.
+            dispatcher: Dispatcher::staging_under(match &sup.options.walls {
+                Some(walls) => {
+                    crate::beneath::Root::held(walls.staged.try_clone()?, &walls.stage).ok()
+                }
+                None => match &sup.options.stage {
+                    Some(stage) => crate::beneath::unlinked(stage, &|_, _| false)
+                        .and_then(|held| crate::beneath::Root::held(held, stage))
+                        .ok(),
+                    None => crate::cog::staging::machine(),
+                },
+            }),
             options: sup.options,
             tracees: HashMap::new(),
             done,

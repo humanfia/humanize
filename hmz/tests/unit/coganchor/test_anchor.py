@@ -75,6 +75,10 @@ CUT = Fence(write=("/w",), drawn=(("/", "read"), (".", "write")), online=False)
         ({"fence": PATH_BY_PATH}, "drawn path by path"),
         ({"fence": LEVELLED, "harness": "ssh://box"}, "cannot hold a harness"),
         ({"fence": CUT, "net": "remote"}, "past it"),
+        (
+            {"fence": LEVELLED, "home": Virtual(variable="X", default=".x")},
+            "--home and --fence",
+        ),
     ],
 )
 def test_what_the_command_line_refuses_the_settings_refuse(
@@ -96,6 +100,12 @@ def test_what_the_command_line_refuses_the_settings_refuse(
         {"harness": "ssh://h", "target": "docker://c"},
         {"home": Virtual(variable="CODEX_HOME", default=".codex")},
         {"home": Virtual(variable="X", default=".x"), "harness": "same"},
+        {
+            "home": Virtual(variable="X", default=".x"),
+            "fence": LEVELLED,
+            "native": True,
+            "target": "ssh://box",
+        },
     ],
 )
 def test_what_is_well_written_is_taken(settings: dict[str, Any]) -> None:

@@ -115,6 +115,7 @@ Configure these keys in `settings.toml`. See [settings.toml](/reference/settings
 
 ## Good to know
 
+- Humanize runs git outside the sandbox to clone the flows, flowverses and env drivers you name, and to back up and download epics. A local repository that a sandboxed agent could write can make that git run commands: cloning it with a git that lacks the fix for CVE-2024-32004 (2.45.1, and the maintenance releases back to 2.39.4) can run commands the repository names, and pushing a backup to it runs its hooks. Keep git up to date, and never name a repository that a sandboxed agent can write as the source of a flow, flowverse or env driver, or as a backup target or a target you download from. An up-to-date git does not make such a repository safe to use.
 - A flow is Python code that runs as your user outside the sandbox. Install only flows you trust. A checkout or an agent with workspace write access can change `.hmz/flows/`. Review the code before showing, checking, setting up or running a project flow by `@local/<id>` or path. The terminal can also load a previously saved flow at startup or when you open `/flow`.
 - **Full access** imposes no file limits. Use it only when you accept the risk of losing files on the machine.
 - The sandbox does not block access to Unix sockets such as Docker's, or to Mach services on macOS.

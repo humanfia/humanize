@@ -195,7 +195,7 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     keys.sort_unstable();
     assert_eq!(keys, ["pid", "protocol", "socket", "started", "version"]);
     assert_eq!(record["pid"], started.pid);
-    assert_eq!(record["protocol"], "2.2.0");
+    assert_eq!(record["protocol"], "2.3.0");
     // Held: a second one says by whom.
     let again = start(dir.path(), "600", "").err().unwrap();
     assert!(
@@ -212,14 +212,14 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     );
     let refused = client.call(
         "session.hello",
-        json!({"protocol": "2.3.0", "client": {"name": "t", "kind": "cli"}}),
+        json!({"protocol": "2.4.0", "client": {"name": "t", "kind": "cli"}}),
     );
     assert_eq!(refused["error"]["code"], 426);
     assert_eq!(
         refused["error"]["message"],
-        "The controller speaks protocol 2.2.0."
+        "The controller speaks protocol 2.3.0."
     );
-    assert_eq!(refused["error"]["data"]["protocol"], "2.2.0");
+    assert_eq!(refused["error"]["data"]["protocol"], "2.3.0");
     // A client of the protocol before callbacks, whose tunnel.listen is gone, is refused at
     // hello rather than at the call it would have made.
     let older = client.call(
@@ -229,10 +229,10 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     assert_eq!(older["error"]["code"], 426);
     assert_eq!(
         older["error"]["message"],
-        "The controller speaks protocol 2.2.0."
+        "The controller speaks protocol 2.3.0."
     );
     let hello = client.hello();
-    assert_eq!(hello["protocol"], "2.2.0");
+    assert_eq!(hello["protocol"], "2.3.0");
     assert_eq!(hello["pid"], started.pid);
     assert!(hello["version"].as_str().unwrap().starts_with("coganchor "));
     let twice = client.call(
@@ -494,6 +494,44 @@ fn cog_turn(native: bool) {
     assert_eq!(exited["exit_code"], 4, "{exited}");
     // Its work landed on the target.
     assert_eq!(std::fs::read(ws.join("made.txt")).unwrap(), b"m\n");
+}
+
+/// A supervised turn is refused a virtual home beside a fence, before anything is started for
+/// it: the home would be built and written back on this machine outside the fence.
+#[test]
+fn a_supervised_turn_is_refused_a_home_beside_a_fence() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = start(dir.path(), "600", "").unwrap();
+    let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
+    std::fs::create_dir(&ws).unwrap();
+    let rules = [
+        ("/".to_owned(), "read".to_owned()),
+        (".".to_owned(), "write".to_owned()),
+    ];
+    let workdir = ws.display().to_string();
+    let fence =
+        coganchor::fence::Fence::of(&rules, true, &workdir, "/h", "", &[], &[], &[]).unwrap();
+    let home = json!({
+        "variable": "X", "default": ".x", "rewrites": [], "outside": [], "lodges": "",
+        "secures": "", "private": [], "made": [], "kept": [], "skills": [],
+    });
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let refused = client.call(
+        "turns.start",
+        json!({
+            "cog": {"target": format!("local:{workdir}"), "workspace": "/w", "home": home.to_string()},
+            "fence": {"policy": serde_json::from_str::<Value>(&fence.dumps()).unwrap()},
+            "argv": ["true"],
+        }),
+    );
+    assert_eq!(refused["error"]["code"], 400, "{refused}");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .is_some_and(|said| said.contains("--home and --fence")),
+        "{refused}"
+    );
 }
 
 #[test]

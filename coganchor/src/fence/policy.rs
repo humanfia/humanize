@@ -253,6 +253,10 @@ pub struct Fence {
     /// Additional private paths of the caller on this machine (e.g. an SDK daemon).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub private: Vec<String>,
+    /// Where a supervisor stages copies of the program's credentials, on this machine alone:
+    /// a directory of the agent's own that no other agent's fence reaches; "" for its scratch.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub stage: String,
 }
 
 impl Default for Fence {
@@ -270,6 +274,7 @@ impl Default for Fence {
             listen: Vec::new(),
             requested: Vec::new(),
             private: Vec::new(),
+            stage: String::new(),
         }
     }
 }
@@ -301,6 +306,7 @@ impl Fence {
             "listen",
             "requested",
             "private",
+            "stage",
         ];
         let mut unknown: Vec<&str> = held
             .keys()
@@ -352,6 +358,13 @@ impl Fence {
             Some(Value::String(tmp)) => tmp.clone(),
             Some(_) => return Err("a fence's tmp is a path".into()),
         };
+        let stage = match held.get("stage") {
+            None => String::new(),
+            Some(Value::String(stage)) if stage.is_empty() || stage.starts_with('/') => {
+                stage.clone()
+            }
+            Some(_) => return Err("a fence's stage is an absolute path, or empty".into()),
+        };
         Fence {
             read,
             write,
@@ -364,6 +377,7 @@ impl Fence {
             listen,
             requested: strings("requested")?,
             private: strings("private")?,
+            stage,
         }
         .settled()
     }
@@ -1219,6 +1233,12 @@ mod tests {
             Fence::loads(r#"{"tmp":1}"#).unwrap_err(),
             "a fence's tmp is a path"
         );
+        for stage in ["1", r#""relative/staged""#] {
+            assert_eq!(
+                Fence::loads(&format!(r#"{{"stage":{stage}}}"#)).unwrap_err(),
+                "a fence's stage is an absolute path, or empty"
+            );
+        }
         assert_eq!(Fence::loads("[]").unwrap_err(), "a fence is a JSON object");
         for drawn in [r#""/""#, r#"[["/"]]"#, r#"[["/", 1]]"#, r#"["/"]"#] {
             assert_eq!(

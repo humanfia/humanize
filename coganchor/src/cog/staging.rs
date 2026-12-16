@@ -1,12 +1,14 @@
-//! Read-only copies of credential files in the temporary directory, for lookups the cog answers
-//! without touching the account's own files. Port of `hmz.coganchor.providers._staging`.
+//! Read-only copies of credential files, for lookups the cog answers without touching the
+//! account's own files. Port of `hmz.coganchor.providers._staging`.
 //! [Unit 15]
 //!
 //! A CLI asks about its credential hundreds of times a turn (pi reads its `auth.json` six to
 //! eight hundred times), and the answer is the same every time. So the file is copied once into
-//! a directory of this run's own in the temporary directory, and the reads are answered there. A call that could change a credential is not: a refreshed token has to be durable the
-//! moment it is written, so writes reach the account's own file and drop the copy, and the next
-//! read makes a new one.
+//! a directory of this run's own, and the reads are answered there: in the stage the fence
+//! names, in the fence's scratch where it names none, and in `staged` of this machine's
+//! directory for a program walled in by nothing (`machine`). A call that could change a
+//! credential is not: a refreshed token has to be durable the moment it is written, so writes
+//! reach the account's own file and drop the copy, and the next read makes a new one.
 //!
 //! A copy is held against the file it was made from once a second ([`FRESH`]), for the writer
 //! this run cannot see: another agent of the same account refreshing the same token.
@@ -16,7 +18,7 @@
 //! no teardown, so the next run sweeps what such a run left ([`swept`]) before it makes a
 //! directory of its own.
 //!
-//! The program answered may write where the copies are kept, so the scratch is held open from
+//! The program answered may write where the copies are kept, so that directory is held open from
 //! before it starts, the copies' directory is made in it with the first copy, and both are used
 //! only through descriptors; a credential is copied only within the size a credential may have,
 //! and read only as its links lead, once that is judged readable for the program ([`Resolved`]).
@@ -25,7 +27,7 @@ use std::collections::HashMap;
 use std::fs::{self, FileTimes};
 use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -69,8 +71,10 @@ struct Held {
 /// The copies one redirected run answers reads from, and the directory they are in.
 #[derive(Debug)]
 pub struct Staging {
-    /// Where this run's directories go: the temporary directory outside tests, held open since
-    /// this was made; `None` where it could not be.
+    /// Where this run's directories go, held open since this was made: the stage a fence names,
+    /// the scratch of a fence that names none, or `staged` of the machine directory for a program
+    /// walled in by nothing ([`machine`]); the temporary directory only in tests
+    /// ([`Staging::new`]). `None` where it could not be.
     root: Option<Root>,
     /// This run's directory, made with the first copy, and held open.
     at: Option<(PathBuf, OwnedFd)>,
@@ -308,6 +312,22 @@ impl Staging {
         self.at.as_ref()
     }
 }
+
+/// What a run walled in by nothing keeps its copies under: `staged` of this machine's
+/// directory, which no fence reaches, made `0700` where it is not there yet and reached through
+/// no link; `None` where it cannot be, which copies nothing.
+pub(crate) fn machine() -> Option<Root> {
+    let at = crate::transport::road::machine().ok()?.join(STAGED);
+    match fs::DirBuilder::new().mode(0o700).create(&at) {
+        Err(why) if why.kind() != io::ErrorKind::AlreadyExists => return None,
+        _ => {}
+    }
+    let held = crate::beneath::unlinked(&at, &|_, _| false).ok()?;
+    Root::held(held, &at).ok()
+}
+
+/// What that directory is called in this machine's directory.
+const STAGED: &str = "staged";
 
 /// The process id a directory name under the temporary directory says made it (`_MINE`:
 /// `hmz.(\d+)-`).

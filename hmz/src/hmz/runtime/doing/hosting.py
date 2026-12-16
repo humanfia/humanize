@@ -443,13 +443,18 @@ _ENV_METHODS = (
     "env.git.rewind",
 )
 
-#: Where each side conversation carried on from an earlier run keeps what it was carried on
-#: with, by the conversation: taken away as it is closed.
+#: Where in the state directory a side conversation kept apart from the run it is about keeps
+#: a directory of its own.
+_ASIDES = "asides"
+
+#: The directory of each side conversation kept apart -- one carried on from an earlier run,
+#: and a fresh copy opened about one of this run's -- by the conversation: taken away as it is
+#: closed.
 _SCRATCH: dict[int, Path] = {}
 
 
 def _closed(one: SessionBase) -> None:
-    """Closes one side conversation, and takes away what it was carried on with, if anything."""
+    """Closes one side conversation, and takes away its own directory, if it has one."""
     with contextlib.suppress(Exception):
         one.close()
     if (scratch := _SCRATCH.pop(id(one), None)) is not None:
@@ -3334,9 +3339,9 @@ def _recalled(
     """A side conversation about a session an earlier run kept: a fork of it where it can be.
 
     The conversation is brought in where nothing else is kept -- a directory of the side
-    conversation's own, taken away as it is closed -- so that neither the earlier run nor the
-    CLI's own home is written into. Where it cannot be forked, or was not kept, a fresh copy of
-    its agent is opened instead, to be told what it is about.
+    conversation's own (:func:`_kept_apart`) -- so that neither the earlier run nor the CLI's
+    own home is written into. Where it cannot be forked, or was not kept, a fresh copy of its
+    agent is opened instead, kept there too, to be told what it is about.
 
     Args:
       agent: The agent the session was of.
@@ -3348,33 +3353,47 @@ def _recalled(
     Returns:
       The conversation, and whether it is a fork carrying the history.
     """
-    from hmz.places import scratch as made
 
-    scratch = made()
-    agent.keeps = scratch
-    held: SessionBase | None = None
-    try:
-        held = agent.recall(ident, kept, cwd) if fork and kept else None
-    except (NotImplementedError, RuntimeError, OSError):
-        held = None
-    if held is not None:
-        opened, forked = _side_of(agent, held, f"recall-{ident[:8]}", fork=True)
-        with contextlib.suppress(Exception):
-            held.close()
-    else:
-        opened, forked = _read_only(agent, f"btw-{ident[:8]}").new(cwd), False
-    _SCRATCH[id(opened)] = scratch
-    return opened, forked
+    def opens(apart: Path) -> tuple[SessionBase, bool]:
+        agent.keeps = apart
+        held: SessionBase | None = None
+        try:
+            held = agent.recall(ident, kept, cwd) if fork and kept else None
+        except (NotImplementedError, RuntimeError, OSError):
+            held = None
+        if held is None:
+            return _afresh(agent, f"btw-{ident[:8]}", cwd, apart), False
+        try:
+            return _side_of(agent, held, f"recall-{ident[:8]}", fork=True, apart=apart)
+        finally:
+            with contextlib.suppress(Exception):
+                held.close()
+
+    return _kept_apart(opens)
 
 
 def _side_of(
-    agent: AgentBase, session: SessionBase, key: str, *, fork: bool
+    agent: AgentBase,
+    session: SessionBase,
+    key: str,
+    *,
+    fork: bool,
+    apart: Path | None = None,
 ) -> tuple[SessionBase, bool]:
     """A side conversation about one of the run's: a fork of it where asked and possible.
 
+    Args:
+      agent: The agent the conversation is of.
+      session: The conversation.
+      key: What it is known by, which the copy is named after.
+      fork: Whether a fork carrying its history is asked for.
+      apart: The directory of the side conversation's own a fresh copy keeps its conversation
+        in, or None for one made for it (:func:`_kept_apart`).
+
     Returns:
-      The conversation, and whether it is a fork carrying the history -- rather than a
-      fresh one of a copy of its agent, which is to be told what it is about.
+      The conversation, and whether it is a fork carrying the history -- kept where the
+      conversation it is cut from is -- rather than a fresh one of a copy of its agent, which
+      is to be told what it is about.
     """
     if fork and session.forks:
         forked: SessionBase | None = None
@@ -3391,4 +3410,53 @@ def _side_of(
         cwd: str | None = session.cwd
     except (OSError, RuntimeError, ValueError):
         cwd = None
-    return _read_only(agent, f"btw-{key}").new(cwd), False
+    name = f"btw-{key}"
+    if apart is not None:
+        return _afresh(agent, name, cwd, apart), False
+    return _kept_apart(lambda made: (_afresh(agent, name, cwd, made), False))
+
+
+def _afresh(agent: AgentBase, name: str, cwd: str | None, apart: Path) -> SessionBase:
+    """A new conversation of a read-only copy of an agent, kept in a directory of its own.
+
+    Never where the agent keeps its own conversations -- a run's, which each fork of it
+    carries along -- nor in its CLI's own home, where a copy told nothing keeps them.
+
+    Args:
+      agent: The agent.
+      name: What the copy is called.
+      cwd: The directory the conversation works in, or None for the one the run is in.
+      apart: The directory of the side conversation's own it keeps its conversation in.
+
+    Returns:
+      The conversation, opened with the backend only as it takes its first turn.
+    """
+    copy = _read_only(agent, name)
+    copy.keeps = apart
+    return copy.new(cwd)
+
+
+def _kept_apart(
+    opens: Callable[[Path], tuple[SessionBase, bool]],
+) -> tuple[SessionBase, bool]:
+    """A side conversation opened in a directory of its own, in `asides/` of the state directory.
+
+    Taken away as the conversation is closed (:func:`_closed`), and at once where none could
+    be opened.
+
+    Args:
+      opens: What opens the conversation, given the directory.
+
+    Returns:
+      The conversation, and whether it is a fork carrying the history.
+    """
+    from hmz.places import scratch, state
+
+    apart = scratch(state() / _ASIDES)
+    try:
+        opened, forked = opens(apart)
+    except BaseException:
+        shutil.rmtree(apart, ignore_errors=True)
+        raise
+    _SCRATCH[id(opened)] = apart
+    return opened, forked

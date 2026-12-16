@@ -676,6 +676,8 @@ def test_loads_fills_what_was_left_unsaid() -> None:
         '{"listen": 80}',
         '{"online": "yes"}',
         '{"tmp": 3}',
+        '{"stage": 3}',
+        '{"stage": "relative/staged"}',
     ],
 )
 def test_loads_refuses_what_is_not_a_fence(said: str) -> None:

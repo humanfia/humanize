@@ -8,7 +8,7 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 *coganchor* [*--no-ssh-reuse*] *cog* *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--log-level* _level_]
 
-*coganchor* [*--no-ssh-reuse*] *cog* *--plain* [*--fence* _json_] [*--sandbox* _backend_] [*--map* _from_*=*_to_]... [*--redirect* _from_*=*_to_]... [*--log-level* _level_] [*--*] _program_ [_arg_...]
+*coganchor* [*--no-ssh-reuse*] *cog* *--plain* [*--fence* _json_] [*--sandbox* _backend_] [*--map* _from_*=*_to_]... [*--redirect* _from_*=*_to_]... [*--stage* _dir_] [*--log-level* _level_] [*--*] _program_ [_arg_...]
 
 *coganchor* [*--no-ssh-reuse*] *anchor* *--control* stdio|tcp:[_host_:]_port_ [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
 
@@ -294,8 +294,8 @@ channel.
 
 *--plain*
 	Run _program_ here as it is (see *cog* above); takes only *--fence*,
-	*--sandbox*, *--map*, *--redirect* and *--log-level*, each as the turn
-	option of its name.
+	*--sandbox*, *--map*, *--redirect*, *--stage* and *--log-level*, each as
+	the turn option of its name.
 
 ## turn options
 
@@ -362,11 +362,18 @@ against the turn's *cwd* where it has one.
 	on. Directories, links, files over 1 MiB and names ending in *.lock* are
 	never copied. A mapped file inside the mirror is read in place. A rename
 	or hard link involving a mirror operand uses the native filesystem
-	operation.
+	operation. The copies are kept in _stage_ of the fence (_openrpc.json_
+	*Fence*) where it names one, else in its *tmp*; walled in by nothing, in
+	*--stage* where given, else in *staged* of this machine's directory.
+
+*--stage* _dir_
+	Absolute. Under *--plain*: where a program walled in by nothing keeps the
+	copies *--map* answers reads with. A plain cog that bubblewrap runs inside a
+	wall is given the fence's _stage_, or else the wall's *tmp*.
 
 *--plain*
 	A plain turn (see *cog* above); takes only *--fence*, *--sandbox*,
-	*--map* and *--redirect*. Any other turn option is refused.
+	*--map*, *--redirect* and *--stage*. Any other turn option is refused.
 
 *--sandbox* auto|landlock|bwrap
 	Under *--plain*, on Linux: what puts the fence up, as *fence.able*
@@ -425,7 +432,10 @@ against the turn's *cwd* where it has one.
 	*variable*, *default*, *lodges*, *secures*, *flag*, *keeps*, the
 	string-list keys *rewrites*, *private*, *made*, *kept*, the pair-list keys
 	*outside*, *skills*, *merges* and the triple-list key *records*; the
-	first seven are required.
+	first seven are required. For a supervised turn it is built in a
+	directory of its own in _machine_*/homes* (see FILES), outside any fence,
+	so a supervised turn takes *--home* or *--fence*, never both. Under
+	*--native* it is built in the turn's directory on the target.
 
 *--installs* _line_
 	Under *--native*: the shell line installing what the program needs on the
@@ -581,6 +591,16 @@ _machine_*/anchor.sock*, _machine_*/anchor.json*, _machine_*/anchor.json.lock*, 
 _machine_*/cog.sock*, _machine_*/cog.json*, _machine_*/cog.json.lock*, _machine_*/cog.log*
 	The socket, record, lock and log of the user's shared cog of the
 	machine, as *attach cog* starts it.
+
+_machine_*/homes/hmz.*_XXXXXXXX_*/*
+	The directory a supervised turn's *--home* is built in, mode 0700, held
+	with an exclusive flock(2) while the turn runs and removed with it. One
+	left unlocked by a turn that was killed is removed as a later one is made.
+
+_machine_*/staged/hmz.*_pid_*-*_XXXXXXXXXXXXXXXX_*-*_XXXXXXXX_*/*
+	The copies *--map* answers reads with for a program walled in by nothing
+	and given no *--stage*, each _X_ a hexadecimal digit: mode 0700, removed as
+	it ends, or as a later run finds the process _pid_ gone.
 
 _tmp_*/hmz.*_XXXXXX_*/*
 	The directory of a turn with *--callbacks*, in the cog's temporary

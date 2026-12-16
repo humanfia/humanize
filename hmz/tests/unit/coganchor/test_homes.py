@@ -5,6 +5,9 @@ from __future__ import annotations
 import errno
 import json
 import os
+import re
+import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -14,14 +17,15 @@ from hmz.coganchor.homes import (
     Home,
     Virtual,
     build,
+    homing,
     merged,
     merger,
     virtual,
 )
+from hmz.places import machine
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
 CLAUDE = Virtual(
     variable="CLAUDE_CONFIG_DIR",
@@ -893,3 +897,383 @@ def test_what_the_cli_made_is_not_moved_through_a_link_planted_for_it(
     home.drop()
 
     assert not target.exists()
+
+
+def _store(tmp_path: Path) -> Path:
+    """A directory outside every grant."""
+    store = tmp_path / "store"
+    store.mkdir()
+    (store / "settings.json").write_text('{"stored": true}\n')
+    (store / ".credentials.json").write_text("stored\n")
+    return store
+
+
+def _swapped(at: Path, to: Path) -> None:
+    """What a program that may write beside `at` can do: move it away, a link in its place."""
+    at.rename(at.with_name(f"{at.name}.moved"))
+    at.symlink_to(to)
+
+
+def test_a_directory_swapped_for_a_link_after_the_judgement_is_not_copied_through(
+    tmp_path: Path,
+) -> None:
+    user = _user(tmp_path)
+    store = _store(tmp_path)
+    granted = _inside(user)
+    judged = os.path.realpath(user / ".claude" / "settings.json")
+
+    def readable(path: str) -> bool:
+        allowed = granted(path)
+        if path == judged:
+            _swapped(user / ".claude", store)
+        return allowed
+
+    home = build(CLAUDE, {"HOME": str(user)}, under=tmp_path, readable=readable)
+
+    try:
+        assert (home.at / "settings.json").read_text() == '{"theirs": true}\n'
+    finally:
+        home.drop()
+
+
+def test_a_file_swapped_for_a_link_after_the_judgement_is_not_copied_through(
+    tmp_path: Path,
+) -> None:
+    user = _user(tmp_path)
+    store = _store(tmp_path)
+    settings = user / ".claude" / "settings.json"
+    judged = os.path.realpath(settings)
+    granted = _inside(user)
+    under = tmp_path / "homes"
+    under.mkdir()
+
+    def readable(path: str) -> bool:
+        allowed = granted(path)
+        if path == judged:
+            settings.unlink()
+            settings.symlink_to(store / "settings.json")
+        return allowed
+
+    with pytest.raises(OSError, match=re.escape(os.strerror(errno.ELOOP))) as raised:
+        build(CLAUDE, {"HOME": str(user)}, under=under, readable=readable)
+
+    assert raised.value.errno == errno.ELOOP
+    assert list(under.iterdir()) == []
+
+
+def test_a_directory_swapped_for_a_link_before_the_write_back_is_not_written_through(
+    tmp_path: Path,
+) -> None:
+    user = _user(tmp_path)
+    store = _store(tmp_path)
+    real = user / ".claude"
+    os.utime(real / ".credentials.json", (1_000_000, 1_000_000))
+    under = tmp_path / "homes"
+    under.mkdir()
+    granted = _inside(user)
+    judged = os.path.realpath(real / ".credentials.json")
+
+    def writable(path: str) -> bool:
+        allowed = granted(path)
+        if path == judged:
+            _swapped(real, store)
+        return allowed
+
+    home = build(
+        CLAUDE,
+        {"HOME": str(user)},
+        under=under,
+        readable=_inside(user, under),
+        writable=writable,
+    )
+    _renamed(home.at / ".credentials.json", "refreshed\n")
+    home.drop()
+
+    assert sorted(one.name for one in store.iterdir()) == [
+        ".credentials.json",
+        "settings.json",
+    ]
+    assert (store / ".credentials.json").read_text() == "stored\n"
+    # Written where it was judged, wherever that directory is now.
+    assert (user / ".claude.moved" / ".credentials.json").read_text() == "refreshed\n"
+
+
+def test_a_saved_file_swapped_for_a_link_before_the_write_back_is_not_read_through(
+    tmp_path: Path,
+) -> None:
+    user = _user(tmp_path)
+    store = _store(tmp_path)
+    real = user / ".claude" / ".credentials.json"
+    os.utime(real, (1_000_000, 1_000_000))
+    under = tmp_path / "homes"
+    under.mkdir()
+    granted = _inside(user)
+    judged = os.path.realpath(real)
+
+    def writable(path: str) -> bool:
+        # Between the saved file's being looked at and its being read: where it lands is
+        # judged in between.
+        if path == judged:
+            (saved,) = under.glob("hmz.*/.credentials.json")
+            saved.unlink()
+            saved.symlink_to(store / ".credentials.json")
+        return granted(path)
+
+    home = build(CLAUDE, {"HOME": str(user)}, under=under, writable=writable)
+    _renamed(home.at / ".credentials.json", "refreshed\n")
+    home.drop()
+
+    assert real.read_text() == "token\n"
+
+
+def test_nothing_on_procfs_is_copied_into_a_home(tmp_path: Path) -> None:
+    if not Path("/proc/self/status").is_file():
+        pytest.skip("this machine has no procfs")
+    user = _user(tmp_path)
+    settings = user / ".claude" / "settings.json"
+    settings.unlink()
+    settings.symlink_to("/proc/self/status")
+
+    home = build(CLAUDE, {"HOME": str(user)}, under=tmp_path)
+
+    try:
+        assert not (home.at / "settings.json").exists()
+    finally:
+        home.drop()
+
+
+def test_the_users_own_links_are_followed_where_they_lead(tmp_path: Path) -> None:
+    user = _user(tmp_path)
+    dotfiles = user / "dotfiles"
+    dotfiles.mkdir()
+    (dotfiles / "settings.json").write_text('{"dotfile": true}\n')
+    (dotfiles / "credentials").write_text("token\n")
+    os.utime(dotfiles / "credentials", (1_000_000, 1_000_000))
+    for name, there in (
+        ("settings.json", "settings.json"),
+        (".credentials.json", "credentials"),
+    ):
+        (user / ".claude" / name).unlink()
+        (user / ".claude" / name).symlink_to(Path("..") / "dotfiles" / there)
+
+    home = build(
+        CLAUDE,
+        {"HOME": str(user)},
+        under=tmp_path,
+        readable=_inside(tmp_path),
+        writable=_inside(user),
+    )
+    assert (home.at / "settings.json").read_text() == '{"dotfile": true}\n'
+    _renamed(home.at / ".credentials.json", "refreshed\n")
+    home.drop()
+
+    assert (dotfiles / "credentials").read_text() == "refreshed\n"
+    assert (user / ".claude" / ".credentials.json").is_symlink()
+
+
+def test_the_homes_an_agent_left_behind_are_swept_as_the_next_are_made() -> None:
+    long_ago = time.time() - 3600
+    live, unmade = homing()
+    left = live.parent / "hmz.k1ll3d_0"
+    (left / "hmz.h0m3_000").mkdir(parents=True)
+    for one in (live, left):
+        os.utime(one, (long_ago, long_ago))
+
+    made, unmade_too = homing()
+    try:
+        assert live.is_dir()
+        assert not left.exists()
+        assert live.parent == made.parent == Path(os.path.realpath(machine())) / "homes"
+    finally:
+        unmade()
+        unmade_too()
+    assert not live.exists()
+    assert not made.exists()
+
+
+def test_a_link_swapped_in_for_a_home_as_it_is_made_is_never_built_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = _user(tmp_path)
+    under = tmp_path / "homes"
+    under.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "kept.txt").write_text("kept\n")
+    parent = Path(os.path.realpath(under))
+    made = os.mkdir
+
+    def swapped(path: str, mode: int = 0o777, *, dir_fd: int | None = None) -> None:
+        made(path, mode, dir_fd=dir_fd)
+        # What a program that may write where homes are made could do the moment one is.
+        at = parent / path if dir_fd is not None else Path(path)
+        if at.parent == parent and at.name.startswith("hmz."):
+            at.rename(at.with_name(f"{at.name}.moved"))
+            at.symlink_to(elsewhere)
+
+    monkeypatch.setattr(os, "mkdir", swapped)
+    with pytest.raises(OSError) as raised:  # noqa: PT011 -- told apart by errno below
+        build(CLAUDE, {"HOME": str(user)}, under=under)
+
+    assert raised.value.errno in (errno.ELOOP, errno.ENOTDIR)
+    assert sorted(one.name for one in elsewhere.iterdir()) == ["kept.txt"]
+    assert (elsewhere / "kept.txt").read_text() == "kept\n"
+
+
+def _threads(at: Path, *rows: tuple[str, str]) -> None:
+    """A Codex state database at `at`, holding `rows` of `(id, rollout_path)`."""
+    import sqlite3
+
+    with sqlite3.connect(at) as connection:
+        connection.execute("create table threads (id text, rollout_path text)")
+        connection.executemany("insert into threads values (?, ?)", rows)
+    connection.close()
+
+
+def _said(at: Path) -> dict[str, str]:
+    import sqlite3
+
+    with sqlite3.connect(at) as connection:
+        held = dict(connection.execute("select id, rollout_path from threads"))
+    connection.close()
+    return held
+
+
+def _opening(
+    monkeypatch: pytest.MonkeyPatch, before: Callable[[], object]
+) -> list[bool]:
+    """Runs `before` as the next database is opened to be respelled, once armed."""
+    import sqlite3
+
+    armed: list[bool] = []
+    connect = sqlite3.connect
+
+    def connecting(database: str, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+        if armed and kwargs.get("uri"):
+            armed.clear()
+            before()
+        return connect(database, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", connecting)
+    return armed
+
+
+def test_a_database_replaced_as_it_is_opened_is_not_respelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "user" / ".codex"
+    (real / "sessions").mkdir(parents=True)
+    state = real / "state_5.sqlite"
+    _threads(state)
+    home = build(_codex(), {"HOME": str(tmp_path / "user")}, under=tmp_path)
+    (home.at / "sessions" / "a.jsonl").write_text("{}\n")
+    written = f"{home.at}/sessions/a.jsonl"
+    other = tmp_path / "other.sqlite"
+    _threads(other, ("a", written))
+    armed = _opening(monkeypatch, lambda: other.replace(state))
+    armed.append(True)
+
+    home.drop()
+
+    assert _said(state) == {"a": written}
+
+
+def test_a_database_reached_through_a_link_as_it_is_opened_is_not_respelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "user" / ".codex"
+    (real / "sessions").mkdir(parents=True)
+    _threads(real / "state_5.sqlite")
+    home = build(_codex(), {"HOME": str(tmp_path / "user")}, under=tmp_path)
+    (home.at / "sessions" / "a.jsonl").write_text("{}\n")
+    written = f"{home.at}/sessions/a.jsonl"
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "sessions").mkdir(parents=True)
+    (elsewhere / "sessions" / "a.jsonl").write_text("{}\n")
+    _threads(elsewhere / "state_5.sqlite", ("a", written))
+    armed = _opening(monkeypatch, lambda: _swapped(real, elsewhere))
+    armed.append(True)
+
+    home.drop()
+
+    assert _said(elsewhere / "state_5.sqlite") == {"a": written}
+
+
+def test_an_agents_directory_made_where_space_is_low_says_so(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import logging
+
+    def warned() -> list[str]:
+        return [
+            one.getMessage()
+            for one in caplog.records
+            if one.name == "hmz.coganchor.homes" and one.levelno == logging.WARNING
+        ]
+
+    with caplog.at_level(logging.WARNING, logger="hmz.coganchor.homes"):
+        made, unmade = homing()
+        unmade()
+        assert not any(str(made) in one for one in warned())
+        # Blocks of 4 KiB, a million of them, 64 free: a quarter of a megabyte.
+        low = os.statvfs_result((4096, 4096, 1 << 20, 64, 64, 0, 0, 0, 0, 255))
+
+        def full(_fd: int) -> os.statvfs_result:
+            return low
+
+        monkeypatch.setattr(os, "fstatvfs", full)
+        made, unmade = homing()
+        unmade()
+
+    assert any(str(made) in one for one in warned())
+
+
+def test_what_the_cli_saved_and_made_in_its_home_goes_back_under_a_fence_without_homes(
+    tmp_path: Path,
+) -> None:
+    user = tmp_path / "user"
+    real = user / ".codex"
+    (real / "sessions").mkdir(parents=True)
+    (real / "auth.json").write_text("token\n")
+    os.utime(real / "auth.json", (1_000_000, 1_000_000))
+    under = tmp_path / "homes"
+    under.mkdir()
+    # As the agent's fence judges a path: the user's CLI home is in it, and no home is.
+    fence = _inside(user)
+    home = build(
+        _codex(), {"HOME": str(user)}, under=under, readable=fence, writable=fence
+    )
+    _renamed(home.at / "auth.json", "refreshed\n")
+    (home.at / "sessions" / "a.jsonl").write_text("{}\n")
+    _threads(home.at / "state_5.sqlite", ("a", f"{home.at}/sessions/a.jsonl"))
+
+    home.drop()
+
+    assert (real / "auth.json").read_text() == "refreshed\n"
+    assert _said(real / "state_5.sqlite") == {
+        "a": os.path.realpath(real / "sessions" / "a.jsonl")
+    }
+
+
+def test_a_database_a_link_in_the_home_leads_to_is_judged_where_it_leads(
+    tmp_path: Path,
+) -> None:
+    user = tmp_path / "user"
+    real = user / ".codex"
+    (real / "sessions").mkdir(parents=True)
+    under = tmp_path / "homes"
+    under.mkdir()
+    fence = _inside(user)
+    home = build(
+        _codex(), {"HOME": str(user)}, under=under, readable=fence, writable=fence
+    )
+    (home.at / "sessions" / "a.jsonl").write_text("{}\n")
+    written = f"{home.at}/sessions/a.jsonl"
+    store = tmp_path / "store"
+    store.mkdir()
+    _threads(store / "state_5.sqlite", ("a", written))
+    (home.at / "state_5.sqlite").symlink_to(store / "state_5.sqlite")
+
+    home.drop()
+
+    assert _said(store / "state_5.sqlite") == {"a": written}

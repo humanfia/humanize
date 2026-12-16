@@ -334,7 +334,8 @@ def test_a_callback_offered_is_run_here_when_the_model_reaches_for_it(
     def refuse() -> str:
         raise ValueError("not today")
 
-    session = PiAgent(CONFIG).new()
+    agent = PiAgent(CONFIG)
+    session = agent.new()
     session.offers(
         [
             ReflectiveTool("shout", "Says a word louder.", shout, Asked),
@@ -348,6 +349,7 @@ def test_a_callback_offered_is_run_here_when_the_model_reaches_for_it(
     extension = Path(str(pi.calls()[0].flag("--extension")))
     assert extension.name == "tools.cjs"
     assert "pi_tools.cjs" in extension.read_text(encoding="utf-8")
+    assert extension.is_relative_to(agent.given())
 
     session.offers(None)
 

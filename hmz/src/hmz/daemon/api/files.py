@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from hmz.rpc import Call, Handler, Peer
 
-__all__ = ["CHUNK", "LARGEST", "METHODS", "reading", "taken"]
+__all__ = ["CHUNK", "LARGEST", "METHODS", "reading", "scratch", "taken"]
 
 #: The most bytes one chunk carries, read or written.
 CHUNK = 1 << 20
@@ -46,6 +46,9 @@ _UNUSED = 600.0
 
 #: What the bytes of a write handle are written to, in its directory, until they are taken.
 _BYTES = "bytes"
+
+#: Where in the cache directory each file a handle carries is held, in a directory of its own.
+_HELD = "files"
 
 
 @dataclass
@@ -81,10 +84,24 @@ _open: dict[str, _Open] = {}
 _watched: set[int] = set()
 
 
+def scratch() -> Path:
+    """Makes a directory of its own for one file a handle is to carry: in the cache directory.
+
+    Returns:
+      The directory, `files/hmz.XXXXXXXX` of the cache directory, which goes with the handle
+      given the file in it (:func:`reading`), or with the method its bytes are taken for
+      (:func:`taken`).
+    """
+    from hmz import places
+
+    return places.scratch(places.cache() / _HELD)
+
+
 def reading(peer: Peer, path: Path) -> str:
     """Makes a read handle of a file, the file and its directory the handle's own.
 
-    The directory the file is in is removed with the handle: give it a directory of its own.
+    The directory the file is in is removed with the handle: give it a directory of its own
+    (:func:`scratch`).
 
     Args:
       peer: The session it belongs to.
@@ -124,8 +141,6 @@ def taken(call: Call, handle: str) -> tuple[str, Path]:
 
 
 def _create(call: Call) -> dict[str, Any]:
-    from hmz.places import scratch
-
     name: str = call.params["name"]
     size: int = call.params["size"]
     if not 0 <= size <= LARGEST:

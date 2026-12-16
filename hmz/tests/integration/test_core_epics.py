@@ -7,6 +7,8 @@ read back through `hmz.sdk.Hmz.epics`, which is how every tool outside reads a r
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import tarfile
 from typing import TYPE_CHECKING
 
@@ -14,7 +16,7 @@ import pytest
 
 from hmz.cli import main
 from hmz.runtime import Hmz as Workspace
-from hmz.runtime.epic import logs, sessions
+from hmz.runtime.epic import JOURNAL, foreign, logs, sessions
 from hmz.sdk import Hmz
 from tests.homes import rehome
 from tests.integration.doubles_core import AGENT, hmz_exec, install, started
@@ -180,3 +182,80 @@ def test_an_exported_epic_imports_on_another_machine_and_picks_up_where_it_can(
     project.rename(tmp_path / "moved")
     assert "not on this machine" in epics.foreign(back)
     assert not epics.picks_up(back)
+
+
+def test_a_commit_looked_for_in_a_workspace_is_never_fetched_from_another_machine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A commit a partial clone left out is looked for in the workspace alone.
+
+    The control is the git installed here: 2.39.4 and the patched releases after it also
+    honour `GIT_NO_LAZY_FETCH`, so on those a look that left `GIT_ALLOW_PROTOCOL` out alone
+    would still fetch nothing.
+    """
+    root = tmp_path.resolve()
+    work, fetched, reach = root / "work", root / "fetched", root / "reach"
+    # Git as nothing around the test sets it up, for the test and for the look alike: none of
+    # its own variables inherited -- `GIT_DIR` would move the repository, `GIT_SSH_COMMAND`
+    # the command -- no system or global settings, and its messages in English.
+    for name in [one for one in os.environ if one.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    for name, value in (
+        ("GIT_CONFIG_NOSYSTEM", "1"),
+        ("HOME", str(root / "home")),
+        ("XDG_CONFIG_HOME", str(root / "config")),
+        ("LC_ALL", "C"),
+    ):
+        monkeypatch.setenv(name, value)
+    (root / "home").mkdir()
+    (root / "config").mkdir()
+    # The ssh command a repository may name for itself: this one only says it ran.
+    reach.write_text(f'#!/bin/sh\ntouch "{fetched}"\nexit 1\n')
+    reach.chmod(0o755)
+
+    def git(*said: str, **env: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", *said],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, **env},
+        )
+
+    def ready(*said: str) -> None:
+        done = git(*said)
+        assert done.returncode == 0, done.stderr
+
+    ready("init", "-q", str(work))
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+    ready("-C", str(work), *identity, "commit", "-q", "--allow-empty", "-m", "one")
+    # A partial clone, its promisor reached over ssh through that command.
+    for key, value in (
+        ("core.repositoryformatversion", "1"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.url", "ssh://example.invalid/r.git"),
+        ("remote.origin.promisor", "true"),
+        ("core.sshCommand", str(reach)),
+    ):
+        ready("-C", str(work), "config", key, value)
+    missing = "0123456789abcdef" * 2 + "01234567"
+    # The setup as the git here takes it: looking for a commit the clone left out, it runs
+    # that command to fetch it; and under an empty list of the transports allowed, it takes
+    # none at all.
+    git("-C", str(work), "cat-file", "-e", f"{missing}^{{commit}}")
+    assert fetched.exists(), "the git here never tried to fetch the missing commit"
+    fetched.unlink()
+    refused = git("ls-remote", f"file://{work}", GIT_ALLOW_PROTOCOL="")
+    assert refused.returncode != 0
+    assert "not allowed" in refused.stderr
+
+    # A run imported from another machine, said to have been on that commit there.
+    epic = root / "epic"
+    epic.mkdir()
+    said = (
+        {"event": "began", "workspace": str(work)},
+        {"event": "imported", "head": missing},
+    )
+    (epic / JOURNAL).write_text("".join(json.dumps(one) + "\n" for one in said))
+    assert f"has no commit {missing[:12]}" in foreign(epic)
+    assert not fetched.exists()

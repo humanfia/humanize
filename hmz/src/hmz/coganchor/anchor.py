@@ -226,7 +226,8 @@ class AnchorConfig:
             kept local nor sent to the target, a path is answered with something that is not
             a path, a variable to run without is not a variable name, a credential or a
             directory is to be put somewhere that is not a place, or a fence is one that
-            cannot be held where this session runs.
+            cannot be held where this session runs, or held beside a supervised turn's
+            virtual home.
         """
         from hmz.coganchor.transport import Target
 
@@ -268,6 +269,13 @@ class AnchorConfig:
                 )
         if self.fence is not None and not self.fence.open:
             self._fenceable(where.scheme)
+            if self.home is not None and not self.native:
+                # Built and written back on this machine outside the fence, which could not
+                # judge it there; a native turn's is built on the target, held as its CLI is.
+                raise ValueError(
+                    "a supervised turn's virtual home is built and written back outside its "
+                    "fence, so --home and --fence are not taken together"
+                )
         if self.tells and not self.tells.startswith("/"):
             raise ValueError(
                 f"unsupported tell {self.tells!r}; expected an absolute path"

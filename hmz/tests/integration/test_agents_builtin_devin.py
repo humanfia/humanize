@@ -546,6 +546,7 @@ def test_fenced_carves_out_install_grants_config_and_policy_and_preserves_ports(
     assert fenced.allows(policy, write=False) is True
     cfg_path = Path(agent.config_path())
     assert fenced.allows(cfg_path, write=False) is True
+    assert cfg_path.is_relative_to(agent.given())
     # Mutable state and explicit port hosts are granted cleanly without choking on bad URLs.
     assert str(sessions_dir) in fenced.write
     assert "acme.enterprise.example:9443" in fenced.hosts
