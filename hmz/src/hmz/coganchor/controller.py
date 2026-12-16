@@ -67,7 +67,7 @@ __all__ = [
 ]
 
 #: The controller protocol version this side speaks, said in `session.hello`.
-PROTOCOL = "2.2.0"
+PROTOCOL = "2.3.0"
 
 #: What a client of the controller is.
 type Kind = Literal["daemon", "worker", "cli"]

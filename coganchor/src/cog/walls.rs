@@ -55,8 +55,11 @@ pub struct Walls {
     pub(crate) outside: Outside,
     /// The scratch the agent is given as its temporary directory.
     pub tmp: PathBuf,
-    /// The same, held open as the walls were made: where staged copies are kept.
-    pub(crate) scratch: OwnedFd,
+    /// Where staged copies of the agent's credentials are kept: the directory the fence names
+    /// for them (`stage`), which no other agent's fence reaches, or else the scratch.
+    pub(crate) stage: PathBuf,
+    /// The same, held open as the walls were made.
+    pub(crate) staged: OwnedFd,
     /// What the target is told of the fence with every command (`abroad.told`).
     pub told: Value,
     /// Whether the wall lets the agent change the mirror, and so the workspace: what the
@@ -125,9 +128,17 @@ impl Walls {
         // Grant the directories as opened before fork, never a link an
         // earlier turn put at one of their names.
         let write = held.ready(Some(&written))?;
-        let scratch = match held.reach(&held.tmp, false)? {
-            (Some(fd), _) => fd,
-            (None, at) => return Err(io::Error::new(io::ErrorKind::NotFound, at)),
+        // Reached through no link: the directory the fence names for staged copies is one no
+        // fenced program can write the way to.
+        let (stage, staged) = if held.stage.is_empty() {
+            match held.reach(&held.tmp, false)? {
+                (Some(fd), _) => (tmp.clone(), fd),
+                (None, at) => return Err(io::Error::new(io::ErrorKind::NotFound, at)),
+            }
+        } else {
+            let stage = PathBuf::from(&held.stage);
+            let staged = crate::beneath::unlinked(&stage, &|_, _| false)?;
+            (stage, staged)
         };
         let ruleset = Ruleset {
             read: read.iter().map(PathBuf::from).collect(),
@@ -151,7 +162,8 @@ impl Walls {
             outside: Outside::of(&held)?,
             fence: held,
             tmp,
-            scratch,
+            stage,
+            staged,
             told,
             _scratch: made,
         })
@@ -341,7 +353,8 @@ mod tests {
             })
             .unwrap(),
             tmp: PathBuf::from("/s"),
-            scratch: std::fs::File::open("/").unwrap().into(),
+            stage: PathBuf::from("/s"),
+            staged: std::fs::File::open("/").unwrap().into(),
             told: Value::Null,
             writes: true,
             _scratch: None,

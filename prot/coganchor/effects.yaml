@@ -28,6 +28,15 @@ filesystem:
     - /proc/self/fd/  # bubblewrap: list inherited descriptors when close_range is unavailable
     - /proc/*/environ  # `internal tools|hook|cli`, Linux: HMZ_CALLBACK of the nearest process above that has it
     - /proc/*/stat  # the same: each process's parent
+    - ${XDG_RUNTIME_DIR}/hmz/homes/  # listed as a supervised turn's virtual home is made, for the directories of homes a killed turn left behind
+    - ${TMPDIR}/hmz-{uid}/homes/
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/  # each so named: opened through no link, its lock tried and its age read
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/
+    - ${XDG_RUNTIME_DIR}/hmz/staged/  # listed as a run's first copy is staged, for the copies of runs whose maker is gone, each `hmz.<pid>-*` looked at
+    - ${TMPDIR}/hmz-{uid}/staged/
+    - "{arg:stage}/"  # the same, where `--stage` names the directory
+    - "{fence:stage}/"  # the same, where a fence names it
+    - "{fence:tmp}/"  # the same, in a fence's scratch where it names none
   write:
     - ${XDG_STATE_HOME}/hmz/shadows/*.json
     - ${XDG_STATE_HOME}/hmz/shadows/*.journal
@@ -89,17 +98,29 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
-    - ${TMPDIR}/hmz.*/  # staged credentials, Linux; the directory of a turn with `--callbacks`; mode 0700
+    - ${TMPDIR}/hmz.*/  # the directory of a turn with `--callbacks`; mode 0700
     - ${TMPDIR}/hmz.*/coganchor  # in a turn's directory: a link to this program
     - "${TMPDIR}/hmz.*/{client:cli}"  # in a turn's directory: a program `--cli` names, mode 0700
     - ${TMPDIR}/hmz.*/said.cjs  # in a turn's directory: the preload `--preload` names
     - /tmp/hmz.*/  # a native turn's directory on the target, where ${TMPDIR} leaves no room for its socket
     - /tmp/hmz.*/*  # what it holds, as above
     - ${TMPDIR}/hmz.*/s  # a native turn's directory on the target: its relay's socket
-    - ${TMPDIR}/hmz.*/*  # a staged copy of a `--map` credential, mode 0600
-    - "{fence:tmp}/hmz.*/"  # the same, inside a fence: under its scratch
+    - ${XDG_RUNTIME_DIR}/hmz/staged/  # where a program walled in by nothing has its `--map` credentials staged, Linux; mode 0700
+    - ${TMPDIR}/hmz-{uid}/staged/
+    - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/  # one run's staged copies, mode 0700
+    - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/*  # a staged copy of a `--map` credential, mode 0600
+    - ${TMPDIR}/hmz-{uid}/staged/hmz.*/
+    - ${TMPDIR}/hmz-{uid}/staged/hmz.*/*
+    - "{arg:stage}/hmz.*/"  # the same, where `--stage` names the directory
+    - "{arg:stage}/hmz.*/*"
+    - "{fence:tmp}/hmz.*/"  # the same, inside a fence that names no directory for them: under its scratch
     - "{fence:tmp}/hmz.*/*"
-    - ${TMPDIR}/hmz.*/v2/**  # a virtual home of MiniMax Code's (`mcode`): its runtime state made the home's own, the migrations and the session a turn carries on copied in, the rest linked
+    - "{fence:stage}/hmz.*/"  # the same, inside a fence that names where its copies are kept: a directory of the agent's own in the machine directory
+    - "{fence:stage}/hmz.*/*"
+    - ${XDG_RUNTIME_DIR}/hmz/homes/  # where a supervised turn's virtual home (`--home`) is built, mode 0700
+    - ${TMPDIR}/hmz-{uid}/homes/
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/**  # a directory of its own for it, locked while the turn runs, and the home in it
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/**
     - "{harness:home}/v2/sqlite/"  # the same: where its databases are, made where the home's v2 link led -- the harness's real home, or where its sessions are kept -- before that link is replaced
     - "{arg:map}.coganchor-*"  # a rename or link across filesystems between a path of a `--map` pair (either side, or beneath it) and one beside it: copied, then renamed into place
     - "{arg:redirect}.coganchor-*"
@@ -131,11 +152,19 @@ filesystem:
     - /tmp/hmz-mirrors/**
     - /tmp/hmz-mirrors-*/**
     - "{target:mirrors}/**"
-    - ${TMPDIR}/hmz.*/  # staged credentials; the directory of a turn with `--callbacks`, with everything in it, as the turn ends
+    - ${TMPDIR}/hmz.*/  # the directory of a turn with `--callbacks`, with everything in it, as the turn ends
+    - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/  # the staged credentials of a run, as it ends, or as a later run finds its maker gone
+    - ${TMPDIR}/hmz-{uid}/staged/hmz.*/
+    - "{arg:stage}/hmz.*/"
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/  # a supervised turn's virtual home and its directory, as the turn ends, or as a later one finds it left unlocked
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/
     - /tmp/hmz.*/  # a native turn's directory on the target, as its relay ends
     - "{fence:tmp}/hmz.*/"  # the staged credentials of a fenced turn, as it ends
-    - ${TMPDIR}/hmz.*/v2  # a virtual home of MiniMax Code's: the link to the real home's runtime state, replaced by a directory of the home's own
-    - ${TMPDIR}/hmz.*/v2/migration/migration.lock*  # the same: a migration lock copied in with the migrations
+    - "{fence:stage}/hmz.*/"  # the same, where its fence names where its copies are kept
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2  # a virtual home of MiniMax Code's: the link to the real home's runtime state, replaced by a directory of the home's own
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2/migration/migration.lock*  # the same: a migration lock copied in with the migrations
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2/migration/migration.lock*
     - "{arg:map}"  # the source of such a rename, once copied into place
     - "{arg:redirect}"
     - "{arg:socket}"
@@ -288,6 +317,7 @@ subprocess:
     - unix://${TMPDIR}/hmz-{uid}/cog.sock
     - signal:SIGUSR1  # `attach anchor` and `attach cog`, to the pid of anchor.json or cog.json: a node of another build, told to drain
     - signal:{client:sig}  # `turn.signal`, to a turn's program or its process group
+    - signal:0  # the staging sweep: whether the process a directory of copies is named after is there, no signal sent
     - signal:SIGKILL  # to a turn's program and its process group as it is stopped (`turn.stop`) or its channel ends, what a plain turn left behind in its group, and the process group of the bubblewrap probing whether it holds a fence, once that bubblewrap has ended
     - fd:{info-fd}  # bubblewrap's --info-fd
     - fd:{arg:report}  # `internal fence --relay --report`: why the relay starts nothing, to the wrapper outside

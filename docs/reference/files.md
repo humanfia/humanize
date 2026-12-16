@@ -290,13 +290,15 @@ For chats that an earlier release recorded under `<data>/epics/`, `hmz migrate` 
 | `docker-ssh/<digest>/ssh` | A script that runs `ssh` with the options of a Docker runtime reached over ssh. Mode `0700`. | Never |
 | `tokens/<digest>` | One secret, for a command line that names a secret by file. Mode `0600`. | With the Slurm job it belongs to; any other, never |
 | `harness/` | An empty directory mounted as the working directory of a CLI placed in a container. | Never |
-| `homes/hmz.<random>/hmz.<random>/` | The configuration home one CLI process of one agent runs with in place of its own: copies of the CLI's configuration files, links to the rest of its real home, and what the CLI writes there. Each agent's homes are in a directory of its own, mode `0700`. A CLI process's sandbox reaches its own home and no other, except where `sandbox.native` runs Codex outside Humanize's sandbox (see [The sandbox](/user/sandbox)). | Each home when its process exits; the directory with its agent, or, where the agent's process was killed, as a later agent's is made |
+| `homes/hmz.<random>/hmz.<random>/` | The configuration home one CLI process of one agent runs with in place of its own: copies of the CLI's configuration files, links to the rest of its real home, and what the CLI writes there. Each agent's homes are in a directory of its own, mode `0700`. A CLI process's sandbox reaches its own home and no other, except where `sandbox.native` runs Codex outside Humanize's sandbox (see [The sandbox](/user/sandbox)). On a harness machine, the home of a turn supervised there is built in `homes/` too. | Each home when its process exits; the directory with its agent, or, where the agent's process was killed, as a later agent's is made |
 | `homes/hmz.<random>/given/` | What is written for one agent's CLI to load: a pi session's extension registering the flow's tools (`hmz.<random>/tools.cjs`), the isolated configuration of a Devin agent (`hmz.devin.<random>/config.json`), and a dsh runtime's patch with the skills beside it (`hmz.<random>/`). Mode `0700`. That agent's sandbox may read it, and no other agent's reaches it. | The extension and the patch with their session, the configuration with its agent; the directory with its agent |
+| `homes/hmz.<random>/staged/hmz.<pid>-<16 hex digits>-<8 hex digits>/` | Linux only. Copies of an account's credential files staged for one sandboxed CLI process of the agent whose directory it is in. Mode `0700`. That agent's sandbox may write it, and no other agent's reaches it. | When that process ends; with the agent's directory |
+| `staged/hmz.<pid>-<16 hex digits>-<8 hex digits>/` | Linux only. Copies of an account's credential files staged for one CLI process that no sandbox holds, or for a sign-in. Mode `0700`. | When that process ends, or as a later one finds the process that made it gone |
 | `homes/hmz.<random>/unpacked/` | What a dsh runtime of one agent's unpacks to load: its native modules. Mode `0700`. That agent's sandbox may write it, and no other agent's reaches it. | With the agent's directory |
 | `.<kind>.<runtime>.lock` | A lock for one runtime. `<kind>` is `docker`, `swarm`, `slurm` or `apple-container`. | Never |
 | `web-<port>.html` | A page that redirects to `hmz web`, with its key. Mode `0600`. | When `hmz web` stops |
 
-Virtual homes, and everything a CLI writes into its own, take up space in the machine directory. Where that is in `$XDG_RUNTIME_DIR`, it is often a file system held in memory: small, and shared with the daemon's sockets and records, so large homes can fill it. Humanize logs a warning when it makes an agent's directory under `homes/` where less than 256 MiB, and less than 10% of that file system, is free.
+Virtual homes, and everything a CLI writes into its own, take up space in the machine directory. Where that is in `$XDG_RUNTIME_DIR`, it is often a file system held in memory: small, and shared with the daemon's sockets and records, so large homes can fill it. `hmz` logs a warning when it makes an agent's directory under `homes/` where less than 256 MiB, and less than 10% of that file system, is free; `coganchor` makes the home of a turn supervised on a harness machine without that check.
 
 Never delete `daemon.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs, nor `coganchor.*` while the controller runs, nor `anchor.*` while the anchor runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
 
@@ -312,7 +314,7 @@ Every directory Humanize makes for one process alone in the temporary directory 
 | The sessions of one side question. | When the side question closes |
 | The temporary directory of one sandboxed agent process. | When the agent ends |
 | The directory one turn that reaches back to its flow is given by its cog, first on its `PATH`: `coganchor`, a program per command line of the flow's, and the preload of a Node CLI. Made on the machine the turn runs on. | When the turn ends |
-| The homes of turns run on another machine. | When the agent or session ends |
+| The virtual home of a turn whose CLI runs natively on its target, made there. | When the turn ends |
 | Sessions a flow stored in its state, for an epic with no resume journal. | When the epic ends |
 | A copy of a file of an environment while your editor has it open from the terminal interface. | When the editor closes |
 | The pages of faces the terminal interface opened in your browser. | Never |
@@ -322,7 +324,7 @@ Every directory Humanize makes for one process alone in the temporary directory 
 | Path | Holds | Removed |
 | --- | --- | --- |
 | `${XDG_RUNTIME_DIR:-<tmp>}/hmz-ssh-<uid>/` | Shared ssh connections. Mode `0700`. Under `/tmp` when the path would be too long for a socket. | Each socket, 120 seconds after its last use |
-| `<tmp>/hmz.<pid>-<16 hex digits>-<8 hex digits>/` | Linux only. Copies of an account's credential files staged for one CLI process. Mode `0700`. | When that process ends |
+| `<scratch>/hmz.<pid>-<16 hex digits>-<8 hex digits>/` | Linux only. Copies of an account's credential files staged for one CLI process by a `coganchor` given a sandbox that names no directory for them, in that sandbox's own temporary directory. Mode `0700`. | When that process ends |
 
 ## A workspace
 

@@ -113,6 +113,9 @@ pub struct CogMode {
     /// (--plain) Answer absolute path FROM with TO, never from a copy; repeatable.
     #[arg(long = "redirect", value_name = "FROM=TO", requires = "plain")]
     pub redirects: Vec<String>,
+    /// (--plain) Keep the copies --map answers reads with in DIR, an absolute directory.
+    #[arg(long, value_name = "DIR", requires = "plain")]
+    pub stage: Option<String>,
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
@@ -205,6 +208,9 @@ pub struct CogArgs {
     /// --map and --redirect.
     #[arg(long)]
     pub plain: bool,
+    /// Where a plain turn walled in by nothing keeps the copies --map answers reads with.
+    #[arg(long, requires = "plain", value_name = "DIR")]
+    pub stage: Option<String>,
     /// A directory put first on the agent's PATH, on the machine it runs on; repeatable.
     #[arg(long = "path", value_name = "DIR")]
     pub paths: Vec<String>,

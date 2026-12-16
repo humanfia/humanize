@@ -75,6 +75,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "GIVEN",
+    "STAGED",
     "UNPACKED",
     "Home",
     "Virtual",
@@ -1016,6 +1017,11 @@ GIVEN = "given"
 #: processes write (:meth:`hmz.coganchor.agents.AgentBase.unpacked`).
 UNPACKED = "unpacked"
 
+#: The same, of the copies of the agent's credentials a supervisor answers its CLI's reads
+#: with, which its processes write as their scratch is written
+#: (:attr:`hmz.coganchor.fence.Fence.stage`).
+STAGED = "staged"
+
 
 def homing() -> tuple[Path, Callable[[], None]]:
     """Makes the directory one agent's virtual homes are built in, held for as long as it is.
@@ -1023,10 +1029,10 @@ def homing() -> tuple[Path, Callable[[], None]]:
     In `homes` of the machine directory (:func:`hmz.places.machine`), which is one of
     Humanize's stores, and so reached by no fence: the fence of a process started in a home
     reaches that home alone (:meth:`hmz.coganchor.agents.AgentBase.spawned`), and nothing
-    else of this directory or of the agent's -- but :data:`GIVEN` and :data:`UNPACKED` in it,
-    which every process of the agent's reaches. Held locked while the agent is, so that one
-    whose process went without taking it away -- killed, or crashed -- is swept away as a
-    later one is made: nothing else cleans them away there.
+    else of this directory or of the agent's -- but :data:`GIVEN`, :data:`UNPACKED` and
+    :data:`STAGED` in it, which every process of the agent's reaches. Held locked while the
+    agent is, so that one whose process went without taking it away -- killed, or crashed --
+    is swept away as a later one is made: nothing else cleans them away there.
 
     Returns:
       The directory, every link in its path followed, and what takes it away again: what is
@@ -1041,7 +1047,7 @@ def homing() -> tuple[Path, Callable[[], None]]:
     try:
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         _spaced(held, made)
-        for name in (GIVEN, UNPACKED):
+        for name in (GIVEN, UNPACKED, STAGED):
             Path(made, name).mkdir(mode=0o700)
     except BaseException:
         os.close(held)

@@ -30,6 +30,7 @@ from hmz.coganchor.fence import (
 from hmz.places import cache
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 #: Auto can prefer a mask over Landlock when a store lies under a requested write.
@@ -331,7 +332,7 @@ def test_a_process_reaches_its_own_virtual_home_and_no_other(
 ) -> None:
     from hmz.coganchor import fence as fencing
     from hmz.coganchor import launch
-    from hmz.coganchor.homes import GIVEN, UNPACKED
+    from hmz.coganchor.homes import GIVEN, STAGED, UNPACKED
     from hmz.flows import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
     from hmz.runtime.flowing.harnessing import fenced
@@ -377,7 +378,7 @@ def test_a_process_reaches_its_own_virtual_home_and_no_other(
         # Not listed at all, or -- where bubblewrap mounts what it grants in an empty
         # directory -- listed as holding that home, and what is given the agent, alone.
         listed = said.pop("homes listed")
-        assert listed is None or set(listed) <= {own.at.name, GIVEN, UNPACKED}
+        assert listed is None or set(listed) <= {own.at.name, GIVEN, STAGED, UNPACKED}
         assert said == {
             "read own": True,
             "write own": True,
@@ -486,3 +487,257 @@ def test_what_is_given_an_agents_cli_is_read_by_that_agent_alone(
     finally:
         mine.stop()
         theirs.stop()
+
+
+_STAGED = """
+import sys
+
+with open(sys.argv[1]) as file:
+    print(file.read(), end="", flush=True)
+sys.stdin.read()
+"""
+
+_READS = """
+import json, sys
+
+
+def read(at):
+    try:
+        with open(at) as file:
+            return file.read()
+    except OSError:
+        return None
+
+
+print(json.dumps([read(one) for one in sys.argv[1:]]))
+"""
+
+
+def _signed_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str]:
+    """A Codex home, and an account whose sign-in is its own, named."""
+    from hmz.coganchor import providers
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    selected = providers.add("codex", "work")
+    (providers.at(selected) / "home/auth.json").write_text("work\n")
+    return home, selected.name
+
+
+def _staged_while_read(
+    argv: list[str], cwd: Path, copies: Callable[[], list[Path]], theirs: Any = None
+) -> tuple[list[Path], list[str | None]]:
+    """The copies found while a program holds its credential read, and what others read.
+
+    `copies` finds them while the program `argv` runs, and a process of `theirs`, where given,
+    reads each of them meanwhile: while they are there to be read, as this process sees.
+    """
+    from hmz.coganchor import launch
+
+    reading = launch.popen(
+        argv,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        encoding="utf-8",
+        cwd=cwd,
+    )
+    try:
+        assert reading.stdout is not None
+        assert reading.stdout.readline() == "work\n"
+        staged = copies()
+        unread = [] if theirs is None else _unread(theirs, staged, cwd)
+        assert [one.read_text() for one in staged] == ["work\n"] * len(staged)
+        return staged, unread
+    finally:
+        if reading.stdin is not None:
+            reading.stdin.close()
+        reading.wait(timeout=60)
+
+
+def _unread(theirs: Any, staged: list[Path], cwd: Path) -> list[str | None]:
+    """What a process of `theirs` reads of each of `staged`."""
+    from hmz.coganchor import launch
+
+    done = launch.run(
+        theirs.spawned([sys.executable, "-I", "-c", _READS, *map(str, staged)]),
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_staged_credential_is_read_by_its_own_agent_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
+    from pathlib import Path
+
+    from hmz.coganchor import fence as fencing
+    from hmz.coganchor.providers import redirect
+    from hmz.flows import Permission
+    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+    from hmz.runtime.flowing.harnessing import fenced
+
+    if not redirect.supervises():
+        pytest.skip("this machine cannot redirect credentials")
+    monkeypatch.setattr(fencing, "chosen", lambda: backend)
+    home, account = _signed_in(tmp_path, monkeypatch)
+    work = tmp_path / "work"
+    work.mkdir()
+    fence = fenced(
+        Permission("workspace-write"),
+        workdir=str(work),
+        home=str(home.parent),
+        profile=None,
+        environ={},
+    )
+    mine = CodexAgent(
+        CodexAgentConfig(model="m", effort="", provider=account, fence=fence)
+    )
+    theirs = CodexAgent(CodexAgentConfig(model="m", effort="", fence=fence))
+    try:
+        held = mine.fenced()
+        assert held is not None
+        assert held.stage
+        # While its process runs, the copy it was answered with is in its own directory for
+        # them, and nowhere another agent's fence reaches.
+        staged, unread = _staged_while_read(
+            mine.spawned(
+                [sys.executable, "-I", "-c", _STAGED, str(home / "auth.json")]
+            ),
+            work,
+            lambda: [
+                *sorted(Path(held.stage).glob("*/*auth.json")),
+                *sorted(Path(held.tmp).glob("*/*auth.json")),
+            ],
+            theirs,
+        )
+        assert [one.parent.parent for one in staged] == [Path(held.stage)]
+        assert unread == [None]
+        # And taken away with that process.
+        assert not any(one.exists() for one in staged)
+    finally:
+        mine.stop()
+        theirs.stop()
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_credential_staged_for_a_turn_in_no_wall_is_kept_where_no_fence_reaches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
+    import tempfile
+    from pathlib import Path
+
+    from hmz.coganchor import fence as fencing
+    from hmz.coganchor.providers import redirect
+    from hmz.flows import Permission
+    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+    from hmz.places import machine
+    from hmz.runtime.flowing.harnessing import fenced
+
+    if not redirect.supervises():
+        pytest.skip("this machine cannot redirect credentials")
+    monkeypatch.setattr(fencing, "chosen", lambda: backend)
+    home, account = _signed_in(tmp_path, monkeypatch)
+    work = tmp_path / "work"
+    work.mkdir()
+    mine = CodexAgent(CodexAgentConfig(model="m", effort="", provider=account))
+    theirs = CodexAgent(
+        CodexAgentConfig(
+            model="m",
+            effort="",
+            fence=fenced(
+                Permission("workspace-write"),
+                workdir=str(work),
+                home=str(home.parent),
+                profile=None,
+                environ={},
+            ),
+        )
+    )
+    try:
+        staged, unread = _staged_while_read(
+            mine.spawned(
+                [sys.executable, "-I", "-c", _STAGED, str(home / "auth.json")]
+            ),
+            work,
+            lambda: [
+                *sorted((machine() / "staged").glob("*/*auth.json")),
+                *sorted(Path(tempfile.gettempdir()).glob("hmz.*/*auth.json")),
+            ],
+            theirs,
+        )
+        assert [one.parent.parent for one in staged] == [machine() / "staged"]
+        assert unread == [None]
+        assert not any(one.exists() for one in staged)
+    finally:
+        mine.stop()
+        theirs.stop()
+
+
+@pytest.mark.parametrize("runtime", [True, False], ids=["runtime", "no-runtime"])
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_fence_naming_no_directory_for_copies_keeps_them_in_its_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str, runtime: bool
+) -> None:
+    import tempfile
+    from dataclasses import replace
+    from pathlib import Path
+
+    from hmz.coganchor import fence as fencing
+    from hmz.coganchor.providers import redirect
+    from hmz.flows import Permission
+    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+    from hmz.runtime.flowing.harnessing import fenced
+
+    if not redirect.supervises():
+        pytest.skip("this machine cannot redirect credentials")
+    monkeypatch.setattr(fencing, "chosen", lambda: backend)
+    if runtime:
+        # A runtime directory of the test's own, the suite running with none: the machine
+        # directory in it, which a wall masks. Under the test's `TMPDIR`, where what the
+        # controller started there is ended with the test.
+        held = Path(tempfile.gettempdir()) / "runtime"
+        held.mkdir(mode=0o700)
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(held))
+    else:
+        # The machine directory then in the temporary directory, which a wall makes the
+        # scratch: never what a cog inside one chooses for itself.
+        monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    home, account = _signed_in(tmp_path, monkeypatch)
+    work = tmp_path / "work"
+    work.mkdir()
+    mine = CodexAgent(
+        CodexAgentConfig(
+            model="m",
+            effort="",
+            provider=account,
+            fence=fenced(
+                Permission("workspace-write"),
+                workdir=str(work),
+                home=str(home.parent),
+                profile=None,
+                environ={},
+            ),
+        )
+    )
+    try:
+        full = mine.fenced()
+        assert full is not None
+        # As a fence another caller drew says it: no directory for the copies.
+        held = replace(full, stage="")
+        monkeypatch.setattr(mine, "fenced", lambda: held)
+        staged, _ = _staged_while_read(
+            mine.spawned(
+                [sys.executable, "-I", "-c", _STAGED, str(home / "auth.json")]
+            ),
+            work,
+            lambda: sorted(Path(held.tmp).rglob("*auth.json")),
+        )
+        assert [one.parent.parent for one in staged] == [Path(held.tmp)]
+    finally:
+        mine.stop()

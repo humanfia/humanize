@@ -61,25 +61,14 @@ pub fn respelled(
     }
 }
 
-/// Whether a directory's name is a virtual home's own, as `mkdtemp` makes it: `hmz.` and eight
-/// of `[a-z0-9_]` (`homes._HOMED`).
-fn homed(name: &str) -> bool {
-    name.strip_prefix("hmz.").is_some_and(|rest| {
-        rest.len() == 8
-            && rest
-                .bytes()
-                .all(|one| one.is_ascii_lowercase() || one.is_ascii_digit() || one == b'_')
-    })
-}
-
 /// Where a path written down in a virtual home since gone is, followed (`homes._left`): the
 /// same name under `at`, through `at`'s links to somewhere outside it, which outlives it.
 /// `None` for none, and for a path still there: another home's, still in use.
 fn elsewhere(at: &Path, path: &str) -> Option<PathBuf> {
     let parts: Vec<Component> = Path::new(path).components().collect();
-    let last = parts.iter().rposition(
-        |one| matches!(one, Component::Normal(name) if homed(&name.to_string_lossy())),
-    )?;
+    let last = parts
+        .iter()
+        .rposition(|one| matches!(one, Component::Normal(name) if super::homed(name)))?;
     let under: PathBuf = parts[last + 1..].iter().collect();
     if under.as_os_str().is_empty() || std::fs::symlink_metadata(path).is_ok() {
         return None;

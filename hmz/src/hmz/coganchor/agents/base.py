@@ -1165,7 +1165,7 @@ class AgentBase(ABC):
         from dataclasses import replace
         from pathlib import Path
 
-        from hmz.coganchor import backends, providers, statepaths
+        from hmz.coganchor import backends, homes, providers, statepaths
 
         # A native sandbox explicitly chosen in place of our fence stays native.
         outside = not self.natively(fence).open
@@ -1198,6 +1198,7 @@ class AgentBase(ABC):
                 profile, providers.composed(self.provider, profile)
             )
         reads = [one.at for one in self._loads]
+        stage = ""
         # A native turn has its own sessions and projected credentials on the
         # target. Never rebase a local store grant under that machine's home.
         anchor = self._anchor or getattr(self._config.machine, "anchor", None)
@@ -1206,6 +1207,12 @@ class AgentBase(ABC):
             # load, to write: in its own directory, which no other agent's fence reaches.
             reads.append(self.given())
             writes.append(self.unpacked())
+            # And the copies of its credentials a supervisor answers its CLI's reads with: one
+            # it may write, as its scratch is, since the supervisor makes a copy only where the
+            # agent may, and holds the directory open from before the agent starts.
+            staged = self._homing() / homes.STAGED
+            writes.append(staged)
+            stage = str(staged)
             if (keeps := self.keeps) is not None:
                 writes.append(keeps / (profile.name if profile else self.backend))
             if (provider := self.provider) is not None:
@@ -1235,6 +1242,7 @@ class AgentBase(ABC):
                 hosts=hosts,
             ),
             tmp=tmp,
+            stage=stage,
         )
         if outside and (anchor is None or not anchor.native):
             fence, _ = _protected(fence, supervised=self._config.machine is not None)

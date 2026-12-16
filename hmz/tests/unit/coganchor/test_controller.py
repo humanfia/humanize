@@ -111,7 +111,7 @@ def test_says_hello_with_its_protocol_and_kind() -> None:
     held, dial = opened()
     assert dial.peer.calls[0] == (
         "session.hello",
-        {"protocol": "2.2.0", "client": {"name": "test", "kind": "daemon"}},
+        {"protocol": "2.3.0", "client": {"name": "test", "kind": "daemon"}},
     )
     assert held.hello["pid"] == 7
 
