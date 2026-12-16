@@ -6,6 +6,7 @@ release left behind.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -122,15 +123,65 @@ def test_where_a_private_daemon_keeps_its_home_and_its_machine_directory() -> No
         assert machine.parent == mine / "sdk"
         assert held.parent == temporary
         assert {
-            ("config", home / "config"),
-            ("machine", machine),
-            ("machine", mine),
+            ("config", home / "config", None),
+            ("machine", machine, None),
+            ("machine", mine, None),
         } <= roots
     finally:
         client.close()
         fakes.close()
     assert not any(one.exists() for one in (home, machine, held))
     assert hmz.places.machine() == mine
+
+
+def _exists_on_3_14(self: Path, *, follow_symlinks: bool = True) -> bool:
+    """`Path.exists` as Python 3.14 has it: False for what it cannot look at, not an error."""
+    # Not `Path.exists`, which is what this stands in for.
+    return os.path.exists(self) if follow_symlinks else os.path.lexists(self)  # noqa: PTH110
+
+
+def test_a_private_daemons_store_that_cannot_be_looked_at_stops_its_fences(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The temporary directory the process had, holding the user's machine directory and a
+    # private daemon's own -- stores its fences keep out -- locked away: which stores to keep
+    # out cannot be told, so no fence is drawn and nothing is asked of the controller, whatever
+    # `Path.exists` says of what it cannot look at (on Python 3.14, no error). What Humanize
+    # judges as it acts for an agent outside its fence still lists the user's.
+    import tempfile
+
+    from hmz.coganchor import controller
+    from hmz.coganchor.fence import Fence, stores
+    from hmz.sdk.private import Fakes
+
+    if os.geteuid() == 0:
+        pytest.skip("no mode keeps root out")
+
+    def asked() -> None:
+        pytest.fail("a fence was put to the controller")
+
+    temporary, mine = Path(tempfile.gettempdir()), hmz.places.machine()
+    fakes = Fakes()
+    client = fakes.client()
+    try:
+        fence = Fence(read=("/",), deny=(str(hmz.places.data()),))
+        with monkeypatch.context() as patched:
+            patched.setattr(Path, "exists", _exists_on_3_14)
+            patched.setattr(controller, "shared", asked)
+            temporary.chmod(0)
+            try:
+                looked = {path: error for _, path, error in hmz.places.private_roots()}
+                listed = stores()
+                with pytest.raises(PermissionError):
+                    fence.protection()
+            finally:
+                temporary.chmod(0o700)
+    finally:
+        client.close()
+        fakes.close()
+
+    assert isinstance(looked[mine], PermissionError)
+    assert str(mine) in listed
 
 
 def test_a_private_daemon_not_placed_leaves_nothing_and_the_next_is() -> None:

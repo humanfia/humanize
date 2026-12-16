@@ -539,6 +539,83 @@ def test_only_a_regular_file_is_read_or_written_for_the_agent(
     assert opened == []
 
 
+def _carving(monkeypatch: pytest.MonkeyPatch, store: Path, *, write: Path) -> None:
+    """Holds every agent to a fence reading everything and writing `write`, `store` carved out.
+
+    As the controller carves one of Humanize's stores out of a fence's grants: by its name.
+    """
+    walled = Fence(read=("/",), write=(str(write),), deny=(str(store),))
+
+    def fenced(self: AcpAgent) -> Fence:
+        del self
+        return walled
+
+    monkeypatch.setattr(AcpAgent, "fenced", fenced)
+
+
+def _served(acp: _Agent, at: Path, method: str, **params: str) -> dict[str, Any]:
+    """What an agent offered both is answered as it asks to read or write a file."""
+    acp.replies.clear()
+    acp.turns = [_asks(method, params)]
+    _agent(reads_files=True, writes_files=True).new(at)("hi")
+    return acp.replied(50)
+
+
+def test_a_store_is_neither_read_nor_written_for_the_agent_through_a_hard_link(
+    spawner: Spawner,
+    acp: _Agent,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    data_store: Path,
+) -> None:
+    secrets = data_store / "secrets.json"
+    linked = tmp_path / "auth.json"
+    os.link(secrets, linked)
+    (tmp_path / "notes.txt").write_text("mine\n")
+    _carving(monkeypatch, data_store, write=tmp_path)
+
+    read = _served(acp, tmp_path, "fs/read_text_file", path=str(linked))
+    written = _served(
+        acp, tmp_path, "fs/write_text_file", path=str(linked), content="theirs"
+    )
+    mine = _served(acp, tmp_path, "fs/read_text_file", path=str(tmp_path / "notes.txt"))
+
+    assert read["error"]["code"] == -32603
+    assert written["error"]["code"] == -32603
+    assert secrets.read_text() == "the daemon's secrets\n"
+    assert mine["result"] == {"content": "mine\n"}
+
+
+def test_a_store_named_in_another_case_is_neither_read_nor_written_for_the_agent(
+    spawner: Spawner,
+    acp: _Agent,
+    folding: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    data_store: Path,
+) -> None:
+    # The store's own file, under a name its fence does not carve out: on a volume folding case.
+    other = data_store.parent / data_store.name.upper() / "secrets.json"
+    assert os.path.samestat(other.stat(), (data_store / "secrets.json").stat())
+    (folding / "notes.txt").write_text("mine\n")
+    _carving(monkeypatch, data_store, write=data_store.parent)
+
+    read = _served(acp, folding, "fs/read_text_file", path=str(other))
+    written = _served(
+        acp, folding, "fs/write_text_file", path=str(other), content="theirs"
+    )
+    made = _served(
+        acp, folding, "fs/write_text_file", path=f"{other.parent}/new/x", content="x"
+    )
+    mine = _served(acp, folding, "fs/read_text_file", path=str(folding / "NOTES.TXT"))
+
+    assert read["error"]["code"] == -32603
+    assert written["error"]["code"] == -32603
+    assert made["error"]["code"] == -32603
+    assert (data_store / "secrets.json").read_text() == "the daemon's secrets\n"
+    assert not (data_store / "new").exists()
+    assert mine["result"] == {"content": "mine\n"}
+
+
 def test_a_terminal_nobody_offered_is_refused(
     spawner: Spawner, acp: _Agent, tmp_path: Path
 ) -> None:

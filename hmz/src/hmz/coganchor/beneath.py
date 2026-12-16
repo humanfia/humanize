@@ -10,7 +10,16 @@ its way after the judgement -- by a program in a directory it may write -- fails
 rather than leading it elsewhere. Nothing on procfs is acted on: its entries are those of the
 process that reads them, never the agent's.
 
-The counterpart of coganchor's own walk (`beneath.rs`: `unlinked` and `Resolved`).
+Nor is one of Humanize's own stores reached under a name other than its own: in another case
+or another Unicode form on a volume that folds them, as a Mac's does, or through a hard link
+to a store that is a file. Each directory held on the way, and the file, is told from
+Humanize's stores by its device and inode (:func:`hmz.coganchor.fence.stores`), and a path
+that is or lies in one is judged again as that store names it (:meth:`Resolved.allowed`):
+what the fence keeps the agent from there, it keeps the agent from however the path is
+spelled.
+
+The counterpart of coganchor's own walk (`beneath.rs`: `unlinked` and `Resolved`), and of the
+judge it acts by (`fence::Outside`).
 """
 
 from __future__ import annotations
@@ -23,9 +32,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Sequence
 
 __all__ = ["Resolved", "unlinked"]
+
+#: What a file or a directory is, whatever names it: its device and its inode.
+type _Identity = tuple[int, int]
 
 #: How a directory on the way is opened: to search it, never through a link. Where Python has
 #: neither `O_PATH` (Linux) nor `O_SEARCH`, it is opened to read, so a directory that may be
@@ -59,28 +71,48 @@ def unlinked(path: str, *, make: Callable[[str], bool] = lambda _at: False) -> i
         a directory on the way that may be searched but not read, where Python opens a
         directory to read it (:data:`_PASSING`).
     """
+    fd, _ = _walked(path, lambda at, _way: make(at))
+    return fd
+
+
+def _walked(
+    path: str, make: Callable[[str, Sequence[_Identity]], bool]
+) -> tuple[int, tuple[_Identity, ...]]:
+    """:func:`unlinked`, with what each directory it held on the way was.
+
+    Args:
+      path: The directory, as :func:`unlinked` takes it.
+      make: Whether a directory missing on the way may be made, asked with its path and what
+        each directory held on the way to it was, from `/` to the one it would be made in.
+
+    Returns:
+      A descriptor holding the directory, the caller's to close; and what each directory held
+      on the way was, from `/` to it.
+    """
     names = [one for one in path.split("/") if one not in ("", ".")]
     if not path.startswith("/") or ".." in names:
         raise OSError(errno.EINVAL, "not an absolute path without '..'", path)
     fd = os.open("/", _PASSING)
     at = ""
     try:
+        way = [_identity(os.fstat(fd))]
         for name in names:
             at = f"{at}/{name}"
             try:
                 inner = os.open(name, _PASSING, dir_fd=fd)
             except FileNotFoundError:
-                if not make(at):
+                if not make(at, tuple(way)):
                     raise
                 with contextlib.suppress(FileExistsError):
                     os.mkdir(name, 0o777, dir_fd=fd)
                 inner = os.open(name, _PASSING, dir_fd=fd)
             os.close(fd)
             fd = inner
+            way.append(_identity(os.fstat(fd)))
     except BaseException:
         os.close(fd)
         raise
-    return fd
+    return fd, tuple(way)
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,11 +126,14 @@ class Resolved:
       at: Where it is: its directory with every link followed, and its last name.
       dir: That directory, reached through no link and held open.
       name: Its last name, never followed.
+      way: What each directory held on the way to :attr:`dir` was, by device and inode: one
+        for `/` and one for each name of :attr:`at` before the directory's own.
     """
 
     at: str
     dir: int
     name: str
+    way: tuple[_Identity, ...] = ()
 
     @classmethod
     def of(
@@ -116,8 +151,9 @@ class Resolved:
 
         Args:
           path: The path, absolute.
-          make: Whether a directory missing on the way to it may be made, as :func:`unlinked`
-            asks it.
+          make: Whether a directory missing on the way to it may be made, asked as
+            :meth:`allowed` asks what it is given: with the path, and with every name one of
+            Humanize's stores gives it, by what the directories held on the way to it are.
 
         Raises:
           OSError: Where its directory cannot be reached through no link, as :func:`unlinked`
@@ -128,7 +164,12 @@ class Resolved:
         if name in ("", ".", ".."):
             raise OSError(errno.EINVAL, "no file to reach", said)
         real = os.path.realpath(head)
-        return cls(os.path.join(real, name), unlinked(real, make=make), name)  # noqa: PTH118
+
+        def making(at: str, way: Sequence[_Identity]) -> bool:
+            return all(make(one) for one in _named(at, _prefixed(at, way)))
+
+        held, way = _walked(real, making)
+        return cls(os.path.join(real, name), held, name, way[:-1])  # noqa: PTH118
 
     def __enter__(self) -> Self:
         return self
@@ -146,14 +187,28 @@ class Resolved:
     def allowed(
         self, may: Callable[[str], bool], entry: os.stat_result | None = None
     ) -> bool:
-        """Whether Humanize may act here for the agent: as `may` judges :attr:`at`, never on procfs.
+        """Whether Humanize may act here for the agent, never on procfs: as `may` judges it.
+
+        `may` judges :attr:`at`, and every other name one of Humanize's stores gives it: where
+        the file, :attr:`dir` or a directory on the way to it (:attr:`way`) is a store, told by
+        device and inode, `at` again with that store's own name for it. So a path naming a
+        store in another case, on a volume that folds case, is judged as the store itself is,
+        and a hard link to a store that is a file as that store. Where a store is there but
+        cannot be looked at, it could be any of them: `may` judges the store itself too.
 
         Args:
           may: What the agent's fence lets be reached, judging a path where its links lead.
           entry: What :meth:`entry` found here, where that is to be read or replaced.
         """
         held = [os.fstat(self.dir), *(() if entry is None else (entry,))]
-        return not _procfs(self.at, held) and may(self.at)
+        if _procfs(self.at, held):
+            return False
+        way = [
+            *_prefixed(self.at, self.way),
+            (os.path.dirname(self.at), _identity(held[0])),  # noqa: PTH120
+            *(() if entry is None else ((self.at, _identity(entry)),)),
+        ]
+        return all(may(one) for one in _named(self.at, way))
 
     def reopened(self, entry: os.stat_result) -> int:
         """Its last name opened to be read, never followed, while it holds the file `entry` is.
@@ -178,6 +233,60 @@ class Resolved:
             os.close(fd)
             raise OSError(errno.ELOOP, "it was replaced since it was judged", self.at)
         return fd
+
+
+def _identity(seen: os.stat_result) -> _Identity:
+    return seen.st_dev, seen.st_ino
+
+
+def _prefixed(path: str, way: Sequence[_Identity]) -> list[tuple[str, _Identity]]:
+    """What each directory on the way down `path` was, with `path`'s name for it: `way` from `/`."""
+    names = [one for one in path.split("/") if one]
+    return [("/" + "/".join(names[:depth]), one) for depth, one in enumerate(way)]
+
+
+def _named(at: str, held: Iterable[tuple[str, _Identity]]) -> list[str]:
+    """`at`, and every other name Humanize's stores give it, by what is held on the way to it.
+
+    Args:
+      at: The path, its directory's links followed.
+      held: What each directory on the way to it, or the file itself, was, with the name `at`
+        gives it there.
+
+    Returns:
+      `at` first; then, where one of them is a store, `at` with that store's name, its links
+      followed, in place of that part of it; and each store there but not to be looked at.
+    """
+    known, unknown = _stores()
+    names = [at]
+    for there, identity in held:
+        rest = at[len(there) :].lstrip("/")
+        for store in known.get(identity, ()):
+            named = os.path.realpath(store)
+            if named != there:
+                names.append(os.path.join(named, rest) if rest else named)  # noqa: PTH118
+    return list(dict.fromkeys([*names, *unknown]))
+
+
+def _stores() -> tuple[dict[_Identity, list[str]], list[str]]:
+    """Humanize's stores here, by what each is where its links lead; and those not to be told.
+
+    One that is not there is neither; one there that cannot be looked at could be anything.
+    """
+    from hmz.coganchor.fence import stores
+
+    known: dict[_Identity, list[str]] = {}
+    unknown: list[str] = []
+    for store in stores():
+        try:
+            seen = Path(store).stat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            unknown.append(store)
+            continue
+        known.setdefault(_identity(seen), []).append(store)
+    return known, unknown
 
 
 def _procfs(at: str, held: Iterable[os.stat_result]) -> bool:

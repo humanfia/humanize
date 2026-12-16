@@ -878,6 +878,61 @@ def test_a_copy_is_never_made_of_what_the_agent_may_not_read(
         home.drop()
 
 
+def _carved(store: Path) -> Callable[[str], bool]:
+    """What an agent fenced to everything but `store` may reach: by name, every link followed.
+
+    As the controller carves one of Humanize's stores out of a fence's grants.
+    """
+    kept = _inside(store)
+    return lambda path: not kept(path)
+
+
+def test_a_store_is_never_copied_into_a_home_through_a_hard_link(
+    tmp_path: Path, data_store: Path
+) -> None:
+    user = _user(tmp_path)
+    settings = user / ".claude" / "settings.json"
+    settings.unlink()
+    os.link(data_store / "secrets.json", settings)
+
+    home = build(
+        CLAUDE, {"HOME": str(user)}, under=tmp_path, readable=_carved(data_store)
+    )
+
+    try:
+        assert not (home.at / "settings.json").exists()
+        assert (home.at / ".claude.json").read_text() == '{"outside": true}\n'
+    finally:
+        home.drop()
+
+
+def test_a_store_named_in_another_case_is_never_copied_into_a_home_or_written_back(
+    folding: Path, data_store: Path
+) -> None:
+    # The store's own file, under a name its fence does not carve out: on a volume folding case.
+    secrets = data_store / "secrets.json"
+    other = data_store.parent / data_store.name.upper() / "secrets.json"
+    assert os.path.samestat(other.stat(), secrets.stat())
+    os.utime(secrets, (1_000_000, 1_000_000))
+    user = _user(folding)
+    for name in ("settings.json", ".credentials.json"):
+        (user / ".claude" / name).unlink()
+        (user / ".claude" / name).symlink_to(other)
+    fence = _carved(data_store)
+
+    home = build(
+        CLAUDE, {"HOME": str(user)}, under=folding, readable=fence, writable=fence
+    )
+    try:
+        assert not (home.at / "settings.json").exists()
+        assert (home.at / ".claude.json").read_text() == '{"outside": true}\n'
+        _renamed(home.at / ".credentials.json", "payload\n")
+    finally:
+        home.drop()
+
+    assert secrets.read_text() == "the daemon's secrets\n"
+
+
 def test_what_the_cli_made_is_not_moved_through_a_link_planted_for_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
