@@ -22,7 +22,7 @@ def migrate(argv: list[str]) -> int:
 
 def offer(*, explicit: bool = False, terminal: bool = True) -> int:
     """Offer migration before an interactive frontend takes over the terminal."""
-    from hmz.runtime.migration import RETRY, migrate, notice
+    from hmz.migration import RETRY, migrate, notice
 
     def say(text: str) -> None:
         print(text, file=sys.stderr, flush=True)

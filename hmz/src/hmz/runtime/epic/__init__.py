@@ -77,16 +77,23 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
+from hmz.atomic import appended
 from hmz.coganchor import backends
 from hmz.model.epics import (
     CHAT,
+    CHATTED,
     FLOW,
+    JOURNAL,
+    MIGRATED,
     RUNNING,
     UNFINISHED,
     Called,
     Drove,
     Ran,
     Session,
+    began_record,
+    chat_began,
+    kind_of,
 )
 from hmz.places import data
 
@@ -111,7 +118,7 @@ from .replay import HEADER, framed, replayable, replayed
 from .spend import dollars, figures, spending, tallied
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
 
     from hmz.coganchor.agents import AgentBase
     from hmz.coganchor.machines import MachineConfig
@@ -182,9 +189,6 @@ _PLAIN = re.compile(r"[^A-Za-z0-9]")
 #: narrower than a path, because it is one directory name on somebody's filesystem.
 _LEGIBLE = re.compile(r"[^A-Za-z0-9._@-]+")
 
-#: The file an epic's own record is written to, inside the epic's directory.
-JOURNAL = "epic.jsonl"
-
 #: The manifest an imported epic retains from its bundle or backup.
 MANIFEST = "manifest.json"
 
@@ -206,16 +210,12 @@ SESSIONS = "sessions"
 #: The engine's journal of a resumable run: what each flow call kept, and which calls ended.
 #: What `--resume` and `/resume` pick a run up from, kept beside the run it was written by.
 RESUME = "resume.jsonl"
-MIGRATED = "migrated"
 
 
 #: Where the traces gathered of one run go, inside that run's own directory. A trace of a run
 #: belongs with the run: the sessions it points at and the state it left are already there.
 TRACES = "traces"
 
-
-#: The file a chat's record is written to, inside the chat's directory.
-CHATTED = "chat.jsonl"
 
 #: The key of a chat record's `set` that gives the title generated for the chat, which any
 #: `title` set outranks (Section 6.12.6 of [DAEMON-FILES]).
@@ -1201,25 +1201,6 @@ def chatted(at: Path) -> bool:
         return False
 
 
-def began_record(lines: Iterable[str]) -> dict[str, Any] | None:
-    """Read the first beginning in a run journal."""
-    for line in lines:
-        try:
-            said: object = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(said, dict):
-            began = cast("dict[str, Any]", said)
-            if began.get("event") == "began":
-                return began
-    return None
-
-
-def chat_began(began: Mapping[str, Any]) -> bool:
-    """Whether a run journal began with a chat."""
-    return _kind(began) == CHAT
-
-
 def historical(epic: Path) -> bool:
     """Whether migration copied this run as history."""
     return any(one.get("event") == MIGRATED for one in _events(epic))
@@ -1724,7 +1705,7 @@ def read(epic: Path, *, strict: bool = False) -> Ran | None:
     counted = [one for one in figures(events) if one is not None]
     # A chat's agent, its own preference and its permission are what the last line to say
     # each says, its `began` among them: any is `set` again as the chat goes.
-    kind = CHAT if journal(epic).name == CHATTED else _kind(began)
+    kind = CHAT if journal(epic).name == CHATTED else kind_of(began)
     said_so = [began, *(one for one in events if one.get("event") == "set")]
     driven = next((one["agents"] for one in reversed(said_so) if "agents" in one), None)
     preferred = next(
@@ -1839,17 +1820,6 @@ def read(epic: Path, *, strict: bool = False) -> Ran | None:
     )
 
 
-def _kind(began: Mapping[str, Any]) -> str:
-    """The kind of an epic, off its `began`: as it says, or as one that says none is read.
-
-    One that says none was written before an epic had a kind, when a chat was the flow `chat`.
-    """
-    kind = began.get("kind")
-    if kind in (FLOW, CHAT):
-        return str(kind)
-    return CHAT if kind is None and began.get("flow") == CHAT else FLOW
-
-
 def _here(events: list[dict[str, Any]]) -> int:
     """Where in one epic's events this machine's own begin: after the last import, if any."""
     return next(
@@ -1923,41 +1893,6 @@ def settled(epic: Path, how: str, *, pid: int, workspace: str) -> bool:
             appended(record, {"event": "ended", "at": _now(), "how": how}, cut=True)
             return True
     return False
-
-
-def appended(
-    at: Path, said: Mapping[str, Any], *, cut: bool = False, synced: bool = False
-) -> None:
-    """Appends one line to a record, whole, in one write, after a line of its own.
-
-    How every line of a record is written, by the run and by anything beside it.
-
-    Where the record ends partway through a line -- what a process killed while writing it
-    left -- that is cut off where `cut`, which only one that holds the epic alone may do;
-    else the line written starts a line of its own rather than finishing that one, which
-    would leave neither readable.
-
-    Args:
-      at: The record.
-      said: What the line says.
-      cut: Whether a half-written last line may be cut off.
-      synced: Whether the line is to last a crash of the machine before this returns.
-    """
-    line = (json.dumps(said) + "\n").encode()
-    held = os.open(at, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
-    try:
-        end = os.lseek(held, 0, os.SEEK_END)
-        if end and os.pread(held, 1, end - 1) != b"\n":
-            if cut:
-                os.ftruncate(held, at.read_bytes().rfind(b"\n") + 1)
-            else:
-                line = b"\n" + line
-        while line:
-            line = line[os.write(held, line) :]
-        if synced:
-            os.fsync(held)
-    finally:
-        os.close(held)
 
 
 def _respelled(one: object) -> str:

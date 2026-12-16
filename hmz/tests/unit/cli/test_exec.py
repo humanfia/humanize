@@ -16,6 +16,7 @@ from unittest import mock
 
 import pytest
 
+import hmz.migration
 import hmz.sdk
 from hmz.cli import main
 from hmz.flows import BudgetExceeded
@@ -90,6 +91,8 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     held.read.return_value = _LINE
     held.run.return_value = _Running()
     monkeypatch.setattr(hmz.sdk, "Hmz", mock.Mock(return_value=held), raising=False)
+    # The notice of an earlier release's storage, which a line naming a flow writes first.
+    monkeypatch.setattr(hmz.migration, "notice", mock.Mock())
     return held
 
 

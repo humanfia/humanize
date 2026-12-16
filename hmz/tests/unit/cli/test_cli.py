@@ -161,9 +161,13 @@ def app(monkeypatch: pytest.MonkeyPatch) -> type[_App]:
 
 @pytest.fixture
 def attach(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
-    """Attaching to the runs this machine's daemon holds, mocked."""
+    """Attaching to the runs this machine's daemon holds, mocked.
+
+    And, before it, the offer of moving an earlier release's storage, with nothing to move.
+    """
     held = mock.Mock()
     monkeypatch.setattr(hmz.reach.local, "attach", held)
+    monkeypatch.setattr(hmz.cli.migrate, "offer", mock.Mock(return_value=0))
     return held
 
 

@@ -602,7 +602,7 @@ def fork(named_: str, into: str | os.PathLike[str] | None = None) -> tuple[str, 
     import shutil
     import tempfile
 
-    from hmz.runtime.migration import earlier_workspace
+    from hmz.migration import earlier_workspace
 
     from .index import RECORD
     from .manifest import read

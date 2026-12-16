@@ -139,7 +139,7 @@ jobs:
               - *shared
               - *kernel
               # hmz.connector, which `hmz daemon serve` runs beside the daemon.
-              - hmz/src/hmz/{cli,connector,daemon,reach,rpc,sdk,trust,web}/**
+              - hmz/src/hmz/{cli,connector,daemon,migration,reach,rpc,sdk,trust,web}/**
               - web/static/**
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
@@ -149,7 +149,7 @@ jobs:
             integration-tui:
               - *shared
               - *kernel
-              - hmz/src/hmz/{cli,daemon,reach,rpc,trust,tui}/**
+              - hmz/src/hmz/{cli,daemon,migration,reach,rpc,trust,tui}/**
               # test_tui_themes.py holds the terminal's presets to the page's.
               - web/static/presets.js
               # hmz.rpc serves rpc.discover and checks every call against it.
