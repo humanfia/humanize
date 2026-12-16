@@ -69,7 +69,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::fence::Fence;
-use crate::fence::policy::{DEV, NONE, PROC, PTMX, PTS, READ, machine_dev, under};
+use crate::fence::policy::{DEV, LINKS, NONE, PROC, PTMX, PTS, READ, machine_dev, under};
 
 const PID_NAMESPACE: [&str; 2] = ["--unshare-pid", "--as-pid-1"];
 const PROCFS: [&str; 2] = ["--proc", PROC];
@@ -663,21 +663,52 @@ fn host_path(path: &str) -> Option<String> {
 }
 
 /// Every name on the way to a path, the path included, that is a symbolic link, each where it
-/// is: beneath the directory the names before it lead to, links followed. `/bin/sh` is at
-/// `/usr/bin/sh` where `/bin` is a link to `usr/bin`, and a `/usr` mounted from this machine
-/// holds it already.
+/// is: beneath the directory the names before it lead to, links followed. A link's target is
+/// walked name by name, as the kernel walks it, so a link that it leads through is on the way
+/// too: a venv's `bin/python` leads to the Python uv installed through the link uv keeps for
+/// its minor version. `/bin/sh` is at `/usr/bin/sh` where `/bin` is a link to `usr/bin`, and
+/// a `/usr` mounted from this machine holds it already.
 fn links(path: &str) -> Vec<String> {
+    // The names still to walk, the next one last.
+    fn names(path: &str) -> impl Iterator<Item = String> + '_ {
+        path.split('/')
+            .filter(|one| !one.is_empty() && *one != ".")
+            .rev()
+            .map(str::to_owned)
+    }
+    let mut todo: Vec<String> = names(path).collect();
     let mut at = String::new();
-    let mut found = Vec::new();
-    for part in path.split('/').filter(|one| !one.is_empty()) {
-        at = format!("{at}/{part}");
-        if Path::new(&at).is_symlink() {
-            found.push(at.clone());
-            match real(&at) {
-                Some(led) => at = if led == "/" { String::new() } else { led },
-                None => break,
-            }
+    let mut found: Vec<String> = Vec::new();
+    let mut followed = 0;
+    while let Some(name) = todo.pop() {
+        if name == ".." {
+            at.truncate(at.rfind('/').unwrap_or(0));
+            continue;
         }
+        let next = format!("{at}/{name}");
+        match std::fs::symlink_metadata(&next) {
+            Ok(held) if held.file_type().is_symlink() => {}
+            Ok(_) => {
+                at = next;
+                continue;
+            }
+            // It leads nowhere from here.
+            Err(_) => break,
+        }
+        followed += 1;
+        if followed > LINKS {
+            break;
+        }
+        let led = std::fs::read_link(&next);
+        if !found.contains(&next) {
+            found.push(next);
+        }
+        let Ok(led) = led else { break };
+        let led = led.to_string_lossy();
+        if led.starts_with('/') {
+            at.clear();
+        }
+        todo.extend(names(&led));
     }
     found
 }
@@ -1731,6 +1762,67 @@ mod tests {
             made,
             [&strings(&["--symlink", "real", &format!("{root}/link")])]
         );
+    }
+
+    #[test]
+    fn a_link_that_a_links_target_leads_through_is_made_again() {
+        // A uv venv's `bin/python`, in the mounted venv, leads to the Python uv installed
+        // through uv's link for the minor version, which nothing mounted holds.
+        let (_dir, root) = tmp();
+        let (full, minor, venv) = (
+            format!("{root}/python/3.13.18"),
+            format!("{root}/python/3.13"),
+            format!("{root}/venv"),
+        );
+        std::fs::create_dir_all(format!("{full}/bin")).unwrap();
+        std::fs::write(format!("{full}/bin/python3.13"), "").unwrap();
+        std::fs::create_dir_all(format!("{venv}/bin")).unwrap();
+        std::os::unix::fs::symlink(&full, &minor).unwrap();
+        std::os::unix::fs::symlink(
+            format!("{minor}/bin/python3.13"),
+            format!("{venv}/bin/python"),
+        )
+        .unwrap();
+        let fence = Fence {
+            read: vec![venv.clone(), full.clone(), format!("{venv}/bin/python")],
+            ..Fence::default()
+        };
+
+        let held = mounts(&command(
+            &fence,
+            &[],
+            6,
+            &["x".into()],
+            Path::new("bwrap"),
+            &[],
+        ));
+
+        let made: Vec<_> = held.iter().filter(|one| one[0] == "--symlink").collect();
+        assert_eq!(made, [&strings(&["--symlink", &full, &minor])]);
+    }
+
+    #[test]
+    fn a_path_through_a_loop_of_links_is_walked_to_an_end() {
+        // The kernel gives up on a loop after `LINKS` links, and so does the walk.
+        let (_dir, root) = tmp();
+        let link = format!("{root}/loop");
+        std::os::unix::fs::symlink("loop", &link).unwrap();
+        let fence = Fence {
+            read: vec![format!("{link}/x")],
+            ..Fence::default()
+        };
+
+        let held = mounts(&command(
+            &fence,
+            &[],
+            6,
+            &["x".into()],
+            Path::new("bwrap"),
+            &[],
+        ));
+
+        let made: Vec<_> = held.iter().filter(|one| one[0] == "--symlink").collect();
+        assert_eq!(made, [&strings(&["--symlink", "loop", &link])]);
     }
 
     #[test]
