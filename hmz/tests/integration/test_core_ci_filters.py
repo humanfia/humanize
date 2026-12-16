@@ -213,9 +213,16 @@ def test_every_topic_has_a_filter_and_every_filter_a_topic() -> None:
 
 
 def test_every_suite_runs_in_one_shard() -> None:
-    shards = yaml.safe_load(SHARDS.read_text())["shards"]
-    # `plan` reads a shard's suites as the keys of a map of their times.
-    assert all(isinstance(shard, dict) for shard in shards), "a shard is not a map"
-    placed = [suite for shard in shards for suite in shard]
+    layouts = yaml.safe_load(SHARDS.read_text())
+    # `plan` reads a Linux shard's suites as the keys of a map of their times, and a macOS
+    # shard's as a list of their names.
+    assert all(isinstance(shard, dict) for shard in layouts["shards"]), (
+        "a shard is not a map"
+    )
+    assert all(isinstance(shard, list) for shard in layouts["macos"]), (
+        "a shard is not a list"
+    )
 
-    assert sorted(placed) == sorted({"unit", *TOPICS})
+    for shards in (layouts["shards"], layouts["macos"]):
+        placed = [suite for shard in shards for suite in shard]
+        assert sorted(placed) == sorted({"unit", *TOPICS})
