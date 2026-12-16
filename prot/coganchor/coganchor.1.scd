@@ -428,7 +428,16 @@ against the turn's *cwd* where it has one.
 
 *--bring* _name_*/*_path_*=*_dir_
 	Repeatable, under *--native*. A file brought back from the target;
-	_path_ relative without *..*, _dir_ absolute.
+	_path_ relative without *..*, _dir_ absolute. What is brought back is
+	unpacked beneath _dir_ (made, with any missing directory above it, where
+	missing), each member reached from _dir_ one component at a time through
+	no symbolic link: a member whose way passes through a symbolic link is
+	refused, which stops the unpacking there. A directory is made in place.
+	A file, a symbolic link or a hard link is made under a name of its own,
+	*.hmz.*_hex_*.new*, in the directory it lands in, and renamed over what
+	is there, which stays as it was where the member cannot be made; a file
+	or a hard link is given its mode and times first, and a symbolic link
+	neither.
 
 *--tell* _dir_
 	Under *--native*; absolute. Where the target's program is told its state

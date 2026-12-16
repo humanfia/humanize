@@ -39,6 +39,7 @@ filesystem:
     - "{fence:tmp}/"  # the same, in a fence's scratch where it names none
     - "{arg:project}/**"  # under --native: each regular file beneath a --project directory, reached from it through no link, carried to the target
     - "{arg:home-skills}/**"  # the same, beneath each directory --home's skills name, a relative one taken from the turn's directory
+    - "{arg:bring-dir}/**"  # under --native: what is already beneath a --bring directory as a turn's files are brought back, looked at and its links read through no link as each member is judged, and a hard link's file opened to set its mode and times
   write:
     - ${XDG_STATE_HOME}/hmz/shadows/*.json
     - ${XDG_STATE_HOME}/hmz/shadows/*.journal
@@ -51,6 +52,7 @@ filesystem:
     - "{arg:tell}/.hmz.*.new"  # that file written aside, then renamed into place
     - "{arg:project}/**"  # under --native: a sign-in that refreshes itself, replaced by the target's refreshed copy in the directory it was read from
     - "{arg:project}/**/.hmz.*.new"  # that copy written aside, then renamed over it
+    - "{arg:bring-dir}/**"  # under --native: what a turn brings back, unpacked beneath each --bring directory through no link: a file, symbolic link or hard link renamed over what was at its name, the mode and times of a file or hard link set, and the times of a directory
     - ${XDG_RUNTIME_DIR}/hmz/anchor.json  # the shared anchor's record, lock and log, as `attach anchor` names them
     - ${XDG_RUNTIME_DIR}/hmz/anchor.json.lock
     - ${XDG_RUNTIME_DIR}/hmz/anchor.json.*.tmp
@@ -131,6 +133,10 @@ filesystem:
     - "{arg:tell}/*"  # that file
     - "{arg:tell}/.hmz.*.new"
     - "{arg:project}/**/.hmz.*.new"  # a refreshed sign-in written aside
+    - "{arg:bring-dir-ancestor}/"  # each missing ancestor of a --bring directory, made with it
+    - "{arg:bring-dir}/"  # a --bring directory, made where missing
+    - "{arg:bring-dir}/**"  # each member unpacked beneath it, a directory made in place, and the directories on the way to it
+    - "{arg:bring-dir}/**/.hmz.*.new"  # a file, symbolic link or hard link made aside, then renamed over its name
     - "{arg:map}.coganchor-*"  # a rename or link across filesystems between a path of a `--map` pair (either side, or beneath it) and one beside it: copied, then renamed into place
     - "{arg:redirect}.coganchor-*"
     - "{fence:tmp}/"  # mode 0700
@@ -177,6 +183,8 @@ filesystem:
     - "{arg:tell}/*"  # that file, as the turn ends
     - "{arg:tell}/.hmz.*.new"  # where it could not be renamed into place
     - "{arg:project}/**/.hmz.*.new"  # a refreshed sign-in written aside that could not be renamed into place
+    - "{arg:bring-dir}/**"  # what was at the name of a file, symbolic link or hard link, replaced by it
+    - "{arg:bring-dir}/**/.hmz.*.new"  # a file, symbolic link or hard link made aside that could not be put in place, or a hard link that a rename left beside the same file at its name
     - "{arg:map}"  # the source of such a rename, once copied into place
     - "{arg:redirect}"
     - "{arg:socket}"
