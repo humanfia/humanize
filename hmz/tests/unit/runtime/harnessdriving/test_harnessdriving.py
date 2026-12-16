@@ -287,6 +287,26 @@ def test_a_project_driver_is_not_removed(home: Path) -> None:
         remove("toy")
 
 
+def test_only_the_users_own_copy_is_removed(home: Path, tmp_path: Path) -> None:
+    del home
+    theirs = _package(data() / "flowverses" / "verse" / "harnessdrivers" / "toy", "toy")
+    (theirs / RECORD).write_text('{"id": "toy", "verse": "verse"}')
+    assert remove("toy") is False
+    assert theirs.is_dir()
+
+    install(str(_package(tmp_path / "elsewhere" / "toy", "toy")))
+    assert remove("toy") is True
+    assert remove("toy") is False
+    assert theirs.is_dir()
+
+
+def test_a_flowverses_copy_with_no_record_is_not_an_error_to_remove(home: Path) -> None:
+    del home
+    bare = _package(data() / "flowverses" / "verse" / "harnessdrivers" / "bare", "bare")
+    assert remove("bare") is False
+    assert bare.is_dir()
+
+
 def test_what_a_driver_depends_on_is_installed_only_when_it_is_to_drive(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
