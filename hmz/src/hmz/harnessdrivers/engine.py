@@ -225,6 +225,7 @@ __all__ = [
     "backends",
     "elsewhere",
     "ended",
+    "fetched",
     "identifying",
     "inside",
     "label",
@@ -274,6 +275,37 @@ def loaded(said: str) -> dict[str, Any]:
     if not isinstance(held, dict):
         raise TypeError("expected an object saying what it runs")
     return cast("dict[str, Any]", held)
+
+
+def fetched(anchor: AnchorConfig, path: str) -> bytes | None:
+    """One file of the machine an anchor reaches, as that machine has it.
+
+    For a driver whose CLI runs here for work on another machine, and reads its project's own
+    files there through this machine's mirror of it.
+
+    Args:
+      anchor: What reaches the machine the work is on.
+      path: The file, as that machine names it.
+
+    Returns:
+      What it holds, or None where nothing is there to read.
+
+    Raises:
+      ValueError: If that machine answered that the file cannot be read.
+      OSError: If it cannot be reached.
+    """
+    import errno
+
+    from hmz.coganchor.opened import Opened, TargetError
+
+    opened, _ = Opened.at(anchor)
+    with opened:
+        try:
+            return opened.read(path)
+        except TargetError as why:
+            if why.errno in (errno.ENOENT, errno.ENOTDIR, errno.EISDIR):
+                return None
+            raise ValueError(why.strerror) from why
 
 
 def rungs(profile: Profile, said: object) -> tuple[str, ...]:

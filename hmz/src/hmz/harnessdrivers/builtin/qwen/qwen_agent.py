@@ -50,7 +50,7 @@ import re
 import sys
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -69,6 +69,7 @@ from hmz.harnessdrivers.engine import (
     StreamSessionBase,
     Unrecoverable,
     Usage,
+    fetched,
     merged,
     merger,
     snapshot,
@@ -76,11 +77,11 @@ from hmz.harnessdrivers.engine import (
 from hmz.places import machine
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
 
     from pydantic import BaseModel
 
-    from hmz.harnessdrivers.engine import Toolbox
+    from hmz.harnessdrivers.engine import AnchorConfig, Loaded, Toolbox, Virtual
 
 #: What the CLI is installed as.
 _COMMAND = "qwen"
@@ -198,10 +199,9 @@ _ALLOWED = ("run_shell_command", "monitor", "edit", "write_file")
 _QUESTION = "ask_user_question"
 
 #: The tools withheld from an agent whose fence writes nothing, by the names Qwen Code calls
-#: them: the four that write a file. `save_memory` among them, since what it writes is a
-#: `QWEN.md` -- the user's own, which every later session of theirs reads as instructions, at
-#: its global scope, and which the fence may well refuse only after the model has decided it
-#: remembered something.
+#: them: the three that write a file. Not `save_memory`, which wrote the user's `QWEN.md` until
+#: 0.15.0 replaced it with the memory :data:`_REMEMBERING` switches, and which no Qwen Code
+#: since registers.
 #:
 #: The shell is kept -- `run_shell_command` reads as much as it writes, a `git log` or a test
 #: run being most of what an agent that may change nothing is for, and a write it attempts is
@@ -213,7 +213,26 @@ _QUESTION = "ask_user_question"
 #:
 #: Nothing at all is withheld for a fence that writes somewhere -- every tool, the fence
 #: deciding where its writes land -- or for an agent with no fence, which is said nothing.
-_WRITERS = ("edit", "notebook_edit", "save_memory", "write_file")
+_WRITERS = ("edit", "notebook_edit", "write_file")
+
+#: The section of `settings.json` Qwen Code's own memory is set in, and its two switches there,
+#: each on unless it is told otherwise: its auto-memory -- the index of what it noted, in the
+#: user's `memories/` and in each project's under `projects/`, read into every session's system
+#: prompt, and the notes the model and an extraction agent forked after each query write -- and
+#: the dream that consolidates them. Both are said off in the user layer of a turn that keeps
+#: the CLI's memory out (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`), which is
+#: what keeps one turn's notes from the next in a run that keeps `projects/` with its sessions,
+#: as Claude Code's are. The first is what a layer over it would have to turn back on for that
+#: turn to read or write any, 0.30.3 scheduling no extraction and no dream while it is off
+#: (:func:`_remembered`). Read off 0.30.3, where both have been since 0.15.0.
+_MEMORY = "memory"
+_REMEMBERING = ("enableManagedAutoMemory", "enableManagedAutoDream")
+
+#: What such a turn's virtual home has none of, rather than links to the user's: the global
+#: `QWEN.md`, into which `save_memory` wrote what the model remembered until 0.15.0, under
+#: `## Qwen Added Memories`, and which Qwen Code reads as instructions whatever the switches say;
+#: and the user's own auto-memory, `memories/`, out of reach whatever a layer turns on.
+_FORGOTTEN = ("QWEN.md", "memories")
 
 #: The two that reach the web, by the names Qwen Code calls them, taken away for an agent
 #: told not to search it, whatever its fence lets it write: the network alone decides the web.
@@ -282,6 +301,8 @@ def _managed(
     effort: str,
     gate: Gate | None = None,
     toolbox: Toolbox | None = None,
+    *,
+    memory: bool = True,
 ) -> dict[str, Any]:
     """What the run itself says in the `settings.json` of its virtual home, over the user's.
 
@@ -296,6 +317,8 @@ def _managed(
       gate: Where this agent's moments are served, or None for a turn with nowhere to serve
         them -- and one serving nothing writes no table either.
       toolbox: The flow's own callbacks this agent is offering, or None for none.
+      memory: Whether Qwen Code's own memory is left as the user set it up; False says both
+        of its switches off (:data:`_REMEMBERING`).
 
     Returns:
       The settings, as a fragment of the file.
@@ -326,6 +349,10 @@ def _managed(
         said["mcpServers"] = {
             _SERVER: {"command": argv[0], "args": argv[1:], "trust": True}
         }
+    if not memory:
+        # Beside whatever else the user says of memory rather than in place of it, as their
+        # servers are kept: only the two switches are the run's.
+        said[_MEMORY] = dict.fromkeys(_REMEMBERING, False)
     return said
 
 
@@ -398,13 +425,32 @@ def _home(environment: dict[str, str], cwd: Path) -> Path:
 
 def _loaded(at: Path) -> dict[str, Any]:
     """One settings file as Qwen Code reads it, comments and all, or nothing for none."""
+    try:
+        return _parsed(at.read_bytes())
+    except OSError:
+        return {}
+
+
+def _far(anchor: AnchorConfig, at: str) -> dict[str, Any]:
+    """One settings file on the machine an anchor reaches, as :func:`_loaded` reads one here.
+
+    Raises:
+      ValueError: If that machine cannot be read.
+      OSError: If it cannot be reached.
+    """
+    raw = fetched(anchor, at)
+    return {} if raw is None else _parsed(raw)
+
+
+def _parsed(raw: bytes) -> dict[str, Any]:
+    """What a settings file's bytes say, comments and all, or nothing for what is no table."""
     import json5
 
     try:
-        raw: object = json5.loads(at.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, ValueError):
+        said: object = json5.loads(raw.decode("utf-8"))
+    except (UnicodeError, ValueError):
         return {}
-    return cast("dict[str, Any]", raw) if isinstance(raw, dict) else {}
+    return cast("dict[str, Any]", said) if isinstance(said, dict) else {}
 
 
 def _layers(
@@ -456,28 +502,46 @@ def _under(said: object, keys: tuple[str, ...]) -> object:
     return said
 
 
-def _unhooked(
-    layers: list[tuple[Path, dict[str, Any]]], cwd: Path, *, trusted: bool
-) -> Path | None:
+def _unhooked(over: list[tuple[Path, dict[str, Any]]]) -> Path | None:
     """The file that turns every hook off over the run's own `false`, or None for none.
 
-    The system layer, and the workspace's under it where Qwen Code reads that at all, which
-    is in a folder it trusts: both outrank the user layer the run's own settings are in.
-
     Args:
-      layers: What :func:`_layers` read.
-      cwd: Where the process is started.
-      trusted: Whether Qwen Code trusts `cwd`.
+      over: The layers over the user's, the first first (:meth:`QwenCodeSession._policy`).
 
     Returns:
       The file, or None where hooks stay on.
     """
-    ranked = layers[:1]
-    if trusted:
-        workspace = cwd / ".qwen" / _SETTINGS
-        ranked.append((workspace, _loaded(workspace)))
-    said = _setting(ranked, "disableAllHooks")
+    said = _setting(over, "disableAllHooks")
     return said[0] if said is not None and said[1] is True else None
+
+
+def _remembered(over: list[tuple[Path, dict[str, Any]]]) -> Path | None:
+    """The file that turns Qwen Code's memory back on over the run's own `false`, or None.
+
+    Merged as Qwen Code merges them, the lower first, each value over the one before: a table
+    of :data:`_MEMORY` that says the first of :data:`_REMEMBERING` says what it is, null or
+    anything else; anything there but a table replaces the one the run's `false` is in. Off
+    is that `false` alone: Qwen Code reads null as its default, which is on, and anything
+    else as true or false as JavaScript does -- taken as on here, where a doubt refuses.
+
+    Args:
+      over: The layers over the user's, the first first (:meth:`QwenCodeSession._policy`).
+
+    Returns:
+      The last file that said what it ends at, where that is not off; None where the run's
+      `false` holds.
+    """
+    said: object = False
+    turned = None
+    for at, held in reversed(over):
+        if _MEMORY not in held:
+            continue
+        section: object = held[_MEMORY]
+        if not isinstance(section, dict):
+            said, turned = None, at
+        elif _REMEMBERING[0] in section:
+            said, turned = cast("dict[str, Any]", section)[_REMEMBERING[0]], at
+    return None if said is False else turned
 
 
 def _distrusted(
@@ -682,22 +746,47 @@ class QwenCodeSession(StreamSessionBase):
         (:meth:`_answer`). Not for an anchored turn, whose files are another machine's: what
         it asks is granted there all the same, and what it runs at is said by its `init`.
 
+        And, for a turn that keeps the CLI's memory out, whether a layer over the run's turns
+        it back on (:func:`_remembered`) -- asked of an anchored turn too, whose CLI is this
+        machine's (:attr:`QwenCodeAgent.forgets_afar`) and whose workspace is another's: its
+        folder trusted or not where this machine's mirror of it is, and its settings read off
+        that machine (:meth:`_project`).
+
         Returns:
           What to say about the mode it runs at instead, the first time for the agent, or "".
 
         Raises:
-          Unrecoverable: If a pre-tool-use hook is hung and the system layer turns hooks off.
+          Unrecoverable: If a pre-tool-use hook is hung and the system layer turns hooks off,
+            or the agent keeps the CLI's memory out and a layer over the run's turns it on.
         """
         self._mode = _APPROVAL
-        if self._agent.anchor is not None:
+        anchor = self._agent.anchor
+        if anchor is not None and (anchor.native or self._agent.config.memory):
             return ""
         environment = self._environ() or dict(os.environ)
-        cwd = Path(self.cwd)
+        # Where Qwen Code finds itself: the session's directory, or this machine's mirror of it.
+        cwd = Path(self.cwd if anchor is None else self._mirrored(anchor, self.cwd))
         layers = _layers(environment, cwd)
         distrusted = _distrusted(layers, environment, cwd)
+        # The layers over the user's, where the run's own settings are: the system layer, and
+        # the workspace's under it where Qwen Code reads that at all -- in a folder it trusts,
+        # and not the user's home, whose `.qwen/settings.json` is the user's own.
+        over = layers[:1]
+        theirs = Path(environment.get("HOME") or Path.home())
+        if distrusted is None and os.path.realpath(cwd) != os.path.realpath(theirs):
+            over.append(self._project(cwd))
+        if not self._agent.config.memory and (at := _remembered(over)) is not None:
+            said = (
+                f"{_COMMAND}: {at} turns {_MEMORY}.{_REMEMBERING[0]} on, which outranks the "
+                "run's own settings, so the turn would read and write Qwen Code's own "
+                "memory; set it to false there, or take it out"
+            )
+            raise Unrecoverable(1, [_COMMAND], "", said)
+        if anchor is not None:
+            return ""
         if (
             self._agent.hooks.hooked(Moment.PRE_TOOL_USE)
-            and (at := _unhooked(layers, cwd, trusted=distrusted is None)) is not None
+            and (at := _unhooked(over)) is not None
         ):
             said = (
                 f"{_COMMAND}: {at} sets disableAllHooks, which outranks the run's own"
@@ -711,6 +800,29 @@ class QwenCodeSession(StreamSessionBase):
             self._mode,
             f"{distrusted} turns folder trust on and {cwd} is not a trusted folder",
         )
+
+    def _project(self, cwd: Path) -> tuple[Path, dict[str, Any]]:
+        """The workspace's own settings, as the Qwen Code this turn starts reads them.
+
+        Off this machine's disk; or, for a turn whose work lands on another machine, off that
+        one, which is what this machine's mirror shows the CLI.
+
+        Args:
+          cwd: Where Qwen Code finds itself.
+
+        Returns:
+          The file, as the machine it is on names it, and what it says.
+
+        Raises:
+          ValueError: If the work's machine cannot be read.
+          OSError: If it cannot be reached.
+        """
+        anchor = self._agent.anchor
+        if anchor is None:
+            at = cwd / ".qwen" / _SETTINGS
+            return at, _loaded(at)
+        there = Path(self.cwd) / ".qwen" / _SETTINGS
+        return there, _far(anchor, str(there))
 
     def _shifted(self, mode: str, why: str) -> str:
         """What to say of an agent run at `mode` rather than `yolo`, once an agent and mode."""
@@ -770,17 +882,10 @@ class QwenCodeSession(StreamSessionBase):
         for root in roots:
             paths.update(root / name for name in ("QWEN.md", "AGENTS.md", ".env"))
             paths.update(root / name / "skills" for name in (".qwen", ".agents"))
-        paths.update(
-            qwen / name
-            for name in (
-                "skills",
-                "commands",
-                "agents",
-                "extensions",
-                "QWEN.md",
-                ".env",
-            )
-        )
+        named = ("skills", "commands", "agents", "extensions", "QWEN.md", ".env")
+        # Not what a virtual home has none of, whose changes the process never sees.
+        forgotten = () if self._agent.config.memory else _FORGOTTEN
+        paths.update(qwen / name for name in named if name not in forgotten)
         for path in settings:
             try:
                 raw: object = json.loads(path.read_text(encoding="utf-8"))
@@ -1060,7 +1165,12 @@ class QwenCodeSession(StreamSessionBase):
             Gate.tabled(self._agent.anchor)
         self._tabled = gate is not None
         box = self._agent.toolbox
-        return _managed(self.effort, gate, box if box.offered() else None)
+        return _managed(
+            self.effort,
+            gate,
+            box if box.offered() else None,
+            memory=self._agent.config.memory,
+        )
 
     def _merges(self) -> tuple[tuple[str, str], ...]:
         """What :meth:`_managing` says, merged into the virtual home's copy of `settings.json`.
@@ -1372,6 +1482,11 @@ class QwenCodeAgent(AgentBase):
     #: a run is told this backend reports is what its driver actually parses.
     counts: ClassVar[frozenset[str]] = frozenset(_KINDS)
 
+    #: Its memory is kept out by its virtual home (:data:`_REMEMBERING`, :data:`_FORGOTTEN`)
+    #: and by the layers this machine's Qwen Code reads over it (:func:`_remembered`): one
+    #: started on another machine is built without the one, and reads the other there.
+    forgets_afar: ClassVar[bool] = False
+
     def __init__(self, config: AgentConfig, *, name: str | None = None) -> None:
         """Initializes an agent that has said nothing yet of the mode it runs at.
 
@@ -1397,6 +1512,21 @@ class QwenCodeAgent(AgentBase):
                 return False
             self._modes.add(mode)
             return True
+
+    def virtual(
+        self,
+        skills: Iterable[Loaded] | None = None,
+        merges: Iterable[tuple[str, str]] = (),
+    ) -> Virtual | None:
+        """Its virtual home, less what keeps the CLI's memory in a turn that keeps it out.
+
+        Neither linked nor made there (:data:`_FORGOTTEN`): Qwen Code finds no such file
+        where it looks for one, and what it writes there goes with the home.
+        """
+        spec = super().virtual(skills, merges)
+        if spec is None or self.config.memory:
+            return spec
+        return replace(spec, private=(*spec.private, *_FORGOTTEN))
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> QwenCodeSession:
         """Opens a new Qwen Code session, in the directory it is given or in this one."""

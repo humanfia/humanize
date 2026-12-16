@@ -243,6 +243,19 @@ class AgentConfig:
       nous: The virtual nous this agent's turns are walked through, by name, or "" for the
         concrete nous its harness, account, model and effort make (`hmz.coganchor.nous`). An
         agent at a virtual nous is built at the concrete nous that nous starts at.
+      memory: Whether the CLI's own memory across sessions -- the notes it keeps of one
+        session to read into the next -- is left as whoever installed it set it up, which is
+        what an agent comes at, a chat's among them: a person at a prompt wants what their
+        CLI remembers. False keeps it out of every turn: the turn neither reads that store
+        nor writes it, each driver saying so in its CLI's own words or keeping the store out
+        of its reach. A flow says False for every session it opens, since a fresh session
+        shares nothing with another but the work, and a store kept in the user's home is
+        shared with every run and with their own sessions besides. A turn it cannot be kept
+        out of refuses rather than taking it with that memory on: a setting that outranks
+        whatever a turn is started with, pinning its memory on, which the refusal names; or
+        a CLI that keeps it out only where this machine starts it, landing elsewhere
+        (:attr:`~hmz.coganchor.agents.base.AgentBase.forgets_afar`). True tells the CLI
+        nothing, and Claude Code's auto-memory is off either way, as it always was.
     """
 
     #: Which of this class's own settings are properties of the model rather than of the CLI,
@@ -275,6 +288,7 @@ class AgentConfig:
     fence: Fence | None = None
     budget: Budget | None = None
     nous: str = ""
+    memory: bool = True
 
     def __post_init__(self) -> None:
         # `auto` is the word a line uses for no rung at all, and this is where it stops being

@@ -472,8 +472,9 @@ print(session("Summarise the README."))
 | `fence` | `None` | Sandbox for the agent: the paths it may read and write, and whether it may go online. `None` applies no sandbox and tells the CLI nothing about what it may do. |
 | `budget` | `None` | `Budget` for each turn. `None` sets no cap. |
 | `nous` | `""` | Name of a virtual nous whose fallback the turns walk. `""` uses the concrete nous defined by the other fields. |
+| `memory` | `True` | `False` keeps the memory the CLI keeps across sessions out of every turn, for the CLIs [Memory across sessions](/user/security#memory-across-sessions) lists; where a setting that outranks Humanize keeps it on, or Humanize cannot keep it out where the turn runs, the turn fails with an error that says why. `True` leaves it as the CLI is set up, except that `claude` always runs with its auto memory off. |
 
-An `-a` spec sets only the harness, `provider`, `model` and `effort`, or `nous` when it names a virtual nous. A flow run fills `machine`, `web_search` and `fence` from the role's environment and permission. You cannot set `service_tier` from a spec or a flow.
+An `-a` spec sets only the harness, `provider`, `model` and `effort`, or `nous` when it names a virtual nous. A flow run fills `machine`, `web_search` and `fence` from the role's environment and permission, and sets `memory` to `False`; a chat leaves it `True`. You cannot set `service_tier` from a spec or a flow.
 
 Assign `agent.effort = "low"` or `session.effort = "max"` between turns to change effort for subsequent turns. Set `""` on an agent to revert to its configured effort, or on a session to revert to the agent's effort. An unknown rung raises `Unserved`.
 

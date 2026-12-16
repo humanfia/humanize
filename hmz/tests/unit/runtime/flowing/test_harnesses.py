@@ -87,6 +87,7 @@ class Config:
     machine: Any = None
     fence: Any = None
     nous: str = ""
+    memory: bool = True
 
 
 @dataclass
@@ -181,12 +182,21 @@ class CLI:
     """coganchor's agent for one CLI."""
 
     pipes_tools = False
+    forgets_afar = True
     built: list[CLI] = []  # noqa: RUF012 -- emptied per test
     reply: Callable[[str], str] = staticmethod(_echo)
 
     def __init__(self, config: Config, *, name: str | None = None) -> None:
         if config.model == "refused":
             raise ValueError("no such model")
+        if (
+            not config.memory
+            and not self.forgets_afar
+            and coganchor_base.afar(config.machine)
+        ):
+            raise ValueError(
+                "its memory is kept out only here"
+            )  # as `AgentBase._serves`
         self.config = config
         self.backend = "claude"
         self.id = name or "coder"
@@ -807,6 +817,43 @@ async def test_asking_nothing_carries_a_harness_here_for_a_hook_that_gates_tools
 
     assert _cli(session).config.machine == SHADOW
     assert asking.asked == [], "the machine not asked"
+
+
+@pytest.mark.parametrize(
+    ("memory", "asked", "landed"),
+    [
+        (False, AUTO, "here"),
+        (True, AUTO, "there"),
+        (False, ENV, ""),
+        (False, ON_GPU, ""),
+    ],
+)
+async def test_a_memory_kept_out_only_here_keeps_the_harness_here(
+    coganchor: type[CLI],
+    asking: Asking,
+    monkeypatch: pytest.MonkeyPatch,
+    memory: bool,
+    asked: Any,
+    landed: str,
+) -> None:
+    monkeypatch.setattr(CLI, "forgets_afar", False)
+    driver = open_agent(_spec(), memory=memory)
+
+    if not landed:
+        with pytest.raises(UnsupportedOperation, match="keeps its own memory out"):
+            await driver.open(
+                _on(SHADOW, asked),
+                permission=Permission(),
+                skills=(),
+                hooks=HookTable(),
+            )
+        return
+    session = await driver.open(
+        _on(SHADOW, asked), permission=Permission(), skills=(), hooks=HookTable()
+    )
+    machine = _cli(session).config.machine
+    assert (machine == SHADOW) == (landed == "here")
+    assert machine.anchor.native == (landed == "there")
 
 
 async def test_asking_nothing_runs_the_cli_the_machine_has_for_flow_tools_too(

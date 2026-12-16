@@ -132,6 +132,28 @@ def _says(
     return turn
 
 
+def _configured(
+    layer: str = "sessionFlags",
+    *,
+    on: tuple[str, ...] = (),
+    drawn: bool = False,
+    **name: str,
+) -> dict[str, Any]:
+    """What `config/read` says of Codex's memory, as codex-cli 0.177.4 shapes it.
+
+    The features `on` and `memories.generate_memories` at `drawn`, each said by `layer`.
+    """
+    origin = {"name": {"type": layer, **name}, "version": "sha256:0"}
+    features = {one: one in on for one in ("memories", "memory_tool")}
+    return {
+        "config": {"features": features, "memories": {"generate_memories": drawn}},
+        "origins": dict.fromkeys(
+            ("features.memories", "features.memory_tool", "memories.generate_memories"),
+            origin,
+        ),
+    }
+
+
 class _Server:
     """What the scripted `codex app-server` answers, and every call it was made."""
 
@@ -149,6 +171,8 @@ class _Server:
         self.stray = False
         #: What `configRequirements/read` answers with, as codex-cli 0.163.0 shapes it.
         self.requirements: dict[str, Any] | None = None
+        #: What `config/read` answers with: here, what its command line says of memory.
+        self.configured: dict[str, Any] = _configured()
         self._threads = 0
         self._turned = 0
         spawner.replying(self._heard)
@@ -178,6 +202,8 @@ class _Server:
             answer(proc, str(params["threadId"]), turn)
         elif method == "configRequirements/read":
             proc.say({"id": ident, "result": {"requirements": self.requirements}})
+        elif method == "config/read":
+            proc.say({"id": ident, "result": self.configured})
         elif method == "skills/list":
             listed = {"cwd": params["cwds"][0], "skills": self.skills, "errors": []}
             proc.say({"id": ident, "result": {"data": [listed]}})
@@ -315,6 +341,10 @@ def test_sandboxing_is_read_off_the_fence_beside_the_tier(
         ),
         ({"features": (("Bad-Name", True),)}, "not a Codex feature name"),
         ({"features": (("goals", True),)}, "flow's to say"),
+        (
+            {"features": (("memory_tool", True),), "memory": False},
+            r"memory=False keeps out",
+        ),
         ({"features": (("web_search_request", True),)}, "web_search"),
         ({"features": (("x", True), ("x", False))}, "given twice"),
         ({"approvals": "sometimes"}, "approvals must be one of"),
@@ -386,6 +416,76 @@ def test_the_server_command_says_what_the_config_says(
         "-c",
         "model_context_window=1000",
     ]
+
+
+def test_a_turn_that_keeps_memory_out_disables_it_by_both_its_names(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    _agent(memory=False).new(tmp_path)("hi")
+    args = _servers(spawner)[0].args
+    at = args.index("memories")
+    assert args[at - 1 : at + 5] == [
+        "--disable",
+        "memories",
+        "--disable",
+        "memory_tool",
+        "-c",
+        "memories.generate_memories=false",
+    ]
+    assert server.called("config/read")
+
+
+_MANAGED = "/etc/codex/managed_config.toml"
+
+
+@pytest.mark.parametrize(
+    ("requirements", "configured", "said"),
+    [
+        (
+            {"featureRequirements": {"memory_tool": True}},
+            _configured(on=("memories",)),
+            r"requirements pin \[features\] memory_tool on",
+        ),
+        # The older name said by a managed config: the feature resolves on, and that
+        # config is the one named.
+        (
+            None,
+            _configured("system", on=("memories", "memory_tool"), file=_MANAGED),
+            rf"{_MANAGED} turns \[features\] memory_tool on",
+        ),
+        # The older name on, but the feature resolved off -- a requirement pinning it off.
+        (None, _configured("system", on=("memory_tool",), file=_MANAGED), ""),
+        (
+            None,
+            _configured("system", drawn=True, file=_MANAGED),
+            rf"{_MANAGED} sets memories\.generate_memories",
+        ),
+        # A server that will not say is no server to take at its command line, nor one
+        # whose answer leaves either out.
+        (None, {}, "did not say"),
+        (None, {"config": {}}, "unsaid"),
+    ],
+)
+def test_what_codex_settled_of_its_memory_decides_whether_a_turn_is_refused(
+    spawner: Spawner,
+    server: _Server,
+    tmp_path: Path,
+    requirements: dict[str, Any] | None,
+    configured: dict[str, Any],
+    said: str,
+) -> None:
+    server.requirements = requirements
+    if configured:
+        server.configured = configured
+    else:
+        server.refusing["config/read"] = {"code": -32601, "message": "unknown method"}
+    if not said:
+        _agent(memory=False).new(tmp_path)("hi")
+        assert server.called("thread/start")
+        return
+    with pytest.raises(Failed, match=said):
+        _agent(memory=False).new(tmp_path)("hi")
+    assert not server.called("thread/start")
 
 
 def test_no_web_search_is_said_as_disabled(

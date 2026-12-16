@@ -235,6 +235,7 @@ def test_what_a_turn_cost_is_what_the_running_total_rose_by(
         ({"sandbox": True}, ["--sandbox"]),
         ({"disable_slash_commands": True}, ["--disable-slash-commands"]),
         ({"print_timeout": 90.5}, ["--print-timeout", "90.500s"]),
+        ({"memory": False}, ["--disable-memory"]),
     ],
 )
 def test_what_the_agent_is_configured_with_goes_on_the_command_line(

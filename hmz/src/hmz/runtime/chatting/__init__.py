@@ -18,7 +18,8 @@ its own -- or in a git worktree of it, where the chat was started in one -- and 
 written down in a record of its own, as a run's epic is (:mod:`hmz.runtime.epic`), and backed
 up as a run's is -- with no engine, no budget and no journal between them. The assistant is
 given every capability its harness has and the web besides, since a person talking to a coding
-agent expects what they would get at its own prompt.
+agent expects what they would get at its own prompt -- what its CLI remembers across sessions
+among it, which a flow's turns keep out (:attr:`hmz.coganchor.agents.config.AgentConfig.memory`).
 
 A chat is kept as it stands without anything being kept for it: the conversation's own files
 are in the chat's directory already, where every session a run opens keeps them in its epic,
@@ -385,7 +386,7 @@ class Chat:
         if self._local is None:
             raise ValueError("no chat is going here")
         said = _assistant(wanted.spec)
-        driver = agent_drivers({ASSISTANT: said}, wanted.name)[ASSISTANT]
+        driver = agent_drivers({ASSISTANT: said}, wanted.name, memory=True)[ASSISTANT]
         watch = getattr(driver, "watch", None)
         if callable(watch):
             for listener in self._listeners:
@@ -622,7 +623,7 @@ class Chat:
             # A chat carried on is the one assistant still, so its sessions go on being
             # written down under the name its record gave it.
             named = before.agents[-1].name if before and before.agents else ""
-            driver = agent_drivers({ASSISTANT: said}, named)[ASSISTANT]
+            driver = agent_drivers({ASSISTANT: said}, named, memory=True)[ASSISTANT]
             for listener in self._listeners:
                 watch = getattr(driver, "watch", None)
                 if callable(watch):

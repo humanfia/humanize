@@ -30,7 +30,8 @@ names, and what each is for, are:
   CLI said of it, the whole ladder where it said nothing); and `strict` (a JSON Schema held
   closed with every property required, as a strict structured output takes it).
 - Its home and the machine it works on: `Home`, `Virtual`, `merged`, `merger`, `Fence`,
-  `inside`, `natives`, `AnchorConfig`, `AnchoredConfig`.
+  `inside`, `natives`, `AnchorConfig`, `AnchoredConfig`, and `fetched` (one file of the
+  machine an anchor reaches, as that machine has it, or None where nothing is there).
 - The flow's own tools and skills: `Toolbox`, `serve`, `ReflectiveTool`, `ReflectiveCommand`,
   `Loaded`, `Skill` (one skill a CLI would load, what `CanListSkills.skills` answers),
   `SKILLS` (the directory of skills every CLI's home and project hold) and `shortened_skill`
@@ -114,6 +115,7 @@ __all__ = [
     "backends",
     "elsewhere",
     "ended",
+    "fetched",
     "identifying",
     "inside",
     "label",

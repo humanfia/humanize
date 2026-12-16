@@ -36,6 +36,7 @@ import binascii
 import json
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.harnessdrivers.builtin.pi.agent import PiAgent, PiSession, listed
@@ -44,7 +45,6 @@ from hmz.harnessdrivers.engine import AgentConfig, Event, serve
 if TYPE_CHECKING:
     import os
     from collections.abc import Iterator, Mapping
-    from pathlib import Path
 
 #: The command omp is installed as.
 _COMMAND = "omp"
@@ -91,6 +91,14 @@ PREFIX = "humanize_"
 
 #: The files omp declares providers of its own in, under its home, in the order it reads them.
 _MODELS = ("models.yml", "models.yaml")
+
+#: The overlay a turn that keeps the CLI's memory out is started with
+#: (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`): every memory backend of omp's off,
+#: over the agent directory's `config.yml` and a project's, which is as high as any layer it
+#: reads goes but the runtime one -- where 19.7.0's RPC mode keeps memory off by itself only
+#: while neither of those names a backend. A file of this package's, so the omp of such a turn
+#: is one started on this machine (:attr:`OhMyPiAgent.forgets_afar`).
+_FORGETTING = Path(__file__).with_name("forgetting.yml")
 
 
 class OhMyPiSession(PiSession):
@@ -152,6 +160,8 @@ class OhMyPiSession(PiSession):
                 argv += ["--fork", self._forked_from]
         if config.fence is not None:
             argv += ["--approval-mode", _UNATTENDED]
+        if not config.memory:
+            argv += ["--config", str(_FORGETTING)]
         return argv
 
     def _stale(self) -> bool:
@@ -472,6 +482,10 @@ class OhMyPiAgent(PiAgent):
     #: Its callbacks are asked for over the pipe it is driven through, so a turn driven on
     #: another machine's omp is offered them as one driven on this one is.
     pipes_tools: ClassVar[bool] = True
+
+    #: Its memory is said off in an overlay of this package's (:data:`_FORGETTING`), a file
+    #: on this machine that an omp on another one cannot read.
+    forgets_afar: ClassVar[bool] = False
 
     def _declared(self, home: Path) -> Any:
         """What this machine's omp declares of its own providers, read out of `models.yml`.

@@ -568,9 +568,9 @@ class Agent(Protocol):
         that environment's machine (which must be the turn's); a `Machine` runs hmz's
         own harness there; `None` runs the installed one where the turn can be held
         there (permission fenceable, no unservable hook, no reflective tools, no kept
-        conversation) and hmz's own on this machine otherwise. The first turn fixes the
-        session's placement; a later turn in another workdir on the same machine forks
-        the conversation there.
+        conversation, a harness that keeps its own memory out there) and hmz's own on
+        this machine otherwise. The first turn fixes the session's placement; a later
+        turn in another workdir on the same machine forks the conversation there.
 
         On the first turn a `SESSION_START` context is prepended; a
         `USER_PROMPT_SUBMIT` context is appended; queued steers are appended; a `STOP`
@@ -590,7 +590,8 @@ class Agent(Protocol):
                 driver says `environment = false`, as `litellm`'s; a
                 `harness_runtime` off the turn's machine; a later turn on another
                 machine, another placement, or another workdir on a harness that cannot
-                fork there; a reflective tool on a harness off this machine; or what the
+                fork there; a reflective tool on a harness off this machine; a harness
+                off this machine that keeps its own memory out only on it; or what the
                 harness has no means to do.
             HarnessNotInstalled: A native harness absent from the env machine.
             HarnessSandboxed: The session cannot be held to its permission.
