@@ -76,7 +76,24 @@ def test_a_default_that_registers_nothing_is_said(
 @pytest.mark.usefixtures("none")
 def test_a_default_not_installed_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, DEFAULT, None)
-    with pytest.raises(RuntimeError, match="is not installed"):
+    with pytest.raises(RuntimeError, match="is not installed: install the daemon"):
+        registered()
+
+
+@pytest.mark.usefixtures("none")
+@pytest.mark.parametrize(
+    ("missing", "said"),
+    [("hmz.runtime", True), ("hmz.run", False), ("pydantic_core", False)],
+)
+def test_only_the_default_or_a_package_above_it_missing_is_said_not_installed(
+    missing: str, said: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def import_module(name: str) -> None:
+        del name
+        raise ModuleNotFoundError(f"No module named {missing!r}", name=missing)
+
+    monkeypatch.setattr(importlib, "import_module", import_module)
+    with pytest.raises(RuntimeError if said else ModuleNotFoundError):
         registered()
 
 

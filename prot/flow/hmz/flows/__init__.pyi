@@ -17,6 +17,14 @@ common set (a mixin whose only bases are other mixins).
 Importing `hmz.flows` imports no other hmz module, save those defining
 `ReflectiveTool` and `ReflectiveCommand`. The message of an exception hmz raises is informative
 unless a docstring here quotes it.
+
+A flow engine does what this module cannot: defining or loading a flow, `current_env`,
+`Outworlder.new`, and looking a harness up in `REFLECTIVE_MODES`, or in `HARNESS_AGENTS` where
+it is not one of hmz's own (iterating either, and looking up hmz's own in `HARNESS_AGENTS`,
+need none). Where none is registered, the first of them imports hmz's own,
+`hmz.runtime.flowing.engine`, which the daemon of hmz ships and which registers itself; where it
+is not installed, or registers none, they raise `RuntimeError` saying so. A harness the engine
+knows no driver of is still a `KeyError`.
 """
 
 import dataclasses
