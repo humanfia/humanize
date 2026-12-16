@@ -6,7 +6,9 @@ the ones `official` lists, and `loops` puts them where an install out of it woul
 so `-f goal` names one in a test as it does on a machine that installed it.
 
 And every `coganchor controller` and shared anchor a test leaves behind is ended with it, and
-every env driver it made let go of.
+every env driver it made let go of. A test whose call fails shows the end of every
+`daemon.log` it left, which is where a daemon, a host's runner or a controller says why it could
+not go on.
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator, Iterator
 
 #: The stand-in loops, one directory apiece.
 FLOWS = Path(__file__).parent / "flows"
@@ -37,6 +39,47 @@ def loops(_humanize_home: None) -> None:
     from hmz.runtime.flowing.index import kept
 
     shutil.copytree(FLOWS, kept(OFFICIAL), ignore=shutil.ignore_patterns("__pycache__"))
+
+
+#: What a daemon, a host's runner and a controller write down when they cannot go on.
+DAEMON_LOG = "daemon.log"
+
+#: How much of the end of each of those a failed test shows.
+_SHOWN = 1 << 14
+
+#: Where each test's own `TMPDIR` is kept, as its setup made it: a test may undo its
+#: monkeypatching before it fails, which sets back the suite's own.
+_TEMP = pytest.StashKey[Path]()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item, call: pytest.CallInfo[None]
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    """A test whose call failed shows the end of every `daemon.log` it left.
+
+    Its failure often only says that a daemon or a runner went, "daemon.log says why": these
+    are those logs, each a regular file under the test's own `TMPDIR` or its `tmp_path`.
+    """
+    report = yield
+    if call.when == "setup" and "TMPDIR" in os.environ:
+        item.stash[_TEMP] = Path(os.environ["TMPDIR"])
+    if call.when != "call" or not report.failed:
+        return report
+    places: set[Path] = {item.stash[_TEMP]} if _TEMP in item.stash else set()
+    tmp_path = getattr(item, "funcargs", {}).get("tmp_path")
+    if isinstance(tmp_path, Path):
+        places.add(tmp_path)
+    for log in sorted({log for place in places for log in place.rglob(DAEMON_LOG)}):
+        with contextlib.suppress(OSError):
+            if not log.is_file(follow_symlinks=False):
+                continue
+            with log.open("rb") as file:
+                file.seek(0, os.SEEK_END)
+                file.seek(max(0, file.tell() - _SHOWN))
+                said = file.read(_SHOWN).decode(errors="replace")
+            report.sections.append((f"{DAEMON_LOG}: {log}", said or "(empty)"))
+    return report
 
 
 #: The record a `coganchor controller` keeps beside its socket, its pid in it.
