@@ -26,7 +26,7 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.agents.base import KEEPING, AgentBase
-from hmz.coganchor.agents.hooks import WAITING
+from hmz.coganchor.agents.hooks import UNTABLED, WAITING
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.harnessdrivers.builtin.claude import claude_agent as driver
@@ -1137,6 +1137,18 @@ def test_a_gate_the_policy_drops_from_settings_is_served_over_the_stream(
     }
     # Once, from the callback: the tool the stream then announces is not fired again.
     assert [(one.tool, one.about) for one in seen] == [("Bash", "rm")]
+
+
+def test_a_turn_run_in_a_mirror_is_refused_a_gate(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    """Refused before Claude starts, saying what to do instead."""
+    agent, _ = _shadowed(tmp_path)
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda occasion: Verdict())
+    with pytest.raises(Unserved, match="cannot gate this turn") as refused:
+        agent.new("/far/desk")("go")
+    assert str(refused.value) == UNTABLED
+    assert spawner.started == []
 
 
 def test_with_no_policy_the_gate_is_a_table_and_nothing_is_registered(

@@ -32,11 +32,14 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
+from .config import Unserved
 from .event import Stopped
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from types import TracebackType
+
+    from hmz.coganchor import AnchorConfig
 
 __all__ = [
     "COMMAND",
@@ -422,6 +425,13 @@ _MATCHES = "*"
 #: finds first on its PATH (`coganchor(1)`, `--callbacks`).
 COMMAND = ("coganchor", "internal", "hook")
 
+#: Why a turn run in a mirror is refused a gate, and what to do instead.
+UNTABLED = (
+    "a PreToolUse hook cannot gate this turn, whose CLI runs in a mirror of the machine its "
+    "work is on. Run this role in a LocalEnv or a local/PATH environment, or remove the "
+    "PreToolUse hook"
+)
+
 #: What a gate answers where it has nothing to say, which is a tool the CLI goes on to run.
 _NOTHING = "{}"
 
@@ -625,6 +635,22 @@ class Gate:
         #: always been: a word in the turn. Per gate, so one agent's moments wait on each
         #: other and nobody else's do.
         self._one_at_a_time = threading.Lock()
+
+    @staticmethod
+    def tabled(anchor: AnchorConfig | None) -> None:
+        """Refuses a gate to a turn whose CLI runs in a mirror of the machine its work is on.
+
+        A turn anchored to another machine and not run there natively is such a turn. It holds
+        a gate neither through a table nor over its CLI's stream.
+
+        Args:
+          anchor: Where the agent's turns land (`AgentBase.anchor`), or None for this machine.
+
+        Raises:
+          Unserved: For such a turn, saying what to do instead.
+        """
+        if anchor is not None and not anchor.native:
+            raise Unserved(UNTABLED)
 
     def command(self) -> list[str]:
         """What a CLI's own hook table is told to run to reach these moments.

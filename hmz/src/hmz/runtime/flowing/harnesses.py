@@ -84,6 +84,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from hmz.flows import (
     AskUserHookAgentMixin,
+    BlockingPreToolUseHookAgentMixin,
     CostExceeded,
     DurationExceeded,
     GoalCommandAgentMixin,
@@ -789,7 +790,7 @@ class FlowHarness:
         if asked.kind == "auto":
             if was is not None:
                 if isinstance(was, AnchoredConfig) and was.anchor.native:
-                    _ungated(hung)
+                    _ungated(hung, self.capabilities)
                     return _native(machine)
                 return machine
             if here:
@@ -797,7 +798,7 @@ class FlowHarness:
             why = await self._native_on(machine.anchor, config.fence, placement)
             return machine if why is not None else _native(machine)
         if asked.kind == "env":
-            _ungated(hung)
+            _ungated(hung, self.capabilities)
             why = await self._native_on(machine.anchor, config.fence, placement)
             if why is not None:
                 kind, said = why
@@ -1103,19 +1104,34 @@ def _runs_at(machine: MachineConfig | None) -> tuple[bool, str]:
     return machine.anchor.native, machine.anchor.harness
 
 
-def _ungated(hung: frozenset[HookKind]) -> None:
+def _ungated(hung: frozenset[HookKind], capabilities: frozenset[type]) -> None:
     """Refuses the hooks that gate a CLI's tools to a CLI driven natively on another machine.
 
-    Its hook table names a program on this machine, which a CLI there cannot run.
+    Its hook table names a program on this machine, which a CLI there cannot run. The refusal
+    points at a harness here, in a mirror of that machine's work -- but not for a
+    `pre_tool_use` hook on a harness where it blocks, which a mirror cannot hold either.
+
+    Args:
+      hung: The hooks among :data:`_STARTING` hung on it.
+      capabilities: Its harness's capabilities.
 
     Raises:
       UnsupportedOperation: If any of them is hung.
     """
-    if hung & _GATES:
+    gating = hung & _GATES
+    if gating:
+        blocking = (
+            HookKind.PRE_TOOL_USE in gating
+            and BlockingPreToolUseHookAgentMixin in capabilities
+        )
         raise UnsupportedOperation(
-            f"a {' and a '.join(sorted(hung & _GATES))} hook cannot gate the "
-            "tools of a CLI on another machine; pass "
-            "harness_runtime=<a LocalEnv>.machine"
+            f"a {' and a '.join(sorted(gating))} hook cannot gate the tools of a CLI on "
+            "another machine; "
+            + (
+                "run the role in a LocalEnv or a local/PATH environment"
+                if blocking
+                else "pass harness_runtime=<a LocalEnv>.machine"
+            )
         )
 
 
@@ -1847,7 +1863,7 @@ class HarnessSession:
         hung = frozenset(kind for kind in _STARTING if kind in self._hooks)
         if isinstance(was.machine, AnchoredConfig) and was.machine.anchor.native:
             try:
-                _ungated(hung)
+                _ungated(hung, driver.capabilities)
             except UnsupportedOperation as why:
                 raise driver.refusal(self._placement, why) from why
         self._settle_pre_tool_use()
