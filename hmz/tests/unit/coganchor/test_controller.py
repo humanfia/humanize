@@ -327,6 +327,21 @@ def test_a_turn_reads_as_a_popen() -> None:
     )
 
 
+def test_a_launch_the_controller_refuses_fails_to_start_as_a_command_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor.launch import Launch, popen
+
+    def refused(peer: FakePeer, _: dict[str, Any]) -> RpcError:
+        return RpcError(503, "box cannot be reached: no route")
+
+    held, _ = opened(turns_start=refused)
+    monkeypatch.setattr(controller, "shared", lambda: held)
+    with pytest.raises(OSError, match="box cannot be reached") as raised:
+        popen(Launch(["claude"], cog={"harness": "claude"}))
+    assert isinstance(raised.value.__cause__, RpcError)
+
+
 def test_a_turn_in_text_sends_its_lines_and_its_end() -> None:
     held, dial = opened(turns_start=started)
     turn = held.start_turn({}, ["a"], encoding="utf-8", errors="replace")

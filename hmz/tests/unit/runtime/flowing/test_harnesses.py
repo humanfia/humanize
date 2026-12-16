@@ -6,6 +6,7 @@ import asyncio
 import concurrent.futures
 import dataclasses
 import io
+import signal
 import threading
 import time
 from dataclasses import dataclass, field
@@ -545,25 +546,29 @@ ON_GPU = Harnessing(
 
 
 class Asked:
-    """A machine asked whether it has the CLI, as a turn of the controller's: it has."""
+    """A machine asked whether it has the CLI, as a turn of the controller's: it has.
+
+    One whose `returncode` is None is still asking, and keeps what it is sent in `sent`.
+    """
 
     def __init__(self, *asked: Any, **said: Any) -> None:
         del asked, said
         self.pid = None
-        self.returncode = 0
+        self.returncode: int | None = 0
+        self.sent: list[int] = []
         self.stdin = io.BytesIO()
         self.stdout = io.BytesIO()
         self.stderr = io.BytesIO()
 
-    def poll(self) -> int:
+    def poll(self) -> int | None:
         return self.returncode
 
-    def wait(self, timeout: float | None = None) -> int:
+    def wait(self, timeout: float | None = None) -> int | None:
         del timeout
         return self.returncode
 
     def send_signal(self, sig: int) -> None:
-        del sig
+        self.sent.append(sig)
 
 
 async def test_a_harness_runtime_for_work_on_a_tcp_target_is_refused_as_it_is_settled(
@@ -838,6 +843,73 @@ async def test_asking_for_the_env_refuses_a_machine_without_the_cli(
         "ssh@[box]: claude's harness cannot run where harness_runtime (env) says: "
     )
     assert "claude is not installed on ssh@[box]" in said
+
+
+async def test_a_machine_whose_question_fails_to_start_is_unrecoverable_and_says_why(
+    coganchor: type[CLI], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failed(*_: Any, **__: Any) -> Asked:
+        raise TimeoutError  # its own, as a handshake that took too long raises it
+
+    monkeypatch.setattr(controller.shared(), "start_turn", failed)
+
+    with pytest.raises(
+        HarnessUnrecoverable,
+        match="could not be asked whether claude is there: TimeoutError",
+    ):
+        await open_agent(_spec()).open(
+            _on(SHADOW, ENV), permission=Permission(), skills=(), hooks=HookTable()
+        )
+
+
+def test_a_question_started_once_its_run_and_loop_are_gone_is_taken_down(
+    coganchor: type[CLI], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entered, go_on = threading.Event(), threading.Event()
+    asked = Asked()
+    asked.returncode = None
+
+    def slow(*_: Any, **__: Any) -> Asked:
+        entered.set()
+        assert go_on.wait(10)
+        return asked
+
+    monkeypatch.setattr(controller.shared(), "start_turn", slow)
+
+    async def run() -> None:
+        opening = asyncio.ensure_future(
+            open_agent(_spec()).open(
+                _on(SHADOW, ENV), permission=Permission(), skills=(), hooks=HookTable()
+            )
+        )
+        assert await asyncio.to_thread(entered.wait, 10)
+        opening.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await opening
+
+    ended: list[BaseException | None] = []
+
+    def running_it() -> None:
+        try:
+            asyncio.run(run())
+        except BaseException as why:  # noqa: BLE001 -- handed to the test's own thread
+            ended.append(why)
+        else:
+            ended.append(None)
+
+    running = threading.Thread(target=running_it, daemon=True)
+    running.start()
+    try:
+        running.join(10)
+        assert not running.is_alive(), "the run ends without waiting for the question"
+    finally:
+        go_on.set()
+    assert ended == [None]
+    for _ in range(1000):
+        if asked.sent:
+            break
+        time.sleep(0.01)
+    assert asked.sent == [signal.SIGKILL]
 
 
 async def test_asking_for_another_envs_machine_carries_the_harness_there(
