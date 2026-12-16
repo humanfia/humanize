@@ -52,6 +52,11 @@ pub const PROFILES: &[AgentProfile] = &[
         name: Cow::Borrowed("cursor-agent"),
         state_paths: &["~/.cursor", "~/.local/share/cursor-agent", "~/.grok"],
     },
+    // Config, data and cache at their default XDG locations.
+    AgentProfile {
+        name: Cow::Borrowed("devin"),
+        state_paths: &["~/.config/devin", "~/.local/share/devin", "~/.cache/devin"],
+    },
     AgentProfile {
         name: Cow::Borrowed("dsh"),
         state_paths: &["~/.dsh"],
