@@ -417,11 +417,27 @@ against the turn's *cwd* where it has one.
 
 *--project* _name_*=*_dir_
 	Repeatable, under *--native*; _dir_ absolute. A project directory kept for
-	the program.
+	the program. Each regular file beneath _dir_ is carried to the target,
+	read from _dir_ one component at a time through no symbolic link; a
+	symbolic link beneath it is not carried. The turn fails on a file larger
+	than 1 MiB, one that is no longer a regular file when it is read, or one
+	that is a store of Humanize's own. A file holding a refresh token is
+	written back from the target's copy as the turn ends, in the directory it
+	was read from and through no symbolic link, where that copy is no larger
+	than 1 MiB and the file still holds what was carried.
 
 *--bring* _name_*/*_path_*=*_dir_
 	Repeatable, under *--native*. A file brought back from the target;
-	_path_ relative without *..*, _dir_ absolute.
+	_path_ relative without *..*, _dir_ absolute. What is brought back is
+	unpacked beneath _dir_ (made, with any missing directory above it, where
+	missing), each member reached from _dir_ one component at a time through
+	no symbolic link: a member whose way passes through a symbolic link is
+	refused, which stops the unpacking there. A directory is made in place.
+	A file, a symbolic link or a hard link is made under a name of its own,
+	*.hmz.*_hex_*.new*, in the directory it lands in, and renamed over what
+	is there, which stays as it was where the member cannot be made; a file
+	or a hard link is given its mode and times first, and a symbolic link
+	neither.
 
 *--tell* _dir_
 	Under *--native*; absolute. Where the target's program is told its state
@@ -435,7 +451,10 @@ against the turn's *cwd* where it has one.
 	first seven are required. For a supervised turn it is built in a
 	directory of its own in _machine_*/homes* (see FILES), outside any fence,
 	so a supervised turn takes *--home* or *--fence*, never both. Under
-	*--native* it is built in the turn's directory on the target.
+	*--native* it is built in the turn's directory on the target, and the
+	files of each *skills* directory are carried there as those of a
+	*--project* directory are, whatever their size; a relative *skills* path
+	is taken from the turn's directory.
 
 *--installs* _line_
 	Under *--native*: the shell line installing what the program needs on the
