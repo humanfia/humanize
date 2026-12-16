@@ -1894,7 +1894,7 @@ def test_a_chat_takes_a_virtual_nous_as_its_agent(
     def virtual(name: str) -> bool:
         return name == "smart"
 
-    def entry(name: str) -> str:
+    def entry(name: str, _rules: object = None) -> str:
         return "claude@work/opus:high"
 
     monkeypatch.setattr(nous, "virtual", virtual)

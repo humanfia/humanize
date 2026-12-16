@@ -60,7 +60,7 @@ if TYPE_CHECKING:
         SessionHandle,
     )
     from hmz.runtime.flowing.declaring import EnvRole
-    from hmz.runtime.flowing.harnesses import Listener
+    from hmz.runtime.flowing.harnesses import FlowHarness, Listener
     from hmz.runtime.flowing.pooling import EnvSource
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.runtime.flowing.spi import Placement
@@ -137,6 +137,7 @@ class Runner:
             run to pick up that is not there or of a flow that cannot be picked up; and a
             backup target settings has none of.
         """
+        from hmz.coganchor import nous
         from hmz.flows import Budget, FlowException
         from hmz.runtime.flowing import FlowImpl, resolved
         from hmz.runtime.flowing.specs import EnvSpec as Spec
@@ -154,6 +155,10 @@ class Runner:
             raise Refused(str(why)) from why
         self._impl: FlowImpl = impl
         self._declared = declared
+        #: The nous book as this run read it, once: what a role named by a virtual nous is
+        #: read in, and what every turn of every agent of the run is walked through for as
+        #: long as it runs -- so that a nous written meanwhile is the next run's.
+        self._rules = nous.book()
         agents_given, self._specs = self._agents_of(agents)
         envs_given, self._places = self._envs_of(envs)
         try:
@@ -217,6 +222,7 @@ class Runner:
           Refused: For a role that cannot be given this.
         """
         from hmz.model import SpecError
+        from hmz.runtime.flowing.harnesses import FlowHarness
         from hmz.runtime.flowing.specs import AgentSpec, parse_agents
         from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES
 
@@ -237,16 +243,25 @@ class Runner:
                 )
             if name in drivers:
                 raise Refused(f"{named}: duplicate agent role {name!r}")
+            # A role named by a virtual nous is read in this run's nous book, whichever book its
+            # spec was read in: where the nous starts is the run's to say, as its walks are.
+            written = (
+                given_as.nous
+                if isinstance(given_as, AgentSpec) and given_as.nous
+                else given_as
+            )
             try:
                 said = (
-                    parse_agents([f"{name}={given_as}"])[0]
-                    if isinstance(given_as, str)
-                    else given_as
-                    if isinstance(given_as, AgentSpec)
-                    else cast("AgentDriver", given_as)
+                    parse_agents([f"{name}={written}"], rules=self._rules)[0]
+                    if isinstance(written, str)
+                    else written
+                    if isinstance(written, AgentSpec)
+                    else cast("AgentDriver", written)
                 )
             except SpecError as why:
                 raise Refused(str(why)) from why
+            if isinstance(said, FlowHarness):
+                self._starts(name, said)
             if isinstance(said, AgentSpec):
                 harness, capabilities = said.harness, HARNESS_CAPABILITIES[said.harness]
             else:
@@ -285,6 +300,34 @@ class Runner:
                 "with -a ROLE=CLI/MODEL:EFFORT"
             )
         return drivers, specs
+
+    def _starts(self, name: str, driver: FlowHarness) -> None:
+        """Refuses a driver made already at where its virtual nous no longer starts.
+
+        Its turns are walked through this run's reading of the nous book, as every turn of the
+        run is, and the agent it was made as is where that nous started when it was made: one
+        this run's book no longer starts the nous at is an agent the run does not walk from.
+
+        Raises:
+          Refused: For a driver its virtual nous has moved on from.
+        """
+        from hmz.model import SpecError
+        from hmz.runtime.flowing.specs import parse_agents
+
+        named = self._named
+        made = driver.spec
+        if not made.nous:
+            return
+        try:
+            now = parse_agents([f"{name}={made.nous}"], rules=self._rules)[0]
+        except SpecError as why:
+            raise Refused(str(why)) from why
+        if now != dataclasses.replace(made, role=name):
+            starts = str(dataclasses.replace(now, nous="")).partition("=")[2]
+            raise Refused(
+                f"{named}: the driver given for {name!r} was made where {made.nous} "
+                f"started, and it starts at {starts} now; make the driver again"
+            )
 
     def _envs_of(
         self, given: Mapping[str, str | EnvDriver] | Iterable[EnvSpec]
@@ -756,6 +799,7 @@ class Runner:
                         recorder=recorder,
                         pools=self._pool_sources(noticed),
                         attempt=self._attempt,
+                        reading=self._rules,
                     )
                 except BaseException as why:
                     # Written down as its end is said: stopped for one stopped or spent,

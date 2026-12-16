@@ -252,7 +252,7 @@
       }
     },
     "nous": {
-      "description": "By the name of a nous, how a turn at it is retried, what a virtual one is, and where a turn goes once its retries are spent. An entry that is invalid, concrete with a graph, virtual without one, or concrete with tries 0 and no then is ignored.",
+      "description": "By the name of a nous, how a turn at it is retried, what a virtual one is, and where a turn goes once its retries are spent. An entry that is invalid, concrete with a graph, virtual without one, or concrete with tries 0 and no then is ignored. A flow run reads it once, as it starts, and keeps that reading for every turn until it ends; a resumed run reads it again, and a chat reads it at each turn.",
       "type": "object",
       "default": {},
       "propertyNames": {

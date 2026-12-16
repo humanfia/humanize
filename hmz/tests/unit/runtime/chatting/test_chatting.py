@@ -1258,7 +1258,7 @@ def test_a_chat_with_a_virtual_nous_is_written_down_at_its_concrete_one(
     def virtual(name: str) -> bool:
         return name == "smart"
 
-    def entry(name: str) -> str:
+    def entry(name: str, _rules: object = None) -> str:
         return "claude/opus:high"
 
     monkeypatch.setattr(nous, "virtual", virtual)

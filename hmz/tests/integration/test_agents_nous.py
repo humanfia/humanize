@@ -12,7 +12,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -30,6 +30,18 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.fence import Fence
+from hmz.flows import (
+    Agent,
+    AgentCollection,
+    AskUserHookAgentMixin,
+    AskUserHookParams,
+    AskUserHookResult,
+    EnvCollection,
+    FlowContext,
+    FlowParams,
+    HarnessKind,
+    flow,
+)
 from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
@@ -40,7 +52,9 @@ from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgentConfig,
 )
 from hmz.harnessdrivers.builtin.pi.agent import PiAgent, PiAgentConfig
-from hmz.model.nous import Graph, Node, Nous
+from hmz.model.nous import Graph, Node, Nous, chain
+from hmz.runtime.flowing import AgentSpec, open_agent
+from hmz.runtime.runner import Runner
 from tests.homes import setting
 from tests.integration.doubles_agents import (
     CODEX,
@@ -55,6 +69,8 @@ from tests.integration.test_agents_opencode import OPENCODE as OPENCODE_REACHING
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from hmz.runtime.flowing import AgentDriver, FlowImpl
 
 CLAUDE = ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")
 OPENCODE = OpencodeAgentConfig(model="opencode/stand-in", effort="high")
@@ -583,3 +599,150 @@ def test_a_session_answered_at_a_stand_in_is_forked_and_kept_as_that_conversatio
     (kept / "storage" / "ses_other.json").write_text("{}")
     second.keep(tmp_path / "copy")
     assert (tmp_path / "copy" / "storage" / "ses_other.json").read_text() == "{}"
+
+
+#: An `opencode run` that answers with the model it was asked for.
+OPENCODE_NAMING = r"""
+said = sys.stdin.read()
+note(said)
+session = flags.get("--session", "ses_stand_in")
+out({"type": "text", "sessionID": session,
+     "part": {"id": "p1", "type": "text", "text": flags["--model"] + ": " + said}})
+out({"type": "step_finish", "sessionID": session,
+     "part": {"id": "p2", "type": "step-finish", "reason": "stop",
+              "tokens": {"total": 3, "input": 2, "output": 1, "reasoning": 0,
+                         "cache": {"read": 0, "write": 0}}}})
+"""
+
+
+class Rewriting(AgentCollection):
+    worker: Agent
+
+
+@flow(agents=Rewriting, envs=EnvCollection, params=FlowParams)
+async def rewriting(
+    task: str,
+    *,
+    agents: Rewriting,
+    envs: EnvCollection,
+    params: FlowParams,
+    ctx: FlowContext,
+) -> list[str]:
+    said = [await agents.worker.run("before", session=await agents.worker.spawn())]
+    # Written while the run goes: another try at claude, and another place to go after it.
+    nous.put(
+        Nous(
+            "claude/claude-stand-in",
+            tries=1,
+            policy="none",
+            then=chain([f"opencode/opencode/{task}"]),
+        )
+    )
+
+    # In a session opened since, whose agent is made after the nous was written.
+    said.append(await agents.worker.run("after", session=await agents.worker.spawn()))
+    return said
+
+
+def test_a_run_keeps_the_nous_it_began_with_and_the_next_run_reads_it_again(
+    places: Standins, tmp_path: Path
+) -> None:
+    places.install("claude", CLAUDE_CRASHING)
+    places.install("opencode", OPENCODE_NAMING)
+    nous.then("claude/claude-stand-in", ["opencode/opencode/first"])
+
+    def ran(worker: str | AgentDriver, task: str) -> object:
+        return Runner(
+            cast("FlowImpl", rewriting),
+            agents={"worker": worker},
+            budget={"cost": 1},
+            workspace=tmp_path,
+        ).run(task)
+
+    assert ran("claude/claude-stand-in", "second") == [
+        "opencode/first: before",
+        "opencode/first: after",
+    ]
+    # One try at claude a turn, as the book said when the run began.
+    assert len(places.calls("claude")) == 2
+    # The next run reads what the last one wrote, and keeps it as well, a driver made
+    # before the run was ever thought of included.
+    made = open_agent(
+        AgentSpec("worker", HarnessKind.CLAUDE, "", "claude-stand-in", "", "claude")
+    )
+    assert ran(made, "third") == ["opencode/second: before", "opencode/second: after"]
+    assert len(places.calls("claude")) == 2 + 2 * 2
+
+
+#: A `claude` that asks its user a question over the stream before it answers, at the model
+#: `claude-asker`, and fails at any other model as `CLAUDE_CRASHING` does.
+CLAUDE_ASKING = r"""
+if "--version" in argv:
+    print("2.1.339 (Claude Code)")
+    sys.exit(0)
+note()
+if flags.get("--model") != "claude-asker":
+    print("claude: something broke", file=sys.stderr, flush=True)
+    sys.exit(3)
+session = flags.get("--session-id") or flags.get("--resume") or "s-none"
+out({"type": "system", "subtype": "init", "session_id": session,
+     "model": flags.get("--model"),
+     "permissionMode": flags.get("--permission-mode", "default")})
+for line in sys.stdin:
+    said = json.loads(line)["message"]["content"][0]["text"]
+    out({"type": "control_request", "request_id": "r1", "request": {
+        "subtype": "can_use_tool", "tool_name": "AskUserQuestion",
+        "input": {"questions": [{"question": "Which?", "options": [{"label": "blue"}]}]}}})
+    sys.stdin.readline()
+    out({"type": "result", "subtype": "success", "session_id": session,
+         "result": "asked about " + said})
+"""
+
+
+class Asker(Agent, AskUserHookAgentMixin):
+    pass
+
+
+class Asking(AgentCollection):
+    asker: Asker
+    judge: Agent
+
+
+@flow(agents=Asking, envs=EnvCollection, params=FlowParams)
+async def asking(
+    task: str,
+    *,
+    agents: Asking,
+    envs: EnvCollection,
+    params: FlowParams,
+    ctx: FlowContext,
+) -> list[str]:
+    said: list[str] = []
+    nous.put(Nous("claude/claude-stand-in", then=chain(["opencode/opencode/second"])))
+
+    async def answered(question: AskUserHookParams) -> AskUserHookResult:
+        # Asked on the thread the CLI is read on: the judge's session is opened from there.
+        judge = agents.judge
+        said.append(await judge.run(question.question, session=await judge.spawn()))
+        return AskUserHookResult(answer="blue")
+
+    agents.asker.on_ask_user(answered)
+    said.append(await agents.asker.run(task, session=await agents.asker.spawn()))
+    return said
+
+
+def test_a_turn_taken_from_a_question_the_cli_asks_keeps_the_runs_nous(
+    places: Standins, tmp_path: Path
+) -> None:
+    places.install("claude", CLAUDE_ASKING)
+    places.install("opencode", OPENCODE_NAMING)
+    nous.then("claude/claude-stand-in", ["opencode/opencode/first"])
+
+    ran = Runner(
+        cast("FlowImpl", asking),
+        agents={"asker": "claude/claude-asker", "judge": "claude/claude-stand-in"},
+        budget={"cost": 1},
+        workspace=tmp_path,
+    ).run("go")
+
+    assert ran == ["opencode/first: Which?", "asked about go"]

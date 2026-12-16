@@ -113,6 +113,7 @@ from hmz.flows import (
 from .declaring import Grant
 from .journaling import SESSION
 from .spi import (
+    READING,
     Ask,
     Harnessing,
     HookTable,
@@ -199,6 +200,20 @@ CALLING: contextvars.ContextVar[Call | None] = contextvars.ContextVar(
 ENTERED: contextvars.ContextVar[tuple[EnvView, ...]] = contextvars.ContextVar(
     "hmz_flow_entered", default=()
 )
+
+
+@contextlib.contextmanager
+def _reading(run: Run) -> Generator[None]:
+    """Has a session a driver opens or moves meanwhile walk the run's reading of the nous book.
+
+    Said where the session is asked for rather than once by whoever started the run: a session
+    may be asked for from any thread -- a hook's, a callback's -- as well as the flow's own.
+    """
+    token = READING.set(run.reading)
+    try:
+        yield
+    finally:
+        READING.reset(token)
 
 
 def default_env(node: Call) -> EnvView | None:
@@ -545,7 +560,9 @@ class AgentView:
         handle = session._handle
         if handle is not None:
             self._elsewhere(session, placement)
-            if await handle.move(placement):
+            with _reading(run):
+                moved = await handle.move(placement)
+            if moved:
                 waiting = run.spawned(node, self._role, handle, self._driver)
                 session._naming = waiting or session._naming
                 session._noted_as = handle.id
@@ -577,14 +594,15 @@ class AgentView:
         # Under the permission and skills of the agent that spawned or forked it, whichever
         # of it and the agents derived alongside it runs its first turn.
         owner = cast("AgentView", session._agent)
-        handle = await self._driver.open(
-            placement,
-            permission=owner._grant.permission,
-            skills=owner._brought(),
-            hooks=line.hooks,
-            fork_of=None if parent is None else parent._handle,
-            **extra,
-        )
+        with _reading(run):
+            handle = await self._driver.open(
+                placement,
+                permission=owner._grant.permission,
+                skills=owner._brought(),
+                hooks=line.hooks,
+                fork_of=None if parent is None else parent._handle,
+                **extra,
+            )
         if parent is not None:
             try:
                 # Asked again: a turn of the parent that started while the fork was being

@@ -650,9 +650,9 @@ def test_a_member_that_answered_past_a_rate_limit_inside_it_keeps_its_session() 
     nous.put(Nous("pool", graph=Graph("p", (Node("p", balance="cost", among=among),))))
     memo: dict[str, str] = {}
     walk = nous.walk("pool", memo=memo)
-    assert walk.next() == Run(first, None)
+    assert walk.next() == Run(first, Nous(first))
     nous.finished((*walk.picks(), first), 1.0, fault="throttled")
-    assert walk.next("throttled") == Run(second, None)
+    assert walk.next("throttled") == Run(second, Nous(second))
     nous.finished((*walk.picks(), second), 1.0)
     walk.landed()
     assert memo == {"pool>p": "chain"}
@@ -673,3 +673,201 @@ def test_a_member_that_was_rate_limited_through_and_through_is_picked_last() -> 
 def test_a_strategy_of_ones_own_cannot_take_a_built_in_name() -> None:
     with pytest.raises(ValueError, match="cannot name"):
         nous.strategy("shuffle", "", _last)
+
+
+def _rules(*written: Nous) -> dict[str, Nous]:
+    """A reading of the nous book as a hand might write one, by name."""
+    return {one.name: one for one in written}
+
+
+def test_reachable_names_every_route_in_the_order_a_walk_comes_to_it() -> None:
+    # Every member of a balance node whatever its strategy and spread, the nous nested in one
+    # of them, the `then` of a nous a stand-in takes the turn at, and the root's own `then`:
+    # each as the agent taking the turn there is configured, at the effort the nous names or
+    # else at the agent's own carried down that harness's ladder.
+    nous.put(Nous("inner", graph=chain(["grok/c", "codex/b"])))
+    nous.then("codex/b", ["kimi/k"])
+    pool = Node(
+        "pool",
+        balance="cost",
+        among=(("claude@team/a:xhigh", 2), ("inner", 1)),
+        spread=1,
+        on=((ANY, "last"),),
+    )
+    # The start written after the node it goes on to.
+    graph = Graph("pool", (Node("last", use="dsh/d"), pool))
+    nous.put(Nous("smart", graph=graph, then=chain(["opencode/o:low"])))
+    assert nous.reachable("smart", nous.book()) == (
+        "claude@team/a:xhigh",
+        "grok/c:xhigh",
+        "codex/b:xhigh",
+        "kimi/k:medium",
+        "dsh/d:low",
+        "opencode/o:low",
+    )
+
+
+def test_reachable_reads_an_efforts_own_entry_before_the_bare_one() -> None:
+    nous.then("codex/b", ["kimi/bare"])
+    nous.then("codex/b:low", ["kimi/exact"])
+    rules = nous.book()
+    assert nous.reachable("codex/b:low", rules) == ("codex/b:low", "kimi/exact:low")
+    assert nous.reachable("codex/b:high", rules) == ("codex/b:high", "kimi/bare:high")
+
+
+def test_reachable_tells_routes_apart_by_harness_account_model_and_effort() -> None:
+    among = (
+        ("claude/a", 1),
+        ("claude@work/a", 1),
+        ("claude@team/a", 1),
+        ("claude/a:low", 1),
+        ("codex/a", 1),
+    )
+    nous.put(
+        Nous("pool", graph=Graph("p", (Node("p", balance="shuffle", among=among),)))
+    )
+    assert nous.reachable("pool", nous.book()) == (
+        "claude/a",
+        "claude@work/a",
+        "claude@team/a",
+        "claude/a:low",
+        "codex/a",
+    )
+    # The agent's own nous without its effort is the agent itself, at its own.
+    nous.then("claude/a:high", ["claude/a", "codex/a"])
+    assert nous.reachable("claude/a:high", nous.book()) == (
+        "claude/a:high",
+        "codex/a:high",
+    )
+
+
+def test_reachable_goes_no_further_round_or_deeper_than_a_walk() -> None:
+    # Written by hand: what is written down holds no loop and nothing this deep.
+    round_y = Graph(
+        "x",
+        (
+            Node("x", use="x", on=(("spent", "w"), ("missing", "k"))),
+            Node("w", use="grok/w"),
+            Node("k", use="kimi/three"),
+        ),
+    )
+    looped = _rules(
+        Nous("r", graph=chain(["claude/one", "x"])),
+        Nous("x", graph=chain(["y", "codex/two"])),
+        Nous("y", graph=round_y),
+    )
+    # `x` under `y` under `x` is a walk come round, which fails `missing` there.
+    assert nous.reachable("r", looped) == ("claude/one", "kimi/three", "codex/two")
+    # Under `y` under `w`, `x` takes turns, which can fail `spent` too.
+    looped |= _rules(
+        Nous("r", graph=chain(["claude/one", "x", "w"])),
+        Nous("w", graph=chain(["y"])),
+    )
+    assert nous.reachable("r", looped) == (
+        "claude/one",
+        "kimi/three",
+        "codex/two",
+        "grok/w",
+    )
+    # A harness with no word for the effort named: no agent is made there, and the walk
+    # goes on to its `then`.
+    unserved = _rules(
+        Nous("v", graph=chain(["claude/a", "dsh/d:xhigh"])),
+        Nous("dsh/d:xhigh", then=chain(["grok/g"])),
+    )
+    assert nous.reachable("v", unserved) == ("claude/a", "grok/g")
+    deep = {f"v{at}": Nous(f"v{at}", graph=chain([f"v{at + 1}"])) for at in range(29)}
+    deep["v29"] = Nous("v29", graph=chain(["far"]))
+    deep["far"] = Nous("far", graph=chain(["codex/far"]))
+    deep["root"] = Nous("root", graph=chain(["claude/first", "v0"]))
+    # A book as deep as a walk goes and every graph of it long is walked to its end.
+    long = _rules(
+        *(
+            Nous(
+                f"level{at}",
+                graph=chain(
+                    ["claude/a"] * 35 + [f"level{at + 1}" if at < 28 else "kimi/final"]
+                ),
+            )
+            for at in range(29)
+        )
+    )
+    assert nous.reachable("level0", long) == ("claude/a", "kimi/final")
+    # `far` is come to 31 deep, and what it names is deeper than a walk goes...
+    assert nous.reachable("root", deep) == ("claude/first",)
+    # ...until `far` is named nearer the root as well.
+    deep["root"] = Nous("root", graph=chain(["claude/first", "v0", "far"]))
+    assert nous.reachable("root", deep) == ("claude/first", "codex/far")
+
+
+def test_reachable_leaves_a_node_only_by_the_edges_its_failures_can_take() -> None:
+    # Written by hand: what is written down nests nothing this deep and names no nous
+    # nobody wrote down.
+    nest = _rules(*(Nous(f"d{at}", graph=chain([f"d{at + 1}"])) for at in range(40)))
+    after_nest = Graph(
+        "top",
+        (
+            Node("top", use="claude/top", on=((ANY, "deep"),)),
+            Node("deep", use="d0", on=(("spent", "never"), ("missing", "after"))),
+            Node("never", use="codex/never"),
+            Node("after", use="grok/after"),
+        ),
+    )
+    # No turn is taken under `d0`, which a walk leaves by its `missing` edge alone.
+    assert nous.reachable("v", nest | _rules(Nous("v", graph=after_nest))) == (
+        "claude/top",
+        "grok/after",
+    )
+    # A nous fails as its `then` does: here `missing`, whatever its own turn failed with.
+    after_then = Graph(
+        "a",
+        (
+            Node("a", use="claude/a", on=(("throttled", "b"), ("missing", "c"))),
+            Node("b", use="codex/b"),
+            Node("c", use="grok/c"),
+        ),
+    )
+    held = _rules(Nous("v", graph=after_then), Nous("claude/a", then=chain(["ghost"])))
+    assert nous.reachable("v", held) == ("claude/a", "grok/c")
+    # A nous its own timeout cuts short hands on the fault of the turn taken last: a turn of
+    # `claude/a` failing `spent` past the deadline skips `codex/b` with that fault, where on
+    # time `codex/b` and then its `then` fail `missing`.
+    held = _rules(
+        Nous("x", timeout=5.0, graph=chain(["claude/a", "codex/b"])),
+        Nous("codex/b", then=chain(["ghost"])),
+        Nous(
+            "r",
+            graph=Graph(
+                "x",
+                (
+                    Node("x", use="x", on=(("spent", "s"), ("missing", "m"))),
+                    Node("s", use="grok/s"),
+                    Node("m", use="kimi/m"),
+                ),
+            ),
+        ),
+    )
+    assert nous.reachable("r", held) == ("claude/a", "codex/b", "grok/s", "kimi/m")
+    held |= _rules(Nous("x", graph=chain(["claude/a", "codex/b"])))
+    assert nous.reachable("r", held) == ("claude/a", "codex/b", "kimi/m")
+    # So does one whose deadline falls before its balance node picks, though no turn is
+    # taken under it: the node hands on the fault it was come to with.
+    pick = Graph("b", (Node("b", balance="shuffle", among=(("ghost", 1),)),))
+    held = _rules(
+        Nous("timed", timeout=1e-9, graph=pick),
+        Nous(
+            "r",
+            graph=Graph(
+                "a",
+                (
+                    Node("a", use="claude/a", on=((ANY, "timed"),)),
+                    Node("timed", use="timed", on=(("refused", "s"), ("missing", "m"))),
+                    Node("s", use="codex/s"),
+                    Node("m", use="kimi/m"),
+                ),
+            ),
+        ),
+    )
+    assert nous.reachable("r", held) == ("claude/a", "codex/s", "kimi/m")
+    held |= _rules(Nous("timed", graph=pick))
+    assert nous.reachable("r", held) == ("claude/a", "kimi/m")

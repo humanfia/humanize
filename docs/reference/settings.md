@@ -284,6 +284,8 @@ See [Agents and harnesses](/reference/agents) for fault classes.
 
 A virtual nous may name other virtual nous at most 32 levels deep. A walk that goes deeper, re-enters a name, or reaches a virtual nous with no entry fails at that point with the fault `missing`, which follows the node's `missing` or `*` edge.
 
+A flow run reads `nous` once, as it starts, and walks every turn of every agent through that reading, retries included, until it ends. A change saved while it runs applies to the next run, a resumed run included. A chat reads `nous` again at each turn.
+
 An entry is ignored if its name is invalid, its graph is invalid, a concrete nous defines `graph`, a virtual nous omits `graph`, or a concrete nous has `tries` set to `0` and no `then`. Negative or non-numeric `tries` and `timeout` values read as `0`. Unknown `policy` values read as `exponential-jitter`.
 
 ## `clis`

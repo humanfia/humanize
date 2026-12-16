@@ -28,10 +28,10 @@ from hmz.model.nous import (
     Nous,
     Policy,
     Strategy,
-    bare,
     chain,
     graph_of,
     loops,
+    ruled,
     shown,
     spec,
 )
@@ -364,10 +364,7 @@ def _reads(said: str) -> str:
 
 
 def _rule(every: Iterable[Nous], said: str) -> Nous:
-    name = _reads(said) or said.strip()
-    held = {one.name: one for one in every}
-    found = held.get(name) or held.get(bare(name))
-    return replace(found, name=name) if found is not None else Nous(name)
+    return ruled({one.name: one for one in every}, _reads(said) or said.strip())
 
 
 def _graph_of(said: object) -> Graph | None:

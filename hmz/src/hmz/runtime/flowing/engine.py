@@ -107,6 +107,7 @@ if TYPE_CHECKING:
         Flow,
         Outworlder,
     )
+    from hmz.model.nous import Nous
 
     from .loading import FlowModule, Remote
     from .pooling import EnvSource
@@ -1550,6 +1551,7 @@ class Run:
         "past",
         "person",
         "pinned",
+        "reading",
         "reapers",
         "recorder",
         "released",
@@ -1570,6 +1572,7 @@ class Run:
         person: Source,
         local: EnvDriver | None,
         recorder: Recorder | None,
+        reading: Mapping[str, Nous] | None = None,
     ) -> None:
         """A run about to start, on the loop running now.
 
@@ -1577,6 +1580,10 @@ class Run:
           RuntimeError: If no loop is.
         """
         self.loop = asyncio.get_running_loop()
+        #: The reading of the nous book (`hmz.coganchor.nous.book`) every session of the run
+        #: walks its turns through, whichever thread opens it (`spi.READING`); None for the
+        #: book as it stands as each turn begins.
+        self.reading = reading
         self.thread = threading.get_ident()
         self.lock = threading.Lock()
         self.live: dict[Call, None] = {}
@@ -2123,6 +2130,7 @@ async def run_flow(
     recorder: Recorder | None = None,
     pools: Mapping[str, EnvSource] | None = None,
     attempt: str = "",
+    reading: Mapping[str, Nous] | None = None,
 ) -> Any:
     """Runs a flow at the top of a run, over drivers: what every way in calls.
 
@@ -2151,6 +2159,9 @@ async def run_flow(
       pools: What opens an environment for each pool role, by role: for a flow that
         declares pools.
       attempt: What the start of the run is called, which its flow reads; "" for none.
+      reading: The reading of the nous book (`hmz.coganchor.nous.book`) every session the
+        run opens walks its turns through, or None for the book as it stands as each turn
+        begins.
 
     Returns:
       What the flow returned.
@@ -2176,6 +2187,7 @@ async def run_flow(
         person=Source(outworlder, made=False, node=None),
         local=local,
         recorder=None if recorder is None else _whole(recorder),
+        reading=reading,
     )
     run.given = recorder
     run.attempt = attempt

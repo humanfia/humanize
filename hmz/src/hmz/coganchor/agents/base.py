@@ -55,12 +55,12 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.coganchor import AnchorConfig
-    from hmz.coganchor.backends import Profile
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.homes import Home, Virtual
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.machines import MachineConfig
     from hmz.coganchor.tailing import Tail
+    from hmz.model.nous import Nous
 
     from .allowance import Ledger
     from .config import AgentConfig
@@ -192,7 +192,7 @@ def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
         "model": model,
         "effort": effort
         if effort and effort != AUTO
-        else _rung(backends.named(like.backend), profile, like.effort),
+        else nous.rung(backends.named(like.backend), profile, like.effort),
         "provider": provider,
         "nous": "",
     }
@@ -524,44 +524,6 @@ def _swept(scratch: str) -> None:
     shutil.rmtree(scratch, ignore_errors=True)
 
 
-#: The words a ladder here has for not thinking at all, always its last rung where it has one.
-_UNTHINKING = frozenset({"off", "none"})
-
-
-def _rung(was: Profile | None, now: Profile, effort: str) -> str:
-    """How hard the agent taking a turn over thinks, in the words its own backend has.
-
-    A word the backend already has is left alone, which is what happens between the CLIs that
-    name their rungs the same way. Where it has not got that word, every ladder here is
-    written hardest first, so the rung is how far down from the top it was: an agent thinking
-    as hard as its CLI could goes on doing so, and one three rungs down goes three rungs down
-    whatever the CLI taking over calls them. A ladder that is shorter stops at its own bottom.
-    Not thinking at all is the one rung read by what it means rather than where it is: an
-    agent told `off` goes on at `none` -- not at whichever rung of a longer ladder is as far
-    down as `off` was -- and one told to think a little never lands on a rung that does not.
-
-    Args:
-      was: The backend the agent that could not run was, or None for one nothing here knows.
-      now: The backend the turn is moving to.
-      effort: The word that agent was thinking at.
-
-    Returns:
-      A word `now` has, or the one it was given for a backend that lists none -- one whose
-      model carries its own effort is refused a word beside the name anyway.
-    """
-    if now.takes(effort):
-        return effort
-    ladder = was.efforts if was is not None else ()
-    at = ladder.index(effort) if effort in ladder else 0
-    bottom = now.efforts[-1]
-    if effort in _UNTHINKING and bottom in _UNTHINKING:
-        return bottom
-    rung = now.efforts[min(at, len(now.efforts) - 1)]
-    if rung in _UNTHINKING and effort not in _UNTHINKING and len(now.efforts) > 1:
-        return now.efforts[-2]
-    return rung
-
-
 def _at_once(asked: int, of: int) -> int:
     """How many of a batch run at once: what it asked for, or all of them where it said none.
 
@@ -725,6 +687,11 @@ class AgentBase(ABC):
         #: allowance spend one allowance. Left unset by an agent driven by hand, which is not
         #: a run of anything and so is nobody's budget.
         self.allowance: Ledger | None = None
+        #: The nous book this agent's turns are walked through, as the run it is part of read
+        #: it once as it began (`hmz.coganchor.nous.book`): a nous written while the run goes
+        #: is the next run's. Set by whatever is driving the flow; left unset by an agent
+        #: driven by hand, and by a chat's, each of whose turns reads the book as it then is.
+        self.nous_rules: Mapping[str, Nous] | None = None
         #: The skills the flow driving this agent brings, lodged where every session it
         #: opens reads them. Set by whatever started the flow, since a skill is the flow's
         #: rather than the agent's: the same agent under another flow carries that flow's
