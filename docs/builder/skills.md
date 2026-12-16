@@ -257,7 +257,7 @@ Fakes record the permission without enforcing it. See [Test a flow](/builder/tes
 - A role with workdir write access can also write `/tmp`, `/var/tmp` and `$TMPDIR`. `deny("/tmp")` does not remove this access, though `deny("/tmp/x")` blocks `/tmp/x`.
 - Coding agents always keep access to their own state, sign-in and temporary files, regardless of rules.
 - `cursor-agent` and `mcode` cannot fill a role with `network=False` because their web search runs on vendor servers: opening the session raises `HarnessSandboxed`. So does a custom CLI that declares no `hosts` (see [Gateways, LiteLLM and custom CLIs](/user/gateways)).
-- `litellm` and custom CLIs ignore skills. Roles filled by them run without the flow's skills. `dsh` gets them, except when its harness is on another machine (see [Where the harness runs](/builder/turns#where-the-harness-runs)).
+- `litellm`, `devin` and custom CLIs get none of the flow's skills: roles filled by them run without them. `dsh` gets them, except when its harness is on another machine (see [Where the harness runs](/builder/turns#where-the-harness-runs)).
 - `skills/` is read from the flow's directory, the one holding its `hmz.toml`.
 - A human (`Outworlder`) has no skills. Calling `derive` with a non-empty `skills` on an `Outworlder` raises `CapabilityNotGranted`.
 - When calling a subflow, the agent you pass must hold at least the permission the callee's role declares, or the call raises `PermissionTooNarrow`. See [Call another flow](/builder/calling-flows).
