@@ -1,7 +1,14 @@
 //! Humanize's stores on the machine putting up the wall. The controller
 //! returns this same decision to helpers acting on the program's behalf.
+//!
+//! One enumeration names them ([`stores`]): each store's kind and the path the environment of
+//! whoever asks names it at, with nothing made and no link followed. A fence protects what it
+//! names ([`Fence::protection`]), what a backend reserves, masks or withdraws being the fence's
+//! own decision; the cog acting outside a fence for the program in it keeps clear of every one
+//! ([`Outside`]).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -14,6 +21,8 @@ use super::seatbelt::realpath;
 use super::{Backend, Fence, Prepared, Sandbox, bubblewrap, seat, wrap};
 use crate::transport::{road, ship};
 
+/// The catalogue of stores (`private.json`): the names of each kind's stores in a directory
+/// of that kind, `.` for the whole directory.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Stores {
@@ -33,6 +42,155 @@ static STORES: LazyLock<Stores> = LazyLock::new(|| {
     ))
     .expect("the bundled list of private stores")
 });
+
+/// What a store is, as the catalogue names its kinds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Config,
+    Data,
+    State,
+    Cache,
+    Machine,
+    /// An earlier release's home (`~/.hmz`, `HUMANIZE_HOME`).
+    Former,
+    /// What an earlier release kept beneath the home itself.
+    Home,
+    Macos,
+}
+
+impl Kind {
+    /// The names of its stores in a directory of its kind, as the catalogue lists them.
+    fn names(self) -> &'static [String] {
+        let stores: &'static Stores = &STORES;
+        match self {
+            Kind::Config => &stores.config,
+            Kind::Data => &stores.data,
+            Kind::State => &stores.state,
+            Kind::Cache => &stores.cache,
+            Kind::Machine => &stores.machine,
+            Kind::Former => &stores.former,
+            Kind::Home => &stores.home,
+            Kind::Macos => &stores.macos,
+        }
+    }
+
+    /// An earlier release's: protected only where a grant could plant or reach it.
+    fn legacy(self) -> bool {
+        matches!(self, Kind::Former | Kind::Home)
+    }
+}
+
+/// One of Humanize's stores: its kind, and the path an environment names it at.
+#[derive(Clone, Debug)]
+pub(crate) struct Store {
+    pub(crate) kind: Kind,
+    /// The directory of its kind it is in, as the environment names that.
+    root: PathBuf,
+    /// Its name there, as the catalogue gives it: `.` for the whole directory.
+    name: &'static str,
+    /// Whether it is the cache a target keeps the build running here in, apart from the
+    /// user's own (`cache=` of an `exec://` target).
+    shipped: bool,
+}
+
+impl Store {
+    /// Where it is, as named: no link followed.
+    pub(crate) fn path(&self) -> PathBuf {
+        if self.whole() {
+            self.root.clone()
+        } else {
+            self.root.join(self.name)
+        }
+    }
+
+    /// Whether it is a whole directory of its kind, rather than an entry named in one.
+    fn whole(&self) -> bool {
+        self.name == "."
+    }
+
+    /// `why` this store refuses a grant, said of the shipped cache as what to change there.
+    fn refusing(&self, why: io::Error) -> io::Error {
+        if !self.shipped || !why.get_ref().is_some_and(|inner| inner.is::<Refused>()) {
+            return why;
+        }
+        io::Error::new(
+            why.kind(),
+            format!(
+                "{why}: it is the cache this target keeps its coganchor in (cache= of an \
+                 exec:// target); give the target a cache directory that only Humanize uses"
+            ),
+        )
+    }
+}
+
+/// Every store of Humanize's on this machine, in the catalogue's order, each with its kind and
+/// the path the environment `var` names it at: a turn's where one is held, this process's own
+/// otherwise. Nothing is made and no link followed; the machine directories are placed by both
+/// environments ([`machines_in`]).
+pub(crate) fn stores(var: impl Fn(&str) -> Option<OsString>) -> io::Result<Vec<Store>> {
+    let home = PathBuf::from(wrap::home_in(&var));
+    let xdg = |variable: &str, default: &str| {
+        var(variable)
+            .filter(|base| Path::new(base).is_absolute())
+            .map_or_else(|| home.join(default), PathBuf::from)
+            .join("hmz")
+    };
+    let cache = xdg("XDG_CACHE_HOME", ".cache");
+    // Each directory of a kind, and whether it is the shipped cache.
+    let mut places = vec![
+        (Kind::Config, xdg("XDG_CONFIG_HOME", ".config"), false),
+        (Kind::Data, xdg("XDG_DATA_HOME", ".local/share"), false),
+        (Kind::State, xdg("XDG_STATE_HOME", ".local/state"), false),
+    ];
+    if let Some(shipped) = shipped(&cache, &home)? {
+        places.push((Kind::Cache, shipped, true));
+    }
+    places.push((Kind::Cache, cache, false));
+    places.extend(
+        machines_in(&var)
+            .into_iter()
+            .map(|at| (Kind::Machine, at, false)),
+    );
+    places.push((Kind::Former, home.join(".hmz"), false));
+    if let Some(old) = var("HUMANIZE_HOME").filter(|old| !old.is_empty()) {
+        places.push((Kind::Former, PathBuf::from(old), false));
+    }
+    places.push((Kind::Home, home.clone(), false));
+    if cfg!(target_os = "macos") {
+        places.push((Kind::Macos, home, false));
+    }
+    Ok(places
+        .into_iter()
+        .flat_map(|(kind, root, shipped)| {
+            kind.names().iter().map(move |name| Store {
+                kind,
+                root: root.clone(),
+                name,
+                shipped,
+            })
+        })
+        .collect())
+}
+
+/// The directory the build running here is in, where a target keeps it apart from the user's
+/// `cache` (`cache=` of an `exec://` target): a private directory of this user's, never a
+/// shared directory, `/` or the user's `home` just because the build runs there.
+fn shipped(cache: &Path, home: &Path) -> io::Result<Option<PathBuf>> {
+    let Ok(exe) = std::env::current_exe() else {
+        return Ok(None);
+    };
+    let Some(dir) = exe
+        .parent()
+        .filter(|_| ship::shipped_digest(&exe).is_some())
+    else {
+        return Ok(None);
+    };
+    let apart = dir != cache
+        && dir != Path::new("/")
+        && dir != home
+        && dir != Path::new(&realpath(as_text(home)?));
+    Ok((apart && road::private_directory(dir)?).then(|| dir.to_path_buf()))
+}
 
 /// Each requested write Landlock withdrew and the first store beneath it.
 pub(crate) type Withdrawn = BTreeMap<String, String>;
@@ -106,18 +264,16 @@ fn machine_root(path: &Path, active: bool) -> bool {
 }
 
 /// The cog, this turn and a simultaneous login or cron job can each
-/// have a different runtime directory.
-fn machines() -> BTreeSet<PathBuf> {
+/// have a different runtime directory: of a process whose environment `var` reads, beside
+/// this process's own.
+fn machines_in(var: impl Fn(&str) -> Option<OsString>) -> BTreeSet<PathBuf> {
     let uid = nix::unistd::getuid().as_raw();
     let mut found = BTreeSet::new();
     let current = road::machine_path();
-    for base in [
-        seat::var_os("XDG_RUNTIME_DIR"),
-        std::env::var_os("XDG_RUNTIME_DIR"),
-    ]
-    .into_iter()
-    .flatten()
-    .map(PathBuf::from)
+    for base in [var("XDG_RUNTIME_DIR"), std::env::var_os("XDG_RUNTIME_DIR")]
+        .into_iter()
+        .flatten()
+        .map(PathBuf::from)
     {
         if base.is_absolute() && machine_root(&base, false) {
             let path = base.join("hmz");
@@ -130,7 +286,7 @@ fn machines() -> BTreeSet<PathBuf> {
     if machine_root(&standard, false) && machine_root(&standard.join("hmz"), false) {
         found.insert(standard.join("hmz"));
     }
-    let temps = road::temporary_candidates(|key| seat::var_os(key))
+    let temps = road::temporary_candidates(&var)
         .chain(road::temporary_candidates(|key| std::env::var_os(key)));
     for base in temps.map(PathBuf::from) {
         let path = base.join(format!("hmz-{uid}"));
@@ -211,88 +367,36 @@ impl Fence {
         for path in &self.private {
             held.exclude(path, &realpath(path), backend, &leads, &mut withdrawn)?;
         }
-        let home = PathBuf::from(wrap::home());
-        let xdg = |variable: &str, default: &str| {
-            seat::var_os(variable)
-                .filter(|base| Path::new(base).is_absolute())
-                .map_or_else(|| home.join(default), PathBuf::from)
-                .join("hmz")
-        };
         // Whole directories cover new and atomically replaced files too.
         // Named entries beneath them also protect links to external files.
-        let mut protect = |root: PathBuf, names: &[String], legacy: bool| -> io::Result<()> {
-            for name in names {
-                let path = root.join(name);
-                let named = as_text(&path)?;
-                let at = absolute(named);
-                // As named, or through a grant whose links lead above it.
-                let reaches =
-                    |write: bool| self.allows(&at, write) || led.allows(&realpath(&at), write);
-                let real = match path.canonicalize() {
-                    Ok(real) => as_text(&real)?.to_owned(),
-                    Err(why) if why.kind() != io::ErrorKind::NotFound => return Err(why),
-                    // Read-only grants cannot plant a missing legacy store.
-                    // Seatbelt can deny the name without reserving it.
-                    Err(_) if legacy && backend != Backend::Seatbelt && !reaches(true) => {
+        for store in stores(|name| seat::var_os(name))? {
+            let path = store.path();
+            let named = as_text(&path)?;
+            let at = absolute(named);
+            let legacy = store.kind.legacy();
+            // As named, or through a grant whose links lead above it.
+            let reaches =
+                |write: bool| self.allows(&at, write) || led.allows(&realpath(&at), write);
+            let real = match path.canonicalize() {
+                Ok(real) => as_text(&real)?.to_owned(),
+                Err(why) if why.kind() != io::ErrorKind::NotFound => return Err(why),
+                // Read-only grants cannot plant a missing legacy store.
+                // Seatbelt can deny the name without reserving it.
+                Err(_) if legacy && backend != Backend::Seatbelt && !reaches(true) => continue,
+                Err(_) if backend != Backend::Bwrap => realpath(named),
+                // Mount over directories only. Never seed an empty settings,
+                // history or sign-in file. The containing store hides those.
+                Err(_) if (store.whole() || legacy) && reaches(false) => {
+                    let Some(reserved) = bubblewrap::reserve(self, &led, &at, legacy)? else {
                         continue;
-                    }
-                    Err(_) if backend != Backend::Bwrap => realpath(named),
-                    // Mount over directories only. Never seed an empty settings,
-                    // history or sign-in file. The containing store hides those.
-                    Err(_) if (name == "." || legacy) && reaches(false) => {
-                        let Some(reserved) = bubblewrap::reserve(self, &led, &at, legacy)? else {
-                            continue;
-                        };
-                        reserved
-                    }
-                    Err(_) => continue,
-                };
-                held.exclude(&at, &real, backend, &leads, &mut withdrawn)?;
-            }
-            Ok(())
-        };
-        protect(xdg("XDG_CONFIG_HOME", ".config"), &STORES.config, false)?;
-        protect(xdg("XDG_DATA_HOME", ".local/share"), &STORES.data, false)?;
-        protect(xdg("XDG_STATE_HOME", ".local/state"), &STORES.state, false)?;
-        let cache = xdg("XDG_CACHE_HOME", ".cache");
-        // A container or exec target can keep the shipped build in a
-        // separate cache. Never treat a shared directory, / or the
-        // user's home as a store just because the build runs there.
-        if let Ok(exe) = std::env::current_exe()
-            && ship::shipped_digest(&exe).is_some()
-            && let Some(dir) = exe.parent()
-            && dir != cache
-            && dir != Path::new("/")
-            && dir != home
-            && dir != Path::new(&realpath(as_text(&home)?))
-            && road::private_directory(dir)?
-        {
-            // Where a grant holds the cache itself, say what it is and what to change.
-            protect(dir.to_owned(), &STORES.cache, false).map_err(|why| {
-                if !why.get_ref().is_some_and(|inner| inner.is::<Refused>()) {
-                    return why;
+                    };
+                    reserved
                 }
-                io::Error::new(
-                    why.kind(),
-                    format!(
-                        "{why}: it is the cache this target keeps its coganchor in (cache= of \
-                         an exec:// target); give the target a cache directory that only \
-                         Humanize uses"
-                    ),
-                )
-            })?;
-        }
-        protect(cache, &STORES.cache, false)?;
-        for path in machines() {
-            protect(path, &STORES.machine, false)?;
-        }
-        protect(home.join(".hmz"), &STORES.former, true)?;
-        if let Some(old) = seat::var_os("HUMANIZE_HOME").filter(|old| !old.is_empty()) {
-            protect(PathBuf::from(old), &STORES.former, true)?;
-        }
-        protect(home.clone(), &STORES.home, true)?;
-        if cfg!(target_os = "macos") {
-            protect(home, &STORES.macos, false)?;
+                Err(_) => continue,
+            };
+            // Where a grant holds the shipped cache itself, say what it is and what to change.
+            held.exclude(&at, &real, backend, &leads, &mut withdrawn)
+                .map_err(|why| store.refusing(why))?;
         }
         Ok((held.with_leads(&leads), withdrawn))
     }
@@ -398,10 +502,117 @@ impl Fence {
     }
 }
 
+/// What the cog may do outside a fence for the program in it: a path judged where its links
+/// lead, by the fence as [`seen`], and clear of Humanize's stores.
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+pub(crate) struct Outside {
+    seen: Fence,
+    /// Every store, the caller's own among them, as named and where it leads; none where the
+    /// fence is open.
+    stores: Vec<String>,
+}
+
+/// `fence` as a path is judged where its links lead (`_within` in
+/// `hmz/src/hmz/coganchor/agents/base.py`): every root also where it is reached
+/// ([`Fence::reach`]), its scratch among what it writes, and every carve-out also where it
+/// resolves, which can only keep out more.
+#[cfg(target_os = "linux")]
+fn seen(fence: &Fence) -> Fence {
+    let reached = |roots: Vec<String>| -> Vec<String> {
+        let led: Vec<String> = roots
+            .iter()
+            .filter_map(|root| fence.reach(root, false).ok())
+            .map(|(_, at)| at)
+            .collect();
+        roots.into_iter().chain(led).collect()
+    };
+    let resolved = |cuts: &[String]| -> Vec<String> {
+        cuts.iter()
+            .cloned()
+            .chain(cuts.iter().map(|cut| realpath(cut)))
+            .collect()
+    };
+    let scratch = (!fence.tmp.is_empty()).then(|| fence.tmp.clone());
+    Fence {
+        read: reached(fence.read.clone()),
+        write: reached(fence.write.iter().cloned().chain(scratch).collect()),
+        keep: resolved(&fence.keep),
+        deny: resolved(&fence.deny),
+        ..fence.clone()
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Outside {
+    /// `fence`, protected, as it reaches and resolves now, with the stores the environment
+    /// held for this thread names.
+    pub(crate) fn of(fence: &Fence) -> io::Result<Outside> {
+        let mut stores = Vec::new();
+        if !fence.open() {
+            let named = fence.private.iter().map(PathBuf::from).chain(
+                self::stores(|name| seat::var_os(name))?
+                    .into_iter()
+                    .map(|store| store.path()),
+            );
+            for path in named {
+                let at = absolute(as_text(&path)?);
+                stores.push(realpath(&at));
+                stores.push(at);
+            }
+        }
+        Ok(Outside {
+            seen: seen(fence),
+            stores,
+        })
+    }
+
+    /// Whether the cog may act at `at`, a path with every link in it followed: read it, or
+    /// write it where `write`. `held` is what holds it open: the directory it is in, and the
+    /// file to be read.
+    pub(crate) fn allows(
+        &self,
+        at: &str,
+        held: &[std::os::fd::BorrowedFd<'_>],
+        write: bool,
+    ) -> bool {
+        use nix::sys::stat::{fstat, stat};
+        use nix::sys::statfs::{PROC_SUPER_MAGIC, fstatfs};
+        let identity = super::policy::identity;
+        // Each by device and inode, and whether it is on procfs; nothing that cannot be told.
+        let Ok(held) = held
+            .iter()
+            .map(|fd| Ok((identity(&fstat(fd)?), fstatfs(fd)?.filesystem_type())))
+            .collect::<nix::Result<Vec<_>>>()
+        else {
+            return false;
+        };
+        let parent = Path::new(at).parent().and_then(Path::to_str);
+        // Never a store, a directory on the way to one, or anything in a store's directory;
+        // and nothing on procfs, whose entries are those of the process that reads them.
+        self.seen.allows(at, write)
+            && !under(at, PROC)
+            && held.iter().all(|(_, kind)| *kind != PROC_SUPER_MAGIC)
+            && !self.stores.iter().any(|store| {
+                under(store, at)
+                    || parent == Some(store.as_str())
+                    || match stat(store.as_str()) {
+                        Ok(seen) => held.iter().any(|(one, _)| *one == identity(&seen)),
+                        // One that cannot be looked at could be what is held.
+                        Err(errno) => !matches!(errno, nix::Error::ENOENT | nix::Error::ENOTDIR),
+                    }
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+    #[cfg(target_os = "linux")]
+    use std::os::fd::AsFd;
+    #[cfg(target_os = "linux")]
+    use std::os::unix::fs::{PermissionsExt, symlink};
 
     fn at(home: &Path) -> seat::Holding {
         seat::hold(
@@ -486,5 +697,149 @@ mod tests {
         let held = fence.protected(Backend::Landlock).unwrap();
         assert!(held.allows(&home.to_string_lossy(), false));
         assert!(!held.deny.contains(&other.to_string_lossy().into_owned()));
+    }
+
+    /// The cog keeps clear of a store, a directory on the way to one and what is in a store's
+    /// own directory, as named and by device and inode, but not of what is granted deeper in
+    /// one, such as an account's own files.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_cog_keeps_clear_of_a_store_by_its_path_and_by_what_it_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        for dir in ["share/hmz/providers/account", "work", "locked/hmz"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        fs::write(root.join("share/hmz/secrets.json"), "").unwrap();
+        fs::hard_link(
+            root.join("share/hmz/secrets.json"),
+            root.join("work/auth.json"),
+        )
+        .unwrap();
+        let outside = Outside {
+            seen: Fence {
+                write: vec!["/".into()],
+                ..Fence::default()
+            },
+            stores: ["share/hmz", "share/hmz/secrets.json", "share/hmz/providers"]
+                .map(path)
+                .to_vec(),
+        };
+        let held = |name: &str| fs::File::open(root.join(name)).unwrap();
+        let (work, linked) = (held("work"), held("work/auth.json"));
+        let allows = |name: &str, held: &[&fs::File]| {
+            let held: Vec<_> = held.iter().map(|one| one.as_fd()).collect();
+            outside.allows(&path(name), &held, true)
+        };
+
+        assert!(allows("share/hmz/providers/account/auth.json", &[]));
+        assert!(allows("share/other", &[]));
+        assert!(allows("work/new.json", &[&work]));
+        for refused in [
+            "share/hmz/secrets.json",
+            "share/hmz",
+            "share",
+            "share/hmz/new.json",
+            "share/hmz/providers/x",
+        ] {
+            assert!(!allows(refused, &[]), "{refused}");
+        }
+        assert!(!allows("work/auth.json", &[&work, &linked]));
+        assert!(!allows("work/new.json", &[&held("share/hmz")]));
+        // A store that cannot be looked at could be what is held.
+        let locked = Outside {
+            stores: vec![path("locked/hmz")],
+            ..outside
+        };
+        fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+        let unseen = nix::sys::stat::stat(root.join("locked/hmz").as_path()).is_err();
+        let judged = locked.allows(&path("work/new.json"), &[work.as_fd()], true);
+        fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(judged, !unseen);
+    }
+
+    /// Nothing in procfs is acted on, whose entries are those of the process that reads them:
+    /// told by its path, and by what holds it open where it is reached under another.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_cog_acts_on_nothing_in_procfs() {
+        let outside = Outside {
+            seen: Fence {
+                write: vec!["/".into()],
+                ..Fence::default()
+            },
+            stores: Vec::new(),
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let at = tmp.path().join("x").to_string_lossy().into_owned();
+        let (here, proc) = (
+            fs::File::open(tmp.path()).unwrap(),
+            fs::File::open("/proc/self").unwrap(),
+        );
+
+        assert!(outside.allows(&at, &[here.as_fd()], false));
+        assert!(!outside.allows("/proc/self/comm", &[], false));
+        assert!(!outside.allows(&at, &[proc.as_fd()], false));
+    }
+
+    /// The judge keeps clear of the stores the turn's environment names and of the caller's
+    /// own private paths, of none where the fence is open, and writes the fence's scratch.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_judge_is_drawn_from_the_fence_and_the_turns_environment() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(tmp.path()).unwrap();
+        let _held = at(&home);
+        let path = |name: &str| home.join(name).to_string_lossy().into_owned();
+        for dir in [".local/share/hmz", "daemon", "scratch"] {
+            fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        let fence = Fence {
+            read: vec![home.to_string_lossy().into_owned()],
+            private: vec![path("daemon")],
+            tmp: path("scratch"),
+            ..Fence::default()
+        };
+        let open = Fence {
+            write: vec!["/".into()],
+            ..Fence::default()
+        };
+        let (outside, unfenced) = (Outside::of(&fence).unwrap(), Outside::of(&open).unwrap());
+        let store = path(".local/share/hmz/secrets.json");
+
+        assert!(outside.allows(&path("notes"), &[], false));
+        assert!(!outside.allows(&path("notes"), &[], true));
+        assert!(!outside.allows(&store, &[], false));
+        assert!(!outside.allows(&path("daemon/socket"), &[], false));
+        assert!(outside.allows(&path("scratch/x"), &[], true));
+        assert!(unfenced.allows(&store, &[], false));
+    }
+
+    /// A path is judged where the fence's own links lead: a root named through a link holds
+    /// where it leads, and a carve-out named through one keeps out where it resolves. Made in
+    /// `/dev/shm`, where no link is one a fenced program could have made.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_cog_judges_by_the_fence_where_its_links_lead() {
+        let Ok(tmp) = tempfile::tempdir_in("/dev/shm") else {
+            eprintln!("skipped: no /dev/shm");
+            return;
+        };
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        fs::create_dir_all(root.join("real/secret")).unwrap();
+        symlink(root.join("real"), root.join("named")).unwrap();
+        symlink(root.join("real/secret"), root.join("cut")).unwrap();
+        let fence = Fence {
+            write: vec![path("named")],
+            deny: vec![path("cut")],
+            ..Fence::default()
+        };
+
+        let seen = seen(&fence);
+
+        assert!(seen.allows(&path("real/x"), true));
+        assert!(!seen.allows(&path("real/secret/x"), false));
     }
 }

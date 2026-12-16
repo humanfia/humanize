@@ -103,7 +103,12 @@ pub fn command(fence: &Fence, argv: &[OsString], sandbox: Option<&str>) -> Vec<O
 
 /// `~` as `os.path.expanduser` reads it: `$HOME`, else the password database.
 pub fn home() -> String {
-    if let Some(home) = crate::fence::seat::var_os("HOME") {
+    home_in(|name| crate::fence::seat::var_os(name))
+}
+
+/// [`home`], of the environment `var` reads.
+pub(crate) fn home_in(var: impl Fn(&str) -> Option<OsString>) -> String {
+    if let Some(home) = var("HOME") {
         let home = home.to_string_lossy().trim_end_matches('/').to_owned();
         return if home.is_empty() { "/".into() } else { home };
     }

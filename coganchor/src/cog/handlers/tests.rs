@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use super::*;
 
@@ -119,12 +120,12 @@ impl Session for World {
             None
         }
     }
-    fn may_copy(&self, path: &str, _write: bool) -> bool {
-        self.remote(path).is_none()
+    fn may_copy(&self, at: &str, _held: &[std::os::fd::BorrowedFd<'_>], _write: bool) -> bool {
+        self.remote(at).is_none()
             && self
                 .kept_in_mirror
                 .as_ref()
-                .is_none_or(|kept| !std::path::Path::new(path).starts_with(kept))
+                .is_none_or(|kept| !std::path::Path::new(at).starts_with(kept))
     }
     fn make_parents(&self, path: &str) -> bool {
         self.note("parents", path);

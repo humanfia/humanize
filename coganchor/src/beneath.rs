@@ -11,13 +11,14 @@
 use std::collections::VecDeque;
 use std::ffi::{CStr, OsStr, OsString};
 use std::io;
-use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use nix::errno::Errno;
 use nix::fcntl::{AtFlags, OFlag, open, openat, readlinkat};
 use nix::sys::stat::{FileStat, Mode, fstatat, mkdirat};
+use nix::unistd::{UnlinkatFlags, unlinkat};
 
 use crate::cog::statepaths::{dirname, join};
 use crate::fence::policy::search;
@@ -50,6 +51,91 @@ fn directory(at: &OwnedFd, name: &OsStr, make: bool) -> nix::Result<OwnedFd> {
             openat(at, name, passing(), Mode::empty())
         }
         opened => opened,
+    }
+}
+
+/// The directory at `path`, absolute and with no `..`, reached from `/` one name at a time, none
+/// of them a link. A name missing on the way is made (`mkdirat`, in the directory before it)
+/// only where `make` says so, asked with the path it would have and that directory, held open.
+pub(crate) fn unlinked(
+    path: &Path,
+    make: &dyn Fn(&str, BorrowedFd<'_>) -> bool,
+) -> io::Result<OwnedFd> {
+    let mut fd = open("/", passing(), Mode::empty())?;
+    let mut at = String::new();
+    for one in Root::spelled(path)? {
+        at = format!("{at}/{one}");
+        let name = to_os(&one);
+        fd = match directory(&fd, &name, false) {
+            Err(Errno::ENOENT) if make(&at, fd.as_fd()) => directory(&fd, &name, true)?,
+            opened => opened?,
+        };
+    }
+    Ok(fd)
+}
+
+/// Whether the cog may act outside a fence for the program in it at a path where its links
+/// lead, held open by the descriptors given (the directory it is in, and a file to be read):
+/// reading it, or writing it where the flag says so.
+#[cfg(target_os = "linux")]
+pub(crate) type May<'a> = dyn Fn(&str, &[BorrowedFd<'_>], bool) -> bool + 'a;
+
+/// A path the cog acts on outside a fence for the program in it: judged where its links lead
+/// ([`Resolved::at`]), then acted on only through descriptors reached through no link, so a
+/// link put in its way after the judgement fails rather than leads elsewhere.
+#[cfg(target_os = "linux")]
+pub(crate) struct Resolved {
+    /// Where it is: its directory with every link followed, and its last name.
+    pub(crate) at: String,
+    /// That directory, held open.
+    pub(crate) dir: OwnedFd,
+    /// Its last name, never followed.
+    pub(crate) name: OsString,
+}
+
+#[cfg(target_os = "linux")]
+impl Resolved {
+    /// The absolute `path`, whose directory is there.
+    pub(crate) fn of(path: &str) -> io::Result<Resolved> {
+        let name = path.rsplit('/').next().unwrap_or_default();
+        if matches!(name, "" | "." | "..") {
+            return Err(Errno::EINVAL.into());
+        }
+        let real = std::fs::canonicalize(to_os(dirname(path)))?;
+        Ok(Resolved {
+            at: join(&from_os(real.as_os_str()), name),
+            dir: unlinked(&real, &|_, _| false)?,
+            name: to_os(name),
+        })
+    }
+
+    /// What its last name is now, held open only to be looked at (`O_PATH`), never followed:
+    /// read, once judged, through [`Resolved::reopened`].
+    pub(crate) fn entry(&self) -> io::Result<std::fs::File> {
+        let flags = OFlag::O_PATH | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        let fd = openat(&self.dir, self.name.as_os_str(), flags, Mode::empty())?;
+        Ok(fd.into())
+    }
+
+    /// Whether `may` lets the cog act here, reading or, where `write`, writing; `file` is its
+    /// [`Resolved::entry`] where that is to be read.
+    pub(crate) fn allowed(&self, may: &May, write: bool, file: Option<&std::fs::File>) -> bool {
+        let mut held = vec![self.dir.as_fd()];
+        held.extend(file.map(AsFd::as_fd));
+        may(&self.at, &held, write)
+    }
+
+    /// Its [`Resolved::entry`] opened again by its name, to be read: refused (`ELOOP`) where
+    /// that name no longer holds the same file.
+    pub(crate) fn reopened(&self, entry: &std::fs::File) -> io::Result<std::fs::File> {
+        use crate::fence::policy::identity;
+        use nix::sys::stat::fstat;
+        let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
+        let file = openat(&self.dir, self.name.as_os_str(), flags, Mode::empty())?;
+        if identity(&fstat(&file)?) != identity(&fstat(entry)?) {
+            return Err(Errno::ELOOP.into());
+        }
+        Ok(file.into())
     }
 }
 
@@ -95,15 +181,10 @@ impl Root {
     /// The mirror at `path`, held open: reached from `/` one component at a time, none of them
     /// a link. Missing components are created relative to the directory already open.
     pub(crate) fn open(path: &Path) -> io::Result<Root> {
-        let parts = Root::spelled(path)?;
-        let mut fd = open("/", passing(), Mode::empty())?;
-        for one in &parts {
-            fd = directory(&fd, &to_os(one), true)?;
-        }
         Ok(Root {
-            fd,
+            fd: unlinked(path, &|_, _| true)?,
             named: path.to_path_buf(),
-            parts,
+            parts: Root::spelled(path)?,
         })
     }
 
@@ -117,6 +198,16 @@ impl Root {
             fd,
             named: path.to_path_buf(),
             parts,
+        })
+    }
+
+    /// The directory `fd` holds, which its owner names `path`.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn held(fd: OwnedFd, path: &Path) -> io::Result<Root> {
+        Ok(Root {
+            fd,
+            named: path.to_path_buf(),
+            parts: Root::spelled(path)?,
         })
     }
 
@@ -336,6 +427,28 @@ impl Drop for Stream {
         // SAFETY: the stream was opened by `fdopendir` and is closed once, here.
         unsafe { libc::closedir(self.0) };
     }
+}
+
+/// Removes the entry `name` of the directory open at `at`, a directory with everything in it,
+/// never through a link.
+pub(crate) fn remove_in(at: &OwnedFd, name: &OsStr) -> io::Result<()> {
+    let info = Stat(fstatat(at, name, AtFlags::AT_SYMLINK_NOFOLLOW)?);
+    if info.is_dir() {
+        empty(&openat(at, name, passing(), Mode::empty())?)?;
+        unlinkat(at, name, UnlinkatFlags::RemoveDir)?;
+    } else {
+        unlinkat(at, name, UnlinkatFlags::NoRemoveDir)?;
+    }
+    Ok(())
+}
+
+/// Removes everything in the directory open at `dir`.
+pub(crate) fn empty(dir: &OwnedFd) -> io::Result<()> {
+    let names: Vec<_> = entries(dir)?.collect::<io::Result<_>>()?;
+    for name in names {
+        remove_in(dir, &name)?;
+    }
+    Ok(())
 }
 
 /// The names in the directory open at `dir`, but `.` and `..`.

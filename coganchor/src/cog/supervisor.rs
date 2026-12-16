@@ -544,9 +544,12 @@ impl Running {
             router: sup.router,
             shadow: sup.shadow,
             net: sup.net,
-            // A staged copy is read where the walls let the agent read: in its scratch.
+            // A staged copy is read where the walls let the agent read: in its scratch, as the
+            // walls hold it.
             dispatcher: match &sup.options.walls {
-                Some(walls) => Dispatcher::staging_under(walls.tmp.clone()),
+                Some(walls) => Dispatcher::staging_under(
+                    crate::beneath::Root::held(walls.scratch.try_clone()?, &walls.tmp).ok(),
+                ),
                 None => Dispatcher::new(),
             },
             options: sup.options,
@@ -1454,24 +1457,18 @@ impl Session for LiveSession<'_> {
             Place::Local => None,
         }
     }
-    fn may_copy(&self, path: &str, write: bool) -> bool {
-        self.mirror_operand(path).is_none()
-            && self.walls.is_none_or(|walls| {
-                Path::new(path).starts_with(&walls.tmp) || walls.fence.allows(path, write)
-            })
+    fn may_copy(&self, at: &str, held: &[std::os::fd::BorrowedFd<'_>], write: bool) -> bool {
+        self.mirror_operand(at).is_none()
+            && self
+                .walls
+                .is_none_or(|walls| walls.outside.allows(at, held, write))
     }
     fn make_parents(&self, path: &str) -> bool {
         let made = match self.mirror_operand(path) {
             Some((shadow, at)) => at
                 .parent()
                 .map_or(Ok(()), |parent| shadow.make_directory(parent).map(drop)),
-            None if self
-                .walls
-                .is_some_and(|walls| !walls.fence.allows(path, true)) =>
-            {
-                return false;
-            }
-            None => policy::parents(path),
+            None => policy::parents(path, &|at, held, write| self.may_copy(at, held, write)),
         };
         match made {
             Ok(()) => true,

@@ -11,8 +11,8 @@
 //! Pure, and so tested without ptrace: the supervisor's dispatcher is the loop around them.
 
 use std::io;
-use std::path::Path;
 
+use crate::beneath::{May, Resolved};
 use crate::cog::pathcalls::PathCall;
 
 /// What an `open` has to ask for to be one that changes things: anything but reading
@@ -106,61 +106,73 @@ impl Moving {
     /// Does what the call asked from `from` to `to`, which are on different filesystems
     /// (`EXDEV` for the kernel): the file is copied into a new file beside `to`, renamed or
     /// linked onto it, and `from` unlinked unless a link keeps it. `Ok(false)` where they are
-    /// on one filesystem after all, `from` is not a regular file, or either cannot be looked
-    /// at: the call is then left to the kernel, which says what it would have said of it. A
-    /// copy, so a link made this way is a file of its own.
-    pub fn across(self, from: &str, to: &str, unique: &str) -> io::Result<bool> {
-        use std::fs::{self, File, OpenOptions};
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-        let Ok(mut source) = File::options()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(from)
-        else {
+    /// on one filesystem after all, `from` is not a regular file, either cannot be looked at,
+    /// or `may` does not let the cog read or write either for the program: the call is then
+    /// left to the kernel, which says what it would have said of it. A copy, so a link made
+    /// this way is a file of its own. Each is acted on only as its links lead, through what
+    /// was judged ([`Resolved`]).
+    pub fn across(self, from: &str, to: &str, unique: &str, may: &May) -> io::Result<bool> {
+        use nix::fcntl::{AtFlags, OFlag, openat, renameat};
+        use nix::sys::stat::{Mode, fstat};
+        use nix::unistd::{AccessFlags, UnlinkatFlags, faccessat, linkat, unlinkat};
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let (Ok(source), Ok(target)) = (Resolved::of(from), Resolved::of(to)) else {
             return Ok(false);
         };
-        let Ok(was) = source.metadata() else {
+        let Ok(file) = source.entry() else {
             return Ok(false);
         };
-        let Some(parent) = Path::new(to).parent() else {
+        let (Ok(was), Ok(there)) = (file.metadata(), fstat(&target.dir)) else {
             return Ok(false);
         };
-        let Ok(there) = fs::metadata(parent) else {
-            return Ok(false);
-        };
-        if !was.is_file() || there.dev() == was.dev() {
+        if !was.is_file() || crate::fence::policy::identity(&there).0 == was.dev() {
             return Ok(false);
         }
+        if !(source.allowed(may, !self.keeps, Some(&file)) && target.allowed(may, true, None)) {
+            return Ok(false);
+        }
+        let Ok(mut reading) = source.reopened(&file) else {
+            return Ok(false);
+        };
         // Nothing is written where `from` could not then be unlinked, as the kernel would
         // refuse such a rename before changing anything.
         if !self.keeps {
-            let here = Path::new(from).parent().unwrap_or(Path::new("/"));
-            nix::unistd::access(
-                here,
-                nix::unistd::AccessFlags::W_OK | nix::unistd::AccessFlags::X_OK,
+            faccessat(
+                &source.dir,
+                ".",
+                AccessFlags::W_OK | AccessFlags::X_OK,
+                AtFlags::empty(),
             )?;
         }
-        let beside = format!("{to}.{unique}");
-        let mut copy = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(was.permissions().mode() & 0o7777)
-            .open(&beside)?;
-        let placed = io::copy(&mut source, &mut copy)
+        let mut beside = target.name.clone();
+        beside.push(format!(".{unique}"));
+        let beside = beside.as_os_str();
+        let flags =
+            OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        let mode = Mode::from_bits_truncate(was.permissions().mode() & 0o7777);
+        let mut copy = std::fs::File::from(openat(&target.dir, beside, flags, mode)?);
+        let placed = io::copy(&mut reading, &mut copy)
             .and_then(|_| copy.sync_all())
             .and_then(|()| {
+                let (dir, name) = (&target.dir, target.name.as_os_str());
                 if self.replaces {
-                    fs::rename(&beside, to)
+                    renameat(dir, beside, dir, name)?;
                 } else {
-                    fs::hard_link(&beside, to).and_then(|()| fs::remove_file(&beside))
+                    linkat(dir, beside, dir, name, AtFlags::empty())?;
+                    unlinkat(dir, beside, UnlinkatFlags::NoRemoveDir)?;
                 }
+                Ok(())
             });
         if let Err(why) = placed {
-            let _ = fs::remove_file(&beside);
+            let _ = unlinkat(&target.dir, beside, UnlinkatFlags::NoRemoveDir);
             return Err(why);
         }
         if !self.keeps {
-            fs::remove_file(from)?;
+            unlinkat(
+                &source.dir,
+                source.name.as_os_str(),
+                UnlinkatFlags::NoRemoveDir,
+            )?;
         }
         Ok(true)
     }
@@ -245,15 +257,132 @@ mod tests {
         let moving = Moving::of("rename", 0).unwrap();
         assert!(
             !moving
-                .across(from.to_str().unwrap(), to.to_str().unwrap(), "u")
+                .across(from.to_str().unwrap(), to.to_str().unwrap(), "u", &any)
                 .unwrap()
         );
         assert!(from.exists() && !to.exists());
         // What is not there is the kernel's to say so of.
         assert!(
             !moving
-                .across("/no/such/a", to.to_str().unwrap(), "u")
+                .across("/no/such/a", to.to_str().unwrap(), "u", &any)
                 .unwrap()
         );
+    }
+
+    /// A judge that lets everything be read and written.
+    fn any(_: &str, _: &[std::os::fd::BorrowedFd<'_>], _: bool) -> bool {
+        true
+    }
+
+    /// Two directories on different filesystems, as a move `across` is between, each made
+    /// canonical: one in the temporary directory, one in `/dev/shm`. `None` where there is no
+    /// such pair here.
+    fn apart() -> Option<(tempfile::TempDir, tempfile::TempDir)> {
+        use std::os::unix::fs::MetadataExt;
+        let here = tempfile::tempdir().ok()?;
+        let there = tempfile::tempdir_in("/dev/shm").ok()?;
+        let dev = |dir: &tempfile::TempDir| std::fs::metadata(dir.path()).unwrap().dev();
+        (dev(&here) != dev(&there)).then_some((here, there))
+    }
+
+    fn real(dir: &tempfile::TempDir, name: &str) -> std::path::PathBuf {
+        let at = std::fs::canonicalize(dir.path()).unwrap().join(name);
+        std::fs::create_dir_all(&at).unwrap();
+        at
+    }
+
+    fn named(path: &std::path::Path) -> &str {
+        path.to_str().unwrap()
+    }
+
+    /// A move across filesystems goes only where the fence lets the program go, judged where
+    /// links in either path lead: one planted on the way is refused and the call left to the
+    /// kernel, with nothing outside read, written, linked or made.
+    #[test]
+    fn a_link_on_the_way_of_either_path_moves_nothing_outside_the_fence() {
+        let Some((here, there)) = apart() else {
+            eprintln!("skipped: no two filesystems to move across");
+            return;
+        };
+        let (kept, outside) = (real(&here, "kept"), real(&here, "outside"));
+        let (other, beyond) = (real(&there, "other"), real(&there, "beyond"));
+        std::fs::write(other.join("new.json"), "new").unwrap();
+        std::fs::write(beyond.join("auth.json"), "secret").unwrap();
+        let ino = |path: &std::path::Path| {
+            use std::os::unix::fs::MetadataExt;
+            std::fs::metadata(path).unwrap().ino()
+        };
+        let (secret, new) = (ino(&beyond.join("auth.json")), ino(&other.join("new.json")));
+        std::os::unix::fs::symlink(&outside, kept.join("sessions")).unwrap();
+        std::os::unix::fs::symlink(&beyond, other.join("old")).unwrap();
+        let fence = crate::fence::Fence {
+            write: vec![named(&kept).into(), named(&other).into()],
+            ..crate::fence::Fence::default()
+        };
+        let may =
+            |at: &str, _: &[std::os::fd::BorrowedFd<'_>], write: bool| fence.allows(at, write);
+
+        for moving in [Moving::of("rename", 0), Moving::of("link", 0)].map(Option::unwrap) {
+            let into = kept.join("sessions/new.json");
+            assert!(
+                !moving
+                    .across(named(&other.join("new.json")), named(&into), "u", &may)
+                    .unwrap()
+            );
+            let from = other.join("old/auth.json");
+            assert!(
+                !moving
+                    .across(named(&from), named(&kept.join("x.json")), "u", &may)
+                    .unwrap()
+            );
+        }
+
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+        assert_eq!(
+            std::fs::read_to_string(beyond.join("auth.json")).unwrap(),
+            "secret"
+        );
+        assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read_to_string(other.join("new.json")).unwrap(),
+            "new"
+        );
+        assert_eq!(ino(&beyond.join("auth.json")), secret);
+        assert_eq!(ino(&other.join("new.json")), new);
+    }
+
+    /// What was judged is what is moved into: a link swapped in once the judgement is made is
+    /// not followed, and the file lands where the judged path was.
+    #[test]
+    fn a_link_swapped_in_after_the_judgement_moves_nothing_outside() {
+        let Some((here, there)) = apart() else {
+            eprintln!("skipped: no two filesystems to move across");
+            return;
+        };
+        let (kept, outside) = (real(&here, "kept"), real(&here, "outside"));
+        let (sessions, other) = (real(&here, "kept/sessions"), real(&there, "other"));
+        std::fs::write(other.join("new.json"), "new").unwrap();
+        let swapped = std::cell::Cell::new(false);
+        let may = |_: &str, _: &[std::os::fd::BorrowedFd<'_>], _: bool| {
+            if !swapped.replace(true) {
+                std::fs::rename(&sessions, kept.join("moved")).unwrap();
+                std::os::unix::fs::symlink(&outside, &sessions).unwrap();
+            }
+            true
+        };
+        let moving = Moving::of("rename", 0).unwrap();
+
+        let into = sessions.join("new.json");
+        assert!(
+            moving
+                .across(named(&other.join("new.json")), named(&into), "u", &may)
+                .unwrap()
+        );
+
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+        let landed = kept.join("moved/new.json");
+        assert_eq!(std::fs::read_to_string(landed).unwrap(), "new");
+        assert!(!other.join("new.json").exists());
+        assert_eq!(std::fs::read_dir(kept.join("moved")).unwrap().count(), 1);
     }
 }

@@ -12,15 +12,16 @@
 
 use std::ffi::OsString;
 use std::io;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::fence::Fence;
 use crate::fence::landlock::Ruleset;
 use crate::fence::proxy::Proxy;
 use crate::fence::wrap::{Expansion, expanded};
+use crate::fence::{Fence, Outside};
 
 /// The variables every common HTTP client reads its proxy from (`wrap.PROXIES`).
 pub const PROXIES: [&str; 6] = [
@@ -50,8 +51,12 @@ pub struct Walls {
     pub sockets: bool,
     /// The fence as held here: granted the mirror, with its scratch.
     pub fence: Fence,
+    /// What the supervisor may do outside the fence for the agent, judged by it.
+    pub(crate) outside: Outside,
     /// The scratch the agent is given as its temporary directory.
     pub tmp: PathBuf,
+    /// The same, held open as the walls were made: where staged copies are kept.
+    pub(crate) scratch: OwnedFd,
     /// What the target is told of the fence with every command (`abroad.told`).
     pub told: Value,
     /// Whether the wall lets the agent change the mirror, and so the workspace: what the
@@ -100,7 +105,7 @@ impl Walls {
     /// A plain supervised turn already computed these grants when it
     /// selected Landlock. Only the writable descriptors remain to be opened.
     pub(super) fn from_grants(fence: &Fence, (read, written): Expansion) -> io::Result<Walls> {
-        let (tmp, scratch) = if fence.tmp.is_empty() {
+        let (tmp, made) = if fence.tmp.is_empty() {
             let made = scratch()?;
             (made.clone(), Some(Scratch(made)))
         } else {
@@ -120,6 +125,10 @@ impl Walls {
         // Grant the directories as opened before fork, never a link an
         // earlier turn put at one of their names.
         let write = held.ready(Some(&written))?;
+        let scratch = match held.reach(&held.tmp, false)? {
+            (Some(fd), _) => fd,
+            (None, at) => return Err(io::Error::new(io::ErrorKind::NotFound, at)),
+        };
         let ruleset = Ruleset {
             read: read.iter().map(PathBuf::from).collect(),
             write,
@@ -139,10 +148,12 @@ impl Walls {
             sockets: proxy.is_some(),
             proxy,
             writes: held.allows("/", true),
+            outside: Outside::of(&held)?,
             fence: held,
             tmp,
+            scratch,
             told,
-            _scratch: scratch,
+            _scratch: made,
         })
     }
 
@@ -323,7 +334,14 @@ mod tests {
                 online: true,
                 ..Fence::default()
             },
+            // An open fence names no store, so nothing of this machine's is looked at.
+            outside: Outside::of(&Fence {
+                write: vec!["/".into()],
+                ..Fence::default()
+            })
+            .unwrap(),
             tmp: PathBuf::from("/s"),
+            scratch: std::fs::File::open("/").unwrap().into(),
             told: Value::Null,
             writes: true,
             _scratch: None,

@@ -954,7 +954,9 @@ class Machine(ABC):
         """
         with contextlib.suppress(EnvError):
             await self.mkdir(target.parent)
-        argv = ["git", "-C", str(source), "worktree", "add", "--quiet", "--detach"]
+        # The hooks and the file system monitor are turned off while the worktree is added.
+        argv = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+        argv += ["-C", str(source), "worktree", "add", "--quiet", "--detach"]
         argv += [str(target), *([ref] if ref is not None else [])]
         try:
             status, out, err = await self.run(argv, PurePosixPath("/"))

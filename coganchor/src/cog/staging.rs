@@ -15,13 +15,26 @@
 //! can guess, and removed when the run ends ([`Staging::close`]). A cog killed outright runs
 //! no teardown, so the next run sweeps what such a run left ([`swept`]) before it makes a
 //! directory of its own.
+//!
+//! The program answered may write where the copies are kept, so the scratch is held open from
+//! before it starts, the copies' directory is made in it with the first copy, and both are used
+//! only through descriptors; a credential is copied only within the size a credential may have,
+//! and read only as its links lead, once that is judged readable for the program ([`Resolved`]).
 
 use std::collections::HashMap;
-use std::fs::{self, DirBuilder, FileTimes, OpenOptions};
-use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::fs::{self, FileTimes};
+use std::io::{self, Read, Write};
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+use nix::errno::Errno;
+use nix::fcntl::{AtFlags, OFlag, openat};
+use nix::sys::stat::{Mode, fstatat, mkdirat};
+use nix::unistd::{UnlinkatFlags, unlinkat};
+
+use crate::beneath::{May, Resolved, Root, Stat, entries, passing, remove_in};
 
 /// What a run's own directory is called before its process id (`_CALLED`); `_MINE` reads it
 /// back as `hmz.<pid>-`.
@@ -56,10 +69,11 @@ struct Held {
 /// The copies one redirected run answers reads from, and the directory they are in.
 #[derive(Debug)]
 pub struct Staging {
-    /// Where this run's directories go: the temporary directory outside tests.
-    root: PathBuf,
-    /// This run's directory, made with the first copy.
-    at: Option<PathBuf>,
+    /// Where this run's directories go: the temporary directory outside tests, held open since
+    /// this was made; `None` where it could not be.
+    root: Option<Root>,
+    /// This run's directory, made with the first copy, and held open.
+    at: Option<(PathBuf, OwnedFd)>,
     /// What is known about each credential, by the account's own path to it.
     held: HashMap<String, Held>,
     /// How many copies have been made, which names the next: a copy is never written over,
@@ -84,8 +98,13 @@ impl Staging {
 
     /// The same, copying under `root`.
     pub fn under(root: impl Into<PathBuf>) -> Self {
+        Self::within(Root::reach(&root.into()).ok())
+    }
+
+    /// The same, copying under `root`, held open already; under nothing where it is `None`.
+    pub(crate) fn within(root: Option<Root>) -> Self {
         Staging {
-            root: root.into(),
+            root,
             at: None,
             held: HashMap::new(),
             made: 0,
@@ -94,26 +113,29 @@ impl Staging {
     }
 
     /// The copy to answer a read of the credential at `path` (the account's own path) with,
-    /// or `None` to answer it with `path` itself.
-    pub fn reading(&mut self, path: &str) -> Option<PathBuf> {
-        self.reading_at(path, Instant::now())
+    /// or `None` to answer it with `path` itself: where it is not one to copy, or where `may`
+    /// does not let it be read for the program.
+    pub fn reading(&mut self, path: &str, may: &May) -> Option<PathBuf> {
+        self.reading_at(path, Instant::now(), may)
     }
 
     /// [`Staging::reading`] at the moment `now`.
-    pub fn reading_at(&mut self, path: &str, now: Instant) -> Option<PathBuf> {
+    pub fn reading_at(&mut self, path: &str, now: Instant, may: &May) -> Option<PathBuf> {
         if let Some(held) = self.held.get(path)
             && now.saturating_duration_since(held.looked) < FRESH
         {
             return held.at.clone();
         }
-        self.copy(path, now)
+        self.copy(path, now, may)
     }
 
     /// Drops the copy of a credential something is about to change: the write reaches the
     /// account's own file, and a copy kept afterwards would serve the token it replaced.
     pub fn wrote(&mut self, path: &str) {
-        if let Some(Held { at: Some(at), .. }) = self.held.remove(path) {
-            let _ = fs::remove_file(at);
+        if let Some(Held { at: Some(at), .. }) = self.held.remove(path)
+            && let (Some((_, dir)), Some(name)) = (&self.at, at.file_name())
+        {
+            let _ = unlinkat(dir, name, UnlinkatFlags::NoRemoveDir);
         }
     }
 
@@ -121,26 +143,33 @@ impl Staging {
     pub fn close(&mut self) {
         self.held.clear();
         self.can = false;
-        if let Some(at) = self.at.take() {
-            let _ = fs::remove_dir_all(at);
+        if let (Some((at, _)), Some(root)) = (self.at.take(), &self.root)
+            && let Some(name) = at.file_name()
+        {
+            let _ = remove_in(root.fd(), name);
         }
     }
 
     /// The directory in which staging would create or sweep copies.
-    #[cfg(target_os = "linux")]
-    pub(super) fn root(&self) -> &Path {
-        &self.root
+    pub(super) fn root(&self) -> Option<&Path> {
+        self.root.as_ref().map(Root::named)
     }
 
     /// This run's directory, if one has been made.
     pub fn directory(&self) -> Option<&Path> {
-        self.at.as_deref()
+        self.at.as_ref().map(|(at, _)| at.as_path())
     }
 
     /// Makes the copy of one credential, or decides there is not one to make (`_copy`).
-    fn copy(&mut self, path: &str, now: Instant) -> Option<PathBuf> {
-        let status = match fs::symlink_metadata(path) {
-            Ok(status) => status,
+    fn copy(&mut self, path: &str, now: Instant, may: &May) -> Option<PathBuf> {
+        // Where its links lead, its last name not followed: what is judged and read.
+        let found = Resolved::of(path).and_then(|resolved| {
+            let entry = resolved.entry()?;
+            let status = entry.metadata()?;
+            Ok((resolved, entry, status))
+        });
+        let (resolved, entry, status) = match found {
+            Ok(found) => found,
             Err(_) => {
                 // Nothing there, or nothing this process may look at: answered with the
                 // account's own path, which fails there, and held so it is not asked again.
@@ -169,16 +198,29 @@ impl Staging {
         }
         self.wrote(path);
         // A directory is listed and written into, a link is asked about rather than read, and
-        // a lock is other processes' business: each is answered with the real one.
-        let at = if !status.file_type().is_file() || status.size() > MOST || path.ends_with(LOCK) {
+        // a lock is other processes' business: each is answered with the real one. So is what
+        // the program's fence does not let be read for it.
+        let at = if !status.file_type().is_file()
+            || status.size() > MOST
+            || path.ends_with(LOCK)
+            || !resolved.allowed(may, false, Some(&entry))
+        {
             None
         } else {
-            let name = Path::new(path)
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            // A credential that could not be copied is one to read where it is.
-            fs::read(path)
+            let name = resolved.name.to_string_lossy().into_owned();
+            // A credential that could not be copied is one to read where it is. What is read
+            // is the file judged, or nothing.
+            resolved
+                .reopened(&entry)
+                .and_then(|file| {
+                    // No more than a credential can be, whatever it has grown to since.
+                    let mut blob = Vec::new();
+                    file.take(MOST + 1).read_to_end(&mut blob)?;
+                    if blob.len() as u64 > MOST {
+                        return Err(io::ErrorKind::FileTooLarge.into());
+                    }
+                    Ok(blob)
+                })
                 .and_then(|blob| self.planted(&name, &blob, &status))
                 .ok()
                 .flatten()
@@ -203,16 +245,19 @@ impl Staging {
         blob: &[u8],
         status: &fs::Metadata,
     ) -> io::Result<Option<PathBuf>> {
-        let Some(where_) = self.place() else {
+        self.made += 1;
+        let called = format!("{}.{name}", self.made);
+        let Some((at, dir)) = self.place() else {
             return Ok(None);
         };
-        self.made += 1;
-        let at = where_.join(format!("{}.{name}", self.made));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&at)?;
+        let flags =
+            OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        let mut file = fs::File::from(openat(
+            dir,
+            called.as_str(),
+            flags,
+            Mode::from_bits_truncate(0o600),
+        )?);
         let mut times = FileTimes::new();
         if let Ok(accessed) = status.accessed() {
             times = times.set_accessed(accessed);
@@ -221,10 +266,10 @@ impl Staging {
             times = times.set_modified(modified);
         }
         match file.write_all(blob).and_then(|()| file.set_times(times)) {
-            Ok(()) => Ok(Some(at)),
+            Ok(()) => Ok(Some(at.join(called))),
             Err(why) => {
                 // A half-written copy of a secret is nothing this run tracks: taken away now.
-                let _ = fs::remove_file(&at);
+                let _ = unlinkat(dir, called.as_str(), UnlinkatFlags::NoRemoveDir);
                 Err(why)
             }
         }
@@ -232,30 +277,35 @@ impl Staging {
 
     /// This run's directory, made the first time there is something to put in it (`_where`):
     /// `hmz.<pid>-<16 hex>-<8 hex>`, `0700`, made rather than opened, so a name somebody got
-    /// in first with is refused and another is taken.
-    fn place(&mut self) -> Option<PathBuf> {
+    /// in first with is refused and another is taken. Made in the root held open, and held
+    /// open itself: used only through that from then on.
+    fn place(&mut self) -> Option<&(PathBuf, OwnedFd)> {
         if self.at.is_some() || !self.can {
-            return self.at.clone();
+            return self.at.as_ref();
         }
-        swept(&self.root);
-        let pid = std::process::id();
-        for _ in 0..100 {
-            let at = self.root.join(format!(
-                "{CALLED}{pid}-{}-{}",
-                hex::encode(rand::random::<[u8; 8]>()),
-                hex::encode(rand::random::<[u8; 4]>()),
-            ));
-            match DirBuilder::new().mode(0o700).create(&at) {
-                Ok(()) => {
-                    self.at = Some(at);
-                    return self.at.clone();
+        if let Some(root) = &self.root {
+            swept(root);
+            let pid = std::process::id();
+            for _ in 0..100 {
+                let name = format!(
+                    "{CALLED}{pid}-{}-{}",
+                    hex::encode(rand::random::<[u8; 8]>()),
+                    hex::encode(rand::random::<[u8; 4]>()),
+                );
+                match mkdirat(root.fd(), name.as_str(), Mode::from_bits_truncate(0o700)) {
+                    Err(Errno::EEXIST) => continue,
+                    Err(_) => break,
+                    Ok(()) => {
+                        self.at = openat(root.fd(), name.as_str(), passing(), Mode::empty())
+                            .ok()
+                            .map(|dir| (root.named().join(name), dir));
+                        break;
+                    }
                 }
-                Err(why) if why.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(_) => break,
             }
         }
-        self.can = false;
-        None
+        self.can = self.at.is_some();
+        self.at.as_ref()
     }
 }
 
@@ -271,21 +321,20 @@ pub fn maker(name: &str) -> Option<&str> {
 /// user's whose name says it was made by a process that is gone. A pid that has come round to
 /// somebody else is left alone, which leaks one directory rather than risk taking credentials
 /// from a run reading them this moment.
-pub fn swept(root: &Path) {
-    let Ok(entries) = fs::read_dir(root) else {
+pub fn swept(root: &Root) {
+    let Ok(names) = entries(root.fd()) else {
         return;
     };
     // SAFETY: getuid cannot fail.
     let me = unsafe { libc::getuid() };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
+    for name in names.flatten() {
         let Some(pid) = name.to_str().and_then(maker) else {
             continue;
         };
-        let Ok(status) = fs::symlink_metadata(entry.path()) else {
+        let Ok(status) = fstatat(root.fd(), name.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW) else {
             continue;
         };
-        if !status.is_dir() || status.uid() != me {
+        if !Stat(status).is_dir() || status.st_uid != me {
             continue;
         }
         let Ok(pid) = pid.parse::<libc::pid_t>() else {
@@ -295,7 +344,7 @@ pub fn swept(root: &Path) {
         if unsafe { libc::kill(pid, 0) } != 0
             && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
         {
-            let _ = fs::remove_dir_all(entry.path());
+            let _ = remove_in(root.fd(), &name);
         }
     }
 }
@@ -303,7 +352,16 @@ pub fn swept(root: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+    use crate::fence::Fence;
+    use crate::fence::policy::identity;
+    use nix::sys::stat::fstat;
+    use std::os::fd::BorrowedFd;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    /// A judge that lets everything be read and written.
+    fn any(_: &str, _: &[BorrowedFd<'_>], _: bool) -> bool {
+        true
+    }
 
     fn staged() -> (tempfile::TempDir, tempfile::TempDir, Staging) {
         let shm = tempfile::tempdir().unwrap();
@@ -323,7 +381,7 @@ mod tests {
         let (_shm, home, mut staging) = staged();
         let path = file(&home, "auth.json", "{\"token\": 1}");
 
-        let copy = staging.reading(&path).unwrap();
+        let copy = staging.reading(&path, &any).unwrap();
 
         assert_eq!(fs::read_to_string(&copy).unwrap(), "{\"token\": 1}");
         assert!(
@@ -354,9 +412,9 @@ mod tests {
         let path = file(&home, "auth.json", "a");
         let now = Instant::now();
 
-        let first = staging.reading_at(&path, now).unwrap();
+        let first = staging.reading_at(&path, now, &any).unwrap();
         // Past the freshness window but unchanged: the copy is kept.
-        let again = staging.reading_at(&path, now + FRESH * 2).unwrap();
+        let again = staging.reading_at(&path, now + FRESH * 2, &any).unwrap();
 
         assert_eq!(first, again);
     }
@@ -366,12 +424,12 @@ mod tests {
         let (_shm, home, mut staging) = staged();
         let path = file(&home, "auth.json", "old");
         let now = Instant::now();
-        let first = staging.reading_at(&path, now).unwrap();
+        let first = staging.reading_at(&path, now, &any).unwrap();
 
         fs::write(&path, "newer").unwrap();
         // Within the window the copy is trusted without looking.
-        assert_eq!(staging.reading_at(&path, now).unwrap(), first);
-        let second = staging.reading_at(&path, now + FRESH).unwrap();
+        assert_eq!(staging.reading_at(&path, now, &any).unwrap(), first);
+        let second = staging.reading_at(&path, now + FRESH, &any).unwrap();
 
         assert_ne!(first, second);
         assert!(!first.exists());
@@ -382,12 +440,12 @@ mod tests {
     fn a_write_drops_the_copy_and_the_next_read_makes_another() {
         let (_shm, home, mut staging) = staged();
         let path = file(&home, "auth.json", "a");
-        let first = staging.reading(&path).unwrap();
+        let first = staging.reading(&path, &any).unwrap();
 
         staging.wrote(&path);
 
         assert!(!first.exists());
-        let second = staging.reading(&path).unwrap();
+        let second = staging.reading(&path, &any).unwrap();
         assert_ne!(first, second);
     }
 
@@ -409,7 +467,7 @@ mod tests {
             link.to_str().unwrap(),
             missing.to_str().unwrap(),
         ] {
-            assert_eq!(staging.reading(path), None, "{path}");
+            assert_eq!(staging.reading(path, &any), None, "{path}");
         }
         // Nothing was copied, so no directory was made.
         assert_eq!(staging.directory(), None);
@@ -420,25 +478,25 @@ mod tests {
         let (_shm, home, mut staging) = staged();
         let path = home.path().join("auth.json").to_str().unwrap().to_owned();
         let now = Instant::now();
-        assert_eq!(staging.reading_at(&path, now), None);
+        assert_eq!(staging.reading_at(&path, now, &any), None);
 
         fs::write(&path, "a").unwrap();
 
-        assert_eq!(staging.reading_at(&path, now), None);
-        assert!(staging.reading_at(&path, now + FRESH).is_some());
+        assert_eq!(staging.reading_at(&path, now, &any), None);
+        assert!(staging.reading_at(&path, now + FRESH, &any).is_some());
     }
 
     #[test]
     fn closing_takes_every_copy_away_and_copies_nothing_after() {
         let (_shm, home, mut staging) = staged();
         let path = file(&home, "auth.json", "a");
-        staging.reading(&path).unwrap();
+        staging.reading(&path, &any).unwrap();
         let dir = staging.directory().unwrap().to_owned();
 
         staging.close();
 
         assert!(!dir.exists());
-        assert_eq!(staging.reading(&path), None);
+        assert_eq!(staging.reading(&path, &any), None);
     }
 
     #[test]
@@ -452,7 +510,7 @@ mod tests {
             fs::create_dir(dir).unwrap();
         }
 
-        swept(shm.path());
+        swept(&Root::reach(shm.path()).unwrap());
 
         assert!(!dead.exists());
         assert!(live.exists() && other.exists() && huge.exists());
@@ -464,5 +522,143 @@ mod tests {
         assert_eq!(maker("hmz.123"), None);
         assert_eq!(maker("hmz.-1-"), None);
         assert_eq!(maker("xhmz.1-"), None);
+    }
+
+    /// A link the program planted in its account's directory leads the copy nowhere its fence
+    /// does not let it read: nothing is staged from there. One of the user's own, leading
+    /// into what the fence grants, is followed.
+    #[test]
+    fn a_read_is_judged_where_the_links_on_the_way_lead() {
+        let (_shm, home, mut staging) = staged();
+        let root = fs::canonicalize(home.path()).unwrap();
+        let (account, store) = (root.join("real/account"), root.join("store"));
+        fs::create_dir_all(&account).unwrap();
+        fs::create_dir_all(&store).unwrap();
+        fs::write(account.join("auth.json"), "own").unwrap();
+        fs::write(store.join("auth.json"), "stored").unwrap();
+        symlink(&store, account.join("planted")).unwrap();
+        symlink(root.join("real"), root.join("home")).unwrap();
+        let fence = Fence {
+            write: vec![account.to_str().unwrap().into()],
+            ..Fence::default()
+        };
+        let may = |at: &str, _: &[BorrowedFd<'_>], write: bool| fence.allows(at, write);
+        let at = |path: &str| root.join(path).to_str().unwrap().to_owned();
+
+        assert_eq!(
+            staging.reading(&at("real/account/planted/auth.json"), &may),
+            None
+        );
+        assert_eq!(staging.directory(), None);
+        let copy = staging
+            .reading(&at("home/account/auth.json"), &may)
+            .unwrap();
+        assert_eq!(fs::read_to_string(copy).unwrap(), "own");
+    }
+
+    /// What was judged is what is read: a link swapped in once the judgement is made is not
+    /// followed.
+    #[test]
+    fn a_link_swapped_in_after_the_judgement_is_not_read_through() {
+        let (_shm, home, mut staging) = staged();
+        let root = fs::canonicalize(home.path()).unwrap();
+        fs::create_dir_all(root.join("account")).unwrap();
+        fs::create_dir_all(root.join("store")).unwrap();
+        fs::write(root.join("account/auth.json"), "own").unwrap();
+        fs::write(root.join("store/auth.json"), "stored").unwrap();
+        let may = |_: &str, _: &[BorrowedFd<'_>], _: bool| {
+            fs::rename(root.join("account"), root.join("moved")).unwrap();
+            symlink(root.join("store"), root.join("account")).unwrap();
+            true
+        };
+
+        let copy = staging
+            .reading(root.join("account/auth.json").to_str().unwrap(), &may)
+            .unwrap();
+
+        assert_eq!(fs::read_to_string(copy).unwrap(), "own");
+    }
+
+    /// What was judged is what is read: another file put at its name once the judgement is
+    /// made is not read.
+    #[test]
+    fn a_file_swapped_in_after_the_judgement_is_not_read() {
+        let (_shm, home, mut staging) = staged();
+        let path = file(&home, "auth.json", "own");
+        let store = file(&home, "secrets.json", "stored");
+        let may = |_: &str, _: &[BorrowedFd<'_>], _: bool| {
+            fs::remove_file(&path).unwrap();
+            fs::hard_link(&store, &path).unwrap();
+            true
+        };
+
+        assert_eq!(staging.reading(&path, &may), None);
+        assert_eq!(staging.directory(), None);
+    }
+
+    /// A file the fence grants that is a store under another name (a hard link) is judged by
+    /// what it is: nothing is staged from it.
+    #[test]
+    fn a_hard_link_to_a_store_is_judged_by_its_device_and_inode() {
+        let (_shm, home, mut staging) = staged();
+        let store = home.path().join("secrets.json");
+        fs::write(&store, "secret").unwrap();
+        let path = home.path().join("auth.json");
+        fs::hard_link(&store, &path).unwrap();
+        let seen = fs::metadata(&store).unwrap();
+        let stored = (seen.dev(), seen.ino());
+        let may = |_: &str, held: &[BorrowedFd<'_>], _: bool| {
+            !held
+                .iter()
+                .any(|fd| identity(&fstat(fd).unwrap()) == stored)
+        };
+
+        assert_eq!(staging.reading(path.to_str().unwrap(), &may), None);
+        assert_eq!(staging.directory(), None);
+    }
+
+    /// A link into procfs stages nothing: what is there is the reading process's own.
+    #[test]
+    fn a_link_into_procfs_stages_nothing() {
+        let (_shm, home, mut staging) = staged();
+        symlink("/proc/self", home.path().join("x")).unwrap();
+        let open = Fence {
+            write: vec!["/".into()],
+            ..Fence::default()
+        };
+        let outside = crate::fence::Outside::of(&open).unwrap();
+        let may = |at: &str, held: &[BorrowedFd<'_>], write: bool| outside.allows(at, held, write);
+
+        let comm = home.path().join("x/comm");
+        assert_eq!(staging.reading(comm.to_str().unwrap(), &may), None);
+        assert_eq!(staging.directory(), None);
+    }
+
+    /// The program may write where the copies are kept: once it has put a link where their
+    /// directory was, copies are still made and dropped only in that directory itself.
+    #[test]
+    fn the_copies_directory_is_used_only_through_its_descriptor() {
+        let (shm, home, mut staging) = staged();
+        let path = file(&home, "auth.json", "a");
+        let first = staging.reading(&path, &any).unwrap();
+        let dir = staging.directory().unwrap().to_owned();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let outside = elsewhere.path().join(first.file_name().unwrap());
+        fs::write(&outside, "untouched").unwrap();
+        let ino = fs::metadata(&outside).unwrap().ino();
+        let moved = shm.path().join("moved");
+        fs::rename(&dir, &moved).unwrap();
+        symlink(elsewhere.path(), &dir).unwrap();
+
+        staging.wrote(&path);
+        fs::write(&path, "b").unwrap();
+        let second = staging.reading(&path, &any).unwrap();
+
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "untouched");
+        assert_eq!(fs::metadata(&outside).unwrap().ino(), ino);
+        assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 1);
+        assert!(!moved.join(first.file_name().unwrap()).exists());
+        let landed = moved.join(second.file_name().unwrap());
+        assert_eq!(fs::read_to_string(landed).unwrap(), "b");
     }
 }

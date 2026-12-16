@@ -29,7 +29,6 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::path::PathBuf;
 
 use serde_json::Value;
 
@@ -191,8 +190,10 @@ pub trait Session {
     fn swap(&self, path: &str) -> Option<(String, bool)>;
     /// The path the target knows `path` by, where it is the mirror's; `None` for a local one.
     fn remote(&self, path: &str) -> Option<String>;
-    /// A privileged copy must respect the turn's file grants and stay out of mirrors.
-    fn may_copy(&self, path: &str, write: bool) -> bool;
+    /// Whether the cog may act for the agent at `at`, a path with every link in it followed,
+    /// held open by `held`: reading it, or writing it where `write`. Within the turn's file
+    /// grants and clear of Humanize's stores, never in a mirror.
+    fn may_copy(&self, at: &str, held: &[std::os::fd::BorrowedFd<'_>], write: bool) -> bool;
     /// Makes the directories an answered path about to be created lives in; false where that
     /// failed, so it is tried again next time.
     fn make_parents(&self, path: &str) -> bool;
@@ -407,10 +408,11 @@ impl Dispatcher {
         Dispatcher::default()
     }
 
-    /// A dispatcher staging its copies under `root` rather than the temporary directory.
-    pub fn staging_under(root: PathBuf) -> Dispatcher {
+    /// A dispatcher staging its copies under `root`, held open, rather than the temporary
+    /// directory; staging nothing where there is none.
+    pub(crate) fn staging_under(root: Option<crate::beneath::Root>) -> Dispatcher {
         Dispatcher {
-            staging: Staging::under(root),
+            staging: Staging::within(root),
             ..Dispatcher::default()
         }
     }
@@ -515,9 +517,12 @@ impl Dispatcher {
                     if swaps::changes(table, flags) {
                         self.staging.wrote(to);
                     } else if swaps::copyable(table)
-                        && session.may_copy(to, false)
-                        && session.may_copy(&from_os(self.staging.root().as_os_str()), true)
-                        && let Some(copy) = self.staging.reading(to)
+                        && self.staging.root().is_some_and(|root| {
+                            session.may_copy(&from_os(root.as_os_str()), &[], true)
+                        })
+                        && let Some(copy) = self
+                            .staging
+                            .reading(to, &|at, held, write| session.may_copy(at, held, write))
                     {
                         instead = copy.to_string_lossy().into_owned();
                     }
@@ -558,11 +563,10 @@ impl Dispatcher {
                 .all(|path| answered_in.iter().any(|dir| dir == dirname(path)))
             && let Some(moving) = Moving::of(call.name, call.args[4])
             && let [Some(from), Some(to)] = &reached[..]
-            && session.may_copy(from, !moving.keeps)
-            && session.may_copy(to, true)
         {
             let unique = format!("coganchor-{:08x}", rand::random::<u32>());
-            match moving.across(from, to, &unique) {
+            let may: &crate::beneath::May = &|at, held, write| session.may_copy(at, held, write);
+            match moving.across(from, to, &unique, may) {
                 Ok(false) => {}
                 // Skipped, and answered as having succeeded.
                 Ok(true) => return Ok(Some(Verdict::Fail(0))),
