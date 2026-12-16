@@ -581,7 +581,9 @@ against the turn's *cwd* where it has one.
 *126*
 	*cog --plain*, or the *exit_code* of a plain turn: the fence could not be
 	put up; *coganchor cog:* _why_ is written to its standard error and the
-	program never ran.
+	program never ran. Under *--native*, a turn's status where the target
+	could not put its program's fence up: *hmz internal fence:* _why_ is
+	written to the program's standard error, and the program never ran.
 
 *127*
 	*cog --plain*, or the *exit_code* of a plain turn: the program could not

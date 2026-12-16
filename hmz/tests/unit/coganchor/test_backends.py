@@ -331,6 +331,12 @@ def test_reachable_refuses_a_region_that_is_not_a_label() -> None:
 
 # --- failures ----------------------------------------------------------------------------------
 
+#: What coganchor says where it cannot put a plain turn's fence up, and a native turn's.
+_UNFENCED = "coganchor cog: this machine cannot fence a program: it has no bwrap"
+_UNFENCED_NATIVE = (
+    "hmz internal fence: this machine cannot fence a program: it has no bwrap"
+)
+
 
 @pytest.mark.parametrize(
     ("said", "status", "fault"),
@@ -343,6 +349,9 @@ def test_reachable_refuses_a_region_that_is_not_a_label() -> None:
             "sandboxed",
         ),
         ((), 127, "missing"),
+        ((_UNFENCED,), 126, "sandboxed"),
+        ((_UNFENCED_NATIVE,), 126, "sandboxed"),
+        ((_UNFENCED,), 127, "missing"),
         ((), -9, "killed"),
         ((), 137, "killed"),
         (("HTTP 429 Too Many Requests",), 1, "throttled"),

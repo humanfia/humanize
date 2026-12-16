@@ -1128,9 +1128,11 @@ _SIGNALLED = 128
 _SIGNALS = 64
 
 #: What coganchor exits with where it could not put a fence up, as a shell does for a command
-#: it could not run; and what it says where bubblewrap left the fence capabilities, or the
-#: fence could not tell: the machine's sandbox, not a CLI that is missing.
+#: it could not run; the line it says why on, a plain turn's or a native one's (coganchor.1,
+#: EXIT STATUS); and what it says where bubblewrap left the fence capabilities, or the fence
+#: could not tell: the machine's sandbox, not a CLI that is missing.
 _UNFENCED = 126
+_UNFENCED_WHY = re.compile(r"^(?:coganchor cog|hmz internal fence): ", re.MULTILINE)
 _UNCAPPED = re.compile(r"the fence's capabilities")
 
 #: How much of the end of a stream is read for what a turn failed with. Long enough for the
@@ -1174,7 +1176,9 @@ def trouble(
         ]
         for one in (*said, journal)
     ]
-    if status == _UNFENCED and any(_UNCAPPED.search(held) for held in streams):
+    if status == _UNFENCED and any(
+        _UNFENCED_WHY.search(held) or _UNCAPPED.search(held) for held in streams
+    ):
         return "sandboxed"
     if status in _CANNOT_RUN:
         return "missing"
