@@ -17,7 +17,7 @@ from playwright.sync_api import expect
 from e2e.docs import shots
 from e2e.docs.conftest import MODEL
 from e2e.web.doubles_browser import go
-from hmz.tui.pick import Signing
+from hmz.tui.pick.accounts import Signing
 from tests.integration.doubles_tui import on, picks, shows, typed
 
 if TYPE_CHECKING:

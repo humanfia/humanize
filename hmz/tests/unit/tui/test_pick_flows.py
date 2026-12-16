@@ -22,7 +22,7 @@ from hmz.flows import Budget, Graceful
 from hmz.model import SpecError
 from hmz.model.flows import AgentRole, EnvRole
 from hmz.rpc import RpcError
-from hmz.tui import pick
+from hmz.tui.pick import flowsetup, placing
 from tests.unit.tui import doubles_u14 as doubles
 
 if TYPE_CHECKING:
@@ -112,18 +112,18 @@ def store(monkeypatch: pytest.MonkeyPatch) -> doubles.Hmz:
 def daemon() -> Iterator[_Daemon]:
     """Two flows that load, `talk` only somebody at the prompt; any other is not on offer."""
     held = _Daemon()
-    pick.forget_declared()
+    flowsetup.forget_declared()
     with (
         mock.patch("hmz.reach.local.start"),
         mock.patch("hmz.where.at"),
         mock.patch("hmz.reach.link.dialed", return_value=(held, None)),
     ):
         yield held
-    pick.forget_declared()
+    flowsetup.forget_declared()
 
 
 def test_declared_of_splits_who_is_chosen_from_who_is_here() -> None:
-    declared = pick.declared_of("loop")
+    declared = flowsetup.declared_of("loop")
 
     assert declared is not None
     assert declared.agents == (
@@ -139,7 +139,7 @@ def test_declared_of_splits_who_is_chosen_from_who_is_here() -> None:
 
 
 def test_declared_of_a_flow_of_only_somebody_at_the_prompt_chooses_no_agent() -> None:
-    declared = pick.declared_of("talk")
+    declared = flowsetup.declared_of("talk")
 
     assert declared is not None
     assert declared.roles == ()
@@ -147,45 +147,45 @@ def test_declared_of_a_flow_of_only_somebody_at_the_prompt_chooses_no_agent() ->
 
 
 def test_declared_of_a_flow_that_will_not_load_is_none() -> None:
-    assert pick.declared_of("missing") is None
+    assert flowsetup.declared_of("missing") is None
 
 
 def test_a_flow_is_asked_of_the_daemon_once_until_it_is_let_go_of(
     daemon: _Daemon,
 ) -> None:
-    pick.declared_of("loop")
-    pick.budget_of("loop")
-    pick.params_model("loop")
+    flowsetup.declared_of("loop")
+    flowsetup.budget_of("loop")
+    flowsetup.params_model("loop")
     assert daemon.asked == ["loop"]
 
-    pick.forget_declared("loop")
-    pick.declared_of("loop")
+    flowsetup.forget_declared("loop")
+    flowsetup.declared_of("loop")
     assert daemon.asked == ["loop", "loop"]
 
 
 def test_a_daemon_not_reached_is_asked_again() -> None:
     with mock.patch("hmz.reach.link.dialed", side_effect=OSError("not up")):
-        assert pick.declared_of("loop") is None
-    assert pick.declared_of("loop") is not None
+        assert flowsetup.declared_of("loop") is None
+    assert flowsetup.declared_of("loop") is not None
 
 
 @pytest.mark.parametrize(("flow", "fields"), [("talk", None), ("gone", None)])
 def test_params_model_is_none_for_no_fields_or_no_flow(
     flow: str, fields: list[str] | None
 ) -> None:
-    assert pick.params_model(flow) is fields
+    assert flowsetup.params_model(flow) is fields
 
 
 def test_params_model_is_one_model_however_often_it_is_asked() -> None:
-    model = pick.params_model("loop")
+    model = flowsetup.params_model("loop")
 
-    pick.forget_declared()
+    flowsetup.forget_declared()
     assert model is not None
-    assert pick.params_model("loop") is model
+    assert flowsetup.params_model("loop") is model
 
 
 def test_params_of_reads_what_was_kept_through_the_flows_model() -> None:
-    taken = pick.params_of("loop", {"rounds": "7"})
+    taken = flowsetup.params_of("loop", {"rounds": "7"})
 
     assert taken is not None
     assert taken.model_dump() == {"rounds": 7, "goal": ""}
@@ -203,11 +203,11 @@ def test_params_of_reads_what_was_kept_through_the_flows_model() -> None:
 def test_params_of_is_none_where_nothing_kept_still_reads(
     flow: str, kept: dict[str, Any]
 ) -> None:
-    assert pick.params_of(flow, kept) is None
+    assert flowsetup.params_of(flow, kept) is None
 
 
 def test_why_not_says_nothing_of_a_flow_that_loads() -> None:
-    assert pick.why_not("loop") == ""
+    assert flowsetup.why_not("loop") == ""
 
 
 @pytest.mark.parametrize(
@@ -222,15 +222,15 @@ def test_why_not_says_the_first_line_of_what_the_daemon_refused_it_with(
 ) -> None:
     daemon.refusal = refused
 
-    assert pick.why_not("loop") == said
+    assert flowsetup.why_not("loop") == said
 
 
 def test_why_not_a_flow_not_on_offer_says_so() -> None:
-    assert pick.why_not("gone") == "gone is not a flow on offer here."
+    assert flowsetup.why_not("gone") == "gone is not a flow on offer here."
 
 
 def test_budget_of_reads_back_what_was_kept() -> None:
-    assert pick.budget_of("loop") == Budget(cost=2, graceful=False)
+    assert flowsetup.budget_of("loop") == Budget(cost=2, graceful=False)
 
 
 @pytest.mark.parametrize("kept", [None, {}, {"graceful": True}, {"cost": -1}])
@@ -239,8 +239,8 @@ def test_budget_of_is_none_for_nothing_or_no_budget(
 ) -> None:
     daemon.declared["loop"]["remembered"] = {"budget": kept}
 
-    assert pick.budget_of("loop") is None
-    assert pick.budget_of("gone") is None
+    assert flowsetup.budget_of("loop") is None
+    assert flowsetup.budget_of("gone") is None
 
 
 def test_budget_of_a_flow_the_daemon_says_nothing_of_is_the_workspaces(
@@ -248,7 +248,7 @@ def test_budget_of_a_flow_the_daemon_says_nothing_of_is_the_workspaces(
 ) -> None:
     store.settings.budgets["/my/flow.py"] = {"cost": 3}
 
-    assert pick.budget_of("/my/flow.py") == Budget(cost=3)
+    assert flowsetup.budget_of("/my/flow.py") == Budget(cost=3)
 
 
 def test_placed_says_nothing_of_a_spec_that_reads(
@@ -257,7 +257,7 @@ def test_placed_says_nothing_of_a_spec_that_reads(
     given: list[list[str]] = []
     monkeypatch.setattr(hmz.runtime.flowing, "parse_envs", given.append)
 
-    assert pick.placed("box", "ssh:dev:~/w") == ""
+    assert placing.placed("box", "ssh:dev:~/w") == ""
     assert given == [["box=ssh:dev:~/w"]]
 
 
@@ -267,7 +267,7 @@ def test_placed_says_why_a_spec_does_not_read(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(hmz.runtime.flowing, "parse_envs", refuse)
 
-    assert pick.placed("box", "nowhere") == "cannot read box=nowhere"
+    assert placing.placed("box", "nowhere") == "cannot read box=nowhere"
 
 
 @pytest.fixture
@@ -284,7 +284,7 @@ def durations(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("durations")
 def test_budgeted_answers_with_the_budget_it_was_set_to() -> None:
-    asked = pick.Budgeted(
+    asked = flowsetup.Budgeted(
         duration=" 90 ",
         cost=1.5,
         output_tokens=0,
@@ -300,7 +300,7 @@ def test_budgeted_answers_with_the_budget_it_was_set_to() -> None:
 
 
 def test_budgeted_answers_with_each_limit_graceful_on_its_own() -> None:
-    asked = pick.Budgeted(cost=1.5, graceful_cost=False)
+    asked = flowsetup.Budgeted(cost=1.5, graceful_cost=False)
 
     assert asked.budget() == Budget(cost=1.5, graceful=Graceful(cost=False))
 
@@ -320,7 +320,7 @@ def test_budgeted_refuses_a_budget_that_limits_nothing_or_misreads(
     fields: dict[str, Any],
 ) -> None:
     with pytest.raises(pydantic.ValidationError):
-        pick.Budgeted(**fields)
+        flowsetup.Budgeted(**fields)
 
 
 @pytest.mark.parametrize(
@@ -344,7 +344,7 @@ def test_budgeted_refuses_a_budget_that_limits_nothing_or_misreads(
 def test_budgeted_of_shows_a_budget_without_checking_it(
     budget: Budget, shown: tuple[str, float, int, tuple[bool, bool, bool]]
 ) -> None:
-    sheet = pick.Budgeted.of(budget)
+    sheet = flowsetup.Budgeted.of(budget)
 
     graces = (
         sheet.graceful_duration,
@@ -365,7 +365,7 @@ async def test_a_param_is_named_by_its_title_and_by_its_key_without_one() -> Non
     from textual.app import App
     from textual.widgets import OptionList
 
-    form = pick.Configures("loop", _Titled, None)
+    form = flowsetup.Configures("loop", _Titled, None)
 
     class _Host(App[None]):
         def on_mount(self) -> None:
@@ -408,7 +408,7 @@ async def _set(typed: dict[str, str], model: type[BaseModel] = _Shaped) -> list[
     """What **Set** answers a sheet of `model` with once `typed` is written over it."""
     from textual.app import App
 
-    form = pick.Configures("loop", model, None)
+    form = flowsetup.Configures("loop", model, None)
     answered: list[Any] = []
 
     class _Host(App[None]):
@@ -451,7 +451,7 @@ async def test_a_sheet_of_the_schema_the_daemon_answers_takes_what_the_flows_own
     daemon: _Daemon, typed: dict[str, str]
 ) -> None:
     daemon.declared["shaped"] = {"name": "shaped", "params": _schema(_Shaped)}
-    model = pick.params_model("shaped")
+    model = flowsetup.params_model("shaped")
     assert model is not None
 
     (own,) = await _set(typed)
@@ -465,7 +465,7 @@ async def test_a_sheet_of_the_schema_the_daemon_answers_refuses_what_the_flow_wo
     daemon: _Daemon, typed: dict[str, str]
 ) -> None:
     daemon.declared["shaped"] = {"name": "shaped", "params": _schema(_Shaped)}
-    model = pick.params_model("shaped")
+    model = flowsetup.params_model("shaped")
     assert model is not None
 
     assert await _set(typed) == []
@@ -491,7 +491,7 @@ async def test_a_param_left_blank_that_is_unset_by_default_stays_unset(
 ) -> None:
     from textual.app import App
 
-    form = pick.Configures("loop", _Capped, None)
+    form = flowsetup.Configures("loop", _Capped, None)
     answers: list[BaseModel | None] = []
 
     class _Host(App[None]):
@@ -519,7 +519,7 @@ async def test_what_the_flow_itself_refuses_is_said_on_the_sheet_and_answers_not
         asked.append(params)
         return "Value error, a message needs commit=true" if params["cost"] else ""
 
-    form = pick.Configures("loop", _Capped, None, checks=checks)
+    form = flowsetup.Configures("loop", _Capped, None, checks=checks)
     answers: list[BaseModel | None] = []
 
     class _Host(App[None]):
@@ -544,7 +544,7 @@ async def test_what_the_flow_itself_refuses_is_said_on_the_sheet_and_answers_not
 
 
 def test_params_are_refused_in_the_words_the_daemon_refused_them_with() -> None:
-    refused = pick.params_refused("loop", {"message": "Add it"})
+    refused = flowsetup.params_refused("loop", {"message": "Add it"})
 
     assert refused == "Value error, a message needs commit=true"
-    assert pick.params_refused("loop", {"message": "Add it", "commit": True}) == ""
+    assert flowsetup.params_refused("loop", {"message": "Add it", "commit": True}) == ""

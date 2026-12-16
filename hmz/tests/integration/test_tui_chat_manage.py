@@ -20,7 +20,7 @@ from hmz.runtime import Hmz
 from hmz.runtime.epic import chats, read
 from hmz.tui import Humanize
 from hmz.tui.chats import Archived, Deletes, Renames, Resumes
-from hmz.tui.pick import Acts
+from hmz.tui.pick.sheet import Acts
 from hmz.tui.settings import Adjusts
 from tests.homes import QUIET
 from tests.integration.doubles_tui import (

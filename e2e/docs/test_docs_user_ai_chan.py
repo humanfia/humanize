@@ -244,7 +244,7 @@ def test_her_conversations_are_listed_and_a_row_has_a_menu(world: World) -> None
 
 
 async def test_ai_chan_in_the_terminal(world: World) -> None:
-    from hmz.tui.pick import AiChanNew, AiChans
+    from hmz.tui.pick.aichan import AiChanNew, AiChans
 
     epic = world.epic("rlar", "Add a discount code to checkout")
     _said(world, epic)

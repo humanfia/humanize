@@ -8,10 +8,6 @@ Everything here is asked of this machine's daemon, whose chats they
 are; nothing is read off a chat's files.
 """
 
-# The sheets are one piece of code laid out over several files, and the names one borrows
-# from another are what would be a private name within one of them.
-# pyright: reportPrivateUsage=false
-
 from __future__ import annotations
 
 import asyncio
@@ -24,19 +20,11 @@ from textual.widgets import Label, OptionList
 
 from hmz.words import t
 
-from .pick import (
-    _COPY_NAME,
-    LOCAL_DAEMON,
-    Action,
-    Form,
-    Picks,
-    Popup,
-    Question,
-    _popup,
-    _rpc,
-    bad,
-    kept_here,
-)
+from .pick.calls import LOCAL_DAEMON, _rpc, kept_here
+from .pick.form import Form, Question
+from .pick.marks import bad
+from .pick.runs import _COPY_NAME
+from .pick.sheet import Action, Picks, Popup, _popup
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence

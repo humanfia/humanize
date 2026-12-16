@@ -19,7 +19,7 @@ from textual.widgets import OptionList
 
 from hmz.places import cache
 from hmz.tui import Humanize
-from hmz.tui.pick import Acts
+from hmz.tui.pick.sheet import Acts
 from hmz.tui.views import _rows
 from hmz.tui.views.epicside import Side
 from hmz.tui.views.navigator import HostStatus, Navigator, StopsHost

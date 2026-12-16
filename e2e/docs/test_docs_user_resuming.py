@@ -17,7 +17,7 @@ from playwright.sync_api import expect
 from e2e.docs import shots
 from e2e.docs.conftest import AGENT, MODEL
 from e2e.web.doubles_browser import go
-from hmz.tui.pick import Does, Epics
+from hmz.tui.pick.epics import Does, Epics
 from tests.integration.doubles_tui import on, shows
 
 if TYPE_CHECKING:

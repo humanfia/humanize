@@ -7,7 +7,7 @@ from unittest import mock
 
 import pytest
 
-from hmz.tui import pick
+from hmz.tui.pick import accounts
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -17,9 +17,9 @@ def _way(name: str) -> dict[str, Any]:
     return {"name": name, "about": name, "terminal": True, "asks": []}
 
 
-def _kept(names: tuple[str, ...] = ("login", "key", "env")) -> pick.Kept:
+def _kept(names: tuple[str, ...] = ("login", "key", "env")) -> accounts.Kept:
     """What the daemon keeps: the ways into claude, in the order it offers them."""
-    return pick.Kept(
+    return accounts.Kept(
         {
             "accounts": [],
             "backends": [{"cli": "claude", "ways": [_way(one) for one in names]}],
@@ -37,7 +37,7 @@ def _unnamed() -> Generator[None]:
 def test_the_ways_are_dropped_in_the_order_the_daemon_offers_them_under_no_heading() -> (
     None
 ):
-    dropped = pick.Signing(_kept(), "claude").dropping("way")
+    dropped = accounts.Signing(_kept(), "claude").dropping("way")
 
     assert [(one.value, one.group) for one in dropped.values] == [
         ("login", ""),
@@ -47,7 +47,7 @@ def test_the_ways_are_dropped_in_the_order_the_daemon_offers_them_under_no_headi
 
 
 def test_the_form_offers_the_clis_the_daemon_drives_installed_first() -> None:
-    held = pick.Kept(
+    held = accounts.Kept(
         {
             "backends": [
                 {"cli": "codex", "ways": [_way("login")]},
@@ -57,4 +57,4 @@ def test_the_form_offers_the_clis_the_daemon_drives_installed_first() -> None:
         frozenset({"claude"}),
     )
 
-    assert list(pick.Signing(held).choices("cli")) == ["claude", "codex"]
+    assert list(accounts.Signing(held).choices("cli")) == ["claude", "codex"]
