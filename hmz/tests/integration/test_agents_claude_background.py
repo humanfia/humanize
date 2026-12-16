@@ -35,6 +35,7 @@ from tests.homes import setting
 from tests.integration.doubles_agents import Standins, standins
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from hmz.coganchor.agents import Occasion, Usage
@@ -95,6 +96,16 @@ def assistant(*parts, parent=None, tokens=0, named="streaming-child", inputs=0, 
                                             cache_read_input_tokens=cached))
     out(dict(type="assistant", parent_tool_use_id=parent, message=message))
 
+def streamed(parent, named, inputs, output, cached=0, on=None, closed=None):
+    # A subagent's request as the stream shows it: its start, with its prompt and what it had
+    # written then, and -- once it has finished -- the delta that closes it, with its output.
+    usage = dict(input_tokens=inputs, output_tokens=output, cache_read_input_tokens=cached)
+    out(dict(type="stream_event", parent_tool_use_id=parent, event=dict(
+        type="message_start", message=dict(id=named, model=on or model, usage=usage))))
+    if closed is not None:
+        out(dict(type="stream_event", parent_tool_use_id=parent, event=dict(
+            type="message_delta", usage=dict(output_tokens=closed))))
+
 def words(text):
     assistant(dict(type="text", text=text))
 
@@ -139,8 +150,8 @@ def spend(cost, inputs=0, cached=0, on=None):
     one["inputTokens"] += inputs
     one["cacheReadInputTokens"] += cached
 
-def result(text, task="", cost=3, inputs=0, **data):
-    spend(cost, inputs)
+def result(text, task="", cost=3, inputs=0, on=None, **data):
+    spend(cost, inputs, on=on)
     if task:
         data["origin"] = origin(task)
     kept.parent.mkdir(parents=True, exist_ok=True)
@@ -261,42 +272,112 @@ for line in sys.stdin:
         continue
     if prompt == "timeout":
         launch("b")
-    held = ("cut-short", "cut-tool", "cut-cache", "cut-even", "cut-models", "cut-renamed")
+    held = ("cut-short", "cut-tool", "cut-cache", "cut-even", "cut-models", "cut-renamed",
+            "cut-spelled", "cut-releases", "cut-fits", "cut-moved", "cut-whole",
+            "cut-gateway", "cut-unsaid", "cut-unheard", "cut-long", "cut-crowded",
+            "cut-routed", "cut-undated", "cut-launched", "cut-launched-unheard")
     if prompt in held:
+        reply, total = dict(inputs=10), dict(inputs=10)  # the reply below and its result
         # Each request is metered at its prompt and its first output token as it starts,
         # and the result counts those that finished: the reply's 10 and 3 among them.
         if prompt in ("cut-short", "cut-tool"):
             # A subagent's first request (10 in, 8 out) finishes and, for cut-short, its
             # second is still being written; for cut-tool, the first awaits its tool.
-            assistant(parent="use-a", tokens=1, named="first", inputs=10)
+            streamed("use-a", "first", 10, 1, closed=8)
             if prompt == "cut-short":
                 out(dict(type="user", parent_tool_use_id="use-a", message=dict(content=[
                     dict(type="tool_result", tool_use_id="child-tool")])))
-                assistant(parent="use-a", tokens=4, named="second", inputs=10)
+                streamed("use-a", "second", 10, 4)
             spend(8, 10)
         elif prompt == "cut-cache":
             # b's request, 1 in and 10 read from the cache, is done (8 out) and awaits its
             # tool; c's 11 are still being written.
-            assistant(parent="use-b", tokens=1, named="b1", inputs=1, cached=10)
-            assistant(parent="use-c", tokens=1, named="c1", inputs=11)
+            streamed("use-b", "b1", 1, 1, cached=10, closed=8)
+            streamed("use-c", "c1", 11, 1)
             spend(8, 1, cached=10)
         elif prompt == "cut-even":
             # b's and c's 11 are done (8 out each) and await their tools; d's 22 are still
-            # being written. b and c add up to d as well, at a token more of output.
-            assistant(parent="use-b", tokens=1, named="b1", inputs=11)
-            assistant(parent="use-c", tokens=1, named="c1", inputs=11)
-            assistant(parent="use-d", tokens=1, named="d1", inputs=22)
+            # being written.
+            streamed("use-b", "b1", 11, 1, closed=8)
+            streamed("use-c", "c1", 11, 1, closed=8)
+            streamed("use-d", "d1", 22, 1)
             spend(16, 22)
+        elif prompt == "cut-spelled":
+            # b's 10 on this model are still being written; the reply, done, is spelled with
+            # its release, and its total without.
+            streamed("use-b", "b1", 10, 4)
+            reply, total = dict(inputs=5, on=model + "-20260101"), dict(inputs=5)
+        elif prompt in ("cut-fits", "cut-whole"):
+            # On two releases: b's 10 on the older are done (3 out), c's 10 on the newer are
+            # still being written, and the reply, naming neither, is totalled on the newer --
+            # 5 in for cut-fits, 12 for cut-whole.
+            streamed("use-b", "b1", 10, 1, on=model + "-20250101", closed=3)
+            streamed("use-c", "c1", 10, 4, on=model + "-20260101")
+            spend(3, 10, on=model + "-20250101")
+            inputs, cost = (5, 3) if prompt == "cut-fits" else (12, 5)
+            reply = dict(inputs=inputs)
+            total = dict(inputs=inputs, cost=cost, on=model + "-20260101")
+        elif prompt == "cut-unheard":
+            # A request the stream never showed (20 in, 3 out), finished; c's 10 still being
+            # written, as the stream says.
+            spend(3, 20)
+            streamed("use-c", "c1", 10, 1)
+        elif prompt == "cut-long":
+            # c's long request on the newer release (240 in) said only as an event: whether
+            # it is done, and what it came to, the stream does not say.
+            assistant(parent="use-c", tokens=1, named="c1", inputs=240, on=model + "-20260101")
+            spend(10, 240, on=model + "-20260101")
+        elif prompt == "cut-crowded":
+            # Two requests and a finished child whose tool still runs, every one naming the
+            # undated model, totalled on two releases.
+            assistant(dict(type="text", text="w"), tokens=1, named="r1", inputs=6)
+            assistant(dict(type="text", text="w"), tokens=1, named="r2", inputs=5)
+            streamed("use-b", "b1", 4, 1, closed=1)
+            spend(1, 6, on=model + "-20250101")
+            spend(2, 9, on=model + "-20260101")
+        elif prompt == "cut-undated":
+            # c's 10 still being written under the undated name, every total a release's.
+            streamed("use-c", "c1", 10, 1)
+            reply = dict(inputs=10, on=model + "-20260101")
+            total = dict(inputs=10, on=model + "-20260101")
+        elif prompt in ("cut-launched", "cut-launched-unheard"):
+            # c's first request starts, and only then is c's launch receipted: it runs on.
+            # For cut-launched-unheard, a request the stream never showed (20 in, 3 out).
+            assistant(dict(type="tool_use", name="Agent", id="use-c", input={}))
+            streamed("use-c", "c1", 10, 1)
+            out(dict(type="user", tool_use_result=dict(status="async_launched"),
+                     message=dict(content=[dict(type="tool_result", tool_use_id="use-c")])))
+            if prompt == "cut-launched-unheard":
+                spend(3, 20)
+        elif prompt == "cut-routed":
+            # The reply under the name the endpoint gives the agent's routed model.
+            reply = dict(inputs=10, on=model.rsplit("/", 1)[-1])
+        elif prompt == "cut-unsaid":
+            # c's 11 are being written, or are done: the stream says neither.
+            assistant(parent="use-c", tokens=1, named="c1", inputs=11)
+        elif prompt == "cut-gateway":
+            # The reply, finished, under a name no total gives.
+            reply = dict(inputs=10, on="routed")
+        elif prompt == "cut-moved":
+            # The reply is totalled on a release, the total under its own name standing still.
+            total = dict(inputs=10, on=model + "-20260101")
+        elif prompt == "cut-releases":
+            # A request on one release nothing told of, and the reply's total on another:
+            # the reply names neither, as Claude's name for both.
+            spend(2, 0, on=model + "-20250101")
+            total = dict(inputs=10, on=model + "-20260101")
         else:
             # b's 11 on Haiku are done (8 out); c's 11 on this model are still being
             # written. For cut-renamed, Claude's totals name Haiku otherwise.
-            assistant(parent="use-b", tokens=1, named="b1", inputs=11,
-                      on="claude-haiku-4-5-20251001")
-            assistant(parent="use-c", tokens=1, named="c1", inputs=11)
+            streamed("use-b", "b1", 11, 1, on="claude-haiku-4-5-20251001", closed=8)
+            streamed("use-c", "c1", 11, 1)
             spend(8, 11, on="claude-haiku-4-5" if prompt == "cut-renamed"
                   else "claude-haiku-4-5-20251001")
-        assistant(dict(type="text", text="early"), tokens=1, named="reply", inputs=10)
-        result("early", inputs=10)
+        # The reply as the stream shows it, closing on its output.
+        streamed(None, "reply", reply["inputs"], 1, on=reply.get("on"),
+                 closed=total.get("cost", 3))
+        assistant(dict(type="text", text="early"), tokens=1, named="reply", **reply)
+        result("early", **total)
     else:
         words("early")
         result("early")
@@ -323,10 +404,21 @@ for line in sys.stdin:
                     result("stopped", "a")
                     break
         continue
-    if prompt in ("failure", "ceiling"):
+    if prompt in ("failure", "ceiling", "failure-child"):
         words("partial")
+        if prompt == "failure-child":
+            # A child on another model still writing as the turn fails: the failure's totals
+            # leave its request out, and those Claude writes down as it ends have it.
+            assistant(parent="use-a", tokens=4, inputs=10, on="claude-dear")
         result("failed turn", is_error=True,
                stop_reason="max_tokens" if prompt == "ceiling" else "end_turn")
+        if prompt == "failure-child":
+            for control in sys.stdin:
+                pass
+            spend(4, 10, on="claude-dear")
+            with kept.open("a") as written:
+                written.write(json.dumps(dict(type="cost-state", modelUsage=totals)) + "\n")
+            sys.exit(0)
         continue
     if prompt == "steer":
         words("holding")
@@ -571,7 +663,9 @@ def test_a_live_child_spans_the_first_result(claude: Standins) -> None:
     for event in session.stream("agent"):
         if event.text == "still working":
             assert stopped == []
-            assert session.spent().output == agent.spent().output == 7
+            # The reply's own two, which the held result counts and no message said, beside
+            # the seven the child has written so far.
+            assert session.spent().output == agent.spent().output == 9
         if event.kind == "result":
             assert event.text == "done"
             assert stopped == ["use-a"]
@@ -635,42 +729,152 @@ def test_cutting_the_wait_does_not_repeat_the_prompt(
 
 
 @pytest.mark.parametrize(
-    ("prompt", "spent", "tokens"),
+    ("prompt", "spent", "metered", "tokens", "exact"),
     [
-        # The second request's 10 and its first token are still being written.
-        ("cut-short", (30, 0, 15), {CONFIG.model: 45}),
-        # The first request is done, its tool still running: nothing to carry.
-        ("cut-tool", (20, 0, 11), {CONFIG.model: 31}),
-        # Told apart by the cache: the one done read from it, the other did not.
-        ("cut-cache", (22, 10, 12), {CONFIG.model: 44}),
-        # Two done add up to the one still being written, which is carried: less output.
-        ("cut-even", (54, 0, 20), {CONFIG.model: 74}),
-        # Told apart by model.
+        # The second request's 10 and its first four tokens are still being written, as the
+        # stream says: held back, and counted on as reported.
+        ("cut-short", (30, 0, 15), (30, 0, 15), {CONFIG.model: 45}, True),
+        # The first request is done, its tool still running: nothing held back.
+        ("cut-tool", (20, 0, 11), (20, 0, 11), {CONFIG.model: 31}, True),
+        ("cut-cache", (22, 10, 12), (22, 10, 12), {CONFIG.model: 44}, True),
+        ("cut-even", (54, 0, 20), (54, 0, 20), {CONFIG.model: 74}, True),
+        # Told apart by model, and by a model the totals spell otherwise.
         (
             "cut-models",
             (32, 0, 12),
+            (32, 0, 12),
             {CONFIG.model: 25, "claude-haiku-4-5-20251001": 19},
+            True,
         ),
-        # Not matched by a model the totals name otherwise: netted, and not overcounted.
-        ("cut-renamed", (32, 0, 12), None),
+        (
+            "cut-renamed",
+            (32, 0, 12),
+            (32, 0, 12),
+            {CONFIG.model: 25, "claude-haiku-4-5": 19},
+            True,
+        ),
+        # One model's two spellings are one model: the one still being written held back.
+        ("cut-spelled", (15, 0, 7), (15, 0, 7), {CONFIG.model: 22}, True),
+        # A reply whose name two releases' totals could be: the totals charged, and not
+        # exact -- a surcharge on it would have had no release to go to.
+        (
+            "cut-releases",
+            (10, 0, 5),
+            (10, 0, 5),
+            {f"{CONFIG.model}-20250101": 2, f"{CONFIG.model}-20260101": 13},
+            False,
+        ),
+        (
+            "cut-fits",
+            (25, 0, 10),
+            (25, 0, 10),
+            {f"{CONFIG.model}-20250101": 13, f"{CONFIG.model}-20260101": 22},
+            False,
+        ),
+        (
+            "cut-whole",
+            (32, 0, 12),
+            (32, 0, 12),
+            {f"{CONFIG.model}-20250101": 13, f"{CONFIG.model}-20260101": 31},
+            False,
+        ),
+        # A finished reply under a name no total gives: the totals charged, and not exact.
+        ("cut-gateway", (10, 0, 3), (10, 0, 3), {CONFIG.model: 13}, False),
+        # A child the stream neither showed closing nor showed being written: only the
+        # totals charged, and not exact. What it reported still crossed the wire.
+        ("cut-unsaid", (10, 0, 3), (21, 0, 4), {CONFIG.model: 13}, False),
+        # A request the stream never showed, finished: the totals hold it, and not exactly,
+        # under every line there is too. The one still being written is held back.
+        ("cut-unheard", (40, 0, 7), (40, 0, 7), {CONFIG.model: 47}, False),
+        # Held back under the undated name while every total is a release's: which release
+        # it is, and so what it costs, is not known.
+        (
+            "cut-undated",
+            (20, 0, 4),
+            (20, 0, 4),
+            {f"{CONFIG.model}-20260101": 13, CONFIG.model: 11},
+            False,
+        ),
+        # A launch receipted after its first request started: the request is still being
+        # written, and held back. Beside a request the stream never showed, not exact.
+        ("cut-launched", (20, 0, 4), (20, 0, 4), {CONFIG.model: 24}, True),
+        ("cut-launched-unheard", (40, 0, 7), (40, 0, 7), {CONFIG.model: 47}, False),
+        # A long request said only as an event: whether it is done is not known. The meters,
+        # which read what crossed the wire, count it as reported and as the total says it.
+        (
+            "cut-long",
+            (250, 0, 13),
+            (490, 0, 14),
+            {f"{CONFIG.model}-20260101": 250, CONFIG.model: 13},
+            False,
+        ),
+        # Requests and a finished child, every name one either release could be.
+        (
+            "cut-crowded",
+            (25, 0, 6),
+            (25, 0, 6),
+            {
+                f"{CONFIG.model}-20250101": 7,
+                f"{CONFIG.model}-20260101": 11,
+                CONFIG.model: 13,
+            },
+            False,
+        ),
     ],
 )
 def test_a_held_reply_carries_what_subagents_are_still_writing(
     claude: Standins,
     prompt: str,
     spent: tuple[int, int, int],
-    tokens: dict[str, int] | None,
+    metered: tuple[int, int, int],
+    tokens: dict[str, int],
+    exact: bool,
 ) -> None:
     agent = driver.ClaudeCodeAgent(CONFIG)
     session = agent.new()
+    told: list[bool] = []
+    session.bills(lambda: lambda _charged, exact: told.append(exact))
     for event in session.stream(prompt):
         if event.text == "holding":
             session.interrupt(why="enough")
         if event.kind == "result":
             assert _kinds(event.spent) == spent
-            if tokens is not None:
-                assert event.tokens == tokens
-    assert _kinds(session.spent()) == _kinds(agent.spent()) == spent
+            assert event.tokens == tokens
+    assert _kinds(session.spent()) == _kinds(agent.spent()) == metered
+    assert told[-1] is exact
+
+
+def test_a_gateways_name_for_the_routed_model_it_is_bound_to_is_that_model(
+    claude: Standins,
+) -> None:
+    agent = driver.ClaudeCodeAgent(
+        driver.ClaudeCodeAgentConfig(model="hosting/deepseek-v4-pro", effort="high")
+    )
+    session = agent.new()
+    told: list[bool] = []
+    session.bills(lambda: lambda _charged, exact: told.append(exact))
+    for event in session.stream("cut-routed"):
+        if event.text == "holding":
+            session.interrupt(why="enough")
+        if event.kind == "result":
+            assert _kinds(event.spent) == (10, 0, 3)
+    # The reply said `deepseek-v4-pro`, the totals `hosting/deepseek-v4-pro`: one model, and
+    # nothing held back from a held result for want of telling them apart.
+    assert _kinds(session.spent()) == (10, 0, 3)
+    assert told[-1] is True
+
+
+def test_a_reply_under_a_name_whose_total_stood_still_goes_against_its_release(
+    claude: Standins,
+) -> None:
+    session = driver.ClaudeCodeAgent(CONFIG).new()
+    session("plain")  # three tokens totalled under the model's own name
+    for event in session.stream("cut-moved"):
+        if event.text == "holding":
+            session.interrupt(why="enough")
+        if event.kind == "result":
+            assert _kinds(event.spent) == (10, 0, 3)
+    assert _kinds(session.spent()) == (10, 0, 6)
 
 
 def _kinds(spent: Usage) -> tuple[float, float, float]:
@@ -758,6 +962,28 @@ def test_a_failed_turn_or_a_ceiling_abandons_its_work(claude: Standins) -> None:
     assert session("ceiling") == "partial"
     assert session("plain") == "plain"
     assert claude.said() == ["version", "failure", "ceiling", "plain"]
+
+
+def test_a_child_still_writing_as_its_turn_fails_is_charged_once_at_its_model(
+    claude: Standins,
+) -> None:
+    session = driver.ClaudeCodeAgent(CONFIG).new()
+    told: list[Mapping[str, Usage]] = []
+    session.bills(lambda: lambda charged, _exact: told.append(charged))
+
+    with pytest.raises(Unrecoverable, match="failed turn"):
+        session("failure-child")
+
+    # The child's request, left out of the failure's totals and in those written down: whole,
+    # at its own model, from its report on -- never netted against the parent's answers.
+    dear = {
+        (one.input, one.output) for each in told if (one := each.get("claude-dear"))
+    }
+    assert dear == {(10, 4)}
+    assert {model: (one.input, one.output) for model, one in told[-1].items()} == {
+        "claude-stand-in": (0, 6),
+        "claude-dear": (10, 4),
+    }
 
 
 class Workers(AgentCollection):

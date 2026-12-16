@@ -8,6 +8,7 @@ the command a server is started as, the calls a turn is made of, and the turn re
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -41,7 +42,7 @@ from tests.unit.coganchor.doubles_controller import controlled
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from hmz.coganchor.agents import Occasion
+    from hmz.coganchor.agents import Occasion, Usage
 
 
 @pytest.fixture(autouse=True)
@@ -169,6 +170,8 @@ class _Server:
         self.output: tuple[str, int] = ("", 0)
         #: Whether an operation's turn is preceded by a stray completion of another turn.
         self.stray = False
+        #: What the server says before it answers the next start of a turn.
+        self.early: list[dict[str, Any]] = []
         #: What `configRequirements/read` answers with, as codex-cli 0.163.0 shapes it.
         self.requirements: dict[str, Any] | None = None
         #: What `config/read` answers with: here, what its command line says of memory.
@@ -197,7 +200,8 @@ class _Server:
         elif method in ("turn/start", "review/start"):
             self._turned += 1
             turn = f"tu-{self._turned}"
-            proc.say({"id": ident, "result": {"turn": {"id": turn}}})
+            early, self.early = self.early, []
+            proc.say(*early, {"id": ident, "result": {"turn": {"id": turn}}})
             answer = self.turns.pop(0) if self.turns else _says(_message("done"))
             answer(proc, str(params["threadId"]), turn)
         elif method == "configRequirements/read":
@@ -1262,6 +1266,181 @@ def test_a_goal_is_set_on_the_thread_and_pursued_until_met(
     assert session.id == "th-1"
 
 
+def _total(thread: str, turn: str, total: int, last: int) -> dict[str, Any]:
+    """What the server says a thread has spent, `last` of it on the request of `turn` named."""
+    return {
+        "method": "thread/tokenUsage/updated",
+        "params": {
+            "threadId": thread,
+            "turnId": turn,
+            "tokenUsage": {
+                "total": {"outputTokens": total},
+                "last": {"outputTokens": last},
+            },
+        },
+    }
+
+
+def test_what_a_goal_spends_is_charged_to_the_goal(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    """To an attempt of its own, though no turn of the session reads what it spends.
+
+    And so is what is said of its turn late, though the server never said it completed; while
+    the turn before it, whose completion the server says again meanwhile, keeps what is said
+    of it late.
+    """
+    del spawner
+
+    def pursued(proc: Process, thread: str, turn: str) -> None:
+        proc.say(
+            _item("completed", thread, turn, **_message("met it")),
+            {
+                "method": "turn/completed",
+                "params": {
+                    "threadId": thread,
+                    "turn": {"id": "tu-1", "status": "completed"},
+                },
+            },
+            _total(thread, turn, 9, 7),
+            {
+                "method": "thread/goal/updated",
+                "params": {"threadId": thread, "goal": {"status": "complete"}},
+            },
+            {
+                "method": "thread/status/changed",
+                "params": {"threadId": thread, "status": {"type": "idle"}},
+            },
+        )
+
+    def after(proc: Process, thread: str, turn: str) -> None:
+        proc.say(_total(thread, "tu-2", 12, 3), _total(thread, "tu-1", 14, 2))
+        _says(_message("third"), total=(0, 17))(proc, thread, turn)
+
+    server.turns = [_says(_message("first"), total=(0, 2)), pursued, after]
+    agent = _agent()
+    session = agent.new(tmp_path)
+    charged: list[tuple[int, dict[str, float]]] = []
+    opened = itertools.count()
+
+    def bill() -> Callable[[Mapping[str, Usage], bool], None]:
+        attempt = next(opened)
+        return lambda told, _exact: charged.append(
+            (attempt, {model: usage.output for model, usage in told.items()})
+        )
+
+    session.bills(bill)
+    try:
+        assert session("one") == "first"
+        assert session.pursue("ship it") == "met it"
+        assert session("three") == "third"
+    finally:
+        agent.stop()
+    assert charged == [
+        (0, {"gpt-x": 2.0}),
+        (1, {"gpt-x": 7.0}),
+        (1, {"gpt-x": 10.0}),
+        (0, {"gpt-x": 4.0}),
+        (2, {"gpt-x": 3.0}),
+    ]
+
+
+def test_a_goal_on_another_model_is_charged_at_it_from_its_first_request(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    del spawner
+
+    def pursued(proc: Process, thread: str, turn: str) -> None:
+        proc.say(
+            _total(thread, turn, 7, 5),
+            _item("completed", thread, turn, **_message("met it")),
+            {
+                "method": "thread/goal/updated",
+                "params": {"threadId": thread, "goal": {"status": "complete"}},
+            },
+            {
+                "method": "thread/status/changed",
+                "params": {"threadId": thread, "status": {"type": "idle"}},
+            },
+        )
+
+    server.turns = [_says(_message("first"), total=(0, 2)), pursued]
+    agent = _agent()
+    session = agent.new(tmp_path)
+    charged: list[Mapping[str, Usage]] = []
+    session.bills(lambda: lambda told, _exact: charged.append(told))
+    try:
+        assert session("one") == "first"
+        _native(session, "/model gpt-z")
+        server.early = [_total("th-1", "tu-2", 4, 2)]
+        assert session.pursue("ship it") == "met it"
+    finally:
+        agent.stop()
+    # The goal's requests, read before its start was answered and the moment after, at the
+    # goal's model.
+    assert {model: usage.output for model, usage in charged[-1].items()} == {"gpt-z": 5}
+
+
+def test_what_is_said_late_of_a_long_goals_turns_is_still_the_goals(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    del spawner
+
+    def ended(thread: str, turn: str) -> dict[str, Any]:
+        return {
+            "method": "turn/completed",
+            "params": {"threadId": thread, "turn": {"id": turn, "status": "completed"}},
+        }
+
+    def pursued(proc: Process, thread: str, turn: str) -> None:
+        proc.say(ended(thread, turn))
+        for at in range(16):
+            proc.say(
+                {
+                    "method": "turn/started",
+                    "params": {"threadId": thread, "turn": {"id": f"g{at}"}},
+                },
+                ended(thread, f"g{at}"),
+            )
+        proc.say(
+            _item("completed", thread, "g15", **_message("met it")),
+            {
+                "method": "thread/goal/updated",
+                "params": {"threadId": thread, "goal": {"status": "complete"}},
+            },
+            {
+                "method": "thread/status/changed",
+                "params": {"threadId": thread, "status": {"type": "idle"}},
+            },
+        )
+
+    def after(proc: Process, thread: str, turn: str) -> None:
+        proc.say(_total(thread, "g0", 4, 4))
+        _says(_message("then"), total=(0, 5))(proc, thread, turn)
+
+    server.turns = [pursued, after]
+    agent = _agent()
+    session = agent.new(tmp_path)
+    charged: list[tuple[int, dict[str, float]]] = []
+    opened = itertools.count()
+
+    def bill() -> Callable[[Mapping[str, Usage], bool], None]:
+        attempt = next(opened)
+        return lambda told, _exact: charged.append(
+            (attempt, {model: usage.output for model, usage in told.items()})
+        )
+
+    session.bills(bill)
+    try:
+        assert session.pursue("go on") == "met it"
+        assert session("then") == "then"
+    finally:
+        agent.stop()
+    # The goal ran seventeen turns, and the oldest of the sixteen its thread remembers is
+    # still the goal's when the server says late what it spent.
+    assert charged == [(0, {"gpt-x": 4.0}), (1, {"gpt-x": 1.0})]
+
+
 def test_a_recalled_thread_is_forked_by_a_codex_run_here_for_another_machine(
     spawner: Spawner,
     server: _Server,
@@ -1458,14 +1637,20 @@ def test_review_is_a_turn_of_the_servers_own_review(
 def test_a_review_answers_with_its_findings_and_is_priced_at_the_model(
     spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
-    server.turns = [
-        _says(
-            {"type": "exitedReviewMode", "id": "x", "review": "one finding"},
-            total=(10, 5),
-        )
-    ]
+    reviewed = _says(
+        {"type": "exitedReviewMode", "id": "x", "review": "one finding"},
+        total=(10, 5),
+    )
+    server.turns = [reviewed, _says(_message("done")), reviewed]
     *_, result = _agent().new(tmp_path).stream("/review", native=True)
     assert result.text == "one finding"
+    assert dict(result.tokens) == {"gpt-x": 15}
+    # And once the thread has run, at the model it last ran on, which the server reviews on:
+    # a move of the conversation's model takes hold at its next turn.
+    session = _agent().new(tmp_path)
+    session("hi")
+    _native(session, "/model gpt-z")
+    *_, result = session.stream("/review", native=True)
     assert dict(result.tokens) == {"gpt-x": 15}
 
 

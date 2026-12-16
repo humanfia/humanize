@@ -8,7 +8,7 @@ import datetime
 import json
 import math
 import threading
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
@@ -190,6 +190,16 @@ async def twice(
 ) -> list[str]:
     del envs, params, ctx
     return [await ask(agents["coder"], task), await ask(agents["coder"], task)]
+
+
+@flow(agents=Solo, envs=NoEnvs, params=Nothing)
+async def remains(
+    task: str, *, agents: Solo, envs: NoEnvs, params: Nothing, ctx: FlowContext
+) -> tuple[Budget, float]:
+    """Asks its coder the task once, and says its budget and what it spent by then."""
+    del envs, params
+    await ask(agents["coder"], task)
+    return ctx.budget, ctx.usage.cost
 
 
 @flow(agents=AgentCollection, envs=NoEnvs, params=Rounds)
@@ -596,6 +606,65 @@ async def test_spending_past_a_hard_budget_stops_the_turn() -> None:
             twice, agents={"coder": coder}, budget=Budget(cost=1.5, graceful=False)
         )
     assert len(coder.prompts) == 2
+
+
+class _Corrected(FakeSession):
+    """A session whose first turn is charged `charges` in turn, and which notes its limits.
+
+    What a correction does where tokens charged at one model turn out to be a cheaper one's.
+    """
+
+    charges: ClassVar[list[float]] = []
+    limits: ClassVar[list[float | None]] = []
+
+    async def turn(self, request: TurnRequest, sink: UsageSink) -> Any:
+        limits = type(self).limits
+        if not limits:
+            for cost in self.charges:
+                sink.add(cost=cost, output_tokens=0, duration=0.0)
+        limits.append(request.limits.cost)
+        return "ok"
+
+
+@pytest.fixture
+def corrected(monkeypatch: pytest.MonkeyPatch) -> type[_Corrected]:
+    monkeypatch.setattr(fakes, "FakeSession", _Corrected)
+    monkeypatch.setattr(_Corrected, "limits", [])
+    return _Corrected
+
+
+async def test_a_budget_once_spent_stays_spent_whatever_a_correction_takes_back(
+    corrected: type[_Corrected], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(corrected, "charges", [2.0, -1.5])
+
+    with pytest.raises(CostExceeded, match="spent"):
+        await run_fake(
+            twice, agents={"coder": FakeAgentDriver()}, budget=Budget(cost=1.0)
+        )
+
+    assert len(corrected.limits) == 1
+    # And the flow is told it has nothing left, in a budget that is one.
+    monkeypatch.setattr(corrected, "limits", [])
+    budget, spent = await run_fake(
+        remains, agents={"coder": FakeAgentDriver()}, budget=Budget(cost=1.0)
+    )
+    assert Budget.model_validate(budget.model_dump()).cost == spent == 0.5
+
+
+async def test_a_budget_never_reached_leaves_what_the_corrected_spending_leaves(
+    corrected: type[_Corrected], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(corrected, "charges", [9.0, -6.0])
+
+    await run_fake(
+        twice,
+        agents={"coder": FakeAgentDriver()},
+        budget=Budget(cost=10.0, graceful=False),
+    )
+
+    # Nine of ten dollars spent, and six of them taken back: seven left, once.
+    assert corrected.limits == [10.0, 7.0]
 
 
 @pytest.mark.parametrize(

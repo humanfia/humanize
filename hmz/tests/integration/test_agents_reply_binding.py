@@ -23,10 +23,10 @@ from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
 from tests.integration.doubles_agents import standins
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents import Occasion, Question
+    from hmz.coganchor.agents import Occasion, Question, Usage
 
 #: A Codex whose thread runs turns of its own around every requested one: before its start
 #: response, between its items, after it completes, and replays of turns already over.
@@ -161,6 +161,19 @@ def test_codex_answers_and_charges_a_turn_only_with_what_its_own_turn_did(
     cli.install("codex", CODEX)
     agent = CodexAgent(CodexAgentConfig(model="test", effort=""))
     session = agent.new()
+    charged: list[dict[str, float]] = []
+
+    def opened() -> Callable[[Mapping[str, Usage], bool], None]:
+        mine: dict[str, float] = {}
+        charged.append(mine)
+
+        def bill(told: Mapping[str, Usage], _exact: bool) -> None:
+            mine.clear()
+            mine.update({model: usage.output for model, usage in told.items()})
+
+        return bill
+
+    session.bills(opened)
     try:
         first = list(session.stream(prompt))[-1]
         second = list(session.stream(prompt))[-1]
@@ -171,6 +184,9 @@ def test_codex_answers_and_charges_a_turn_only_with_what_its_own_turn_did(
         # stale total read late neither rewinds the count nor is counted twice.
         assert _settles(lambda: session.spent().output, 55) == 55
         assert agent.spent().output == 55
+        # And charged to it, each at the model the thread was started on, as it was read.
+        assert _settles(lambda: sum(sum(one.values()) for one in charged), 55) == 55
+        assert {model for one in charged for model in one} == {"test"}
     finally:
         agent.stop()
 

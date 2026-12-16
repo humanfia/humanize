@@ -989,6 +989,9 @@ class Call:
       since: When it started, on the monotonic clock.
       deadline: When its budget's duration is spent, its own or any above it.
       state: What it keeps, for a resumable flow.
+      peak: The most it has been counted as spending. A correction moving tokens to a
+        cheaper model lowers what it spent, which a budget it has not reached is held to; one
+        it reached on the way is spent for good (:meth:`leaves`).
     """
 
     __slots__ = (
@@ -1005,6 +1008,7 @@ class Call:
         "old",
         "own",
         "parent",
+        "peak",
         "res",
         "resumed",
         "run",
@@ -1035,6 +1039,7 @@ class Call:
         self.since = time.monotonic()
         self.deadline = _INF if parent is None else parent.deadline
         self.cost = 0.0
+        self.peak = 0.0
         self.tokens = 0
         self.secs = 0.0
         self.live = 1
@@ -1067,6 +1072,14 @@ class Call:
             raise FlowRuntimeError("the run's own call is no flow's")
         return impl
 
+    def leaves(self, cost: float) -> float:
+        """What a cap of `cost` dollars on this call leaves it, once it is spent nothing at all.
+
+        Spent once what it has been counted as spending reached it, at any moment: a turn cut
+        off by it, or refused for it, stays so, whatever a correction takes back after.
+        """
+        return cost - self.cost if self.peak < cost else 0.0
+
     @property
     def attempt(self) -> str:
         return self.run.attempt
@@ -1081,7 +1094,7 @@ class Call:
                 own = node.own
                 if own is not None:
                     if own.cost is not None:
-                        left = own.cost - node.cost + self.cost
+                        left = node.leaves(own.cost) + self.cost
                         # Nothing left where what was spent cannot be counted, rather than a
                         # NaN `min` would pass over as no limit at all.
                         cost = 0.0 if math.isnan(left) else min(cost, left)
@@ -1174,7 +1187,7 @@ class Call:
             if own is not None:
                 grace = own.graces
                 if own.cost is not None:
-                    left, hard = own.cost - node.cost, not grace.cost
+                    left, hard = node.leaves(own.cost), not grace.cost
                     if left < cost or (hard and left == cost):
                         cost, cost_hard = left, hard
                 if own.output_tokens is not None:

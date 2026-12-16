@@ -62,7 +62,7 @@ from tests.unit.coganchor.agents.doubles_core import (
 from tests.unit.coganchor.agents.doubles_u5 import afar, carried
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
     from pathlib import Path
 
     from hmz.coganchor.launch import Launch
@@ -127,8 +127,10 @@ def test_a_meter_adds_one_hour_cache_writes_beside_the_kinds() -> None:
     meter = Meter()
     meter.spend(Usage({"cache_write": 10.0}, hour=4.0))
     meter.spend(Usage({"cache_write": 5.0}, hour=1.0))
+    # Which cache some writes went to, said once they were counted: no turn, and kept.
+    meter.spend(Usage(hour=2.0))
     assert dict(meter.spent()) == {"input": 0.0, "output": 0.0, "cache_write": 15.0}
-    assert meter.spent().hour == 5.0
+    assert meter.spent().hour == 7.0
 
 
 def test_a_meters_rate_is_over_the_window() -> None:
@@ -356,6 +358,22 @@ def test_subagents_fire_their_moments() -> None:
 
 
 # -- failures --------------------------------------------------------------------------
+
+
+def test_a_backend_whose_turn_will_not_start_fails_as_a_turn_that_could_not_run() -> (
+    None
+):
+    class Absent(Turns):
+        """A backend whose turn raises before it hands back anything to read."""
+
+        def _stream(
+            self, prompt: str, *, schema: type[BaseModel] | None = None
+        ) -> Iterator[Event]:
+            raise FileNotFoundError(2, "No such file or directory", "double")
+
+    with pytest.raises(Failed) as failed:
+        Scripted(session=Absent)("go")
+    assert failed.value.returncode == 127
 
 
 def test_a_failed_turn_raises() -> None:
@@ -1328,6 +1346,45 @@ def test_a_failed_goal_is_suppressed_when_asked() -> None:
     assert agent.pursue("x", suppress=True) == ""
     with pytest.raises(Failed):
         agent.pursue("x")
+
+
+def test_a_goal_or_turn_is_refused_on_the_thread_of_a_turn_still_being_taken() -> None:
+    """Whose attempt what the backend reports goes to would otherwise be the newcomer's."""
+
+    def told(session: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        session.tells("live")
+        yield Event(kind="text", text="working")
+        yield Event(kind="result", text="done")
+
+    session = Scripted(session=Steered, script=told).new()
+    turn = session.stream("x")
+    said = [next(turn)]
+
+    with pytest.raises(RuntimeError, match="still being taken"):
+        session.pursue("ship it")
+    with pytest.raises(RuntimeError, match="still being taken"):
+        next(session.stream("y"))
+    # And the turn under way is as it was, the name its backend gave it included.
+    assert session.named == "live"
+    said.extend(turn)
+    assert said[-1].text == "done"
+
+
+def test_a_goal_holds_its_conversation_unless_it_hands_it_to_a_turn() -> None:
+    """A watcher of a goal reaching for a turn is refused; a goal taken as a turn is not."""
+
+    class Nested(Steered):
+        def _pursue(self, objective: str) -> str:
+            return self(objective)
+
+    class Taken(Steered):
+        def _pursue(self, objective: str) -> str:
+            return self._goal_turn(objective)
+
+    with pytest.raises(RuntimeError, match="still being taken"):
+        Scripted(session=Nested).new().pursue("ship it")
+    assert Scripted(session=Taken).new().pursue("ship it") == "done"
 
 
 # -- the agent -------------------------------------------------------------------------

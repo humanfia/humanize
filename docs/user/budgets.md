@@ -14,7 +14,7 @@ A budget caps what one epic can spend in time, money, output tokens, or any mix 
 | Limit | What it counts |
 | --- | --- |
 | Time | Wall-clock time since the epic started. This is a deadline, not the sum of agent working time. |
-| Cost | US dollars for every turn of every agent in the epic, at list prices. |
+| Cost | US dollars for every turn of every agent in the epic, at list prices. A turn costs what each of its attempts spent, a failed try and a fallback's included, each model at its own price. |
 | Output tokens | Tokens written by every agent in the epic. |
 
 Each limit is graceful by default: the turn under way when it is reached finishes before the epic stops.

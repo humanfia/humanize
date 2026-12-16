@@ -2077,11 +2077,13 @@ class Budget(pydantic.BaseModel):
     """Limits on a flow call or turn.
 
     `duration` is wall-clock time, `cost` US dollars, and `output_tokens` the tokens
-    agents write.
+    agents write. A turn spends whatever each of its attempts did -- a try that failed,
+    and every try at a fallback included -- and each model's tokens cost that model's price.
 
     A graceful limit reached lets the turn under way finish and the next turn raise; a
     limit that is not graceful stops the harness and the turn raises. A spent budget
-    stays spent. Cost and tokens count against a call and every call above it;
+    stays spent, even when the CLI later says some of what it spent was a cheaper model's.
+    Cost and tokens count against a call and every call above it;
     `duration` is a deadline, the earliest over the chain of calls, past which the call
     is cancelled and raises `DurationExceeded`. A turn is held to the least remaining
     of each limit, the not-graceful one winning a tie. `cost=math.inf` is unlimited and

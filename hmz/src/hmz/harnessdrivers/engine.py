@@ -118,6 +118,7 @@ from hmz.coganchor.agents.hooks import (
     answers,
     arriving,
 )
+from hmz.coganchor.agents.metering import Attempt
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.coganchor.agents.schemas import strict
 from hmz.coganchor.agents.session import (
@@ -183,6 +184,7 @@ __all__ = [
     "AgentConfig",
     "AnchorConfig",
     "AnchoredConfig",
+    "Attempt",
     "Budget",
     "CommandSessionBase",
     "Event",
