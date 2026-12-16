@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import html
+import inspect
 import json
 import os
 import re
@@ -712,7 +713,7 @@ class Chats:
         from hmz.runtime.chatting import Chat
 
         # The interface's one way to the daemon's chats, named rather than reached into.
-        real = vars(Humanize)["_chat_asked"]
+        real = inspect.getattr_static(Humanize, "_chat_asked")
         catalog = list(self.catalog)
 
         # A function rather than this bound method, so that the interface is handed to it.
@@ -746,7 +747,7 @@ def tell(app: Humanize, message: dict[str, Any]) -> None:
     a question asked as a form, pending, answered.
     """
     # The interface's one way in for what the runs say, named rather than reached into.
-    vars(Humanize)["_told"](app, message)
+    inspect.getattr_static(Humanize, "_told")(app, message)
 
 
 class Answers:
