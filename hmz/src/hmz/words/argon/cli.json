@@ -175,6 +175,5 @@
    "where": "error line, lower case start, no full stop",
    "text": "this command takes `--daemon` once"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

@@ -860,6 +860,5 @@
    "where": "what an example command does, lower case start, no full stop",
    "text": "continue a harness session of Codex with another model, and send the new chat a message"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

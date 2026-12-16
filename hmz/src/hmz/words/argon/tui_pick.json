@@ -2695,6 +2695,5 @@
    "zh-Hans": "未安装",
    "zh-Hant": "未安裝"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

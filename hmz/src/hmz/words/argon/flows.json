@@ -1255,6 +1255,5 @@
    "where": "heading line in `hmz flowverses show`, no full stop",
    "text": "Entry points"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

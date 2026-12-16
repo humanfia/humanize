@@ -1050,6 +1050,5 @@
    "where": "paragraph of --help, one or two sentences",
    "text": "Writes every STUN and TURN server, replacing the ones written. They are only used where this daemon is reached over a `p2p` route, beside built-in STUN servers. A TURN server's credential is read from JSON on standard input, never from the command line; `\"credential\": true` keeps the one written."
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

@@ -320,6 +320,5 @@
    "where": "what an example line in --help does",
    "text": "print `hmz daemons` and the commands under it as one JSON document"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

@@ -615,6 +615,5 @@
    "where": "a word in a table row",
    "text": "discovers"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

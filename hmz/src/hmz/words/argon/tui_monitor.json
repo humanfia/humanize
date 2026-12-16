@@ -437,6 +437,5 @@
    "where": "field name on the sheet of one environment in the monitor of the terminal interface, beside the rows `kind` and `workdir`, one noun in lower case",
    "text": "target"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

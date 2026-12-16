@@ -169,6 +169,5 @@
    "where": "one line in the transcript, keep {what} and {name}, no full stop",
    "text": "{what} saved on {name}"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }
