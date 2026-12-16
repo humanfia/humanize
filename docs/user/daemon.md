@@ -167,7 +167,7 @@ The `coganchor controller`, through which Humanize runs every agent and reaches 
 - Each user on a machine has one daemon. Two users on the same machine have separate daemons.
 - `hmz daemon install` runs on macOS and Linux only.
 - `hmz daemon install` refuses, exits with status 1 and writes nothing when the daemon of hmz is not installed in the Python environment `hmz` runs from. The `hmz` package ships it: install that package in full into the same environment, or run `hmz daemon install` again from an `hmz` that has it, such as the one `uv tool install --python '>=3.13' hmz` installs. The check covers only the invoking environment, not the `hmz` binary the service will run. `hmz daemon uninstall` works without it.
-- The service records the absolute path of the `hmz` binary that ran `hmz daemon install`. If you move `hmz`, uninstall and reinstall the service.
+- The service records the absolute path of the `hmz` binary that ran `hmz daemon install`. If you move `hmz`, uninstall and reinstall the service. Run as `python -m hmz`, it records the `hmz` on `PATH`, and with none there `hmz daemon install` refuses and writes nothing.
 - Running `hmz daemon uninstall` when no service is installed prints `hmz: no service is installed at <path>` and exits with status 1.
 - `daemon.log` is never rotated or truncated.
 - If a command cannot reach the daemon, it prints `hmz: the daemon cannot be reached: <reason>` and exits with status 1. See [Troubleshooting](/user/troubleshooting).
