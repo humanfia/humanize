@@ -30,6 +30,7 @@ from hmz.coganchor.agents import (
     Unserved,
     Verdict,
 )
+from hmz.coganchor.agents.allowance import MILLION, Allowance, Ledger
 from hmz.coganchor.fence import Fence
 from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
@@ -67,9 +68,12 @@ if "--resume" in flags and "--fork-session" not in flags and (beside / "strict")
     # As 2.1.345 answers a `--resume` of a conversation it cannot find, before anything else.
     print("No conversation found with session ID: " + session, file=sys.stderr, flush=True)
     sys.exit(1)
-out({"type": "system", "subtype": "init", "session_id": session, "model": model,
-     "permissionMode": flags.get("--permission-mode", "default"),
-     "slash_commands": ["compact", "config", "clear", "tidy"], "skills": ["tidy"]})
+# `mute` beside it: a try that is going to drop says nothing at all, not even this.
+if not ((beside / "mute").exists() and (beside / "drops").exists()
+        and int((beside / "drops").read_text())):
+    out({"type": "system", "subtype": "init", "session_id": session, "model": model,
+         "permissionMode": flags.get("--permission-mode", "default"),
+         "slash_commands": ["compact", "config", "clear", "tidy"], "skills": ["tidy"]})
 
 
 def result(text, error=False, output=3):
@@ -523,10 +527,13 @@ def test_a_conversation_claude_will_not_resume_is_started_over(
     assert fresh[0] not in (None, opened)
 
 
+@pytest.mark.parametrize("mute", [False, True], ids=["silent", "mute"])
 def test_an_answer_claude_wrote_down_but_never_said_is_gone_on_with(
-    claude: Standins,
+    claude: Standins, mute: bool
 ) -> None:
     _dropping(claude, 1)
+    if mute:
+        (claude.bin / "mute").write_text("")
     session = ClaudeCodeAgent(CONFIG).new()
 
     session("drop silent")
@@ -534,6 +541,34 @@ def test_an_answer_claude_wrote_down_but_never_said_is_gone_on_with(
     (opened, _), again = _tries(claude)
     assert again == (None, opened)
     assert session.id == opened
+    # What the first message cost was written down but never said: counted once all the same.
+    assert (session.spent().input, session.spent().output) == (20, 10)
+
+
+def test_what_failed_tries_saved_is_counted_in_their_own_turn(
+    claude: Standins,
+) -> None:
+    agent = ClaudeCodeAgent(CONFIG)
+    nous.retrying(agent.spec, 1, "constant", 0)
+    session = agent.new()
+    session("drop")
+    _dropping(claude, 2)
+    with pytest.raises(Failed):
+        session("drop silent")  # both tries save what they cost and say none of it
+
+    assert (session.spent().input, session.spent().output) == (30, 15)
+    session.budget = Budget(output=6, when="immediately", then="fail")
+    session("drop")  # its own 5, and nothing of the turn before
+    assert (session.spent().input, session.spent().output) == (40, 20)
+
+
+def test_a_claude_turn_that_runs_the_run_over_its_allowance_stops_it(
+    claude: Standins,
+) -> None:
+    agent = ClaudeCodeAgent(CONFIG)
+    agent.allowance = Ledger(Allowance(tokens=3 / MILLION), [agent])
+    agent.new()("drop")  # 5 output tokens
+    assert agent.stopped
 
 
 def test_an_opening_turn_cut_off_as_its_retry_comes_up_lands_in_its_conversation(

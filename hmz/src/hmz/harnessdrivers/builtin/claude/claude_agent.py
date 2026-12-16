@@ -964,17 +964,35 @@ class ClaudeCodeSession(StreamSessionBase):
         Returns:
           Its file, or None for none to read.
         """
+        import glob
+
         from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
 
         anchor = self._agent.anchor
         if anchor is not None and (anchor.native or elsewhere(anchor)):
             return None
         kept = self._agent.kept()
-        return (
-            None
-            if kept is None
-            else next((kept / "projects").glob(f"*/{named}.jsonl"), None)
-        )
+        if kept is None:
+            return None
+        # Under the directory this session works in first: an earlier fork carried elsewhere
+        # left a copy of it there, as it stood then, which is not where it stands now. And
+        # then anywhere, the id matched as it is rather than as a pattern.
+        projects, name = kept / "projects", f"{named}.jsonl"
+        return next(
+            (
+                found
+                for spelled in self._spelled(self.cwd)
+                if (found := projects / _project(spelled) / name).is_file()
+            ),
+            None,
+        ) or next(projects.glob(f"*/{glob.escape(name)}"), None)
+
+    def _spelled(self, where: str) -> tuple[str, ...]:
+        """The directory Claude is run in for work in `where`, as either spelling of it."""
+        at = os.path.abspath(where)  # noqa: PTH100
+        if (anchor := self._agent.anchor) is not None:
+            at = self._mirrored(anchor, at)
+        return tuple(dict.fromkeys((at, os.path.realpath(at))))
 
     def _environment(self) -> dict[str, str]:
         """What the turn runs with, plus :data:`_TURN_ENV`, which nothing else outranks."""
@@ -1260,6 +1278,38 @@ class ClaudeCodeSession(StreamSessionBase):
                 self._picking_up = False
                 said["message"]["content"][0]["text"] = _PICKING_UP
         return json.dumps(said) + "\n"
+
+    def _salvaged(self) -> None:
+        """Counts what a process that failed saved it had spent beyond what was heard.
+
+        Claude writes a conversation's totals down as its process ends, and a process whose
+        output was lost on the way -- a connection or a pipe gone -- may have spent more than
+        it said. Counted in the turn it was spent in, once: the next process goes on from
+        those totals (:meth:`_restarted`), and counting them there would charge them to
+        whichever turn starts it. The conversation is the session's own once it is open;
+        before that, the one this ask's try was told to open or go on in, or a fork's once
+        Claude has named it (:attr:`_tried_in`).
+
+        Not a `result`, though: the process may live on -- a prompt Claude took into a turn of
+        its own is tried again in it -- with totals newer than the ones written down. So the
+        count never goes back, what was heard live beyond the totals is kept for its next
+        result, and nothing beyond them is nothing to charge, or to hold a budget against.
+        """
+        tried = self._tried_in
+        named = self._id or (
+            tried[1] if tried is not None and tried[0] == self._nth_ask else None
+        )
+        written = None if named is None else self._written(named)
+        if written is None:
+            return
+        beyond: Counter[str] = Counter()
+        for model, total in _restored(written).items():
+            before = self._counted.get(model) or Counter()
+            beyond += total - before
+            self._counted[model] = before | total
+        rest, self._fed = beyond - self._fed, self._fed - beyond
+        if rest:
+            self._spends(_usage(rest), turn=False)
 
     def _restarted(self) -> None:
         """Forgets what the last process had spent, unless the new one goes on counting it.
@@ -1957,7 +2007,7 @@ class ClaudeCodeSession(StreamSessionBase):
             return
         began = False
         try:
-            for event in super()._stream(prompt, schema=schema):
+            for event in self._launched(prompt, schema):
                 began = True
                 yield event
         except Failed as failed:
@@ -1971,7 +2021,15 @@ class ClaudeCodeSession(StreamSessionBase):
                 yield Event(kind="notice", text=refused)
             if not isinstance(self._agent, ClaudeCodeAgent):
                 raise
+            yield from self._launched(prompt, schema)
+
+    def _launched(self, prompt: str, schema: type[BaseModel] | None) -> Iterator[Event]:
+        """One process taking the turn, and what it saved counted if it fails."""
+        try:
             yield from super()._stream(prompt, schema=schema)
+        except Failed:
+            self._salvaged()
+            raise
 
     def _read(self, line: str) -> Iterator[Event]:
         """Reads one event Claude wrote, as the things it says the agent did.
@@ -2429,13 +2487,6 @@ class ClaudeCodeSession(StreamSessionBase):
                 "claude cannot carry a conversation into another directory on another machine"
             )
 
-        def run(where: str) -> tuple[str, ...]:
-            # The directory Claude is run in for work in `where`, as either spelling of it.
-            at = os.path.abspath(where)  # noqa: PTH100
-            if anchor is not None:
-                at = self._mirrored(anchor, at)
-            return tuple(dict.fromkeys((at, os.path.realpath(at))))
-
         # Where this agent's sessions are, which is its run's directory for them rather than
         # Claude's home wherever a turn keeps them there.
         kept = self._agent.kept()
@@ -2448,19 +2499,10 @@ class ClaudeCodeSession(StreamSessionBase):
             longest = max(copies, key=lambda one: one.stat().st_size, default=None)
             found = None if longest is None else projects / longest.parent.name / name
         else:
-            # Where this conversation is held first: an earlier fork carried elsewhere left a
-            # copy of it there, as it stood then, which is not where it stands now.
-            found = next(
-                (
-                    kept
-                    for spelled in run(self.cwd)
-                    if (kept := projects / _project(spelled) / name).is_file()
-                ),
-                None,
-            ) or next(projects.glob(f"*/{name}"), None)
+            found = self._written(self.id)
         if found is None or not found.is_file():
             raise RuntimeError(f"claude: no conversation {self.id} under {projects}")
-        for spelled in run(cwd):
+        for spelled in self._spelled(cwd):
             there = projects / _project(spelled)
             there.mkdir(parents=True, exist_ok=True)
             copy = there / name
