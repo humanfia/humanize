@@ -508,9 +508,13 @@ def _ours() -> tuple[str, ...]:
     Read inside every fence, because Humanize's own supervisors run inside it: a turn under a
     provider is a plain cog supervising the CLI. An interpreter uv installed lives
     under the user's home, and a checkout installed in place is wherever it was checked out.
+    The interpreter is named as it is run as well as where it leads: a venv's `python` can
+    lead through links outside every prefix -- uv's, through the link it keeps for each minor
+    version -- and bubblewrap makes again only the links on the way to a path a fence names.
     """
     executable = Path(sys.executable).resolve()
     return (
+        sys.executable,
         sys.prefix,
         sys.base_prefix,
         sys.exec_prefix,
