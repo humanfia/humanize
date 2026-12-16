@@ -137,7 +137,7 @@ pub const DEVICES: &[&str] = DARWIN_DEVICES;
 pub const DEVICES: &[&str] = LINUX_DEVICES;
 
 /// How many links one path may lead through, as Linux counts them (`MAXSYMLINKS`).
-const LINKS: usize = 40;
+pub(crate) const LINKS: usize = 40;
 
 /// Why a path a fence writes is granted nothing rather than refused (`_UNREACHED`).
 pub(crate) const UNREACHED: [i32; 4] = [libc::ENOENT, libc::ENOTDIR, libc::EACCES, libc::ELOOP];

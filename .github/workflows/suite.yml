@@ -418,11 +418,6 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.13"
-          # Held at 0.13.15 until the bubblewrap fence makes again the link a venv's
-          # interpreter leads through: the CPython uv 0.13.16 installs no longer names uv's
-          # minor-version link in `sys.base_exec_prefix`, which alone kept that link in the
-          # fence. The pin goes with that fix.
-          version: "0.13.15"
 
       - name: uv sync
         run: uv sync --frozen --all-extras
