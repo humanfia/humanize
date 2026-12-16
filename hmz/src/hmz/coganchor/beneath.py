@@ -8,7 +8,8 @@ from `/` one name at a time, none of them a link (:func:`unlinked`), and a file 
 while its name there still holds the one judged (:meth:`Resolved.reopened`). So a link put in
 its way after the judgement -- by a program in a directory it may write -- fails the walk
 rather than leading it elsewhere. Nothing on procfs is acted on: its entries are those of the
-process that reads them, never the agent's.
+process that reads them, never the agent's. Nor is anything under a Mac's `/dev/fd` or `/.vol`
+(:data:`_OWN`), each told by its device and inode however a path spells it.
 
 Nor is one of Humanize's own stores reached under a name other than its own: in another case
 or another Unicode form on a volume that folds them, as a Mac's does, or through a hard link
@@ -27,6 +28,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self
@@ -51,6 +53,11 @@ _PASSING: Final = (
 
 #: Where procfs is.
 _PROC: Final = "/proc"
+
+#: What names this process's own open files, or a file by its inode, rather than a path of the
+#: agent's: on a Mac, `/dev/fd` and `/.vol`. Nothing elsewhere, where `/.vol` may be anybody's
+#: directory and `/dev/fd` leads to procfs.
+_OWN: Final[tuple[str, ...]] = ("/dev/fd", "/.vol") if sys.platform == "darwin" else ()
 
 
 def unlinked(path: str, *, make: Callable[[str], bool] = lambda _at: False) -> int:
@@ -189,6 +196,9 @@ class Resolved:
     ) -> bool:
         """Whether Humanize may act here for the agent, never on procfs: as `may` judges it.
 
+        Nor under a Mac's `/dev/fd` or `/.vol` (:data:`_OWN`), told by what each directory held
+        on the way, or the file, is.
+
         `may` judges :attr:`at`, and every other name one of Humanize's stores gives it: where
         the file, :attr:`dir` or a directory on the way to it (:attr:`way`) is a store, told by
         device and inode, `at` again with that store's own name for it. So a path naming a
@@ -201,7 +211,7 @@ class Resolved:
           entry: What :meth:`entry` found here, where that is to be read or replaced.
         """
         held = [os.fstat(self.dir), *(() if entry is None else (entry,))]
-        if _procfs(self.at, held):
+        if _procfs(self.at, held) or _own([*self.way, *map(_identity, held)]):
             return False
         way = [
             *_prefixed(self.at, self.way),
@@ -287,6 +297,17 @@ def _stores() -> tuple[dict[_Identity, list[str]], list[str]]:
             continue
         known.setdefault(_identity(seen), []).append(store)
     return known, unknown
+
+
+def _own(held: Iterable[_Identity]) -> bool:
+    """Whether a directory held on the way to a path, or what is there, is one of :data:`_OWN`."""
+    own: set[_Identity] = set()
+    for one in _OWN:
+        try:
+            own.add(_identity(Path(one).stat()))
+        except (FileNotFoundError, NotADirectoryError):
+            continue  # not on this machine; anything else is raised, and nothing acted on
+    return any(identity in own for identity in held)
 
 
 def _procfs(at: str, held: Iterable[os.stat_result]) -> bool:

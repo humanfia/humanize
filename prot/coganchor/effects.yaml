@@ -23,6 +23,8 @@ filesystem:
     - "{fence:private}"  # metadata and link resolution for stores and candidate runtime directories
     - "{fence:private-ancestor}/"  # list for Landlock or pin for bubblewrap
     - "{fence:readable}/**"  # what a fence lets its program read
+    - /dev/fd  # macOS, metadata: what is acted on for an agent outside its fence is never beneath it, told by device and inode
+    - /.vol  # the same
     - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
     - /proc/self/mountinfo  # bubblewrap: find other procfs mounts under recursive binds
     - /proc/self/fd/  # bubblewrap: list inherited descriptors when close_range is unavailable
