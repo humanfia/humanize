@@ -84,19 +84,25 @@ class Hooked:
 
 @dataclass(frozen=True, slots=True)
 class Launcher:
-    """One file of a project's own that can make its CLI act on its machine, and where in it.
+    """A project file or directory whose settings can affect the CLI's machine.
 
-    Project settings can act on the CLI's machine through hooks, MCP servers the CLI spawns,
-    key helpers or plugins. Claude Code also applies the project's `env` to its own process.
-    :mod:`hmz.coganchor.crossing` checks these files when the CLI runs apart from its work.
+    When the CLI runs apart from its work, programs it starts normally run on the work's
+    machine. The CLI and its launcher stay on the CLI's machine, and so does any program
+    whose path is kept for local execution: the interpreters and programs of its install
+    that Humanize recognizes, programs under some of its state directories, and Humanize's
+    callback helpers. Code a plugin loads into the CLI runs there too, and requests to HTTP
+    hooks and network MCP servers normally leave from there. Claude Code can also apply a
+    project's `env` to its own process. :mod:`hmz.coganchor.crossing` checks these settings
+    when the CLI runs apart from its work.
 
     Attributes:
       path: The file, relative to a directory the CLI works in, in `/`-separated parts; or
-        a directory, ending in `/`, of programs the CLI loads, which counts where it holds
+        a directory, ending in `/`, of programs the CLI loads, which counts if it holds
         anything.
-      keys: Where in it, as dotted key paths -- `hooks`, `mcpServers.*.command` -- `*` being
-        any one key of a table or item of a list. A key counts if it holds anything. Empty
-        for a file whose presence alone counts, and for a directory.
+      keys: Dotted key paths such as `hooks` and `mcpServers.*.command`, `*` matching any one
+        key of a table or item of a list. A value counts unless it is null, false, an empty
+        string, an empty table or an empty list. Empty for a file whose presence alone
+        counts, and for a directory.
     """
 
     path: str
