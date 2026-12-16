@@ -107,7 +107,7 @@ from .lines import (
     synced,
     taking,
 )
-from .replay import HEADER, framed, replayed
+from .replay import HEADER, framed, replayable, replayed
 from .spend import dollars, figures, spending, tallied
 
 if TYPE_CHECKING:
@@ -369,24 +369,49 @@ def ending(ran: Ran, *, going: bool) -> str:
     return RUNNING if going else ran.how or UNFINISHED
 
 
-def state(epic: Path, flow: str = "") -> dict[str, Any]:
+def state(epic: Path, flow: str = "", *, strict: bool = False) -> dict[str, Any]:
     """What a resumable flow kept in one run, as the run left it.
 
     Args:
       epic: The epic's directory.
       flow: Which flow's, by its canonical ref -- the last call of it the run made -- or ""
         for the flow the run was of.
+      strict: Whether a journal that cannot be read whole raises, as one not there of a run
+        whose flow keeps one from its start does, rather than being read as far as it can.
 
     Returns:
       What it kept, key by key, and nothing at all where that flow kept nothing or the run
       kept no journal.
+
+    Raises:
+      OSError: Where `strict`, for what it kept that cannot be told.
     """
     try:
-        records, _ = framed((epic / RESUME).read_bytes())
-    except OSError:
+        data = (epic / RESUME).read_bytes()
+    except FileNotFoundError:
+        if strict and _resumable(epic):
+            raise OSError(
+                errno.ENOENT, f"{epic.name} keeps no {RESUME}, which its flow keeps"
+            ) from None
         return {}
-    # Read as the engine reads it, but for what it would refuse: what is there is said.
-    past = replayed(records[1:] if records[:1] == [HEADER] else records)
+    except OSError:
+        if strict:
+            raise
+        return {}
+    if strict:
+        try:
+            past = replayable(data)
+        except ValueError as why:
+            raise OSError(
+                errno.EIO, f"{epic.name}'s {RESUME} cannot be read whole ({why})"
+            ) from why
+        if not framed(data)[0] and _resumable(epic):
+            # Kept from the first with its header: one with no line lost what it held.
+            raise OSError(errno.EIO, f"{epic.name}'s {RESUME} holds no line")
+    else:
+        records, _ = framed(data)
+        # Read as the engine reads it, but for what it would refuse: what is there is said.
+        past = replayed(records[1:] if records[:1] == [HEADER] else records)
     calls = list(past.calls.values())
     kept = (
         next((one for one in reversed(calls) if one.ref == flow), None)
@@ -396,6 +421,23 @@ def state(epic: Path, flow: str = "") -> dict[str, Any]:
         else None
     )
     return dict(kept.state) if kept is not None else {}
+
+
+def _resumable(epic: Path) -> bool:
+    """Whether an epic's record says its flow keeps a journal from its start.
+
+    Raises:
+      OSError: Where its record cannot be read: whether it does is not known.
+    """
+    from .lines import recorded
+
+    try:
+        events = recorded(journal(epic).read_bytes())
+    except ValueError as why:
+        raise OSError(
+            errno.EIO, f"{epic.name}'s record cannot be read ({why})"
+        ) from why
+    return bool(events and events[0].get("resumable"))
 
 
 class Epic:
@@ -1105,15 +1147,33 @@ def chats(workspace: Path | str | None = None) -> list[Path]:
       One directory per chat, ordered by the moment it began, which is what each is named.
     """
     kept = data() / "chats"
+    if workspace is not None:
+        return _holding(kept / _PLAIN.sub("-", str(Path(workspace).resolve())), CHATTED)
+    try:
+        everyone = list(kept.iterdir())
+    except OSError:
+        return []
+    found = [at for one in everyone for at in _holding(one, CHATTED)]
+    return sorted(found, key=lambda one: one.name)
+
+
+def _holding(kept: Path, record: str) -> list[Path]:
+    """The directories in one directory that hold a record of a name, by name.
+
+    One that cannot be looked at is passed over and the others are not: what lists them
+    reads as far as each can be read.
+    """
+    try:
+        entries = list(kept.iterdir())
+    except OSError:
+        return []
     found: list[Path] = []
-    with contextlib.suppress(OSError):
-        for under in (
-            [kept / _PLAIN.sub("-", str(Path(workspace).resolve()))]
-            if workspace is not None
-            else kept.iterdir()
-        ):
-            with contextlib.suppress(OSError):
-                found += (one for one in under.iterdir() if (one / CHATTED).is_file())
+    for one in entries:
+        try:
+            if (one / record).is_file():
+                found.append(one)
+        except OSError:
+            continue
     return sorted(found, key=lambda one: one.name)
 
 
@@ -1307,12 +1367,7 @@ def epics(workspace: Path | str | None = None) -> list[Path]:
     Returns:
       One directory per epic, which is empty where nothing has been run.
     """
-    try:
-        return sorted(
-            one for one in under(workspace).iterdir() if (one / JOURNAL).is_file()
-        )
-    except OSError:
-        return []
+    return _holding(under(workspace), JOURNAL)
 
 
 def every() -> list[Path]:
@@ -1321,13 +1376,11 @@ def every() -> list[Path]:
     Returns:
       One directory per epic, ordered by the moment it began, which is what each is named.
     """
-    found: list[Path] = []
-    with contextlib.suppress(OSError):
-        for workspace in (data() / "epics").iterdir():
-            with contextlib.suppress(OSError):
-                found += (
-                    one for one in workspace.iterdir() if (one / JOURNAL).is_file()
-                )
+    try:
+        workspaces = list((data() / "epics").iterdir())
+    except OSError:
+        return []
+    found = [one for kept in workspaces for one in _holding(kept, JOURNAL)]
     return sorted(found, key=lambda one: one.name)
 
 
@@ -1512,10 +1565,51 @@ def sessions(epic: Path) -> list[Session]:
       the run calls it, which flow it was opened in, and which conversation it was cut from
       where it was cut from one.
     """
+    return _opened(epic)[0]
+
+
+def _opened(epic: Path) -> tuple[list[Session], str]:
+    """Every session one epic opened, as :func:`sessions` reads them, and why not every one.
+
+    Every record of the epic is read whole: its own, and every one a flow it called wrote, as
+    the epic's directory lists them and as the records that called them name them.
+
+    Returns:
+      Those that could be read, and why the rest cannot be told: the epic's records that
+      cannot be listed, a record that cannot be read whole or does not begin as one, a called
+      flow's record that is not there, or a line saying a session was opened, or a flow
+      called, that is not one; "" for none.
+    """
     held: list[Session] = []
+    why_not: list[str] = []
+    own = journal(epic)
+    found = [own] if own.is_file(follow_symlinks=False) else []
+    if not found and own.exists():
+        why_not.append(f"{own.name} is no file of a record")
+    try:
+        names = sorted(one.name for one in epic.iterdir())
+    except OSError as why:
+        names = []
+        why_not.append(f"its records cannot be listed ({why.strerror or why})")
+    for name in names:
+        at = epic / name
+        if at != own and at.match(RECORDS):
+            if at.is_file(follow_symlinks=False):
+                found.append(at)
+            else:
+                why_not.append(f"{name} is no file of a record")
+    named: dict[str, str] = {}
     imported = (epic / MANIFEST).is_file(follow_symlinks=False)
-    for at in records(epic):
-        events = _events(at)
+    for at in found:
+        try:
+            events, whole = framed(at.read_bytes())
+        except OSError as why:
+            why_not.append(f"{at.name} cannot be read ({why.strerror or why})")
+            continue
+        if not whole:
+            why_not.append(f"{at.name} cannot be read whole")
+        if not events or events[0].get("event") != "began":
+            why_not.append(f"{at.name} does not begin as a record does")
         # Only the main journal is reopened here. Called flows belong to the original run.
         local_from = _here(events) if at.name in (JOURNAL, CHATTED) else 0
         if local_from:
@@ -1531,13 +1625,59 @@ def sessions(epic: Path) -> list[Session]:
             "",
         )
         for index, said in enumerate(events):
-            with contextlib.suppress(ValueError):
+            try:
+                _formed(said)
                 one = checked_event_paths(at, said, flow, imported=index < local_from)
-                if one is not None:
-                    held.append(one)
+            except ValueError as why:
+                why_not.append(f"a line of {at.name} is not one ({why})")
+                continue
+            if said.get("event") == "called" and isinstance(said.get("epic"), str):
+                named.setdefault(said["epic"], at.name)
+            if one is not None:
+                held.append(one)
+    there = {at.name for at in found}
+    why_not += [
+        f"{caller} names {record}, which is not there"
+        for record, caller in named.items()
+        if record not in there
+    ]
     # By when each was opened rather than by which record it is in: the records are one run,
     # and a run happened in one order.
-    return sorted(held, key=lambda one: one.at)
+    return sorted(held, key=lambda one: one.at), why_not[0] if why_not else ""
+
+
+#: The keys of a line saying a session was opened or a flow called that are text where they
+#: are written, as the epic record's schema states them.
+_TEXT = {
+    "opened": (
+        "agent",
+        "backend",
+        "provider",
+        "session",
+        "name",
+        "where",
+        "parent",
+        "harness",
+    ),
+    "called": ("flow", "task", "epic"),
+}
+
+
+def _formed(said: Mapping[str, Any]) -> None:
+    """Refuses a line saying a session was opened or a flow called that is not one.
+
+    Raises:
+      ValueError: For one with no time it was written at, or a key that is not text.
+    """
+    keys = _TEXT.get(str(said.get("event")))
+    if keys is None:
+        return
+    # ValueError, as every other line that is not one is refused with.
+    if not isinstance(said.get("at"), str):
+        raise ValueError(f"{said.get('event')} says no time it was written at")  # noqa: TRY004
+    for key in keys:
+        if key in said and not isinstance(said[key], str):
+            raise ValueError(f"{said.get('event')}.{key} is not text")
 
 
 def read(epic: Path, *, strict: bool = False) -> Ran | None:
@@ -1568,6 +1708,7 @@ def read(epic: Path, *, strict: bool = False) -> Ran | None:
     began = next((one for one in events if one.get("event") == "began"), None)
     if began is None:
         return None
+    opened_now, unread = _opened(epic)
     # An epic opened again -- a chat carried on -- has ended only once it has since.
     last = max(
         (at for at, one in enumerate(events) if one.get("event") == "reopened"),
@@ -1633,7 +1774,8 @@ def read(epic: Path, *, strict: bool = False) -> Ran | None:
         how=str(ended.get("how") or "") if ended else "",
         error=str(ended.get("error") or "") if ended else "",
         agents=tuple(agents),
-        sessions=tuple(sessions(epic)),
+        sessions=tuple(opened_now),
+        unread=unread,
         called=tuple(_calls(events)),
         resumable=bool(began.get("resumable")),
         ref=str(began.get("ref") or ""),

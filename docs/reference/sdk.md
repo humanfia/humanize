@@ -435,8 +435,8 @@ Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by nam
 
 | Method | Returns | What it does |
 | --- | --- | --- |
-| `all()` | list of `str` | Names of the epics in this workspace, oldest first. |
-| `every()` | list of `str` | Names of the epics in all workspaces the daemon holds. |
+| `all()` | list of `str` | Names of the epics in this workspace, oldest first, including any whose record cannot be read now (kept where this workspace's epics are): `read` raises `OSError` for those. Raises `Refused` (code 503) if the folder holding this workspace's epics cannot be listed, and `OSError` if the epics keep changing while they are listed or the daemon does not say which it cannot read. |
+| `every()` | list of `str` | Names of the epics in all workspaces the daemon holds, including any whose record cannot be read now. Raises `OSError` if the epics keep changing while they are listed or the daemon does not say which it cannot read. |
 | `read(epic)` | `Ran` or `None` | The epic's record, or `None` if no epic has that name. |
 | `ending(epic)` | `str` | `done`, `failed`, `stopped`, `running`, or `unfinished` if abandoned. |
 | `going(epic)` | `bool` | Whether the epic may still be running in any process: `liveness` is not `stopped`. |
@@ -449,14 +449,14 @@ Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by nam
 | `barred(epic)` | `str` | Why the epic cannot be resumed now, or `""`, which it also is for an epic that saved no progress. |
 | `line(epic)` | list of `str` | The epics of its line, oldest first, each resumed by the next: the last is the one to resume. |
 | `foreign(epic)` | `str` | Reason an imported run cannot be resumed here, or `""`. |
-| `state(epic)` | `dict` | Saved `ctx.state` of the epic's own flow. |
+| `state(epic)` | `dict` | Saved `ctx.state` of the epic's own flow, `{}` for none. Raises `OSError` if it cannot be told: the journal cannot be read whole, or is missing for a flow that keeps one. |
 | `traced(epic, *, output=None, start=None, end=None)` | `(Path, dict)` | Gathers a Chrome trace of the run and returns its path and content. Written to `output` if given; otherwise the daemon writes it into the epic's `traces/` directory and the path is on the daemon's machine. |
 | `transcripts(epic)` | list of `dict` | Transcripts for each session (`key`, `agent`, `actions`). Slow; writes nothing. |
 | `timeline(epic)` | `Timeline` | Exomyth timeline: `document`, and `span(id)` for one span whole. Writes nothing. |
 | `bundled(epic, *, output)` | `(Path, dict)` | Writes a `.hmzepic` archive with credentials redacted to `output`: a file, or a directory that exists or ends in a separator. Returns the archive path and manifest. |
 | `imported(archive)` | `str` | Sends a `.hmzepic` archive to the daemon, which imports it into its original workspace. Returns the epic's name. Raises `Refused` if invalid (400) or already present (409). |
 
-`Ran` has `at` (the epic's directory on the daemon's machine), `name`, `flow`, `task`, `workspace`, `began`, `ended`, `how`, `agents`, `sessions`, `called`, `resumable`, `ref`, `envs`, `params`, `budget`, `picked_up`, `profile_flow`, `profile_environment`, `spent`, `backup`, `backed`, `error` (the exception class of `hmz.flows` it ended with, or `""`) and `spent_before` (what its line spent before it, in US dollars: `0.0` for an epic that resumed none, `None` for one that resumed one without counting it). `ended`, `how` and `error` are `""` while the epic runs.
+`Ran` has `at` (the epic's directory on the daemon's machine), `name`, `flow`, `task`, `workspace`, `began`, `ended`, `how`, `agents`, `sessions`, `called`, `resumable`, `ref`, `envs`, `params`, `budget`, `picked_up`, `profile_flow`, `profile_environment`, `spent`, `backup`, `backed`, `error` (the exception class of `hmz.flows` it ended with, or `""`), `spent_before` (what its line spent before it, in US dollars: `0.0` for an epic that resumed none, `None` for one that resumed one without counting it) and `unread` (why not every session it opened can be read, such as a record that cannot be read whole, or a daemon that does not say, or `""`; `sessions` then holds only those that could be read). `ended`, `how` and `error` are `""` while the epic runs.
 
 See [Trace formats](/reference/tracing) and [Export and import a run](/user/export).
 
@@ -563,7 +563,7 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `Graph` | `start`, `nodes`; methods `node(id)`, `names()`, `chained()` |
 | `Node` | `id`, `use`, `balance`, `among`, `spread`, `on` |
 | `Policy`, `Strategy` | `name`, `about` |
-| `Ran` | `at`, `flow`, `task`, `workspace`, `began`, `ended`, `how`, `agents`, `sessions`, `called`, `resumable`, `ref`, `envs`, `used`, `params`, `budget`, `picked_up`, `reopened`, `profile_flow`, `profile_environment`, `spent`, `backup`, `backed`, `kind`, `prefer`, `permission`, `title`, `archived`, `workdir`, `env`, `forked`, `adopted`, `updated`, `error`, `spent_before`; properties `name`, `chat` |
+| `Ran` | `at`, `flow`, `task`, `workspace`, `began`, `ended`, `how`, `agents`, `sessions`, `called`, `resumable`, `ref`, `envs`, `used`, `params`, `budget`, `picked_up`, `reopened`, `profile_flow`, `profile_environment`, `spent`, `backup`, `backed`, `kind`, `prefer`, `permission`, `title`, `archived`, `workdir`, `env`, `forked`, `adopted`, `updated`, `error`, `spent_before`, `unread`; properties `name`, `chat` |
 | `Drove` | `agent`, `backend`, `model`, `effort`, `provider`, `name`; property `spec` |
 | `Called` | `flow`, `task`, `record`, `began`, `ended`, `how`, `calls` |
 | `Session` | `agent`, `backend`, `provider`, `ident`, `name`, `at`, `flow`, `parent`, `record`, `where`, `harness` |

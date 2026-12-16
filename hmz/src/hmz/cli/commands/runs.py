@@ -298,6 +298,11 @@ _ROW: Final = (
         "object",
         "the last backup to each target, by target name, each with `at`, `ok`, `error` and `why`",
     ),
+    (
+        "error",
+        "string",
+        "the exception class of `hmz.flows` the epic ended with, or an empty string",
+    ),
 )
 
 #: What one epic read back says of itself that a row of a listing does not, or says otherwise.
@@ -487,6 +492,16 @@ COMMANDS = (
                         "list",
                         "the tree of flows the epic called, each with `flow`, `task`, `began`, "
                         "`ended`, `how` and `calls`",
+                    ),
+                    Field(
+                        "state",
+                        "object|null",
+                        "what the epic's own flow kept, or null where that cannot be read",
+                    ),
+                    Field(
+                        "unread",
+                        "string",
+                        "why not every session of the epic can be read, or an empty string",
                     ),
                 ),
                 methods=("runs.get",),

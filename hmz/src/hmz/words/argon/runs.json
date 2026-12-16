@@ -161,6 +161,11 @@
    "text": "the last backup to each target, by target name, each with `at`, `ok`, `error` and `why`"
   },
   {
+   "wants": "field `error` of `hmz runs list --json` and `hmz runs show --json`: the exception class of `hmz.flows` the epic ended with, or an empty string; keep the backticks",
+   "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
+   "text": "the exception class of `hmz.flows` the epic ended with, or an empty string"
+  },
+  {
    "wants": "field `total` of `hmz runs list --json`: how many epics match the filters",
    "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
    "text": "how many epics match the filters"
@@ -310,6 +315,16 @@
    "wants": "field `calls` of `hmz runs show --json`: the tree of flows the epic called, each with `flow`, `task`, `began`, `ended`, `how` and `calls`; keep the backticks",
    "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
    "text": "the tree of flows the epic called, each with `flow`, `task`, `began`, `ended`, `how` and `calls`"
+  },
+  {
+   "wants": "field `state` of `hmz runs show --json`: what the epic's own flow kept, or null where that cannot be read",
+   "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
+   "text": "what the epic's own flow kept, or null where that cannot be read"
+  },
+  {
+   "wants": "field `unread` of `hmz runs show --json`: why not every session of the epic can be read, or an empty string",
+   "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
+   "text": "why not every session of the epic can be read, or an empty string"
   },
   {
    "wants": "summary of `hmz runs trace NAME`: print what each session of an epic said and did, in order",

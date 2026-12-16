@@ -1040,6 +1040,47 @@ def test_a_called_flow_is_written_in_a_record_of_its_own(workspace: Path) -> Non
     assert _lines(deeper.journal)[0]["under"] == inner.record
 
 
+def test_what_cannot_be_read_whole_of_an_epic_is_said_never_read_as_nothing(
+    workspace: Path,
+) -> None:
+    with Epic("outer", "t", workspace, resumable=True) as one:
+        one.session("helper", "codex", "", "s1")
+        inner = one.called("inner", "a part")
+        inner.session("helper", "codex", "", "s2")
+        inner.ended()
+        _journal(one.resume, *SAVED, {"t": "set", "id": 1, "key": "k", "value": 1})
+    read = epic.read(one.path, strict=True)
+    assert read is not None
+    assert (read.unread, len(read.sessions)) == ("", 2)
+    assert epic.state(one.path, strict=True) == {"k": 1}
+
+    # A called flow's record torn in the middle: its sessions are not known.
+    with inner.journal.open("a") as torn:
+        torn.write("not a line\n")
+    read = epic.read(one.path, strict=True)
+    assert read is not None
+    assert inner.record in read.unread
+    # A journal torn in the middle, and one that is not there, keep what cannot be told.
+    with one.resume.open("a") as torn:
+        torn.write("not a line\n")
+    with pytest.raises(OSError, match="cannot be read whole"):
+        epic.state(one.path, strict=True)
+    one.resume.unlink()
+    with pytest.raises(OSError, match="keeps no"):
+        epic.state(one.path, strict=True)
+    assert epic.state(one.path) == {}
+    # A flow that keeps no journal kept nothing.
+    with Epic("f", "t", workspace) as plain:
+        pass
+    assert epic.state(plain.path, strict=True) == {}
+    # Its own record reached through a link is no record's file: not read as one.
+    (plain.path / JOURNAL).rename(workspace / "elsewhere.jsonl")
+    (plain.path / JOURNAL).symlink_to(workspace / "elsewhere.jsonl")
+    read = epic.read(plain.path, strict=True)
+    assert read is not None
+    assert "no file of a record" in read.unread
+
+
 def test_a_called_flow_stopped_says_so_whatever_raised(workspace: Path) -> None:
     with Epic("outer", "t", workspace) as one:
         inner = one.called("inner")
