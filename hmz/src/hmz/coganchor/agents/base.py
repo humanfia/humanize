@@ -2548,8 +2548,17 @@ class AgentBase(ABC):
         CLI's own sessions all live under that name, and a turn given a near-empty directory
         instead is a turn whose commands behave nothing like the target's -- and whose next
         turn cannot resume the conversation this one opened, the transcript having gone with
-        the directory. So those are left where they are and the account is carried by what can
-        carry it.
+        the directory. So those are left where they are.
+
+        An account that sets no variables is refused in two cases: it keeps a credential under
+        a root that is not projected (the third, or a home no variable names outright), even
+        where its other roots are; or it keeps files, and none of them is under a projected
+        root. A credential is what :meth:`~hmz.coganchor.backends.Profile.credentials` names --
+        a file at one of those paths, or one inside a directory one of them names -- and a lock
+        or any other file beside them is not one. A file that
+        :attr:`~hmz.coganchor.backends.Profile.outside` places under `~` only while the home is
+        not moved, such as Claude Code's `~/.claude.json`, does not count when the turn
+        projects that home, inside which the profile places it instead.
 
         Args:
           provider: Which account the turn runs as, or None for the one this machine is signed
@@ -2561,10 +2570,9 @@ class AgentBase(ABC):
           which is every key and every gateway, and which is why most turns project nothing.
 
         Raises:
-          ValueError: If this account keeps a credential that cannot cross and has no other
-            way of reaching the turn. Refused rather than skipped: the CLI would then read the
-            one file left on the target, which is a turn taken as whoever that machine is
-            signed in as -- the one failure this must not have.
+          ValueError: In either of the two cases above. Raised as the turn's command is built,
+            so the CLI never starts on the target under such an account; placing the turn may
+            already have asked the target things, such as whether the CLI is installed there.
         """
         from hmz.coganchor import providers
         from hmz.coganchor.backends import named
@@ -2574,36 +2582,49 @@ class AgentBase(ABC):
         profile = named(self.backend)
         if profile is None:
             return ()
-        held: list[tuple[str, str]] = []
-        stranded: list[str] = []
-        for under, variable in (
+        root = providers.at(provider)
+        moves = {
             # Where the backend keeps its own state, which its own variable moves -- but only
             # where that variable names the directory outright: one that names a parent with
             # the backend's directory inside it would land these a level out of place.
-            ("home", "" if profile.home_in else profile.home_var),
+            "home": "" if profile.home_in else profile.home_var,
             # Where every program that follows it keeps its configuration, which is a
             # directory of the backend's inside a directory one variable moves.
-            ("config", "XDG_CONFIG_HOME"),
+            "config": "XDG_CONFIG_HOME",
             # And the user's own home, which nothing but `HOME` moves -- see above.
-            ("user", ""),
-        ):
-            root = providers.at(provider) / under
-            if not any(path.is_file() for path in root.rglob("*")):
-                continue
-            if variable:
-                held.append((variable, str(root)))
-            else:
-                stranded.append(str(root))
-        if stranded and not held and not provider.env:
-            raise ValueError(
-                f"{self.backend}: the {provider.name} account is kept only in "
-                f"{', '.join(stranded)}, which nothing can point a CLI "
-                "on another machine at without replacing its home -- so a turn driven there "
-                "would be taken as whatever account that machine is signed into"
+            "user": "",
+        }
+        filled = [
+            under
+            for under in moves
+            if any(path.is_file() for path in (root / under).rglob("*"))
+        ]
+        held = tuple((moves[one], str(root / one)) for one in filled if moves[one])
+        left = [str(root / one) for one in filled if not moves[one]]
+        # Placed inside the home projected above, as the profile says: see above.
+        inside = (
+            {f"user/{beside}" for _, beside in profile.outside}
+            if profile.home_var in dict(held)
+            else set[str]()
+        )
+        stranded = [
+            str(root / name)
+            for _, name in profile.credentials()
+            if not moves[name.partition("/")[0]]
+            and name not in inside
+            and (
+                (root / name).is_file()
+                or any(path.is_file() for path in (root / name).rglob("*"))
             )
-        # Where some of it is stranded and the rest is held, the turn still runs as this
-        # account, which is what the variables and the projected roots are carrying.
-        return tuple(held)
+        ]
+        if not provider.env and (stranded or (left and not held)):
+            raise ValueError(
+                f"{self.backend}: not started on another machine under the {provider.name} "
+                f"account: Humanize does not carry {', '.join(stranded or left)} to that "
+                "machine; the runtimes guide says when an account made with the `key` sign-in "
+                "method can be used instead"
+            )
+        return held
 
     @property
     def sessions(self) -> list[SessionBase]:
