@@ -6,8 +6,10 @@
 # of it laid out as it; {workspace} the directory a session works in, {workspace:above} each
 # directory above it, {agy:entry} a path an entry of agy's skills.json or plugins.json names,
 # {opencode:env} each {env:<name>} opencode's configuration names, {dsh:runtime} the runtime the
-# DeepSeek Harness SDK bundles, {settings:acp} the command of a CLI added by hand, and
-# {account:provider} the endpoint a litellm account names.
+# DeepSeek Harness SDK bundles, {settings:acp} the command of a CLI added by hand,
+# {account:provider} the endpoint a litellm account names, and {sdk:original-tmpdir} the
+# temporary directory of a program running an SDK's private daemon, as it was before that
+# daemon moved TMPDIR.
 # These are the effects of hmz.harnessdrivers: the interface a harness driver implements, the
 # engine re-exports it is written with, and every harness hmz ships, each a built-in harness
 # driver under hmz/src/hmz/harnessdrivers/builtin/<id>/ -- each line of theirs annotated with the
@@ -60,22 +62,27 @@ filesystem:
   write:
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: what each writes for its CLI to load, among what is given its agent's CLI in the machine directory -- devin's isolated --config file per fenced agent, dsh's runtime patch and the skills beside it, and pi's extension registering the flow's callbacks
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**  # the same, where the machine directory is there
-    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/given/**  # the same, in the machine directory of an SDK's private daemon
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/given/**  # the same, in the machine directory of an SDK's private daemon
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/given/**"
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/**  # used by hmz's built-in agy, codex, cursor-agent, grok, kimi, mcode, pi and qwen drivers: what each merges into a virtual home this machine builds, in its agent's directory of homes in the machine directory -- agy's agents/, codex's rules/, the copies of cursor-agent's, kimi's and mcode's mcp.json, grok's config.toml, pi's models.json and qwen's settings.json, and mcode's runtime state (v2/) made the home's own, its migrations and the session a turn carries on copied in
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/**  # the same, where the machine directory is there
-    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/**  # the same, in the machine directory of an SDK's private daemon
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/hmz.*/**  # the same, in the machine directory of an SDK's private daemon
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/**"
   create:
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**
-    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/given/**
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/given/**
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/given/**"
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/**  # used by hmz's built-in agy, codex, cursor-agent, grok, kimi, mcode, pi and qwen drivers: the same
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/**
-    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/**
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/hmz.*/**
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/**"
     - "{harness:home}/v2/sqlite/"  # used by hmz's built-in mcode driver: where its databases are, made where the virtual home's v2 link led (the real home, or where an epic keeps its sessions) before that link is replaced, so a first turn's land there
   delete:
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same, pi's and dsh's removed with their session and devin's with its agent
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**
-    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/given/**
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/given/**
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/given/**"
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/agents  # used by hmz's built-in agy driver: the link to the user's agents, replaced by a directory of the virtual home's own
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/rules  # used by hmz's built-in codex driver: the link to the user's rules, replaced by a directory of the virtual home's own
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/mcp.json  # used by hmz's built-in cursor-agent driver: the copy of the user's, unlinked before the merged one is written in its place
@@ -86,11 +93,16 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/mcp.json
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2/migration/migration.lock*
-    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/agents
-    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/rules
-    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/mcp.json
-    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/v2
-    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/v2/migration/migration.lock*
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/hmz.*/agents
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/hmz.*/rules
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/hmz.*/mcp.json
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/hmz.*/v2
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/hmz.*/v2/migration/migration.lock*
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/agents"
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/rules"
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/mcp.json"
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/v2"
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/v2/migration/migration.lock*"
   tmpdir: true  # used by hmz's built-in agy driver: its ~hmz.* callback plugins, removed with the session
 
 network:

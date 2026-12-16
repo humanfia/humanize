@@ -213,11 +213,14 @@ def scratch(at: str | os.PathLike[str] | None = None) -> pathlib.Path:
     """Makes a directory of the calling process's alone: `hmz.XXXXXXXX`, mode 0700.
 
     Args:
-      at: The directory it is made in, or None for the temporary directory.
+      at: The directory it is made in -- made, of mode 0700, where it is not there yet -- or
+        None for the temporary directory.
 
     Returns:
       The directory, which its maker removes.
     """
+    if at is not None:
+        pathlib.Path(at).mkdir(mode=0o700, parents=True, exist_ok=True)
     return pathlib.Path(tempfile.mkdtemp(prefix=f"{_OURS}.", dir=at))
 
 

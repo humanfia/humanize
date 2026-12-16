@@ -5,7 +5,8 @@
 # passes or names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # A private daemon runs in the calling process with the effects of prot/daemon/effects.yaml,
-# its home and machine directory under ${TMPDIR}/hmz.*.
+# its home in sdk/hmz.* of the cache directory, its machine directory in sdk/hmz.* of the
+# machine directory, and its temporary directory under ${TMPDIR}/hmz.*.
 version: 1
 unit: sdk
 
@@ -20,12 +21,14 @@ filesystem:
     - "{arg:archive}"  # a .hmzepic to import
     - "{flow:dir}/**"  # its hmz.toml, and a flow `hmz.sdk.fakes.run_fake` loads in the calling process
     - ${XDG_CACHE_HOME}/hmz/archives/**
+    - ${XDG_DATA_HOME}/hmz/flows/  # whether the user's flows are there, for a private daemon's home to link them
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `workspaces`, under its lock
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
     - ${TMPDIR}/hmz-{uid}/daemon.log
     - "{arg:destination}"  # what a member is told to write, as the `output` of `Epics.bundled` and `Epics.traced`
     - ${XDG_CACHE_HOME}/hmz/archives/**  # a flow archive run_fake loads, unpacked by its SHA-256
+    - ${XDG_CACHE_HOME}/hmz/sdk/hmz.*/config/settings.toml  # a private daemon's copy of the settings file
   create:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_DATA_HOME}/hmz/
@@ -34,12 +37,24 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
-    - ${TMPDIR}/hmz.*/  # a private daemon's home and machine directory
+    - ${XDG_CACHE_HOME}/hmz/sdk/
+    - ${XDG_CACHE_HOME}/hmz/sdk/hmz.*/  # a private daemon's home
+    - ${XDG_CACHE_HOME}/hmz/sdk/hmz.*/{config,data,state,cache}/
+    - ${XDG_CACHE_HOME}/hmz/sdk/hmz.*/config/settings.toml  # its copy of the settings file
+    - ${XDG_CACHE_HOME}/hmz/sdk/hmz.*/data/flows  # a link to the user's flows, where they are
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/
+    - ${TMPDIR}/hmz-{uid}/sdk/
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/  # a private daemon's machine directory
+    - ${TMPDIR}/hmz-{uid}/sdk/hmz.*/
+    - ${TMPDIR}/hmz.*/  # a private daemon's temporary directory
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
     - "{arg:destination}/"  # the directories an `output` of `Epics.bundled` or `Epics.traced` is in
     - ${XDG_CACHE_HOME}/hmz/
     - ${XDG_CACHE_HOME}/hmz/archives/**
   delete:
+    - ${XDG_CACHE_HOME}/hmz/sdk/hmz.*/  # a private daemon's home, machine and temporary directory, with everything in them, as the last private daemon closes or where one could not be made whole
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/
+    - ${TMPDIR}/hmz-{uid}/sdk/hmz.*/
     - ${TMPDIR}/hmz.*/
     - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
     - /tmp/*/

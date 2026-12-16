@@ -80,8 +80,65 @@ def test_the_machine_directory_is_hmz_in_the_runtime_directory_or_the_temporary_
 
 
 def test_a_scratch_directory_is_hmz_dot_something_and_private(tmp_path: Path) -> None:
-    made = hmz.places.scratch(tmp_path)
+    made = hmz.places.scratch(tmp_path / "kind")
 
-    assert made.parent == tmp_path
+    assert made.parent == tmp_path / "kind"
     assert made.name.startswith("hmz.")
-    assert made.stat().st_mode & 0o777 == 0o700
+    for one in (made, made.parent):
+        assert one.stat().st_mode & 0o777 == 0o700
+
+
+def test_where_a_private_daemon_keeps_its_home_and_its_machine_directory() -> None:
+    # Its home in `sdk/` of the user's cache directory, its machine directory in `sdk/` of the
+    # user's machine directory, its temporary directory where the process's own is, and the
+    # user's machine directory among what its fences keep out; nothing of it is left once it
+    # closes.
+    import tempfile
+
+    from hmz.sdk.private import Fakes
+
+    cache, mine = hmz.places.cache(), hmz.places.machine()
+    temporary = Path(tempfile.gettempdir())
+    fakes = Fakes()
+    client = fakes.client()
+    try:
+        home = hmz.places.config().parent
+        machine = hmz.places.machine()
+        held = Path(tempfile.gettempdir())
+        roots = set(hmz.places.private_roots())
+
+        assert home.parent == cache / "sdk"
+        assert machine.parent == mine / "sdk"
+        assert held.parent == temporary
+        assert {
+            ("config", home / "config"),
+            ("machine", machine),
+            ("machine", mine),
+        } <= roots
+    finally:
+        client.close()
+        fakes.close()
+    assert not any(one.exists() for one in (home, machine, held))
+    assert hmz.places.machine() == mine
+
+
+def test_a_private_daemon_not_placed_leaves_nothing_and_the_next_is() -> None:
+    from hmz.sdk.private import Fakes
+
+    config, cache, mine = hmz.places.config(), hmz.places.cache(), hmz.places.machine()
+    # In the way of its machine directory, which is made once its home is.
+    (mine / "sdk").touch()
+    with pytest.raises(FileExistsError):
+        Fakes().client()
+    assert list((cache / "sdk").iterdir()) == []
+    assert hmz.places.config() == config
+
+    (mine / "sdk").unlink()
+    fakes = Fakes()
+    client = fakes.client()
+    try:
+        assert hmz.places.config().parent.parent == cache / "sdk"
+        assert hmz.places.machine().parent == mine / "sdk"
+    finally:
+        client.close()
+        fakes.close()
