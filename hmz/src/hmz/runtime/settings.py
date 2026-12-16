@@ -38,7 +38,7 @@ from hmz.runtime.kept import Runs, read_back, written
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-__all__ = ["POLICIES", "Settings", "Target"]
+__all__ = ["POLICIES", "TARGET_NAMED", "Settings", "Target"]
 
 #: When an epic is backed up to a target without anybody asking: as each of its sessions
 #: closes, every `every` minutes while it runs, and once it has ended. None of them is
@@ -46,7 +46,7 @@ __all__ = ["POLICIES", "Settings", "Target"]
 POLICIES = ("session", "interval", "end")
 
 #: What a backup target may be called: one short word, since it is a directory and a flag.
-_NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
+TARGET_NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 
 #: Where the file says how it spells an environment, which every write writes: see
 #: :data:`hmz.coganchor.machines.store.SPELLING`.
@@ -687,7 +687,7 @@ def _target(raw: object) -> Target:
     """
     said = _mapping(raw)
     name = str(said.get("name") or "")
-    if not _NAMED.fullmatch(name):
+    if not TARGET_NAMED.fullmatch(name):
         raise ValueError(f"a backup target is named by one short word, not {name!r}")
     url = str(said.get("url") or "").strip()
     if not url:

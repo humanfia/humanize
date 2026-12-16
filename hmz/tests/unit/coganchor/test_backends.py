@@ -742,6 +742,7 @@ def test_speaking_fixes_a_mistyped_key_and_a_lone_host_in_the_file(
             {"command": "my-agent --acp"},
             r"command must be a list, such as \['my-agent', '--acp'\]",
         ),
+        ({"command": "my-agent 'unclosed"}, r"command must be a list(;|$)"),
         ({"command": []}, "command must be a non-empty list"),
         ({"hosts": ["api.mine"]}, "command must be a non-empty list"),
         ({"command": ["my-agent"], "notes": "x"}, "unknown key 'notes'"),

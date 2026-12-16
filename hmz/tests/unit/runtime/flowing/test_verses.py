@@ -25,7 +25,6 @@ from hmz.runtime.flowing.verses import (
     named,
     nearest,
     origin,
-    pathed,
     problem,
     remove,
     skipped,
@@ -91,14 +90,6 @@ def _named(name: str) -> Flowverse:
 
 
 # ------------------------------------------------------------------------------ names
-
-
-@pytest.mark.parametrize(
-    ("said", "expected"),
-    [("./x", True), ("/x", True), ("~/x", True), ("x", False), ("@local/x", False)],
-)
-def test_pathed_tells_a_path_from_a_name(said: str, *, expected: bool) -> None:
-    assert pathed(said) is expected
 
 
 def test_spelled_keeps_a_relative_path_a_path() -> None:

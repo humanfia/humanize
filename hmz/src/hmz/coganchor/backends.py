@@ -68,6 +68,7 @@ __all__ = [
     "installing",
     "journalled",
     "named",
+    "names",
     "profiles",
     "program",
     "reachable",
@@ -519,7 +520,11 @@ def _fault(entry: object) -> str | None:
         return f"unknown key {unknown[0]!r}; expected command, hosts and state"
     argv = said.get("command")
     if isinstance(argv, str):
-        return f"command must be a list, such as {shlex.split(argv)!r}"
+        try:
+            return f"command must be a list, such as {shlex.split(argv)!r}"
+        except ValueError:
+            # A quote left open or a backslash at the end: no list to suggest it as.
+            return "command must be a list"
     if not isinstance(argv, list) or not argv:
         return "command must be a non-empty list"
     for key in ("hosts", "state"):
@@ -912,6 +917,30 @@ def named(backend: str) -> Profile | None:
       Its profile, or None for a name no backend answers to.
     """
     return next((one for one in profiles() if backend in one.aliases), None)
+
+
+def names(word: str) -> bool:
+    """Whether a word is a backend's name or one of its aliases, read without writing anything.
+
+    What :func:`named` finds, but with the CLIs somebody added read as the file holds them,
+    never mended as :func:`speaking` mends them: whether a word is a harness's is asked where
+    nothing may be written, as where a saved agent is read back or a request is checked.
+
+    Args:
+      word: The word.
+    """
+    from hmz import settings
+
+    if any(word in one.aliases for one in harnesses()):
+        return True
+    added = settings.read().get(_SPOKEN)
+    if not isinstance(added, dict) or word not in added:
+        return False
+    # Read as :func:`speaking` reads it, mended in a copy no one writes: an entry that is
+    # still no added CLI is no backend.
+    held = copy.deepcopy(cast("dict[str, object]", added))
+    _mend(held)
+    return _fault(held[word]) is None
 
 
 #: The endings of the variables, among a backend's `ambient`, whose value says where it goes:

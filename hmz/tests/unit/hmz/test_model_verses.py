@@ -12,6 +12,8 @@ from hmz.model.verses import (
     OFFICIAL,
     USER,
     called,
+    pathed,
+    placed,
     plain,
     renamed,
     split,
@@ -24,6 +26,33 @@ THERE = (OFFICIAL, LOCAL, USER, "theirs")
 
 def test_your_own_places_are_listed_nearest_first() -> None:
     assert MINE == (LOCAL, USER)
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [("./x", True), ("/x", True), ("~/x", True), ("x", False), ("@local/x", False)],
+)
+def test_pathed_tells_a_path_from_a_name(said: str, *, expected: bool) -> None:
+    assert pathed(said) is expected
+
+
+@pytest.mark.parametrize(
+    ("flow", "expected"),
+    [
+        ("./review:main", True),
+        ("~/flows/review", True),
+        ("git+https://example.org/flows", True),
+        ("https://example.org/flows#review", True),
+        ("goal", False),
+        ("review:main", False),
+        ("@local/review:main", False),
+        ("flows/review", False),
+    ],
+)
+def test_placed_tells_a_flow_given_by_where_it_is_from_one_offered(
+    flow: str, *, expected: bool
+) -> None:
+    assert placed(flow) is expected
 
 
 @pytest.mark.parametrize(
