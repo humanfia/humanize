@@ -200,6 +200,7 @@ hmz workspaces complete '~/co'   # complete a partly typed path
 ## Good to know
 
 - Listing flows reads their manifests. Showing, checking or running a flow can import its Python code. Use flows only from sources you trust.
+- Never add a repository that a sandboxed agent can write as a flowverse, or install a flow from one: with a git that lacks the fix for CVE-2024-32004, cloning it can run commands the repository names. See [Security](/user/security#good-to-know).
 - Fetching updates the list of available versions without changing your installed flows, and overwrites any local changes in the clone of a git flowverse.
 - You cannot uninstall a flow while another installed flow depends on it. Uninstall the dependent flow first.
 - In the app and from `hmz flowverses`, installing, switching, uninstalling and removing a flowverse are refused while an epic is running on the machine: `An epic is running: flows change once none is.`
