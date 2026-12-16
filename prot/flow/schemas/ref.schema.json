@@ -19,7 +19,7 @@
       "properties": {
         "of": {
           "enum": ["flow", "flowverse", "env-driver", "harness-driver"],
-          "description": "The type of what it stands for. A ref to a flowverse is taken in a directory of the user's own flows (.hmz/flows of a workspace, or the user's); a ref to a flow or to an env driver inside a flowverse's flows; a ref to a harness driver where hmz harness-drivers install is given it, flowverses listing no harness drivers yet."
+          "description": "The type of what it stands for. A ref to a flowverse is taken in a directory of the user's own flows (.hmz/flows of a workspace, or the user's); a ref to a flow or to an env driver inside a flowverse's flows; a ref to a harness driver where hmz driver harness install is given it, flowverses listing no harness drivers yet."
         },
         "url": {
           "type": "string",

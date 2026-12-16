@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://humanfia.ai/hmz/cli/exec-event.schema.json",
-  "title": "hmz exec --json event",
-  "description": "One line of the NDJSON stream hmz exec --json writes: one object per event of the epic.",
+  "$id": "https://humanfia.ai/hmz/cli/run-event.schema.json",
+  "title": "hmz run --json event",
+  "description": "One line of the NDJSON stream hmz run --json writes: one object per event of the epic.",
   "type": "object",
   "required": ["at", "agent", "cli", "model", "session", "kind", "text", "whose", "tokens", "spent"],
   "additionalProperties": false,

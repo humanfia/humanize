@@ -1,18 +1,18 @@
-hmz-skills(1)
+hmz-skill(1)
 
 # NAME
 
-hmz-skills - install, list and remove the hmz skill for using the CLI
+hmz-skill - install, list and remove the hmz skill for using the CLI
 
 # SYNOPSIS
 
-*hmz skills add* [*--for* _HARNESS_]... [*--dir* _PATH_]
+*hmz skill add* [*--for* _HARNESS_]... [*--dir* _PATH_]
 
-*hmz skills list* [*--for* _HARNESS_]... [*--dir* _PATH_]
+*hmz skill list* [*--for* _HARNESS_]... [*--dir* _PATH_]
 
-*hmz skills remove* [*--for* _HARNESS_]... [*--dir* _PATH_] [*-y*]
+*hmz skill rm* [*--for* _HARNESS_]... [*--dir* _PATH_] [*-y*]
 
-*hmz skills show*
+*hmz skill show*
 
 Every form also takes *--json* and *--no-color*.
 
@@ -20,7 +20,7 @@ Every form also takes *--json* and *--no-color*.
 
 A group of declared commands (see *hmz*(1)) that are local: they ask no daemon
 to do anything, take no *--daemon*, never exit 3, and read and write only the
-files of the user running them. *add*, *list* and *remove* ask this machine's
+files of the user running them. *add*, *list* and *rm* ask this machine's
 daemon, starting it where none runs, where each harness loads skills from
 (*harnesses.skills*), unless the line gives *--dir* and no *--for*. A file that
 cannot be read or written is a refusal, and so is a daemon not reached; under
@@ -29,8 +29,9 @@ cannot be read or written is a refusal, and so is a daemon not reached; under
 The hmz skill is a directory *hmz* holding *SKILL.md*, and *reference.md* where
 *SKILL.md* would be longer than 500 lines. *SKILL.md* begins with YAML front
 matter holding *name* (*hmz*), *description*, and *metadata* with *written-by*
-(*hmz skills add*) and *hmz-version*. A skill whose *written-by* is not
-*hmz skills add* is foreign, and no command changes it.
+(*hmz skills add*, the mark every release writes, so that a skill an earlier
+release wrote stays hmz's own) and *hmz-version*. A skill whose *written-by*
+is not *hmz skills add* is foreign, and no command changes it.
 
 The places of a line are the skills directory of each harness *--for* names and
 the directory *--dir* gives.
@@ -47,7 +48,7 @@ the directory *--dir* gives.
 	Without a place, every harness's skills directory, then every other
 	directory a harness loads skills from that holds a skill *hmz*.
 
-*remove*
+*rm*
 	Removes hmz's own skill from each place, asking for each without *--yes*;
 	where nobody can be asked, refused and nothing removed. A foreign skill in a
 	place the line names is refused; elsewhere passed over.
@@ -58,16 +59,16 @@ the directory *--dir* gives.
 # OPTIONS
 
 *--for* _HARNESS_
-	*add*, *list*, *remove*: a harness, by any name *-a* of *hmz exec*(1) takes.
+	*add*, *list*, *rm*: a harness, by any name *-a* of *hmz-run*(1) takes.
 	Repeatable. An unknown harness, or one with no skills directory, is
 	refused.
 
 *--dir* _PATH_
-	*add*, *list*, *remove*: a skills directory, *~* expanded, relative to the
+	*add*, *list*, *rm*: a skills directory, *~* expanded, relative to the
 	current directory; empty is a usage error.
 
 *-y*, *--yes*
-	*remove*: do not ask.
+	*rm*: do not ask.
 
 *--json*, *--no-color*
 	As every declared command takes them (see *hmz*(1)).
@@ -77,7 +78,7 @@ the directory *--dir* gives.
 
 # EXIT STATUS
 
-*0* done; *remove* also where there was nothing to remove or nothing was
+*0* done; *rm* also where there was nothing to remove or nothing was
 answered yes; *1* refused; *2* usage error; *130* interrupted.
 
 # ENVIRONMENT
@@ -90,7 +91,7 @@ answered yes; *1* refused; *2* usage error; *130* interrupted.
 # FILES
 
 _SKILLS_/hmz/SKILL.md, _SKILLS_/hmz/reference.md
-	Written by *add*, read by *list*, removed by *remove*.
+	Written by *add*, read by *list*, removed by *rm*.
 
 _MDIR_/daemon.sock
 	The socket of this machine's daemon.
@@ -98,7 +99,7 @@ _MDIR_/daemon.sock
 # EXAMPLES
 
 ```
-hmz skills add --for claude
-hmz skills list
-hmz skills remove --dir ~/.agents/skills -y
+hmz skill add --for claude
+hmz skill list
+hmz skill rm --dir ~/.agents/skills -y
 ```

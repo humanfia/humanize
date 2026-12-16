@@ -1,23 +1,23 @@
-hmz-exec(1)
+hmz-run(1)
 
 # NAME
 
-hmz-exec - run an agent flow in this directory
+hmz-run - run an agent flow in this directory
 
 # SYNOPSIS
 
-*hmz exec* *-f* _REF_ [*-a* _AGENTS_]... [*-e* _ENVS_]... [*-p* _PARAMS_]...
+*hmz run* *-f* _REF_ [*-a* _AGENTS_]... [*-e* _ENVS_]... [*-p* _PARAMS_]...
 \[*--profile-flow*] [*--profile-environment*] [*--resume*] [*--json*]
 \[*--backup* _TARGET_]... [*--*] _TASK_
 
 # DESCRIPTION
 
-*hmz exec* runs the flow _REF_ names as one new epic in this machine's daemon,
+*hmz run* runs the flow _REF_ names as one new epic in this machine's daemon,
 starting the daemon where none runs, with the current directory as its
 workspace and every role away, and follows the epic until it ends. A question
 the flow asks is answered as for an away outworlder. _TASK_ is the task of the
 epic; one beginning with *-* follows *--*. Options may come before or after
-_TASK_. Ending *hmz exec* other than by a signal does not stop the epic.
+_TASK_. Ending *hmz run* other than by a signal does not stop the epic.
 
 Each *-a*, *-e* and *-p* is split into items at every *,* outside *[ ]* that is
 followed, after optional white space, by _KEY_*=* or *budget.*_KEY_*=*; the
@@ -44,7 +44,7 @@ limit    = "duration" / "cost" / "output_tokens"
 ```
 
 - A _REF_ beginning *git+* or containing *#* is a _vcs_; one beginning *.*,
-  */* or *~* a _path_; any other a _name_. For a bare _ID_, *hmz exec*
+  */* or *~* a _path_; any other a _name_. For a bare _ID_, *hmz run*
   searches *user* first, then flows installed from *official*, then flows
   installed from other flowverses. Among these other flowverses, those
   named by a ref come before those without a ref. Each group is sorted
@@ -56,7 +56,7 @@ limit    = "duration" / "cost" / "output_tokens"
   of the entry points the *hmz.toml* declares as *[entries.*_KEY_*]*; it may be
   left out only where the flow declares one, and is otherwise refused with the
   keys it declares. A _path_ names a flow directory or archive, a _vcs_'s
-  _subdir_ a flow directory or archive of the repository. *hmz exec* never
+  _subdir_ a flow directory or archive of the repository. *hmz run* never
   installs a flow.
 - _role_ is a Python identifier, given at most once across every *-a*, and at
   most once across every *-e*. _model_ is passed to the harness unchecked; a
@@ -65,7 +65,7 @@ limit    = "duration" / "cost" / "output_tokens"
   runs as the machine's own login. A rest with no */* names a virtual nous.
 - _driver_ is the *id* of an env driver there is: *local*, *ssh*, *docker*,
   *swarm*, *apple-container* and *slurm* are hmz's own, and any other one is
-  found as a package (see *hmz-env-drivers*(1)); one there is none of is refused,
+  found as a package (see *hmz-driver*(1)); one there is none of is refused,
   listing those there are. *local* takes no provider; *ssh* requires one. A
   bracketed host is for *ssh* only. Without a provider, any other driver
   means this machine, which only one whose package says *here-default* has
@@ -82,7 +82,7 @@ limit    = "duration" / "cost" / "output_tokens"
 ## Refusals
 
 A well-formed line that cannot run is refused before any agent starts, written
-to standard error as *hmz exec: error:* _REASON_, with status 2: a flow that
+to standard error as *hmz run: error:* _REASON_, with status 2: a flow that
 cannot be found or loaded; a role the flow does not declare or fills itself; a
 required role unfilled; a harness or capability the role does not allow; an
 unknown account; params the flow refuses; an unsatisfiable *--resume*; an
@@ -98,12 +98,12 @@ Without *--json*, the answer of each turn is written to standard output, and
 the progress of the epic to standard error.
 
 With *--json*, standard output holds an NDJSON stream, one object per event of
-the epic, each flushed as written, each as *prot/cli/schemas/exec-event.schema.json*;
+the epic, each flushed as written, each as *prot/cli/schemas/run-event.schema.json*;
 nothing else is written to standard output.
 
 ## Signals
 
-On *SIGINT*, *SIGTERM* or *SIGHUP*, *hmz exec* stops its epic, waits until it
+On *SIGINT*, *SIGTERM* or *SIGHUP*, *hmz run* stops its epic, waits until it
 has ended, and exits with 128 plus the number of the first signal. A signal
 ignored at start stays ignored. A second *SIGINT* forces the epic and ends the
 process within 5 seconds.
@@ -182,13 +182,13 @@ Run *ralph_loop* with Claude Code at effort *high* until it returns or has
 spent 5 US dollars:
 
 ```
-hmz exec -f ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5 "$(cat TASK.md)"
+hmz run -f ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5 "$(cat TASK.md)"
 ```
 
 Run the workspace's flow *review* on the runtime *gpu-box* for at most two
 hours, back it up to *lab*, and write its events as NDJSON:
 
 ```
-hmz exec -f @local/review -a rev=codex@work/gpt-5:medium -e repo=ssh@gpu-box/~/repo \
+hmz run -f @local/review -a rev=codex@work/gpt-5:medium -e repo=ssh@gpu-box/~/repo \
   -p budget.duration=2h,budget.graceful=yes --backup lab --json -- "-fix the build"
 ```

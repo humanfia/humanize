@@ -1,26 +1,26 @@
-hmz-runtimes(1)
+hmz-runtime(1)
 
 # NAME
 
-hmz-runtimes - list, write, check and remove the runtimes environments are put on
+hmz-runtime - list, write, check and remove the runtimes environments are put on
 
 # SYNOPSIS
 
-*hmz runtimes list*
+*hmz runtime list*
 
-*hmz runtimes drivers*
+*hmz runtime drivers*
 
-*hmz runtimes show* _DRIVER_ [_NAME_]
+*hmz runtime show* _DRIVER_ [_NAME_]
 
-*hmz runtimes add* _DRIVER_ _NAME_ [_FIELD_=_VALUE_]... [*--replace*]
+*hmz runtime add* _DRIVER_ _NAME_ [_FIELD_=_VALUE_]... [*--replace*]
 
-*hmz runtimes remove* _DRIVER_ _NAME_
+*hmz runtime rm* _DRIVER_ _NAME_
 
-*hmz runtimes check* _DRIVER_ _NAME_
+*hmz runtime check* _DRIVER_ _NAME_
 
-*hmz runtimes discover* _DRIVER_ [*--source* _PATH_]
+*hmz runtime discover* _DRIVER_ [*--source* _PATH_]
 
-*hmz runtimes import* _DRIVER_ [_NAME_...] [*--source* _PATH_] [*--update*]
+*hmz runtime import* _DRIVER_ [_NAME_...] [*--source* _PATH_] [*--update*]
 
 Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*; *add* and
 *import* take *--daemon* more than once.
@@ -31,7 +31,7 @@ A group of declared commands (see *hmz*(1)) on runtimes, the machines
 environments are put on, each named by its _DRIVER_ and _NAME_ in the daemon's
 settings. _DRIVER_ is the id of any env driver the daemon finds but *local*:
 Humanize's own (*ssh*, *docker*, *swarm*, *apple-container*, *slurm*) and those
-installed as packages. Install a project driver with *hmz env-drivers install*
+installed as packages. Install a project driver with *hmz driver env install*
 _PATH_ before asking for its schema or using it. Every runtime is the same
 record whatever its driver: its config, which the driver's own *Config*
 validates, and Humanize's own *workdir* and *fallback*. An unknown driver or an
@@ -57,7 +57,7 @@ not written is *404*; a name taken without *--replace* is *409*.
 	as none; otherwise text. *workdir* and *fallback* are Humanize's own and
 	written beside the config. It writes to more than one daemon (see *hmz*(1)).
 
-*remove*
+*rm*
 	Removes the runtime.
 
 *check*
@@ -113,8 +113,8 @@ None.
 # EXAMPLES
 
 ```
-hmz runtimes add ssh gpu-box host=gpu-box workdir=/srv/repo
-hmz runtimes check ssh gpu-box
-hmz runtimes discover ssh --source ~/lab/ssh_config
-hmz runtimes import ssh gpu-box --update
+hmz runtime add ssh gpu-box host=gpu-box workdir=/srv/repo
+hmz runtime check ssh gpu-box
+hmz runtime discover ssh --source ~/lab/ssh_config
+hmz runtime import ssh gpu-box --update
 ```

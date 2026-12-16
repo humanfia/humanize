@@ -2,7 +2,7 @@
 """The env driver API: the module an env driver is written against.
 
 Only user, flowverse and built-in packages are active, in that order. Sources under
-`.hmz/envdrivers/` are metadata only. Use `hmz env-drivers install PATH` to
+`.hmz/envdrivers/` are metadata only. Use `hmz driver env install PATH` to
 install an independent copy and reinstall after edits.
 
 An env driver is the object an `hmz.toml` of `type = "env-driver"` names by its
