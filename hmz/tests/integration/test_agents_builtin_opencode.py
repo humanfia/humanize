@@ -579,8 +579,10 @@ def test_an_agent_without_a_fence_has_none() -> None:
 def test_the_flows_skills_are_named_in_its_config_and_nothing_is_mounted(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    # Theirs, with a comment in it, as opencode reads one.
     monkeypatch.setenv(
-        "OPENCODE_CONFIG_CONTENT", json.dumps({"skills": {"paths": ["/theirs"]}})
+        "OPENCODE_CONFIG_CONTENT",
+        '{\n  // theirs\n  "skills": {"paths": ["/theirs"]},\n}',
     )
     skill = tmp_path / "flow" / "review"
     skill.mkdir(parents=True)
