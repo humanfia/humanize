@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from types import SimpleNamespace
 from typing import Any
@@ -71,6 +72,42 @@ def test_a_listener_waits_for_a_secret_and_says_so() -> None:
         one.close()
 
 
+class _Stuck(logging.Handler):
+    """A log nothing is written to until it is let go: a full pipe of standard error."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.writing = threading.Event()
+        self.free = threading.Event()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        del record
+        self.writing.set()
+        self.free.wait(30)
+
+
+def test_a_listener_is_told_of_a_secret_while_its_state_is_being_logged() -> None:
+    stuck = _Stuck()
+    log = logging.getLogger(listening.__name__)
+    level = log.level
+    log.setLevel(logging.INFO)
+    log.addHandler(stuck)
+    one = Listener("tcp://127.0.0.1:0", mock.Mock(), mock.Mock(), _store())
+    try:
+        # Writing down that it waits for a secret, which the log does not take.
+        assert stuck.writing.wait(10)
+        telling = threading.Thread(target=one.secrets, kwargs={"present": True})
+        telling.start()
+        telling.join(5)
+        assert not telling.is_alive()
+    finally:
+        # Closed before its log is let go: it never opens.
+        one.close()
+        stuck.free.set()
+        log.removeHandler(stuck)
+        log.setLevel(level)
+
+
 def test_a_listener_closed_is_settled() -> None:
     one = Listener("tcp://127.0.0.1:0", _nobody, _nobody, _store())
     one.close()
@@ -89,7 +126,7 @@ class _Serving:
 
 @pytest.fixture
 def p2p(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """`hmz.p2p`, `hmz.trust.secrets` and `hmz.trust.psk`, stood in."""
+    """`hmz.p2p` and `hmz.trust.secrets`, stood in."""
     served: list[dict[str, Any]] = []
     servings: list[_Serving] = []
 
@@ -102,13 +139,10 @@ def p2p(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         available=lambda: True, serve=serve, served=served, servings=servings
     )
     store = _store("laptop")
-    psk = SimpleNamespace(answer=mock.Mock())
     monkeypatch.setattr(listening, "p2p", stood)
-    monkeypatch.setattr(listening, "psk", psk)
     stood.store = store
     ice = [{"urls": "turn:turn.example", "username": "u", "credential": "c"}]
     monkeypatch.setattr(settings, "read", lambda: {"ice_servers": ice})
-    stood.psk = psk
     stood.ice = ice
     return stood
 
@@ -124,18 +158,15 @@ def test_p2p_needs_its_extra(p2p: SimpleNamespace) -> None:
         one.close()
 
 
-def test_p2p_serves_every_secret_and_admits_a_client_under_its_name(
+def test_p2p_serves_every_secret_and_hands_each_client_to_the_daemon_to_secure(
     p2p: SimpleNamespace,
 ) -> None:
     admitted: list[tuple[object, str]] = []
-    joined = threading.Event()
 
-    def admit(pipe: object, device: str) -> Any:
-        admitted.append((pipe, device))
-        joined.set()
+    def admit(pipe: object, carrier: str) -> None:
+        admitted.append((pipe, carrier))
 
     opened: list[str] = []
-    p2p.psk.answer.return_value = SimpleNamespace(device="laptop")
     one = Listener("p2p", admit, opened.append, p2p.store)
     try:
         assert one.settled(10)
@@ -147,28 +178,32 @@ def test_p2p_serves_every_secret_and_admits_a_client_under_its_name(
 
         given["accept"]("pipe")
 
-        assert joined.wait(10)
-        assert admitted == [(p2p.psk.answer.return_value, "laptop")]
-        assert p2p.psk.answer.call_args.args[0] == "pipe"
-        # Written down as used once its handshake was accepted, never before.
-        p2p.store.used.assert_called_once_with("laptop")
+        # As it came: the daemon completes its TLS itself.
+        assert admitted == [("pipe", "p2p")]
     finally:
         one.close()
     assert p2p.servings[0].closed.wait(10)
 
 
-def test_a_client_refused_is_let_go_unadmitted(p2p: SimpleNamespace) -> None:
-    pipe = mock.Mock()
-    p2p.psk.answer.side_effect = ConnectionError("laptop did not accept this secret.")
+def test_p2p_opens_again_on_a_secret_made_as_the_last_one_goes(
+    p2p: SimpleNamespace,
+) -> None:
     one = Listener("p2p", _nobody, mock.Mock(), p2p.store)
     try:
         assert one.settled(10)
-        p2p.served[0]["accept"](pipe)
+
+        # At once, as a revoke and a generate told one after the other.
+        one.secrets(present=False)
+        one.secrets(present=True)
+
+        assert p2p.servings[0].closed.wait(10)
         for _ in range(1000):
-            if pipe.close.called:
+            if len(p2p.served) == 2 and one.route == "p2p":
                 break
             threading.Event().wait(0.01)
-        pipe.close.assert_called_once_with()
+        assert len(p2p.served) == 2
+        assert not p2p.servings[1].closed.is_set()
+        assert (one.route, one.state) == ("p2p", "")
     finally:
         one.close()
 

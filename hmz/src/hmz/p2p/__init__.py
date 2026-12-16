@@ -13,7 +13,7 @@ to secure, with the same secret. aiortc and the media's clients are the extra `p
 only once a channel is dialled or served, so that `hmz` without it still imports.
 """
 
-from hmz.p2p.channel import CHUNK, EXTRA, LABEL, STUN, Pipe, available
+from hmz.p2p.channel import CHUNK, EXTRA, LABEL, STUN, Pipe, available, settle
 from hmz.p2p.racing import Keyed, Serving, dial, serve
 
 __all__ = [
@@ -27,4 +27,5 @@ __all__ = [
     "available",
     "dial",
     "serve",
+    "settle",
 ]

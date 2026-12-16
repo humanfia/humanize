@@ -157,7 +157,7 @@ def test_a_subscription_ended_for_falling_behind_is_told_so_after_another_fall(
         behind.release()
 
     out = Outgoing(pipe, falls)
-    session = Session(out, trusted=True, device="local")
+    session = Session(out, device="local")
     session.peer = _Peer(out)  # pyright: ignore[reportAttributeAccessIssue]
     out.sendall(
         _answer(0)
@@ -193,7 +193,7 @@ def test_a_closed_queue_takes_nothing() -> None:
 
 def test_falling_behind_ends_every_subscription_of_the_session() -> None:
     out = mock.Mock(ended=set())
-    session = Session(out, trusted=True, device="local")
+    session = Session(out, device="local")
     session.peer = mock.Mock()
     epic = mock.Mock()
     session.subs["s1"] = epic
@@ -209,8 +209,8 @@ def test_falling_behind_ends_every_subscription_of_the_session() -> None:
 
 
 def test_a_session_names_its_subscriptions_afresh() -> None:
-    session = Session(mock.Mock(), trusted=False, device="laptop")
-    assert session.device == "laptop"
+    session = Session(mock.Mock(), device="laptop", identity="i" * 32)
+    assert (session.device, session.trusted) == ("laptop", False)
     assert [session.named(), session.named()] == ["s1", "s2"]
 
 

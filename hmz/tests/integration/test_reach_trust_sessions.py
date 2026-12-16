@@ -69,7 +69,7 @@ class Daemon:
             self.refused.append(why)
             pipe.close()
             return
-        self.devices.append(session.device)
+        self.devices.append(self.known[session.identity][0])
         with contextlib.suppress(OSError):
             while said := session.recv(1 << 16):
                 session.sendall(said)

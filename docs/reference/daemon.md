@@ -125,6 +125,9 @@ An untrusted session proves it holds one of the daemon's named secrets. Make the
 | Key exchange | `psk_dhe_ke`, so each session also has its own ephemeral key |
 | Ciphers | `TLS_AES_128_GCM_SHA256`, `TLS_CHACHA20_POLY1305_SHA256` |
 | ALPN | `hmz` |
+| Resumption | None: no early data and no session ticket, so every session runs the whole handshake |
+| Time | 30 seconds from the daemon taking the connection to a complete handshake, or it is closed |
+| At once | At most 64 handshakes; a connection beyond them is closed |
 
 A daemon that holds no matching secret refuses the handshake, and the client says `<name> did not accept this secret.` A session over a secret runs as the device named after that secret, and may do everything a session over a trusted carrier may, except manage secrets.
 

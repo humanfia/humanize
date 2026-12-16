@@ -136,12 +136,20 @@ class Outgoing:
             self._lock.notify()
 
     def close(self) -> None:
-        """Closes the pipe now, whatever is still queued."""
+        """Sends nothing more from now, whatever is still queued, and closes the pipe, once.
+
+        Closing the pipe wakes whatever waits on it, a line being written to a client that
+        reads nothing among them. No pipe a session is carried on waits on its carrier to
+        close, and so neither does this.
+        """
         with self._lock:
+            if self._closed:
+                return
             self._closed = True
             self._waiting.clear()
             self._lock.notify()
-        self._pipe.close()
+        with contextlib.suppress(OSError):
+            self._pipe.close()
 
     def flush_then_close(self) -> None:
         """Writes what is queued now, then closes the pipe; nothing queued after it is sent."""
@@ -162,8 +170,8 @@ class Outgoing:
                 self._pipe.sendall(data)
             except OSError:
                 break
-        with contextlib.suppress(OSError):
-            self._pipe.close()
+        # Closed, flushed, or the pipe took no more: whichever, the pipe is closed once.
+        self.close()
 
 
 def _ends(line: bytes) -> bool:
@@ -212,8 +220,9 @@ class Session:
     Attributes:
       peer: Its JSON-RPC end, set once it is made.
       out: The queue of what it is sent.
-      trusted: Whether its carrier is.
       device: The name of the secret it came in under, `local` over a trusted carrier.
+      identity: The PSK identity of that secret, as it came in under it; "" over a trusted
+        carrier. Once that secret is rotated or revoked, the session is closed.
       name: The client's name, as `session.hello` said it.
       kind: What the client is, as `session.hello` said it.
       subs: Its epic subscriptions, by `sub`.
@@ -227,14 +236,14 @@ class Session:
         self,
         out: Outgoing,
         *,
-        trusted: bool,
         device: str,
+        identity: str = "",
         reach: Reach | None = None,
     ) -> None:
         self.peer: Peer | None = None
         self.out = out
-        self.trusted = trusted
         self.device = device
+        self.identity = identity
         self.name = ""
         self.kind = ""
         self.lock = threading.Lock()
@@ -243,6 +252,11 @@ class Session:
         self.reach = reach
         self.runner: Any = None
         self._count = 0
+
+    @property
+    def trusted(self) -> bool:
+        """Whether its carrier is: whether it came in under no secret."""
+        return not self.identity
 
     @property
     def closed(self) -> bool:

@@ -138,7 +138,7 @@ network:
   listen:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock
-    - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # the sessions the network connector secured (asyncapi.yaml `ingress`); its network is prot/connector/effects.yaml's
+    - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # the clients the network connector carries, whose TLS-PSK the daemon completes (asyncapi.yaml `ingress`); its network is prot/connector/effects.yaml's
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock  # the same three, where the machine directory is there
     - unix://${TMPDIR}/hmz-{uid}/ai-*.sock
     - unix://${TMPDIR}/hmz-{uid}/ingress.sock

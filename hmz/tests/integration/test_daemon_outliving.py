@@ -100,7 +100,7 @@ def _session(daemon: Router) -> StreamPipe:
     """A local connection to the daemon, one pipe each way."""
     incoming, writing = os.pipe()
     reading, outgoing = os.pipe()
-    daemon.admit(StreamPipe(incoming, outgoing, trusted=True), trusted=True)
+    daemon.admit(StreamPipe(incoming, outgoing, trusted=True))
     return StreamPipe(reading, writing, trusted=True)
 
 

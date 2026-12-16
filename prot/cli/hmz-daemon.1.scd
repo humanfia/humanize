@@ -44,10 +44,10 @@ and the daemons of other machines by *hmz-remote*(1).
 	one is not open it writes to standard error: no secret yet, *p2p* without
 	the *p2p* extra of hmz, or a failure to open it, tried again after 1
 	second, the wait doubling up to 60. An entry of the setting that is not a
-	listener spec is skipped, and said on standard error. A client admitted by
-	TLS under one of the daemon's secrets is carried to the daemon as the
-	device that secret is named, until either ends; rotating or revoking that
-	secret ends it.
+	listener spec is skipped, and said on standard error. Each client is
+	carried to the daemon, which admits it only by the TLS of one of its
+	secrets, completed by the daemon itself, as the device that secret is named,
+	until either ends; rotating or revoking that secret ends it.
 
 *connect --stdio*
 	The stdio connector. Carries standard input to the daemon and what the
@@ -128,10 +128,12 @@ _MDIR_/daemon.sock, _MDIR_/daemon.json, _MDIR_/daemon.lock, _MDIR_/daemon.log
 	The daemon's socket and state.
 
 _MDIR_/ingress.sock
-	The daemon's socket the network connector hands each client it secured to.
+	The daemon's socket the network connector carries each client to; the
+	daemon completes the client's TLS itself.
 
 _DATA_/secrets.json
-	The daemon's secrets, which the network connector reads and never writes.
+	The daemon's secrets, which the network connector reads, for whether one
+	exists and for *p2p*, and never writes.
 
 _CONFIG_/settings.toml
 	The settings *listen* and *ice_servers*.

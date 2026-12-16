@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import json
 import stat
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from cryptography.hazmat.primitives import hashes
@@ -184,41 +184,104 @@ def test_find_is_by_identity_alone_and_writes_nothing(store: secrets.Secrets) ->
 
 
 def test_used_is_written_once_a_minute(store: secrets.Secrets, clock: Clock) -> None:
-    store.generate("laptop")
-    store.used("laptop")
+    made = store.generate("laptop")
+    store.used(made.identity())
     assert store.list()[0]["used"] == "2023-11-14T22:13:20Z"
     clock.now += secrets.USED_EVERY - 1
-    store.used("laptop")
+    store.used(made.identity())
     assert store.list()[0]["used"] == "2023-11-14T22:13:20Z"
     clock.now += 1
-    store.used("laptop")
+    store.used(made.identity())
     assert store.list()[0]["used"] == "2023-11-14T22:14:20Z"
-    store.used("gone")
+    store.used("00" * 16)
     assert [one["name"] for one in store.list()] == ["laptop"]
 
 
-def test_a_used_that_is_not_a_moment_is_written_over(store: secrets.Secrets) -> None:
-    store.generate("laptop")
-    held = json.loads(store.at.read_text())
-    held["laptop"]["used"] = "yesterday"
-    store.at.write_text(json.dumps(held))
-    store.used("laptop")
-    assert store.list()[0]["used"] == "2023-11-14T22:13:20Z"
-
-
-def test_watchers_are_told_each_change_by_name(store: secrets.Secrets) -> None:
-    told: list[str] = []
-    unwatch = store.watch(told.append)
-    store.generate("laptop")
+def test_used_is_written_on_the_secret_of_its_identity_alone(
+    store: secrets.Secrets,
+) -> None:
+    was = store.generate("laptop")
     store.rotate("laptop")
+    store.used(was.identity())
+    assert store.list()[0]["used"] is None
+
+
+def test_an_entry_not_as_the_schema_states_admits_nothing(
+    store: secrets.Secrets,
+) -> None:
+    made = store.generate("laptop")
+    written: dict[str, Any] = json.loads(store.at.read_text())["laptop"]
+    # One secret, each time written as the schema does not allow, or under such a name.
+    for name, entry in [
+        ("laptop", {**written, "secret": made.text.upper()}),
+        ("laptop", {**written, "secret": made.text.replace("-", "")}),
+        ("laptop", {**written, "created": "2023-02-30T00:00:00Z"}),
+        ("laptop", {**written, "created": written["created"] + "\n"}),
+        ("laptop", {**written, "used": "yesterday"}),
+        ("laptop", {**written, "extra": 1}),
+        ("laptop", {k: v for k, v in written.items() if k != "used"}),
+        ("local", written),
+        ("Laptop", written),
+        ("laptop\n", written),
+    ]:
+        store.at.write_text(json.dumps({name: entry}))
+        assert store.find(made.identity()) is None, (name, entry)
+        assert store.list() == [], (name, entry)
+
+
+@pytest.mark.parametrize("other", ["tablet", "local"])
+def test_a_secret_two_entries_hold_admits_nothing(
+    store: secrets.Secrets, other: str
+) -> None:
+    made = store.generate("laptop")
+    kept = store.generate("phone")
+    held = json.loads(store.at.read_text())
+    # The second holder counts however it is written: an entry admitting nothing still holds it.
+    held[other] = {"secret": made.text.upper(), "created": "x", "used": None}
+    store.at.write_text(json.dumps(held))
+    assert store.find(made.identity()) is None
+    assert store.find(kept.identity()) == ("phone", kept)
+    assert [one["name"] for one in store.list()] == ["phone"]
+    assert [one.identity() for one in store.all().values()] == [kept.identity()]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"laptop": {}, "laptop": {}}',
+        '{"laptop": NaN}',
+        '{"laptop": 1e999}',
+        "[" * 100_000 + "]" * 100_000,
+    ],
+    ids=["a-member-twice", "nan", "too-great", "too-deep"],
+)
+def test_a_file_json_does_not_read_alike_admits_nothing_and_is_never_written_over(
+    store: secrets.Secrets, text: str
+) -> None:
+    store.at.parent.mkdir(parents=True)
+    store.at.write_text(text)
+    assert store.list() == []
+    store.used("00" * 16)
+    with pytest.raises(ValueError, match=r"twice|not JSON|not a number|too deep"):
+        store.generate("laptop")
+    assert store.at.read_text() == text
+
+
+def test_watchers_are_told_each_change_and_the_identity_it_left_behind(
+    store: secrets.Secrets,
+) -> None:
+    told: list[str | None] = []
+    unwatch = store.watch(told.append)
+    made = store.generate("laptop")
+    rotated = store.rotate("laptop")
     store.revoke("laptop")
     unwatch()
     store.generate("phone")
-    assert told == ["laptop", "laptop", "laptop"]
+    assert told == [None, made.identity(), rotated.identity()]
 
 
 def test_a_refused_change_tells_nobody(store: secrets.Secrets) -> None:
-    told: list[str] = []
+    told: list[str | None] = []
     store.watch(told.append)
     with pytest.raises(secrets.UnknownError):
         store.revoke("laptop")
