@@ -275,7 +275,11 @@ def test_a_callback_offered_is_a_server_in_the_cli_s_config_that_runs_it_here(
     assert session("hello") == "shout: HELLO ['mcp', 'provider']"
     assert heard == ["hello"]
 
-    # One it cannot add to is refused rather than replaced.
+    # One with comments in it is read as the CLI reads it; one that is no object to add to,
+    # or holds what JSON cannot write, is refused rather than replaced.
     monkeypatch.setenv(configures, '{"provider":{}} // jsonc')
-    with pytest.raises(ValueError, match=configures):
-        session("again")
+    assert session("again") == "shout: AGAIN ['mcp', 'provider']"
+    for unwritable in ("[]", '{"timeout": +Infinity}'):
+        monkeypatch.setenv(configures, unwritable)
+        with pytest.raises(ValueError, match=configures):
+            session("once more")
