@@ -118,6 +118,7 @@ env:
     - USER  # used by hmz's built-in claude driver: whose managed preferences
     - LOGNAME  # used by hmz's built-in claude driver: the same, where USER is unset
     - CLAUDE_CONFIG_DIR  # used by hmz's built-in claude driver: where its home is moved
+    - CLAUDE_CODE_DISABLE_BACKGROUND_TASKS  # used by hmz's built-in claude driver: whether the effective launch environment opts in to background tasks
     - CODEX_HOME  # used by hmz's built-in codex driver: the same
     - CURSOR_CONFIG_DIR  # used by hmz's built-in cursor-agent driver: the same
     - DSH_HOME  # used by hmz's built-in dsh driver: the same, and where its skills are
@@ -201,7 +202,7 @@ env:
 
 subprocess:
   exec:
-    - claude  # used by hmz's built-in claude driver: the CLI, held open over --print and stream-json
+    - claude  # used by hmz's built-in claude driver: --version for opted-in launches and the CLI held open over --print and stream-json
     - codex  # used by hmz's built-in codex driver: the CLI
     - cursor-agent  # used by hmz's built-in cursor-agent driver: the CLI
     - kimi  # used by hmz's built-in kimi driver: the CLI

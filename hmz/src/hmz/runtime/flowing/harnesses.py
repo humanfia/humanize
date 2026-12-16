@@ -1284,6 +1284,7 @@ class HarnessSession:
         "_lock",
         "_loop",
         "_native",
+        "_onward",
         "_over",
         "_permission",
         "_placement",
@@ -1368,6 +1369,7 @@ class HarnessSession:
         # The turn in flight, if one is.
         self._flying = False
         self._native = False
+        self._onward = False
         self._sink: UsageSink | None = None
         self._limits: Limits | None = None
         self._last = 0.0
@@ -1624,6 +1626,7 @@ class HarnessSession:
             self._over = None
             self._steers = []
             self._steer_cut = False
+            self._onward = False
         try:
             body, goal = self._opening(request)
             # Asked again before every turn and not only as the session opened: the CLI reads
@@ -1654,6 +1657,8 @@ class HarnessSession:
             again = 0
             while True:
                 said = await self._taken(body, request.output_schema, goal=goal)
+                # Every round after the first goes on with this turn (`stream`'s `onward`).
+                self._onward = True
                 if self._over is not None:
                     break
                 if self._interrupted:
@@ -1837,6 +1842,8 @@ class HarnessSession:
         said = ""
         # Said only where it is so, so that a session written before chats were is still one.
         natively = {"native": True} if self._native else {}
+        if self._onward:
+            natively["onward"] = True
         for event in self._session.stream(body, schema=schema, **natively):
             if event.kind == "result":
                 said = event.text

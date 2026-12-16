@@ -111,7 +111,9 @@ class Conversation:
         self.closed = 0
         self.cuts: list[str] = []
 
-    def stream(self, body: str, *, schema: Any = None) -> Iterator[Said]:
+    def stream(
+        self, body: str, *, schema: Any = None, onward: bool = False
+    ) -> Iterator[Said]:
         self.prompts.append(body)
         self.named = "conversation-1"
         said = self.agent.reply(body)

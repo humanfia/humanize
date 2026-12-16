@@ -626,6 +626,7 @@ class SessionBase(ABC):
         #: running, and what it was raised for is not the next turn's to suffer. Read and
         #: written under :attr:`_turn_guard`, with what a turn opens and closes on.
         self._nth_turn = 0
+        self._wait_until: float | None = None
         self._turn_guard = threading.RLock()
         #: What each turn of this conversation may spend, where it has been told something
         #: other than what its agent was configured with, and None where it has not.
@@ -1115,13 +1116,28 @@ class SessionBase(ABC):
         clock, self._clock = self._clock, None
         if clock is not None:
             clock.cancel()
-        # A daemon, because it is the turn's rather than the run's: an interpreter on its way
-        # out must not wait on the clock of a turn nobody is reading any more.
-        self._clock = threading.Timer(
-            after, self._checks, kwargs={"landed": landed, "turn": self._nth_turn}
+        self._clock = self._timer(
+            after, functools.partial(self._checks, landed=landed, turn=self._nth_turn)
         )
-        self._clock.daemon = True
         self._clock.start()
+
+    def _timer(
+        self, after: float, callback: Callable[[], None], *, across_rounds: bool = False
+    ) -> threading.Timer:
+        """A cancellable timer, optionally sharing one deadline across Stop hook rounds.
+
+        The deadline is the session's the flow is talking to, so that a turn taken standing
+        in for it there (:meth:`_instead`) keeps it too.
+        """
+        if across_rounds:
+            owner, now = self._standing_for or self, time.monotonic()
+            if owner._wait_until is None:
+                owner._wait_until = now + after
+            after = max(0.0, owner._wait_until - now)
+        timer = threading.Timer(after, callback)
+        # An interpreter on its way out must not wait on a turn nobody is reading.
+        timer.daemon = True
+        return timer
 
     def _budgeted(self) -> None:
         """Closes it, whichever way the turn went, so no clock outlives the turn it was for.
@@ -1375,6 +1391,7 @@ class SessionBase(ABC):
         *,
         schema: type[BaseModel] | None = None,
         native: bool = False,
+        onward: bool = False,
     ) -> Iterator[Event]:
         """Sends one turn, saying what the agent says as it says it.
 
@@ -1400,6 +1417,9 @@ class SessionBase(ABC):
           native: Whether the prompt is a line a person typed in a chat, to be read as the
             harness's own prompt would read it (:mod:`hmz.coganchor.agents.native`) rather
             than as text. A driver reads it as :attr:`native_turn` while the turn is taken.
+          onward: Whether this goes on with the turn before it, as a flow's Stop hook or a
+            steer the agent did not take sends it on: one turn to the flow, which keeps that
+            turn's deadline for background work rather than starting one.
 
         Yields:
           What the agent said, in the order it said it.
@@ -1411,7 +1431,7 @@ class SessionBase(ABC):
         # backend is spoken to: the moments a turn fires and the events it says are the turn
         # as much as the process is, and two threads calling one session are two turns one
         # after the other. A conversation is a sequence, however many are driving it.
-        with self._lock, self._taking():
+        with self._lock, self._taking(onward=onward):
             self._native_turn = native
             try:
                 yield from self._turning(prompt, schema=schema)
@@ -1436,7 +1456,7 @@ class SessionBase(ABC):
         return []
 
     @contextlib.contextmanager
-    def _taking(self) -> Generator[None]:
+    def _taking(self, *, onward: bool = False) -> Generator[None]:
         """This session's turn, open to being cut off for as long as it is being taken.
 
         Opened by :meth:`stream` for a turn of its own, and by :meth:`_instead` for one it
@@ -1446,11 +1466,16 @@ class SessionBase(ABC):
         turn fires before the backend is spoken to can each take seconds, and a reason set in
         that window and cleared afterwards is a cut-off that quietly never happened.
 
+        Args:
+          onward: Whether it goes on with the turn before it (:meth:`stream`).
+
         Yields:
           Nothing, for as long as the turn is being taken.
         """
         with self._turn_guard:
             self._nth_turn += 1
+            if not onward:
+                self._wait_until = None
             self._over = self._cut = ""
             self._waking.clear()
             self._wedged = False
