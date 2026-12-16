@@ -26,7 +26,7 @@ A route names one carrier to one daemon. Clients keep an ordered list of routes 
 | `tcp://<host>:<port>` | no | A TCP connection. |
 | `p2p` | no | A WebRTC data channel labelled `hmz`, found through public signalling media. Requires the `p2p` extra of hmz. |
 
-A trusted carrier sends lines directly, and its session is the device `local`. An untrusted carrier wraps lines in TLS 1.3 with an external pre-shared key derived from a [named secret](#named-secrets). A client refuses an untrusted route it has no secret for: `<route> needs the secret of the daemon it reaches.`
+A trusted carrier sends lines directly, and its session is the device `local`. The daemon's socket, and an [Ai-chan](/user/ai-chan) conversation's scoped link, close a connection from a process of another user before reading anything from it; a client, for its part, refuses a socket whose listener is another user's at once, writing nothing to it, and starts no daemon because of it. An untrusted carrier wraps lines in TLS 1.3 with an external pre-shared key derived from a [named secret](#named-secrets). A client refuses an untrusted route it has no secret for: `<route> needs the secret of the daemon it reaches.`
 
 Grammar rules:
 

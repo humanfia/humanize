@@ -177,6 +177,6 @@ Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`
 - A refused session fails with `HarnessSandboxed` and names what the machine lacks. Humanize never retries it on the same nous. A turn where the CLI itself is blocked from a required host fails as `fenced`.
 - Bubblewrap refuses a carve-out inside its private `/proc`, including a path that resolves there through a link. A rule on `/proc` itself applies to the private mount.
 - Inside a container that forbids process tracing, or when Yama's `ptrace_scope` is 2 or 3, Landlock cannot cut the network. Bubblewrap can if it can create the required namespaces and mount its own `/proc`.
-- On Linux, [Ai-chan](/user/ai-chan) requires bubblewrap. If Humanize selects Landlock, it refuses her with a message to set `sandbox.backend` to `bwrap`.
+- [Ai-chan](/user/ai-chan) requires bubblewrap on Linux. If Humanize selects Landlock, it refuses her with a message to set `sandbox.backend` to `bwrap`. On macOS it refuses her.
 - Calling a model directly through `litellm` uses no CLI, so nothing is fenced.
 - For unexplained refusals, see [Troubleshooting](/user/troubleshooting).

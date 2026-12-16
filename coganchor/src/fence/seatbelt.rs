@@ -24,10 +24,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::fence::policy::{depth, under};
 use crate::fence::{Able, Fence};
+use crate::transport::road::Allocated;
 
 /// The command a profile is applied with (`SANDBOX_EXEC`).
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
@@ -43,20 +44,222 @@ const RESOLVER: &str = "/private/var/run/mDNSResponder";
 /// `_CS_DARWIN_USER_CACHE_DIR`, the `confstr` name of the per-user cache directory.
 const DARWIN_USER_CACHE_DIR: i32 = 65538;
 
+/// Humanize's own sockets on this machine, which a fenced program may connect to none of,
+/// however its fence grants the paths around them: Seatbelt asks `network-outbound` of a
+/// `connect`, so each is said as that too.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sockets {
+    /// The user's machine directories, each as given and as it resolves: nothing beneath them
+    /// may be connected to but `callbacks`. Which they are, and that nothing beneath them is
+    /// read or written but what the fence grants there, is the stores' protection's
+    /// ([`crate::fence::private`]).
+    pub machine: Vec<String>,
+    /// The directories of this user's ssh masters, as given and as they resolve: nothing
+    /// beneath them may be connected to.
+    pub masters: Vec<String>,
+    /// The socket allocated for the turn's callbacks, where it has one, as named beneath
+    /// each spelling of the machine directory it is in.
+    pub callbacks: Vec<String>,
+    /// The turn's own virtual homes beneath the machine directories, each as given and as it
+    /// resolves ([`homes`]): what is beneath them may be hard-linked, as a CLI does in its own
+    /// home, where nothing else beneath a machine directory may be.
+    pub homes: Vec<String>,
+    /// Whether this Mac's Seatbelt can say `file-link`, which then is denied beneath them too,
+    /// so that no socket beneath them is given a name elsewhere.
+    pub links: bool,
+}
+
+impl Sockets {
+    /// Those a program held to `fence` is kept from here, its turn's own `callback` socket
+    /// excepted ([`Sockets::at`]): beneath every machine directory of the user's the stores'
+    /// protection keeps the fence out of ([`crate::fence::private::machines_in`]), and beneath
+    /// the directories of ssh masters. None where the fence is open.
+    pub fn of(fence: &Fence, callback: Option<&Allocated>) -> Result<Sockets, String> {
+        if fence.open() {
+            return Ok(Sockets::default());
+        }
+        let machines: Vec<PathBuf> =
+            crate::fence::private::machines_in(|name| crate::fence::seat::var_os(name))
+                .into_iter()
+                .collect();
+        Sockets::at(
+            &machines,
+            &crate::transport::road::masters(),
+            callback,
+            &fence.write,
+        )
+    }
+
+    /// Those beneath the machine directories `machines` and the directories of ssh `masters`,
+    /// but for `callback`, the socket allocated for the turn's callbacks, and with the virtual
+    /// homes among `write`, what the fence writes, open to hard links: `Err` where `callback`
+    /// was allocated in none of `machines`.
+    pub fn at(
+        machines: &[PathBuf],
+        masters: &[PathBuf],
+        callback: Option<&Allocated>,
+        write: &[String],
+    ) -> Result<Sockets, String> {
+        let named: Vec<String> = machines
+            .iter()
+            .map(|one| one.to_string_lossy().into_owned())
+            .collect();
+        let mut callbacks: Vec<String> = Vec::new();
+        if let Some(socket) = callback {
+            let resolved = socket.path().to_string_lossy();
+            for machine in &named {
+                let real = realpath(machine);
+                let Some(rest) = resolved
+                    .strip_prefix(real.trim_end_matches('/'))
+                    .filter(|rest| rest.starts_with('/'))
+                else {
+                    continue;
+                };
+                // Named beneath every spelling of its machine directory, whichever a program
+                // uses.
+                for root in held(std::slice::from_ref(machine), true) {
+                    let one = format!("{}{rest}", root.trim_end_matches('/'));
+                    if !callbacks.contains(&one) {
+                        callbacks.push(one);
+                    }
+                }
+            }
+            if callbacks.is_empty() {
+                return Err(format!(
+                    "{resolved} is no socket allocated in a machine directory of the user's"
+                ));
+            }
+        }
+        let masters: Vec<String> = masters
+            .iter()
+            .map(|one| one.to_string_lossy().into_owned())
+            .collect();
+        let machine = held(&named, true);
+        Ok(Sockets {
+            homes: homes(write, &machine),
+            machine,
+            masters: held(&masters, true),
+            callbacks,
+            links: links(),
+        })
+    }
+}
+
+/// The virtual homes among `write`, each as given and as it resolves: a grant that is, as
+/// given or as it resolves, `homes/<agent>/<home>` in one of `machines` (each spelling of the
+/// machine directories), or the same in the machine directory of a process's private daemons,
+/// `sdk/<daemons>/`, every name one `hmz/src/hmz/coganchor/homes.py` and `places.scratch` make
+/// ([`crate::cog::homes::homed`]). The home a process of an agent's CLI runs in is the one such
+/// grant of its fence; the agent's `given`, `staged` and `unpacked` beside it are not homes.
+fn homes(write: &[String], machines: &[String]) -> Vec<String> {
+    let homed = |names: &[&str]| {
+        names
+            .iter()
+            .all(|name| crate::cog::homes::homed(std::ffi::OsStr::new(name)))
+    };
+    let home = |path: &str| {
+        machines.iter().any(|machine| {
+            let Some(rest) = path
+                .strip_prefix(machine.trim_end_matches('/'))
+                .and_then(|rest| rest.strip_prefix('/'))
+            else {
+                return false;
+            };
+            match rest.split('/').collect::<Vec<_>>().as_slice() {
+                ["homes", agent, home] => homed(&[agent, home]),
+                ["sdk", daemons, "homes", agent, home] => homed(&[daemons, agent, home]),
+                _ => false,
+            }
+        })
+    };
+    let found: Vec<String> = write
+        .iter()
+        .filter(|grant| home(&normal(grant)) || home(&realpath(grant)))
+        .cloned()
+        .collect();
+    held(&found, true)
+}
+
+/// Whether this Mac's Seatbelt can say `file-link`, asked once: a profile it cannot compile
+/// would refuse every fence.
+pub fn links() -> bool {
+    static LINKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LINKS.get_or_init(|| compiles("(deny file-link (subpath \"/hmz-nowhere\"))"))
+}
+
 /// The profile text and its `-D` parameters for `fence`, with the loopback proxy `port` the
-/// one outbound connection allowed where the network is cut.
+/// one outbound connection allowed where the network is cut, and `sockets` connected to by
+/// nothing.
 ///
 /// Reads `fence.read`; writes `fence.write` and `fence.tmp` -- which the caller hands over as
 /// the paths `Fence::ready` reached them at, links followed (`_seatbelted`'s `reached`) --
 /// and, on a Mac, the per-user cache's `mds` directory, whose lock native TLS takes even to
 /// read the keychains (`security`).
-pub fn profile(fence: &Fence, port: Option<u16>) -> (String, Vec<(String, String)>) {
+pub fn profile(
+    fence: &Fence,
+    port: Option<u16>,
+    sockets: &Sockets,
+) -> (String, Vec<(String, String)>) {
     let mut write = fence.write.clone();
     if !fence.tmp.is_empty() {
         write.push(fence.tmp.clone());
     }
     write.extend(security());
-    rules(&fence.read, &write, &fence.keep, &fence.deny, port)
+    // The ssh masters are carved out as every carve-out is, their names held: a program may
+    // neither read nor write beneath them, nor rename them aside or open them to others. The
+    // machine directories are carve-outs of the fence itself, the stores' protection's.
+    let mut deny = fence.deny.clone();
+    deny.extend(sockets.masters.iter().cloned());
+    let (mut text, mut params) = rules(&fence.read, &write, &fence.keep, &deny, port);
+    for line in kept(sockets, &mut params) {
+        text.push('\n');
+        text.push_str(&line);
+    }
+    (text, params)
+}
+
+/// The rules keeping a program from `sockets`, said after every other -- the network's
+/// among them, which they win over: a connection beneath any of them is refused, but to the
+/// callback socket beneath the machine directory, and so is a hard link made of what is
+/// beneath them, where this Mac can say so, but of what is in the turn's own virtual home.
+/// Each path is a parameter, as in [`rules`].
+fn kept(sockets: &Sockets, params: &mut Vec<(String, String)>) -> Vec<String> {
+    let mut named = |path: &str, name: String| {
+        params.push((name.clone(), path.to_owned()));
+        format!("(param \"{name}\")")
+    };
+    let except: String = (sockets.callbacks.iter().enumerate())
+        .map(|(index, one)| {
+            let one = named(one, format!("CB{index}"));
+            format!(" (require-not (remote unix-socket (path-literal {one})))")
+        })
+        .collect();
+    let homed: String = (sockets.homes.iter().enumerate())
+        .map(|(index, one)| {
+            let one = named(one, format!("H{index}"));
+            format!(" (require-not (subpath {one}))")
+        })
+        .collect();
+    let roots = (sockets.machine.iter().map(|root| (root, true)))
+        .chain(sockets.masters.iter().map(|root| (root, false)));
+    let mut lines = Vec::new();
+    for (index, (root, machine)) in roots.enumerate() {
+        let root = named(root, format!("U{index}"));
+        let beneath = format!("(remote unix-socket (subpath {root}))");
+        lines.push(if machine && !except.is_empty() {
+            format!("(deny network-outbound (require-all {beneath}{except}))")
+        } else {
+            format!("(deny network-outbound {beneath})")
+        });
+        if sockets.links {
+            lines.push(if machine && !homed.is_empty() {
+                format!("(deny file-link (require-all (subpath {root}){homed}))")
+            } else {
+                format!("(deny file-link (subpath {root}))")
+            });
+        }
+    }
+    lines
 }
 
 /// What a path carved out, or granted again beneath a carve-out, is said with (`_DENY`,
@@ -380,10 +583,15 @@ fn confstr(_: i32) -> Option<String> {
     None
 }
 
-/// The `/usr/bin/sandbox-exec` command line running `argv` inside `fence`
-/// (`Profile.command`): `sandbox-exec -DNAME=PATH ... -p PROFILE -- PROGRAM ARGS...`.
-pub fn command(fence: &Fence, port: Option<u16>, argv: &[OsString]) -> Vec<OsString> {
-    let (profile, params) = profile(fence, port);
+/// The `/usr/bin/sandbox-exec` command line running `argv` inside `fence`, kept from
+/// `sockets` (`Profile.command`): `sandbox-exec -DNAME=PATH ... -p PROFILE -- PROGRAM ARGS...`.
+pub fn command(
+    fence: &Fence,
+    port: Option<u16>,
+    sockets: &Sockets,
+    argv: &[OsString],
+) -> Vec<OsString> {
+    let (profile, params) = profile(fence, port, sockets);
     let mut line: Vec<OsString> = vec![SANDBOX_EXEC.into()];
     line.extend(
         params
@@ -410,13 +618,19 @@ pub fn available() -> bool {
     *AVAILABLE.get_or_init(probe)
 }
 
-#[cfg(target_os = "macos")]
 fn probe() -> bool {
+    compiles("")
+}
+
+/// Whether a profile allowing everything but `rules` applies here, asked of `sandbox-exec`.
+#[cfg(target_os = "macos")]
+fn compiles(rules: &str) -> bool {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
+    let profile = format!("(version 1)(allow default){rules}");
     let Ok(mut child) = Command::new(SANDBOX_EXEC)
-        .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+        .args(["-p", &profile, "/usr/bin/true"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -441,6 +655,6 @@ fn probe() -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn probe() -> bool {
+fn compiles(_: &str) -> bool {
     false
 }

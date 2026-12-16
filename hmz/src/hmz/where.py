@@ -19,6 +19,7 @@ import os
 import re
 import socket
 import stat
+import struct
 import traceback
 import uuid
 from pathlib import Path
@@ -35,6 +36,7 @@ __all__ = [
     "LOG",
     "RECORD",
     "SOCKET",
+    "NotOurs",
     "alive",
     "at",
     "chat",
@@ -46,9 +48,11 @@ __all__ = [
     "hosted",
     "hosts",
     "legacy_folderless",
+    "mine",
     "nofolder",
     "now",
     "owned_folderless",
+    "peer",
     "reached",
     "recorded",
     "running",
@@ -217,6 +221,76 @@ def chat(kind: str = "chat") -> str:
     return f"{kind}:{uuid.uuid4().hex[:12]}"
 
 
+#: `struct ucred` as Linux's `SO_PEERCRED` answers it: the pid, then the user and group ids,
+#: which are unsigned -- a user id of 2**31 or more is no negative one.
+_UCRED = struct.Struct("=iII")
+
+#: `LOCAL_PEERCRED` at level `SOL_LOCAL` on a Mac, where `socket` may not name them, and the
+#: `struct xucred` it answers, whole: its version, the user id, and the groups after them.
+_LOCAL_PEERCRED = (
+    getattr(socket, "SOL_LOCAL", 0),
+    getattr(socket, "LOCAL_PEERCRED", 1),
+)
+_XUCRED = struct.Struct("=II")
+_XUCRED_SIZE = 76
+#: The only `xucred` version there is (`XUCRED_VERSION`): one of another is read as nothing.
+_XUCRED_VERSION = 0
+
+
+def peer(one: socket.socket) -> int | None:
+    """The user id of the process at the other end of the connected Unix socket `one`.
+
+    Args:
+      one: The socket.
+
+    Returns:
+      What the system says: `SO_PEERCRED` where it has that (Linux), else `LOCAL_PEERCRED`
+      (a Mac) -- asked of the system, never of `sys.platform`, which says what the
+      interpreter was built for and can be told otherwise; None where it says nothing, or
+      says it in a shape this does not know.
+    """
+    try:
+        if hasattr(socket, "SO_PEERCRED"):
+            said = one.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, _UCRED.size)
+            return int(_UCRED.unpack(said)[1])
+        said = one.getsockopt(*_LOCAL_PEERCRED, _XUCRED_SIZE)
+        if len(said) != _XUCRED_SIZE:
+            return None
+        version, uid = _XUCRED.unpack_from(said)
+        return int(uid) if version == _XUCRED_VERSION else None
+    except (OSError, struct.error):
+        return None
+
+
+class NotOurs(PermissionError):  # noqa: N818 -- what was found, as `FileNotFoundError` says
+    """Another user's listener where this user's own was looked for.
+
+    Or one whose user the system will not name. Refused at once: never taken for one that is
+    absent, never waited out, and never a reason to start one of this user's.
+    """
+
+
+def mine(one: socket.socket, named: object) -> socket.socket:
+    """`one`, just connected to `named`, where what listens there is this user's.
+
+    Args:
+      one: The socket.
+      named: What it was connected to, as a refusal says it.
+
+    Returns:
+      `one`.
+
+    Raises:
+      NotOurs: Where the listener is another user's, or the system names none. `one` is
+        closed, nothing written to it.
+    """
+    if peer(one) == os.getuid():
+        return one
+    with contextlib.suppress(OSError):
+        one.close()
+    raise NotOurs(errno.EPERM, f"{named} is another user's")
+
+
 @contextlib.contextmanager
 def reached(where: Path) -> Generator[str]:
     """The socket in one daemon's directory, spelled short enough to be a socket address.
@@ -277,6 +351,7 @@ def connects(where: Path, seconds: float | None = None) -> socket.socket:
       The socket, connected.
 
     Raises:
+      NotOurs: If what listens there is another user's, or the system names nobody.
       OSError: If nothing is listening there.
     """
     one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -287,7 +362,7 @@ def connects(where: Path, seconds: float | None = None) -> socket.socket:
     except OSError:
         one.close()
         raise
-    return one
+    return mine(one, where / SOCKET)
 
 
 def _logged(where: Path, about: str) -> None:

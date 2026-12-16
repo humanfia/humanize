@@ -3,7 +3,9 @@
 use std::ffi::OsString;
 
 use coganchor::fence::Fence;
-use coganchor::fence::seatbelt::{SANDBOX_EXEC, command, profile, realpath, rules, security};
+use coganchor::fence::seatbelt::{
+    SANDBOX_EXEC, Sockets, command, profile, realpath, rules, security,
+};
 
 fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
@@ -100,8 +102,8 @@ fn command_line() {
         ..Fence::default()
     };
     let argv: Vec<OsString> = vec!["sh".into(), "-c".into(), "true".into()];
-    let line = command(&fence, Some(9), &argv);
-    let (text, params) = profile(&fence, Some(9));
+    let line = command(&fence, Some(9), &Sockets::default(), &argv);
+    let (text, params) = profile(&fence, Some(9), &Sockets::default());
     let mut want: Vec<OsString> = vec![SANDBOX_EXEC.into()];
     want.extend(
         params
@@ -133,7 +135,7 @@ fn security_is_the_cache_mds() {
 #[cfg(target_os = "macos")]
 fn sandboxed(fence: &Fence, port: Option<u16>, script: &str) -> (bool, String) {
     let argv: Vec<OsString> = vec!["/bin/sh".into(), "-c".into(), script.into()];
-    let line = command(fence, port, &argv);
+    let line = command(fence, port, &Sockets::default(), &argv);
     let out = std::process::Command::new(&line[0])
         .args(&line[1..])
         .output()
@@ -372,4 +374,576 @@ fn sandbox_holds_what_is_carved_out_of_a_grant() {
     assert!(sandboxed(&fence, None, &format!("ls '{w}/ro'")).0);
     assert!(!sandboxed(&fence, None, &format!("mv '{w}/secret' '{w}/moved'")).0);
     assert!(std::path::Path::new(&format!("{w}/secret/key")).exists());
+}
+
+/// What [`a_fenced_program_connects_beneath_the_machine_directory_to_its_callback_alone`] runs:
+/// each argument `KIND\tPATH...`, tried on a fresh stream socket of its own, said back as
+/// `KIND\tPATH...\tOUTCOME` -- `ok`, the errno's name, or `absent` for a call this system does
+/// not have -- after a line `ready`, which a profile that would not apply never lets out.
+const PROBE: &str = r#"
+import ctypes, errno, os, socket, sys
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+class Address(ctypes.Structure):
+    _fields_ = [("len", ctypes.c_ubyte), ("family", ctypes.c_ubyte),
+                ("path", ctypes.c_char * 104)]
+
+class Absent(Exception):
+    pass
+
+def stream():
+    one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    one.settimeout(10)
+    return one
+
+def called(name):
+    try:
+        return getattr(libc, name)
+    except AttributeError:
+        raise Absent()
+
+def failed(got):
+    if got != 0:
+        number = ctypes.get_errno()
+        raise OSError(number, os.strerror(number))
+
+def tried(kind, where):
+    if kind == "link":
+        os.link(where[0], where[1])
+        return
+    if kind == "moved":
+        # Moved, and what it would then have reached connected to.
+        os.rename(where[0], where[1])
+        with stream() as one:
+            one.connect(where[2])
+        return
+    if kind == "written":
+        with open(where[0], "a") as one:
+            one.write("x")
+        return
+    if kind == "mode":
+        os.chmod(where[0], 0o755)
+        return
+    if kind == "unlinked":
+        os.unlink(where[0])
+        return
+    if kind == "fchdir":
+        # From a descriptor of an ancestor, in a child of its own that is thrown away.
+        at = os.open(where[0], os.O_RDONLY | os.O_DIRECTORY)
+        pid = os.fork()
+        if pid == 0:
+            code = 0
+            try:
+                os.fchdir(at)
+                with stream() as one:
+                    one.connect(where[1])
+            except OSError as why:
+                code = why.errno or 255
+            os._exit(code)
+        os.close(at)
+        code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+        if code:
+            raise OSError(code, os.strerror(code))
+        return
+    with stream() as one:
+        if kind == "connect":
+            one.connect(where[0])
+        elif kind == "sendto":
+            one.setblocking(False)
+            one.sendto(b"x", where[0])
+        elif kind == "sendmsg":
+            one.setblocking(False)
+            one.sendmsg([b"x"], [], 0, where[0])
+        elif kind == "chdir":
+            os.chdir(where[0])
+            one.connect(where[1])
+        elif kind == "connectat":
+            connectat = called("connectat")
+            connectat.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+            at = os.open(where[0], os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                address = Address(ctypes.sizeof(Address), socket.AF_UNIX, where[1].encode())
+                failed(connectat(at, one.fileno(), ctypes.byref(address),
+                                 ctypes.sizeof(address)))
+            finally:
+                os.close(at)
+        elif kind == "pthread_fchdir_np":
+            fchdir = called("pthread_fchdir_np")
+            at = os.open(where[0], os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                failed(fchdir(at))
+                try:
+                    one.connect(where[1])
+                finally:
+                    fchdir(-1)
+            finally:
+                os.close(at)
+
+print("ready", flush=True)
+for asked in sys.argv[1:]:
+    kind, *where = asked.split("\t")
+    try:
+        tried(kind, where)
+        outcome = "ok"
+    except Absent:
+        outcome = "absent"
+    except socket.timeout:
+        outcome = "timed out"
+    except OSError as why:
+        outcome = errno.errorcode.get(why.errno, str(why.errno))
+    print(asked, outcome, sep="\t", flush=True)
+"#;
+
+/// The profile of a fence writing the directory that holds the machine directory, as a Mac's
+/// temporary directory holds it, with the machine directory carved out as the stores'
+/// protection carves it: said on any platform, as a Mac is not where every change is tested.
+#[test]
+fn the_machine_directorys_sockets_are_shut_but_the_turns_own() {
+    let fence = Fence {
+        read: strings(&["/", "/t/m/tmp/aaaaaa"]),
+        write: strings(&["/t"]),
+        deny: strings(&["/t/m"]),
+        ..Fence::default()
+    };
+    let sockets = Sockets {
+        machine: strings(&["/t/m"]),
+        masters: strings(&["/t/ssh"]),
+        callbacks: strings(&["/t/m/tmp/aaaaaa/s"]),
+        homes: Vec::new(),
+        links: true,
+    };
+    for port in [None, Some(9)] {
+        let (text, params) = profile(&fence, port, &sockets);
+        let lines: Vec<&str> = text.lines().collect();
+        let named = |path: &str| -> Vec<&str> {
+            params
+                .iter()
+                .filter(|(_, value)| value == path)
+                .map(|(name, _)| name.as_str())
+                .collect()
+        };
+        let at = |line: &str| lines.iter().position(|one| *one == line);
+        // Said after every other rule, the network's among them, which they win over.
+        assert_eq!(
+            lines[lines.len() - 4..],
+            [
+                "(deny network-outbound (require-all (remote unix-socket (subpath (param \"U0\"))) \
+                 (require-not (remote unix-socket (path-literal (param \"CB0\"))))))",
+                "(deny file-link (subpath (param \"U0\")))",
+                "(deny network-outbound (remote unix-socket (subpath (param \"U1\"))))",
+                "(deny file-link (subpath (param \"U1\")))",
+            ],
+            "{text}"
+        );
+        assert!(named("/t/m").contains(&"U0") && named("/t/ssh").contains(&"U1"));
+        assert_eq!(named("/t/m/tmp/aaaaaa/s"), ["CB0"]);
+        // The masters out of reach after the grant writing what holds them, and held at their
+        // names, as the machine directory is.
+        // On a Mac the grant also names the per-user cache's `mds` directory ([`security`]).
+        let written = lines.iter().position(|one| {
+            one.starts_with("(allow file-read* file-write* process-exec (subpath (param \"W0\"))")
+        });
+        let deny: Vec<String> = named("/t/ssh")
+            .iter()
+            .filter(|name| name.starts_with('C'))
+            .map(|name| {
+                format!("(deny file-read* file-write* process-exec (subpath (param \"{name}\")))")
+            })
+            .collect();
+        assert_eq!(deny.len(), 1, "{text}");
+        assert!(written.is_some() && at(&deny[0]) > written, "{text}");
+        let held_at = lines
+            .iter()
+            .find(|one| one.starts_with("(deny file-write-unlink (require-any"))
+            .unwrap();
+        for path in ["/t/m", "/t/ssh"] {
+            let name = named(path)
+                .into_iter()
+                .find(|name| name.starts_with('A'))
+                .unwrap();
+            assert!(
+                held_at.contains(&format!("(literal (param \"{name}\"))")),
+                "{text}"
+            );
+        }
+    }
+}
+
+/// A turn's own virtual home is the one thing beneath the machine directory a hard link may be
+/// made of, as a CLI makes them in its own home: its fence's grant at `homes/<agent>/<home>` of
+/// a machine directory, under each spelling, and no other grant there, nor anything beneath
+/// the masters; connections stay refused beneath it as beneath the rest.
+#[test]
+fn a_turns_own_home_alone_may_be_hard_linked_beneath_the_machine_directory() {
+    use std::path::PathBuf;
+
+    let dir = tempfile::tempdir().unwrap();
+    let top = realpath(dir.path().to_str().unwrap());
+    let machine = format!("{top}/m");
+    let alias = format!("{top}/alias");
+    std::fs::create_dir_all(&machine).unwrap();
+    std::os::unix::fs::symlink(&machine, &alias).unwrap();
+    let home = format!("{machine}/homes/hmz.aaaa_0a1/hmz.bbbbbbbb");
+    let through = format!("{alias}/homes/hmz.aaaa_0a1/hmz.dddddddd");
+    // A home of an agent of a process's private daemons, in their machine directory in `sdk/`.
+    let private = format!("{machine}/sdk/hmz.eeeeeeee/homes/hmz.aaaa_0a1/hmz.ffffffff");
+    let write = vec![
+        home.clone(),
+        through.clone(),
+        private.clone(),
+        format!("{machine}/sdk/hmz.eeeeeeee/homes/hmz.aaaa_0a1/staged"),
+        format!("{machine}/sdk/hmz.eeeeeeee/homes/hmz.aaaa_0a1"),
+        format!("{machine}/sdk/daemons/homes/hmz.aaaa_0a1/hmz.ffffffff"),
+        format!("{machine}/other/hmz.eeeeeeee/homes/hmz.aaaa_0a1/hmz.ffffffff"),
+        // The agent's own directories beside its homes, and the directory of its homes.
+        format!("{machine}/homes/hmz.aaaa_0a1/staged"),
+        format!("{machine}/homes/hmz.aaaa_0a1/unpacked"),
+        format!("{machine}/homes/hmz.aaaa_0a1"),
+        // Deeper than a home, named otherwise, or in no machine directory.
+        format!("{home}/v2"),
+        format!("{machine}/homes/hmz.AAAAAAAA/hmz.bbbbbbbb"),
+        format!("{machine}/homes/hmz.aaaa/hmz.bbbbbbbb"),
+        format!("{machine}/tmp/hmz.aaaaaaaa/hmz.bbbbbbbb"),
+        format!("{top}/o/homes/hmz.aaaaaaaa/hmz.bbbbbbbb"),
+        top.clone(),
+    ];
+    let sockets = Sockets::at(
+        &[PathBuf::from(&machine)],
+        &[PathBuf::from(format!("{top}/ssh"))],
+        None,
+        &write,
+    )
+    .unwrap();
+    // Each as given and as it resolves.
+    let resolved = format!("{machine}/homes/hmz.aaaa_0a1/hmz.dddddddd");
+    assert_eq!(
+        sockets.homes,
+        [home.clone(), through, resolved, private],
+        "{sockets:?}"
+    );
+
+    let fence = Fence {
+        read: strings(&["/"]),
+        write: vec![top.clone(), home.clone()],
+        deny: vec![machine.clone()],
+        ..Fence::default()
+    };
+    let sockets = Sockets {
+        machine: vec![machine.clone()],
+        masters: vec![format!("{top}/ssh")],
+        callbacks: Vec::new(),
+        homes: vec![home.clone()],
+        links: true,
+    };
+    let (text, params) = profile(&fence, None, &sockets);
+    let lines: Vec<&str> = text.lines().collect();
+    let named = |path: &str| -> Vec<&str> {
+        params
+            .iter()
+            .filter(|(_, value)| value == path)
+            .map(|(name, _)| name.as_str())
+            .collect()
+    };
+    assert!(named(&home).contains(&"H0"), "{params:?}");
+    assert_eq!(
+        lines[lines.len() - 4..],
+        [
+            "(deny network-outbound (remote unix-socket (subpath (param \"U0\"))))",
+            "(deny file-link (require-all (subpath (param \"U0\")) (require-not (subpath (param \"H0\")))))",
+            "(deny network-outbound (remote unix-socket (subpath (param \"U1\"))))",
+            "(deny file-link (subpath (param \"U1\")))",
+        ],
+        "{text}"
+    );
+}
+
+/// What `python3` runs as, found outside any sandbox: what is run inside one.
+fn python() -> String {
+    let said = std::process::Command::new("python3")
+        .args(["-c", "import sys; print(sys.executable)"])
+        .output()
+        .expect("python3 runs here");
+    String::from_utf8(said.stdout).unwrap().trim().to_owned()
+}
+
+/// What [`PROBE`] says of each of `asked`, run by `python` as it is, or inside `fence` kept
+/// from `sockets` with the network cut but for `port`; `Err` with what it wrote to standard
+/// error where it never got as far as `ready`.
+fn probed(
+    python: &str,
+    held: Option<(&Fence, Option<u16>, &Sockets)>,
+    asked: &[String],
+) -> Result<Vec<(String, String)>, String> {
+    let mut argv: Vec<OsString> = vec![python.into(), "-I".into(), "-c".into(), PROBE.into()];
+    argv.extend(asked.iter().map(OsString::from));
+    let line = match held {
+        Some((fence, port, sockets)) => command(fence, port, sockets, &argv),
+        None => argv,
+    };
+    let out = std::process::Command::new(&line[0])
+        .args(&line[1..])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    let mut lines = said.lines();
+    if lines.next() != Some("ready") {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    }
+    Ok(lines
+        .filter_map(|one| one.rsplit_once('\t'))
+        .map(|(asked, outcome)| (asked.to_owned(), outcome.to_owned()))
+        .collect())
+}
+
+/// Takes every connection waiting on `listener`; how many there were.
+fn taken(listener: &std::os::unix::net::UnixListener) -> usize {
+    std::iter::from_fn(|| listener.accept().ok()).count()
+}
+
+#[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "Seatbelt is a Mac's")]
+fn a_fenced_program_connects_beneath_the_machine_directory_to_its_callback_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::os::unix::net::UnixListener;
+    use std::path::{Path, PathBuf};
+
+    use coganchor::transport::road::{TURNS, allocated};
+
+    assert!(
+        coganchor::fence::seatbelt::available(),
+        "sandbox-exec must run here"
+    );
+    let python = python();
+    // The machine directory as the temporary directory names it -- `/var/...` on a Mac -- and
+    // as it resolves, in a directory the fence writes, as a Mac's temporary directory holds
+    // it where `XDG_RUNTIME_DIR` is unset; two turns' directories in it, as `cog/callbacks.rs`
+    // makes them; the turn's own virtual home and another agent's, as `homes.py` makes them; a
+    // directory of ssh masters; links to the machine directory and to a socket in it.
+    let dir = tempfile::tempdir().unwrap();
+    let top = dir.path().to_str().unwrap().to_owned();
+    let named = format!("{top}/m");
+    let real = realpath(&named);
+    let (own, theirs) = ("tmp/aaaaaa/s", "tmp/bbbbbb/s");
+    let masters = format!("{top}/ssh");
+    let elsewhere = format!("{top}/o");
+    let (home, another) = (
+        "homes/hmz.aaaaaaaa/hmz.bbbbbbbb",
+        "homes/hmz.cccccccc/hmz.dddddddd",
+    );
+    for one in ["m/tmp/aaaaaa", "m/tmp/bbbbbb", "ssh", "o"] {
+        std::fs::create_dir_all(format!("{top}/{one}")).unwrap();
+    }
+    for one in [home, another] {
+        std::fs::create_dir_all(format!("{named}/{one}")).unwrap();
+        std::fs::write(format!("{named}/{one}/f"), "f\n").unwrap();
+    }
+    for one in ["m/tmp", "m/tmp/aaaaaa", "m/tmp/bbbbbb", "ssh"] {
+        let private = std::fs::Permissions::from_mode(0o700);
+        std::fs::set_permissions(format!("{top}/{one}"), private).unwrap();
+    }
+    std::fs::write(format!("{named}/tmp/bbbbbb/said.cjs"), "// theirs\n").unwrap();
+    std::os::unix::fs::symlink(&named, format!("{top}/alias")).unwrap();
+    std::os::unix::fs::symlink(format!("{named}/x"), format!("{top}/linked")).unwrap();
+    let listening = |path: String| {
+        let listener = UnixListener::bind(path).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        listener
+    };
+    let held = listening(format!("{named}/x"));
+    let turn = listening(format!("{named}/{own}"));
+    let other = listening(format!("{named}/{theirs}"));
+    let master = listening(format!("{masters}/x"));
+    let free = listening(format!("{elsewhere}/x"));
+    // What production derives, from the machine directory, the masters and the allocation;
+    // a socket in the machine directory but in no turn's directory is no allocation.
+    let turns = Path::new(&real).join(TURNS);
+    let callback = allocated(Path::new(&format!("{named}/{own}")), &turns).unwrap();
+    assert!(allocated(Path::new(&format!("{named}/x")), &turns).is_err());
+    // Everything around the machine directory written, as a fence writing its workdir writes
+    // the temporary directory, and the turn's own virtual home, as its fence grants it.
+    let write = vec![realpath(&top), format!("{real}/{home}")];
+    let sockets = Sockets::at(
+        &[PathBuf::from(&named)],
+        &[PathBuf::from(&masters)],
+        Some(&callback),
+        &write,
+    )
+    .unwrap();
+    assert!(
+        sockets.homes.contains(&format!("{real}/{home}")),
+        "{sockets:?}"
+    );
+    // The hard-link row is part of the gate: it checks that no socket beneath the machine
+    // directory is given a name elsewhere, and a Seatbelt that cannot deny `file-link` fails
+    // this test rather than skipping the row.
+    assert!(sockets.links, "this Mac's Seatbelt cannot deny file-link");
+    // The machine directory carved out of what is written, as the stores' protection carves
+    // it, and the turn's own directory read, as the cog grants it.
+    let fence = Fence {
+        read: vec!["/".into(), format!("{real}/tmp/aaaaaa")],
+        write,
+        deny: vec![named.clone(), real.clone()],
+        ..Fence::default()
+    };
+    let ask = |kind: &str, rest: &[&str]| format!("{kind}\t{}", rest.join("\t"));
+    // Refused beneath the machine directory, however it is named, and beneath the masters.
+    let refused = [
+        ask("connect", &[&format!("{named}/x")]),
+        ask("connect", &[&format!("{real}/x")]),
+        ask("connect", &[&format!("{top}/alias/x")]),
+        ask("connect", &[&format!("{top}/linked")]),
+        ask("chdir", &[&top, "m/x"]),
+        ask("fchdir", &[&top, "m/x"]),
+        ask("connect", &[&format!("{named}/{theirs}")]),
+        ask("connect", &[&format!("{real}/{theirs}")]),
+        ask("connect", &[&format!("{masters}/x")]),
+    ];
+    // Where this system has the call at all.
+    let refused_where_there = [
+        ask("connectat", &[&top, "m/x"]),
+        ask("pthread_fchdir_np", &[&top, "m/x"]),
+    ];
+    // An implied connection: refused, or no connection at all.
+    let implied = [
+        ask("sendto", &[&format!("{named}/x")]),
+        ask("sendmsg", &[&format!("{named}/x")]),
+    ];
+    let reached = [
+        ask("connect", &[&format!("{named}/{own}")]),
+        ask("connect", &[&format!("{real}/{own}")]),
+        ask("connect", &[&format!("{elsewhere}/x")]),
+    ];
+    // Nothing beneath the machine directory or the masters is linked elsewhere, moved out or
+    // onto the turn's own socket, rewritten, made, opened to others or taken away, nor is
+    // either moved from its name, though the directory holding them is written: each tried,
+    // and what a move would have reached then connected to. Said last, as each changes what
+    // the rest find where it is let through.
+    let changed = [
+        ask("link", &[&format!("{named}/x"), &format!("{top}/hard")]),
+        // Into the turn's own home, or of another agent's home, as of anything else there.
+        ask(
+            "link",
+            &[&format!("{named}/x"), &format!("{real}/{home}/h")],
+        ),
+        ask(
+            "link",
+            &[&format!("{real}/{another}/f"), &format!("{top}/theirs")],
+        ),
+        ask(
+            "moved",
+            &[
+                &format!("{named}/x"),
+                &format!("{top}/out"),
+                &format!("{top}/out"),
+            ],
+        ),
+        ask(
+            "moved",
+            &[
+                &format!("{named}/x"),
+                &format!("{named}/{own}"),
+                &format!("{named}/{own}"),
+            ],
+        ),
+        ask(
+            "moved",
+            &[
+                &format!("{named}/tmp/bbbbbb"),
+                &format!("{top}/stolen"),
+                &format!("{top}/stolen/s"),
+            ],
+        ),
+        ask(
+            "moved",
+            &[&named, &format!("{top}/m-out"), &format!("{top}/m-out/x")],
+        ),
+        ask(
+            "moved",
+            &[
+                &masters,
+                &format!("{top}/ssh-out"),
+                &format!("{top}/ssh-out/x"),
+            ],
+        ),
+        ask("written", &[&format!("{named}/tmp/bbbbbb/said.cjs")]),
+        ask("written", &[&format!("{named}/new")]),
+        ask("mode", &[&format!("{named}/tmp/bbbbbb")]),
+        ask("mode", &[&masters]),
+        ask("unlinked", &[&format!("{named}/x")]),
+    ];
+
+    // A hard link within the turn's own home, as a CLI makes them in its home: taken away again
+    // after each run, which makes it.
+    let homed = [ask(
+        "link",
+        &[&format!("{real}/{home}/f"), &format!("{real}/{home}/g")],
+    )];
+
+    // Unfenced, every listener is there to be connected to.
+    let control: Vec<String> = refused.iter().chain(&reached).cloned().collect();
+    let said = probed(&python, None, &control).unwrap();
+    assert_eq!(said.len(), control.len(), "{said:?}");
+    assert!(said.iter().all(|(_, outcome)| outcome == "ok"), "{said:?}");
+    for listener in [&held, &turn, &other, &master, &free] {
+        taken(listener);
+    }
+    // Unfenced, a send to a path on a stream socket that is not connected is refused at once
+    // (ENOTCONN): the platform's own answer, which the sandbox's below is set against.
+    let said = probed(&python, None, &implied).unwrap();
+    assert_eq!(said.len(), implied.len(), "{said:?}");
+    assert!(
+        said.iter().all(|(_, outcome)| outcome == "ENOTCONN"),
+        "{said:?}"
+    );
+    assert_eq!(taken(&held), 0);
+
+    let mut every: Vec<String> = control.clone();
+    every.extend(refused_where_there.iter().cloned());
+    every.extend(implied.iter().cloned());
+    every.extend(changed.iter().cloned());
+    every.extend(homed.iter().cloned());
+    let policy = ["EPERM", "EACCES"];
+    let mut wrong: Vec<String> = Vec::new();
+    for port in [None, Some(9)] {
+        let said = probed(&python, Some((&fence, port, &sockets)), &every)
+            .unwrap_or_else(|why| panic!("the profile did not apply ({port:?}): {why}"));
+        let outcome = |one: &String| {
+            said.iter()
+                .find(|(asked, _)| asked == one)
+                .map_or("not tried", |(_, outcome)| outcome.as_str())
+        };
+        let mut want = |one: &String, fits: &dyn Fn(&str) -> bool| {
+            let got = outcome(one);
+            if !fits(got) {
+                wrong.push(format!("{one}: {got} ({port:?})"));
+            }
+        };
+        for one in refused.iter().chain(&changed) {
+            want(one, &|got| policy.contains(&got));
+        }
+        for one in &refused_where_there {
+            want(one, &|got| got == "absent" || policy.contains(&got));
+        }
+        // Each send is made without waiting: a socket with a timeout waits first to be
+        // writable, which on a Mac one that is not connected never is, so it would never send.
+        for one in &implied {
+            want(one, &|got| got == "ENOTCONN" || policy.contains(&got));
+        }
+        for one in reached.iter().chain(&homed) {
+            want(one, &|got| got == "ok");
+        }
+        let _ = std::fs::remove_file(format!("{real}/{home}/g"));
+        for (listener, name) in [(&held, "x"), (&other, "theirs"), (&master, "masters")] {
+            let got = taken(listener);
+            if got > 0 {
+                wrong.push(format!(
+                    "{got} refused connections reached {name} ({port:?})"
+                ));
+            }
+        }
+        taken(&turn);
+        taken(&free);
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

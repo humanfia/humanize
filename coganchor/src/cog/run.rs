@@ -55,7 +55,6 @@ fn shared(mode: &CogMode, listen: &str) -> i32 {
         // clap holds --listen to a --record.
         return exit::USAGE;
     };
-    crate::cog::callbacks::listening(socket.clone());
     let daemon = Daemon {
         socket,
         record,
@@ -99,7 +98,7 @@ fn shared(mode: &CogMode, listen: &str) -> i32 {
             (ops, wiring)
         });
         Ok(Hosted {
-            many: Many::wired(start, wiring, wired).greeting(crate::cog::callbacks::greeter()),
+            many: Many::wired(start, wiring, wired),
             stop: Box::new(Many::end_all),
             reaps: true,
             greeted: true,

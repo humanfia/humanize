@@ -621,6 +621,7 @@ class Links:
         return {LINK: str(path)}
 
     def _takes(self, listening: socket.socket, reach: Reach) -> None:
+        from hmz.reach import unix
         from hmz.rpc.pipe import SocketPipe
 
         while True:
@@ -630,6 +631,8 @@ class Links:
                 continue
             except OSError:
                 return
+            if not unix.admits(one):
+                continue
             one.settimeout(None)
             self._admit(SocketPipe(one, trusted=True), reach)
 

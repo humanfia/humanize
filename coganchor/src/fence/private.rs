@@ -266,7 +266,7 @@ fn machine_root(path: &Path, active: bool) -> bool {
 /// The cog, this turn and a simultaneous login or cron job can each
 /// have a different runtime directory: of a process whose environment `var` reads, beside
 /// this process's own.
-fn machines_in(var: impl Fn(&str) -> Option<OsString>) -> BTreeSet<PathBuf> {
+pub(crate) fn machines_in(var: impl Fn(&str) -> Option<OsString>) -> BTreeSet<PathBuf> {
     let uid = nix::unistd::getuid().as_raw();
     let mut found = BTreeSet::new();
     let current = road::machine_path();

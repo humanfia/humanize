@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from unittest import mock
 
 import pytest
@@ -57,8 +58,13 @@ def test_ai_chan_speaks_over_her_scoped_link_and_starts_no_daemon(
 ) -> None:
     import socket
 
+    def ours(_: object) -> int:
+        return os.getuid()
+
     held = mock.Mock()
     monkeypatch.setattr(socket, "socket", held.socket)
+    # What listens on her link is this user's, as the system would say of the daemon's.
+    monkeypatch.setattr(where, "peer", ours)
     monkeypatch.setenv("HUMANIZE_AICHAN_LINK", "/tmp/humanize-1/ai-ab.sock")
 
     made = Client.local(kind="ai-chan")

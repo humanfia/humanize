@@ -488,6 +488,9 @@ fn other_procfs(mountinfo: &str) -> io::Result<Vec<String>> {
 /// Every mount is made at a path that leads to itself ([`host_path`]): `bwrap` makes its
 /// mounts before the root it builds is the program's, so a link at a mount's destination --
 /// one `/etc/localtime` is -- would be followed into a root that has nothing in it.
+///
+/// `masters`, the directories of this user's ssh masters, are each an empty read-only mount,
+/// made after every other, so that no grant beneath one opens it again.
 pub fn command(
     fence: &Fence,
     reached: &[(String, Option<RawFd>)],
@@ -495,6 +498,7 @@ pub fn command(
     inner: &[OsString],
     bwrap: &Path,
     other_procfs: &[String],
+    masters: &[std::path::PathBuf],
 ) -> Vec<OsString> {
     // Each mount as the depth it is at, whether it is a grant -- which at one depth is mounted
     // after a carve-out, being the wider -- and what says it.
@@ -644,6 +648,16 @@ pub fn command(
             .flat_map(|(_, _, one)| one)
             .map(OsString::from),
     );
+    // Each where it leads, as every mount is made: a link on the way to one, which a fence's
+    // own paths have had taken out already, is no reason to leave it unmasked.
+    for at in masters
+        .iter()
+        .filter_map(|one| real(&one.to_string_lossy()))
+        .filter_map(|at| host_path(&at))
+    {
+        said.extend(["--tmpfs".into(), OsString::from(&at)]);
+        late.extend(["--remount-ro".into(), at]);
+    }
     said.extend(late.into_iter().map(OsString::from));
     said.push("--".into());
     said.extend(inner.iter().cloned());
@@ -732,7 +746,13 @@ fn mounted(
     let procfs = std::fs::read_to_string("/proc/self/mountinfo")
         .and_then(|info| other_procfs(&info))
         .map_err(|why| io::Error::other(format!("cannot read /proc/self/mountinfo: {why}")))?;
-    let line = command(walled, &raw, info, inner, bwrap, &procfs);
+    // The directories of Humanize's own ssh masters.
+    let masters = if walled.open() {
+        Vec::new()
+    } else {
+        crate::transport::road::masters()
+    };
+    let line = command(walled, &raw, info, inner, bwrap, &procfs, &masters);
     let mut command = std::process::Command::new(&line[0]);
     command.args(&line[1..]);
     // Only the real launch has a seat and a relay to unblock signals.
@@ -910,10 +930,12 @@ mod tests {
     fn the_shallower_is_mounted_first_and_a_carve_out_before_a_grant() {
         let (_dir, root) = tmp();
         let work = format!("{root}/work");
+        let (masters, inner) = (format!("{work}/ssh"), format!("{work}/ssh/inner"));
         std::fs::create_dir_all(format!("{work}/secret")).unwrap();
         std::fs::create_dir_all(format!("{work}/kept")).unwrap();
+        std::fs::create_dir_all(&inner).unwrap();
         let fence = Fence {
-            read: vec!["/usr".into()],
+            read: vec!["/usr".into(), inner.clone()],
             write: vec![work.clone()],
             keep: vec![format!("{work}/kept")],
             deny: vec![format!("{work}/secret")],
@@ -927,6 +949,7 @@ mod tests {
             &["cli".into(), "-x".into()],
             Path::new("bwrap"),
             &[],
+            &[std::path::PathBuf::from(&masters)],
         );
 
         assert_eq!(
@@ -949,11 +972,14 @@ mod tests {
             &format!("{work}/kept"),
             &format!("{work}/kept"),
         ]);
+        // The ssh masters are hidden after every grant, so none beneath them opens them again.
+        assert!(index(&["--ro-bind", &inner, &inner]) < index(&["--tmpfs", &masters]));
         assert_eq!(
-            &held[held.len() - 2..],
+            &held[held.len() - 3..],
             &[
                 strings(&["--remount-ro", &format!("{work}/secret")]),
                 strings(&["--remount-ro", "/"]),
+                strings(&["--remount-ro", &masters]),
             ]
         );
     }
@@ -986,6 +1012,7 @@ mod tests {
             &["x".into()],
             Path::new("bwrap"),
             &other_procfs(&info).unwrap(),
+            &[],
         ));
         for path in [&visible, &exposed_again] {
             assert!(held.contains(&strings(&["--tmpfs", path])));
@@ -1010,6 +1037,7 @@ mod tests {
             4,
             &["x".into()],
             Path::new("bwrap"),
+            &[],
             &[],
         ));
 
@@ -1039,6 +1067,7 @@ mod tests {
             &["x".into()],
             Path::new("bwrap"),
             &[],
+            &[],
         ));
 
         assert!(held.contains(&strings(&["--ro-bind", "/dev/null", &secret])));
@@ -1063,6 +1092,7 @@ mod tests {
             &["x".into()],
             Path::new("bwrap"),
             &[],
+            &[],
         ));
 
         assert!(held.contains(&strings(&["--bind", "/proc/self/fd/5", &at])));
@@ -1086,6 +1116,7 @@ mod tests {
             6,
             &["x".into()],
             Path::new("bwrap"),
+            &[],
             &[],
         ));
 
@@ -1123,6 +1154,7 @@ mod tests {
             &["x".into()],
             Path::new("bwrap"),
             &[],
+            &[],
         ));
 
         assert!(held.contains(&strings(&["--ro-bind", &judged, &judged])));
@@ -1155,6 +1187,7 @@ mod tests {
             &["x".into()],
             Path::new("bwrap"),
             &[],
+            &[],
         ));
 
         let made: Vec<_> = held.iter().filter(|one| one[0] == "--symlink").collect();
@@ -1178,6 +1211,7 @@ mod tests {
             6,
             &["x".into()],
             Path::new("bwrap"),
+            &[],
             &[],
         );
 
@@ -1203,6 +1237,7 @@ mod tests {
             &["x".into()],
             Path::new("bwrap"),
             &[],
+            &[],
         ));
 
         assert!(held.contains(&strings(&["--dev-bind", "/dev/zero", "/dev/zero"])));
@@ -1223,6 +1258,7 @@ mod tests {
             &["x".into()],
             Path::new("bwrap"),
             &[],
+            &[],
         ));
 
         assert_eq!(
@@ -1241,7 +1277,7 @@ mod tests {
             ..Fence::default()
         };
 
-        let said = command(&fence, &[], 6, &["x".into()], Path::new("bwrap"), &[]);
+        let said = command(&fence, &[], 6, &["x".into()], Path::new("bwrap"), &[], &[]);
 
         assert!(said.iter().any(|one| one == "--unshare-net"));
     }

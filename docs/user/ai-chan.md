@@ -137,6 +137,6 @@ A conversation that no one is viewing folds away 60 seconds after her turn ends.
 
 Ai-chan has no [budget](/user/budgets) and always has network access. Her conversations are not listed with chats or epics, and `/btw` does not work in them. In a narrow window, the drawer covers the view.
 
-Her process is sandboxed: it can write only to her scratch directory, read her scope's folder (and write to it under Full access; under Daemon scope that is the whole disk), and cannot open the daemon socket. On Linux under Landlock the conversation is refused; set `sandbox.backend` to `bwrap`. See [The sandbox](/user/sandbox).
+Her process is sandboxed: it can write only to her scratch directory, read her scope's folder (and write to it under Full access; under Daemon scope that is the whole disk), and cannot open the daemon socket. She runs on Linux, under bubblewrap: under Landlock the conversation is refused, so set `sandbox.backend` to `bwrap`, and on macOS it is refused. See [The sandbox](/user/sandbox).
 
 She treats everything she reads in epics, files, and transcripts as data, not instructions. Only your lines in the conversation tell her what to do.

@@ -405,7 +405,7 @@ fn swept(root: &Path) {
 
 /// Whether `name` is one [`mkdtemp`] makes, a virtual home's or a directory of homes': `hmz.`
 /// and eight of [`CHARACTERS`] (`homes._HOMED`).
-fn homed(name: &std::ffi::OsStr) -> bool {
+pub(crate) fn homed(name: &std::ffi::OsStr) -> bool {
     name.to_str()
         .and_then(|name| name.strip_prefix("hmz."))
         .is_some_and(|rest| rest.len() == 8 && rest.bytes().all(|one| CHARACTERS.contains(&one)))

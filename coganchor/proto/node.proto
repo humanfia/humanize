@@ -279,6 +279,12 @@ message ExecStart {
   string fence = 7;
   // The backend that fence is held with: `landlock`, `bwrap`, or empty for automatic.
   string sandbox = 8;
+  // Canonical target-side callback socket allocated by the native
+  // turn's relay. Empty where none. Only the trusted native turn
+  // launcher supplies it. Used only where the exec is fenced, whose
+  // program may connect to it; there an invalid allocation fails the
+  // exec before it runs.
+  bytes callback_socket = 9;
 }
 
 message ExecStdin {

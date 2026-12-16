@@ -1,4 +1,4 @@
-"""Where a Unix socket goes, so that its path is short enough to be bound.
+"""Where a Unix socket goes, so that its path is short enough to be bound, and who calls one.
 
 A socket is bound and reached by a path of 104 bytes on macOS and 108 on Linux, each counting
 the NUL that ends it. A Mac's temporary directory spends 49 of them and a fenced process's more,
@@ -8,16 +8,27 @@ so a socket under one that does not fit goes under `/tmp` instead, short on ever
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hmz import where
+
 if TYPE_CHECKING:
+    import socket
     from collections.abc import Generator
 
-__all__ = ["LONGEST", "reached", "sockets"]
+__all__ = ["LONGEST", "admits", "reached", "sockets"]
+
+_log = logging.getLogger(__name__)
+
+#: Set once a connection from another user has been said in the log, after which another is
+#: said only at the debug level: a user who keeps connecting cannot fill the log.
+_TOLD = threading.Event()
 
 #: The longest path a Unix socket is bound or reached by, in bytes: macOS's, the shorter, so
 #: that a Humanize which works on one works on the other.
@@ -44,6 +55,31 @@ def sockets(room: int, under: str = "") -> Path:
     if len(at.encode()) + room <= LONGEST or not os.access(_SHORT, os.W_OK | os.X_OK):
         return Path(at)
     return Path(_SHORT)
+
+
+def admits(one: socket.socket) -> bool:
+    """Whether the process at the other end of the Unix socket `one` is this user's.
+
+    What every listener of the daemon's admits as `local`, and no other: where the peer is
+    another user, or none the system will name (:func:`hmz.where.peer`), `one` is closed before
+    anything is read from it, and the first such connection is said in the log.
+
+    Args:
+      one: A connection just accepted.
+
+    Returns:
+      Whether to go on with it.
+    """
+    if where.peer(one) == os.getuid():
+        return True
+    with contextlib.suppress(OSError):
+        one.close()
+    _log.log(
+        logging.DEBUG if _TOLD.is_set() else logging.WARNING,
+        "closed a connection from another user",
+    )
+    _TOLD.set()
+    return False
 
 
 @contextlib.contextmanager

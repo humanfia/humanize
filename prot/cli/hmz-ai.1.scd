@@ -30,7 +30,8 @@ _ID_ is a whole number, as *list* writes it; an _ID_ of no conversation is
 refused with status 1.
 
 *new*
-	Start a conversation with the first line _TASK_. Its scope is *--scope*,
+	Start a conversation with the first line _TASK_. Refused on macOS; on
+	Linux it requires bubblewrap. Its scope is *--scope*,
 	else *epic* with *--epic*, else *workspace* with *--workspace*, else
 	*daemon*. Its workspace is *--workspace*, else the current directory for the
 	scopes *workspace* and *epic*.

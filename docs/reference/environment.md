@@ -311,7 +311,7 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `OPENCODE_DB`, `MIMOCODE_DB` | every `opencode` and `mimo` turn | `opencode.db` and `mimocode.db`, the database under the data directory that Humanize reads sessions from, whatever the build's channel or an exported value says |
 | `NODE_COMPILE_CACHE` | `pi` and `qwen` turns on this machine, unless already set | a cache directory of Humanize's |
 | `NODE_OPTIONS` | `kimi`, `pi`, and `qwen` turns a flow hooks into | a `--require` of the preload the turn's cog writes, added to it. The preload sets `HMZ_PRELOAD_IN` for the processes that turn starts. |
-| `HMZ_CALLBACK` | turns of an agent a flow gives tools, command lines or hooks | `<token>:<socket>`: the turn's callback token and its cog's socket (on the target, its relay's), which `coganchor internal tools`, `hook` and `cli` and the preload reach the flow through |
+| `HMZ_CALLBACK` | turns of an agent a flow gives tools, command lines or hooks | `<token>:<socket>`: the turn's callback token and the socket in the turn's own directory that its cog serves its callbacks on (on the target, its relay's), which `coganchor internal tools`, `hook` and `cli` and the preload reach the flow through |
 | `PATH` | the same turns | the turn's own directory, put first: `coganchor` and a program per command line |
 | `TMPDIR`, `TMP`, `TEMP` | everything inside the sandbox | the sandbox's scratch directory |
 | `XDG_CACHE_HOME`, `UV_CACHE_DIR`, `npm_config_cache`, `PIP_CACHE_DIR`, `GOCACHE` | inside the sandbox, where the usual location is not writable | a directory under the scratch directory |

@@ -2,9 +2,9 @@
 //! anything its program runs.
 //!
 //! Each is what the directory of a turn started with `--callbacks` holds `coganchor` for
-//! ([`crate::cog::callbacks`]): it finds the turn's token and the cog's socket in
-//! `HMZ_CALLBACK` -- its own, or, for a program a CLI started with an environment of its own
-//! choosing, that of the nearest process above it that has one -- connects to the socket, says
+//! ([`crate::cog::callbacks`]): it finds the turn's token and its socket in `HMZ_CALLBACK` --
+//! its own, or, for a program a CLI started with an environment of its own choosing, that of
+//! the nearest process above it that has one -- connects to the socket, says
 //! `callback.hello` with the token and its kind, and then speaks the kind's protocol, one line
 //! at a time, which the cog hands to the flow that started the turn.
 //!
@@ -186,16 +186,24 @@ fn moved(from: &mut dyn std::io::Read, to: &mut dyn std::io::Write) {
 pub fn relay(args: &RelayArgs) -> i32 {
     use crate::cog::callbacks::{Asked, Dir, furnished};
     use crate::cog::relay::{Frame, Frames, MOST, Writer, reader, writer};
+    use nix::poll::{PollFd, PollFlags, poll};
     use std::collections::HashMap;
+    use std::os::fd::AsFd as _;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
+
+    /// How long the accepting thread waits for a connection, in milliseconds, before it looks
+    /// again at whether the relay is ending.
+    const ACCEPTING: u16 = 200;
 
     let asked = Asked {
         clis: &args.clis,
         preload: args.preload.as_deref(),
     };
-    let made = Dir::made("/s".len()).and_then(|dir| {
+    let made = Dir::made().and_then(|dir| {
         furnished(dir.path(), &asked)?;
-        let listening = std::os::unix::net::UnixListener::bind(dir.path().join("s"))?;
+        let listening = dir.bound()?;
+        listening.set_nonblocking(true)?;
         Ok((dir, listening))
     });
     let (dir, listening) = match made {
@@ -216,14 +224,30 @@ pub fn relay(args: &RelayArgs) -> i32 {
         return 1;
     }
     let held: Arc<Mutex<HashMap<u32, Writer>>> = Arc::default();
-    {
-        let (out, held) = (Arc::clone(&out), Arc::clone(&held));
+    // Set once standard input ends: the accepting thread then closes the socket, which has to
+    // be closed before the directory is taken away -- a network file system keeps a socket
+    // still bound, renamed aside, in it.
+    let ending = Arc::new(AtomicBool::new(false));
+    let accepting = {
+        let (out, held, ending) = (Arc::clone(&out), Arc::clone(&held), Arc::clone(&ending));
         std::thread::spawn(move || {
-            for (id, stream) in (1u32..).zip(listening.incoming()) {
-                let Ok(stream) = stream else { continue };
-                let Ok(reading) = stream.try_clone() else {
+            let mut id = 0u32;
+            while !ending.load(Ordering::SeqCst) {
+                // A moment at most between looks at `ending`.
+                let mut ready = [PollFd::new(listening.as_fd(), PollFlags::POLLIN)];
+                if !matches!(poll(&mut ready, ACCEPTING), Ok(1..)) {
+                    continue;
+                }
+                let Ok((stream, _)) = listening.accept() else {
                     continue;
                 };
+                let Ok(reading) = stream
+                    .set_nonblocking(false)
+                    .and_then(|()| stream.try_clone())
+                else {
+                    continue;
+                };
+                id += 1;
                 held.lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .insert(id, writer(stream));
@@ -233,8 +257,8 @@ pub fn relay(args: &RelayArgs) -> i32 {
                 let out = Arc::clone(&out);
                 std::thread::spawn(move || reader(id, reading, |frame| said(&out, frame)));
             }
-        });
-    }
+        })
+    };
     let mut frames = Frames::default();
     let mut buffer = vec![0u8; MOST];
     let mut stdin = std::io::stdin().lock();
@@ -265,6 +289,13 @@ pub fn relay(args: &RelayArgs) -> i32 {
             }
         }
     }
+    ending.store(true, Ordering::SeqCst);
+    let _ = accepting.join();
+    // Each connection's writing end closed, as its reading end is once the other side has
+    // gone: then the directory, which a socket still open would hold on a network file system.
+    held.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
     drop(dir);
     0
 }
@@ -310,8 +341,8 @@ pub fn cli(args: CliArgs) -> i32 {
     i32::try_from(code).unwrap_or(1)
 }
 
-/// A connection to the turn's cog, `kind` said; `None`, having said why on standard error,
-/// where there is no turn to reach or it cannot be reached.
+/// A connection to the turn's callback socket, `kind` said; `None`, having said why on standard
+/// error, where there is no turn to reach, it cannot be reached, or another user's listens there.
 fn connected(kind: &str) -> Option<UnixStream> {
     let said = match std::env::var_os(VARIABLE).map_or_else(above, Ok) {
         Ok(said) => said,
@@ -326,8 +357,10 @@ fn connected(kind: &str) -> Option<UnixStream> {
         return None;
     };
     // From inside its directory where the path is too long for an address: safe here, before
-    // any thread of this program starts.
-    let mut held = match crate::node::attach::connect(std::path::Path::new(socket)) {
+    // any thread of this program starts. What listens there has to be this user's.
+    let connected = crate::node::attach::connect(std::path::Path::new(socket))
+        .and_then(|held| crate::detach::mine(held, std::path::Path::new(socket)));
+    let mut held = match connected {
         Ok(held) => held,
         Err(why) => {
             eprintln!("coganchor internal {kind}: {socket}: {why}");

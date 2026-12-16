@@ -34,7 +34,7 @@
 //     variables, reports nothing, and hands nothing on to anything it runs in turn.
 "use strict";
 
-// Where to report: the turn's callback token and the cog's socket, as `<token>:<socket>`. Unset
+// Where to report: the turn's callback token and its socket, as `<token>:<socket>`. Unset
 // means there is nobody to report to, which is how any other Node program on this machine
 // loads this file -- a `node` somebody ran by hand -- and does nothing at all.
 const AT = "HMZ_CALLBACK";
