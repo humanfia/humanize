@@ -293,6 +293,39 @@ def test_a_runner_nobody_waits_for_is_held_as_it_says_hello(
     changed.assert_called()
 
 
+def test_a_runner_that_found_the_record_held_is_started_again_once_it_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz import where
+    from hmz.daemon import hosts as hosting
+
+    monkeypatch.setattr(where, "at", lambda: tmp_path)
+    record = where.hosted(tmp_path, "/w", "")
+    hosts = Hosts(mock.Mock())
+    came = mock.sentinel.host
+    holding = [False]
+    started: list[bool] = []
+
+    def detaches(*_: object) -> bool:
+        started.append(True)
+        if len(started) == 1:
+            # Another holds the record as this one comes up, and lets it go straight after.
+            return False
+        holding[0] = True
+        hosts._waiting[record].set_result(came)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        return True
+
+    monkeypatch.setattr(hosting, "_detaches", detaches)
+
+    def running(_record: Path) -> bool:
+        return holding[0]
+
+    monkeypatch.setattr(where, "running", running)
+
+    assert hosts._starts("/w", "") is came  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    assert len(started) == 2
+
+
 def test_a_second_runner_of_one_slot_is_refused_409(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
