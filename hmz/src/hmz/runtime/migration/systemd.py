@@ -1,20 +1,14 @@
-"""Find the systemd user manager's configuration and the earlier default unit."""
+"""The unit an earlier release wrote where the user's systemd manager no longer looks."""
 
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 from pathlib import Path
 
-__all__ = ["UNIT", "configured", "earlier_unit", "unit_path"]
+from hmz.where import configured, unit_path
 
-UNIT = "hmz-daemon.service"
-
-
-def unit_path(config: Path) -> Path:
-    """The daemon unit in a systemd user configuration directory."""
-    return config / "systemd" / "user" / UNIT
+__all__ = ["earlier_unit"]
 
 
 def earlier_unit() -> Path | None:
@@ -28,27 +22,3 @@ def earlier_unit() -> Path | None:
     ):
         return earlier
     return None
-
-
-def configured() -> Path:
-    """Where the user's systemd manager looks for its configuration.
-
-    Its own `XDG_CONFIG_HOME`, not this shell's, which a shell's startup files may set and the
-    manager never see; `~/.config` where the manager cannot be asked, names none, or names a
-    relative one, which the XDG Base Directory Specification says to ignore.
-    """
-    try:
-        ran = subprocess.run(
-            ["systemctl", "--user", "show-environment"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError:
-        ran = None
-    if ran is not None and not ran.returncode:
-        for line in ran.stdout.splitlines():
-            name, _, value = line.partition("=")
-            if name == "XDG_CONFIG_HOME" and Path(value).is_absolute():
-                return Path(value)
-    return Path.home() / ".config"

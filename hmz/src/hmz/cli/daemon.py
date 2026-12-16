@@ -6,7 +6,8 @@
   socket, which is what an `ssh` or `wsl` route runs on the far machine, or to the daemon a
   route reaches, inside TLS keyed by the secret said on the first line of standard input where
   the route is untrusted.
-- `install` and `uninstall`: the launchd agent or systemd user unit that keeps it running.
+- `install` and `uninstall`: the launchd agent or systemd user unit that keeps it running. A
+  service runs `hmz daemon serve`, so none is installed where the daemon of hmz is not.
 - `secrets ...`: the named secrets clients reach it with, a declared command
   (:mod:`hmz.cli.commands.secrets`) handed the rest of the line.
 """
@@ -138,6 +139,10 @@ def daemon(argv: list[str]) -> int:
         return serving.serve(listening)
     if line.doing == "connect":
         return _connect(line.route)
+    # A service that runs a daemon this environment does not have could never start; one
+    # already installed can always be removed.
+    if line.doing == "install" and _serving() is None:
+        return 1
     return _service(install=line.doing == "install")
 
 
@@ -246,7 +251,7 @@ def _service(*, install: bool) -> int:
         )
         render = _plist
     elif sys.platform.startswith("linux"):
-        from hmz.runtime.migration.systemd import UNIT, configured, unit_path
+        from hmz.where import UNIT, configured, unit_path
 
         at = unit_path(configured())
         steps = (
