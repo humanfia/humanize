@@ -69,7 +69,9 @@ async def writes(task: str, *, agents: Agents, envs: Envs, params: Params,
     coder, reviewer = agents["coder"], agents["reviewer"]
     session = await coder.spawn()
     said = await coder.run(task, session=session, env=envs["workspace"])
-    Path("said.txt").write_text(f"{params.rounds}: {said}\\n")
+    # Written beside it and renamed into place: a test reads it as soon as it is there.
+    Path("said.txt.part").write_text(f"{params.rounds}: {said}\\n")
+    Path("said.txt.part").replace("said.txt")
     await reviewer.run("Is that all?", session=await reviewer.spawn())
 """
 

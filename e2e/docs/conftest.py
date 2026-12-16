@@ -383,8 +383,11 @@ def _stand_in() -> str:
     patched("    answered = answer(text)\n", "    answered = scripted(text)\n")
     patched(
         '    if "Write" not in flags.get("--disallowedTools", "").split(","):\n'
-        '        with pathlib.Path("landed.txt").open("a") as landed:\n'
-        '            landed.write(said + "\\n")\n'
+        "        # Renamed into place whole: a test may read it as soon as it is there.\n"
+        '        landed = pathlib.Path("landed.txt")\n'
+        '        kept = landed.read_text() if landed.exists() else ""\n'
+        '        pathlib.Path("landed.txt.part").write_text(kept + said + "\\n")\n'
+        '        pathlib.Path("landed.txt.part").replace(landed)\n'
         '    return "did: " + said\n',
         f"    return {_DONE!r}\n",
     )
