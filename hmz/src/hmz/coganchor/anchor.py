@@ -154,8 +154,8 @@ class AnchorConfig:
         when the turn is over. Supervised, it is built on the machine the
         harness runs on, around the CLI the supervisor starts there (:func:`connect`), with
         what its driver manages merged in -- which is how a harness on another machine gets
-        one, its skills having been carried there by the controller; a
-        CLI supervised here is started in one by whoever spawns it instead. Either way what
+        one, its skills linked at the paths this machine has them, which must be readable
+        there; a CLI supervised here is started in one by whoever spawns it instead. Either way what
         the CLI rewrites of its configuration goes with it, and the user's own is never
         written.
       brings: What of a projected directory to bring back here before it is taken away, as
