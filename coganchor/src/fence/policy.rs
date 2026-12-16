@@ -951,8 +951,9 @@ fn holding(
     }
 }
 
+/// The device and inode of what `seen` describes.
 #[allow(clippy::unnecessary_cast)] // the types differ by platform
-fn identity(seen: &FileStat) -> (u64, u64) {
+pub(crate) fn identity(seen: &FileStat) -> (u64, u64) {
     (seen.st_dev as u64, seen.st_ino as u64)
 }
 

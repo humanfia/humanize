@@ -15,7 +15,7 @@ use nix::sys::time::TimeSpec;
 use nix::unistd::{UnlinkatFlags, ftruncate, symlinkat, unlinkat};
 
 use super::FETCH_SUFFIX;
-use crate::beneath::{Last, Root, Stat, entries, passing};
+use crate::beneath::{Last, Root, Stat, empty, entries, remove_in};
 use crate::proto::json::{from_os, to_os};
 
 impl Root {
@@ -163,26 +163,4 @@ fn settled(file: &File, mode: u32, mtime_ns: i64) -> io::Result<Stat> {
     );
     futimens(file, &at, &at)?;
     Ok(Stat(fstat(file)?))
-}
-
-/// Removes the entry `name` of the directory open at `at`, a directory with everything in it,
-/// never through a link.
-fn remove_in(at: &OwnedFd, name: &OsStr) -> io::Result<()> {
-    let info = Stat(fstatat(at, name, AtFlags::AT_SYMLINK_NOFOLLOW)?);
-    if info.is_dir() {
-        empty(&openat(at, name, passing(), Mode::empty())?)?;
-        unlinkat(at, name, UnlinkatFlags::RemoveDir)?;
-    } else {
-        unlinkat(at, name, UnlinkatFlags::NoRemoveDir)?;
-    }
-    Ok(())
-}
-
-/// Removes everything in the directory open at `dir`.
-fn empty(dir: &OwnedFd) -> io::Result<()> {
-    let names: Vec<_> = entries(dir)?.collect::<io::Result<_>>()?;
-    for name in names {
-        remove_in(dir, &name)?;
-    }
-    Ok(())
 }

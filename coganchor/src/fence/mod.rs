@@ -26,6 +26,8 @@ pub mod seatbelt;
 pub mod wrap;
 
 pub use policy::Fence;
+#[cfg(target_os = "linux")]
+pub(crate) use private::Outside;
 
 use crate::cli::FenceArgs;
 
