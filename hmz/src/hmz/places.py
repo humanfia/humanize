@@ -27,6 +27,7 @@ __all__ = [
     "here",
     "location_environment",
     "machine",
+    "machine_path",
     "private_roots",
     "scratch",
     "state",
@@ -145,12 +146,7 @@ def machine() -> pathlib.Path:
         that nobody else can write. In a temporary directory everybody shares, that is
         somebody else's way of handing this user a file to trust as their own.
     """
-    if (instead := _INSTEAD.get("machine")) is not None:
-        mine = instead
-    elif (run := _running()) is not None:
-        mine = run / _OURS
-    else:
-        mine = _fallback(pathlib.Path(tempfile.gettempdir()))
+    mine = machine_path()
     with contextlib.suppress(FileExistsError):
         mine.mkdir(mode=0o700)
     found = mine.lstat()
@@ -165,21 +161,53 @@ def machine() -> pathlib.Path:
     return mine
 
 
+def machine_path() -> pathlib.Path:
+    """Where :func:`machine` is, without making it or looking at what is there.
+
+    For what only reads, such as judging what Humanize may do for an agent: `hmz` in
+    `XDG_RUNTIME_DIR`, where that names a directory of this user's, else `hmz-<uid>` in the
+    temporary directory -- or where a private daemon of this process keeps its own.
+
+    Returns:
+      Its path, whether or not anything is there.
+    """
+    if (instead := _INSTEAD.get("machine")) is not None:
+        return instead
+    if (run := _running()) is not None:
+        return run / _OURS
+    return _fallback(pathlib.Path(tempfile.gettempdir()))
+
+
 def _fallback(temporary: pathlib.Path) -> pathlib.Path:
     return temporary / f"{_OURS}-{os.getuid()}"
 
 
-def private_roots() -> Generator[tuple[str, pathlib.Path]]:
-    """The SDK's additional roots and the user's original temporary machine store."""
+def private_roots() -> Generator[tuple[str, pathlib.Path, OSError | None]]:
+    """The SDK's additional roots and the user's original temporary machine store, as looked at.
+
+    Each root a private daemon of this process keeps, and each machine store that may be
+    Humanize's, with what looking at it said: None for a root, and for a machine store that is
+    a directory of this user's; the error for one that could not be looked at, which could be
+    one, for the caller to decide on. A machine store that is not there, or is there and is not
+    a directory of this user's, is left out.
+
+    Yields:
+      `(kind, path, error)`.
+    """
     for kind, path in _INSTEAD.items():
         if kind not in ("machine", "host_tmp"):
-            yield kind, path
+            yield kind, path, None
             continue
         candidate = _fallback(path) if kind == "host_tmp" else path
-        with contextlib.suppress(FileNotFoundError):
+        try:
             found = candidate.lstat()
-            if stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid():
-                yield "machine", candidate
+        except FileNotFoundError:
+            continue
+        except OSError as why:
+            yield "machine", candidate, why
+            continue
+        if stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid():
+            yield "machine", candidate, None
 
 
 def _running() -> pathlib.Path | None:

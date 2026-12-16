@@ -86,6 +86,7 @@ __all__ = [
     "landlocked",
     "natives",
     "needs",
+    "stores",
     "unheld",
 ]
 
@@ -431,8 +432,56 @@ def _under(path: str, root: str) -> bool:
 
 
 def _private_paths() -> Iterable[str]:
-    """Existing stores of a caller whose locations may differ from its controller's."""
-    from hmz.places import cache, config, data, former_homes, private_roots, state
+    """Existing stores of a caller whose locations may differ from its controller's.
+
+    Raises:
+      OSError: Where one of a private daemon's could not be looked at
+        (:func:`hmz.places.private_roots`): the stores a fence keeps out are not guessed at.
+    """
+    from hmz.places import private_roots
+
+    private: list[tuple[str, Path]] = []
+    for kind, root, error in private_roots():
+        if error is not None:
+            raise error
+        private.append((kind, root))
+    return (one for one in _listed(_roots(private)) if Path(one).exists())
+
+
+def stores() -> tuple[str, ...]:
+    """Where Humanize's stores on this machine are, as this process names them, there or not.
+
+    Every store :data:`_PRIVATE` names in each directory of its kind this process names: the
+    settings, data, state and cache directories, this machine directory, an earlier release's
+    home and what one kept beneath the home, a Mac's desktop stores, and a private daemon's
+    own with the machine directory its process had before (:func:`hmz.places.private_roots`).
+    Each as named, its links not followed. What Humanize keeps clear of by what each is,
+    however a path names it, as it acts for an agent outside its fence
+    (:meth:`hmz.coganchor.beneath.Resolved.allowed`); the controller finds its own to keep
+    out of a fence's grants, and is told :func:`_private_paths` besides.
+
+    Nothing is made, and nothing there is judged: whether a store is there, and what it is, or
+    that it cannot be told, is for whoever looks at it as it judges.
+
+    Returns:
+      Their paths, each once.
+    """
+    from hmz.places import machine_path, private_roots
+
+    # One of a private daemon's that could not be looked at as well: whoever judges tells.
+    private = [(kind, root) for kind, root, _ in private_roots()]
+    return tuple(
+        dict.fromkeys(_listed([*_roots(private), ("machine", machine_path())]))
+    )
+
+
+def _roots(private: Iterable[tuple[str, Path]]) -> list[tuple[str, Path]]:
+    """Each directory of a kind :data:`_PRIVATE` names stores in, as this process names it.
+
+    Args:
+      private: Those a private daemon of this process keeps (:func:`hmz.places.private_roots`).
+    """
+    from hmz.places import cache, config, data, former_homes, state
 
     roots = [
         ("config", config()),
@@ -441,15 +490,16 @@ def _private_paths() -> Iterable[str]:
         ("cache", cache()),
         ("home", Path.home()),
         *(("former", path) for path in former_homes()),
-        *private_roots(),
+        *private,
     ]
     if sys.platform == "darwin":
         roots.append(("macos", Path.home()))
-    for kind, root in roots:
-        for name in _PRIVATE.get(kind, ()):
-            path = root / name
-            if path.exists():
-                yield str(path)
+    return roots
+
+
+def _listed(roots: Iterable[tuple[str, Path]]) -> Iterable[str]:
+    """Each store :data:`_PRIVATE` lists in each directory of its kind, as named."""
+    return (str(root / name) for kind, root in roots for name in _PRIVATE.get(kind, ()))
 
 
 def _ours() -> tuple[str, ...]:
