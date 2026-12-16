@@ -542,7 +542,25 @@ pub fn command(
             ));
         }
     }
-    for path in &fence.keep {
+    // A carve-out holds to reading what the grants give, and gives nothing itself: where what
+    // is mounted as granted -- each read where it leads to itself, each write where it was
+    // reached -- gives no access to it, nothing is mounted for it.
+    let mounted = Fence {
+        read: fence
+            .read
+            .iter()
+            .filter_map(|path| host_path(path))
+            .collect(),
+        write: reached
+            .iter()
+            .filter(|(_, fd)| fd.is_some())
+            .map(|(at, _)| at.clone())
+            .collect(),
+        keep: fence.keep.clone(),
+        deny: fence.deny.clone(),
+        ..Fence::default()
+    };
+    for path in fence.keep.iter().filter(|path| mounted.level(path) != NONE) {
         if let Some(at) = host_path(path) {
             mounts.push((depth(&at), 0, vec!["--ro-bind".into(), at.clone(), at]));
         }
@@ -924,6 +942,69 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         (dir, path)
+    }
+
+    /// A path kept to reading is mounted only where the fence's grants give access to it: one
+    /// in a directory the fence denies beneath a read of `/`, or one outside every grant, is
+    /// not mounted at all.
+    #[test]
+    fn a_kept_path_is_mounted_only_where_a_grant_reaches_it() {
+        let (_dir, root) = tmp();
+        let (work, denied) = (format!("{root}/work"), format!("{root}/denied"));
+        for one in ["work/kept", "denied/deeper", "elsewhere"] {
+            std::fs::create_dir_all(format!("{root}/{one}")).unwrap();
+        }
+        let bound = |fence: &Fence, at: &str| {
+            let said = command(fence, &[], 9, &["cli".into()], Path::new("bwrap"), &[], &[]);
+            said.windows(3)
+                .any(|one| one[0] == "--ro-bind" && one[1] == at && one[2] == at)
+        };
+        let denying = Fence {
+            read: vec!["/".into()],
+            keep: vec![format!("{work}/kept"), format!("{denied}/deeper")],
+            deny: vec![denied.clone()],
+            ..Fence::default()
+        };
+        assert!(bound(&denying, &format!("{work}/kept")));
+        assert!(!bound(&denying, &format!("{denied}/deeper")));
+        let narrow = Fence {
+            read: vec![work.clone()],
+            keep: vec![format!("{work}/kept"), format!("{root}/elsewhere")],
+            ..Fence::default()
+        };
+        assert!(bound(&narrow, &format!("{work}/kept")));
+        assert!(!bound(&narrow, &format!("{root}/elsewhere")));
+    }
+
+    /// A path kept to reading beneath a write reached through a link -- the write named one
+    /// way, mounted where it was reached -- is mounted, holding it to reading there.
+    #[test]
+    fn a_kept_path_beneath_a_write_reached_through_a_link_is_mounted() {
+        let (_dir, root) = tmp();
+        let (work, alias) = (format!("{root}/work"), format!("{root}/alias"));
+        std::fs::create_dir_all(format!("{work}/kept")).unwrap();
+        std::os::unix::fs::symlink(&work, &alias).unwrap();
+        let fence = Fence {
+            write: vec![alias.clone()],
+            keep: vec![format!("{work}/kept")],
+            ..Fence::default()
+        };
+        let said = command(
+            &fence,
+            &[(work.clone(), Some(7))],
+            9,
+            &["cli".into()],
+            Path::new("bwrap"),
+            &[],
+            &[],
+        );
+        let kept = format!("{work}/kept");
+        let kept = kept.as_str();
+        assert!(
+            said.windows(3)
+                .any(|one| one[0] == "--ro-bind" && one[1] == kept && one[2] == kept),
+            "{said:?}"
+        );
     }
 
     #[test]
