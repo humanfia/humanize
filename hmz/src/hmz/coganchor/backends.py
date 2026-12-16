@@ -18,6 +18,7 @@ purpose does: driving in :mod:`hmz.coganchor.agents`, reading back in :mod:`hmz.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import difflib
 import ipaddress
@@ -77,6 +78,7 @@ __all__ = [
     "serves",
     "speaking",
     "trouble",
+    "unclaimed",
 ]
 
 
@@ -724,7 +726,7 @@ def remember(name: str, command: Sequence[str]) -> str:
     # Against what it runs rather than against what it was called, and before the name is: a
     # CLI Humanize already drives is one this cannot add under any name, and saying which name
     # to use instead would be sending somebody round to the same refusal.
-    if any(runs in one.aliases for one in harnesses()):
+    if runs in _claimed():
         raise ValueError(f"{runs} is already a backend Humanize drives")
     named_as = named_as or runs
     if named_as != runs:
@@ -773,6 +775,41 @@ UNKNOWN = Profile(
 )
 
 
+def unclaimed() -> dict[str, tuple[str, ...]]:
+    """Every CLI somebody added that no harness driver here answers to, and its command.
+
+    A CLI added under a name a harness driver here answers to -- its id, though it will not
+    load, or one of its aliases -- is that driver's here, and kept for wherever it is not: a
+    harness driver of a workspace's own may come to claim it. So what the settings hold is
+    :func:`speaking`, and what is offered, run and looked for on this machine is this.
+
+    Returns:
+      What :func:`speaking` does, less every CLI a harness driver here answers to.
+    """
+    added = speaking()
+    if not added:
+        return added
+    claimed = _claimed()
+    return {name: argv for name, argv in added.items() if name not in claimed}
+
+
+def _claimed() -> set[str]:
+    """Every name a harness driver here answers to, its id and its aliases.
+
+    A driver that will not load answers to them still, as its `hmz.toml` says them; one that
+    loads, to its profile's aliases too.
+    """
+    from hmz.coganchor import harnessed
+
+    claimed = {alias for one in harnesses() for alias in one.aliases}
+    # As :func:`harnesses` reads them, which says in the log where they cannot be.
+    with contextlib.suppress(Exception):
+        claimed |= {
+            name for one in harnessed.described().values() for name in one.names
+        }
+    return claimed
+
+
 def profiles() -> tuple[Profile, ...]:
     """Every backend there is: the ones Humanize drives, and the ones somebody added.
 
@@ -784,10 +821,10 @@ def profiles() -> tuple[Profile, ...]:
     :mod:`hmz.harnessdrivers.builtin` -- in the order their `hmz.toml` files give them.
 
     Returns:
-      The drivers' profiles, as :func:`harnesses` orders them, and then the added ones in
-      the order they were written down.
+      The drivers' profiles, as :func:`harnesses` orders them, and then those of the CLIs
+      added that no driver claims (:func:`unclaimed`), in the order they were written down.
     """
-    return (*harnesses(), *(_speaks(name) for name in speaking()))
+    return (*harnesses(), *(_speaks(name) for name in unclaimed()))
 
 
 #: What :func:`harnesses` last made, and of what: the drivers found and the registry that

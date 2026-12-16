@@ -234,7 +234,7 @@ def test_the_backends_name_what_an_environment_can_be_put_on(
 ) -> None:
     backends = _json(capsys, "flows", "backends")
 
-    assert set(backends) == {"clis", "installable", "adding", "envs"}
+    assert set(backends) == {"clis", "installable", "adding", "envs", "swarms"}
     assert backends["envs"][:2] == ["local", "ssh"]
     assert "environments\n  local\n  ssh\n" in _text(capsys, "flows", "backends")
 

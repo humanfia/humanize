@@ -195,6 +195,8 @@ class Backends:
     """Each harness that could be installed, and what it runs."""
     envs: tuple[str, ...]
     """Every env driver an environment can be put on, as `-e` spells each."""
+    swarms: tuple[str, ...]
+    """The harnesses, installed or not, whose turns can run wide, as a fleet."""
     answer: dict[str, Any]
     """Everything the daemon answered."""
 
@@ -329,6 +331,7 @@ class Flows(Family):
             },
             {cli: _models(found) for cli, found in said["installable"].items()},
             tuple(said["envs"]),
+            tuple(said["swarms"]),
             dict(said),
         )
 

@@ -87,6 +87,7 @@ BACKENDS: dict[str, Any] = {
     "installable": {"kimi": [{"name": "k2", "efforts": []}]},
     "adding": {"claude": "install claude", "kimi": "uv pip install websockets"},
     "envs": ["local", "ssh", "docker"],
+    "swarms": ["kimi"],
 }
 
 #: What `runtimes.list` answers.

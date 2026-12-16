@@ -730,7 +730,7 @@ class FlowHarness:
         # given, or the one written down when it was added -- which may be a path PATH does
         # not name: `/opt/mimo/bin/mimo` is mimo, and is installed.
         added = tuple(getattr(self._config, "command", ()) or ()) or (
-            backends.speaking().get(command) or ()
+            backends.unclaimed().get(command) or ()
         )
         return added[0] if added else command
 
