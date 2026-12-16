@@ -12,6 +12,7 @@ import json
 import os
 import shlex
 import stat
+import threading
 import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
@@ -632,6 +633,69 @@ def test_a_turn_cut_off_by_a_failure_answers_with_what_it_said() -> None:
 
     agent = Scripted(script=script)
     assert agent("go") == "so far"
+
+
+def test_closing_a_session_ends_its_turn_on_what_was_said() -> None:
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        yield Event("text", "so far")
+        session.close()
+        # What closing does to the process the turn is running in.
+        raise Failed(-15, ["double"])
+
+    agent = Scripted(script=script)
+    said = heard(agent)
+    session = agent.new()
+    assert session("go") == "so far"
+    assert session.told == ["go"]
+    assert [one.text for one in said if one.kind == "notice"] == [
+        "turn cut off: the session was closed"
+    ]
+
+
+def test_closing_a_session_ends_the_pause_before_another_try() -> None:
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del session, prompt
+        yield Event("text", "so far")
+        # A rate limit, which is half a minute's pause before the next try.
+        raise Failed(1, ["double"], fault="throttled")
+
+    agent = Scripted(script=script)
+    session = agent.new()
+    pausing = threading.Event()
+
+    def told(_agent: AgentBase, _session: SessionBase | None, event: Event) -> None:
+        if event.kind == "notice":  # the pause, said as it starts
+            pausing.set()
+
+    agent.watch(told)
+    answered: list[str] = []
+    turn = threading.Thread(target=lambda: answered.append(session("go")), daemon=True)
+    turn.start()
+    assert pausing.wait(10)
+    session.close()
+    turn.join(10)
+    assert answered == ["so far"]
+    assert session.told == ["go"]
+
+
+def test_closing_a_session_while_its_stop_hook_decides_keeps_the_answer() -> None:
+    agent = Scripted()
+    said = heard(agent)
+    session = agent.new()
+
+    def keep_going(occasion: Occasion) -> Verdict:
+        del occasion
+        # Closed while the hook is still deciding whether to send the agent on.
+        session.close()
+        return Verdict(refused=True, because="go on")
+
+    agent.hooks.on(Moment.STOP, keep_going)
+    assert session("start") == "done"
+    assert session.told == ["start"]
+    assert [one.text for one in said if one.kind == "notice"] == [
+        "turn cut off: the session was closed"
+    ]
 
 
 # -- words put in mid-turn -------------------------------------------------------------

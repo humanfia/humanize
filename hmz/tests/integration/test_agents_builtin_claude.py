@@ -702,6 +702,30 @@ def test_a_result_that_did_not_finish_the_turn_fails_it(
         _ = session.id
 
 
+def test_a_session_closed_while_its_stop_hook_decides_keeps_the_answer(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    claude.answers = [_says("first"), _says("second")]
+    agent = _agent()
+    said: list[Any] = []
+    agent.watch(lambda _agent, _session, event: said.append(event))
+    session = agent.new(tmp_path)
+
+    def keep_going(occasion: Occasion) -> Verdict:
+        del occasion
+        # Closed while the hook is still deciding whether to send the agent on.
+        session.close()
+        return Verdict(refused=True, because="go on")
+
+    agent.hooks.on(Moment.STOP, keep_going)
+    assert session("go") == "first"
+    assert [one.text for one in said if one.kind == "notice"] == [
+        "turn cut off: the session was closed"
+    ]
+    # The continuation is not sent: no second `claude` is started to take it.
+    assert len(spawner.started) == 1
+
+
 _CEILING = (
     "API Error: Claude's response exceeded the 128000 output token maximum. To configure "
     "this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable."
