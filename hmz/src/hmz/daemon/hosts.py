@@ -663,8 +663,9 @@ class Hosts:
                         raise OSError(
                             f"the runner ended before it came up; {where.LOG} says why"
                         )
-                    _detaches(workspace, slot, env or {})
-                    started = True
+                    # Not one of ours where another held the record as it came up -- this
+                    # daemon settling the runner before, say -- and that one has gone since.
+                    started = _detaches(workspace, slot, env or {})
                 if time.monotonic() > ends:
                     raise OSError("the runner did not come up in time")
         finally:
@@ -1033,13 +1034,16 @@ def _ends(records: Collection[Path]) -> None:
             os.close(lock)
 
 
-def _detaches(workspace: str, slot: str, env: Mapping[str, str]) -> None:
+def _detaches(workspace: str, slot: str, env: Mapping[str, str]) -> bool:
     """Starts the runner of a host apart from this daemon, and comes back once it runs.
 
     A fresh interpreter in a session of its own, which forks once more so that it is nobody's
     child, and says down a pipe that it holds its record -- or why it could not. One that
     finds another holding the record already -- a runner started a moment ago -- is no
-    failure: that one is the runner.
+    failure: that one is the runner, until it ends.
+
+    Returns:
+      Whether the runner started here holds the record: False where another held it.
 
     Raises:
       OSError: If it could not be started, with why.
@@ -1104,6 +1108,8 @@ def _detaches(workspace: str, slot: str, env: Mapping[str, str]) -> None:
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(_PATIENCE)
     why = said.decode(errors="replace").strip()
-    if why.startswith("running") or " is held by pid " in why:
-        return
+    if why.startswith("running"):
+        return True
+    if " is held by pid " in why:
+        return False
     raise OSError(why or f"it ended before it came up; {where.LOG} says why")
