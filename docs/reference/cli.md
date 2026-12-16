@@ -377,6 +377,7 @@ One line per account: harness, name (`Local` for the machine's own sign-in), sig
 | `accounts[].models` | `list` | The models its harness last said it runs as this account. |
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
+| `accounts[].usable` | `boolean` | Whether a turn of its harness runs under it, as the harness's driver says. |
 
 ### hmz accounts ways
 
@@ -410,6 +411,8 @@ One line per sign-in method: harness, method, what it is. Under it, indented, on
 | `backends[].ways[].asks[].about` | `string` | What the answer is. |
 | `backends[].ways[].asks[].secret` | `boolean` | Whether the answer is a credential, taken by `--env` or `--stdin` only. |
 | `backends[].ways[].asks[].fixed` | `string` | Its value where left unanswered, or empty where it must be answered. |
+| `backends[].accounting.local` | `string` | What the machine's own sign-in is where it is not one made outside Humanize, or empty. |
+| `backends[].accounting.unaccounted` | `string` | What is said where it has no account a turn runs under, or empty. |
 
 ### hmz accounts add
 
@@ -447,6 +450,7 @@ The line `Made HARNESS@ACCOUNT.`.
 | `accounts[].models` | `list` | The models its harness last said it runs as this account. |
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
+| `accounts[].usable` | `boolean` | Whether a turn of its harness runs under it, as the harness's driver says. |
 
 ### hmz accounts correct
 
@@ -482,6 +486,7 @@ The line `Saved.`.
 | `accounts[].models` | `list` | The models its harness last said it runs as this account. |
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
+| `accounts[].usable` | `boolean` | Whether a turn of its harness runs under it, as the harness's driver says. |
 
 ### hmz accounts remove
 
@@ -513,6 +518,7 @@ The line `Removed`.
 | `accounts[].models` | `list` | The models its harness last said it runs as this account. |
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
+| `accounts[].usable` | `boolean` | Whether a turn of its harness runs under it, as the harness's driver says. |
 
 ### hmz accounts models
 
@@ -572,6 +578,7 @@ The line `Copied to HARNESS`.
 | `accounts[].models` | `list` | The models its harness last said it runs as this account. |
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
+| `accounts[].usable` | `boolean` | Whether a turn of its harness runs under it, as the harness's driver says. |
 
 ## hmz ai
 

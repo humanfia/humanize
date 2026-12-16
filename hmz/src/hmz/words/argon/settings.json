@@ -446,6 +446,11 @@
    "text": "the other harnesses the account can be copied to"
   },
   {
+   "wants": "the JSON field `accounts[].usable` (boolean) that `hmz accounts list --json` prints: whether a turn of its harness runs under it, as the harness's driver says",
+   "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
+   "text": "whether a turn of its harness runs under it, as the harness's driver says"
+  },
+  {
    "wants": "summary of `hmz accounts ways`: list the sign-in methods of each harness and what each asks for",
    "where": "command summary in a --help listing, lower-case verb first, no full stop",
    "text": "list the sign-in methods of each harness and what each asks for"
@@ -529,6 +534,16 @@
    "wants": "the JSON field `backends[].ways[].asks[].fixed` (string) that `hmz accounts ways --json` prints: its value where left unanswered, or empty where it must be answered",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "its value where left unanswered, or empty where it must be answered"
+  },
+  {
+   "wants": "the JSON field `backends[].accounting.local` (string) that `hmz accounts ways --json` prints: what the machine's own sign-in is where it is not one made outside Humanize, or empty",
+   "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
+   "text": "what the machine's own sign-in is where it is not one made outside Humanize, or empty"
+  },
+  {
+   "wants": "the JSON field `backends[].accounting.unaccounted` (string) that `hmz accounts ways --json` prints: what is said where it has no account a turn runs under, or empty",
+   "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
+   "text": "what is said where it has no account a turn runs under, or empty"
   },
   {
    "wants": "summary of `hmz accounts add`: make an account from the answers to a sign-in method",

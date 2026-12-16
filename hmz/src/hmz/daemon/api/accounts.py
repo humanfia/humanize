@@ -20,6 +20,7 @@ from hmz.rpc import Code, RpcError
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from hmz.coganchor.harnessed import Accounting
     from hmz.model.accounts import Provider, Way
     from hmz.rpc import Handler
 
@@ -46,16 +47,19 @@ def listed(hmz: Any) -> dict[str, Any]:
 
     accounts = hmz.accounts
     held: list[Provider] = accounts.all()
+    profiles = hmz.backends()
     whose = {one.cli for one in held}
     mine = [
         one
-        for profile in hmz.backends()
+        for profile in profiles
         if profile.name in whose
         and (one := accounts.find(profile.name, LOCAL)) is not None
     ]
+    # Read once a backend, for its accounts and its ways alike.
+    told = {profile.name: accounts.accounting(profile.name) for profile in profiles}
     return {
         "accounts": [
-            _account(accounts, one)
+            _account(accounts, one, told.get(one.cli))
             for one in sorted(
                 [*held, *mine], key=lambda one: (one.cli, not one.name, one.name)
             )
@@ -63,14 +67,26 @@ def listed(hmz: Any) -> dict[str, Any]:
         "backends": [
             {
                 "cli": profile.name,
-                "ways": [_way(one) for one in accounts.ways(profile.name)],
+                "ways": [
+                    _way(one) for one in accounts.ways(profile.name, told[profile.name])
+                ],
+                "accounting": {
+                    "local": told[profile.name].local,
+                    "unaccounted": told[profile.name].unaccounted,
+                },
             }
-            for profile in hmz.backends()
+            for profile in profiles
         ],
     }
 
 
-def _account(accounts: Any, one: Provider) -> dict[str, Any]:
+def _account(accounts: Any, one: Provider, said: Accounting | None) -> dict[str, Any]:
+    """One account, as a client is shown it.
+
+    `usable` is whether a turn of its CLI runs under it, as its harness driver says: one the
+    driver would refuse is still listed, for somebody to correct or take away. The account
+    nobody made is offered apart, so always usable.
+    """
     return {
         "cli": one.cli,
         "name": one.name,
@@ -80,6 +96,10 @@ def _account(accounts: Any, one: Provider) -> dict[str, Any]:
         "models": [model.name for model in accounts.models(one.cli, one.name)],
         "asked": accounts.asked(one.cli, one.name),
         "serves": list(accounts.serves(one)) if one.name else [],
+        "usable": not one.name
+        or said is None
+        or said.usable is None
+        or bool(said.usable(one)),
     }
 
 

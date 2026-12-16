@@ -22,6 +22,7 @@ def _account(cli: str, name: str, **more: Any) -> mock.Mock:
         "models": ("opus", "haiku"),
         "asked": "2026-01-02T00:00:00Z",
         "serves": ("pi",),
+        "usable": True,
     } | more
     one = mock.Mock(cli=cli, **said)
     one.name = name
@@ -43,7 +44,7 @@ def accounts(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     """The accounts family of the client the command reaches, holding one account."""
     client = mock.Mock()
     monkeypatch.setattr(tree, "reach", mock.Mock(return_value=client))
-    work = _account("claude", "work")
+    work = _account("claude", "work", usable=False)
     local = _account("claude", "", way="", sets=(), made="", models=("opus",))
     ways = {
         "login": _way("login", "sign in to a Claude subscription", terminal=True),
@@ -60,9 +61,11 @@ def accounts(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
             _ask("CLOUD_ML_REGION", "the region", secret=False, fixed="us-east5"),
         ),
     }
-    backend = mock.Mock(cli="claude", ways=tuple(ways.values()))
+    backend = mock.Mock(
+        cli="claude", ways=tuple(ways.values()), local="its own login", unaccounted=""
+    )
     backend.way.side_effect = ways.get
-    other = mock.Mock(cli="codex", ways=())
+    other = mock.Mock(cli="codex", ways=(), local="", unaccounted="make one first")
     held = {("claude", "work"): work, ("claude", ""): local}
     listing = mock.Mock(accounts=(work, local), backends=(backend, other))
 
@@ -98,6 +101,7 @@ DOCUMENT = {
             "models": ["opus", "haiku"],
             "asked": "2026-01-02T00:00:00Z",
             "serves": ["pi"],
+            "usable": False,
         },
         {
             "cli": "claude",
@@ -108,6 +112,7 @@ DOCUMENT = {
             "models": ["opus"],
             "asked": "2026-01-02T00:00:00Z",
             "serves": ["pi"],
+            "usable": True,
         },
     ],
 }
@@ -144,6 +149,10 @@ def test_the_ways_in_are_listed_with_what_each_asks(
     assert main(["accounts", "ways", "--json"]) == 0
     said = json.loads(capsys.readouterr().out)
     assert [one["cli"] for one in said["backends"]] == ["claude", "codex"]
+    assert [one["accounting"] for one in said["backends"]] == [
+        {"local": "its own login", "unaccounted": ""},
+        {"local": "", "unaccounted": "make one first"},
+    ]
     assert said["backends"][0]["ways"][1] == {
         "name": "key",
         "about": "an Anthropic API key, from the console",

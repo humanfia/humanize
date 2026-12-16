@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
+    from hmz.coganchor.harnessed import Accounting
     from hmz.model.accounts import Model, Provider, Way
 
 __all__ = ["Accounts"]
@@ -36,11 +37,22 @@ class Accounts:
 
         return providers.providers(cli)
 
-    def ways(self, cli: str) -> tuple[Way, ...]:
-        """How one backend can be signed into, in the order it offers them."""
+    def accounting(self, cli: str) -> Accounting:
+        """How accounts of one backend are made, as its harness driver says."""
         from hmz.coganchor import providers
 
-        return providers.ways(cli)
+        return providers.accounting(cli)
+
+    def ways(self, cli: str, said: Accounting | None = None) -> tuple[Way, ...]:
+        """How one backend can be signed into, in the order it offers them.
+
+        Args:
+          cli: The backend, by any name it answers to.
+          said: What :meth:`accounting` says of it, where that was asked already.
+        """
+        from hmz.coganchor import providers
+
+        return providers.ways(cli, said)
 
     def way(self, cli: str, name: str) -> Way | None:
         """The way in one backend offers under a name, or None for one it does not."""
