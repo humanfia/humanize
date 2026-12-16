@@ -1044,7 +1044,8 @@ class QwenCodeSession(StreamSessionBase):
         The hook table only where it can be served: a `PreToolUse` read off the stream this
         session reads arrives after Qwen Code has announced the tool and is about to run it,
         and Qwen Code's own table is the one place it stops and waits to be told, wherever its
-        cog runs it. Not for an agent with nothing hung on that moment:
+        cog runs it -- but for a turn run in a mirror, which is refused one
+        (:meth:`Gate.tabled`). Not for an agent with nothing hung on that moment:
         a table is a program the CLI starts and waits for before every tool it runs, so
         writing one for hooks that are not there is a relay spawned per file read, one after
         another, for nobody.
@@ -1054,6 +1055,9 @@ class QwenCodeSession(StreamSessionBase):
             if self._agent.hooks.hooked(Moment.PRE_TOOL_USE)
             else None
         )
+        if gate is not None:
+            # Refused before a table is written: a turn run in a mirror cannot hold one.
+            Gate.tabled(self._agent.anchor)
         self._tabled = gate is not None
         box = self._agent.toolbox
         return _managed(self.effort, gate, box if box.offered() else None)
