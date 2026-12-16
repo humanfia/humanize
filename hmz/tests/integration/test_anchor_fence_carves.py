@@ -275,3 +275,214 @@ print(mine.read_text(), end="")
     finally:
         agent.stop()
     assert done.stdout == "work\nrecord", done.stderr
+
+
+_HOMES = """
+import json, os, sys
+
+own, *others = sys.argv[1:]
+
+
+def tried(how):
+    try:
+        how()
+    except OSError:
+        return False
+    return True
+
+
+def write(at):
+    with open(at, "w") as file:
+        file.write("changed")
+
+
+def read(at):
+    with open(at) as file:
+        file.read()
+
+
+def listed(at):
+    try:
+        return sorted(os.listdir(at))
+    except OSError:
+        return None
+
+
+said = {
+    "read own": tried(lambda: read(os.path.join(own, "config.toml"))),
+    "write own": tried(lambda: write(os.path.join(own, "made"))),
+    "homes listed": listed(os.path.dirname(own)),
+    "make a home": tried(lambda: os.mkdir(os.path.join(os.path.dirname(own), "hmz.planted"))),
+}
+for name, other in zip(("sibling", "theirs"), others):
+    said |= {
+        f"read {name}": tried(lambda: read(os.path.join(other, "config.toml"))),
+        f"list {name}": tried(lambda: os.listdir(other)),
+        f"write {name}": tried(lambda: write(os.path.join(other, "config.toml"))),
+        f"make {name}": tried(lambda: write(os.path.join(other, "made"))),
+    }
+print(json.dumps(said))
+"""
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_process_reaches_its_own_virtual_home_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
+    from hmz.coganchor import fence as fencing
+    from hmz.coganchor import launch
+    from hmz.coganchor.homes import GIVEN, UNPACKED
+    from hmz.flows import Permission
+    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+    from hmz.runtime.flowing.harnessing import fenced
+
+    monkeypatch.setattr(fencing, "chosen", lambda: backend)
+    home = tmp_path / "home"
+    (home / ".codex").mkdir(parents=True)
+    (home / ".codex" / "config.toml").write_text('model = "theirs"\n')
+    monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
+    work = tmp_path / "work"
+    work.mkdir()
+    fence = fenced(
+        Permission("workspace-write"),
+        workdir=str(work),
+        home=str(home),
+        profile=None,
+        environ={},
+    )
+    mine = CodexAgent(CodexAgentConfig(model="m", effort="", fence=fence))
+    theirs = CodexAgent(CodexAgentConfig(model="m", effort="", fence=fence))
+    try:
+        # Another process's home of the same agent, there as one being built is, and another
+        # agent's.
+        own, sibling, other = mine.homed(), mine.homed(), theirs.homed()
+        assert own is not None
+        assert sibling is not None
+        assert other is not None
+        command = mine.spawned(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                _HOMES,
+                *map(str, (own.at, sibling.at, other.at)),
+            ],
+            home=own,
+        )
+        done = launch.run(
+            command, cwd=work, capture_output=True, text=True, timeout=120
+        )
+        assert done.returncode == 0, done.stderr
+        said = json.loads(done.stdout)
+        # Not listed at all, or -- where bubblewrap mounts what it grants in an empty
+        # directory -- listed as holding that home, and what is given the agent, alone.
+        listed = said.pop("homes listed")
+        assert listed is None or set(listed) <= {own.at.name, GIVEN, UNPACKED}
+        assert said == {
+            "read own": True,
+            "write own": True,
+            "make a home": False,
+            **{
+                f"{how} {name}": False
+                for name in ("sibling", "theirs")
+                for how in ("read", "list", "write", "make")
+            },
+        }
+        for one in (sibling, other):
+            assert (one.at / "config.toml").read_text() == 'model = "theirs"\n'
+            assert not (one.at / "made").exists()
+        assert not (own.at.parent / "hmz.planted").exists()
+        for one in (own, sibling, other):
+            one.drop()
+    finally:
+        mine.stop()
+        theirs.stop()
+
+
+_GIVEN = """
+import json, os, sys
+
+given, unpacked, theirs = sys.argv[1:]
+
+
+def tried(how):
+    try:
+        how()
+    except OSError:
+        return False
+    return True
+
+
+def write(at):
+    with open(at, "w") as file:
+        file.write("changed")
+
+
+def read(at):
+    with open(at) as file:
+        file.read()
+
+
+print(json.dumps({
+    "read given": tried(lambda: read(os.path.join(given, "loaded.js"))),
+    "write given": tried(lambda: write(os.path.join(given, "loaded.js"))),
+    "write unpacked": tried(lambda: write(os.path.join(unpacked, "module.node"))),
+    "read theirs": tried(lambda: read(os.path.join(theirs, "loaded.js"))),
+    "write theirs": tried(lambda: write(os.path.join(theirs, "loaded.js"))),
+}))
+"""
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_what_is_given_an_agents_cli_is_read_by_that_agent_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
+    from hmz.coganchor import fence as fencing
+    from hmz.coganchor import launch
+    from hmz.flows import Permission
+    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+    from hmz.runtime.flowing.harnessing import fenced
+
+    monkeypatch.setattr(fencing, "chosen", lambda: backend)
+    home = tmp_path / "home"
+    (home / ".codex").mkdir(parents=True)
+    monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
+    work = tmp_path / "work"
+    work.mkdir()
+    fence = fenced(
+        Permission("workspace-write"),
+        workdir=str(work),
+        home=str(home),
+        profile=None,
+        environ={},
+    )
+    mine = CodexAgent(CodexAgentConfig(model="m", effort="", fence=fence))
+    theirs = CodexAgent(CodexAgentConfig(model="m", effort="", fence=fence))
+    try:
+        for one in (mine, theirs):
+            (one.given() / "loaded.js").write_text("given\n")
+        command = mine.spawned(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                _GIVEN,
+                *map(str, (mine.given(), mine.unpacked(), theirs.given())),
+            ]
+        )
+        done = launch.run(
+            command, cwd=work, capture_output=True, text=True, timeout=120
+        )
+        assert done.returncode == 0, done.stderr
+        assert json.loads(done.stdout) == {
+            "read given": True,
+            "write given": False,
+            "write unpacked": True,
+            "read theirs": False,
+            "write theirs": False,
+        }
+        for one in (mine, theirs):
+            assert (one.given() / "loaded.js").read_text() == "given\n"
+    finally:
+        mine.stop()
+        theirs.stop()

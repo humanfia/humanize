@@ -767,11 +767,12 @@ class DshSession(SessionBase):
         # is built on -- to `~/.cache/pkg` first and loads the copy. Under any fence that
         # keeps the home from being written, which the default one does, that copy fails and
         # the runtime never comes up; and a cache there that the agent could write would be
-        # code every later dsh run on this machine loads. So a fenced runtime unpacks into the
-        # fence's own scratch directory instead, which is the agent's and goes with it.
+        # code every later dsh run on this machine loads. So a fenced runtime unpacks into a
+        # directory of the agent's own instead, which no other agent's fence reaches and which
+        # goes with it (`AgentBase.unpacked`).
         fence = self._agent.fenced()
         if fence is not None:
-            environment[_NATIVE_CACHE_ENV] = fence.tmp
+            environment[_NATIVE_CACHE_ENV] = str(self._agent.unpacked())
         kept = self._agent.kept()
         assert kept is not None  # noqa: S101 -- dsh's home is always known
         # The dsh home the runtime keeps its profile and its sessions under, which the SDK
@@ -793,7 +794,7 @@ class DshSession(SessionBase):
             raise FileNotFoundError(
                 "env is required to isolate dsh provider credentials"
             )
-        written = self._cordis(fence)
+        written = self._cordis(self._agent.given())
         harness: _Harness | None = None
         try:
             # Read the user's settings once per launch, with the same cleanup guarantee as
@@ -915,30 +916,25 @@ class DshSession(SessionBase):
             ) from refused
 
     @staticmethod
-    def _cordis(fence: Fence | None = None) -> tempfile.TemporaryDirectory[str]:
+    def _cordis(given: Path) -> tempfile.TemporaryDirectory[str]:
         """Makes the directory one runtime's patch is written in, as :data:`_PATCH`.
 
         Written per runtime rather than shipped, because it is this agent's settings: two
         agents of one flow may ask for different ones. The flow's skills the session carries
         are put beside it, in :data:`_SKILLS` (:meth:`_lodge`), so that they go with it.
 
-        Made in the fence's own scratch directory where the agent is held to one, rather
-        than the system's: the runtime reads this file from inside the fence, which grants
-        its `tmp` and not the rest of `/tmp` -- so a composition written beside everybody
-        else's would be one the runtime it was written for could not open, under
-        `system=none`, and one it could open only for reading everybody else's under the
-        default `system=read`.
+        Made among what is given the agent's CLI to load rather than in a temporary directory
+        everybody shares: the runtime reads it from inside its fence, which lets the agent read
+        that and nothing of any other agent's, and no program of either changes it.
 
         Args:
-          fence: What the agent is held to, as :meth:`AgentBase.fenced` widens it, or None
-            for an agent held to nothing.
+          given: Where what is written for the agent's CLI to load goes
+            (:meth:`AgentBase.given`).
 
         Returns:
           The directory, which stands as long as the runtime reading it does.
         """
-        return tempfile.TemporaryDirectory(
-            prefix="hmz.", dir=fence.tmp if fence is not None else None
-        )
+        return tempfile.TemporaryDirectory(prefix="hmz.", dir=given)
 
     def _skilled(
         self, written: tempfile.TemporaryDirectory[str]

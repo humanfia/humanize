@@ -50,15 +50,18 @@ answers any.
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import signal
+import stat
 import subprocess
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.coganchor.beneath import Resolved
 from hmz.coganchor.launch import popen
 
 from .base import AgentBase, SessionBase, _programs
@@ -152,42 +155,6 @@ _ANSWERED = ("end_turn", "max_tokens")
 #: What ACP says a backend runs and how hard it thinks, which is nothing at all. One of each
 #: is offered so that an agent can be configured; both are the agent's own to know.
 UNSAID = "as configured"
-
-
-def _held(real: str, flags: int, *, making: bool = False) -> int:
-    """Opens a path this client has checked, refusing it if it has moved since.
-
-    One directory at a time from the root, following no link: the path is one whose links were
-    resolved where the fence was asked about it, so a link met now is one somebody put there
-    since -- the agent swapping a directory it may write for a link out of the fence -- and
-    the open fails rather than following it out.
-
-    Args:
-      real: The path, absolute and with its links already resolved.
-      flags: How to open the file at the end of it.
-      making: Whether to make the directories it is under that are not there yet.
-
-    Returns:
-      The descriptor, the caller's to close.
-
-    Raises:
-      OSError: If it cannot be opened, a link on the way included.
-    """
-    parts = Path(real).parts
-    at = os.open(parts[0], os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        for part in parts[1:-1]:
-            if making:
-                with contextlib.suppress(FileExistsError):
-                    os.mkdir(part, dir_fd=at)
-            inner = os.open(
-                part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=at
-            )
-            os.close(at)
-            at = inner
-        return os.open(parts[-1], flags | os.O_NOFOLLOW, 0o666, dir_fd=at)
-    finally:
-        os.close(at)
 
 
 class _Stopped(Exception):  # noqa: N818 -- not an error of ours: the agent went away
@@ -799,11 +766,31 @@ class AcpSession(SessionBase):
         if self._outside(path, write=False):
             link.refuse(at, f"{path}: outside what this agent may read", _FAILED)
             return
+
+        def may(named: str) -> bool:
+            return not self._outside(named, write=False)
+
         try:
-            with open(
-                _held(os.path.realpath(path), os.O_RDONLY), encoding="utf-8"
-            ) as reading:
-                held = reading.read()
+            # Where its links lead now, held through no link, judged again there -- never on
+            # procfs, whose entries are this client's own -- and read only while it is the
+            # file judged.
+            with Resolved.of(os.path.realpath(path)) as found:
+                seen = found.entry()
+                if not found.allowed(may, seen):
+                    link.refuse(
+                        at, f"{path}: outside what this agent may read", _FAILED
+                    )
+                    return
+                if seen is None:
+                    raise FileNotFoundError(
+                        errno.ENOENT, os.strerror(errno.ENOENT), found.at
+                    )
+                if not stat.S_ISREG(seen.st_mode):
+                    # A device or a pipe, which a read of the whole would never finish.
+                    link.refuse(at, f"{path}: not a regular file", _FAILED)
+                    return
+                with os.fdopen(found.reopened(seen), encoding="utf-8") as reading:
+                    held = reading.read()
         except (OSError, ValueError) as why:
             # A file that is not there, and one that is not text: this call is for text, and
             # what cannot be read is answered where it was asked rather than raised into the
@@ -832,12 +819,40 @@ class AcpSession(SessionBase):
         if self._outside(path, write=True):
             link.refuse(at, f"{path}: outside what this agent may write", _FAILED)
             return
+
+        def may(named: str) -> bool:
+            return not self._outside(named, write=True)
+
         try:
-            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-            with open(
-                _held(os.path.realpath(path), flags, making=True), "w", encoding="utf-8"
-            ) as writing:
-                writing.write(str(params.get("content") or ""))
+            # The directories it is under made where the agent may write them, and it judged
+            # again where it is held: never on procfs, whose entries are this client's own.
+            with Resolved.of(os.path.realpath(path), make=may) as found:
+                seen = found.entry()
+                if not found.allowed(may, seen):
+                    link.refuse(
+                        at, f"{path}: outside what this agent may write", _FAILED
+                    )
+                    return
+                if seen is not None and not stat.S_ISREG(seen.st_mode):
+                    link.refuse(at, f"{path}: not a regular file", _FAILED)
+                    return
+                # Opened without waiting for a reader, and written only where what was opened
+                # is a regular file: a pipe or a device put there since it was looked at is
+                # never waited on.
+                flags = (
+                    os.O_WRONLY
+                    | os.O_CREAT
+                    | os.O_TRUNC
+                    | os.O_NOFOLLOW
+                    | os.O_NONBLOCK
+                )
+                held = os.open(found.name, flags, 0o666, dir_fd=found.dir)
+                if not stat.S_ISREG(os.fstat(held).st_mode):
+                    os.close(held)
+                    link.refuse(at, f"{path}: not a regular file", _FAILED)
+                    return
+                with os.fdopen(held, "w", encoding="utf-8") as writing:
+                    writing.write(str(params.get("content") or ""))
         except OSError as why:
             link.refuse(at, f"{path}: {why}", _FAILED)
             return

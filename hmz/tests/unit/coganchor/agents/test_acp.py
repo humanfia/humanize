@@ -8,6 +8,9 @@ the way, so what is checked is what the client says, serves and refuses.
 from __future__ import annotations
 
 import json
+import os
+import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -24,12 +27,12 @@ from hmz.coganchor.agents import (
     Unrecoverable,
 )
 from hmz.coganchor.agents.acp import UNSAID, AcpConnection
+from hmz.coganchor.beneath import Resolved
 from hmz.coganchor.fence import Fence
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, fenceable
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
 type _Answer = Callable[[Process, int, dict[str, Any]], None]
 
@@ -464,6 +467,76 @@ def test_a_file_write_makes_its_directories(
     _agent(writes_files=True).new(tmp_path)("hi")
     assert target.read_text() == "written"
     assert acp.replied(50) == {"jsonrpc": "2.0", "id": 50, "result": None}
+
+
+def test_nothing_on_procfs_is_read_or_written_for_the_agent(
+    spawner: Spawner, acp: _Agent, tmp_path: Path
+) -> None:
+    named = Path("/proc/self/comm")
+    if not named.is_file():
+        pytest.skip("this machine has no procfs")
+    was = named.read_text()
+    acp.turns = [_asks("fs/read_text_file", {"path": "/proc/self/status"})]
+    _agent(reads_files=True).new(tmp_path)("hi")
+    assert acp.replied(50)["error"]["code"] == -32603
+    acp.replies.clear()
+    acp.turns = [
+        _asks("fs/write_text_file", {"path": str(named), "content": "written"})
+    ]
+    _agent(writes_files=True).new(tmp_path)("hi")
+    assert acp.replied(50)["error"]["code"] == -32603
+    assert named.read_text() == was
+
+
+def test_only_a_regular_file_is_read_or_written_for_the_agent(
+    spawner: Spawner, acp: _Agent, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    piped = tmp_path / "piped"
+    os.mkfifo(piped)
+    targets = ("/dev/null", str(piped))
+
+    def asked(method: str, params: dict[str, Any], **offered: bool) -> int:
+        acp.replies.clear()
+        acp.turns = [_asks(method, params)]
+        _agent(**offered).new(tmp_path)("hi")
+        return acp.replied(50)["error"]["code"]
+
+    for named in targets:
+        assert asked("fs/read_text_file", {"path": named}, reads_files=True) == -32603
+        written = {"path": named, "content": "written"}
+        assert asked("fs/write_text_file", written, writes_files=True) == -32603
+    # Nor where a pipe or a device was put since it was looked at, as a regular file: opened
+    # without waiting for a reader, then refused. Were it waited on, a reader opened some
+    # seconds on would let that open through, and say so.
+    (tmp_path / "regular").write_text("")
+    regular = (tmp_path / "regular").stat()
+    swapped = {os.path.realpath(one) for one in targets}
+    looked = Resolved.entry
+
+    def entry(found: Resolved) -> os.stat_result | None:
+        return regular if found.at in swapped else looked(found)
+
+    monkeypatch.setattr(Resolved, "entry", entry)
+    answered = threading.Event()
+    opened: list[bool] = []
+
+    def reader() -> None:
+        if not answered.wait(5):
+            opened.append(True)
+            held = os.open(piped, os.O_RDONLY | os.O_NONBLOCK)
+            answered.wait(5)
+            os.close(held)
+
+    later = threading.Thread(target=reader)
+    later.start()
+    try:
+        for named in targets:
+            written = {"path": named, "content": "written"}
+            assert asked("fs/write_text_file", written, writes_files=True) == -32603
+    finally:
+        answered.set()
+        later.join()
+    assert opened == []
 
 
 def test_a_terminal_nobody_offered_is_refused(

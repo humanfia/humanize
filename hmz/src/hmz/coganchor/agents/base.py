@@ -1148,7 +1148,8 @@ class AgentBase(ABC):
         to write besides, which is where a CLI there keeps its sign-in. With the scratch directory
         its processes are given as their temporary directory. Not Humanize's own home nor its
         cache: its settings, every account's credentials and its record of mirrors are no
-        agent's to write.
+        agent's to write. Nor the virtual homes its processes are started in: each process is
+        let into its own alone, where :meth:`spawned` starts it.
 
         This is what a driver that enforces a fence natively builds its sandbox from, and what
         is left of it once :meth:`natively` has taken its part is what :meth:`spawned` puts
@@ -1164,7 +1165,7 @@ class AgentBase(ABC):
         from dataclasses import replace
         from pathlib import Path
 
-        from hmz.coganchor import backends, homes, providers, statepaths
+        from hmz.coganchor import backends, providers, statepaths
 
         # A native sandbox explicitly chosen in place of our fence stays native.
         outside = not self.natively(fence).open
@@ -1180,9 +1181,6 @@ class AgentBase(ABC):
             # added -- would otherwise be read as the whole of the user's own.
             if profile.home_dir or profile.home_var:
                 writes.append(profile.directory(environ))
-            # And the virtual homes it is started in instead, for a CLI that is.
-            if homes.virtual(profile) is not None:
-                writes.append(self._homing())
             # Wherever else it keeps its sign-in, which a token refreshed mid-turn is written
             # back to: Claude's `~/.config/anthropic` beside its home, among them. Not one
             # under a root already written: a path named outright is one the fence will not
@@ -1204,6 +1202,10 @@ class AgentBase(ABC):
         # target. Never rebase a local store grant under that machine's home.
         anchor = self._anchor or getattr(self._config.machine, "anchor", None)
         if anchor is None or not anchor.native:
+            # What is written for its CLI to load, to read, and what a runtime of it unpacks to
+            # load, to write: in its own directory, which no other agent's fence reaches.
+            reads.append(self.given())
+            writes.append(self.unpacked())
             if (keeps := self.keeps) is not None:
                 writes.append(keeps / (profile.name if profile else self.backend))
             if (provider := self.provider) is not None:
@@ -2002,21 +2004,55 @@ class AgentBase(ABC):
             writable=_within(fence, write=True),
         )
 
+    def given(self) -> Path:
+        """A directory of this agent's own for what is written for its CLI to load.
+
+        An extension, a configuration: what a driver writes for a process of the CLI to read
+        and no program of the agent's to change. Beside this agent's virtual homes, where no
+        fence reaches: its own lets it be read (:meth:`fenced`), and no other agent's reaches
+        it at all. Read, and never written: a driver writes in it again while the agent runs
+        -- an extension as each process starts, skills as each turn does -- which a link put
+        there by a program of the agent's would lead wherever it pointed.
+
+        Returns:
+          It, made with this agent's directory of homes and taken away with it.
+        """
+        from hmz.coganchor import homes
+
+        return self._homing() / homes.GIVEN
+
+    def unpacked(self) -> Path:
+        """A directory of this agent's own for what a runtime of its CLI unpacks to load.
+
+        Beside :meth:`given`, and let be written by every process of this agent's alone: a
+        runtime that copies a native module out of itself before loading it loads only a
+        copy this agent made.
+
+        Returns:
+          It, made with this agent's directory of homes and taken away with it.
+        """
+        from hmz.coganchor import homes
+
+        return self._homing() / homes.UNPACKED
+
     def _homing(self) -> Path:
-        """Where this agent's virtual homes are built: a directory of its own, only this user's.
+        """Where this agent's virtual homes are built: a directory of its own, in no fence.
+
+        In the machine directory, which no fence reaches but for what it grants there
+        (:func:`hmz.coganchor.homes.homing`): a process of this agent is let into the one home
+        in it that it is started in (:meth:`spawned`), and into nothing else of it.
 
         Returns:
           It, made the first time it is asked for and taken away with the agent -- every home
           still in it with it, for a process nobody was left to drop the home of.
         """
-        import tempfile
-        from pathlib import Path
+        from hmz.coganchor import homes
 
         with self._holding:
             if self._homes is None:
-                made = os.path.realpath(tempfile.mkdtemp(prefix="hmz."))
-                self._sweeping.append(weakref.finalize(self, _swept, made))
-                self._homes = Path(made)
+                made, unmade = homes.homing()
+                self._sweeping.append(weakref.finalize(self, unmade))
+                self._homes = made
             return self._homes
 
     def _keeping_swaps(self) -> tuple[tuple[str, str], ...]:
@@ -2134,8 +2170,9 @@ class AgentBase(ABC):
             or "" for the workspace itself. An anchored turn is told there rather than put
             there: the agent is started in this machine's mirror of that directory, which is
             the anchor's to work out.
-          home: The virtual home the process is started in (:meth:`homed`), whose paths a
-            supervisor answers as it answers the real home's; None for the user's own.
+          home: The virtual home the process is started in (:meth:`homed`), which its fence
+            lets it write, and whose paths a supervisor answers as it answers the real home's;
+            None for the user's own.
           virtual: What the virtual home is made of, for a CLI under a harness on another
             machine, whose anchor builds it there around the CLI (:meth:`virtual`); None for
             every skill this agent was given and nothing merged.
@@ -2151,6 +2188,10 @@ class AgentBase(ABC):
             machine cannot fence the commands run on it.
         """
         fence = self.fenced()
+        if fence is not None and home is not None:
+            # Its own virtual home, and none of the agent's others: not one another of its
+            # processes runs in, nor one being built for the next.
+            fence = fence.granting(write=[home.at])
         if fence is not None and self._config.machine is not None:
             # Held by the anchor rather than around it, on both machines: see `_abroad`.
             return self._calling(self._wrapped(argv, cwd, fence, home, virtual))

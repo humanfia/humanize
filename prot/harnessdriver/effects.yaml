@@ -58,14 +58,40 @@ filesystem:
     - ${DSH_AGENTS_HOME}/skills/**  # used by hmz's built-in dsh driver: the same, the user's, ~/.agents by default
     - ${DSH_BUNDLED_SKILL_DIR}/**  # used by hmz's built-in dsh driver: the same, bundled
   write:
-    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in agy, devin and mcode drivers: agy's agents in its virtual home, devin's isolated --config file per fenced session, and mcode's runtime state (v2/) made its virtual home's own, its migrations and the session a turn carries on copied in
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: what each writes for its CLI to load, among what is given its agent's CLI in the machine directory -- devin's isolated --config file per fenced agent, dsh's runtime patch and the skills beside it, and pi's extension registering the flow's callbacks
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**  # the same, where the machine directory is there
+    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/given/**  # the same, in the machine directory of an SDK's private daemon
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/**  # used by hmz's built-in agy, codex, cursor-agent, grok, kimi, mcode, pi and qwen drivers: what each merges into a virtual home this machine builds, in its agent's directory of homes in the machine directory -- agy's agents/, codex's rules/, the copies of cursor-agent's, kimi's and mcode's mcp.json, grok's config.toml, pi's models.json and qwen's settings.json, and mcode's runtime state (v2/) made the home's own, its migrations and the session a turn carries on copied in
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/**  # the same, where the machine directory is there
+    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/**  # the same, in the machine directory of an SDK's private daemon
   create:
-    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in agy, devin and mcode drivers: the same
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**
+    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/given/**
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/**  # used by hmz's built-in agy, codex, cursor-agent, grok, kimi, mcode, pi and qwen drivers: the same
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/**
+    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/**
     - "{harness:home}/v2/sqlite/"  # used by hmz's built-in mcode driver: where its databases are, made where the virtual home's v2 link led (the real home, or where an epic keeps its sessions) before that link is replaced, so a first turn's land there
   delete:
-    - ${TMPDIR}/hmz.*/v2  # used by hmz's built-in mcode driver: the link to the real home's runtime state, replaced by a directory of the virtual home's own, which MiniMax Code 0.7.9 and later require
-    - ${TMPDIR}/hmz.*/v2/migration/migration.lock*  # used by hmz's built-in mcode driver: a migration lock copied in with the migrations, the turn taking its own
-  tmpdir: true  # used by hmz's built-in agy and devin drivers: agy's ~hmz.* callback plugins and devin's isolated --config directory, removed with the session
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same, pi's and dsh's removed with their session and devin's with its agent
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**
+    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/given/**
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/agents  # used by hmz's built-in agy driver: the link to the user's agents, replaced by a directory of the virtual home's own
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/rules  # used by hmz's built-in codex driver: the link to the user's rules, replaced by a directory of the virtual home's own
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/mcp.json  # used by hmz's built-in cursor-agent driver: the copy of the user's, unlinked before the merged one is written in its place
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2  # used by hmz's built-in mcode driver: the link to the real home's runtime state, replaced by a directory of the virtual home's own, which MiniMax Code 0.7.9 and later require
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2/migration/migration.lock*  # used by hmz's built-in mcode driver: a migration lock copied in with the migrations, the turn taking its own
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/agents
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/rules
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/mcp.json
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2/migration/migration.lock*
+    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/agents
+    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/rules
+    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/mcp.json
+    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/v2
+    - ${TMPDIR}/hmz.*/machine/homes/hmz.*/hmz.*/v2/migration/migration.lock*
+  tmpdir: true  # used by hmz's built-in agy driver: its ~hmz.* callback plugins, removed with the session
 
 network:
   outbound:

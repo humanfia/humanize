@@ -36,35 +36,50 @@ and `coganchor`'s own, for one it supervises on a harness's machine
 (:attr:`hmz.coganchor.anchor.AnchorConfig.harness`) or drives on a target whose own CLI a
 native anchor runs (:func:`hmz.coganchor.anchor.drive`) -- both from the same
 :class:`Virtual`.
+
+What :func:`build` copies and :meth:`Home.drop` writes back is read and written outside the
+agent's fence, so each path is judged where its links lead and then reached through none
+(:mod:`hmz.coganchor.beneath`): a link put in the way after the judgement fails rather than
+leads elsewhere. And this machine's homes are built in a directory no fence reaches, each
+process's fence reaching its own home alone (:func:`homing`).
 """
 
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import fnmatch
 import importlib
 import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import stat
 import tempfile
+import time
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 
-from hmz.atomic import writes
+from hmz.atomic import creates, writes
+from hmz.coganchor.beneath import Resolved, unlinked
+from hmz.places import machine
 
 if TYPE_CHECKING:
+    import sqlite3
     from collections.abc import Callable, Iterable, Mapping
 
     from hmz.coganchor.backends import Profile
 
 __all__ = [
+    "GIVEN",
+    "UNPACKED",
     "Home",
     "Virtual",
     "build",
+    "homing",
     "merged",
     "merger",
     "virtual",
@@ -438,9 +453,10 @@ class Home:
 
         What the CLI made here that is the user's to keep (:attr:`kept`) and that the user's
         home -- or :attr:`keeps`, for a home keeping its conversations there -- has none of yet
-        is moved there next, rather than going with the rest. And a path of this home it wrote
-        down to read back (:attr:`records`) is said again with its links followed, while they
-        are still here to follow: what it names is where they lead.
+        is moved there next, rather than going with the rest: a file, judged as one written
+        back is. And a path of this home it wrote down to read back (:attr:`records`) is said
+        again with its links followed, while they are still here to follow: what it names is
+        where they lead.
         """
         _respelled(self.at, self.records, self.kept, self.writable)
         for name in self.linked:
@@ -466,22 +482,26 @@ class Home:
         into = self.real if self.keeps is None else self.keeps
         with contextlib.suppress(OSError):
             for entry in self.at.iterdir() if self.kept else ():
-                there = into / entry.name
-                if (
-                    not entry.is_symlink()
-                    and any(fnmatch.fnmatchcase(entry.name, one) for one in self.kept)
-                    # Nor over a link, which a move across devices would write through.
-                    and not os.path.lexists(there)
+                if not entry.is_symlink() and any(
+                    fnmatch.fnmatchcase(entry.name, one) for one in self.kept
                 ):
-                    shutil.move(entry, there)
-        shutil.rmtree(self.at, ignore_errors=True)
+                    _back(entry, into / entry.name, self, made=True)
+        try:
+            parent = unlinked(str(self.at.parent))
+        except OSError as why:
+            log.warning("could not take %s away: %s", self.at, why)
+            return
+        try:
+            shutil.rmtree(self.at.name, dir_fd=parent, ignore_errors=True)
+        finally:
+            os.close(parent)
 
 
 def build(
     spec: Virtual,
     environ: Mapping[str, str] | None = None,
     *,
-    under: Path | None = None,
+    under: Path,
     answered: Callable[[str], str | None] = lambda _path: None,
     readable: Callable[[str], bool] = lambda _path: True,
     writable: Callable[[str], bool] = lambda _path: True,
@@ -492,7 +512,9 @@ def build(
       spec: What it is made of.
       environ: The environment that process would have been started in, which is what says
         where the user's own home is; None for this process's own.
-      under: The directory to make it in, or None for the system's temporary one.
+      under: The directory to make it in: its agent's (:func:`homing`). The home is made in it
+        as it is held open, reached through no link, and is named there: its own name is
+        never followed.
       answered: What a supervisor would answer a path of the user's home with, or None for a
         path it leaves alone: a provider's own copy of a credential, which is what the CLI
         would have read where this home copies the file instead.
@@ -513,17 +535,23 @@ def build(
     """
     said = os.environ if environ is None else environ
     real = spec.real(said)
-    at = Path(os.path.realpath(tempfile.mkdtemp(prefix="hmz.", dir=under)))
+    parent = os.path.realpath(under)
+    into = unlinked(parent)
     try:
-        linked, held = _built(spec, said, real, at, answered, readable)
-        theirs: set[str] = set()
-        for name, argument in spec.merges:
-            theirs.update(_merging(name)(at, json.loads(argument)) or ())
-        # Paths a home never dropped wrote down, followed before the CLI reads them.
-        _respelled(at, spec.records, writable=writable, left=True)
-    except BaseException:
-        shutil.rmtree(at, ignore_errors=True)
-        raise
+        name = _made(into)
+        at = Path(parent, name)
+        try:
+            linked, held = _built(spec, said, real, at, answered, readable)
+            theirs: set[str] = set()
+            for merge, argument in spec.merges:
+                theirs.update(_merging(merge)(at, json.loads(argument)) or ())
+            # Paths a home never dropped wrote down, followed before the CLI reads them.
+            _respelled(at, spec.records, writable=writable, left=True)
+        except BaseException:
+            shutil.rmtree(name, dir_fd=into, ignore_errors=True)
+            raise
+    finally:
+        os.close(into)
     # What a merge made the home's own in place of a link is the driver's, never written back
     # -- unless the merger said its files are still the user's.
     linked = tuple(one for one in linked if (at / one).is_symlink() or one in theirs)
@@ -557,7 +585,7 @@ def build(
     )
 
 
-#: A virtual home's own name, as :func:`tempfile.mkdtemp` makes it: one a path written down in
+#: A virtual home's own name, as :func:`_made` makes it: one a path written down in
 #: an earlier home names, whatever the directory it was made in.
 _HOMED = re.compile(r"hmz\.[a-z0-9_]{8}")
 
@@ -608,13 +636,8 @@ def _respelled(
                 fnmatch.fnmatchcase(database.name, one) for one in moved
             ):
                 continue
-            if not writable(os.path.realpath(database)):
-                log.warning("not respelling %s: the agent may not write it", database)
-                continue
-            try:
-                connection = sqlite3.connect(database, timeout=10)
-            except sqlite3.Error as why:
-                log.warning("could not read %s: %s", database, why)
+            connection = _connected(database, at, writable)
+            if connection is None:
                 continue
             try:
                 said = connection.execute(
@@ -651,6 +674,50 @@ def _respelled(
                 connection.close()
 
 
+def _connected(
+    database: Path, at: Path, writable: Callable[[str], bool]
+) -> sqlite3.Connection | None:
+    """A database of the home at `at`, opened where its links lead: None where it may not be.
+
+    Not where the agent may not write it -- one of the home's own it may (:func:`_owned`) --
+    nor where no database is there -- none is made -- nor where its name held another file
+    by the time it was opened. SQLite opens a file by its path alone, so the file it opened
+    is checked after: by the name it settled, and by what that name holds, against what was
+    judged.
+    """
+    import sqlite3
+    from urllib.parse import quote
+
+    try:
+        with Resolved.of(os.path.realpath(database)) as found:
+            seen = found.entry()
+            if seen is None or not stat.S_ISREG(seen.st_mode):
+                return None
+            if not (_owned(found, at) or found.allowed(writable, seen)):
+                log.warning("not respelling %s: the agent may not write it", database)
+                return None
+            connection = sqlite3.connect(
+                f"file:{quote(os.fsencode(found.at))}?mode=rw", uri=True, timeout=10
+            )
+            try:
+                os.close(found.reopened(seen))
+                opened = {
+                    name: file
+                    for _, name, file in connection.execute("pragma database_list")
+                }
+            except BaseException:
+                connection.close()
+                raise
+            if opened.get("main") != found.at:
+                connection.close()
+                log.warning("not respelling %s: it was replaced as it opened", database)
+                return None
+            return connection
+    except (OSError, sqlite3.Error) as why:
+        log.warning("could not read %s: %s", database, why)
+        return None
+
+
 def _built(
     spec: Virtual,
     said: Mapping[str, str],
@@ -661,9 +728,10 @@ def _built(
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Fills a virtual home in; :func:`build`'s, which takes it away again if this fails.
 
-    A file it copies it copies only where the agent may read what the links lead to
-    (`readable`): the copy is the agent's to read, and a link in its state directory is one it
-    could have put there. One it may not is left out, as one that is not there is.
+    What it makes in the home it makes in a directory of it reached through no link. A file it
+    copies it copies only where the agent may read what the links lead to (`readable`): the
+    copy is the agent's to read, and a link in its state directory is one it could have put
+    there. One it may not is left out, as one that is not there is.
 
     Returns:
       The names directly in it that it linked to the user's home or to where its
@@ -679,18 +747,7 @@ def _built(
             for name, there in spec.outside:
                 if name == one:
                     whence = Path(said.get("HOME") or Path.home()) / there
-        source = Path(answered(str(whence)) or whence)
-        into = at / one
-        into.parent.mkdir(parents=True, exist_ok=True)
-        if source.is_dir():
-            # A directory the CLI writes into -- Claude's backups of what it rewrites -- starts
-            # empty: what it holds is the user's, and none of it is read back.
-            into.mkdir(exist_ok=True)
-        elif source.is_file():
-            if readable(os.path.realpath(source)):
-                shutil.copy2(source, into)
-            else:
-                log.warning("not copying %s: the agent may not read it", source)
+        _copied(Path(answered(str(whence)) or whence), at, one, readable)
     copied = {one.split("/")[0] for one in spec.rewrites}
     for name in spec.made:
         if name in copied or name == spec.lodges:
@@ -699,7 +756,7 @@ def _built(
             (sessions / name).mkdir(parents=True, exist_ok=True)
         elif not sessions.is_dir():
             sessions.mkdir(parents=True)
-        if _link(at / name, sessions / name):
+        if _link(at, name, sessions / name):
             linked.append(name)
             held.append(name)
     if keeps is not None and spec.kept:
@@ -715,7 +772,7 @@ def _built(
             if any(fnmatch.fnmatchcase(entry.name, one) for one in spec.kept)
         }
         for name in sorted(names):
-            if _link(at / name, keeps / name):
+            if _link(at, name, keeps / name):
                 linked.append(name)
                 held.append(name)
     if real.is_dir():
@@ -725,72 +782,303 @@ def _built(
                 continue
             if any(fnmatch.fnmatchcase(name, one) for one in spec.private):
                 continue
-            if _link(at / name, entry):
+            if _link(at, name, entry):
                 linked.append(name)
     if spec.lodges:
         into = at / spec.lodges
-        into.mkdir(parents=True, exist_ok=True)
+        os.close(unlinked(str(into), make=lambda path: path.startswith(f"{at}/")))
         flows = {name for name, _ in spec.skills}
         theirs = real / spec.lodges
         if theirs.is_dir():
             for entry in theirs.iterdir():
                 if entry.name not in flows:
-                    _link(into / entry.name, entry)
+                    _link(into, entry.name, entry)
         for name, whence in spec.skills:
-            _link(into / name, Path(whence))
+            _link(into, name, Path(whence))
     return tuple(linked), tuple(held)
 
 
-def _link(at: Path, to: Path) -> bool:
-    """Links one name to what it stands for, leaving one already there as it is.
+def _copied(source: Path, at: Path, one: str, readable: Callable[[str], bool]) -> None:
+    """Copies one file the CLI rewrites into its home `at`, as `one` there.
+
+    Read only where the agent may read what its links lead to (`readable`), and then only the
+    file judged, reached through no link (:class:`~hmz.coganchor.beneath.Resolved`); written
+    in the directory of the home it goes in, reached through none either. The copy keeps its
+    mode and times, as `shutil.copy2` keeps them.
+
+    Raises:
+      OSError: If it could not be copied, which is a home not to start a CLI in -- its name
+        holding another file since it was judged among that.
+    """
+    name = PurePath(one).name
+    into = unlinked(str((at / one).parent), make=lambda path: path.startswith(f"{at}/"))
+    try:
+        try:
+            found = Resolved.of(os.path.realpath(source))
+        except (FileNotFoundError, NotADirectoryError):
+            return  # nothing there to copy
+        with found:
+            seen = found.entry()
+            if seen is not None and stat.S_ISDIR(seen.st_mode):
+                # A directory the CLI writes into -- Claude's backups of what it rewrites --
+                # starts empty: what it holds is the user's, and none of it is read back.
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(name, dir_fd=into)
+                return
+            if seen is None or not stat.S_ISREG(seen.st_mode):
+                return
+            if not found.allowed(readable, seen):
+                log.warning("not copying %s: the agent may not read it", source)
+                return
+            with os.fdopen(found.reopened(seen), "rb") as reading:
+                writes(
+                    name,
+                    iter(lambda: reading.read(1 << 20), b""),
+                    mode=stat.S_IMODE(seen.st_mode),
+                    dir_fd=into,
+                )
+        os.utime(
+            name,
+            dir_fd=into,
+            follow_symlinks=False,
+            ns=(seen.st_atime_ns, seen.st_mtime_ns),
+        )
+    finally:
+        os.close(into)
+
+
+def _link(at: Path, name: str, to: Path) -> bool:
+    """Links one name in the directory `at`, reached through no link, to what it stands for.
 
     Returns:
-      Whether it linked it.
+      Whether it linked it: one already there is left as it is.
     """
+    into = unlinked(str(at))
     try:
-        at.symlink_to(to)
+        os.symlink(to, name, dir_fd=into)
     except FileExistsError:
         return False
+    finally:
+        os.close(into)
     return True
 
 
-def _back(entry: Path, whence: Path, home: Home) -> None:
-    """Writes one file the CLI saved in place of a link back to where the link pointed.
+#: Below this much free space where an agent's directory of homes is made, in bytes and as a
+#: share of the whole file system, making one warns: its homes hold copies of the CLI's
+#: settings and whatever the CLI writes into them, beside what a runtime of the CLI unpacks
+#: there, and the machine directory is often a small file system held in memory.
+_LOW_BYTES = 256 << 20
+_LOW_SHARE = 0.10
 
-    Only where the agent may write what the links lead to, and from a file it may read
-    (:attr:`Home.writable`, :attr:`Home.readable`): this runs outside its fence. Never raises:
-    this runs as a home is dropped, which is the end of a turn.
+
+def _spaced(into: int, named: str) -> None:
+    """Warns where the file system an agent's directory was made on, held at `into`, is low.
+
+    A warning and no more: nothing is refused, and nothing is set aside for the agent. Only
+    where both are low, so that a small file system with room enough is not warned of for
+    every agent.
+    """
+    try:
+        seen = os.fstatvfs(into)
+    except OSError:
+        return
+    whole, free = seen.f_blocks * seen.f_frsize, seen.f_bavail * seen.f_frsize
+    if whole and free < _LOW_BYTES and free < whole * _LOW_SHARE:
+        log.warning(
+            "%s has %d MiB free of %d MiB: what an agent's CLI keeps there may fill it",
+            named,
+            free >> 20,
+            whole >> 20,
+        )
+
+
+def _owned(found: Resolved, at: Path) -> bool:
+    """Whether a path, its links followed, is a file of the home at `at` itself.
+
+    Such a file is the agent's own, whatever its fence says, as the home is its own process's:
+    it is read and written as its home is dropped without asking the fence. What a link in the
+    home leads to is no file of the home, and is judged where it leads.
+    """
+    return found.at.startswith(f"{at}/")
+
+
+#: What may follow `hmz.` in a virtual home's own name, as :func:`tempfile.mkdtemp` picks it.
+_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789_"
+
+
+def _made(into: int) -> str:
+    """Makes a directory of its own, mode `0700`, in the one held at `into`.
+
+    Returns:
+      Its name there, as :data:`_HOMED` matches one.
+    """
+    while True:
+        name = "hmz." + "".join(secrets.choice(_LETTERS) for _ in range(8))
+        try:
+            os.mkdir(name, 0o700, dir_fd=into)
+        except FileExistsError:
+            continue
+        return name
+
+
+def _back(entry: Path, whence: Path, home: Home, *, made: bool = False) -> None:
+    """Writes one file the CLI saved in its home back to where it stands for in the user's.
+
+    One saved in place of a link goes to what the link pointed at -- or to what a supervisor
+    answers that with -- over what is there, unless that is newer; one the CLI made that is
+    the user's to keep (`made`) goes only where nothing is there yet. Only where the agent may
+    write what the links lead to, and from a file it may read (:attr:`Home.writable`,
+    :attr:`Home.readable`) -- the home's own files being its to read: this runs outside its
+    fence. Each is judged where its links lead
+    and then reached through none (:class:`~hmz.coganchor.beneath.Resolved`): what is read is
+    the file judged, written beside where it lands and moved there. Never raises: this runs as
+    a home is dropped, which is the end of a turn.
 
     Args:
       entry: The file the CLI saved.
       whence: Where it stands for in the user's home.
       home: The home it is in, for what a supervisor answers that with and what the agent may
         reach.
+      made: Whether the CLI made it rather than replacing a link with it.
     """
-    there = whence
+    there: str | Path = whence
     try:
-        there = Path(os.path.realpath(home.answered(str(whence)) or whence))
-        if not home.readable(os.path.realpath(entry)) or not home.writable(str(there)):
-            log.warning(
-                "not writing %s back to %s: the agent may not reach it", entry, there
+        with Resolved.of(os.path.realpath(entry)) as source:
+            now = source.entry()
+            if now is None or not stat.S_ISREG(now.st_mode):
+                if made and now is not None and stat.S_ISDIR(now.st_mode):
+                    log.warning(
+                        "not moving %s: only a file the CLI made is moved", entry
+                    )
+                return
+            if not (_owned(source, home.at) or source.allowed(home.readable, now)):
+                log.warning(
+                    "not writing %s back to %s: the agent may not reach it",
+                    entry,
+                    there,
+                )
+                return
+            # Over no link for what it made, which a copy would write through; where the
+            # links lead for what it replaced, as the link it replaced led.
+            named = (
+                whence
+                if made
+                else os.path.realpath(home.answered(str(whence)) or whence)
             )
-            return
-        now = entry.stat()
-        try:
-            was: os.stat_result | None = there.stat()
-        except FileNotFoundError:
-            was = None
-        if was is not None and (
-            not stat.S_ISREG(was.st_mode) or was.st_mtime_ns >= now.st_mtime_ns
-        ):
-            return  # saved there since, or not a file to write over
-        there.parent.mkdir(parents=True, exist_ok=True)
-        with entry.open("rb") as reading:
-            writes(
-                there,
-                iter(lambda: reading.read(1 << 20), b""),
-                mode=stat.S_IMODE((was or now).st_mode),
+            making: Callable[[str], bool] = (
+                (lambda _at: False) if made else home.writable
             )
-        os.utime(there, ns=(now.st_atime_ns, now.st_mtime_ns))
+            with Resolved.of(named, make=making) as target:
+                there = target.at
+                was = target.entry()
+                if not target.allowed(home.writable, was):
+                    log.warning(
+                        "not writing %s back to %s: the agent may not reach it",
+                        entry,
+                        there,
+                    )
+                    return
+                if was is not None and (
+                    made
+                    or not stat.S_ISREG(was.st_mode)
+                    or was.st_mtime_ns >= now.st_mtime_ns
+                ):
+                    return  # there already, saved there since, or not a file to write over
+                with os.fdopen(source.reopened(now), "rb") as reading:
+                    (creates if made else writes)(
+                        target.name,
+                        iter(lambda: reading.read(1 << 20), b""),
+                        mode=stat.S_IMODE((was or now).st_mode),
+                        dir_fd=target.dir,
+                    )
+                os.utime(
+                    target.name,
+                    dir_fd=target.dir,
+                    follow_symlinks=False,
+                    ns=(now.st_atime_ns, now.st_mtime_ns),
+                )
     except OSError as why:
         log.warning("could not write %s back to %s: %s", entry, there, why)
+
+
+#: How long a directory of an agent's homes is left alone before a sweep may take it as one
+#: left behind, in seconds: its maker locks it as soon as it is made, so this only covers the
+#: moment between the two.
+_SWEPT_AFTER = 60.0
+
+
+#: In an agent's directory of homes, beside them: what is written for the agent's CLI to load
+#: -- an extension, a configuration -- which its processes read and none of them changes
+#: (:meth:`hmz.coganchor.agents.AgentBase.given`).
+GIVEN = "given"
+
+#: The same, of what a runtime of the agent's CLI unpacks there for itself to load, which its
+#: processes write (:meth:`hmz.coganchor.agents.AgentBase.unpacked`).
+UNPACKED = "unpacked"
+
+
+def homing() -> tuple[Path, Callable[[], None]]:
+    """Makes the directory one agent's virtual homes are built in, held for as long as it is.
+
+    In `homes` of the machine directory (:func:`hmz.places.machine`), which is one of
+    Humanize's stores, and so reached by no fence: the fence of a process started in a home
+    reaches that home alone (:meth:`hmz.coganchor.agents.AgentBase.spawned`), and nothing
+    else of this directory or of the agent's -- but :data:`GIVEN` and :data:`UNPACKED` in it,
+    which every process of the agent's reaches. Held locked while the agent is, so that one
+    whose process went without taking it away -- killed, or crashed -- is swept away as a
+    later one is made: nothing else cleans them away there.
+
+    Returns:
+      The directory, every link in its path followed, and what takes it away again: what is
+      in it, and its lock.
+    """
+    root = machine() / "homes"
+    with contextlib.suppress(FileExistsError):
+        root.mkdir(mode=0o700)
+    _swept(root)
+    made = os.path.realpath(tempfile.mkdtemp(prefix="hmz.", dir=root))
+    held = os.open(made, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _spaced(held, made)
+        for name in (GIVEN, UNPACKED):
+            Path(made, name).mkdir(mode=0o700)
+    except BaseException:
+        os.close(held)
+        shutil.rmtree(made, ignore_errors=True)
+        raise
+
+    def unmade() -> None:
+        shutil.rmtree(made, ignore_errors=True)
+        os.close(held)
+
+    return Path(made), unmade
+
+
+def _swept(root: Path) -> None:
+    """Takes away each directory of homes in `root` left behind: unlocked, and not just made."""
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if (
+                not entry.is_dir(follow_symlinks=False)
+                or time.time() - entry.stat(follow_symlinks=False).st_mtime
+                < _SWEPT_AFTER
+            ):
+                continue
+            held = os.open(
+                entry.path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+            )
+        except OSError:
+            continue
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            continue  # its agent holds it still
+        else:
+            shutil.rmtree(entry.path, ignore_errors=True)
+        finally:
+            os.close(held)

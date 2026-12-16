@@ -724,7 +724,8 @@ class DevinAgent(AgentBase):
         if not use_isolated:
             return ""
         if self._isolated_file is None or not self._isolated_file.is_file():
-            directory = Path(tempfile.mkdtemp(prefix="hmz.devin."))
+            # Among what is given its CLI to load, which only this agent's processes read.
+            directory = Path(tempfile.mkdtemp(prefix="hmz.devin.", dir=self.given()))
             cfg_file = directory / "config.json"
             cfg_file.write_text(json.dumps(_ISOLATED_CONFIG), encoding="utf-8")
             self._isolated_dir = directory
