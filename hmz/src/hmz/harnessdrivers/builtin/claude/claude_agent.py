@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import itertools
 import json
 import os
 import platform
@@ -42,6 +43,7 @@ from hmz.harnessdrivers.engine import (
     about,
     answers,
     arriving,
+    backends,
     prices,
     run,
 )
@@ -114,6 +116,8 @@ _ENABLED = frozenset({"0", "false", "no", "off"})
 #: answer. A stop request can succeed without causing Claude to reply.
 BACKGROUND_WAIT = 7800.0
 BACKGROUND_CLEANUP = 15.0
+#: The most messages of one model a held result is matched against, set by set.
+_WRITERS = 12
 
 #: Humanize falls back only where `agent.spec` says a turn may move to.
 #: And a fresh session remembers nothing of the last: the `projects/` it shares with the run's
@@ -815,7 +819,11 @@ class ClaudeCodeSession(StreamSessionBase):
         return value if value.lower() in _ENABLED else "1"
 
     def _check_version(self) -> None:
-        """Probe through the same provider, home and target as the process we will start."""
+        """Probe through the same provider, home and target as the process we will start.
+
+        A probe that fails as the launch itself would fails the turn that way, with its own
+        output: a sandbox that cannot start is no unreadable version.
+        """
         why = "could not read the Claude Code version"
         try:
             argv, environ, home = self._spawning(["claude", "--version"])
@@ -833,7 +841,13 @@ class ClaudeCodeSession(StreamSessionBase):
             finally:
                 if home is not None:
                     home.drop()
-        except (OSError, subprocess.SubprocessError, UnicodeError) as error:
+        except subprocess.CalledProcessError as error:
+            status, out, err = error.returncode, error.output, error.stderr
+            if backends.trouble(self._agent.backend, err, out, status=status):
+                raise Failed(status, ["claude", "--version"], out, err) from error
+            said = " ".join(f"{err or ''} {out or ''}".split())[:200]
+            why += f" (exit status {status}{': ' + said if said else ''})"
+        except (subprocess.SubprocessError, UnicodeError) as error:
             why += f" ({type(error).__name__})"
         else:
             version = re.fullmatch(
@@ -1323,9 +1337,12 @@ class ClaudeCodeSession(StreamSessionBase):
             str(message.get("id") or ""),
             message.get("usage") or {},
             str(message.get("model") or ""),
+            under=str(said.get("parent_tool_use_id") or ""),
         )
 
-    def _rose(self, named: str, usage: dict[str, Any], model: str) -> None:
+    def _rose(
+        self, named: str, usage: dict[str, Any], model: str, *, under: str = ""
+    ) -> None:
         """Counts what one message now says it has cost, beyond what it said before.
 
         Claude says the same message several times -- once for the thinking in it, once for
@@ -1342,6 +1359,7 @@ class ClaudeCodeSession(StreamSessionBase):
           named: Claude's id for the message.
           usage: What it says the message has cost, as Anthropic spells each kind.
           model: The model that wrote it, or "" for the one this session was told.
+          under: The call an agent it started is running under, "" for the agent itself.
         """
         counted: Counter[str] = Counter(
             {
@@ -1381,44 +1399,41 @@ class ClaudeCodeSession(StreamSessionBase):
         # The most each kind has been said to be, since a `message_delta` names some kinds and
         # not others: one it left out has not gone back to nothing.
         self._seen[named] = before | counted
+        work, model = self._background, model or self._agent.config.model
+        if under and work is not None:
+            work.latest[under] = (named, model)
         if risen.total:
             self._fed.update(rises)
-            if self._background is not None:
-                self._background.streaming[model or self._agent.config.model] += int(
-                    risen.total
-                )
+            if work is not None:
+                work.fed.setdefault(model, Counter()).update(rises)
             self._spends(risen, turn=asked)
 
-    def _settle(self, risen: Usage, *, holding: bool = False) -> Usage:
+    def _settle(self, risen: Usage, *, carry: Counter[str] | None = None) -> Usage:
         """Adds whatever the turn's own total says was spent beyond what was counted live.
 
         Args:
           risen: What the turn cost, by kind, as the `result` states it.
-          holding: A subagent's message may still be arriving across this result.
+          carry: What the messages subagents are still writing were counted live at, for a
+            result held open: no total includes them yet, so their credit is kept.
 
         Returns:
           The same, with what its requests past a long-context line were counted live at
           beside it: the total names no request, and says nothing of how long any one was.
         """
         said = {**risen, _HOUR: risen.hour}
+        held = carry or Counter()
         owed = _usage(
             {
                 kind: tokens
                 for kind in set(said) | set(self._fed)
-                if (tokens := said.get(kind, 0.0) - self._fed[kind]) > 0
+                if (tokens := said.get(kind, 0.0) - self._fed[kind] + held[kind]) > 0
             }
         )
         tiered = {kind: tokens for kind, tokens in self._fed.items() if ">" in kind}
-        if holding:
-            # A live subagent may already have been metered but still be missing
-            # from modelUsage. Keep that credit and its message high-water mark.
-            self._fed = Counter(
-                {
-                    kind: rest
-                    for kind, count in self._fed.items()
-                    if ">" not in kind and (rest := count - int(said.get(kind, 0))) > 0
-                }
-            )
+        if carry is not None:
+            # Kept, with each message's high-water mark: the rest of an unfinished one
+            # adds to what it was already counted at.
+            self._fed = Counter(carry)
         else:
             self._fed, self._seen = Counter(), {}
         # Not a turn of the model: the requests it is settling up for have each been counted
@@ -1431,19 +1446,107 @@ class ClaudeCodeSession(StreamSessionBase):
         self, said: dict[str, Any], *, holding: bool = False
     ) -> tuple[dict[str, int], Usage]:
         """Meter each reply now. Report the sum once on the turn's last answer."""
+        work, before = self._background, dict(self._counted)
         tokens, risen = self._spent(said)
-        cost = self._settle(risen, holding=holding)
-        work = self._background
+        carry = (
+            self._unfinished(work, risen, before)
+            if work is not None and holding
+            else None
+        )
+        cost = self._settle(risen, carry=carry)
         if work is not None:
-            # Keep only live usage that the CLI has yet to include in a result.
-            # A cut may be the last thing we hear from a streaming child.
-            work.streaming -= tokens
             work.tokens.update(tokens)
             work.usage = work.usage + cost
             if not holding:
                 tokens, work.tokens = work.tokens, Counter()
                 cost, work.usage = work.usage, Usage()
         return tokens, cost
+
+    def _unfinished(
+        self, work: Background, risen: Usage, before: dict[str, Counter[str]]
+    ) -> Counter[str]:
+        """What a result held open leaves out, by kind: what subagents are still writing.
+
+        A message's prompt is counted whole as it starts, and a result counts only requests
+        that finished, so what a model's total leaves out of the prompts counted live is,
+        kind by kind, the prompts of its messages still being written: the latest messages
+        of subagents on that model that add up to it are carried, and of several such sets
+        the one counted at the least output, which charges nothing that may not have been
+        spent yet. Matched only where each model writing is one Claude's totals have named:
+        a total is told from a message by its model. What no match accounts for is netted
+        against the result by kind, and a later result settles the rest.
+
+        Args:
+          work: The turn's background work. Its :attr:`Background.fed` is left holding what
+            is carried, per model.
+          risen: What the result moved, by kind.
+          before: The totals it moved from, per model.
+
+        Returns:
+          What to carry, by kind.
+        """
+        prompt = ("input", "cache_read", "cache_write")
+        moved = {
+            model: total - (before.get(model) or Counter())
+            for model, total in self._counted.items()
+        }
+        writing: dict[str, list[str]] = {}
+        for named, model in work.latest.values():
+            writing.setdefault(model, []).append(named)
+        kept: dict[str, Counter[str]] = {}
+        for model, names in writing.items():
+            if model not in moved or len(names) > _WRITERS:
+                continue
+            fed, total = work.fed.get(model) or Counter(), moved[model]
+            left = [fed[kind] - total[kind] for kind in prompt]
+            sets = (
+                sum(
+                    (self._seen.get(named) or Counter[str]() for named in group),
+                    Counter[str](),
+                )
+                for size in range(len(names) + 1)
+                for group in itertools.combinations(names, size)
+            )
+            least = min(
+                (one for one in sets if [one[kind] for kind in prompt] == left),
+                key=lambda one: one["output"],
+                default=None,
+            )
+            if least is not None:
+                kept[model] = Counter(
+                    {kind: n for kind, n in least.items() if ">" not in kind}
+                )
+        said = {**risen, _HOUR: risen.hour}
+        carry = Counter(
+            {
+                kind: n
+                for kind in {
+                    *self._fed,
+                    *(kind for one in kept.values() for kind in one),
+                }
+                if ">" not in kind
+                and (
+                    n := max(
+                        self._fed[kind] - int(said.get(kind, 0)),
+                        sum(one[kind] for one in kept.values()),
+                    )
+                )
+                > 0
+            }
+        )
+        work.fed = {
+            model: kept[model]
+            if model in kept
+            else Counter(
+                {
+                    kind: n
+                    for kind, n in (fed - (moved.get(model) or Counter())).items()
+                    if ">" not in kind
+                }
+            )
+            for model, fed in work.fed.items()
+        }
+        return carry
 
     def _running(self, running: str) -> str:
         """What to say where Claude is running another model than the one it was told.
@@ -1902,7 +2005,10 @@ class ClaudeCodeSession(StreamSessionBase):
             yield Event(
                 kind="result",
                 text="\n".join(self._sofar).strip(),
-                tokens=work.tokens + work.streaming,
+                tokens=work.tokens
+                + Counter(
+                    {model: int(_usage(fed).total) for model, fed in work.fed.items()}
+                ),
                 spent=work.usage + _usage(self._fed),
             )
         finally:
@@ -1923,7 +2029,9 @@ class ClaudeCodeSession(StreamSessionBase):
                     # cleanup is a failed wait, even before the grace runs out.
                     work.timer.join()
                     if (work.overdue or work.outstanding) and not self._cutting():
-                        raise Unrecoverable(1, ["claude"], "", work.timeout())
+                        raise Unrecoverable(
+                            1, ["claude"], "", work.timeout(BACKGROUND_WAIT)
+                        )
 
     def _stream(
         self, prompt: str, *, schema: type[BaseModel] | None = None
@@ -1998,7 +2106,7 @@ class ClaudeCodeSession(StreamSessionBase):
         if work is not None:
             if said.get("type") == "system":
                 with work.guard:
-                    launched = work.system(said)
+                    ended = work.system(said)
                     if work.cleanup is None and (
                         not work.waiting
                         or said.get("subtype") == "init"
@@ -2009,8 +2117,9 @@ class ClaudeCodeSession(StreamSessionBase):
                     lines = work.stops() if work.cleanup is not None else ""
                 if lines:
                     self._send(lines)
-                if launched and (agent := self._fleet.pop(launched, "")):
-                    yield Event(kind="subagent-ends", text=agent, whose=launched)
+                for launched in ended:
+                    if agent := self._fleet.pop(launched, ""):
+                        yield Event(kind="subagent-ends", text=agent, whose=launched)
             elif said.get("type") == "user" and said.get("isReplay"):
                 work.delivered(said)
                 # An echo may precede its command_lifecycle. It neither starts
@@ -2215,6 +2324,9 @@ class ClaudeCodeSession(StreamSessionBase):
                 if part.get("type") != "tool_result":
                     continue
                 marked = str(part.get("tool_use_id") or "")
+                if work is not None:
+                    # An agent run in the foreground has written its last message.
+                    work.latest.pop(marked, None)
                 if work is not None and not part.get("is_error"):
                     with work.guard:
                         if work.launched(marked, said):
@@ -2308,7 +2420,10 @@ class ClaudeCodeSession(StreamSessionBase):
                 # the end -- past a cap that was meant to stop it on the way.
                 named, model = self._messages.get(under, ("", ""))
                 self._rose(
-                    named, cast("dict[str, Any]", event.get("usage") or {}), model
+                    named,
+                    cast("dict[str, Any]", event.get("usage") or {}),
+                    model,
+                    under=under,
                 )
             case _:  # the fragments of words
                 pass

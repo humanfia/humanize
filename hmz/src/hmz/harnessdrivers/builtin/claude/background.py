@@ -9,14 +9,21 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import threading
 from collections import Counter
 from typing import Any, cast
 
 from hmz.harnessdrivers.engine import Usage
+from hmz.model.figures import lasting
 
-_TOOLS = frozenset({"Bash", "Monitor", "Agent", "Task"})
+#: SendMessage resumes a finished background Agent under the same task id and a new run.
+_TOOLS = frozenset({"Bash", "Monitor", "Agent", "Task", "SendMessage"})
 _KINDS = frozenset({"local_bash", "local_agent", "monitor"})
+#: The origin of a Monitor event, its expiry notice included: it carries no runId.
+_EVENT = {"kind": "task-notification", "producer": "session-task"}
+#: How a notification names its task, in the text Claude takes it in.
+_NAMED = re.compile(r"<task-id>([^<]+)</task-id>")
 
 
 class Background:
@@ -28,7 +35,11 @@ class Background:
         self.timer: threading.Timer | None = None
         self.cleanup: threading.Timer | None = None
         self.tokens: Counter[str] = Counter()
-        self.streaming: Counter[str] = Counter()
+        #: What each model was counted at live, by kind, and a result does not include yet.
+        self.fed: dict[str, Counter[str]] = {}
+        #: The latest message of each subagent, by the call it runs under, and its model:
+        #: one a result settled now leaves out is one still being written.
+        self.latest: dict[str, tuple[str, str]] = {}
         self.usage = Usage()
         self.overdue = False
         self.quiet = contextlib.ExitStack()
@@ -38,18 +49,33 @@ class Background:
         self._snapshot: dict[str, str] = {}
         self._live: dict[str, str] = {}
         self._monitors: set[str] = set()
+        # An expired Monitor's notice is a Monitor event, answered without a runId.
+        # Claude takes queued notices one turn at a time, oldest first: a notice
+        # queued before a turn starts may be what that turn answers.
+        self._expired: list[str] = []
+        self._taken: list[str] = []
+        self._agents: set[str] = set()
+        self._waiting: set[str] = set()
+        self._ending: set[str] = set()
         self._pending: dict[str, str] = {}
         self._included: set[str] = set()
         self._batched: set[str] = set()
         # Stop hooks follow the process, even for work later identified as
         # belonging to a different wakeup. Only the hold belongs to this turn.
+        # Keyed by task id: the runs of an Agent paused on work of its own share it, and its
+        # hook waits for the last.
         self._detached = detached
         self._stopping: set[str] = set()
+
+    @property
+    def _paused(self) -> set[str]:
+        """Agents of this turn that Claude says will come back under a new run."""
+        return self._waiting & self._agents
 
     def stops(self) -> str:
         """Request each live run once, using the task id Claude Code takes."""
         lines: list[str] = []
-        for run, task in self._live.items():
+        for run, task in [*self._live.items(), *((t, t) for t in self._paused)]:
             if run in self._stopping:
                 continue
             self._stopping.add(run)
@@ -61,30 +87,34 @@ class Background:
             lines.append(json.dumps(request) + "\n")
         return "".join(lines)
 
-    def timeout(self) -> str:
+    def timeout(self, limit: float) -> str:
         """Explain which part of deadline cleanup could not be confirmed."""
-        tasks = ", ".join(self._live.values())
+        tasks = ", ".join([*self._live.values(), *sorted(self._paused)])
         why = f"unconfirmed stop for {tasks}" if tasks else "no final answer"
-        return f"Claude Code background wait exceeded 2 h 10 min: {why}"
+        return f"Claude Code background wait exceeded {lasting(limit)}: {why}"
 
     @property
     def outstanding(self) -> bool:
         """Whether work is running or Claude still owes an answer to its end."""
-        return bool(self._live or self._pending)
+        return bool(self._live or self._pending or self._paused)
 
     @property
     def waiting(self) -> bool:
         """Whether the next reply depends on work that has yet to finish."""
-        return bool(self._live and not self._pending)
+        return bool((self._live or self._paused) and not self._pending)
 
     def called(self, tool: str, name: str) -> None:
         """Note a tool use on the main thread. Children answer for their own work."""
         if tool and (name in _TOOLS or name == "TaskStop"):
             self._calls[tool] = name
 
-    def system(self, event: dict[str, Any]) -> str:
-        """Read a task event. Return a background Agent's tool id when its run ends."""
+    def system(self, event: dict[str, Any]) -> list[str]:
+        """Read a task event. Return the tool ids of background Agents that have ended."""
         kind = event.get("subtype")
+        if kind == "init":
+            self._taken += self._expired
+            self._expired = []
+            return []
         if kind == "background_tasks_changed":
             tasks: list[dict[str, Any]] = event.get("tasks") or []
             # A snapshot may precede task_started. Keep it until we know which
@@ -96,11 +126,18 @@ class Background:
             }
             for run in self._snapshot:
                 self._claim(run)
-            return ""
+            # An Agent that stopped with background work of its own still running
+            # is listed as waiting and resumes under a new run: its result was interim.
+            # One that leaves the list without coming back, stopped, has ended.
+            waiting = {str(t) for t in event.get("waiting_task_ids") or ()}
+            gone = self._waiting - waiting - set(self._snapshot.values())
+            ended = (self._ending - waiting) | gone
+            self._waiting, self._ending = waiting, set()
+            return [self._detached.pop(t) for t in sorted(ended) if t in self._detached]
         task = str(event.get("task_id") or "")
         run = str(event.get("run_id") or task)
         if not task:
-            return ""
+            return []
         if kind == "task_started" and self._covered(event):
             tool = str(event.get("tool_use_id") or "")
             if self._calls.get(tool) in _TOOLS:
@@ -116,13 +153,19 @@ class Background:
             self._claim(run)
         elif kind == "task_notification":
             self._starts.pop(run, None)
+            # A run that ended has written its last message.
+            self.latest.pop(str(event.get("tool_use_id") or ""), None)
             if self._live.pop(run, None) is not None:
                 if not event.get("owned_by_subagent"):
                     self._pending[run] = task
+                    if run in self._monitors and event.get("status") == "stopped":
+                        self._expired.append(run)
                 else:
                     self._monitors.discard(run)
-            return self._detached.pop(run, "")
-        return ""
+            if task in self._detached:
+                # Final unless the snapshot that follows lists it as waiting.
+                self._ending.add(task)
+        return []
 
     @staticmethod
     def _covered(task: dict[str, Any]) -> bool:
@@ -134,11 +177,14 @@ class Background:
     def _claim(self, run: str) -> None:
         tool = self._starts.get(run)
         if tool and run in self._snapshot:
-            self._live[run] = self._snapshot[run]
-            if self._calls[tool] in ("Agent", "Task"):
-                self._detached[run] = tool
-            elif self._calls[tool] == "Monitor":
+            task = self._live[run] = self._snapshot[run]
+            name = self._calls.get(tool)
+            if name in ("Agent", "Task"):
+                self._detached[task] = tool
+            elif name == "Monitor":
                 self._monitors.add(run)
+            if name in ("Agent", "Task", "SendMessage"):
+                self._agents.add(task)
 
     @staticmethod
     def _origin(message: dict[str, Any]) -> str:
@@ -153,10 +199,15 @@ class Background:
 
     def delivered(self, message: dict[str, Any]) -> None:
         """A notification folded into a tool round is replayed before the next request."""
-        if message.get("parent_tool_use_id"):
+        if message.get("parent_tool_use_id") or not message.get("isReplay"):
             return
-        if message.get("isReplay") and (run := self._origin(message)) in self._pending:
+        if (run := self._origin(message)) in self._pending:
             self._included.add(run)
+        elif message.get("origin") == _EVENT:
+            named = set(_NAMED.findall(json.dumps(message.get("message"))))
+            self._included.update(
+                r for r in self._expired + self._taken if self._pending.get(r) in named
+            )
 
     def launched(self, tool: str, message: dict[str, Any]) -> bool:
         """Read a tool result and tell a background launch from a finished Agent."""
@@ -182,9 +233,11 @@ class Background:
     def _discard(self, runs: set[str]) -> None:
         for run in runs:
             self._starts.pop(run, None)
-            self._live.pop(run, None)
+            self._agents.discard(self._live.pop(run, ""))
             self._monitors.discard(run)
             self._pending.pop(run, None)
+        self._expired = [r for r in self._expired if r not in runs]
+        self._taken = [r for r in self._taken if r not in runs]
 
     def answered(self, result: dict[str, Any]) -> bool:
         """Settle the deliveries this reply answers. Return False for a foreign wakeup.
@@ -197,11 +250,11 @@ class Background:
         new, self._new = self._new, set()
         origin = result.get("origin")
         # Monitor progress wakes Claude with no runId. Work it starts counts,
-        # but the progress reply cannot settle the watch's eventual end.
-        progress = (
-            origin == {"kind": "task-notification", "producer": "session-task"}
-            and self._monitors - new
-        )
+        # but the progress reply cannot settle the watch's eventual end. An
+        # expiry is answered the same way: by the oldest one taken up.
+        progress = origin == _EVENT and self._monitors - new
+        if origin == _EVENT and self._taken:
+            self._included.add(self._taken.pop(0))
         # The last run in a batch names the whole answer. That run may have
         # belonged to an earlier turn even when one of the empty results is ours.
         batch = run and self._batched
@@ -226,5 +279,7 @@ class Background:
         for key in self._included:
             self._pending.pop(key, None)
             self._monitors.discard(key)
+        self._expired = [r for r in self._expired if r not in self._included]
+        self._taken = [r for r in self._taken if r not in self._included]
         self._included.clear()
         return True

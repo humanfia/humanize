@@ -107,9 +107,9 @@ If the CLI supports resuming, the next retry picks up the conversation. On `code
 
 A run waiting for your input is not stalled: see [Answer a flow's questions](/user/questions). To stop a run yourself, see [Stop a run](/user/stopping).
 
-When you enable [Claude background tasks](/reference/agents#claude-background-tasks), Humanize checks `claude --version` where the harness runs, using the same account as the turn. If the check fails, make sure the command reports version 2.1.339 or later there, or set `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` to turn waiting off.
+When you enable [Claude background tasks](/reference/agents#claude-background-tasks), Humanize checks `claude --version` where the harness runs, using the same account as the turn. If the command cannot run there, the turn fails with its error, as the launch itself would. If it reports a version older than 2.1.339 or one Humanize cannot read, update Claude Code there, or set `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` to turn waiting off.
 
-Silence while Claude waits for its own background work is expected. Humanize waits up to 2 hours and 10 minutes from the first reply it holds for that work. Activity and new tasks cannot reset the limit, and it still applies with the watchdog off. At the limit, Humanize asks Claude to stop the remaining tasks and allows 15 seconds for confirmation and a final answer. The turn fails if either is missing. A hard budget, cancellation, interruption or closing the session can end the wait earlier.
+Silence while Claude waits for its own background work is expected. Humanize waits up to 2 hours and 10 minutes from the first reply it holds for that work. Activity, new tasks and a Stop hook that sends the agent on cannot reset the limit, and it still applies with the watchdog off. At the limit, Humanize asks Claude to stop the remaining tasks and allows 15 seconds for confirmation and a final answer. The turn fails if either is missing. A hard budget, cancellation, interruption or closing the session can end the wait earlier.
 
 ## Continue a Codex conversation after a crash
 

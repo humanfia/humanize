@@ -209,9 +209,13 @@ One shared sign-in way applies across harnesses:
 
 With Claude Code 2.1.339 or later, set `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=0` on an `env` account to let Claude keep working in the background. To enable it for a whole daemon, start the daemon with that variable set. An account's value takes precedence. The values `0`, `false`, `no` and `off` work in any letter case. Humanize sets `1` in all other cases and returns as soon as Claude answers, even if a Monitor is running.
 
-With this setting, `Agent.run()` waits for Claude to finish its background work and respond to the results. This covers background Bash commands, Monitors with a deadline and background Agents launched by the session during the turn. It also covers commands Claude moves to the background and new work it starts while handling an earlier completion. Work started by a subagent, scheduled wakeups, workflows and MCP tasks do not extend the turn.
+With this setting, `Agent.run()` waits for Claude to finish its background work and respond to the results. This covers background Bash commands, Monitors with a deadline and background Agents launched by the session during the turn. It also covers commands Claude moves to the background, new work it starts while handling an earlier completion, and a background Agent that comes back to finish: one the session resumes with `SendMessage`, or one that paused on background work of its own. Work started by a subagent, scheduled wakeups, workflows and MCP tasks do not extend the turn.
+
+Claude Code answers each Monitor event in a turn of its own and does not say which event an answer is for. If a Monitor's events and then its expiry wait while Claude is still writing a reply, Humanize ends the turn on the answer to the first of them.
 
 You can still steer the agent during the wait. Claude receives its own task notifications. Humanize sends no follow-up prompt. Intermediate replies stream as usual and count toward the turn's usage and budget. The last answer is the return value and the one checked against `output_schema`.
+
+Claude Code states a subagent's message in full only in the totals of a later reply, and does not say which messages those totals include. Humanize works that out from what each message's prompt cost. Where more than one set of messages fits, it counts the one with the least output so far and the rest once later totals tell them apart, so a hard budget can act a reply or more later.
 
 Once Humanize holds a reply, a failure ends the turn. Humanize skips automatic retries and model fallback at that point because replaying the prompt could repeat work Claude has already done.
 
