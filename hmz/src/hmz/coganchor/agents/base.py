@@ -2381,8 +2381,9 @@ class AgentBase(ABC):
         there.
 
         Under a harness on another machine it is the CLI's virtual home, which the anchor
-        supervising the CLI there builds around it, with the flow's skills carried there by the
-        coganchor controller, and what the driver manages merged into it.
+        supervising the CLI there builds around it, with links to the flow's skills at the paths
+        this machine has them (which must be readable there), and what the driver manages merged
+        into it.
 
         The flow's own callbacks are none of these: the cog of a turn that takes them puts what
         reaches them first on the turn's PATH, wherever it runs it (:meth:`spawned`).

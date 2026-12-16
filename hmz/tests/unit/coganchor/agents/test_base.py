@@ -930,7 +930,7 @@ def test_a_harness_on_another_machine_has_its_virtual_home_built_there(
 
     assert told.variable == "CLAUDE_CONFIG_DIR"
     assert told.rewrites == (".claude.json", "backups", "settings.json")
-    # As this machine has them: the controller carries them to the harness's.
+    # As this machine has them: the home built there links to those paths.
     assert told.skills == (("b", str(tmp_path / "b")),)
     assert told.merges == merges
     assert every.skills == (("a", str(tmp_path / "a")), ("b", str(tmp_path / "b")))
