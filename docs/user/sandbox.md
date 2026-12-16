@@ -47,7 +47,7 @@ Run `hmz exec` to see the same turn printed in the terminal. This project flow h
 | --- | --- | --- |
 | macOS | Seatbelt | Humanize must not itself run inside another sandbox |
 | Linux | Landlock, with seccomp | kernel 6.2 or later with Landlock enabled; kernel 6.7 or later to cut the network; kernel 6.12 or later to scope signals and abstract Unix sockets |
-| Linux | bubblewrap | bubblewrap 0.2.0 or later with permission to create a private PID namespace and mount a fresh `/proc`, plus a private network namespace to cut the network |
+| Linux | bubblewrap | bubblewrap 0.5.0 or later (0.2.0 or later for some fences, see the limits below) with permission to create a private PID namespace and mount a fresh `/proc`, plus a private network namespace to cut the network |
 
 On Linux, `auto` normally uses Landlock. Humanize requires Landlock ABI 3 (Linux 6.2 or later) because earlier versions cannot prevent a process from truncating a read-only file. If Landlock cannot enforce the permission, `auto` uses bubblewrap where available and otherwise refuses the session.
 
@@ -200,6 +200,7 @@ Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`
   This includes background jobs started by a command on an anchor.
 - A refused session fails with `HarnessSandboxed` and names what the machine lacks. Humanize never retries it on the same nous. A turn where the CLI itself is blocked from a required host fails as `fenced`.
 - Bubblewrap refuses a carve-out inside its private `/proc`, including a path that resolves there through a link. A rule on `/proc` itself applies to the private mount.
+- Bubblewrap before 0.5.0 opens whatever it mounts a file over, unless that is a regular file: a socket, a device where devices are off or that you may not write, and a terminal the program does not hold refuse, and a FIFO leaves it waiting. On such a machine Humanize refuses a fence that would mount over a socket, a FIFO, or a device where devices are off, naming the version it needs: one that reads the whole filesystem, which mounts the devices it grants over the machine's; one that writes `/` but keeps `/dev` to reading; or one that carves out a socket or a FIFO. A fence that mounts over none of those, such as one that writes `/` or reads only some paths, can still run there.
 - Inside a container that forbids process tracing, or when Yama's `ptrace_scope` is 2 or 3, Landlock cannot cut the network. Bubblewrap can if it can create the required namespaces and mount its own `/proc`.
 - [Ai-chan](/user/ai-chan) requires bubblewrap on Linux. If Humanize selects Landlock, it refuses her with a message to set `sandbox.backend` to `bwrap`. On macOS it refuses her.
 - Calling a model directly through `litellm` uses no CLI, so nothing is fenced.
