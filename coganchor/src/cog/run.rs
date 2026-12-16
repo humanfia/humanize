@@ -378,14 +378,23 @@ mod supervised {
             overlay(&mut env, name.into(), value.into());
         }
         if !config.paths.is_empty() {
-            // `--path`: put first, ahead of whatever this machine's `PATH` already says.
+            // `--path`: put first, ahead of whatever this machine's `PATH` already says, but
+            // behind the turn's own directory, which `--callbacks` puts ahead of every one.
             let rest = env
                 .iter()
                 .find(|(name, _)| name == "PATH")
                 .map(|(_, value)| value.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "/usr/bin:/bin".to_owned());
-            let first = config.paths.join(":");
-            overlay(&mut env, "PATH".into(), format!("{first}:{rest}").into());
+            let own = seat
+                .callback
+                .as_ref()
+                .and_then(|socket| socket.path().parent())
+                .map(|dir| dir.to_string_lossy().into_owned());
+            let mut first: Vec<String> = own.iter().cloned().collect();
+            first.extend(config.paths.iter().cloned());
+            let rest = rest.split(':').filter(|one| own.as_deref() != Some(*one));
+            let path: Vec<String> = first.into_iter().chain(rest.map(str::to_owned)).collect();
+            overlay(&mut env, "PATH".into(), path.join(":").into());
         }
         let walls = config
             .fence

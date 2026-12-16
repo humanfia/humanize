@@ -611,6 +611,63 @@ fn a_supervised_cog_turn_works_on_the_target_through_its_mirror() {
     cog_turn(false);
 }
 
+/// A supervised turn's own directory is first on its `PATH`, ahead of every `--path`, as
+/// `--callbacks` says.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_supervised_turns_own_directory_comes_before_its_paths() {
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let (ws, first, second) = (root.join("ws"), root.join("first"), root.join("second"));
+    for one in [&ws, &first, &second] {
+        std::fs::create_dir(one).unwrap();
+    }
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let handle = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let turn = client.ok(
+        "turns.start",
+        json!({
+            "cog": {
+                "target": format!("local:{}", ws.display()),
+                "workspace": "/w",
+                "shadow": ws.with_file_name("mirror").display().to_string(),
+                "path": [first.display().to_string(), second.display().to_string()],
+            },
+            "argv": ["sh", "-c", "echo \"$PATH\"; echo \"${HMZ_CALLBACK#*:}\""],
+            "env": {"PATH": "/usr/bin:/bin"},
+            "callbacks": handle,
+        }),
+    );
+    let (output, exited) = client.until("turns.exited", &turn["sub"]);
+    let out: Vec<u8> = output
+        .iter()
+        .filter(|one| one["stream"] == 1)
+        .flat_map(|one| unb64(&one["data"]))
+        .collect();
+    let out = String::from_utf8_lossy(&out).into_owned();
+    assert_eq!(exited["exit_code"], 0, "{exited} {out}");
+    let mut lines = out.lines();
+    let path = lines.next().unwrap_or_default();
+    let socket = Path::new(lines.next().unwrap_or_default());
+    let own = socket.parent().unwrap().display().to_string();
+    // Its own directory, then each `--path` in the order given, then the PATH it was given.
+    assert_eq!(
+        path,
+        format!(
+            "{own}:{}:{}:/usr/bin:/bin",
+            first.display(),
+            second.display()
+        ),
+        "{out}"
+    );
+    started.edges_on_unix();
+}
+
 #[test]
 fn an_idle_controller_ends() {
     let dir = short();

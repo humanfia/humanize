@@ -5952,7 +5952,7 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--installs` | `LINE` | The shell command to install CLI dependencies on the target. |
 | `--fence` | `JSON` | The fence policy applied to the agent. |
 | `--sandbox` | `auto`, `landlock` or `bwrap` | Under `--plain`, the Linux sandbox backend. The controller gives it, never the `cog` object. |
-| `--path` | `DIR` | A directory put first on the agent's `PATH`, on the machine the agent runs on. Repeatable. |
+| `--path` | `DIR` | A directory put first on the agent's `PATH`, on the machine the agent runs on, behind only the turn's own directory under `--callbacks`. Repeatable, in the order given. |
 | `--target-path` | `DIR` | Under `--native`, a directory put ahead of the target's resolved `PATH` (read-only under a fence). Accepts absolute or `~`/`~/...` paths. Repeatable. |
 | `--callbacks` | | Gives the turn a callback token, `HMZ_CALLBACK` and a directory of its own first on its `PATH`, holding the socket its callbacks are served on; under `--native`, on the target, through a relay there. The controller gives it, never the `cog` object. |
 | `--cli` | `NAME` | With `--callbacks`, a program of the turn's directory running one of the flow's command lines. Repeatable. The controller gives it. |
