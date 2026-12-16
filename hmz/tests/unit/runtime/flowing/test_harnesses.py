@@ -488,24 +488,45 @@ def _on(machine: Any, harness: Harnessing = HERE) -> Placement:
     )
 
 
-async def test_a_hook_that_gates_tools_refuses_a_harness_asked_to_run_on_its_env() -> (
-    None
-):
+@pytest.mark.parametrize(
+    ("harness", "kind", "remedy"),
+    [
+        (
+            HarnessKind.CLAUDE,
+            HookKind.PRE_TOOL_USE,
+            "run the role in a LocalEnv or a local/PATH environment",
+        ),
+        (
+            HarnessKind.CLAUDE,
+            HookKind.PERMISSION_REQUEST,
+            "pass harness_runtime=<a LocalEnv>.machine",
+        ),
+        (
+            HarnessKind.CODEX,
+            HookKind.PRE_TOOL_USE,
+            "pass harness_runtime=<a LocalEnv>.machine",
+        ),
+    ],
+)
+async def test_a_hook_that_gates_tools_refuses_a_harness_asked_to_run_on_its_env(
+    harness: HarnessKind, kind: HookKind, remedy: str
+) -> None:
+    """And points at a harness here only where a mirror of the work can hold the hook."""
     hooks = HookTable()
 
     async def gate(handle: SessionHandle, fields: dict[str, Any]) -> Any:
         del handle, fields
 
-    hooks.set(HookKind.PRE_TOOL_USE, gate)
+    hooks.set(kind, gate)
 
     with pytest.raises(UnsupportedOperation) as refused:
-        await open_agent(_spec()).open(
+        await open_agent(_spec(harness)).open(
             _on(IN_PLACE, ENV), permission=Permission(), skills=(), hooks=hooks
         )
 
     said = str(refused.value)
     assert "harness cannot run where harness_runtime (env) says" in said
-    assert "pass harness_runtime=<a LocalEnv>.machine" in said
+    assert said.endswith(remedy)
 
 
 #: The machine another environment of the run is open on, reached at `ssh://gpu`.
@@ -677,7 +698,16 @@ async def test_a_flows_tools_are_offered_to_a_cli_run_here_for_another_machine(
 
 @pytest.mark.parametrize(
     ("online", "needs"),
-    [(True, "it needs Landlock;"), (False, "it needs Landlock ABI 4 and seccomp;")],
+    [
+        (True, "it needs Landlock ABI 3, or a bubblewrap that starts there;"),
+        (
+            False,
+            (
+                "it needs Landlock ABI 4 and seccomp, or a bubblewrap that starts there "
+                "with a network namespace of its own;"
+            ),
+        ),
+    ],
 )
 async def test_an_env_machine_that_cannot_fence_names_what_it_needs(
     coganchor: type[CLI],

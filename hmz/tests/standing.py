@@ -13,7 +13,8 @@ import io
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from hmz.coganchor import binary, controller, fence, transport
+from hmz.coganchor import binary, controller, fence
+from hmz.reach import ssh
 from tests.homes import setting
 
 if TYPE_CHECKING:
@@ -66,6 +67,14 @@ def fences_hold(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(fence, "unheld", held)
+
+    def protection(
+        policy: fence.Fence, *, supervised: bool = False
+    ) -> tuple[fence.Fence, dict[str, str]]:
+        del supervised
+        return policy, {}
+
+    monkeypatch.setattr(fence.Fence, "protection", protection)
 
 
 def turns_are_processes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -257,7 +266,7 @@ def offline(stand_in: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def ssh_config(argv: list[str], **_: object) -> bytes:
         return f"hostname {argv[-1]}\ncontrolmaster false\n".encode()
 
-    monkeypatch.setattr(transport, "check_output", ssh_config)
+    monkeypatch.setattr(ssh, "check_output", ssh_config)
     coganchor(stand_in)
     fences_hold(monkeypatch)
     turns_are_processes(monkeypatch)

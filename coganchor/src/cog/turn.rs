@@ -362,7 +362,7 @@ impl CogOps {
             crate::cog::options::rooted(&mut args, cwd);
         }
         // Its callbacks: a token, its variable and a directory of its own, which every program
-        // under it may run and read.
+        // under it may run and read, holding the socket they are served on.
         // A native turn's directory is the target's, made by its relay there.
         let given = if args.callbacks {
             if let Some(name) = args
@@ -395,8 +395,9 @@ impl CogOps {
         } else {
             None
         };
-        // What a fence the turn is held to lets through for its callbacks: the directory, and
-        // this program the directory's `coganchor` is.
+        // What a fence the turn is held to lets through for its callbacks: the directory, its
+        // socket among what it holds, and this program the directory's `coganchor` is. Nothing
+        // of the cog's own: its socket takes no callbacks.
         let reached: Vec<String> = given
             .iter()
             .filter_map(|given| given.dir())
@@ -411,18 +412,7 @@ impl CogOps {
             args.local_paths.extend(reached.iter().cloned());
             args.local_execs.extend(reached.iter().cloned());
         }
-        // And the cog's socket, which a fence carving the machine directory out would hide.
-        let granted: Vec<String> = reached
-            .iter()
-            .cloned()
-            .chain(
-                given
-                    .iter()
-                    .filter(|given| given.dir().is_some())
-                    .map(|given| given.socket().to_string_lossy().into_owned()),
-            )
-            .collect();
-        let reaching = |fence: crate::fence::Fence| fence.granting(&granted, &[], &[], &[]);
+        let reaching = |fence: crate::fence::Fence| fence.granting(&reached, &[], &[], &[]);
         // What the turn runs, settled before anything is started for it.
         let how = if args.plain {
             let mut plain =
@@ -439,8 +429,7 @@ impl CogOps {
                 config.fence = config.fence.map(reaching);
                 if config.native {
                     config.relayed = Some(crate::cog::config::Relayed {
-                        token: given.token().to_owned(),
-                        socket: given.socket().to_owned(),
+                        callbacks: given.callbacks().clone(),
                         clis: args.clis.clone(),
                         preload: args.preload.clone(),
                     });
@@ -561,7 +550,7 @@ impl CogOps {
             pump(said, stream, from, pumped.clone());
         }
         drop(pumped);
-        let seat = Seat::turn(
+        let mut seat = Seat::turn(
             [
                 theirs[0].as_raw_fd(),
                 theirs[1].as_raw_fd(),
@@ -572,6 +561,8 @@ impl CogOps {
             cwd.map(PathBuf::from),
             Arc::clone(&running.started),
         );
+        // The socket allocated for its callbacks, which its fence lets it connect to.
+        seat.callback = given.as_ref().and_then(|given| given.allocated()).cloned();
         let held = Arc::clone(&running);
         let (channel, told) = (Arc::clone(self), Arc::clone(&refused));
         let spawned = std::thread::Builder::new()

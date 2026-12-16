@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz import config
 from hmz.cli import main
+from hmz.places import config
 from hmz.runtime import backing
 from hmz.runtime.epic import logs, read, sessions
 from hmz.sdk import Hmz

@@ -21,7 +21,7 @@ def test_the_bridge_target_names_this_interpreter_the_package_and_the_machine() 
     assert said.netloc.startswith(f"{bridge.BRIDGED}-")
     assert words == [
         sys.executable,
-        "-m",
+        "-Pm",
         "hmz.envdrivers.bridge",
         "--site",
         "/site",

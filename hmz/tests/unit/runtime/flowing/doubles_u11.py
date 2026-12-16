@@ -275,19 +275,28 @@ class MemoryMachine(Machine):
     def _made(self, path: PurePosixPath) -> None:
         self.dirs.update((path, *path.parents))
 
-    async def read(self, path: PurePosixPath) -> bytes:
+    async def read(
+        self, path: PurePosixPath, *, beneath: PurePosixPath | None = None
+    ) -> bytes:
         from hmz.flows import EnvFileNotFound
 
+        del beneath  # no links here, to lead out of it
         try:
             return self.files[path]
         except KeyError:
             raise EnvFileNotFound(f"could not read {path}") from None
 
-    async def write(self, path: PurePosixPath, data: bytes) -> None:
+    async def write(
+        self, path: PurePosixPath, data: bytes, *, beneath: PurePosixPath | None = None
+    ) -> None:
+        del beneath
         self._made(path.parent)
         self.files[path] = data
 
-    async def mkdir(self, path: PurePosixPath) -> None:
+    async def mkdir(
+        self, path: PurePosixPath, *, beneath: PurePosixPath | None = None
+    ) -> None:
+        del beneath
         if self.broken is not None:
             raise self.broken
         self._made(path)
@@ -453,6 +462,9 @@ class FakeRemote:
       renamed: Every move it was asked for.
       connects: How many times it was opened.
       closes: How many times it was closed.
+      lost: How many times the channel to it was lost; an anchor of a workspace opened
+        before is gone with it.
+      dropped: How many anchors of a workspace were closed.
       info: What it says of itself when checked.
       unholdable: Whether asking it to read no more of a terminal fails.
     """
@@ -472,6 +484,8 @@ class FakeRemote:
     renamed: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     connects: int = 0
     closes: int = 0
+    lost: int = 0
+    dropped: int = 0
     closed: bool = False
     info: dict[str, Any] = field(default_factory=dict[str, Any])
     unholdable: bool = False
@@ -567,6 +581,41 @@ class FakeRemote:
         self.dirs.add(path)
 
 
+class _Exported:
+    """An anchor exporting one directory of the far end under a virtual path of its own.
+
+    What the controller opens for a workspace: its paths are named under the virtual one, and
+    it is gone once it is closed, or the channel it was opened on is lost.
+    """
+
+    def __init__(self, far: FakeRemote, virtual: str, real: str) -> None:
+        self.far, self.virtual, self.real = far, virtual, real
+        self.channel = far.lost
+        self.closed = False
+
+    def _real(self, path: str) -> str:
+        if self.closed:
+            raise ConnectionError("the anchor was closed")
+        if self.channel != self.far.lost:
+            raise ConnectionError("the channel the anchor was opened on is gone")
+        return posixpath.normpath(
+            posixpath.join(self.real, posixpath.relpath(path, self.virtual))
+        )
+
+    def read(self, path: str) -> bytes:
+        return self.far.read(self._real(path))
+
+    def write(self, path: str, data: bytes, mode: int | None = None) -> None:
+        self.far.write(self._real(path), data, mode)
+
+    def mkdir(self, path: str, *, parents: bool = True) -> None:
+        self.far.mkdir(self._real(path), parents=parents)
+
+    def close(self) -> None:
+        self.closed = True
+        self.far.dropped += 1
+
+
 def _remote(number: int, path: str) -> OSError:
     """An error the far end sent back, as coganchor raises one."""
     from hmz.coganchor.opened import TargetError
@@ -582,6 +631,9 @@ def reach(
 ) -> FakeRemote:
     """Has every anchor the controller is asked to open be `remote`, or be `refused`.
 
+    One that exports a directory under another name, as a workspace's anchor does, is that
+    directory of `remote`, named as the anchor names it.
+
     Returns:
       The remote, made fresh where none was given.
     """
@@ -591,12 +643,13 @@ def reach(
 
     def opened(
         target: str, exports: Sequence[tuple[str, str]], token: str | None = None
-    ) -> FakeRemote:
-        del target, exports, token
+    ) -> FakeRemote | _Exported:
+        del target, token
         if refused is not None:
             raise refused
         far.connects += 1
-        return far
+        ((virtual, real),) = exports
+        return far if virtual == real else _Exported(far, virtual, real)
 
     monkeypatch.setattr(Opened, "open", opened)
     return far

@@ -1314,10 +1314,14 @@ class HeldEnv:
 
 
 def _let_go(run: Run, driver: EnvDriver) -> Callable[[], Awaitable[None]]:
-    """What releasing a derived environment hmz removes nothing of does: takes it off."""
+    """What releasing a derived environment hmz removes nothing of does: takes it off.
+
+    And tells its driver, which lets go of what it holds open for it alone.
+    """
 
     async def let_go() -> None:
         run.dropped_env(driver)
+        await driver.released()
 
     return let_go
 

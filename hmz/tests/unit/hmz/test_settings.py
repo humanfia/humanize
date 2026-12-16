@@ -1,4 +1,4 @@
-"""`hmz.coganchor.settings`: the one settings file, read forgivingly and written whole."""
+"""`hmz.settings`: the one settings file, read forgivingly and written whole."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from hmz.coganchor import settings
+from hmz import settings
 
 
 @pytest.fixture(autouse=True)

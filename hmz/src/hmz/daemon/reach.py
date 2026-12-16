@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING, Any, cast
 import yaml
 
 from hmz import where
-from hmz.coganchor import unix
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -221,17 +220,21 @@ class Held:
             # A runtime reached as it is described runs what it says -- an ssh option, a
             # docker image -- which only a write could have saved for it to be reached by.
             writes = True
-        if method == "flows.check":
+        if method in ("flows.get", "flows.check", "flows.params"):
+            from hmz.model.verses import LOCAL, split
             from hmz.runtime.flowing.loading import parse
             from hmz.runtime.flowing.verses import pathed
 
-            # A flow named by a path or a repository is loaded, and so run, in the daemon's
-            # own process: only one named as it is on offer is one a `read-only` Ai-chan
-            # cannot have written. Read as the loader reads it, so that no spelling of a
-            # path is a name here; what is no ref at all loads nothing.
+            # These calls import code in the daemon. Read the ref exactly as the loader
+            # does, including surrounding whitespace and an optional entry point.
+            key = "name" if method == "flows.get" else "flow"
             with contextlib.suppress(ValueError):
-                ref = parse(cast("str", params.get("flow")))
-                writes = ref.url is not None or pathed(ref.where)
+                ref = parse(cast("str", params.get(key)))
+                writes = (
+                    ref.url is not None
+                    or pathed(ref.where)
+                    or split(ref.where)[0] == LOCAL
+                )
         if scope == "never":
             return f"Ai-chan cannot call {method}."
         workspace, slot = self._names(annotated, params)
@@ -459,7 +462,7 @@ class Conversations:
     @functools.cached_property
     def at(self) -> Path:
         """`<data>/ai/<machine>/`, which holds them, and is the workspace of a `daemon` scope."""
-        from hmz import data
+        from hmz.places import data
         from hmz.trust.machine import machine_id
 
         return data() / "ai" / machine_id()
@@ -587,6 +590,7 @@ class Links:
         Raises:
           RpcError: 404 for a slot of no conversation of that workspace.
         """
+        from hmz.reach import unix
         from hmz.rpc import Code, RpcError
 
         conversation = self.kept.of(slot)
@@ -617,6 +621,7 @@ class Links:
         return {LINK: str(path)}
 
     def _takes(self, listening: socket.socket, reach: Reach) -> None:
+        from hmz.reach import unix
         from hmz.rpc.pipe import SocketPipe
 
         while True:
@@ -626,6 +631,8 @@ class Links:
                 continue
             except OSError:
                 return
+            if not unix.admits(one):
+                continue
             one.settimeout(None)
             self._admit(SocketPipe(one, trusted=True), reach)
 

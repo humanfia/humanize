@@ -36,7 +36,8 @@ from collections import deque
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor import backends, settings
+from hmz import settings
+from hmz.coganchor import backends
 from hmz.model.nous import (
     ANY,
     DEFAULT,

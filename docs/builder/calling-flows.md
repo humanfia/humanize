@@ -136,7 +136,7 @@ Pass a flow ref to `load`. `hmz exec -f` accepts the same forms, except `:review
 | `./flows/mine`, `/abs/path`, `~/flows/mine.tar.gz` | A path to a flow directory, or to a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. A relative path starts from the workspace directory. |
 | `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr` | A repository, at the revision after `@`, in the directory (or archive) after `#`. `:<key>` picks an entry point there, with or without `#<subdir>`. |
 
-Humanize resolves a flow name in the calling flow's own place first: `@local`, `@user`, or the flowverse it was installed from. Next, it checks `@local`, `@user`, official, and other flowverses alphabetically.
+For a bare name, `load` first checks the calling flow's own location. A project flow can find its siblings there. If that fails, `load` checks user flows, then flows installed from `official`, then flows installed from other flowverses. An installed flow must use `@local/<id>` or a path to load a project flow.
 
 A ref without `:<key>` selects the one entry point its flow declares; naming a flow that declares several without a key raises `FlowNotFound`, listing the keys.
 

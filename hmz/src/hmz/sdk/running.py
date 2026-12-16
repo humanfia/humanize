@@ -30,8 +30,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
     from hmz.flows import Budget, Flow, FlowParams, Usage
+    from hmz.model.kinds import AgentSpec, EnvSpec
     from hmz.runtime.flowing import AgentDriver, EnvDriver, OutworlderDriver
-    from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.sdk.accounts import Accounts
     from hmz.sdk.client import Client
     from hmz.sdk.envdrivers import EnvDrivers
@@ -182,7 +182,7 @@ def _spoken(
     """
     from collections.abc import Mapping
 
-    from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
+    from hmz.model.kinds import AgentSpec, EnvSpec
 
     pairs: list[tuple[str, Any]] = (
         list(given.items())  # pyright: ignore[reportUnknownArgumentType]
@@ -1057,7 +1057,7 @@ class Run:
         role, outworlder = str(message.get("role") or ""), self._outworlder
         if outworlder is None or role not in self._claimed:
             return
-        from hmz.runtime.flowing.spi import Ask
+        from hmz.model.asks import Ask
 
         face = _object(message.get("face")) or {}
         first = Ask(

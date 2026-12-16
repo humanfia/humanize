@@ -9,19 +9,13 @@ from typing import TYPE_CHECKING
 import pytest
 from textual.widgets import OptionList
 
-from hmz import config
+from hmz.places import config
 from hmz.runtime.epic import Epic
 from hmz.tui import Humanize
 from hmz.tui.dropdown import Dropdown
-from hmz.tui.pick import (
-    Agent,
-    Catalogue,
-    Clis,
-    EnvDrivers,
-    Hosts,
-    Installing,
-    Runtiming,
-)
+from hmz.tui.pick.agents import Agent, Catalogue, Clis
+from hmz.tui.pick.envdrivers import EnvDrivers, Installing
+from hmz.tui.pick.runtimes import Hosts, Runtiming
 from hmz.tui.settings import PAGES, Adjusts
 from tests.integration.doubles_tui import (
     MODEL,
@@ -508,6 +502,9 @@ def _toy(workspace: Path) -> None:
         '[driver]\nobject = "toy_driver:Toy"\nenv-mixins = ["cpu", "memory"]\n'
     )
     (at / "toy_driver.py").write_text(_TOY)
+    from hmz.runtime.envdriving import install
+
+    install(str(at))
 
 
 async def test_a_driver_nobody_wrote_a_form_for_gets_one_from_its_schema(
@@ -661,7 +658,9 @@ async def test_usage_says_what_the_epics_spent_by_day_and_by_flow(
 async def test_a_role_is_placed_on_a_runtime_of_a_driver_added_on_the_way(
     workspace: Path,
 ) -> None:
-    from hmz.tui.pick import LOCAL_DAEMON, Placing, read_drivers, read_machines
+    from hmz.tui.pick.calls import LOCAL_DAEMON
+    from hmz.tui.pick.placing import Placing
+    from hmz.tui.pick.runtimes import read_drivers, read_machines
 
     _toy(workspace)
     app = Humanize()

@@ -31,8 +31,8 @@ A group of declared commands (see *hmz*(1)) on runtimes, the machines
 environments are put on, each named by its _DRIVER_ and _NAME_ in the daemon's
 settings. _DRIVER_ is the id of any env driver the daemon finds but *local*:
 Humanize's own (*ssh*, *docker*, *swarm*, *apple-container*, *slurm*) and those
-installed as packages, the current directory's _.hmz/drivers_ among them, as
-*drivers* lists them. Every runtime is the same
+installed as packages. Install a project driver with *hmz env-drivers install*
+_PATH_ before asking for its schema or using it. Every runtime is the same
 record whatever its driver: its config, which the driver's own *Config*
 validates, and Humanize's own *workdir* and *fallback*. An unknown driver or an
 invalid runtime is refused (*400*), with the *Config*'s own message; a runtime

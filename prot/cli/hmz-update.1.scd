@@ -24,8 +24,9 @@ hmz runs from its source, was installed from a URL or a local directory, or
 was installed by *uv* or *pipx* not found on *PATH*.
 
 It stops, restarts and signals no process of hmz and starts no daemon but the
-one it asks; a running daemon and its epics keep the release they started under
-until the daemon restarts.
+one it asks; a running daemon keeps its release until it restarts. Running epics,
+chats and their runners keep their release until they end, including across a
+normal daemon restart that the host processes holding them survive.
 
 # OPTIONS
 

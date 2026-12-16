@@ -258,8 +258,8 @@ def option(argv: list[str], flag: str) -> str | None:
 def afar(monkeypatch: pytest.MonkeyPatch, workspace: Path) -> AnchoredConfig:
     """A machine the work lands on whose harness is put there too, reached by nothing.
 
-    The controller puts the harness there and carries the flow's skills with it, so the line
-    the turn is started with names them as this machine has them.
+    The controller puts the harness there, and the home built around its CLI there links the
+    flow's skills where this machine has them, so the turn's home options name those paths.
     """
     del monkeypatch
     from hmz.coganchor.anchor import AnchorConfig

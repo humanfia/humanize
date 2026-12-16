@@ -77,7 +77,7 @@ Click **Batch apply** to copy the runtimes on this page to other daemons. See [S
 
 ### Env drivers
 
-The **Env drivers** page of Settings lists every env driver the daemon has: its name and id, where it was found (**Built in**, **Installed**, out of a **Flowverse**, or the **Workspace**'s own `.hmz/envdrivers`), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env driver**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an `https://` archive, or `@<verse>/<id>` out of a flowverse, with an optional **Version** -- and click **Install**. Click **Remove** on an installed one to remove it; a built-in one, or a workspace's, has none. `hmz env-drivers` does the same from the command line; see [Env drivers](/builder/env-drivers) to write one.
+The **Env drivers** page of Settings lists every env driver the daemon has: its name and id, where it was found (**Built in**, **Installed** or from a **Flowverse**), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env driver**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an `https://` archive, or `@<verse>/<id>` out of a flowverse, with an optional **Version** -- and click **Install**. Click **Remove** on an installed one to remove it; built-ins have no remove button. `hmz env-drivers` does the same from the command line; see [Env drivers](/builder/env-drivers) to write one.
 
 ### Browse server directories
 
@@ -168,9 +168,10 @@ hmz env-drivers install @team/e2b
 hmz env-drivers remove e2b
 ```
 
-`hmz env-drivers list` shows Humanize's own as `builtin`; `docker` is one of them. A driver in
-your project's `.hmz/envdrivers/` hides one of the same id that you installed, which hides one
-from a flowverse, which hides Humanize's own. `hmz env-drivers install` also installs the
+`hmz env-drivers list` shows Humanize's own as `builtin`; `docker` is one of them. For the
+same id, a user driver takes precedence over a flowverse driver, then a built-in. Project
+sources are listed as skipped. Run `hmz env-drivers install ./.hmz/envdrivers/ID` before
+asking for a schema or adding a runtime. Reinstall after editing the source. `hmz env-drivers install` also installs the
 Python packages the driver depends on, with `uv`. See
 [env-driver](/reference/hmz-toml#env-driver) and the
 [CLI reference](/reference/cli#hmz-env-drivers).
@@ -201,14 +202,18 @@ Unless the flow chooses, and in every chat:
 
 So a CLI missing on the runtime does not fail the turn: the CLI runs on this machine instead, except on a Mac (see [Good to know](#good-to-know)). A flow can also ask for the CLI installed on the runtime, or for Humanize's CLI on another machine; such a turn fails rather than moving elsewhere.
 
-When the CLI runs on this machine for work on a runtime, Humanize keeps a local copy of the project at the same path on this machine. That local path must be empty, missing, or an earlier copy from the same host.
+When the CLI runs on this machine for work on a runtime, Humanize keeps a local copy of the project at the same path on this machine. That local path must be empty, missing, or an earlier copy from the same host. Humanize reads and updates the local copy beneath its root. If a mirror lookup would leave the copy through a link, the call fails with `EXDEV` and Humanize sends no filesystem request through that link. The link itself can still be inspected, renamed, or removed. No-follow time and mode changes on a symbolic link run locally. Creating a hard link to the symbolic link itself returns `EOPNOTSUPP`.
+
+The kernel resolves the CLI's own file calls with the CLI's permissions and any configured fence. Do not change the local copy from outside the session while a turn runs.
+
+On the runtime, Humanize carries out the agent's file requests beneath the project directory, which it holds open while the session runs. A request whose path a link would lead outside the project fails with `EXDEV`, and nothing is done outside it; a link with an absolute target counts as inside only when it names the project by the path the runtime was given for it. A mode change, a time change, or a hard link whose path ends at a symbolic link on the runtime fails with `EOPNOTSUPP`.
 
 ## What crosses to the runtime
 
 - **Environment variables.** Commands on the runtime inherit your local environment variables on top of the runtime's own, excluding machine-specific variables (`HOME`, `PATH`, `USER`, `SHELL`, `PWD`, `TMPDIR`, `DISPLAY`, and similar) and variables starting with `HUMANIZE_`, `SSH_`, `LD_`, `DYLD_`, or `XDG_`.
 - **Credentials.** When the CLI installed on the runtime runs under a named account, Humanize copies the account's variables and credential files to the runtime for the turn and removes them afterward. Self-refreshing logins are sent to only one turn at a time.
 - **Permissions.** The runtime enforces the same agent permissions as your local machine. See [The sandbox](/user/sandbox).
-- **The project's own programs.** If the CLI runs on a different machine than the work, Humanize refuses the session if project config files would start local programs such as hooks or MCP servers on the CLI's machine. The error names each offending file. Install the CLI on the runtime so the turn runs there, or remove those entries.
+- **Project settings.** When the CLI runs on a different machine from the work, Humanize refuses the session if [project settings](/user/sandbox#project-settings-on-a-different-machine) such as Claude Code hooks of any type would act on the CLI's machine.
 
 ## Clean up after a killed run
 

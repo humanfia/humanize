@@ -176,7 +176,7 @@ def test_one_daemon_holds_every_workspace_and_each_run_writes_its_own_epic(
 
     for task, seen in heard.items():
         assert [one["text"] for one in seen.of("printed")] == [f"{task} printed"]
-    from hmz import data
+    from hmz.places import data
 
     def logs() -> list[str]:
         return sorted(one.read_text() for one in (data() / "epics").rglob("host.log"))

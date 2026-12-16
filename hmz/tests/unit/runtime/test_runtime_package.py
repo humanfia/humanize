@@ -37,7 +37,7 @@ def test_a_name_it_does_not_offer_is_an_attribute_error() -> None:
 
 
 def test_a_module_beside_it_is_still_that_module() -> None:
-    from hmz.runtime import settings, telemetry
+    from hmz.runtime import kept, settings
 
-    assert telemetry.__name__ == "hmz.runtime.telemetry"
+    assert kept.__name__ == "hmz.runtime.kept"
     assert settings.__name__ == "hmz.runtime.settings"

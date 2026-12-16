@@ -24,7 +24,7 @@ from e2e.docs import shots
 from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from hmz.tui.flows import Flows
-from hmz.tui.pick import Hosts
+from hmz.tui.pick.runtimes import Hosts
 from tests.integration.doubles_tui import on, onto, shows
 
 if TYPE_CHECKING:
@@ -339,7 +339,7 @@ async def test_a_role_is_placed_in_the_terminal(world: World) -> None:
     _on_box(world)
     async with world.tui((100, 30)) as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow on_box", "enter")
+        await pilot.press(*"/flow @local/on_box", "enter")
         await on(pilot, Flows)
         await onto(pilot, "@box")
         await pilot.press("enter")

@@ -375,22 +375,36 @@ pub struct Scoped {
     name: String,
     /// The exports it serves, as `scope.open` answered them.
     pub exports: Value,
+    readonly: Option<Value>,
 }
 
 impl Scoped {
     /// Opens the scope `name` on `anchor`, serving `exports` (`[{virtual, real}]`); an anchor
     /// at a `tcp://` target serves its own.
     pub async fn open(anchor: Held, name: String, exports: Vec<Value>) -> Result<Scoped, Fault> {
+        Self::checking(anchor, name, exports, None).await
+    }
+
+    async fn checking(
+        anchor: Held,
+        name: String,
+        exports: Vec<Value>,
+        fence: Option<&Value>,
+    ) -> Result<Scoped, Fault> {
         let mut params = Map::new();
         params.insert("scope".into(), Value::from(name.clone()));
         if !exports.is_empty() {
             params.insert("exports".into(), Value::Array(exports));
+        }
+        if let Some(fence) = fence {
+            params.insert("fence".into(), fence.clone());
         }
         let said = anchor.call("scope.open", Value::Object(params)).await?;
         Ok(Scoped {
             anchor: Some(anchor),
             name,
             exports: said.get("exports").cloned().unwrap_or(json!([])),
+            readonly: said.get("readonly").cloned(),
         })
     }
 
@@ -423,10 +437,10 @@ impl Drop for Scoped {
     }
 }
 
-/// `targets.check {target, exports?, token?}` -> `{hostname, platform, pid, exports, fence}`,
+/// `targets.check`, including any private store costing the first export its write,
 /// in a scope of its own on the target's anchor, closed once answered.
 pub async fn check(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
-    p.only(&["target", "exports", "token"])?;
+    p.only(&["target", "exports", "token", "fence"])?;
     let target = parsed(p)?;
     let token = token(p, &target)?;
     let mut exports = exports(p)?;
@@ -438,12 +452,16 @@ pub async fn check(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     let ice = controller.ice_servers().to_vec();
     let anchor = anchor(&controller.pool, &target, token, &ice).await?;
     let hello = anchor.hello.clone();
-    let scoped = Scoped::open(anchor, controller.next("check"), exports).await?;
+    let scoped =
+        Scoped::checking(anchor, controller.next("check"), exports, p.get("fence")).await?;
     let mut said = Map::new();
     for key in ["hostname", "platform", "pid", "fence"] {
         said.insert(key.into(), hello.get(key).cloned().unwrap_or(Value::Null));
     }
     said.insert("exports".into(), scoped.exports.clone());
+    if let Some(store) = &scoped.readonly {
+        said.insert("readonly".into(), store.clone());
+    }
     Ok(Value::Object(said))
 }
 

@@ -11,7 +11,7 @@ import pytest
 from hmz.daemon import linked
 from hmz.runtime import Holding, Host
 from hmz.tui import Humanize
-from hmz.tui.pick import DETACHES, Leaves
+from hmz.tui.pick.questions import DETACHES, Leaves
 from tests.integration.doubles_tui import (
     PATIENCE,
     RUNS,

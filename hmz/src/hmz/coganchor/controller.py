@@ -17,7 +17,7 @@ subscription: a :class:`Turn` or an :class:`Exec`, shaped like `subprocess.Popen
 The one call the controller makes of a session is `callbacks.call`: a line a program under a
 turn sent back over the cog (`coganchor(1)`, `--callbacks`), for the callbacks handle the turn
 was started with. :meth:`Controller.serving` opens such a handle for what answers those lines,
-each answered on a thread of its own.
+each answered on a thread of its own, and only where it came on the session that opened it.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ import time
 import weakref
 from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, Self, cast
 
-from hmz.rpc.errors import Closed, RpcError
+from hmz.rpc.errors import Closed, Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -67,7 +67,7 @@ __all__ = [
 ]
 
 #: The controller protocol version this side speaks, said in `session.hello`.
-PROTOCOL = "2.0.0"
+PROTOCOL = "2.3.0"
 
 #: What a client of the controller is.
 type Kind = Literal["daemon", "worker", "cli"]
@@ -140,7 +140,7 @@ def ensure(mdir: Path | None = None) -> Path:
     no failure either: that one is the controller.
 
     Args:
-      mdir: The machine directory, or None for this user's (:func:`hmz.machine`).
+      mdir: The machine directory, or None for this user's (:func:`hmz.places.machine`).
 
     Returns:
       The socket it listens on.
@@ -157,7 +157,7 @@ def ensure(mdir: Path | None = None) -> Path:
 
 
 def _machine() -> Path:
-    from hmz import machine
+    from hmz.places import machine
 
     return machine()
 
@@ -171,13 +171,13 @@ def _starts(at: Path, sock: Path, record: Path) -> None:
     """
     import json
 
-    from hmz.coganchor import binary, settings
+    from hmz import settings
+    from hmz.coganchor import binary
+    from hmz.reach import ssh
 
     servers = settings.read().get("ice_servers")
     told = json.dumps({"ice_servers": servers if isinstance(servers, list) else []})
-    line = binary.controller(
-        sock, record, ssh_reuse=settings.switch("ssh_reuse", otherwise=True)
-    )
+    line = binary.controller(sock, record, ssh_reuse=ssh.reused())
     log_at = at / LOG
     try:
         offset = log_at.stat().st_size
@@ -259,7 +259,8 @@ def _dials(mdir: Path | None) -> Dial:
     def dial(told: Callable[[_Told], None]) -> _Peer:
         import socket
 
-        from hmz.coganchor import unix
+        from hmz import where
+        from hmz.reach import unix
         from hmz.rpc.peer import Peer
         from hmz.rpc.pipe import SocketPipe
 
@@ -279,7 +280,9 @@ def _dials(mdir: Path | None) -> Dial:
                 time.sleep(0.1)
                 continue
             one.settimeout(None)
-            return Peer(SocketPipe(one, trusted=True), told, name=_READER)
+            return Peer(
+                SocketPipe(where.mine(one, sock), trusted=True), told, name=_READER
+            )
 
     return dial
 
@@ -297,9 +300,50 @@ def connect(kind: Kind, *, name: str = "hmz", mdir: Path | None = None) -> Contr
 
     Raises:
       OSError: If the controller could not be started or reached.
-      RpcError: If it refused the session: 426 for another protocol.
+      RpcError: If it refused the session: 426 for another protocol, naming the controller
+        to stop, which another Humanize started.
     """
-    return Controller(_dials(mdir), kind=kind, name=name)
+    at = mdir if mdir is not None else _machine()
+    return Controller(_dials(at), kind=kind, name=name, mdir=at)
+
+
+def _another(refused: RpcError, at: Path | None) -> RpcError:
+    """A refusal by the controller of another Humanize, saying what to do about it.
+
+    Never a controller started beside it instead: it holds the record, and so is this
+    machine's controller until it ends. Its pid is named to stop only where the record in `at`
+    says a positive one, and says the protocol the refusal does: never another process's.
+    """
+    import json
+
+    data = refused.data if isinstance(refused.data, dict) else {}
+    theirs = data.get("protocol")
+    said: object = None
+    if at is not None:
+        with contextlib.suppress(OSError, ValueError):
+            said = json.loads((at / RECORD).read_text())
+    record = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
+    pid = record.get("pid")
+    named = (
+        isinstance(pid, int)
+        and not isinstance(pid, bool)
+        and pid > 0
+        and isinstance(theirs, str)
+        and record.get("protocol") == theirs
+    )
+    speaks = f"protocol {theirs}" if isinstance(theirs, str) else "another protocol"
+    who = f" (pid {pid})" if named else ""
+    then = (
+        f"Let that Humanize's runs end, then stop it with `kill {pid}` and try again."
+        if named
+        else "Try again once that Humanize's runs have ended and its controller has stopped."
+    )
+    return RpcError(
+        refused.code,
+        f"This machine's coganchor controller{who} speaks {speaks}, which this Humanize, "
+        f"speaking {PROTOCOL}, cannot use: another Humanize started it. {then}",
+        refused.data,
+    )
 
 
 #: The name of the thread that reads a session's answers and notifications.
@@ -370,11 +414,17 @@ class Controller:
       dial: What opens a session (:func:`connect` gives the one to this machine's controller).
       kind: What this client is.
       name: The client's name.
+      mdir: The machine directory whose record names the controller, for a refusal to say
+        which process to stop; None to say none.
     """
 
-    def __init__(self, dial: Dial, *, kind: Kind, name: str = "hmz") -> None:
+    def __init__(
+        self, dial: Dial, *, kind: Kind, name: str = "hmz", mdir: Path | None = None
+    ) -> None:
         self._dial = dial
         self._client = {"name": name, "kind": kind}
+        #: The machine directory whose record names the controller, said in a refusal.
+        self._mdir = mdir
         self._lock = threading.RLock()
         #: Set once :meth:`close` is called: no session is opened again after it.
         self._ended = False
@@ -386,8 +436,10 @@ class Controller:
         self._early: dict[str, tuple[_Peer, list[tuple[str, dict[str, Any]]]]] = {}
         #: Subscriptions whose session ended before anybody took them.
         self._gone: set[str] = set()
-        #: What answers each callbacks handle's calls, by the handle.
-        self._answering: dict[str, Answering] = {}
+        #: What answers each callbacks handle's calls, by the session it was opened on and the
+        #: handle: a handle is its session's alone, and one of an earlier session -- of a
+        #: controller that has ended, say -- may share its name with one of a later session.
+        self._answering: dict[tuple[_Peer, str], Answering] = {}
         #: What the controller said to `session.hello`.
         self.hello: dict[str, Any] = {}
         self._peer: _Peer = self._opens()
@@ -404,6 +456,11 @@ class Controller:
                 {"protocol": PROTOCOL, "client": self._client},
                 timeout=_PATIENCE,
             )
+        except RpcError as refused:
+            peer.close()
+            if refused.code == Code.PROTOCOL_MISMATCH:
+                raise _another(refused, self._mdir) from refused
+            raise
         except BaseException:
             peer.close()
             raise
@@ -464,7 +521,7 @@ class Controller:
     def _told(self, held: list[_Peer], told: _Told) -> None:
         """Hands a notification to the holder of the subscription it names, and a call on."""
         if told.method == "callbacks.call" and getattr(told, "id", None) is not None:
-            self._called(cast("Any", told))
+            self._called(held[0], cast("Any", told))
             return
         sub = told.params.get("sub")
         if not isinstance(sub, str) or not held:
@@ -504,13 +561,16 @@ class Controller:
                 return
             self._listeners[sub] = (peer, listener)
 
-    def _called(self, call: Any) -> None:
-        """Answers one `callbacks.call`, on a thread of its own: the reader never waits."""
+    def _called(self, peer: _Peer, call: Any) -> None:
+        """Answers one `callbacks.call`, on a thread of its own: the reader never waits.
+
+        Only a handle opened on `peer`, the session the call came on, answers it.
+        """
         from hmz.rpc.errors import RpcError as Refused
 
         params = cast("dict[str, Any]", call.params)
         with self._lock:
-            answering = self._answering.get(str(params.get("callbacks")))
+            answering = self._answering.get((peer, str(params.get("callbacks"))))
 
         def answer() -> None:
             if answering is None:
@@ -538,27 +598,39 @@ class Controller:
         return Served(self, answering)
 
     def open_callbacks(self, answering: Answering) -> tuple[_Peer, str]:
-        """Opens a callbacks handle on the session open now, answered by `answering`."""
+        """Opens a callbacks handle on the session open now, answered by `answering`.
+
+        Returns:
+          That session and the handle, answered for the calls that session carries alone,
+          until :meth:`close_callbacks` or the session's end.
+
+        Raises:
+          OSError: If the controller could not be reached.
+          RpcError: If it refused.
+          Closed: If the session dropped under the call.
+        """
         peer = self._session()
-        said = self.call("callbacks.open", {})
+        said = peer.call("callbacks.open", {})
         handle = str(said["callbacks"])
         with self._lock:
-            self._answering[handle] = answering
+            # A session that closed under the call took the handle with it.
+            if peer.closed:
+                raise Closed("the session closed as its callbacks handle was opened")
+            self._answering[peer, handle] = answering
         return peer, handle
 
-    def close_callbacks(self, handle: str, *, there: bool = True) -> None:
-        """Ends a callbacks handle here, and at the controller where `there` says so.
+    def close_callbacks(self, peer: _Peer, handle: str) -> None:
+        """Ends a callbacks handle :meth:`open_callbacks` opened, here and on its session.
 
         Args:
+          peer: The session it was opened on, the only one told: another may hold a handle
+            of the same name. One that has closed took the handle with it.
           handle: The handle.
-          there: Whether the session it is of is still open, and to be told; one that has
-            closed took the handle with it.
         """
         with self._lock:
-            self._answering.pop(handle, None)
-        if there:
-            with contextlib.suppress(RpcError, Closed, OSError):
-                self.call("callbacks.close", {"callbacks": handle})
+            self._answering.pop((peer, handle), None)
+        with contextlib.suppress(RpcError, Closed, OSError):
+            peer.call("callbacks.close", {"callbacks": handle})
 
     def subscription(self, sub: str) -> Subscription:
         """A subscription, read as a queue."""
@@ -567,8 +639,10 @@ class Controller:
         return held
 
     def _dropped(self, peer: _Peer) -> None:
-        """Ends every subscription of a session that closed."""
+        """Ends every subscription and callbacks handle of a session that closed."""
         with self._lock:
+            for key in [key for key in self._answering if key[0] is peer]:
+                del self._answering[key]
             ending: list[Listener] = []
             for sub, (of, listener) in list(self._listeners.items()):
                 if of is peer:
@@ -586,9 +660,19 @@ class Controller:
 
     # ------------------------------------------------------------------ targets
 
-    def targets_check(self, target: str) -> dict[str, Any]:
-        """`targets.check`: what a target is: `hostname`, `platform`, `pid`, `exports`, `fence`."""
-        return self.call("targets.check", {"target": target})
+    def targets_check(
+        self,
+        target: str,
+        *,
+        exports: list[dict[str, str]] | None = None,
+        token: str | None = None,
+        fence: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """`targets.check`: the target and any store making its workdir read-only."""
+        return self.call(
+            "targets.check",
+            _given(target=target, exports=exports, token=token, fence=fence),
+        )
 
     def fence_able(
         self, *, policy: dict[str, Any] | None = None, sandbox: str | None = None
@@ -1036,11 +1120,8 @@ class Served:
         """
         with self._lock:
             held = self._held
-            if held is not None and held[0].closed:
-                # Gone with the session it was of: forgotten here too.
-                self._controller.close_callbacks(held[1], there=False)
-                held = None
-            if held is None:
+            # One of a session that has closed went with that session: another is opened.
+            if held is None or held[0].closed:
                 held = self._held = self._controller.open_callbacks(self._answering)
             return held[1]
 
@@ -1049,7 +1130,7 @@ class Served:
         with self._lock:
             held, self._held = self._held, None
         if held is not None:
-            self._controller.close_callbacks(held[1], there=not held[0].closed)
+            self._controller.close_callbacks(*held)
 
 
 def _last(method: str, params: dict[str, Any]) -> bool:

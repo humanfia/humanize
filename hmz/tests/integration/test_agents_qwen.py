@@ -13,11 +13,14 @@ from typing import TYPE_CHECKING
 import pytest
 from pydantic import BaseModel
 
+from hmz.coganchor import AnchorConfig
 from hmz.coganchor.agents import (
     Failed,
     ReflectiveTool,
+    Unserved,
 )
-from hmz.coganchor.agents.hooks import Moment
+from hmz.coganchor.agents.hooks import UNTABLED, Moment
+from hmz.coganchor.machines import AnchoredConfig
 from hmz.harnessdrivers.builtin.qwen.qwen_agent import (
     QwenCodeAgent,
     QwenCodeAgentConfig,
@@ -229,6 +232,27 @@ def test_a_tool_of_the_flows_own_is_reached_through_the_settings_file(
     session.offers([ReflectiveTool("whisper", "Whispers a word.", whisper, Word)])
     assert session("tool whisper HI") == "whisper:hi"
     assert len({one.pid for one in qwen.calls()}) == 2
+
+
+def test_a_turn_run_in_a_mirror_is_refused_a_gate(
+    qwen: Standins, tmp_path: Path
+) -> None:
+    """Refused before Qwen Code starts, saying what to do instead."""
+    mirror = tmp_path / "mirror"
+    (mirror / "desk").mkdir(parents=True)
+    anchor = AnchorConfig(target="ssh://box", workspace="/far", shadow=str(mirror))
+    agent = QwenCodeAgent(
+        QwenCodeAgentConfig(
+            model="qwen-stand-in",
+            effort="high",
+            machine=AnchoredConfig(anchor=anchor),
+        )
+    )
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda _occasion: None)
+    with pytest.raises(Unserved, match="cannot gate this turn") as refused:
+        agent.new("/far/desk")("hello")
+    assert str(refused.value) == UNTABLED
+    assert qwen.calls() == []
 
 
 def test_the_run_s_hooks_go_beside_the_user_s_in_a_copy_of_their_settings(

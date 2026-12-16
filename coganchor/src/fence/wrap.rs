@@ -1,4 +1,4 @@
-//! Running a program inside a fence and waiting for it ([`run`]): what a plain cog holds a
+//! Running a program inside a fence and waiting for it ([`run_seated`]): what a plain cog holds a
 //! turn's program in ([`crate::cog::plain`]), and `coganchor internal fence`, what the anchor
 //! holds a command a fenced agent runs on it in. Port of `hmz.coganchor.fence.wrap`. [Unit 4;
 //! the macOS branch calls [`crate::fence::seatbelt`]]
@@ -27,12 +27,14 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicI32, Ordering};
 
+use nix::sys::signal::{SigSet, Signal};
+
 use crate::cli::FenceArgs;
 use crate::exit;
 use crate::fence::policy::spelled;
 use crate::fence::proxy::Proxy;
 use crate::fence::seat::{Ended, Seat};
-use crate::fence::{Fence, Sandbox};
+use crate::fence::{Backend, Fence, Prepared, Sandbox};
 
 /// The variables every common HTTP client reads its proxy from, in both spellings.
 pub const PROXIES: [&str; 6] = [
@@ -67,14 +69,47 @@ pub fn main(args: FenceArgs) -> i32 {
         );
         return exit::USAGE;
     }
-    if let Some(through) = &args.relay {
-        return crate::fence::relay::main(through, &argv);
+    if let (Some(through), Some(report)) = (&args.relay, args.report) {
+        return crate::fence::relay::main(through.as_deref(), report, &argv);
     }
     let asked = Sandbox::of(args.sandbox.as_deref());
     let policy = args.policy.unwrap_or_default();
+    // The socket a native turn's relay allocated, refused before anything runs where it is
+    // no socket of a turn's directory here.
+    let callback = args.callback.map(|said| {
+        let turns = crate::transport::road::turns()?;
+        crate::transport::road::allocated(Path::new(&said), &turns)
+    });
+    let callback = match callback.transpose() {
+        Ok(callback) => callback,
+        Err(why) => {
+            eprintln!("hmz internal fence: {why}");
+            return exit::UNFENCED;
+        }
+    };
+    // What the fence lets through for the turn's callbacks, as a cog does for a turn of its
+    // own: the directory the relay made here, which the machine directory's protection
+    // otherwise keeps out, and this program, which the directory's `coganchor` is.
+    let reached: Vec<String> = callback
+        .iter()
+        .filter_map(|allocated| allocated.path().parent())
+        .flat_map(|dir| {
+            let me = std::env::current_exe()
+                .map(|me| me.to_string_lossy().into_owned())
+                .ok();
+            std::iter::once(dir.to_string_lossy().into_owned()).chain(me)
+        })
+        .collect();
+    let seat = Seat {
+        callback,
+        ..Seat::own()
+    };
     // Refused rather than run without it: a program the fence was meant to hold, run
     // unfenced, would be one reaching whatever it liked while the flow believed it held.
-    match Fence::loads(&policy).and_then(|fence| run(&fence, &argv, asked)) {
+    let ran = Fence::loads(&policy)
+        .map(|fence| fence.granting(&reached, &[], &[], &[]))
+        .and_then(|fence| run_seated(&fence, &argv, asked, &seat).map(Ended::status));
+    match ran {
         Ok(status) => status,
         Err(why) => {
             eprintln!("hmz internal fence: {why}");
@@ -84,21 +119,29 @@ pub fn main(args: FenceArgs) -> i32 {
 }
 
 /// The command line that runs `argv` inside `fence`: this binary's own `internal fence`.
-pub fn command(fence: &Fence, argv: &[OsString]) -> Vec<OsString> {
+pub fn command(fence: &Fence, argv: &[OsString], sandbox: Option<&str>) -> Vec<OsString> {
     let mut line: Vec<OsString> = vec![
         std::env::current_exe().map_or_else(|_| "coganchor".into(), OsString::from),
         "internal".into(),
         "fence".into(),
         format!("--policy={}", fence.dumps()).into(),
-        "--".into(),
     ];
+    if let Some(sandbox) = sandbox {
+        line.push(format!("--sandbox={sandbox}").into());
+    }
+    line.push("--".into());
     line.extend(argv.iter().cloned());
     line
 }
 
 /// `~` as `os.path.expanduser` reads it: `$HOME`, else the password database.
 pub fn home() -> String {
-    if let Some(home) = crate::fence::seat::var_os("HOME") {
+    home_in(|name| crate::fence::seat::var_os(name))
+}
+
+/// [`home`], of the environment `var` reads.
+pub(crate) fn home_in(var: impl Fn(&str) -> Option<OsString>) -> String {
+    if let Some(home) = var("HOME") {
         let home = home.to_string_lossy().trim_end_matches('/').to_owned();
         return if home.is_empty() { "/".into() } else { home };
     }
@@ -166,6 +209,9 @@ pub fn environ(
     held
 }
 
+/// The read and write grants of one Landlock directory walk.
+pub type Expansion = (Vec<String>, Vec<String>);
+
 /// What Landlock grants to read, and to write, to hold a fence's carve-outs (`expanded`): the
 /// fence's own grants where nothing is carved out of them.
 ///
@@ -181,13 +227,28 @@ pub fn environ(
 /// was taken apart is in nothing granted, and so out of reach -- the fence failing closed. So
 /// is the directory itself, which can be neither listed nor added to, only gone through. Nor
 /// is a symbolic link among the entries granted, a rule on a link being a rule on wherever it
-/// leads.
+/// leads. For the same reason a path is granted to read only where it leads to itself: the
+/// protection names where every other one led as it was judged, and a link changed since leads
+/// nowhere granted. What is written is reached from its name, through no link a fenced program
+/// could have made ([`Fence::ready`]).
 ///
 /// # Errors
 /// Where a directory that has to be taken apart cannot be listed, or a grant holding a
 /// carve-out is not a directory: the carve-out cannot be held.
-pub fn expanded(fence: &Fence) -> std::io::Result<(Vec<String>, Vec<String>)> {
-    use crate::fence::policy::{LEVELS, WRITE, os_error, os_said, rank};
+pub fn expanded(fence: &Fence) -> std::io::Result<Expansion> {
+    use crate::fence::seatbelt::realpath;
+
+    let (read, write) = taken_apart(fence)?;
+    let read = read
+        .into_iter()
+        .filter(|one| realpath(one) == *one)
+        .collect();
+    Ok((read, write))
+}
+
+/// [`expanded`], each path read as it is named.
+fn taken_apart(fence: &Fence) -> std::io::Result<Expansion> {
+    use crate::fence::policy::{LEVELS, WRITE, os_said, rank};
 
     if fence.keep.is_empty() && fence.deny.is_empty() {
         return Ok((fence.read.clone(), fence.write.clone()));
@@ -229,8 +290,17 @@ pub fn expanded(fence: &Fence) -> std::io::Result<(Vec<String>, Vec<String>)> {
         ranked: &[(String, usize)],
         granted: &mut dyn FnMut(String, usize),
     ) -> std::io::Result<()> {
-        let unlisted =
-            |why: std::io::Error| os_error(why.raw_os_error().unwrap_or(libc::EIO), directory);
+        let unlisted = |why: std::io::Error| {
+            let errno = why.raw_os_error().unwrap_or(libc::EIO);
+            os_said(
+                errno,
+                &format!(
+                    "{}. Landlock must list every directory above a protected path",
+                    nix::errno::Errno::from_raw(errno).desc()
+                ),
+                directory,
+            )
+        };
         let mut entries: Vec<std::fs::DirEntry> = std::fs::read_dir(directory)
             .map_err(unlisted)?
             .collect::<Result<_, _>>()
@@ -313,7 +383,7 @@ impl Scratch {
     }
 
     /// The fence's own, or a fresh `hmz.XXXXXX` under the temporary directory.
-    fn of(fence: &Fence) -> Result<Scratch, String> {
+    pub(crate) fn of(fence: &Fence) -> Result<Scratch, String> {
         if !fence.tmp.is_empty() {
             return Ok(Scratch {
                 path: fence.tmp.clone(),
@@ -332,39 +402,40 @@ impl Drop for Scratch {
     }
 }
 
-/// Why this machine cannot hold a fence around a `what` (one cutting the network too where
-/// `net`), as `wrap.run` and `fencing.fenced` say it; `None` where it can.
-pub(crate) fn unable(net: bool, what: &str) -> Option<String> {
-    unable_with(net, what, Sandbox::Auto)
-}
-
-/// [`unable`], as `asked` chooses the backend.
-pub(crate) fn unable_with(net: bool, what: &str, asked: Sandbox) -> Option<String> {
-    if crate::fence::backend(net, asked).is_some() {
-        return None;
+/// Select the backend once, before preparing the paths it can hold.
+pub(crate) fn required(net: bool, what: &str, asked: Sandbox) -> Result<Backend, String> {
+    if let Some(backend) = crate::fence::backend(net, asked) {
+        return Ok(backend);
     }
     let landlock = if net {
         "Landlock ABI 4 and seccomp"
     } else {
-        "Landlock"
+        "Landlock ABI 3"
     };
-    let bwrap = if net {
-        "a bwrap that starts here with a network namespace of its own"
-    } else {
-        "a bwrap that starts here"
-    };
+    let mut bwrap =
+        "bubblewrap (bwrap) with a private PID namespace and a fresh /proc mount".to_owned();
+    if net {
+        bwrap.push_str(", plus a private network namespace");
+    }
     let needs = if cfg!(target_os = "macos") {
         "Seatbelt, which a process already inside a sandbox cannot apply".to_owned()
     } else {
         match asked {
             Sandbox::Landlock => landlock.to_owned(),
-            Sandbox::Bwrap => bwrap.to_owned(),
+            Sandbox::Bwrap => bwrap,
             Sandbox::Auto => format!("{landlock}, or {bwrap}"),
         }
     };
-    Some(format!(
-        "this machine cannot fence a {what}: it needs {needs}"
-    ))
+    let mut why = format!("this machine cannot fence a {what}: it needs {needs}");
+    // A bubblewrap that starts and still holds no fence, its relay having said why.
+    if asked != Sandbox::Landlock
+        && !cfg!(target_os = "macos")
+        && let Some(refused) = crate::fence::bubblewrap::refused(net)
+    {
+        why.push_str("; here, ");
+        why.push_str(refused);
+    }
+    Err(why)
 }
 
 /// The proxy, where the network is cut, stopped however `put_up` ends (the Python's
@@ -394,45 +465,91 @@ impl Drop for Serving {
     }
 }
 
-/// Runs a program inside a fence and waits for it: its status, or why the fence could not be
-/// put up.
-pub fn run(fence: &Fence, argv: &[OsString], asked: Sandbox) -> Result<i32, String> {
-    run_seated(fence, argv, asked, &Seat::own()).map(Ended::status)
-}
-
-/// [`run`], the program in `seat`: how it ended.
+/// Runs a program inside a fence, in `seat`, and waits for it: how it ended, or why the fence
+/// could not be put up.
 pub fn run_seated(
     fence: &Fence,
     argv: &[OsString],
     asked: Sandbox,
     seat: &Seat,
 ) -> Result<Ended, String> {
-    if let Some(why) = unable_with(!fence.online, "program", asked) {
-        return Err(why);
+    // An open fence holds nothing, so it needs nothing to put it up: the program as it is.
+    if fence.open() {
+        return Ok(as_it_is(argv, seat));
     }
+    let (backend, held, _) = fence.prepared(asked)?;
+    let fence = &held;
     let tmp = Scratch::of(fence)?;
     let walled = Fence {
         tmp: tmp.path.clone(),
         ..fence.clone()
     };
-    #[cfg(target_os = "linux")]
-    let status =
-        if crate::fence::backend(!fence.online, asked) == Some(crate::fence::Backend::Bwrap) {
-            crate::fence::bubblewrap::put_up(fence, &walled, argv, seat)
-        } else {
-            put_up(fence, &walled, argv, seat)
-        };
-    #[cfg(not(target_os = "linux"))]
-    let status = put_up(fence, &walled, argv, seat);
+    let status = match backend {
+        #[cfg(target_os = "linux")]
+        Prepared::Landlock(grants) => put_up(fence, &walled, grants, argv, seat),
+        #[cfg(target_os = "linux")]
+        Prepared::Bwrap => {
+            // A standalone wrapper must survive until the relay can receive its signals.
+            // Block before starting the proxy so that its threads inherit the mask.
+            let mask = seat
+                .alone()
+                .then(|| SigSet::all().thread_swap_mask(nix::sys::signal::SigmaskHow::SIG_BLOCK))
+                .transpose()
+                .map_err(|why| spelled(&why.into()))?;
+            let result = crate::fence::bubblewrap::put_up(fence, &walled, argv, seat, mask);
+            if let Some(mask) = mask {
+                // Also restore it on setup errors, before we got as far as waiting.
+                let _ = mask.thread_set_mask();
+            }
+            result
+        }
+        #[cfg(not(target_os = "linux"))]
+        Prepared::Seatbelt => put_up(fence, &walled, argv, seat),
+        _ => unreachable!("the backend must be available on this machine"),
+    };
     drop(tmp);
     status
 }
 
-/// Waits for the program `pid` of `seat`: one this process stands for as [`waited_aimed`]
-/// waits, its signals passed on to `aimed`; a turn's by its pid alone.
-pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t, aimed: libc::pid_t) -> Ended {
+/// The program as it is, in `seat`: started and waited for as a fenced one is, and 127 where
+/// it cannot be started, said as a fenced one says it.
+fn as_it_is(argv: &[OsString], seat: &Seat) -> Ended {
+    let mut line = std::process::Command::new(&argv[0]);
+    line.args(&argv[1..]).env_clear().envs(seat.environ());
+    let started = seat.seat(&mut line).and_then(|()| {
+        let _forking = crate::fence::seat::forking();
+        line.spawn()
+    });
+    // The seat's streams as this process holds them for the program, closed once it has its own.
+    drop(line);
+    match started {
+        Ok(child) => {
+            let pid = child.id() as libc::pid_t;
+            seat.tell(pid);
+            waited_in(seat, pid)
+        }
+        Err(why) => {
+            let said = format!(
+                "hmz internal fence: cannot run {}: {}\n",
+                argv[0].to_string_lossy(),
+                spelled(&why)
+            );
+            match seat.stdio {
+                // SAFETY: writing a buffer we own to a descriptor the seat holds open.
+                Some(fds) => unsafe {
+                    libc::write(fds[2], said.as_ptr().cast(), said.len());
+                },
+                None => eprint!("{said}"),
+            }
+            Ended::Code(exit::NOT_INSTALLED)
+        }
+    }
+}
+
+/// Wait for a turn's child alone, or forward signals and reap orphans in a standalone wrapper.
+pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t) -> Ended {
     if seat.alone() {
-        return Ended::Code(waited_aimed(pid, aimed));
+        return Ended::Code(waited_aimed(pid, pid, None));
     }
     match seat.waited_raw(pid) {
         Ok(status) => Ended::of_raw(status),
@@ -443,6 +560,28 @@ pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t, aimed: libc::pid_t) -> En
 /// The process the signals meant for the program are passed on to.
 static PROGRAM: AtomicI32 = AtomicI32::new(0);
 
+const STOP_SIGNALS: [Signal; 4] = [
+    Signal::SIGINT,
+    Signal::SIGTERM,
+    Signal::SIGHUP,
+    Signal::SIGQUIT,
+];
+
+/// The first cancellation waiting behind the signal mask during bubblewrap setup.
+pub(super) fn pending_stop() -> Option<Signal> {
+    let mut pending = *SigSet::empty().as_ref();
+    // SAFETY: sigpending fills a valid sigset_t, initialized by sigemptyset.
+    let pending = unsafe {
+        if libc::sigpending(&mut pending) != 0 {
+            return None;
+        }
+        SigSet::from_sigset_t_unchecked(pending)
+    };
+    STOP_SIGNALS
+        .into_iter()
+        .find(|signal| pending.contains(*signal))
+}
+
 extern "C" fn passed(signal: libc::c_int) {
     let pid = PROGRAM.load(Ordering::SeqCst);
     if pid > 0 {
@@ -451,30 +590,32 @@ extern "C" fn passed(signal: libc::c_int) {
     }
 }
 
-/// Waits for the program, passing on the signals meant for it, collecting every orphan as it
-/// goes (`_waited`, `_reaped`); returns the status a shell reports for it. `SIGINT` is ignored
-/// rather than passed: a ctrl-c at a terminal already reaches the whole group.
-pub(crate) fn waited(pid: libc::pid_t) -> i32 {
-    waited_aimed(pid, pid)
-}
-
-/// [`waited`], passing the signals to `aimed` rather than to the child waited for: the program
-/// a `bwrap` child started, which `bwrap` going would take with it.
-pub(crate) fn waited_aimed(pid: libc::pid_t, aimed: libc::pid_t) -> i32 {
-    use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
+/// Reap orphans while waiting for `pid`, passing signals to `aimed` (the relay's outer
+/// PID when waiting for bubblewrap). A terminal interrupt already reaches the group.
+pub(crate) fn waited_aimed(pid: libc::pid_t, aimed: libc::pid_t, mask: Option<SigSet>) -> i32 {
+    use nix::sys::signal::{SaFlags, SigAction, SigHandler, sigaction};
     PROGRAM.store(aimed, Ordering::SeqCst);
+    // An interrupt sent before the relay joined the group reached only the
+    // wrapper. Forward it before SIG_IGN discards it.
+    if aimed != pid && pending_stop() == Some(Signal::SIGINT) {
+        passed(libc::SIGINT);
+    }
     let mut was = Vec::new();
-    for (signal, handler) in [
-        (Signal::SIGINT, SigHandler::SigIgn),
-        (Signal::SIGTERM, SigHandler::Handler(passed)),
-        (Signal::SIGQUIT, SigHandler::Handler(passed)),
-        (Signal::SIGHUP, SigHandler::Handler(passed)),
-    ] {
+    for signal in STOP_SIGNALS {
+        let handler = if signal == Signal::SIGINT {
+            SigHandler::SigIgn
+        } else {
+            SigHandler::Handler(passed)
+        };
         let action = SigAction::new(handler, SaFlags::SA_RESTART, SigSet::empty());
         // SAFETY: the handler only calls kill, which is async-signal-safe.
         if let Ok(before) = unsafe { sigaction(signal, &action) } {
             was.push((signal, before));
         }
+    }
+    // PID 1 would discard a pending termination signal before its handler was installed.
+    if let Some(mask) = mask {
+        let _ = mask.thread_set_mask();
     }
     let status = loop {
         let mut status = 0;
@@ -508,7 +649,13 @@ pub(crate) fn waited_aimed(pid: libc::pid_t, aimed: libc::pid_t) -> i32 {
 
 /// Linux: `run` from the scratch on, the proxy, the fork and the wall.
 #[cfg(target_os = "linux")]
-fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Result<Ended, String> {
+fn put_up(
+    fence: &Fence,
+    walled: &Fence,
+    (read, write): Expansion,
+    argv: &[OsString],
+    seat: &Seat,
+) -> Result<Ended, String> {
     use std::ffi::CString;
     use std::io::IoSliceMut;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -523,8 +670,6 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
     use crate::fence::{loopback, netfilter};
 
     landlock::abi();
-    // Taken apart around what is carved out of it, which Landlock cannot say.
-    let (read, write) = expanded(fence).map_err(|why| spelled(&why))?;
     // Made and opened here, where it is put up, and handed down open: what the child grants
     // is what was checked, never a link put at one of its names since.
     let held = walled.ready(Some(&write)).map_err(|why| spelled(&why))?;
@@ -686,7 +831,7 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
         }
     }
     seat.tell(pid);
-    let status = waited_in(seat, pid, pid);
+    let status = waited_in(seat, pid);
     // The supervisor ends with the process: every call left is answered `ENOSYS` once its
     // listener closes on exit.
     drop(supervisor);
@@ -728,7 +873,8 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
         write,
         ..walled.clone()
     };
-    let line = seatbelt::command(&profiled, port, argv);
+    let sockets = seatbelt::Sockets::of(walled, seat.callback.as_ref())?;
+    let line = seatbelt::command(&profiled, port, &sockets, argv);
     let env = environ(fence, seat.environ(), &walled.tmp, port);
     let mut command = std::process::Command::new(&line[0]);
     command.args(&line[1..]).env_clear().envs(env);
@@ -740,7 +886,7 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
         Ok(child) => {
             let pid = child.id() as libc::pid_t;
             seat.tell(pid);
-            Ok(waited_in(seat, pid, pid))
+            Ok(waited_in(seat, pid))
         }
         Err(why) => Err(spelled(&why)),
     };
@@ -981,17 +1127,16 @@ mod tests {
                 ..Fence::default()
             };
             let why = expanded(&fence).unwrap_err();
-            assert_eq!(
-                why.to_string(),
-                format!("[Errno 13] Permission denied: '{shut}'")
-            );
+            assert_eq!(crate::fence::policy::errno_of(&why), Some(libc::EACCES));
+            let message = why.to_string();
+            assert!(message.contains(&shut) && message.contains("Landlock"));
         }
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     #[test]
     fn the_command_is_this_binarys_own_fence() {
-        let line = command(&Fence::default(), &["true".into()]);
+        let line = command(&Fence::default(), &["true".into()], None);
         assert_eq!(&line[1..3], &[OsString::from("internal"), "fence".into()]);
         assert!(line[3].to_string_lossy().starts_with("--policy={\"read\""));
         assert_eq!(&line[4..], &[OsString::from("--"), "true".into()]);

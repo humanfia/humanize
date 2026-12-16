@@ -516,9 +516,9 @@
    "text": "copy a flow into a workspace to change it there"
   },
   {
-   "wants": "paragraph for `hmz flows fork`: copies a flow into the workspace's own flows, where it can be edited. The copy is offered in that workspace as a `local` flow under the same name (keep the backticks)",
+   "wants": "paragraph for `hmz flows fork`: copies a flow into the workspace's own flows, where it can be edited. Use `@local/ID` to run the copy (keep the backticks)",
    "where": "paragraph of --help, 2 sentences at most; may exceed 30 words",
-   "text": "Copies a flow into the workspace's own flows, where it can be edited. The copy is offered in that workspace as a `local` flow under the same name."
+   "text": "Copies a flow into the workspace's own flows, where it can be edited. Use `@local/ID` to run the copy."
   },
   {
    "wants": "the FLOW argument of `hmz flows fork`: the name of the flow to copy, as `hmz flows list` prints it; keep the backticks",

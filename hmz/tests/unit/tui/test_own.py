@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.tui import own, pick
+from hmz.tui import own
 from hmz.tui.own import Kept
+from hmz.tui.pick import calls
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -43,7 +44,7 @@ class _Settings:
 @pytest.fixture
 def settings(monkeypatch: pytest.MonkeyPatch) -> _Settings:
     held = _Settings()
-    monkeypatch.setattr(pick, "keeps_here", held.keeps_here)
+    monkeypatch.setattr(calls, "keeps_here", held.keeps_here)
     return held
 
 

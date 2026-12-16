@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hmz.coganchor.unix import LONGEST, reached, sockets
+from hmz.reach.unix import LONGEST, reached, sockets
 
 if TYPE_CHECKING:
     import pytest

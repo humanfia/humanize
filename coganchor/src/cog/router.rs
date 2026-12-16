@@ -316,6 +316,13 @@ impl Router {
         (!holed).then_some(layout)
     }
 
+    /// Whether replacing this entry would also replace a configured local descendant.
+    pub(super) fn keeps_below(&self, path: &str) -> bool {
+        self.local_paths.iter().any(|kept| {
+            path_within(kept, path, self.insensitive()).is_some_and(|rest| !rest.is_empty())
+        })
+    }
+
     /// Whether `path` is the target's.
     pub fn is_remote_path(&self, path: &str) -> bool {
         self.layout_for(path).is_some()

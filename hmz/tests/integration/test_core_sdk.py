@@ -67,7 +67,9 @@ def _agent(
 def test_goal_sets_the_task_as_the_agents_goal(project: Path) -> None:
     worker = _agent(cost=0.0)
 
-    Hmz(project).run("goal", "win", agents={"worker": worker}, budget={"cost": 1}).run()
+    Hmz(project).run(
+        "@local/goal", "win", agents={"worker": worker}, budget={"cost": 1}
+    ).run()
 
     assert worker.prompts == ["/goal win"]
 
@@ -75,7 +77,7 @@ def test_goal_sets_the_task_as_the_agents_goal(project: Path) -> None:
 def test_goal_refuses_an_agent_whose_harness_has_no_goal_command(project: Path) -> None:
     with pytest.raises(Refused):
         Hmz(project).run(
-            "goal",
+            "@local/goal",
             "win",
             agents={"worker": fakes.FakeAgentDriver(HarnessKind.OPENCODE)},
             budget={"cost": 1},
@@ -161,7 +163,7 @@ def test_ralph_loop_opens_a_fresh_session_every_round(project: Path) -> None:
 
     with pytest.raises(CostExceeded):
         Hmz(project).run(
-            "ralph_loop", "the task", agents={"agent": agent}, budget=BUDGET
+            "@local/ralph_loop", "the task", agents={"agent": agent}, budget=BUDGET
         ).run()
 
     assert agent.prompts == ["the task", "the task"]
@@ -173,7 +175,7 @@ def test_stateful_ralph_says_the_task_again_in_one_session(project: Path) -> Non
 
     with pytest.raises(CostExceeded):
         Hmz(project).run(
-            "stateful_ralph", "the task", agents={"agent": agent}, budget=BUDGET
+            "@local/stateful_ralph", "the task", agents={"agent": agent}, budget=BUDGET
         ).run()
 
     assert agent.prompts == ["the task", "the task"]
@@ -185,7 +187,7 @@ def test_continue_loop_nudges_on_after_the_first_turn(project: Path) -> None:
 
     with pytest.raises(CostExceeded):
         Hmz(project).run(
-            "continue_loop", "the task", agents={"agent": agent}, budget=BUDGET
+            "@local/continue_loop", "the task", agents={"agent": agent}, budget=BUDGET
         ).run()
 
     assert agent.prompts == ["the task", "continue"]
@@ -196,7 +198,7 @@ def test_flame_chase_passes_the_task_between_two_chasers(project: Path) -> None:
 
     with pytest.raises(CostExceeded):
         Hmz(project).run(
-            "flame_chase",
+            "@local/flame_chase",
             "the task",
             agents={"first_chaser": first, "second_chaser": second},
             budget=BUDGET,
@@ -213,7 +215,7 @@ def test_rlar_ends_when_the_reviewer_says_it_is_done(project: Path) -> None:
     returned = (
         Hmz(project)
         .run(
-            "rlar",
+            "@local/rlar",
             "the task",
             agents={"actor": actor, "reviewer": reviewer},
             budget={"cost": 1},
@@ -233,7 +235,10 @@ def test_a_cost_spent_gracefully_lets_the_turn_finish(project: Path) -> None:
 
     with pytest.raises(CostExceeded):
         Hmz(project).run(
-            "stateful_ralph", "the task", agents={"agent": agent}, budget={"cost": 0.5}
+            "@local/stateful_ralph",
+            "the task",
+            agents={"agent": agent},
+            budget={"cost": 0.5},
         ).run()
 
     # The turn that spent it answered; the next one was refused before it was said.
@@ -248,7 +253,7 @@ def test_a_duration_spent_stops_a_turn_under_way(project: Path) -> None:
     started = time.monotonic()
     with pytest.raises(DurationExceeded):
         Hmz(project).run(
-            "goal",
+            "@local/goal",
             "win",
             agents={"worker": _agent(slow, cost=0.0)},
             budget={"duration": 0.5, "graceful": False},
@@ -261,7 +266,7 @@ def test_output_tokens_spent_end_the_run(project: Path) -> None:
 
     with pytest.raises(OutputTokensExceeded):
         Hmz(project).run(
-            "continue_loop",
+            "@local/continue_loop",
             "the task",
             agents={"agent": agent},
             budget={"output_tokens": 5, "graceful": False},
@@ -271,12 +276,12 @@ def test_output_tokens_spent_end_the_run(project: Path) -> None:
 def test_every_budget_exceeded_is_a_budget_exceeded(project: Path) -> None:
     with pytest.raises(BudgetExceeded):
         Hmz(project).run(
-            "ralph_loop", "the task", agents={"agent": _agent()}, budget=BUDGET
+            "@local/ralph_loop", "the task", agents={"agent": _agent()}, budget=BUDGET
         ).run()
 
 
 @pytest.mark.parametrize(
-    ("flow", "role"), [("ralph_loop", "agent"), ("goal", "worker")]
+    ("flow", "role"), [("@local/ralph_loop", "agent"), ("@local/goal", "worker")]
 )
 def test_every_flow_is_refused_without_a_budget(
     project: Path, flow: str, role: str
@@ -288,7 +293,7 @@ def test_every_flow_is_refused_without_a_budget(
 def test_a_role_the_flow_does_not_declare_is_refused(project: Path) -> None:
     with pytest.raises(Refused):
         Hmz(project).run(
-            "goal",
+            "@local/goal",
             "win",
             agents={"worker": _agent(), "stranger": _agent()},
             budget={"cost": 1},
@@ -304,7 +309,7 @@ def test_exec_drives_the_standin_cli_through_a_whole_rlar(project: Path) -> None
     returned = Hmz(project).exec(
         [
             "-f",
-            "rlar",
+            "@local/rlar",
             "-a",
             f"actor=claude/{MODEL},reviewer=claude/{MODEL}:low",
             "-p",

@@ -75,8 +75,8 @@ async def tidy_once(
     return await coder.run(task, session=await coder.spawn())
 '''
 
-#: The same flow written wrong: its function does not take `ctx`.
-_WRONG = _TIDY.replace(", ctx: FlowContext\n) -> str:", "\n) -> str:", 1)
+#: The same flow without a positional task parameter.
+_WRONG = _TIDY.replace("task: str, *,", "*,", 1)
 
 #: What the agent says when told the task, and when told to read it again.
 _SAYS = {
@@ -144,12 +144,12 @@ def _exec(flow: str) -> list[str]:
 def test_the_flow_runs_by_its_name(world: World) -> None:
     _written(world)
     world.says(_SAYS)
-    shots.cli(_exec("tidy:main"), f"{_PAGE}-exec")
+    shots.cli(_exec("@local/tidy:main"), f"{_PAGE}-exec")
 
 
 def test_a_flow_written_wrong_is_refused_saying_why(world: World) -> None:
     _written(world, _WRONG)
-    shots.cli(_exec("tidy:main"), f"{_PAGE}-wrong")
+    shots.cli(_exec("@local/tidy:main"), f"{_PAGE}-wrong")
 
 
 def test_the_app_offers_both_flows_and_asks_what_one_declares(world: World) -> None:
@@ -181,7 +181,7 @@ async def test_the_terminal_sets_the_flow_up_by_its_name(world: World) -> None:
     _written(world)
     async with world.tui() as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow tidy:main", "enter")
+        await pilot.press(*"/flow @local/tidy:main", "enter")
         await on(pilot, Flows)
         await shows(pilot, "coder")
         await pilot.pause(0.5)

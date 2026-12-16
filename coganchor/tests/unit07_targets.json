@@ -774,7 +774,7 @@
   "options": [],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "docker",
    "exec",
@@ -795,7 +795,7 @@
   "options": [],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "docker",
    "exec",
@@ -828,7 +828,7 @@
   "options": [],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "env",
    "-u",
@@ -866,7 +866,7 @@
   "options": [],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "env",
    "-u",
@@ -900,7 +900,7 @@
   "options": [],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "env",
    "-u",
@@ -949,7 +949,7 @@
   "options": [],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "env",
    "-u",
@@ -983,7 +983,7 @@
   "options": [],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "env",
    "-u",
@@ -1017,7 +1017,7 @@
   "options": [],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "env",
    "-u",
@@ -1059,7 +1059,7 @@
   "options": [],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "env",
    "-u",
@@ -1174,7 +1174,7 @@
   ],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "docker",
    "exec",
@@ -1216,7 +1216,7 @@
   ],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "docker",
    "exec",
@@ -1248,7 +1248,7 @@
   ],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "docker",
    "exec",
@@ -1275,7 +1275,7 @@
   ],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "docker",
    "exec",
@@ -1394,7 +1394,7 @@
   "options": [],
   "cache": "/tmp/hmz",
   "mirrors": "/tmp/hmz-mirrors",
-  "owned": false,
+  "owned": true,
   "line": [
    "container",
    "exec",

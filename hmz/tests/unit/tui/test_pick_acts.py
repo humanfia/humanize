@@ -1,11 +1,13 @@
-"""`hmz.tui.pick.Acts`: what one row of a list offers, opened on it with `m`."""
+"""`hmz.tui.pick.sheet.Acts`: what one row of a list offers, opened on it with `m`."""
 
 from __future__ import annotations
 
 from textual.app import App
 from textual.widgets import Button
 
-from hmz.tui.pick import Action, Acts, Confirms, hinted
+from hmz.tui.pick.form import Confirms
+from hmz.tui.pick.marks import hinted
+from hmz.tui.pick.sheet import Action, Acts
 
 
 def test_a_row_s_menu_lists_its_offers_in_order() -> None:

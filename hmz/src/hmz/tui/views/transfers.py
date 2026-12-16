@@ -4,19 +4,16 @@ Three pages, each a way an epic crosses a machine's edge. **Download** lists wha
 target holds and brings one epic or chat here; **Import** reads a `.hmzepic` somebody exported
 back in; **Export** writes a recorded epic out as one. What lists and lands a download is the
 Download sheet's own (:mod:`hmz.tui.stored`), and the two forms that ask for a path are
-`/epics`'s (:class:`hmz.tui.pick.ImportingEpic`, :class:`hmz.tui.pick.Exporting`), so a path
-is finished as it is typed here as it is there. Each reads and writes through this machine's
-daemon, as `/epics` does: what a target holds and what it brings, the archive it packs and the
-one it reads back in.
+`/epics`'s (:class:`hmz.tui.pick.runs.ImportingEpic`, :class:`hmz.tui.pick.runs.Exporting`), so
+a path is finished as it is typed here as it is there. Each reads and writes through this
+machine's daemon, as `/epics` does: what a target holds and what it brings, the archive it packs
+and the one it reads back in.
 
 A transfer is the interface's rather than the page's: it is started off the event loop on
 the interface itself, so `esc` leaves the page and the bytes go on moving, and any of the
 three pages opened again shows it where it stands -- still going, with how long it has taken,
 or what came of it. What came of it is said in the transcript too.
 """
-
-# The rows are drawn with the pieces every list of epics is drawn with, which are `pick`'s.
-# pyright: reportPrivateUsage=false
 
 from __future__ import annotations
 
@@ -36,8 +33,8 @@ from textual.widgets.option_list import Option
 
 from hmz.model.verses import plain
 from hmz.tui import humanfia, stored
-from hmz.tui.pick import (
-    LOCAL_DAEMON,
+from hmz.tui.pick.calls import LOCAL_DAEMON
+from hmz.tui.pick.runs import (
     Exporting,
     ImportingEpic,
     _asked_for,

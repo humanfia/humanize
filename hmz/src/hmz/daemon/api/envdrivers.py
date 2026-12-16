@@ -1,11 +1,8 @@
 """`envdrivers.*`: the env drivers there are, installing one and removing one.
 
-Every driver in every place -- this project's `.hmz/envdrivers`, the user's, those installed out
-of a flowverse and Humanize's own -- the one each id is answered by, the ones a nearer place
-hides, and what was skipped with why; one by its id; installing one with what it depends on,
-and removing an installed one. A URL is never answered with anything signed into it. Nothing
-is installed or removed while an epic runs anywhere on the machine. A call naming a workspace
-sees that workspace's `.hmz/envdrivers` as well as the machine's.
+Project packages in `.hmz/envdrivers` are listed from their manifests as skipped.
+Only drivers in user storage, installed flowverses and Humanize itself can answer a name.
+Returned URLs omit credentials. Installs and removals are refused while an epic runs.
 """
 
 from __future__ import annotations
@@ -62,12 +59,16 @@ def described(one: Driver) -> dict[str, Any]:
 def listed() -> dict[str, Any]:
     """Every driver, the ones a nearer place hides, and what was skipped."""
     from hmz.runtime.envdriving import drivers
+    from hmz.runtime.envdriving.finding import project
 
     found = drivers()
     return {
         "env_drivers": [described(one) for one in found.drivers],
         "shadowed": [described(one) for one in found.shadowed],
-        "skipped": [{"at": str(one.at), "why": one.why} for one in found.skipped],
+        "skipped": [
+            {"at": str(one.at), "why": one.why}
+            for one in (*found.skipped, *project("env-driver"))
+        ],
     }
 
 
@@ -78,10 +79,13 @@ def _shown(id_: str) -> dict[str, Any]:
       RpcError: 404, if no place holds one of that id.
     """
     from hmz.runtime.envdriving import drivers
+    from hmz.runtime.envdriving.finding import project
 
     found = drivers()
     one = found.find(id_)
     if one is None:
+        if sources := project("env-driver", id_):
+            raise RpcError(Code.NOT_FOUND, sources[0].why)
         raise RpcError(Code.NOT_FOUND, f"There is no env driver {id_}.")
     return described(one) | {
         "shadowed": [described(each) for each in found.shadowed if each.id == id_]
@@ -125,7 +129,7 @@ def _within(workspace: str | None) -> AbstractContextManager[None]:
     """
     from pathlib import Path
 
-    from hmz import working_in
+    from hmz.places import working_in
 
     from .workspaces import place
 

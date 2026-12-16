@@ -14,6 +14,8 @@ use std::time::{Duration, SystemTime};
 
 use coganchor::transport::{Road, Target, ship};
 
+mod common;
+
 /// The scratch world every test here shares: the fake `ssh` first on `PATH`, `$HOME` for the
 /// far side, and a directory of builds. Set up once, as the environment is the process's.
 struct World {
@@ -174,8 +176,7 @@ fn installs_once_and_reuses_it() {
 
 /// Writes an executable `#!/bin/sh` script at `path`.
 fn script(path: &Path, body: &str) {
-    fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    common::write_executable(path, &format!("#!/bin/sh\n{body}"));
 }
 
 /// How many lines a prefix script has logged to `log`.

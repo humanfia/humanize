@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from textual.app import App, ComposeResult
 
 from hmz.tui import humanfia, shell
-from hmz.tui.pick import AiForgets, AiMarks, AiRenames
+from hmz.tui.pick.aichan import AiForgets, AiMarks, AiRenames
 from hmz.tui.views.aichan import VIEWS, Conversations, keeps, remembers
 from hmz.tui.views.navigator import Kept
 

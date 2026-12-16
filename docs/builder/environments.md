@@ -127,7 +127,7 @@ with package:
     await coder.run(task, session=session)
 ```
 
-`subdir` must be a relative path inside the workdir. An absolute path, or one that climbs out of the workdir with `..`, raises `ValueError`. A directory that cannot be created raises `EnvError`.
+`subdir` must be a relative path inside the workdir. An absolute path, or one that climbs out of the workdir with `..`, raises `ValueError`. Humanize creates the directory, and any missing above it, inside the environment's workspace (see [Read and write files](#read-and-write-files)): a symbolic link on the way that leads out of it raises `EnvPermissionDenied`, and a link at `subdir` itself must lead to a directory that exists. The new environment shares that workspace. A directory that cannot be created raises `EnvError`.
 
 ## Run a command
 
@@ -168,7 +168,7 @@ Variables you set belong to the environment, not to one flow call. A flow you ha
 
 ## Read and write files
 
-Add `FilesEnvMixin` to get `read` and `write`. Paths can be relative to the workdir or absolute.
+Add `FilesEnvMixin` to get `read` and `write`. A path is relative to the workdir, absolute, or under `~/` on the environment's machine.
 
 ```python
 await reports.write("tests/latest.txt", (out + err).encode())
@@ -176,6 +176,12 @@ data = await reports.read("tests/latest.txt")
 ```
 
 `read` returns the file's bytes. `write` replaces the file and creates any missing parent directories. A missing file raises `EnvFileNotFound`. Insufficient permissions raise `EnvPermissionDenied`.
+
+A relative path stays inside the environment's workspace: its workdir, or for an environment from `derive_subdir`, the workspace of the environment it came from. Humanize follows a symbolic link on the way only while it stays inside, so a link that an agent working there planted cannot send the flow's reads and writes elsewhere. A `..` or a link that would lead outside raises `EnvPermissionDenied`, and nothing outside is read or written. A link with an absolute target counts as inside only when it names the workspace by the path the environment was given for it.
+
+On this machine, Humanize finds the workspace at its path on every call. On a runtime, it holds open the directory it found at the first such call until the environment it is the workspace of (never one from `derive_subdir`, which shares it) is released or destroyed and the calls in flight through it have ended, or until that environment is closed or the connection is made again; the next such call finds it again. A directory put in the workspace's place while it is held is not seen there. Where Python cannot open a directory only to search it (it can on Linux), Humanize opens each directory on the way to read it, so a relative path through a directory you may search but not read raises `EnvPermissionDenied` there.
+
+An absolute or `~/` path is the flow's own choice: Humanize reads or writes it as given, following every link. To use data that the workspace links to on purpose, name it by its absolute path.
 
 ## Other mixins
 
@@ -205,7 +211,7 @@ While the epic runs, open the **Epic** panel and click **Open its 3 environments
 
 ### In the terminal
 
-In `hmz`, run `/flow tested`. The configuration sheet shows one row per agent role and per `Env` role; open **reports** to set its location.
+In `hmz`, run `/flow @local/tested`. The configuration sheet shows one row per agent role and per `Env` role; open **reports** to set its location.
 
 ![The terminal's sheet for the tested flow: a coder row with its agent, and a reports row marked environment and not set](/shots/builder-environments-terminal.svg)
 
@@ -214,7 +220,7 @@ In `hmz`, run `/flow tested`. The configuration sheet shows one row per agent ro
 Pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz exec` for each `Env` role. If you omit a required role, the run fails before starting.
 
 ```sh
-hmz exec -f tested -a coder=claude/claude-haiku-4-5 \
+hmz exec -f @local/tested -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
@@ -223,7 +229,7 @@ hmz exec -f tested -a coder=claude/claude-haiku-4-5 \
 Provide the `reports` directory to run the flow:
 
 ```sh
-hmz exec -f tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
+hmz exec -f @local/tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 

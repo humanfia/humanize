@@ -3,9 +3,11 @@
 //! `uv` and the repository's Python; run with `cargo test -- --ignored`).
 
 use std::collections::BTreeMap;
+use std::fs::{self, File};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
@@ -66,6 +68,7 @@ struct Target {
     on_write: Mutex<Option<WriteHook>>,
     /// What a read fails with, if anything.
     read_fails: Mutex<Option<RemoteError>>,
+    write_fails: Mutex<BTreeMap<String, RemoteError>>,
 }
 
 impl Target {
@@ -135,6 +138,9 @@ impl Remote for Target {
     }
 
     fn write_file(&self, path: &str, data: &[u8], mode: Option<u32>) -> Result<Meta, RemoteError> {
+        if let Some(why) = self.write_fails.lock().unwrap().get(path) {
+            return Err(why.clone());
+        }
         self.written
             .lock()
             .unwrap()
@@ -155,17 +161,13 @@ impl Remote for Target {
     }
 }
 
-/// Routes everything under one local directory to the target, and nothing else.
-struct Layout {
-    local: String,
-    virtual_root: String,
-}
-
-impl Mapping for Layout {
-    fn virtual_path(&self, local: &str) -> Option<String> {
-        let rest = local.strip_prefix(&self.local)?;
-        (rest.is_empty() || rest.starts_with('/')).then(|| format!("{}{rest}", self.virtual_root))
-    }
+fn router(root: &Path, local_paths: Vec<String>) -> Arc<Router> {
+    use crate::cog::router::{Layout, RouterConfig};
+    Arc::new(Router::new(RouterConfig {
+        layouts: vec![Layout::create(&from_path(root), Some("/w"))],
+        local_paths,
+        ..RouterConfig::default()
+    }))
 }
 
 /// A shadow tree at `<tmp>/mirror`, of a workspace the target calls `/w`.
@@ -196,28 +198,30 @@ impl Mirror {
         target.put("/w/sub", Entry::dir());
         target.put("/w/sub/deep.txt", Entry::file(b"deep"));
         target.put("/w/link", Entry::link("a.txt"));
-        let mut mirror = Mirror {
+        // Made before any tree works in it, as `prepare_shadow_root` makes it.
+        fs::create_dir(&root).unwrap();
+        let tree = Mirror::tree(&target, &tmp, &root, false);
+        Mirror {
             _dir: dir,
             tmp,
             root,
             target,
-            tree: ShadowTree::build(Arc::new(Target::default()), Arc::new(nothing()), None),
-        };
-        mirror.tree = mirror.turn(false);
-        mirror
+            tree,
+        }
     }
 
     /// Another tree on this mirror; `shared`, joining the ledger the registry keeps for it.
     fn turn(&self, shared: bool) -> ShadowTree {
-        let mapping = Arc::new(Layout {
-            local: self.root.to_str().unwrap().into(),
-            virtual_root: "/w".into(),
-        });
-        let entry = registry::registry_entry(&self.tmp.join("shadows"), &self.root);
+        Mirror::tree(&self.target, &self.tmp, &self.root, shared)
+    }
+
+    fn tree(target: &Arc<Target>, tmp: &Path, root: &Path, shared: bool) -> ShadowTree {
+        let entry = registry::registry_entry(&tmp.join("shadows"), root);
         ShadowTree::build(
-            self.target.clone(),
-            mapping,
-            shared.then_some((entry.as_path(), self.root.as_path())),
+            target.clone(),
+            router(root, vec![]),
+            Root::open(root).unwrap(),
+            shared.then_some((entry.as_path(), root)),
         )
     }
 
@@ -230,13 +234,6 @@ impl Mirror {
     }
 }
 
-fn nothing() -> Layout {
-    Layout {
-        local: "/nowhere-at-all".into(),
-        virtual_root: "/".into(),
-    }
-}
-
 fn names(dir: &Path) -> Vec<String> {
     let mut found: Vec<String> = fs::read_dir(dir)
         .unwrap()
@@ -244,6 +241,22 @@ fn names(dir: &Path) -> Vec<String> {
         .collect();
     found.sort();
     found
+}
+
+/// A file's modification time, to the nanosecond.
+fn mtime_ns(info: &fs::Metadata) -> i64 {
+    info.mtime() * 1_000_000_000 + info.mtime_nsec()
+}
+
+/// Sets a file's modification time, as a placeholder has it.
+fn set_mtime(path: &Path, mtime_ns: u64) {
+    let at = UNIX_EPOCH + Duration::from_nanos(mtime_ns);
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
 }
 
 fn listed(paths: &[&str]) -> Vec<String> {
@@ -287,7 +300,7 @@ fn a_directory_is_listed_once_per_generation() {
 fn a_path_mirrors_the_directory_holding_it() {
     let m = Mirror::new();
     m.tree.ensure_path(&m.path("sub/deep.txt")).unwrap();
-    assert_eq!(m.target.listed(), listed(&["/w/sub"]));
+    assert_eq!(m.target.listed(), listed(&["/w", "/w/sub"]));
     assert_eq!(fs::metadata(m.path("sub/deep.txt")).unwrap().len(), 4);
 }
 
@@ -314,16 +327,68 @@ fn what_vanished_on_the_target_vanishes_here() {
 
 #[test]
 fn a_kind_changed_on_the_target_is_changed_here() {
+    for replacement in [Entry::file(b"now a file"), Entry::link("empty")] {
+        let m = Mirror::new();
+        m.tree.ensure_directory(&m.path("")).unwrap();
+        m.tree.ensure_content(&m.path("sub/deep.txt")).unwrap();
+        fs::write(m.path("sub/deep.txt"), b"pushed").unwrap();
+        m.tree.note_write(&m.path("sub/deep.txt"));
+        assert_eq!(m.tree.flush_counted().unwrap(), 1);
+        m.target.put("/w/a.txt", Entry::dir());
+        m.target.put("/w/sub", replacement.clone());
+        m.target.put("/w/link", Entry::link("empty"));
+        m.tree.invalidate();
+        m.tree.ensure_directory(&m.path("")).unwrap();
+        assert!(m.path("a.txt").is_dir());
+        let new_sub = fs::symlink_metadata(m.path("sub")).unwrap();
+        assert_eq!(new_sub.is_symlink(), replacement.kind == "link");
+        assert!(!new_sub.is_dir());
+        assert_eq!(fs::read_link(m.path("link")).unwrap(), Path::new("empty"));
+        assert_eq!(m.tree.flush_counted().unwrap(), 0);
+    }
+}
+
+#[test]
+fn listings_preserve_local_paths_when_their_remote_entries_or_parents_change() {
     let m = Mirror::new();
-    m.tree.ensure_directory(&m.path("")).unwrap();
-    m.target.put("/w/a.txt", Entry::dir());
-    m.target.put("/w/sub", Entry::file(b"now a file"));
-    m.target.put("/w/link", Entry::link("empty"));
-    m.tree.invalidate();
-    m.tree.ensure_directory(&m.path("")).unwrap();
-    assert!(m.path("a.txt").is_dir());
-    assert!(m.path("sub").is_file());
-    assert_eq!(fs::read_link(m.path("link")).unwrap(), Path::new("empty"));
+    let kept = m.path("sub/local");
+    fs::create_dir_all(&kept).unwrap();
+    fs::write(kept.join("mine"), b"local").unwrap();
+    let tree = ShadowTree::build(
+        m.target.clone(),
+        router(&m.root, vec![from_path(&kept)]),
+        Root::open(&m.root).unwrap(),
+        None,
+    );
+    tree.ensure_directory(&m.path("sub")).unwrap();
+    m.target.put("/w/sub/local", Entry::link("elsewhere"));
+    tree.invalidate();
+    tree.ensure_directory(&m.path("sub")).unwrap();
+    assert_eq!(fs::read(kept.join("mine")).unwrap(), b"local");
+
+    m.target.put("/w/sub", Entry::link("elsewhere"));
+    tree.invalidate();
+    tree.ensure_content(&m.path("a.txt")).unwrap();
+    let listed = m.target.listed();
+    assert_eq!(
+        tree.ensure_directory(&m.path("sub")).unwrap_err().errno,
+        libc::EBUSY
+    );
+    assert_eq!(m.target.listed(), listed);
+    assert_eq!(fs::read(kept.join("mine")).unwrap(), b"local");
+    assert!(!m.path("sub/deep.txt").exists());
+
+    m.target.tree.lock().unwrap().remove("/w/sub");
+    tree.invalidate();
+    tree.ensure_directory(&m.root).unwrap();
+    assert_eq!(fs::read(kept.join("mine")).unwrap(), b"local");
+    m.target.tree.lock().unwrap().remove("/w");
+    tree.invalidate();
+    assert_eq!(
+        tree.ensure_directory(&m.root).unwrap_err().errno,
+        libc::ENOENT
+    );
+    assert_eq!(fs::read(kept.join("mine")).unwrap(), b"local");
 }
 
 #[test]
@@ -343,11 +408,14 @@ fn a_directory_gone_on_the_target_is_dropped_here() {
         let m = Mirror::new();
         m.tree.ensure_directory(&m.path("sub")).unwrap();
         assert!(m.path("sub").is_dir());
-        *m.target.on_list.lock().unwrap() = Some(Box::new(move |_| {
-            Some(Err(RemoteError::new(missing, "gone")))
+        *m.target.on_list.lock().unwrap() = Some(Box::new(move |path| {
+            (path == "/w/sub").then(|| Err(RemoteError::new(missing, "gone")))
         }));
         m.tree.invalidate();
-        m.tree.ensure_directory(&m.path("sub")).unwrap();
+        assert_eq!(
+            m.tree.ensure_directory(&m.path("sub")).unwrap_err().errno,
+            missing
+        );
         assert!(!m.path("sub").exists(), "errno {missing}");
     }
 }
@@ -364,11 +432,21 @@ fn any_other_failure_to_list_is_raised() {
 #[test]
 fn content_is_fetched_once() {
     let m = Mirror::new();
-    m.tree.ensure_content(&m.path("a.txt")).unwrap();
-    m.tree.ensure_content(&m.path("a.txt")).unwrap();
-    assert_eq!(fs::read(m.path("a.txt")).unwrap(), b"hello");
-    assert_eq!(m.target.read(), listed(&["/w/a.txt"]));
-    let fetched = fs::metadata(m.path("a.txt")).unwrap();
+    let name = "f".repeat(240);
+    let remote = format!("/w/{name}");
+    m.target.put(
+        &remote,
+        Entry {
+            mode: 0o100640,
+            mtime_ns: 5_000_000_000,
+            ..Entry::file(b"hello")
+        },
+    );
+    m.tree.ensure_content(&m.path(&name)).unwrap();
+    m.tree.ensure_content(&m.path(&name)).unwrap();
+    assert_eq!(fs::read(m.path(&name)).unwrap(), b"hello");
+    assert_eq!(m.target.read(), [remote]);
+    let fetched = fs::metadata(m.path(&name)).unwrap();
     assert_eq!(mtime_ns(&fetched), 5_000_000_000);
     assert_eq!(fetched.permissions().mode() & 0o7777, 0o640);
     assert!(
@@ -427,14 +505,56 @@ fn a_new_file_is_pushed_and_a_removed_one_is_not() {
     assert_eq!(m.target.written(), written(&[("/w/new.txt", b"fresh")]));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
-fn a_forgotten_path_is_not_pushed() {
+fn a_removal_can_retire_its_refused_write_only_after_the_target_accepts() {
     let m = Mirror::new();
-    m.tree.ensure_directory(&m.path("")).unwrap();
-    fs::write(m.path("new.txt"), b"x").unwrap();
-    m.tree.note_write(&m.path("new.txt"));
-    m.tree.note_removed(&m.path("new.txt"));
-    assert_eq!(m.tree.flush_counted().unwrap(), 0);
+    let (writer, remover) = turns(&m);
+    let file = m.path("sub/deep.txt");
+    let remote = "/w/sub/deep.txt";
+    writer.ensure_content(&file).unwrap();
+    writer.note_write(&file);
+    fs::write(&file, b"pending").unwrap();
+    m.target
+        .write_fails
+        .lock()
+        .unwrap()
+        .insert(remote.into(), RemoteError::errno(libc::EACCES));
+    assert_eq!(writer.flush().unwrap_err().errno, libc::EACCES);
+
+    let sibling = m.path("sub/deep.txt.bak");
+    writer.note_write(&sibling);
+    fs::write(sibling, b"keep").unwrap();
+    // This turn must learn the alias from a cold parent listing before it knows which file to skip.
+    m.target.put("/w/alias", Entry::link("sub"));
+    let operand = || crate::meta! { "path" => from_path(&m.path("alias/deep.txt")) };
+    let refused = remover.replay_mutation(Op::Rmdir, operand(), |request| {
+        assert_eq!(request["path"], remote);
+        assert_eq!(
+            m.target.written(),
+            written(&[("/w/sub/deep.txt.bak", b"keep")])
+        );
+        Err(RemoteError::errno(libc::ENOTDIR))
+    });
+    assert_eq!(refused.unwrap_err().errno, libc::ENOTDIR);
+    assert_eq!(writer.flush().unwrap_err().errno, libc::EACCES);
+
+    let parent = crate::meta! { "path" => from_path(&m.path("sub")) };
+    assert_eq!(
+        remover
+            .replay_mutation(Op::Rmdir, parent, |_| panic!("dirty child must flush"))
+            .unwrap_err()
+            .errno,
+        libc::EACCES
+    );
+    remover
+        .replay_mutation(Op::Unlink, operand(), |request| {
+            assert_eq!(request["path"], remote);
+            m.target.tree.lock().unwrap().remove(remote).unwrap();
+            Ok(Meta::new())
+        })
+        .unwrap();
+    assert_eq!(writer.flush_counted().unwrap(), 0);
 }
 
 #[test]
@@ -548,6 +668,128 @@ fn a_write_landing_while_its_file_is_pushed_is_pushed_too() {
     );
 }
 
+/// A listing of `entries`, as the target's anchor answers one.
+fn listing(entries: Value) -> Option<Result<Meta, RemoteError>> {
+    Some(Ok(json!({ "entries": entries })
+        .as_object()
+        .unwrap()
+        .clone()))
+}
+
+#[test]
+fn a_listing_naming_anything_but_entries_of_its_own_is_refused_before_anything_changes() {
+    let m = Mirror::new();
+    let outside = m.tmp.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("kept"), b"kept").unwrap();
+    let absolute = outside.join("kept").to_str().unwrap().to_owned();
+    for bad in [
+        "",
+        ".",
+        "..",
+        "../outside/kept",
+        "sub/x",
+        absolute.as_str(),
+        "x\0y",
+    ] {
+        let named = bad.to_owned();
+        *m.target.on_list.lock().unwrap() = Some(Box::new(move |_| {
+            listing(json!([
+                {"name": "first", "kind": "file", "mode": 0o100644, "size": 1, "mtime_ns": 0},
+                {"name": named, "kind": "dir", "mode": 0o40755, "size": 0, "mtime_ns": 0},
+            ]))
+        }));
+        m.tree.invalidate();
+        let why = m.tree.ensure_directory(&m.path("")).unwrap_err();
+        assert_eq!(why.errno, libc::EPROTO, "{bad:?}");
+        assert!(!m.path("first").exists(), "{bad:?}");
+    }
+    assert_eq!(names(&outside), ["kept"]);
+    assert_eq!(fs::read(outside.join("kept")).unwrap(), b"kept");
+}
+
+#[test]
+fn nothing_is_done_through_a_link_out_of_the_mirror_and_a_link_within_it_is_gone_through() {
+    let m = Mirror::new();
+    let outside = m.tmp.join("outside");
+    fs::create_dir_all(outside.join("nested")).unwrap();
+    fs::write(outside.join("nested/marker"), b"marker").unwrap();
+    fs::write(outside.join("notes"), b"notes").unwrap();
+    m.target.put("/w/up", Entry::link(".."));
+    m.target
+        .put("/w/abs", Entry::link(outside.to_str().unwrap()));
+    m.target.put("/w/in", Entry::link("sub"));
+    m.tree.ensure_directory(&m.path("")).unwrap();
+
+    // Going through either link is refused, as the call it stands for would be, before the
+    // target is asked anything; the link itself is the mirror's like any entry.
+    for refused in [
+        m.tree.ensure_directory(&m.path("abs")),
+        m.tree.ensure_path(&m.path("abs/notes")).map(drop),
+        m.tree.ensure_content(&m.path("abs/notes")),
+        m.tree.ensure_inside(&m.path("abs"), false).map(drop),
+        m.tree
+            .ensure_path(&m.path("up/outside/nested/marker"))
+            .map(drop),
+    ] {
+        assert_eq!(refused.unwrap_err().errno, libc::EXDEV);
+    }
+    m.tree.ensure_path(&m.path("abs")).unwrap();
+    assert!(m.tree.is_link(&m.path("abs")).unwrap());
+    assert!(m.tree.make_directory(&m.path("up/made")).is_err());
+
+    assert_eq!(names(&outside), ["nested", "notes"]);
+    assert_eq!(fs::read(outside.join("nested/marker")).unwrap(), b"marker");
+    assert_eq!(fs::read(outside.join("notes")).unwrap(), b"notes");
+    assert!(!m.tmp.join("made").exists());
+    assert_eq!(m.target.listed(), listed(&["/w"]));
+    assert!(m.target.read().is_empty() && m.target.written().is_empty());
+    m.tree.ensure_content(&m.path("in/deep.txt")).unwrap();
+    assert_eq!(fs::read(m.path("sub/deep.txt")).unwrap(), b"deep");
+}
+
+#[test]
+fn a_changed_cached_directory_is_refused_and_dirty_content_can_be_retried() {
+    let m = Mirror::new();
+    let outside = m.tmp.join("outside");
+    fs::create_dir(&outside).unwrap();
+    m.tree.ensure_directory(&m.path("sub")).unwrap();
+    let listed = m.target.listed();
+    m.tree.note_write(&m.path("sub/deep.txt"));
+    fs::rename(m.path("sub"), m.path("held")).unwrap();
+    std::os::unix::fs::symlink(&outside, m.path("sub")).unwrap();
+    assert_eq!(
+        m.tree.ensure_directory(&m.path("sub")).unwrap_err().errno,
+        libc::EXDEV
+    );
+    assert_eq!(m.tree.flush_counted().unwrap_err().errno, libc::EXDEV);
+    assert_eq!(m.target.listed(), listed);
+    assert!(m.target.written().is_empty());
+    fs::remove_file(m.path("sub")).unwrap();
+    fs::rename(m.path("held"), m.path("sub")).unwrap();
+    fs::write(m.path("sub/deep.txt"), b"retained").unwrap();
+    assert_eq!(m.tree.flush_counted().unwrap(), 1);
+    assert_eq!(
+        m.target.written(),
+        written(&[("/w/sub/deep.txt", b"retained")])
+    );
+}
+
+#[test]
+fn a_link_climbing_out_of_a_directory_another_link_reached_lands_where_the_kernel_lands() {
+    let m = Mirror::new();
+    m.target.put("/w/sub/inner", Entry::dir());
+    m.target.put("/w/k", Entry::link("sub/inner"));
+    m.target.put("/w/j", Entry::link("k/.."));
+    m.target.put("/w/sub/x.txt", Entry::file(b"right"));
+
+    m.tree.ensure_content(&m.path("j/x.txt")).unwrap();
+
+    assert_eq!(fs::read(m.path("sub/x.txt")).unwrap(), b"right");
+    assert_eq!(m.target.read(), ["/w/sub/x.txt"]);
+    assert_eq!(names(&m.root), ["a.txt", "empty", "j", "k", "link", "sub"]);
+}
+
 // ---------------------------------------------------------- turns sharing one mirror
 
 fn turns(m: &Mirror) -> (ShadowTree, ShadowTree) {
@@ -627,7 +869,7 @@ fn a_turn_alone_in_a_mirror_knows_nothing_of_turns_gone() {
     other.close();
     // Changed while nobody worked in it, keeping the size and time it had.
     fs::write(m.path("a.txt"), b"\0\0\0\0\0").unwrap();
-    set_mtime(m.path("a.txt").to_str().unwrap(), 5_000_000_000).unwrap();
+    set_mtime(&m.path("a.txt"), 5_000_000_000);
 
     m.turn(true).ensure_content(&m.path("a.txt")).unwrap();
 
@@ -641,10 +883,8 @@ fn a_mirror_that_cannot_be_shared_is_kept_alone() {
     let entry = registry::registry_entry(&m.tmp.join("blocked"), &m.root);
     let tree = ShadowTree::build(
         m.target.clone(),
-        Arc::new(Layout {
-            local: m.root.to_str().unwrap().into(),
-            virtual_root: "/w".into(),
-        }),
+        router(&m.root, vec![]),
+        Root::open(&m.root).unwrap(),
         Some((&entry, &m.root)),
     );
     assert!(tree.lock().ledger.is_none());
@@ -681,10 +921,6 @@ fn paths_are_spelled_as_pythons_os_path() {
     assert_eq!(normpath("a/../../b"), "../b");
     assert_eq!(normpath("//a"), "//a");
     assert_eq!(normpath("///a"), "/a");
-    assert_eq!(dirname("/a/b"), "/a");
-    assert_eq!(dirname("/a"), "/");
-    assert_eq!(dirname("a"), "");
-    assert_eq!(dirname("/a//b"), "/a");
     assert_eq!(join("/a", "b"), "/a/b");
     assert_eq!(join("/a/", "/b"), "/b");
     assert!(covers("/a", "/a") && covers("/a", "/a/b") && covers("/a/", "/a/b"));
@@ -729,6 +965,9 @@ fn a_read_only_placeholder_is_made_again_when_the_target_changes_it() {
 
 // ------------------------------------------------------------------- the mirror's root
 
+/// The registry for a test's directory. Each test names its directory canonically, as
+/// `run.rs` makes a mirror's root: the root is reached with no link on the way, and a
+/// temporary directory may be reached through one (macOS's `/var`).
 fn registry_in(tmp: &Path) -> PathBuf {
     tmp.join("shadows")
 }
@@ -736,7 +975,7 @@ fn registry_in(tmp: &Path) -> PathBuf {
 #[test]
 fn the_registry_is_written_as_python_writes_it() {
     let dir = tempfile::tempdir().unwrap();
-    let tmp = dir.path();
+    let tmp = &dir.path().canonicalize().unwrap();
     registry::prepare_in(&registry_in(tmp), &tmp.join("m"), false, "ssh://ä").unwrap();
     let records: Vec<_> = fs::read_dir(registry_in(tmp)).unwrap().collect();
     assert_eq!(records.len(), 1);
@@ -753,7 +992,7 @@ fn the_registry_is_written_as_python_writes_it() {
 #[test]
 fn a_new_root_is_made() {
     let dir = tempfile::tempdir().unwrap();
-    let tmp = dir.path();
+    let tmp = &dir.path().canonicalize().unwrap();
     registry::prepare_in(&registry_in(tmp), &tmp.join("a/b"), false, "ssh://a").unwrap();
     assert!(tmp.join("a/b").is_dir());
 }
@@ -761,7 +1000,7 @@ fn a_new_root_is_made() {
 #[test]
 fn an_empty_directory_is_taken() {
     let dir = tempfile::tempdir().unwrap();
-    let tmp = dir.path();
+    let tmp = &dir.path().canonicalize().unwrap();
     fs::create_dir(tmp.join("m")).unwrap();
     registry::prepare_in(&registry_in(tmp), &tmp.join("m"), false, "ssh://a").unwrap();
 }
@@ -769,7 +1008,7 @@ fn an_empty_directory_is_taken() {
 #[test]
 fn a_directory_of_somebody_elses_files_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let tmp = dir.path();
+    let tmp = &dir.path().canonicalize().unwrap();
     fs::create_dir(tmp.join("m")).unwrap();
     fs::write(tmp.join("m/precious"), b"x").unwrap();
     let why =
@@ -782,7 +1021,7 @@ fn a_directory_of_somebody_elses_files_is_refused() {
 #[test]
 fn a_mirror_is_reused_for_its_own_target_only() {
     let dir = tempfile::tempdir().unwrap();
-    let tmp = dir.path();
+    let tmp = &dir.path().canonicalize().unwrap();
     let (registry, root) = (registry_in(tmp), tmp.join("m"));
     registry::prepare_in(&registry, &root, false, "ssh://a").unwrap();
     fs::write(root.join("f"), b"mirrored").unwrap();
@@ -797,7 +1036,7 @@ fn a_mirror_is_reused_for_its_own_target_only() {
 #[test]
 fn a_record_python_wrote_is_read() {
     let dir = tempfile::tempdir().unwrap();
-    let tmp = dir.path();
+    let tmp = &dir.path().canonicalize().unwrap();
     let root = tmp.join("m");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("f"), b"mirrored").unwrap();
@@ -814,7 +1053,7 @@ fn a_record_python_wrote_is_read() {
 #[test]
 fn turns_starting_in_one_mirror_at_once_are_none_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let tmp = dir.path().to_path_buf();
+    let tmp = dir.path().canonicalize().unwrap();
     let root = tmp.join("m");
     registry::prepare_in(&registry_in(&tmp), &root, false, "ssh://a").unwrap();
     fs::write(root.join("kept.txt"), b"what the target has").unwrap();
@@ -841,7 +1080,7 @@ fn turns_starting_in_one_mirror_at_once_are_none_refused() {
 #[test]
 fn a_file_is_no_root() {
     let dir = tempfile::tempdir().unwrap();
-    let tmp = dir.path();
+    let tmp = &dir.path().canonicalize().unwrap();
     fs::write(tmp.join("f"), b"x").unwrap();
     let why = registry::prepare_in(&registry_in(tmp), &tmp.join("f"), false, "").unwrap_err();
     assert_eq!(why.kind(), io::ErrorKind::NotADirectory);
@@ -851,7 +1090,7 @@ fn a_file_is_no_root() {
 #[test]
 fn a_root_that_cannot_be_made_is_said_so() {
     let dir = tempfile::tempdir().unwrap();
-    let tmp = dir.path();
+    let tmp = &dir.path().canonicalize().unwrap();
     fs::write(tmp.join("f"), b"x").unwrap();
     let why = registry::prepare_in(&registry_in(tmp), &tmp.join("f/m"), false, "").unwrap_err();
     assert!(

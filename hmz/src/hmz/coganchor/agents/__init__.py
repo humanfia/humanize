@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.model.accounts import SWARM
 from hmz.model.board import ANYONE, FLOW, USER, WHOSE
+from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 
 from .acp import AcpAgent, AcpAgentConfig, AcpSession, McpServer
 from .allowance import (

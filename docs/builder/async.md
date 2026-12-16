@@ -155,7 +155,7 @@ Start the flow from **New epic**. The agent's node in the graph draws one bar pe
 
 ### In the terminal
 
-In `hmz`, type `/flow review_parts` once to set the flow up, then `/flow review_parts <task>` to start it. The transcript announces each turn as it starts, up to `conversation 3 of 3`. Press <kbd>left</kbd> to open the monitor, then <kbd>space</kbd> on the agent's node to list its sessions.
+In `hmz`, type `/flow @local/review_parts` once to set the flow up, then `/flow @local/review_parts <task>` to start it. The transcript announces each turn as it starts, up to `conversation 3 of 3`. Press <kbd>left</kbd> to open the monitor, then <kbd>space</kbd> on the agent's node to list its sessions.
 
 ![The terminal interface: three turns start, the monitor shows one agent working, and space lists its three sessions](/shots/builder-async-monitor.svg)
 
@@ -186,7 +186,7 @@ def test_three_reviews_run_at_once() -> None:
         return "fine"
 
     reviewer = fakes.FakeAgentDriver(reply=reply)
-    asyncio.run(fakes.run_fake("review_parts", "Review", agents={"reviewer": reviewer}))
+    asyncio.run(fakes.run_fake("@local/review_parts", "Review", agents={"reviewer": reviewer}))
     assert reviewer.peak == 3
 ```
 

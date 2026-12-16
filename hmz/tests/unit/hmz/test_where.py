@@ -6,13 +6,16 @@ import errno
 import os
 import re
 import shutil
+import socket
 import stat
+import struct
 import tempfile
 from pathlib import Path
+from typing import cast
 
 import pytest
 
-import hmz
+import hmz.places
 from hmz import where
 
 
@@ -36,7 +39,7 @@ def test_a_folderless_workspace_is_a_new_private_directory_of_the_state() -> Non
         assert made[0] != made[1]
         for one in made:
             assert one.is_dir()
-            assert one.parent == hmz.state().resolve() / "nofolder"
+            assert one.parent == hmz.places.state().resolve() / "nofolder"
             assert stat.S_IMODE(one.stat().st_mode) == 0o700
             assert where.folderless(one)
     finally:
@@ -45,7 +48,7 @@ def test_a_folderless_workspace_is_a_new_private_directory_of_the_state() -> Non
 
 
 def test_only_a_directory_made_for_no_folder_is_folderless(tmp_path: Path) -> None:
-    holding = hmz.state().resolve() / "nofolder"
+    holding = hmz.places.state().resolve() / "nofolder"
     tmp = Path(tempfile.gettempdir()).resolve()
 
     assert where.folderless(str(holding / "tmpab12cd34"))
@@ -225,3 +228,36 @@ def test_each_new_chat_has_a_slot_of_its_own() -> None:
     made = {where.chat() for _ in range(50)}
     assert len(made) == 50
     assert all(where.slot(one) == one for one in made)
+
+
+class _Answers:
+    """A connected socket's stand-in, answering `getsockopt` with what the system would."""
+
+    def __init__(self, said: bytes) -> None:
+        self._said = said
+
+    def getsockopt(self, level: int, name: int, size: int) -> bytes:
+        return self._said
+
+
+@pytest.mark.parametrize(
+    ("platform", "said", "uid"),
+    [
+        ("linux", struct.pack("=iII", 4321, 3_000_000_000, 5), 3_000_000_000),
+        ("darwin", struct.pack("=II", 0, 3_000_000_000) + bytes(68), 3_000_000_000),
+        ("darwin", struct.pack("=II", 1, 501) + bytes(68), None),
+        ("darwin", struct.pack("=II", 0, 501), None),
+    ],
+    ids=["linux", "mac", "mac-another-version", "mac-cut-short"],
+)
+def test_peer_is_the_user_id_the_system_says_whole_or_none(
+    monkeypatch: pytest.MonkeyPatch, platform: str, said: bytes, uid: int | None
+) -> None:
+    # A user id of 2**31 or more is the user it says, not a negative number no user is. The
+    # system is told by the credentials its sockets offer, `SO_PEERCRED` on Linux alone.
+    if platform == "linux":
+        known = getattr(socket, "SO_PEERCRED", 17)
+        monkeypatch.setattr(socket, "SO_PEERCRED", known, raising=False)
+    else:
+        monkeypatch.delattr(socket, "SO_PEERCRED", raising=False)
+    assert where.peer(cast("socket.socket", _Answers(said))) == uid

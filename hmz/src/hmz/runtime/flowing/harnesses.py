@@ -84,6 +84,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from hmz.flows import (
     AskUserHookAgentMixin,
+    BlockingPreToolUseHookAgentMixin,
     CostExceeded,
     DurationExceeded,
     GoalCommandAgentMixin,
@@ -444,9 +445,8 @@ class FlowHarness:
           UnsupportedOperation: If the harness cannot fork, or not into `placement`; or
             `carry_on` was kept by another harness, or the CLI that would carry it on runs on
             another machine -- or, forking only in place, here in a mirror of that machine's
-            work apart from it; or the CLI runs on another machine than its work, and the
-            work's project configuration would have it start programs there (hooks, MCP
-            servers and the like).
+            work apart from it; or the CLI runs apart from its work and the project's
+            configuration could act on the CLI's machine.
           HarnessDropped: If the work's machine cannot be reached to read that configuration.
           HarnessNotInstalled: If the CLI is not installed on the machine its harness runs
             on: this one, or the environment's where `placement.harness` asks for `env`.
@@ -790,7 +790,7 @@ class FlowHarness:
         if asked.kind == "auto":
             if was is not None:
                 if isinstance(was, AnchoredConfig) and was.anchor.native:
-                    _ungated(hung)
+                    _ungated(hung, self.capabilities)
                     return _native(machine)
                 return machine
             if here:
@@ -798,7 +798,7 @@ class FlowHarness:
             why = await self._native_on(machine.anchor, config.fence, placement)
             return machine if why is not None else _native(machine)
         if asked.kind == "env":
-            _ungated(hung)
+            _ungated(hung, self.capabilities)
             why = await self._native_on(machine.anchor, config.fence, placement)
             if why is not None:
                 kind, said = why
@@ -958,8 +958,10 @@ class FlowHarness:
             HarnessSandboxed,
             (
                 f"{where} cannot fence the agent to its permission: it needs Landlock"
-                f"{'' if fence.online else ' ABI 4 and seccomp'}; grant the agent "
-                "everything, or run it with harness_runtime=<a LocalEnv>.machine"
+                f"{' ABI 3' if fence.online else ' ABI 4 and seccomp'}, or a bubblewrap "
+                "that starts there"
+                f"{'' if fence.online else ' with a network namespace of its own'}; grant "
+                "the agent everything, or run it with harness_runtime=<a LocalEnv>.machine"
             ),
         )
 
@@ -1008,7 +1010,7 @@ class FlowHarness:
           HarnessSandboxed: If its fence can be held neither by the CLI nor here.
           UnsupportedOperation: If the CLI will not fork into `cwd`, or will not carry the
             kept conversation on in a mirror of another machine's work apart from it; or it
-            runs on another machine than its work, whose project would have it start programs.
+            runs apart from its work and project settings could act on the CLI's machine.
           HarnessDropped: If the work's machine cannot be reached to read that project.
           SessionError: If the session to fork cannot be carried on from, or the kept
             conversation is not where it says.
@@ -1042,7 +1044,7 @@ class FlowHarness:
         return agent, agent.new(cwd)
 
     def crossed(self, machine: MachineConfig | None, cwd: str | None) -> None:
-        """Refuses a CLI run apart from its work where the work's project would start programs.
+        """Checks for project settings that could act on the CLI's machine.
 
         Its hooks, the MCP servers it spawns and the like run where the CLI does, which -- in a
         mirror here, or under a harness on a third machine -- is not the work's machine: see
@@ -1050,7 +1052,7 @@ class FlowHarness:
         them where the project is, and are not asked.
 
         Raises:
-          UnsupportedOperation: If the work's project would.
+          UnsupportedOperation: If the CLI runs apart from its work and such settings are found.
           HarnessDropped: If the work's machine cannot be reached to read it.
           HarnessUnrecoverable: If what reaches it cannot be read.
         """
@@ -1102,19 +1104,34 @@ def _runs_at(machine: MachineConfig | None) -> tuple[bool, str]:
     return machine.anchor.native, machine.anchor.harness
 
 
-def _ungated(hung: frozenset[HookKind]) -> None:
+def _ungated(hung: frozenset[HookKind], capabilities: frozenset[type]) -> None:
     """Refuses the hooks that gate a CLI's tools to a CLI driven natively on another machine.
 
-    Its hook table names a program on this machine, which a CLI there cannot run.
+    Its hook table names a program on this machine, which a CLI there cannot run. The refusal
+    points at a harness here, in a mirror of that machine's work -- but not for a
+    `pre_tool_use` hook on a harness where it blocks, which a mirror cannot hold either.
+
+    Args:
+      hung: The hooks among :data:`_STARTING` hung on it.
+      capabilities: Its harness's capabilities.
 
     Raises:
       UnsupportedOperation: If any of them is hung.
     """
-    if hung & _GATES:
+    gating = hung & _GATES
+    if gating:
+        blocking = (
+            HookKind.PRE_TOOL_USE in gating
+            and BlockingPreToolUseHookAgentMixin in capabilities
+        )
         raise UnsupportedOperation(
-            f"a {' and a '.join(sorted(hung & _GATES))} hook cannot gate the "
-            "tools of a CLI on another machine; pass "
-            "harness_runtime=<a LocalEnv>.machine"
+            f"a {' and a '.join(sorted(gating))} hook cannot gate the tools of a CLI on "
+            "another machine; "
+            + (
+                "run the role in a LocalEnv or a local/PATH environment"
+                if blocking
+                else "pass harness_runtime=<a LocalEnv>.machine"
+            )
         )
 
 
@@ -1846,7 +1863,7 @@ class HarnessSession:
         hung = frozenset(kind for kind in _STARTING if kind in self._hooks)
         if isinstance(was.machine, AnchoredConfig) and was.machine.anchor.native:
             try:
-                _ungated(hung)
+                _ungated(hung, driver.capabilities)
             except UnsupportedOperation as why:
                 raise driver.refusal(self._placement, why) from why
         self._settle_pre_tool_use()

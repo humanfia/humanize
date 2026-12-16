@@ -1,7 +1,8 @@
 # Publishes a release: a push of any tag that starts with `v`, `v0.2.0` or `v0.2.0-beta.1`,
 # releases the commit it names as that version. `main` says 0.0.0; each job writes the tag's
-# version where it builds. This runs every check suite.yml holds on that commit, then builds
-# the package, carrying coganchor built for each platform, and the desktop app -- the macOS disk
+# version where it builds. It first waits for the gate: the newest `check.yml` run for `main`'s
+# commit and the one for the tagged commit have both passed. Then it runs every check suite.yml
+# holds on that commit, builds the package, carrying coganchor built for each platform, and the desktop app -- the macOS disk
 # image, the Windows installer, and the signed updates the installed apps fetch through the
 # release's `latest.json` -- publishes the package to PyPI, then creates the GitHub release,
 # its notes generated from the pull requests since the last.
@@ -25,9 +26,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Two runs of check.yml, the full matrix, must have passed: the newest one for a push to `main`
+  # (a release waits for it, even for a commit it does not contain), and the newest one for the
+  # tagged commit, on `main` or on its `release/X.Y` branch. Whatever is missing, running,
+  # cancelled or failed stops the release before anything is built. The jobs that publish ask for
+  # the first again, right before they act.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the runs of check.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: The newest run for main passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-gate.sh main
+
+      - name: The run for the tagged commit passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-gate.sh tag
+
   # Everything suite.yml holds, on every system, on the commit the tag names, before anything is
   # built: a tag publishes nothing that fails it.
   suite:
+    needs: gate
     uses: ./.github/workflows/suite.yml
     with:
       full: true
@@ -197,12 +226,25 @@ jobs:
       name: pypi
       url: https://pypi.org/p/hmz
     permissions:
+      contents: read # the gate's script
+      actions: read # the runs of check.yml
       id-token: write # traded with PyPI for an upload token, and what the attestations are signed by
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: dist/
+
+      # After the environment's approval, if it asks for one, and right before the upload.
+      - name: The newest run for main passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-gate.sh main
 
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
@@ -397,6 +439,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write # to create the release with the files
+      actions: read # the runs of check.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -411,6 +454,12 @@ jobs:
           pattern: desktop*
           merge-multiple: true
           path: dist/
+
+      # Right before the release is created: main may have moved on since the gate.
+      - name: The newest run for main passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-gate.sh main
 
       # An alpha, beta or rc is a pre-release; the latest release is the newest that is not
       # one, so a patch to an older line never takes it.

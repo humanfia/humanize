@@ -20,7 +20,8 @@ from typing import cast
 
 from packaging.version import InvalidVersion, Version
 
-from hmz import atomic, machine
+from hmz import atomic
+from hmz.places import machine
 
 __all__ = ["SOURCE", "STALE", "WHENCE", "fetch", "latest", "newer", "refresh", "where"]
 
@@ -136,7 +137,7 @@ def fetch() -> str | None:
 
 def _whence() -> str:
     """The source, which the setting `releases` may point elsewhere or turn off."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     return settings.source(WHENCE, otherwise=SOURCE)
 

@@ -30,6 +30,7 @@ from hmz.harnessdrivers.engine import (
     AgentConfig,
     Event,
     Failed,
+    Gate,
     Moment,
     NativeCommand,
     Question,
@@ -961,11 +962,8 @@ class ClaudeCodeSession(StreamSessionBase):
         read off that turn's own stream instead, watching the tool rather than gating it,
         which is what `Hooks.gated` says and what every backend without a table does anyway.
 
-        Not for an anchored turn, whose Claude runs on another machine: the relay is a program
-        on this one talking to a socket on this one, and a table naming it over there would be
-        a hook that failed to start before every tool call and a moment that then fired
-        nowhere at all. Those turns go on reading `PreToolUse` off the stream, which is
-        watching a tool rather than gating it, and which is what every backend did before.
+        Wherever the turn runs, its cog carries the table's calls back -- but for a turn run in
+        a mirror, which is refused one (:meth:`Gate.tabled`).
 
         Returns:
           The settings, as the mapping the flag takes.
@@ -984,6 +982,10 @@ class ClaudeCodeSession(StreamSessionBase):
         # this line actually tells it: a hook hung by a sibling session between two reads
         # would otherwise be written down as a table the process never got.
         self._gating = self._hooking()
+        if self._gating:
+            # Refused before the table or the stream is chosen: a turn run in a mirror holds
+            # neither.
+            Gate.tabled(self._agent.anchor)
         # Seconds, which is the unit Claude Code reads this number in. Nothing at all for a
         # gate that could not be served, which is a turn whose `PreToolUse` is read off the
         # stream again rather than one pointed at a socket nothing is listening on.
@@ -1024,7 +1026,8 @@ class ClaudeCodeSession(StreamSessionBase):
 
         Returns:
           True where something is hung on the one moment a table is for, wherever the turn
-          runs: its cog carries the table's calls back. Asked as a question of its own because
+          runs: its cog carries the table's calls back (a turn run in a mirror is refused one,
+          :meth:`Gate.tabled`). Asked as a question of its own because
           two places need the same answer: the line that builds the settings, and the one that
           says whether the process now up was built under a different one.
         """
@@ -2202,6 +2205,7 @@ class ClaudeCodeSession(StreamSessionBase):
           ValueError: If `cwd` is outside the workspace the agent's turns land in.
         """
         import filecmp
+        import glob
 
         from hmz import atomic
         from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
@@ -2225,9 +2229,10 @@ class ClaudeCodeSession(StreamSessionBase):
         assert kept is not None  # noqa: S101 -- Claude's home is always known
         projects = kept / "projects"
         name = f"{self.id}.jsonl"
+        literal = glob.escape(name)
         found: Path | None
         if (recalled := self._recalled_from) is not None:
-            copies = list(recalled.glob(f"projects/*/{name}"))
+            copies = list(recalled.glob(f"projects/*/{literal}"))
             longest = max(copies, key=lambda one: one.stat().st_size, default=None)
             found = None if longest is None else projects / longest.parent.name / name
         else:
@@ -2240,7 +2245,7 @@ class ClaudeCodeSession(StreamSessionBase):
                     if (kept := projects / _project(spelled) / name).is_file()
                 ),
                 None,
-            ) or next(projects.glob(f"*/{name}"), None)
+            ) or next(projects.glob(f"*/{literal}"), None)
         if found is None or not found.is_file():
             raise RuntimeError(f"claude: no conversation {self.id} under {projects}")
         for spelled in run(cwd):

@@ -201,11 +201,10 @@ pub fn hello_exports(table: &ExportTable) -> Vec<pb::Export> {
     table
         .exports()
         .iter()
-        .enumerate()
-        .map(|(index, export)| pb::Export {
+        .map(|export| pb::Export {
             r#virtual: to_os(&export.virtual_path).as_bytes().to_vec(),
             real: export.real.as_os_str().as_bytes().to_vec(),
-            bucket: format!("e{index}"),
+            bucket: export.bucket_name(),
         })
         .collect()
 }
@@ -748,10 +747,13 @@ impl Exec for Anchor {
             Some(pb::exec_in::Msg::Start(start)) => start,
             _ => return Err(malformed("exec", "the first message must be start")),
         };
+        // The callback socket a native turn's relay allocated, given only here, by the cog.
+        let callback = (!start.callback_socket.is_empty())
+            .then(|| from_os(OsStr::from_bytes(&start.callback_socket)));
         let request = start_meta(start)?;
         let (guard, frames) = exchange(
             inbound,
-            move |id, outbox| sessions::exec(id, &request, exports, outbox),
+            move |id, outbox| sessions::exec(id, &request, callback, exports, outbox),
             exec_control,
         )
         .await?;

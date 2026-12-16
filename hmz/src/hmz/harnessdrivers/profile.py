@@ -3,8 +3,8 @@
 :class:`Profile` is the whole of it -- what a harness is called, what it answers to on a
 command line, how hard it thinks, where it keeps its home and which files under it a session
 is logged to -- with the shapes a field of one is written in: :class:`Sign`, a line a CLI says
-when a turn stops; :class:`Hooked`, how it takes a hook table; :class:`Launcher`, a file of a
-project's that makes it start a program; :class:`Bundled`, a file inside its install.
+when a turn stops; :class:`Hooked`, how it takes a hook table; :class:`Launcher`, a project file
+whose settings can act on the CLI's machine; :class:`Bundled`, a file inside its install.
 
 Written here, beneath everything that reads one, so that a harness driver can say what its
 CLI is without importing the code that drives it, and so that reading a profile costs
@@ -16,6 +16,7 @@ Nothing here imports anything of Humanize's but the accounts' types.
 from __future__ import annotations
 
 import base64
+import glob
 import os
 import re
 from dataclasses import dataclass
@@ -83,21 +84,19 @@ class Hooked:
 
 @dataclass(frozen=True, slots=True)
 class Launcher:
-    """One file of a project's own that can make its CLI start a program, and where in it.
+    """One file of a project's own that can make its CLI act on its machine, and where in it.
 
-    A hook, an MCP server it spawns, a helper it asks for a key, a plugin it loads: each is a
-    program the CLI starts on the machine the CLI runs on, because a project said so. Which is
-    the work's machine wherever the CLI is too, and some other one wherever it is not -- see
-    :mod:`hmz.coganchor.crossing`, which reads these.
+    Project settings can act on the CLI's machine through hooks, MCP servers the CLI spawns,
+    key helpers or plugins. Claude Code also applies the project's `env` to its own process.
+    :mod:`hmz.coganchor.crossing` checks these files when the CLI runs apart from its work.
 
     Attributes:
       path: The file, relative to a directory the CLI works in, in `/`-separated parts; or
         a directory, ending in `/`, of programs the CLI loads, which counts where it holds
         anything.
       keys: Where in it, as dotted key paths -- `hooks`, `mcpServers.*.command` -- `*` being
-        any one key of a table or item of a list. One that is there and holds anything says
-        the file starts something. Empty for a file whose being there at all says so, and
-        for a directory.
+        any one key of a table or item of a list. A key counts if it holds anything. Empty
+        for a file whose presence alone counts, and for a directory.
     """
 
     path: str
@@ -361,10 +360,9 @@ class Profile:
         account points it at instead. Read off each CLI's own bundle rather than off its
         documentation. Empty for a backend nothing is written down about, which such a flow
         then lets reach nothing at all.
-      launchers: The files of a project's own this CLI reads that can make it start a
-        program -- its hooks, the MCP servers it spawns, the helpers it asks -- searched for
-        in the directory it works in and every one above it up to the workspace. Empty for a
-        CLI that reads none, or one nobody has written down.
+      launchers: Project files with settings that can act on the CLI's machine, searched for
+        in the directory it works in and every one above it up to the workspace. Empty for
+        a CLI that reads none, or one nobody has written down.
     """
 
     name: str
@@ -452,13 +450,22 @@ class Profile:
         Returns:
           `logs` with that id written in, spelled the way this backend names it on disk --
           as it is, or in URL-safe base64 with no padding where :attr:`encodes` says so.
+          An ID that cannot name a file component in that spelling has no log glob.
         """
         spelled = (
             base64.urlsafe_b64encode(ident.encode()).decode().rstrip("=")
             if self.encodes
             else ident
         )
-        return tuple(pattern.format(ident=spelled) for pattern in self.logs)
+        if (
+            spelled in {"", ".", ".."}
+            or "\0" in spelled
+            or Path(spelled).name != spelled
+        ):
+            return ()
+        # A literal POSIX backslash needs to match in both pathlib and find -path.
+        literal = glob.escape(spelled).replace("\\", r"[\\]")
+        return tuple(pattern.format(ident=literal) for pattern in self.logs)
 
     def directory(self, environment: Mapping[str, str] | None = None) -> Path:
         """Where this backend keeps its state and its logs, wherever it has been moved to.

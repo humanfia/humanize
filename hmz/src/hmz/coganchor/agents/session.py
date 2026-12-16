@@ -45,10 +45,10 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.coganchor import AnchorConfig
-    from hmz.coganchor.faking import ReflectiveTool
     from hmz.coganchor.homes import Home
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.nous import Answer
+    from hmz.model.reflective import ReflectiveTool
 
     from .base import AgentBase
     from .config import Budget
@@ -585,6 +585,7 @@ class SessionBase(ABC):
         #: Whether a turn has been started in this session, and whether it has been closed:
         #: the two moments that bracket a conversation are each said once.
         self._started = False
+        self._checked_fence = False
         self._ended = False
         #: Every word put into a turn that the agent has not yet said it has, under whatever
         #: the backend will name it by when it does. Written by whoever is talking to the
@@ -1611,6 +1612,13 @@ class SessionBase(ABC):
                 stopping = self._fire(
                     Moment.STOP, said=answered.text, prompt=prompt, again=again
                 )
+                if why := self._cutting():
+                    # Cut off while the hook was deciding -- the session closed under it, say:
+                    # the turn ends on the answer it already has, and whatever the hook would
+                    # have sent the agent on with is not sent.
+                    self._short(why, answered.text)
+                    yield answered
+                    return
                 if not (stopping.refused and stopping.because):
                     yield answered
                     return
@@ -1771,6 +1779,17 @@ class SessionBase(ABC):
         """
         from hmz.coganchor import nous
 
+        session = self._standing_for or self
+        if not session._checked_fence and self._agent.config.fence is not None:
+            if withdrawn := self._agent._readonly():
+                paths = ", ".join(
+                    f"{root} (to protect {store})" for root, store in withdrawn.items()
+                )
+                session._narrates(
+                    f"Landlock made these paths read-only: {paths}. "
+                    "Start in a project directory, narrow the write rules or use bubblewrap."
+                )
+            session._checked_fence = True
         again_ = nous.rule(at or self._agent.spec)
         last: subprocess.CalledProcessError | None = None
         # What the last failure was and what it is owed. A turn that has not failed yet is
@@ -2361,6 +2380,16 @@ class SessionBase(ABC):
         backend that has to end its process between turns reaches for instead -- ending the
         process is not ending the conversation.
         """
+        with self._turn_guard:
+            if self._working and not self._cut and not self._agent._stopped:
+                # A turn under way ends with the conversation: cut off, so that it answers
+                # with what the agent had said rather than failing and being taken again in a
+                # new process that nothing will close. Not where the agent is stopping, which
+                # ends every turn as stopped already, nor where the turn is being cut off for
+                # a reason of its own. A pause before another try is cut short too, so that
+                # the try is not taken.
+                self._cut = "the session was closed"
+                self._waking.set()
         if self._started and not self._ended:
             self._ended = True
             self._fire(Moment.SESSION_END)

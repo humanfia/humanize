@@ -17,6 +17,8 @@ on terminals and *CI* unset or empty, it offers migration when a plan is
 available. The plan identifies earlier paths, destinations for copies and
 the action for each path. It lists the sizes of eligible paths in bytes and
 files and totals sizes for runs grouped by their source and destination.
+Empty earlier homes and empty *litellm* and *shadows* cache directories
+reserved by a fence do not trigger a notice, copy or cleanup.
 
 A yes answer authorizes copying. Each eligible copy is staged and verified
 before publication. A conflict or failed verification sets the affected path

@@ -14,10 +14,6 @@ the screen, going to another -- is a :class:`Desk`, so that a view is written ag
 not against the interface.
 """
 
-# The views are part of the interface, laid out over several files: what one borrows of the
-# interface or of its sheets is what would be a private name within one of them.
-# pyright: reportPrivateUsage=false
-
 from __future__ import annotations
 
 import asyncio
@@ -108,7 +104,7 @@ def calls(method: str, **said: Any) -> dict[str, Any]:
     Raises:
       OSError: Where the daemon was not reached or refused it, saying why.
     """
-    from hmz.tui.pick import LOCAL_DAEMON, _rpc
+    from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
 
     given = {key: value for key, value in said.items() if value is not None}
     try:

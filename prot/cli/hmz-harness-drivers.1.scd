@@ -21,9 +21,8 @@ Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 A group of declared commands (see *hmz*(1)) on harness drivers, each driving
 one coding agent CLI, the _ID_ of *-a* _ROLE_*=*_ID_*/*_MODEL_. A harness driver
 package is a directory or archive (.zip, .tar, .tar.gz, .tgz, .tar.xz) whose
-root *hmz.toml* says *type = "harness-driver"*. Packages are found in four
-places, the nearest first: *local*, _.hmz/harnessdrivers/_ of the current
-directory; *user*, the daemon's user harness drivers; *flowverse*, those
+root *hmz.toml* says *type = "harness-driver"*. Active packages are found in three
+places, nearest first: *user*, the daemon's user harness drivers; *flowverse*, those
 installed out of a flowverse; and *builtin*, those shipped in hmz. A name -- an
 _ID_ or one of a package's *aliases* -- is answered by the nearest place
 holding one; the packages a nearer place hides are listed as shadowed. An entry
@@ -38,10 +37,13 @@ form sends the current directory, whole, as the workspace.
 	reflective tools, whether its turns work in an environment, its
 	dependencies and the directory they are installed in, what it was
 	installed from, and why it does not load where it does not. Listing
-	imports each package's object on the daemon's machine, as running it
-	would.
+	attempts to load active and shadowed packages on the daemon's machine,
+	including when *install* and *remove* return the list.
 
 *install*
+	Only install trusted code. Packages with symbolic links or local
+	dependency references are refused.
+
 	Install the harness driver package _SOURCE_ names, replacing an installed
 	one of the same _ID_, after installing the Python packages its
 	*dependencies* name with *uv pip install --target* for the daemon's
@@ -57,7 +59,7 @@ form sends the current directory, whole, as the workspace.
 *remove*
 	Remove the user's installed copy of _ID_, asking first. The packages
 	installed for it stay in the cache. Refused while an epic is going, and
-	for a driver of *local* or *builtin*, which is not installed.
+	for a project source or a built-in driver.
 
 # OPTIONS
 
@@ -85,14 +87,17 @@ None.
 On the daemon's machine:
 
 _WORKSPACE/.hmz/harnessdrivers/_
-	The workspace's own harness driver packages, read where they stand.
+	Project sources. *list* reads only their manifests and lists them as
+	skipped with an install command. Run *hmz harness-drivers install* _PATH_
+	to activate a copy. Reinstall after edits. Restart processes that
+	already loaded the driver.
 
 _${XDG_DATA_HOME}/hmz/harnessdrivers/ID/_
 	A harness driver package *install* put there from a path or a URL, with
 	its *.installed.json*. One placed under
 	_${XDG_DATA_HOME}/hmz/harnessdrivers/_ by hand is found too.
 
-_${XDG_DATA_HOME}/hmz/flowverses/VERSE/harness-drivers/ID/_
+_${XDG_DATA_HOME}/hmz/flowverses/VERSE/harnessdrivers/ID/_
 	A harness driver package placed in the flowverse _VERSE_'s directory.
 
 _${XDG_CACHE_HOME}/hmz/harnessdrivers/ID/DIGEST/site/_

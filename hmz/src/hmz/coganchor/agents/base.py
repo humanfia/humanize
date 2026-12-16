@@ -109,7 +109,7 @@ KEEPING = "sessions_in_epic"
 
 def _unkept() -> bool:
     """Whether Humanize was told to keep no session of its own (:data:`KEEPING`)."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     return not settings.switch(KEEPING, otherwise=True)
 
@@ -117,6 +117,10 @@ def _unkept() -> bool:
 #: What the ways through the local LiteLLM gateway Humanize once started were called, in front
 #: of the litellm way each went through: an account made by one is refused (`_unrouted`).
 _ROUTED = "litellm-"
+
+#: Where in the machine directory each agent keeps the directory its native turns say where
+#: they projected the CLI's home to (`AgentBase._telling`).
+_TOLD = "told"
 
 
 def _unheard(agent: AgentBase, session: SessionBase | None, event: Event) -> None:
@@ -380,6 +384,18 @@ def _programs(name: str) -> list[str]:
         if directory not in never:
             held.append(str(directory))
     return held
+
+
+def _protected(
+    fence: Fence, *, supervised: bool = False
+) -> tuple[Fence, dict[str, str]]:
+    """Refuse a turn whose private stores cannot be located."""
+    try:
+        return fence.protection(supervised=supervised)
+    except OSError as why:
+        raise Unfenced(
+            f"cannot exclude Humanize's stores from the fence: {why}"
+        ) from why
 
 
 def _ready(fence: Fence) -> None:
@@ -918,7 +934,9 @@ class AgentBase(ABC):
                 "it does not enforce it natively, and fencing it from outside needs "
                 f"{needs(net=not rest.online)}"
             )
-        if (rest.keep or rest.deny) and sys.platform != "darwin":
+        if not (rest.keep or rest.deny) or sys.platform == "darwin":
+            _protected(rest)
+        else:
             # Landlock holds a carve-out only by granting what is around it, which needs
             # every directory above it listed; bubblewrap only by mounting over it, which
             # needs it there. Asked now rather than where a turn is spawned.
@@ -983,50 +1001,70 @@ class AgentBase(ABC):
             raise Unfenced(
                 f"{name} cannot be held to its permission: it is supervised on this "
                 "machine, which has no Landlock"
-                + ("" if fence.online else " ABI 4 and seccomp to cut the network")
+                + (
+                    " ABI 3"
+                    if fence.online
+                    else " ABI 4 and seccomp to cut the network"
+                )
             )
 
-    def _reached(self, anchor: AnchorConfig, fence: Fence) -> None:
-        """Refuses a target that cannot fence the commands run on it, asked once per target.
+    def _reached(
+        self, anchor: AnchorConfig, fence: Fence, *, writes: bool = False
+    ) -> dict[str, str]:
+        """Check the target can fence commands and optionally ask about requested writes.
 
-        The target's own answer, which it gives at the handshake: a Linux machine without
-        Landlock -- a kernel before 5.13 or booted without it, a container whose seccomp
-        profile refuses the calls -- or older than 6.7 where the network is to be cut, cannot,
-        nor can a Mac already inside a sandbox, and neither can one running a Humanize from
-        before fences, which says nothing. A target
-        that could is remembered for the life of this process; one that could not is asked
-        again, being a machine somebody may yet fix.
+        The target reports its own capabilities at the handshake. It needs Landlock or
+        bubblewrap on Linux, or Seatbelt on a Mac. A target running a version from
+        before fences reports no capability and is refused. Remember a positive answer
+        for the life of this process and ask again after a refusal in case the machine changed.
 
         Args:
           anchor: What reaches it.
           fence: What the agent is held to.
+          writes: Also ask which requested writes the target would withdraw.
 
         Raises:
           Unfenced: If it cannot.
           OSError: If it cannot be reached at all.
         """
         from hmz.coganchor import check
+        from hmz.coganchor.fence import bubblewrap_needs
         from hmz.coganchor.paths import hello_fences
 
         net = not fence.online
         key = (anchor.target, net)
-        if key in _FENCING:
-            return
-        if not hello_fences(check(anchor), net=net):
+        if writes:
+            # The capability is per machine. Only the target knows where
+            # this session's real workdir lies relative to its own stores.
+            from hmz.coganchor import controller
+
+            target, workspace, real = anchor.exported()
+            with contextlib.closing(controller.connect("worker")) as held:
+                answer = held.targets_check(
+                    target.describe(),
+                    exports=[{"virtual": workspace, "real": real}],
+                    token=anchor.token,
+                    fence={"rules": fence.drawn, "online": fence.online},
+                )
+        elif key in _FENCING:
+            return {}
+        else:
+            answer = check(anchor)
+        if not hello_fences(answer, net=net):
             raise Unfenced(
                 f"{self._id}: {anchor.target} cannot fence the commands the agent runs "
-                "there: it needs Seatbelt on a Mac, or Landlock (Linux 5.13 or later, not "
+                "there: it needs Seatbelt on a Mac, or Landlock (Linux 6.2 or later, not "
                 "refused by a container's seccomp profile)"
                 + (
                     ", at ABI 4 (Linux 6.7) with seccomp, to cut the network"
                     if net
                     else ""
                 )
-                + ", or a bubblewrap that starts there"
-                + (" with a network namespace of its own" if net else "")
-                + "; grant the agent everything, or run it where it can be fenced"
+                + f", or {bubblewrap_needs(net=net)}. You can grant the agent "
+                "everything, or run it where it can be fenced"
             )
         _FENCING.add(key)
+        return answer.get("readonly", {})
 
     def natively(self, fence: Fence) -> Fence:
         """What is left of a fence once this agent's CLI has enforced its own part of it.
@@ -1093,18 +1131,32 @@ class AgentBase(ABC):
         """
         return fence
 
+    def _readonly(self) -> dict[str, str]:
+        """Requested writes lost to Landlock, with the store behind each."""
+        fence = self._config.fence
+        if fence is None or fence.open or not fence.requested:
+            return {}
+        anchor = self.anchor
+        if anchor is None:
+            return _protected(self.natively(fence))[1]
+        withdrawn = self._reached(anchor, fence, writes=True)
+        if not anchor.native:
+            withdrawn.update(_protected(fence, supervised=True)[1])
+        return withdrawn
+
     def fenced(self) -> Fence | None:
         """The whole of what this agent's processes may reach, or None for no fence at all.
 
         :attr:`AgentConfig.fence <hmz.coganchor.agents.config.AgentConfig.fence>`, widened by
         what the agent itself needs whatever the rules are: the CLI's own state and home to
-        write, the directory its sessions are kept in, the account's directory and the hosts
+        write, the directory its sessions are kept in, the account's credential files and the hosts
         its model and sign-in are at -- read off the account it is on now, which a step down
         its chain changes -- and the skills it is given, to read. On a Mac, the login keychain
         to write besides, which is where a CLI there keeps its sign-in. With the scratch directory
         its processes are given as their temporary directory. Not Humanize's own home nor its
         cache: its settings, every account's credentials and its record of mirrors are no
-        agent's to write.
+        agent's to write. Nor the virtual homes its processes are started in: each process is
+        let into its own alone, where :meth:`spawned` starts it.
 
         This is what a driver that enforces a fence natively builds its sandbox from, and what
         is left of it once :meth:`natively` has taken its part is what :meth:`spawned` puts
@@ -1122,24 +1174,20 @@ class AgentBase(ABC):
 
         from hmz.coganchor import backends, homes, providers, statepaths
 
+        # A native sandbox explicitly chosen in place of our fence stays native.
+        outside = not self.natively(fence).open
         environ = self._environ()
         profile = backends.named(self.backend)
         writes: list[str | os.PathLike[str]] = [
             os.path.expanduser(one)  # noqa: PTH111 -- a string, as a fence holds it
             for one in statepaths.profile_for(self.backend).state_paths
         ]
-        # Its own backend's directory of the sessions kept, not every agent's.
-        if (keeps := self.keeps) is not None:
-            writes.append(keeps / (profile.name if profile else self.backend))
         hosts: tuple[str, ...] = ()
         if profile is not None:
             # Only for a backend that has a home: one whose home is not known -- a CLI somebody
             # added -- would otherwise be read as the whole of the user's own.
             if profile.home_dir or profile.home_var:
                 writes.append(profile.directory(environ))
-            # And the virtual homes it is started in instead, for a CLI that is.
-            if homes.virtual(profile) is not None:
-                writes.append(self._homing())
             # Wherever else it keeps its sign-in, which a token refreshed mid-turn is written
             # back to: Claude's `~/.config/anthropic` beside its home, among them. Not one
             # under a root already written: a path named outright is one the fence will not
@@ -1156,8 +1204,31 @@ class AgentBase(ABC):
             hosts = backends.reachable(
                 profile, providers.composed(self.provider, profile)
             )
-        if (provider := self.provider) is not None:
-            writes.append(providers.at(provider))
+        reads = [one.at for one in self._loads]
+        stage = ""
+        # A native turn has its own sessions and projected credentials on the
+        # target. Never rebase a local store grant under that machine's home.
+        anchor = self._anchor or getattr(self._config.machine, "anchor", None)
+        if anchor is None or not anchor.native:
+            # What is written for its CLI to load, to read, and what a runtime of it unpacks to
+            # load, to write: in its own directory, which no other agent's fence reaches.
+            reads.append(self.given())
+            writes.append(self.unpacked())
+            # And the copies of its credentials a supervisor answers its CLI's reads with: one
+            # it may write, as its scratch is, since the supervisor makes a copy only where the
+            # agent may, and holds the directory open from before the agent starts.
+            staged = self._homing() / homes.STAGED
+            writes.append(staged)
+            stage = str(staged)
+            if (keeps := self.keeps) is not None:
+                writes.append(keeps / (profile.name if profile else self.backend))
+            if (provider := self.provider) is not None:
+                try:
+                    reading, writing = providers.grants(provider)
+                except OSError as why:
+                    raise Unfenced(f"cannot fence the selected sign-in: {why}") from why
+                reads.extend(reading)
+                writes.extend(writing)
         if sys.platform == "darwin":
             # Where a CLI on a Mac keeps its sign-in rather than in a file of its own: Claude
             # Code's is an item of the login keychain, and a token refreshed there is written
@@ -1171,14 +1242,18 @@ class AgentBase(ABC):
                     self._scratch = tempfile.mkdtemp(prefix="hmz.")
                     self._sweeping.append(weakref.finalize(self, _swept, self._scratch))
                 tmp = self._scratch
-        return replace(
+        fence = replace(
             fence.granting(
-                read=[one.at for one in self._loads],
+                read=reads,
                 write=writes,
                 hosts=hosts,
             ),
             tmp=tmp,
+            stage=stage,
         )
+        if outside and (anchor is None or not anchor.native):
+            fence, _ = _protected(fence, supervised=self._config.machine is not None)
+        return fence
 
     def _thinks(self, effort: str) -> None:
         """Refuses a rung this backend has no word for, wherever the rung arrives.
@@ -1833,18 +1908,18 @@ class AgentBase(ABC):
         """Where each native turn says where it projected the CLI's home to, for as long as it runs.
 
         Returns:
-          A directory of this agent's own that only this user may enter, taken away with the
-          agent.
+          A directory of this agent's own in `told/` of the machine directory, that only this
+          user may enter, taken away with the agent.
         """
         import shutil
-        import tempfile
-        from pathlib import Path
+
+        from hmz.places import machine, scratch
 
         with self._holding:
             if self._told is None:
-                made = tempfile.mkdtemp(prefix="hmz.")
+                made = scratch(machine() / _TOLD)
                 weakref.finalize(self, shutil.rmtree, made, ignore_errors=True)
-                self._told = Path(made)
+                self._told = made
             return self._told
 
     def virtual(
@@ -1944,21 +2019,55 @@ class AgentBase(ABC):
             writable=_within(fence, write=True),
         )
 
+    def given(self) -> Path:
+        """A directory of this agent's own for what is written for its CLI to load.
+
+        An extension, a configuration: what a driver writes for a process of the CLI to read
+        and no program of the agent's to change. Beside this agent's virtual homes, where no
+        fence reaches: its own lets it be read (:meth:`fenced`), and no other agent's reaches
+        it at all. Read, and never written: a driver writes in it again while the agent runs
+        -- an extension as each process starts, skills as each turn does -- which a link put
+        there by a program of the agent's would lead wherever it pointed.
+
+        Returns:
+          It, made with this agent's directory of homes and taken away with it.
+        """
+        from hmz.coganchor import homes
+
+        return self._homing() / homes.GIVEN
+
+    def unpacked(self) -> Path:
+        """A directory of this agent's own for what a runtime of its CLI unpacks to load.
+
+        Beside :meth:`given`, and let be written by every process of this agent's alone: a
+        runtime that copies a native module out of itself before loading it loads only a
+        copy this agent made.
+
+        Returns:
+          It, made with this agent's directory of homes and taken away with it.
+        """
+        from hmz.coganchor import homes
+
+        return self._homing() / homes.UNPACKED
+
     def _homing(self) -> Path:
-        """Where this agent's virtual homes are built: a directory of its own, only this user's.
+        """Where this agent's virtual homes are built: a directory of its own, in no fence.
+
+        In the machine directory, which no fence reaches but for what it grants there
+        (:func:`hmz.coganchor.homes.homing`): a process of this agent is let into the one home
+        in it that it is started in (:meth:`spawned`), and into nothing else of it.
 
         Returns:
           It, made the first time it is asked for and taken away with the agent -- every home
           still in it with it, for a process nobody was left to drop the home of.
         """
-        import tempfile
-        from pathlib import Path
+        from hmz.coganchor import homes
 
         with self._holding:
             if self._homes is None:
-                made = os.path.realpath(tempfile.mkdtemp(prefix="hmz."))
-                self._sweeping.append(weakref.finalize(self, _swept, made))
-                self._homes = Path(made)
+                made, unmade = homes.homing()
+                self._sweeping.append(weakref.finalize(self, unmade))
+                self._homes = made
             return self._homes
 
     def _keeping_swaps(self) -> tuple[tuple[str, str], ...]:
@@ -2076,8 +2185,9 @@ class AgentBase(ABC):
             or "" for the workspace itself. An anchored turn is told there rather than put
             there: the agent is started in this machine's mirror of that directory, which is
             the anchor's to work out.
-          home: The virtual home the process is started in (:meth:`homed`), whose paths a
-            supervisor answers as it answers the real home's; None for the user's own.
+          home: The virtual home the process is started in (:meth:`homed`), which its fence
+            lets it write, and whose paths a supervisor answers as it answers the real home's;
+            None for the user's own.
           virtual: What the virtual home is made of, for a CLI under a harness on another
             machine, whose anchor builds it there around the CLI (:meth:`virtual`); None for
             every skill this agent was given and nothing merged.
@@ -2093,6 +2203,10 @@ class AgentBase(ABC):
             machine cannot fence the commands run on it.
         """
         fence = self.fenced()
+        if fence is not None and home is not None:
+            # Its own virtual home, and none of the agent's others: not one another of its
+            # processes runs in, nor one being built for the next.
+            fence = fence.granting(write=[home.at])
         if fence is not None and self._config.machine is not None:
             # Held by the anchor rather than around it, on both machines: see `_abroad`.
             return self._calling(self._wrapped(argv, cwd, fence, home, virtual))
@@ -2270,8 +2384,9 @@ class AgentBase(ABC):
         there.
 
         Under a harness on another machine it is the CLI's virtual home, which the anchor
-        supervising the CLI there builds around it, with the flow's skills carried there by the
-        coganchor controller, and what the driver manages merged into it.
+        supervising the CLI there builds around it, with links to the flow's skills at the paths
+        this machine has them (which must be readable there), and what the driver manages merged
+        into it.
 
         The flow's own callbacks are none of these: the cog of a turn that takes them puts what
         reaches them first on the turn's PATH, wherever it runs it (:meth:`spawned`).

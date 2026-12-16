@@ -238,7 +238,7 @@ async def test_it_stops_before_the_tokens_run_out() -> None:
     coder = fakes.FakeAgentDriver(output_tokens=400)
 
     said = await fakes.run_fake(
-        "capped", "add a coupon", agents={"coder": coder}, budget=Budget(output_tokens=1000)
+        "@local/capped", "add a coupon", agents={"coder": coder}, budget=Budget(output_tokens=1000)
     )
 
     assert said == "0 turns cut off, 800 output tokens written"
@@ -249,7 +249,7 @@ async def test_a_spent_epic_budget_ends_the_flow() -> None:
 
     with pytest.raises(OutputTokensExceeded):
         await fakes.run_fake(
-            "capped",
+            "@local/capped",
             "add a coupon",
             agents={"coder": coder},
             budget=Budget(output_tokens=1000, graceful=False),

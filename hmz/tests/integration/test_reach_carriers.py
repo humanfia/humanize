@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz import where
 from hmz.coganchor.transport import Road, Target
 from hmz.reach import (
     ProcessPipe,
@@ -89,6 +90,36 @@ def test_a_unix_route_names_a_socket_by_its_path(unix_echo: Path) -> None:
     assert trusted(pipe)
     assert round_trip(pipe) == b"hello, daemon"
     pipe.close()
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["unix-path", "unix"])
+def test_a_unix_route_to_a_listener_of_another_user_is_refused_at_once(
+    unix_echo: Path, monkeypatch: pytest.MonkeyPatch, named: bool
+) -> None:
+    def another(_: socket.socket) -> int:
+        return os.getuid() + 1
+
+    # What listens there is told to be another user's, as the system would say of one put
+    # where this user's own daemon was looked for: refused, never taken for a daemon that is
+    # absent, waited for and started.
+    monkeypatch.setattr(where, "peer", another)
+    at = unix_echo.parent
+    monkeypatch.setattr(where, "at", lambda: at)
+    listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listening.bind(str(at / where.SOCKET))
+    listening.listen()
+    started: list[None] = []
+    try:
+        with pytest.raises(where.NotOurs, match="is another user's"):
+            dial(
+                f"unix:{unix_echo}" if named else "unix:",
+                start=lambda: started.append(None),
+                timeout=2.0,
+            )
+    finally:
+        listening.close()
+        (at / where.SOCKET).unlink()
+    assert not started
 
 
 @pytest.mark.parametrize("shell", [None, "tcsh"], ids=["sh", "tcsh"])

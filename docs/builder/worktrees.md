@@ -41,7 +41,7 @@ The examples below use `workspace = envs["workspace"]` and `coder = agents["code
 tree = await workspace.derive_worktree()
 ```
 
-This adds a git worktree to the repository and returns an environment at the new path. Use this when several agents work on the same repository at once and must not touch each other's files. See [Fan out agents across git worktrees](/tutorials/parallel-worktrees) for a full example.
+This adds a git worktree to the repository and returns an environment at the new path. Git's hooks and file system monitor are turned off while the worktree is added. Use this when several agents work on the same repository at once and must not touch each other's files. See [Fan out agents across git worktrees](/tutorials/parallel-worktrees) for a full example.
 
 | Argument | Default | Meaning |
 | --- | --- | --- |

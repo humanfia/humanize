@@ -13,7 +13,7 @@ hmz\.flows\.Face\.html
 # What a killed command had written by then, set by the runtime and read by it outside
 # hmz.flows; a flow that catches the timeout may read it too, so it stays public.
 hmz\.flows\.EnvCommandTimeout\.(stdout|stderr)
-# ReflectiveTool is hmz.coganchor.faking's, whose drivers call these two to offer an
+# ReflectiveTool is hmz.model.reflective's, whose drivers call these two to offer an
 # mcp-mode tool and answer a call of it; hmz.flows only re-exports the class.
 hmz\.flows\.ReflectiveTool\.(schema|called)
 # The modules `hmz.flows` gathers its names from. A flow imports from `hmz.flows` alone, which

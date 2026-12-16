@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hmz import atomic, cache, config, data, former_homes, state, where
+from hmz import atomic, where
+from hmz.places import cache, config, data, former_homes, state
 
 from .files import children, directory, inspect_tree, lines, names, remove
 
@@ -410,6 +411,19 @@ def _home_items(
             yield Item(source=source, action=Action.KEEP, reason=reason)
 
 
+def _legacy_present(path: Path) -> bool:
+    """Ignore empty mount points reserved by a fence. Keep links and unreadable sources."""
+    if not os.path.lexists(path):
+        return False
+    with (
+        contextlib.suppress(OSError),
+        directory(path.parent.resolve() / path.name) as fd,
+        os.scandir(fd) as entries,
+    ):
+        return next(entries, None) is not None
+    return True
+
+
 def _candidates() -> Iterator[Item]:
     home = Path.home().resolve()
     configured, stored, kept = config().resolve(), data().resolve(), state().resolve()
@@ -420,7 +434,7 @@ def _candidates() -> Iterator[Item]:
         action=Action.SETTINGS,
     )
     for old in _homes():
-        if os.path.lexists(old):
+        if _legacy_present(old):
             yield from _home_items(
                 old, home / ".hmz", configured, stored, kept, current
             )
@@ -430,18 +444,20 @@ def _candidates() -> Iterator[Item]:
     elif any(_overlaps(former_cache, now) for now in current):
         yield Item(source=former_cache, action=Action.KEEP, reason=Reason.OVERLAP)
     else:
-        yield Item(
-            source=former_cache / "litellm",
-            target=kept / "litellm",
-            action=Action.COPY,
-            prune=former_cache,
-        )
-        yield Item(
-            source=former_cache / "shadows",
-            action=Action.CLEAN,
-            reason=Reason.SHADOWS,
-            prune=former_cache,
-        )
+        if _legacy_present(former_cache / "litellm"):
+            yield Item(
+                source=former_cache / "litellm",
+                target=kept / "litellm",
+                action=Action.COPY,
+                prune=former_cache,
+            )
+        if _legacy_present(former_cache / "shadows"):
+            yield Item(
+                source=former_cache / "shadows",
+                action=Action.CLEAN,
+                reason=Reason.SHADOWS,
+                prune=former_cache,
+            )
     yield from _desk_items(home)
     yield from _unit_items()
     for one in where.legacy_folderless():
@@ -456,7 +472,7 @@ def _skip(one: Item, reason: Reason) -> None:
 
 
 def _settings(source: Path) -> str:
-    from hmz.coganchor.settings import from_yaml
+    from hmz.settings import from_yaml
 
     with lines(source) as reading:
         return from_yaml("".join(reading))
@@ -803,7 +819,7 @@ def _needs_check(record: Record | None, homes: tuple[Path, ...]) -> bool:
         record.phase is Phase.PENDING
         and not record.found
         and any(
-            home not in record.checked_homes and os.path.lexists(home) for home in homes
+            home not in record.checked_homes and _legacy_present(home) for home in homes
         )
     )
 
