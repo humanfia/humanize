@@ -97,6 +97,7 @@ from .lines import (
     alone,
     foreign,
     going,
+    guard,
     hold,
     liveness,
     outlay,
@@ -434,7 +435,7 @@ class Epic:
         A new one is made whole beside the others before it is put among them: in a directory
         of its own that nothing lists, its lock held and what it began as written and synced,
         then moved into place. So an epic is never there half made, and one picking another
-        up is either there, saying so, or not at all.
+        up is either there, saying so and claiming it, or not at all.
 
         Args:
           flow: The flow being run, as it was named; "" for a chat, which has none.
@@ -450,9 +451,9 @@ class Epic:
           budget: What the run may spend, as JSON, or None.
           resumable: Whether the flow says it can be picked up again, which is what makes
             the journal it keeps something to run it on rather than something to read.
-          taken: The epic this run picks up, as :func:`taking` found it while it is held --
-            its journal, copied into this one for the run to go on from, and what its line
-            spent -- or None for a run starting from nothing.
+          taken: The epic this run picks up, as :func:`taking` found it -- its journal,
+            copied into this one for the run to go on from, and what its line spent -- made
+            while :func:`taking` holds it, or None for a run starting from nothing.
           profile_flow: Whether to sample the flow's own Python while the run goes, from the
             thread and the task this is opened on -- which is the flow's -- so that what it
             did between and around the turns is in the run's trace beside them.
@@ -597,15 +598,17 @@ class Epic:
         """Makes a new epic whole where nothing lists it, and puts it in place.
 
         Its lock held, the journal it goes on from, its `began` and -- for a flow's -- what it
-        has spent so far, which is nothing, written and synced; the epic it picks up claimed;
-        then it is moved in among the others, the directory that holds them synced in turn.
-        An epic in place has said from its first line on what it spent, and one picking
-        another up has claimed it, so that nothing else can.
+        has spent so far, which is nothing, written and synced; then it is moved in among the
+        others, the directory that holds them synced in turn; then the epic it picks up is
+        claimed. An epic in place has said from its first line on what it spent, and which
+        epic it picks up -- which no other may pick up then -- whether or not its claim was
+        made before a crash.
 
         Raises:
-          Uncarried: Where it picks one up that another claimed first, or it cannot hold its
+          Uncarried: Where it picks one up that was claimed meanwhile, or it cannot hold its
             lock, which an epic going on from another must.
-          OSError: Where it cannot be made, which leaves nothing of it.
+          OSError: Where it cannot be made, or the epic it picks up cannot be claimed, which
+            leaves nothing of it.
         """
         from .lines import staged
 
@@ -625,6 +628,27 @@ class Epic:
                     writing.write(taken.journal)
                     writing.flush()
                     os.fsync(writing.fileno())
+            elif record == JOURNAL and began.get("resumable"):
+                # Its journal from the first, saving nothing yet: so that one that is not
+                # there is progress that cannot be read, never progress none was saved of.
+                with (at / RESUME).open("xb") as writing:
+                    writing.write(
+                        json.dumps(HEADER, separators=(",", ":")).encode() + b"\n"
+                    )
+                    writing.flush()
+                    os.fsync(writing.fileno())
+            if record == JOURNAL and self._held is not None:
+                # Which file its lock is: a copy of the epic put where it was holds another,
+                # which nothing holds, and says nothing of whether this run goes. Where that
+                # cannot be told, it is an epic whose lock could not be held.
+                try:
+                    began = {**began, "held": guard(self._held)}
+                except OSError:
+                    os.close(self._held)
+                    self._held = None
+                    (at / HELD).unlink(missing_ok=True)
+                    if taken is not None:
+                        _unholdable(taken)
             self.write("began", **began)
             if record == JOURNAL:
                 # Nothing spent, said as it begins: a record that says nothing of what it
@@ -632,23 +656,36 @@ class Epic:
                 self.write("spending", cost=0.0, output_tokens=0, seconds=0.0)
             synced(at / record)
             synced(at)
-            if taken is not None:
-                taken.claim(name)
             at.rename(kept / name)
+            self._at = kept / name
+            if taken is not None:
+                # In place for good before the claim: its name lasts a crash once the
+                # directory holding it is synced, so that no claim names an epic a crash
+                # took away.
+                synced(kept)
+                taken.claim(name)
+            else:
+                try:
+                    synced(kept)
+                except OSError:
+                    log.warning(
+                        "%s may not last a crash: %s cannot be synced", name, kept
+                    )
         except BaseException:
+            if self._at == kept / name and (taken is None or taken.unclaimed(name)):
+                # In place, claiming nothing, and not to go on: taken out of place again,
+                # where nothing lists it, before anything ran in it. One whose claim was
+                # made, or may have been, stays: the epic going on from the one it picks up.
+                try:
+                    self._at.rename(at)
+                    self._at = at
+                except OSError:
+                    log.warning("%s could not be taken out of place again", name)
             if self._held is not None:
                 os.close(self._held)
                 self._held = None
             shutil.rmtree(staging, ignore_errors=True)
             raise
-        # In place, and the epic it picks up claimed: made, whatever follows. Its name lasts
-        # a crash once the directory holding it is synced; one a crash took away is a claim
-        # naming an epic that is not there, which says so.
-        self._at = kept / name
-        try:
-            synced(kept)
-        except OSError:
-            log.warning("%s may not last a crash: %s cannot be synced", name, kept)
         with contextlib.suppress(OSError):
             staging.rmdir()
 

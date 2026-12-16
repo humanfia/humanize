@@ -135,7 +135,7 @@ Humanize writes state changes to `resume.jsonl` in the epic's directory, with on
 
 ![The journal of the first epic printed with cat: a call line, a session line, and a set line for each write of session and done](/shots/builder-resumable-journal.svg)
 
-A resumed epic starts with a compacted copy of the journal and appends to it. The original journal is never modified. An epic is resumed once: the epic that resumes it claims it first, so a second resume fails with `<epic> cannot be resumed: it was picked up already by <epic>; the newest epic of its line is <epic>`. Resume the newest epic of the line instead. See [Files on disk](/reference/files).
+A resumed epic starts with a compacted copy of the journal and appends to it. The original journal is never modified. An epic is resumed once: a resume checks it and puts the new epic in place under a lock, so a second resume fails with `<epic> cannot be resumed: it was picked up already by <epic>; the newest epic of its line is <epic>`. Resume the newest epic of the line instead. See [Files on disk](/reference/files).
 
 ## Resume subflows
 

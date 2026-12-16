@@ -91,13 +91,14 @@ When `/resume` or `Resume epic` cannot run, it shows one of these messages:
 | `<epic> has no saved state to resume: enter a task to start the flow from the beginning` | The run ended before saving state. |
 | `<epic> cannot be resumed here: <why>` | An imported epic whose folder or commit is not on this machine. |
 | `<epic> cannot be resumed: it was picked up already by <epic>; the newest epic of its line is <epic>` | An epic resumed it already. Resume the newest epic of its line. |
-| `<epic> cannot be resumed: it was picked up already by <epic>, which is not here: once nothing is making it, take away <path> to pick it up again` | The epic that claimed it was never put in place, or was deleted. Once nothing is making that epic, delete the `.taken` file the message names. |
+| `<epic> cannot be resumed: it was picked up already by <epic>, which is not here: take away <path> to pick it up again` | The epic that resumed it was deleted. Delete the `.taken` file the message names to resume it again. |
 | `<epic> cannot be resumed: it was picked up already by <epic>, <epic>: its line forks there` | More than one epic goes on from it, as when an epic resumed elsewhere was imported. Resume the newest epic of one of those lines instead. |
 | `<epic> cannot be resumed: it is still going` | Its run is still going, here or in another process. |
 | `<epic> cannot be resumed: nothing can tell whether it is still going` | Its lock cannot be read, as on a file system that does not carry locks, and its record does not say it ended. |
 | `<epic> cannot be resumed: whether another epic picked it up cannot be told: <path> cannot be read; repair it, or remove it where it is no epic` | An entry among the epics of this folder cannot be read, and it may be the epic that resumed this one. |
 | `<epic> cannot be resumed: whether it was picked up cannot be told: its claim, <path>, cannot be read (<why>)` | The file that names the epic that resumed it cannot be read. |
 | `<epic> cannot be resumed: its saved progress cannot be read whole (<why>)` | Its journal is damaged. |
+| `<epic> cannot be resumed: its saved progress cannot be read: resume.jsonl is not there` | Its journal is missing, so what it saved is not known. |
 | `<epic> cannot be resumed: what it saved of its progress could not all be written down` | Its run could not write its journal, as on a full disk. |
 | `<epic> cannot be resumed: its line is not one: <why>` | Its record says it goes on from itself, from an epic of another folder, or from no epic it could. |
 | `<epic> cannot be resumed: its line has spent <money> of cost=<cost> already; raise budget.cost to go on` | The epics of its line spent the whole cost limit. |

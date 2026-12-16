@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -220,8 +221,10 @@ def _ran(workspace: Path, cost: float | None = None, **given: Any) -> Epic:
 
 def _picks_up(workspace: Path, source: Epic, cost: float | None = None) -> Epic:
     """An epic picking `source` up, as a run's would, which spent `cost` and is over."""
-    took = epic.taking(source.path, workspace)
-    with Epic("f", "t", workspace, resumable=True, taken=took) as made:
+    with (
+        epic.taking(source.path, workspace) as took,
+        Epic("f", "t", workspace, resumable=True, taken=took) as made,
+    ):
         if cost is not None:
             made.write("usage", cost=cost, output_tokens=1, seconds=1.0)
     return made
@@ -289,7 +292,8 @@ def test_a_run_killed_is_counted_to_what_it_had_spent_as_its_last_turn_ended(
     killed.journal.write_text("".join(json.dumps(one) + "\n" for one in lines))
 
     assert epic.outlay(killed.path) == 4.0
-    assert epic.taking(killed.path, workspace).spent == 4.0
+    with epic.taking(killed.path, workspace) as took:
+        assert took.spent == 4.0
     # What a record goes on to say past its last line is no figure of it yet.
     with killed.journal.open("a") as torn:
         torn.write('{"event": "spending", "cost": 9')
@@ -304,7 +308,7 @@ def test_an_epic_whose_journal_was_put_aside_is_not_picked_up(workspace: Path) -
         _picks_up(workspace, lost)
 
 
-def test_a_pick_up_cut_short_once_it_claimed_its_epic_leaves_that_one_claimed(
+def test_a_pick_up_cut_short_on_either_side_of_its_epic_put_in_place_leaves_none(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = _ran(workspace)
@@ -312,19 +316,83 @@ def test_a_pick_up_cut_short_once_it_claimed_its_epic_leaves_that_one_claimed(
     def cut(self: Path, target: Path) -> Path:
         raise OSError(5, "Input/output error")
 
+    def unclaimed(epic_: Path, name: str) -> bool:
+        raise OSError(28, "No space left on device")
+
+    for where, what, why in (
+        (Path, "rename", cut),
+        (epic.lines, "claims", unclaimed),
+    ):
+        with monkeypatch.context() as patched:
+            patched.setattr(where, what, why)
+            with pytest.raises(epic.Uncarried, match="could not be made"):
+                _picks_up(workspace, first)
+        # Nothing of the new epic is left, nor any claim: the first is there to pick up.
+        assert [
+            one.name for one in epic.under(workspace).iterdir() if one.is_dir()
+        ] == [first.path.name]
+        assert not (first.path / epic.lines.TAKEN).exists()
+        assert epic.picks_up(first.path)
+    second = _picks_up(workspace, first)
+    assert (first.path / epic.lines.TAKEN).read_text() == f"{second.path.name}\n"
+
+
+def test_a_pick_up_whose_claim_was_made_keeps_its_epic_and_one_not_in_place_claims_none(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _ran(workspace)
+    claims = epic.lines.claims
+
+    def made_then_cut(source: Path, name: str) -> bool:
+        claims(source, name)
+        raise OSError(5, "Input/output error")
+
+    # The claim made, and what follows it cut short: the epic it names stays in place.
     with monkeypatch.context() as patched:
-        patched.setattr(Path, "rename", cut)
+        patched.setattr(epic.lines, "claims", made_then_cut)
         with pytest.raises(epic.Uncarried, match="could not be made"):
             _picks_up(workspace, first)
-    claimed = (first.path / epic.lines.TAKEN).read_text().strip()
-
-    # Nothing of the new epic is left, and nothing picks the first up while its claim
-    # stands: what to do about it is said.
-    assert [one.name for one in epic.under(workspace).iterdir()] == [first.path.name]
-    with pytest.raises(epic.Uncarried, match=f"by {claimed}, which is not here"):
+    (second,) = (
+        one
+        for one in epic.under(workspace).iterdir()
+        if one.name[0] != "." and one != first.path
+    )
+    assert (first.path / epic.lines.TAKEN).read_text() == f"{second.name}\n"
+    with pytest.raises(epic.Uncarried, match=f"picked up already by {second.name}"):
         _picks_up(workspace, first)
-    (first.path / epic.lines.TAKEN).unlink()
-    assert epic.picks_up(first.path)
+
+    # An epic whose place cannot be made to last a crash claims nothing, and is not kept.
+    synced = epic.synced
+    third = _ran(workspace)
+
+    def unlasting(at: Path) -> None:
+        if at == epic.under(workspace):
+            raise OSError(5, "Input/output error")
+        synced(at)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(epic, "synced", unlasting)
+        with pytest.raises(epic.Uncarried, match="could not be made"):
+            _picks_up(workspace, third)
+    assert not (third.path / epic.lines.TAKEN).exists()
+    assert epic.picks_up(third.path)
+
+
+def test_an_epic_is_known_unclaimed_only_where_no_claim_or_anothers_is_there(
+    workspace: Path,
+) -> None:
+    first = _ran(workspace)
+    claim = first.path / epic.lines.TAKEN
+    assert epic.lines.unclaimed(first.path, "b")
+    for said, unclaimed in (
+        ("a\n", True),
+        ("b\n", False),
+        ("b", False),
+        ("", False),
+        ("a\x00\n", False),
+    ):
+        claim.write_text(said)
+        assert epic.lines.unclaimed(first.path, "b") is unclaimed, said
 
 
 def test_whether_an_epic_beside_it_picked_it_up_must_be_told(workspace: Path) -> None:
@@ -367,6 +435,64 @@ def test_a_run_that_saved_no_progress_is_not_picked_up(workspace: Path) -> None:
     with pytest.raises(epic.lines.Unsaved, match="no saved progress"):
         _picks_up(workspace, nothing)
     assert not epic.picks_up(nothing.path)
+
+
+def test_a_journal_that_is_not_there_is_progress_not_known_never_none_saved(
+    workspace: Path,
+) -> None:
+    with Epic("f", "t", workspace, resumable=True) as nothing:
+        pass
+    # Kept from the first, saving nothing yet.
+    assert (nothing.path / RESUME).is_file()
+    with pytest.raises(epic.lines.Unsaved):
+        epic.lines.checked(nothing.path)
+
+    lost = _ran(workspace)
+    lost.resume.unlink()
+    # Whatever it saved is not known: never a run that may start afresh.
+    with pytest.raises(epic.Uncarried, match="is not there") as refused:
+        epic.lines.checked(lost.path)
+    assert not isinstance(refused.value, epic.lines.Unsaved)
+
+    # A flow that keeps no journal saved nothing.
+    with Epic("f", "t", workspace) as plain:
+        pass
+    assert not (plain.path / RESUME).exists()
+    with pytest.raises(epic.lines.Unsaved):
+        epic.lines.checked(plain.path)
+
+    # One emptied has lost what it held, as one not there has.
+    lost.resume.write_bytes(b"")
+    with pytest.raises(epic.Uncarried, match="holds no line") as refused:
+        epic.lines.checked(lost.path)
+    assert not isinstance(refused.value, epic.lines.Unsaved)
+
+
+def test_saved_nothing_is_said_only_where_nothing_else_stands_in_the_way(
+    workspace: Path,
+) -> None:
+    with Epic("f", "t", workspace, resumable=True) as going:
+        # Going, and saved nothing yet: going is what stands in its way.
+        with pytest.raises(epic.Uncarried, match="still going") as refused:
+            epic.lines.checked(going.path)
+        assert not isinstance(refused.value, epic.lines.Unsaved)
+    # A record that says not whether its flow keeps a journal, or that it began twice,
+    # cannot be read.
+    began, *rest = _lines(going.journal)
+    _journal(going.journal, began | {"resumable": None}, *rest)
+    with pytest.raises(epic.lines.Unreadable):
+        epic.lines.checked(going.path)
+    _journal(going.journal, began, *rest, began)
+    with pytest.raises(epic.lines.Unreadable):
+        epic.lines.checked(going.path)
+    # Nor is one older picked up in place of one that says not plainly whether it can be,
+    # whatever it saved.
+    _journal(going.journal, began | {"resumable": None}, *rest)
+    older = _kept(workspace, "1", "f")
+    assert older.name < going.path.name
+    for saved in (SAVED, SAVED[:1]):
+        _journal(going.resume, *saved)
+        assert epic.resumed("f", workspace) == going.path
 
 
 ASSISTANT = Drove("assistant", "claude", "haiku", "low", "", "NeiKos496")
@@ -1218,8 +1344,8 @@ def _kept(
         },
         *([{"event": "ended", "how": "stopped"}] if ended else []),
     )
-    if call:
-        _journal(at / RESUME, *SAVED)
+    # A journal holding no call, as a run that saved nothing leaves it.
+    _journal(at / RESUME, *(SAVED if call else SAVED[:1]))
     return at
 
 
@@ -1281,6 +1407,81 @@ def test_a_run_still_going_cannot_be_picked_up(workspace: Path) -> None:
             epic.lines.checked(going.path)
 
     assert epic.picks_up(going.path) is True
+
+
+def test_a_copy_of_an_epic_made_while_it_ran_is_not_known_to_have_stopped(
+    workspace: Path, tmp_path: Path
+) -> None:
+    with Epic("f", "t", workspace, resumable=True) as going:
+        _journal(going.resume, *SAVED)
+        # Copied whole while it runs, and the copy put where it was: its lock is a file of
+        # its own that nothing holds, while the run goes on holding the one it began with.
+        shutil.copytree(going.path, tmp_path / "copy")
+        going.path.rename(tmp_path / "away")
+        (tmp_path / "copy").rename(going.path)
+
+        assert epic.liveness(going.path) is Liveness.UNKNOWN
+        assert epic.going(going.path)
+        with pytest.raises(epic.Uncarried, match="nothing can tell whether it is"):
+            epic.lines.checked(going.path)
+
+    # Its run wrote its end where its epic is: stopped, as it says.
+    assert epic.liveness(going.path) is Liveness.STOPPED
+
+
+def test_a_lock_is_the_one_an_epic_began_with_only_where_its_record_says_which(
+    workspace: Path,
+) -> None:
+    def unfinished(held: object) -> Path:
+        """An epic whose process went without its end, its lock free, saying `held`."""
+        at = (
+            epic.under(workspace)
+            / f"20260101T00000{len(list(epic.under(workspace).glob('2*')))}.000Z-abcdef"
+        )
+        at.mkdir(parents=True)
+        lock = os.open(at / HELD, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            said = epic.lines.guard(lock) if held == "itself" else held
+        finally:
+            os.close(lock)
+        began = {"event": "began", "flow": "f", "resumable": True, "workspace": "w"}
+        _journal(at / JOURNAL, began if held is None else began | {"held": said})
+        return at
+
+    assert epic.liveness(unfinished("itself")) is Liveness.STOPPED
+    # Written before epics said which file their lock is: as its lock says.
+    assert epic.liveness(unfinished(None)) is Liveness.STOPPED
+    # Another file than the one it says, even of the same inode number, or not said at all.
+    lock = unfinished("itself")
+    began = _lines(lock / JOURNAL)[0]
+    began["held"]["handle"] = "1:00"
+    _journal(lock / JOURNAL, began)
+    assert epic.liveness(lock) is Liveness.UNKNOWN
+    assert epic.liveness(unfinished("bad")) is Liveness.UNKNOWN
+    assert epic.liveness(unfinished({"handle": "1:00"})) is Liveness.UNKNOWN
+    lock = unfinished("itself")
+    began = _lines(lock / JOURNAL)[0]
+    began["held"]["handle"] = ""
+    _journal(lock / JOURNAL, began)
+    assert epic.liveness(lock) is Liveness.UNKNOWN
+
+
+def test_an_epic_whose_lock_cannot_be_told_apart_is_one_without_a_lock(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def untold(held: int) -> dict[str, Any]:
+        raise OSError(12, "Cannot allocate memory")
+
+    first = _ran(workspace)
+    monkeypatch.setattr(epic, "guard", untold)
+    # Made all the same, saying no lock, as one whose lock could not be held.
+    with Epic("f", "t", workspace) as plain:
+        assert not (plain.path / HELD).exists()
+    assert "held" not in _lines(plain.journal)[0]
+    # Which an epic going on from another must have.
+    with pytest.raises(epic.Uncarried, match="cannot hold its lock"):
+        _picks_up(workspace, first)
+    assert epic.picks_up(first.path)
 
 
 def test_a_run_is_going_while_its_epic_is_held(workspace: Path) -> None:

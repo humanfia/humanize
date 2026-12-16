@@ -777,9 +777,9 @@ class Runner:
     def _opens(self, task: str, *, ai: bool) -> Epic:
         """Makes the epic the run is written into: picking up the one it picks up, if any.
 
-        That one is checked again as it is picked up (:func:`taking`), and claimed by the
-        new epic before it is put in place: what its line spent must be counted where a cost
-        cap is to hold it, which the epic's budget is then held to.
+        That one is checked again as it is picked up (:func:`taking`), which holds it while
+        the new epic is put in place and claims it: what its line spent must be counted where
+        a cost cap is to hold it, which the epic's budget is then held to.
 
         Raises:
           Uncarried: Where the epic it picks up cannot be picked up now, saying why.
@@ -816,9 +816,9 @@ class Runner:
         picked = self._picked_up
         if picked is None:
             return Epic(self._named, task, self._workspace, **given)
-        took = taking(picked, self._workspace, (impl.ref, self._named))
-        self._effective = self._held_to(took.spent, picked)
-        return Epic(self._named, task, self._workspace, taken=took, **given)
+        with taking(picked, self._workspace, (impl.ref, self._named)) as took:
+            self._effective = self._held_to(took.spent, picked)
+            return Epic(self._named, task, self._workspace, taken=took, **given)
 
     async def _settled(self, noticed: Callable[[str], None] | None) -> None:
         """Probes every environment, each given as an `-e` falling back where it is not held.
