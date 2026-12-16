@@ -53,7 +53,10 @@ class Envs(EnvCollection):
 
 @flow(agents=AgentCollection, envs=Envs, params=FlowParams, name="environ")
 async def environ(task, *, agents, envs, params, ctx):
-    Path("environ.json").write_text(json.dumps(dict(os.environ)))
+    # Written beside it and renamed into place: a test reads it once it has stopped the
+    # daemon, which this flow's host can outlive.
+    Path("environ.json.part").write_text(json.dumps(dict(os.environ)))
+    Path("environ.json.part").replace("environ.json")
 """
 
 #: A login profile that talks, sets `FOO` and puts a directory on `PATH`.
