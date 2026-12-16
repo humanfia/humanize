@@ -1087,6 +1087,16 @@ class ClaudeCodeSession(StreamSessionBase):
         }
         return around | {name: own[name] for name in _ROUTING if name in own}
 
+    def _runs_on(self, around: Mapping[str, str]) -> str:
+        """The model the turn runs on: the agent's, or the one its environment names.
+
+        An alias is the model the environment points it at, where it points it anywhere.
+        """
+        model = self._agent.config.model or around.get("ANTHROPIC_MODEL", "")
+        if (family := _ALIASED.get(model.lower().removesuffix("[1m]"))) is not None:
+            model = around.get(f"ANTHROPIC_DEFAULT_{family}_MODEL") or model
+        return model
+
     def _aliased(self) -> dict[str, str]:
         """Every other choice of model Claude makes, made the agent's, where it is not Anthropic's.
 
@@ -1103,19 +1113,29 @@ class ClaudeCodeSession(StreamSessionBase):
         an alias stands for in the turn's environment, or the one that environment names where
         the agent names none -- is not one of Anthropic's, whose families are Claude Code's own
         choices working as made. What the turn's environment says itself is left standing: an
-        account that points a family elsewhere, or names its subagents' model, has chosen.
+        account that points a family elsewhere, or names its subagents' model, has chosen --
+        and one that names it by a family's alias has chosen that family as Claude Code makes
+        it, which is left unpointed.
+
+        And only for a `claude` started here, whose environment is this process's: a native
+        placement starts it in the target's environment, and a harness on another machine in
+        that machine's, either of which may choose models of its own that settings said here
+        would outrank.
 
         Returns:
           The variables to set, or nothing.
         """
+        from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
+
+        anchor = self._agent.anchor
+        if anchor is not None and (anchor.native or elsewhere(anchor)):
+            return {}
         around = self._surroundings()
         if not around.get("ANTHROPIC_BASE_URL") or any(
             _on(around.get(one)) for one in _CLOUDS
         ):
             return {}
-        model = self._agent.config.model or around.get("ANTHROPIC_MODEL", "")
-        if (family := _ALIASED.get(model.lower().removesuffix("[1m]"))) is not None:
-            model = around.get(f"ANTHROPIC_DEFAULT_{family}_MODEL") or model
+        model = self._runs_on(around)
         if _anthropic(model):
             return {}
         # What the turn's environment says of one stands, and is said here too, where the
@@ -1127,11 +1147,14 @@ class ClaudeCodeSession(StreamSessionBase):
             around.get("ANTHROPIC_SMALL_FAST_MODEL")
             or pinned["ANTHROPIC_DEFAULT_HAIKU_MODEL"]
         )
-        if around.get("CLAUDE_CODE_SUBAGENT_MODEL") and not around.get(
-            "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
-        ):
+        chosen = around.get("CLAUDE_CODE_SUBAGENT_MODEL", "")
+        if chosen and not around.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE"):
             # The subagents' model is the account's, and so is whether it holds them.
             pinned.pop("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")
+        if (family := _ALIASED.get(chosen.lower().removesuffix("[1m]"))) is not None:
+            named = f"ANTHROPIC_DEFAULT_{family}_MODEL"
+            if not around.get(named):
+                pinned.pop(named, None)
         return pinned
 
     def _command(self) -> list[str]:
@@ -1767,13 +1790,20 @@ class ClaudeCodeSession(StreamSessionBase):
         if not self._aliasing:
             return []
         said: list[str] = []
+        # A model a choice was pointed at is no stray: the account's own, for its subagents.
+        chosen = set(self._aliasing.values())
         for model in spent:
-            if model in self._strayed or not _anthropic(model) or not model:
+            if (
+                model in self._strayed
+                or model in chosen
+                or not _anthropic(model)
+                or not model
+            ):
                 continue
             self._strayed.add(model)
             said.append(
                 f"{model} answered part of this turn, which runs on "
-                f"{self._aliasing.get('CLAUDE_CODE_SUBAGENT_MODEL') or self._agent.config.model}"
+                f"{self._runs_on(self._surroundings())}"
             )
         return said
 
@@ -2002,12 +2032,13 @@ class ClaudeCodeSession(StreamSessionBase):
 
         The agent is set up as running on it, so that the chat records the agent the
         conversation is and the next process this session starts -- a restart, an anchored
-        turn -- is started on it. Where a process is up and would go on being the one the
-        next turn speaks to, it is moved too, over the control protocol's `set_model`, which
-        it answers at once and which checks the name against what the account offers: a
-        model it does not know is refused here, and the agent is put back. Where none is up,
-        the next turn's `--model` says it, and a name Claude does not know is said then
-        (:meth:`_running`).
+        turn -- is started on it. Where a process is up on the agent's account, it is moved
+        too, over the control protocol's `set_model`, which it answers at once and which
+        checks the name against what the account offers: a model it does not know is refused
+        here, and the agent is put back. That holds for a process the next turn starts again
+        anyway, its families to be pointed anew (:meth:`_aliased`), so that a second `/model`
+        is checked as the first was. Where none is up, the next turn's `--model` says it, and a name
+        Claude does not know is said then (:meth:`_running`).
 
         Args:
           model: The model, as Claude Code takes it: an alias or an id; "" to be told which.
@@ -2018,7 +2049,9 @@ class ClaudeCodeSession(StreamSessionBase):
         was = self._agent.config
         if not model:
             return f"Model: {was.model}"
-        warm = self._warm()  # asked of the agent as it was, before it is anything else
+        # Asked of the agent as it was, before it is anything else: a process up on its
+        # account checks the name, whether or not the next turn goes on speaking to it.
+        warm = self._up()
         try:
             self._agent.reconfigure(replace(was, model=model))
         except ValueError as refused:
@@ -2036,6 +2069,11 @@ class ClaudeCodeSession(StreamSessionBase):
             self._agent.reconfigure(was)
             return str(answered.get("error") or f"Claude Code would not run {model!r}")
         self._modeled = model
+        if self._stale():
+            # The next turn starts another process anyway -- one whose families are pointed
+            # for this model (:meth:`_aliased`) -- and what this one makes of the name is not
+            # what that one will: it is said when that one starts.
+            return f"Set model to {model}"
         said: dict[str, Any] = answered.get("response") or {}
         running = str(said.get("model") or "")
         return f"Set model to {model}" + (
@@ -2065,21 +2103,18 @@ class ClaudeCodeSession(StreamSessionBase):
         self._agent.effort = self.effort = ""
         return f"Set effort to {effort}"
 
-    def _warm(self) -> bool:
-        """Whether a process is up that the next turn would go on speaking to.
+    def _up(self) -> bool:
+        """Whether a process is up on this agent's account and home, the next turn's or not.
 
         Returns:
-          False where none is, where the one up is to be started again anyway (stale, shaped,
-          on another account or in another home), and for an anchored session, whose process
-          ends with each turn.
+          False where none is, for an anchored session, whose process ends with each turn,
+          and where the one up was started under another account or in another home.
         """
         proc = self._proc
         return (
             proc is not None
             and proc.poll() is None
             and self._agent.anchor is None
-            and self._shaping is None
-            and not self._stale()
             and not self.elsewhere()
             and not self._relodged()
         )

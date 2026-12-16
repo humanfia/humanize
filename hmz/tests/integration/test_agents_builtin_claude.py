@@ -1301,7 +1301,7 @@ def test_a_second_copy_of_a_conversation_is_refused_where_the_first_was_brought_
 
 
 def _shadowed(
-    tmp_path: Path, *, native: bool = False, harness: str = "local"
+    tmp_path: Path, *, native: bool = False, harness: str = "local", **given: Any
 ) -> tuple[ClaudeCodeAgent, Path]:
     """An agent whose work is on another machine, at `/far/desk` as that machine names it.
 
@@ -1321,7 +1321,7 @@ def _shadowed(
         native=native,
         harness=harness,
     )
-    return _agent(machine=AnchoredConfig(anchor=anchor)), mirror / "desk"
+    return _agent(machine=AnchoredConfig(anchor=anchor), **given), mirror / "desk"
 
 
 def test_a_recalled_conversation_is_carried_into_the_mirror_claude_runs_in_here(
@@ -1659,6 +1659,55 @@ def test_a_name_with_claude_in_it_is_no_model_of_anthropics(
     assert _told(proc)["CLAUDE_CODE_SUBAGENT_MODEL"] == model
 
 
+@pytest.mark.parametrize(
+    "placed", [{"harness": "ssh://gpu"}, {"native": True}], ids=["elsewhere", "native"]
+)
+def test_a_claude_started_in_another_machines_environment_is_pointed_by_nothing_here(
+    spawner: Spawner,
+    claude: _Claude,
+    gateway: None,
+    tmp_path: Path,
+    placed: dict[str, Any],
+) -> None:
+    """Which may choose models of its own, and settings said here would outrank them."""
+    claude.model = "deepseek-v4-pro"
+    agent, _ = _shadowed(tmp_path, model="deepseek-v4-pro", **placed)
+    agent.new("/far/desk")("go")
+    (proc,) = spawner.started
+    assert _told(proc) == {}
+
+
+@pytest.mark.parametrize("subagents", ["sonnet", "sonnet[1m]"])
+def test_an_account_that_names_its_subagents_by_a_family_keeps_that_family(
+    spawner: Spawner,
+    claude: _Claude,
+    gateway: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    subagents: str,
+) -> None:
+    claude.model = "deepseek-v4-pro"
+    agent = _agent(model="deepseek-v4-pro")
+    monkeypatch.setattr(
+        agent,
+        "environment",
+        lambda: {
+            "CLAUDE_CODE_SUBAGENT_MODEL": subagents,
+            "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+        },
+    )
+    agent.new(tmp_path)("go")
+    (proc,) = spawner.started
+    # Sonnet as Claude Code makes it, for its subagents, and the rest the agent's.
+    assert _told(proc) == {
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": "deepseek-v4-pro",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL": "deepseek-v4-pro",
+        "ANTHROPIC_SMALL_FAST_MODEL": "deepseek-v4-pro",
+        "CLAUDE_CODE_SUBAGENT_MODEL": subagents,
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+    }
+
+
 def test_a_cloud_switched_off_is_no_cloud(
     spawner: Spawner,
     claude: _Claude,
@@ -1771,6 +1820,45 @@ def test_a_model_of_anthropics_spending_on_a_gateway_agents_turn_is_said_once(
     ]
 
 
+@pytest.mark.parametrize(
+    ("subagents", "notices"),
+    [
+        # Chosen for them on purpose: no stray.
+        ("claude-sonnet-5-5", []),
+        (
+            "deepseek-v4-flash",
+            [
+                (
+                    "claude-sonnet-5-5 answered part of this turn, "
+                    "which runs on deepseek-v4-pro"
+                )
+            ],
+        ),
+    ],
+)
+def test_a_model_chosen_for_the_subagents_is_no_stray_and_the_turns_own_is_named(
+    spawner: Spawner,
+    claude: _Claude,
+    gateway: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    subagents: str,
+    notices: list[str],
+) -> None:
+    claude.model = "deepseek-v4-pro"
+    agent = _agent(model="deepseek-v4-pro")
+    monkeypatch.setattr(
+        agent, "environment", lambda: {"CLAUDE_CODE_SUBAGENT_MODEL": subagents}
+    )
+    spent = {
+        "deepseek-v4-pro": {"inputTokens": 10, "outputTokens": 5},
+        "claude-sonnet-5-5": {"inputTokens": 10, "outputTokens": 5},
+    }
+    claude.answers = [_says(_result("one", modelUsage=spent))]
+    said = list(agent.new(tmp_path).stream("one"))
+    assert [one.text for one in said if one.kind == "notice"] == notices
+
+
 def test_moving_a_gateway_agent_to_another_model_by_hand_starts_claude_at_it(
     spawner: Spawner, claude: _Claude, gateway: None, tmp_path: Path
 ) -> None:
@@ -1822,6 +1910,37 @@ def test_a_gateway_agent_moved_by_hand_counts_its_conversation_once(
     assert _flag(second.args, "--resume") == session.id
     assert said[-1].tokens == {"glm-5.4": 27}
     assert (session.spent().input, session.spent().output) == (30, 12)
+
+
+def test_a_second_model_moved_to_by_hand_is_checked_as_the_first_was(
+    spawner: Spawner, claude: _Claude, gateway: None, tmp_path: Path
+) -> None:
+    """By the process up, though the next turn starts another for the first move."""
+    claude.model = "deepseek-v4-pro"
+    claude.models["glm-5.4"] = "glm-5.4"
+    agent = _agent(model="deepseek-v4-pro")
+    session = agent.new(tmp_path)
+    session("one")
+    assert _natively(session, "/model glm-5.4") == "Set model to glm-5.4"
+    assert _natively(session, "/model missing-typo") != "Set model to missing-typo"
+    assert agent.config.model == "glm-5.4"
+    session("two")
+    assert _flag(spawner.last.args, "--model") == "glm-5.4"
+
+
+def test_a_family_moved_to_by_hand_is_not_said_as_the_pointed_process_takes_it(
+    spawner: Spawner, claude: _Claude, gateway: None, tmp_path: Path
+) -> None:
+    """The process up makes `sonnet` the agent's model; the next one, started unpointed, not."""
+    claude.model = "deepseek-v4-pro"
+    claude.models["sonnet"] = "deepseek-v4-pro"
+    session = _agent(model="deepseek-v4-pro").new(tmp_path)
+    session("one")
+    assert _natively(session, "/model sonnet") == "Set model to sonnet"
+    session("two")
+    _, second = spawner.started
+    assert _flag(second.args, "--model") == "sonnet"
+    assert _told(second) == {}
 
 
 def test_moving_a_gateway_agent_to_a_model_the_gateway_lacks_moves_nothing(
