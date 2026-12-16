@@ -38,7 +38,12 @@ class Run:
     """One run of one flow: what it opened, what it spent, and how it ends."""
 
     def __init__(
-        self, runner: Runner, task: str, *, outworlder: OutworlderDriver | None = None
+        self,
+        runner: Runner,
+        task: str,
+        *,
+        outworlder: OutworlderDriver | None = None,
+        ai: bool = False,
     ) -> None:
         """Holds a loaded flow and what it is to do.
 
@@ -50,10 +55,12 @@ class Run:
           task: What it is to do.
           outworlder: Whoever is outside the run, or None for nobody -- an outworlder that is
             always away, which is what a command line is.
+          ai: Whether this run is an Ai-chan conversation.
         """
         self._runner = runner
         self._task = task
         self._outworlder = outworlder
+        self._ai = ai
         self._opened: list[Opened] = []
         self._noticed: list[Callable[[str], None]] = []
         self._epic: Path | None = None
@@ -230,6 +237,7 @@ class Run:
             raise asyncio.CancelledError
         return await self._runner.arun(
             self._task,
+            ai=self._ai,
             outworlder=self._outworlder,
             opened=self._told,
             started=self._began,

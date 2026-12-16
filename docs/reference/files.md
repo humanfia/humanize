@@ -174,6 +174,8 @@ An `identity/` directory, a `devices.yaml` or an `easytier/` directory an earlie
 | `forgotten.yaml` | A YAML list of the `record` of each forgotten conversation. Mode `0600`. |
 | `<id>/` | The scratch directory of conversation `<id>`. Mode `0700`. Removed when the conversation is forgotten. |
 
+The first `began` event of an Ai-chan's run says `"ai": true`, and the daemon leaves such a run out of the lists of runs and of workspaces from that event, even before `conversations.yaml` names it. A conversation's `record`, and the epic a live Ai-chan host holds, name the same runs for records written without the marker.
+
 ### Folderless workspaces {#folderless-workspaces}
 
 An epic or a chat started without a folder works in `<state>/nofolder/<random>/`, a directory of its own, which is removed once no chat or epic that used it remains. A workspace that 0.3 made at `<tmp>/humanize-<uid>/nofolder/<random>/`, or 0.2 at `<tmp>/hmz-<random>`, still counts as folderless in history. Only workspaces under the current state directory are eligible for automatic removal or recreation.

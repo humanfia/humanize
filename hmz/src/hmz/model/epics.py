@@ -216,6 +216,7 @@ class Ran(NamedTuple):
       adopted: The session of a harness's own a chat was made from, as `<harness>:<id>`, or
         "".
       updated: When its record was last written.
+      ai: Whether the first event marks this as an Ai-chan conversation.
     """
 
     at: Path
@@ -251,6 +252,7 @@ class Ran(NamedTuple):
     forked: str = ""
     adopted: str = ""
     updated: str = ""
+    ai: bool = False
 
     @property
     def chat(self) -> bool:

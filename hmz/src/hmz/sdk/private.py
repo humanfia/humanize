@@ -319,6 +319,7 @@ class _Faked(Holding):
         resume: bool | str | os.PathLike[str] = False,
         outworlder: OutworlderDriver | None = None,
         backup: Iterable[str] | None = None,
+        ai: bool = False,
     ) -> Run:
         """The run, kept for what the flow returned or raised to be read back off it."""
         made = super().run(
@@ -333,6 +334,7 @@ class _Faked(Holding):
             resume=resume,
             outworlder=outworlder,
             backup=backup,
+            ai=ai,
         )
         self._fakes.ran.append(made)
         return made
