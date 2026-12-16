@@ -41,7 +41,18 @@ def test_the_runtime_is_what_its_stub_states(package: str, tmp_path: Path) -> No
     allowlist = Path(__file__).with_name(
         f"stubtest_allowlist_{package.removeprefix('hmz.')}.txt"
     )
-    argv = [sys.executable, "-m", "mypy.stubtest", package]
+    # A cache of its own: the packages' runs can overlap under pytest-xdist, and in the
+    # repository's one cache one run could find mypy's database locked by another's.
+    config = tmp_path / "mypy.ini"
+    config.write_text(f"[mypy]\ncache_dir = {tmp_path / 'cache'}\n")
+    argv = [
+        sys.executable,
+        "-m",
+        "mypy.stubtest",
+        package,
+        "--mypy-config-file",
+        str(config),
+    ]
     if allowlist.exists():
         argv += ["--allowlist", str(allowlist)]
     done = subprocess.run(
