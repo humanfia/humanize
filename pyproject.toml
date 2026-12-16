@@ -9,7 +9,7 @@ members = ["hmz"]
 dev = [
     # The web interface's page is driven in a real browser by `e2e/web`: what it
     # draws and what it sends are only seen there.
-    "playwright>=1.55",
+    "playwright>=1.65.3",
     # prot/daemon/openrpc.json, the daemon's methods, is held to the OpenRPC meta-schema,
     # which is a JSON Schema; the meta-schema it refers to is registered with jsonschema's own
     # reference resolver.
@@ -17,25 +17,25 @@ dev = [
     # stubtest holds the runtime of `hmz.flows` and `hmz.sdk` to the stubs under prot/flow/
     # and prot/sdk/, which state every public signature.
     "mypy>=2.4.1",
-    "pre-commit>=4.6.2",
+    "pre-commit>=4.7.0",
     # The docs' pictures are SVG made from the real interfaces by `e2e/docs`: the
     # page is printed by the browser to a PDF, which this reads back as vector paths. Under
     # 2, which is where it began to bring a layout model and its runtime along.
-    "pymupdf>=1.26,<2",
+    "pymupdf>=2.2,<3",
     "pyright>=1.1.414",
-    "pytest>=8",
-    "pytest-asyncio>=1.4.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "pytest-timeout>=2.3",
     "pytest-xdist>=3.8.0",
     "referencing>=0.37",
     # Exercises dsh's dotenv-compatible native configuration without making the SDK
     # itself part of every development environment.
     "python-dotenv>=1.2.3",
-    "ruff>=0.16.9",
+    "ruff>=0.17.6",
     # The suite drives a real websocket server at kimi's notification reader, and the type
     # checker reads that test like any other file. Here rather than in the `kimi` extra for
     # the same reason as the line above: what the tests need is not what an install needs.
-    "websockets>=15,<18",
+    "websockets>=17.4,<18",
 ]
 
 [tool.pytest.ini_options]

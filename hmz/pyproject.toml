@@ -76,7 +76,7 @@ dependencies = [
     "typing-extensions>=4.13",
     # The relay, a daemon's `ws` listener and the page's bridge are WebSockets, at both ends.
     # Held where the `kimi` extra holds it.
-    "websockets>=15,<18",
+    "websockets>=17.4,<18",
 ]
 
 # What three of the backends want from this Python environment, and nobody else does. Every
@@ -105,7 +105,7 @@ dsh = [
 # Kimi Code's app server says what a session is doing over a websocket, which is how a turn
 # is read back as it happens rather than a second at a time.
 kimi = [
-    "websockets>=15,<18",
+    "websockets>=17.4,<18",
 ]
 # A model called directly rather than through a coding agent CLI: litellm is the one client
 # that speaks every vendor's API, gateways and clouds alike, and it is a large install that only
