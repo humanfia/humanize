@@ -10,12 +10,15 @@ reaching up into the runtime that writes it: types, words and pure functions, to
 from __future__ import annotations
 
 import enum
+import re
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 __all__ = [
+    "AN_ATTEMPT",
+    "ATTEMPT",
     "BUNDLE",
     "CHAT",
     "ENDINGS",
@@ -42,6 +45,12 @@ ENDINGS = (RUNNING, "done", "failed", "stopped", UNFINISHED)
 
 #: The kind of an epic a flow runs, and of every epic whose record says no kind.
 FLOW = "flow"
+
+#: What one start of an epic may be called by its starter: made to be told apart from any other.
+ATTEMPT = re.compile(r"[A-Za-z0-9_-]{8,128}")
+
+#: What a start called otherwise is refused with.
+AN_ATTEMPT = "attempt is 8 to 128 letters, digits, '-' or '_'."
 
 
 class Liveness(enum.StrEnum):

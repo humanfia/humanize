@@ -31,6 +31,7 @@
         "workspace": {"type": "string", "description": "The workspace, as an absolute path."},
         "pid": {"type": "integer", "description": "The process that wrote the epic: one whose process went without ending it is ended failed only where it is the process that went."},
         "resumable": {"type": "boolean", "description": "Whether the flow can be picked up."},
+        "attempt": {"type": "string", "description": "What the start that made the epic is called: as its starter reserved it in epic.attach, or one of its runner's own. One start makes one epic at most; a resume is a start of its own. Absent in an epic an earlier Humanize made, and in the record of a called flow."},
         "ref": {"type": "string", "description": "The flow's canonical reference, where known."},
         "picked_up": {"type": "string", "description": "The name of the epic this one resumes, for one that resumes another: an epic beside it, of the same workspace, where that one is here. Its `.taken` names this one, save where another had claimed it first -- an import going on from it, which forks the line there -- where the process that put this one in place went before it claimed it, or where an older Humanize picked it up."},
         "spent_before": {"type": ["number", "null"], "minimum": 0, "description": "In an epic that resumes another: what the epics it goes on from spent, in US dollars, as their records counted it when this one began; null where that could not be counted."},

@@ -45,6 +45,7 @@ __all__ = [
     "PAGE",
     "RUNS",
     "Runs",
+    "attempt",
     "backup",
     "calls",
     "detail",
@@ -829,6 +830,188 @@ def one(
     }
 
 
+def attempt(workspace: str, named: str) -> dict[str, Any]:
+    """Where one start of an epic of a workspace is, as `runs.attempt` answers it.
+
+    Under way first, then made, so that a start going from the one to the other between two
+    lookings is found: reserved here by the frontend that is to start it, or held by a host
+    of the workspace that took it and whose run has not put its epic in place, or ended, yet;
+    then the epics of the workspace. Found nowhere, it is `absent` only where every host of
+    the workspace that runs answered and every epic kept for it was read; else `unknown`.
+
+    Args:
+      workspace: The workspace, whole.
+      named: What the start is called.
+
+    Returns:
+      `state` (`present`, `pending`, `absent` or `unknown`), `epic` (its name where present,
+      else ""), and `why` (what could not be looked at, for unknown; else "").
+    """
+    from hmz.daemon import routing
+
+    hosts = routing.serving.hosts if routing.serving is not None else None
+    if hosts is not None and hosts.attempted(workspace, named):
+        return _attempt("pending")
+    unseen = [] if hosts is not None else ["no daemon holds this machine's hosts here"]
+    return _found(workspace, named, hosts, unseen)
+
+
+def taken(workspace: str, named: str) -> str:
+    """Why a start of that name may not be reserved or asked again, in words; "" where it may.
+
+    Found under way at a host of the workspace, or made an epic there: one name, one start.
+    """
+    from hmz.daemon import routing
+    from hmz.runtime.epic.lines import attempted
+
+    hosts = routing.serving.hosts if routing.serving is not None else None
+    if (
+        any(named in _starting(one) for one in _statuses(workspace, hosts, []))
+        or (attempted(named, Path(workspace))[0])
+    ):
+        return f"{named} was started already."
+    return ""
+
+
+def _found(workspace: str, named: str, hosts: Any, unseen: list[str]) -> dict[str, Any]:
+    """Where a start is, past this daemon's reservations: at a host, then among the epics."""
+    from hmz.runtime.epic.lines import attempted
+
+    if any(named in _starting(one) for one in _statuses(workspace, hosts, unseen)):
+        return _attempt("pending")
+    made, unread = attempted(named, Path(workspace))
+    if len(made) == 1 and _put(*made[0], named, Path(workspace)):
+        return _attempt("present", made[0][0].name)
+    if len(made) > 1:
+        names = ", ".join(one.name for one, _ in made)
+        unseen.append(f"more than one epic says it: {names}")
+    elif made:
+        unseen.append(f"{made[0][0].name} is not in place for good yet")
+    unseen += unread
+    if not unseen:
+        return _attempt("absent")
+    return _attempt("unknown", why="; ".join(unseen))
+
+
+def _put(epic: Path, began: dict[str, Any], named: str, workspace: Path) -> bool:
+    """Whether an epic a start made is in place for good: as made, or picked up and claimed.
+
+    One picking another up is put in place before it claims it, and taken out of place again
+    where it cannot: read again once nothing is picking an epic up there.
+
+    Args:
+      epic: The epic.
+      began: Its `began`, as its record was read.
+      named: What the start is called.
+      workspace: Its workspace.
+    """
+    from hmz.runtime.epic.lines import attempted, picking
+
+    if not began.get("picked_up"):
+        return True
+    try:
+        with picking(epic.parent):
+            made, _ = attempted(named, workspace)
+    except OSError:
+        return False
+    return epic in (one for one, _ in made)
+
+
+def _attempt(state: str, epic: str = "", why: str = "") -> dict[str, Any]:
+    return {"state": state, "epic": epic, "why": why}
+
+
+def _starting(status: dict[str, Any]) -> list[str]:
+    """What each start a host took and has not settled is called, as its status says.
+
+    A host of an earlier protocol says none: it takes no start, as `epic.start` refuses it.
+    """
+    said: object = status.get("starting")
+    return (
+        [str(one) for one in cast("list[object]", said)]
+        if isinstance(said, list)
+        else []
+    )
+
+
+def _statuses(workspace: str, hosts: Any, unseen: list[str]) -> list[dict[str, Any]]:
+    """How each host of a workspace whose runner runs stands, as it says; what did not, unseen.
+
+    Every runner of the machine holds its record's lock while it runs: each lock held, or
+    that cannot be asked, whose record says the workspace or cannot be read, is a host to ask
+    down its link; and so is every host this daemon holds of the workspace. One this daemon
+    holds no link of -- left running by a daemon before it, that has not dialled this one
+    yet -- or that does not answer, is noted as unseen.
+    """
+    from hmz.places import data
+
+    machine = where.at()
+    try:
+        at = where.hosts(machine)
+        locks = sorted(one for one in at.iterdir() if one.name.endswith(".json.lock"))
+    except OSError as why:
+        unseen.append(f"the hosts' records cannot be listed ({why})")
+        locks = []
+    ours = str(data())
+    slots: set[str] = set()
+    for lock in locks:
+        if _held(lock) is False:
+            continue
+        record = lock.with_suffix("")
+        said = where.recorded(record)
+        theirs, slot = said.get("workspace"), said.get("slot")
+        if (
+            not isinstance(theirs, str)
+            or not isinstance(slot, str)
+            or where.hosted(machine, theirs, slot) != record
+        ):
+            unseen.append(
+                f"the runner of {record.name} says nothing readable of itself"
+            )
+            continue
+        if theirs != workspace:
+            continue
+        if said.get("data") != ours:
+            # Its epics are written where this daemon reads none of them.
+            unseen.append(
+                f"the host of {slot or 'the workspace'} keeps its epics elsewhere"
+            )
+            continue
+        slots.add(slot)
+    if hosts is not None:
+        slots.update(one.slot for one in hosts.listed() if one.workspace == workspace)
+    stood: list[dict[str, Any]] = []
+    for slot in sorted(slots):
+        held = hosts.get(workspace, slot) if hosts is not None else None
+        status = held.status() if held is not None else None
+        if not isinstance(status, dict) or "state" not in status:
+            unseen.append(f"the host of {slot or 'the workspace'} does not answer")
+            continue
+        stood.append(cast("dict[str, Any]", status))
+    return stood
+
+
+def _held(lock: Path) -> bool | None:
+    """Whether a runner holds its record's lock: True, False, or None where that cannot be told."""
+    import fcntl
+
+    try:
+        held = os.open(lock, os.O_RDONLY)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+    try:
+        fcntl.flock(held, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return None
+    finally:
+        os.close(held)
+    return False
+
+
 def backup(runs: Runs, name: str, to: list[str] | None) -> dict[str, Any]:
     """Backs a run up, queued and never waited on, as `runs.backup` answers it.
 
@@ -1109,6 +1292,22 @@ def _usage(call: Call) -> dict[str, Any]:
     return usage(RUNS, within(call, "days", 30, *_DAYS), _workspace_of(call))
 
 
+def _attempted(call: Call) -> dict[str, Any]:
+    from hmz.model.epics import AN_ATTEMPT, ATTEMPT
+
+    named = call.params.get("attempt")
+    if not isinstance(named, str) or not ATTEMPT.fullmatch(named):
+        raise RpcError(Code.REFUSED, AN_ATTEMPT)
+    if not isinstance(call.params.get("workspace"), str):
+        raise _invalid("runs.attempt takes workspace as a string.")
+    found = attempt(_workspace_of(call), named)
+    if found["why"] and reach.epics() is not None:
+        # Of no workspace that can be read off them: what could not be looked at is never
+        # named to a session of Ai-chan's reach, as runs.list names it no unreadable epic.
+        found["why"] = "something kept for the workspace could not be looked at"
+    return found
+
+
 #: The methods of `runs.*`.
 METHODS: Mapping[str, Handler] = {
     "runs.list": _list,
@@ -1121,4 +1320,5 @@ METHODS: Mapping[str, Handler] = {
     "runs.backup": _backup,
     "runs.import": _import,
     "runs.usage": _usage,
+    "runs.attempt": _attempted,
 }

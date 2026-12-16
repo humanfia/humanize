@@ -1067,6 +1067,10 @@ class Call:
         return impl
 
     @property
+    def attempt(self) -> str:
+        return self.run.attempt
+
+    @property
     def budget(self) -> Budget:
         cost = tokens = _INF
         graces = (True, True, True)
@@ -1521,6 +1525,7 @@ class Run:
     """One run: its calls, its drivers' views, and what it keeps until it ends."""
 
     __slots__ = (
+        "attempt",
         "bringing",
         "closing",
         "conversing",
@@ -1575,6 +1580,8 @@ class Run:
         self.thread = threading.get_ident()
         self.lock = threading.Lock()
         self.live: dict[Call, None] = {}
+        #: What the start of the run is called, which every call of it reads.
+        self.attempt = ""
         self.person = person
         self.local = local
         self.opened = False
@@ -2115,6 +2122,7 @@ async def run_flow(
     local: EnvDriver | None = None,
     recorder: Recorder | None = None,
     pools: Mapping[str, EnvSource] | None = None,
+    attempt: str = "",
 ) -> Any:
     """Runs a flow at the top of a run, over drivers: what every way in calls.
 
@@ -2142,6 +2150,7 @@ async def run_flow(
       recorder: What hears of every call and session as the run goes, or None.
       pools: What opens an environment for each pool role, by role: for a flow that
         declares pools.
+      attempt: What the start of the run is called, which its flow reads; "" for none.
 
     Returns:
       What the flow returned.
@@ -2169,6 +2178,7 @@ async def run_flow(
         recorder=None if recorder is None else _whole(recorder),
     )
     run.given = recorder
+    run.attempt = attempt
     top = Call(run, None, None, 0, budget, task)
     if run.recorder is not None:
         run.recorder.began(lambda: top.usage)

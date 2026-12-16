@@ -170,6 +170,7 @@ class Carrier:
                 lambda message: _told(link, tag, message),
                 replay=said.get("replay", True) is not False,
                 since=_since(since),
+                linked=lambda: not link.closed,
             )
             self.ever = True
             return {"client": client}
@@ -190,7 +191,7 @@ class Carrier:
 
     def lets_go(self) -> int:
         """Lets every frontend go, and says how many there were."""
-        clients = [one["client"] for one in self._host.status()["clients"]]
+        clients = self._host.clients()
         for client in clients:
             self._host.detach(client)
         return len(clients)
@@ -408,9 +409,14 @@ class _Dialing:
             )
         except RpcError as why:
             peer.close()
+            # Whatever that daemon attached before it refused is let go of with its link.
+            with contextlib.suppress(Exception):
+                carrier.lets_go()
             refused = why
         except (Closed, TimeoutError, OSError):
             peer.close()
+            with contextlib.suppress(Exception):
+                carrier.lets_go()
             return self._again()
         else:
             self._pause = _REDIALING

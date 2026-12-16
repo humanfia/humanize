@@ -122,6 +122,7 @@ class Faked(Holding):
         profile_environment: bool = False,
         resume: bool | str | os.PathLike[str] = False,
         backup: Iterable[str] | None = None,
+        attempt: str = "",
     ) -> Runner:
         """The flow, loaded in the private daemon, with every object it was given."""
         from hmz.places import working_in
@@ -141,6 +142,7 @@ class Faked(Holding):
                 workspace=self.workspace,
                 backup=backup,
                 local=objects.local,
+                attempt=attempt,
                 journal=objects.journal,
             )
 
@@ -159,6 +161,7 @@ class Faked(Holding):
         outworlder: OutworlderDriver | None = None,
         backup: Iterable[str] | None = None,
         ai: bool = False,
+        attempt: str = "",
     ) -> Run:
         """The run, kept for what the flow returned or raised to be read back off it."""
         made = super().run(
@@ -174,6 +177,7 @@ class Faked(Holding):
             outworlder=outworlder,
             backup=backup,
             ai=ai,
+            attempt=attempt,
         )
         self._objects.ran.append(made)
         return made

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import fcntl
 import os
 import re
 import shutil
@@ -10,6 +11,7 @@ import socket
 import stat
 import struct
 import tempfile
+import threading
 from pathlib import Path
 from typing import cast
 
@@ -138,6 +140,26 @@ def test_holds_takes_the_lock_once(tmp_path: Path) -> None:
 def test_holds_raises_where_the_file_cannot_be_made(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         where.holds(tmp_path / "missing")
+
+
+def test_a_runner_coming_up_waits_out_a_look_at_its_lock_and_never_another_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = tmp_path / "host.json"
+    looking = os.open(f"{record}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(looking, fcntl.LOCK_SH)
+    # A look at whether a runner runs lets go in a moment: the runner coming up holds it then.
+    threading.Timer(0.05, os.close, (looking,)).start()
+    held = where.holding(record)
+    try:
+        assert held is not None
+        assert where.running(record)
+        # Another runner holding it is not waited out.
+        monkeypatch.setattr(where, "LOOKED_AT", 0.05)
+        assert where.holding(record) is None
+    finally:
+        if held is not None:
+            os.close(held)
 
 
 def test_wrote_then_held_reads_back_the_record(tmp_path: Path) -> None:

@@ -8,16 +8,22 @@ workspace's own files.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import signal
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz import where
 from hmz.daemon import linked
 from hmz.flows import CostExceeded
 from hmz.model import Refused
 from hmz.reach import local
 from hmz.runtime import Holding, Host
+from hmz.runtime.epic import JOURNAL, under
 from hmz.sdk import Hmz
 from tests.integration.doubles_daemon import (
     ASKS,
@@ -34,7 +40,7 @@ from tests.integration.doubles_daemon import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
 pytestmark = [
@@ -68,6 +74,26 @@ async def costs(task, *, agents, envs, params, ctx):
     spent = CostExceeded(f"{task}: its turn's own cost is spent")
     spent.own = True
     raise spent
+"""
+
+
+#: Loaded in a host's runner only once the file `go` beside it is there, so that its start is
+#: under way and no epic is made meanwhile; writes what its start is called, as it reads it.
+LATE = """
+import sys
+import time
+from pathlib import Path
+
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
+
+if sys.argv[1:2] == ["runner"]:
+    while not (Path(__file__).parent.parent / "go").exists():
+        time.sleep(0.02)
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams, name="late")
+async def late(task, *, agents, envs, params, ctx):
+    (Path(__file__).parent.parent / "attempt").write_text(ctx.attempt)
 """
 
 
@@ -251,3 +277,58 @@ def test_an_epic_is_picked_up_once_by_a_runner_of_its_own_going_on_from_its_stat
 
     with pytest.raises(Refused, match="picked up already"):
         hmz.run("./counts", "count", budget={"cost": 1}, resume=first.epic)
+
+
+def test_a_start_is_found_by_its_attempt_as_it_starts_its_daemon_gone_and_once_made(
+    workspace: Path,
+) -> None:
+    written(workspace, "late", LATE)
+    hmz = Hmz(workspace)
+    run = hmz.run("./late", "late", budget={"cost": 1})
+    attempt = run.attempt
+    assert hmz.epics.attempt(attempt) == ("absent", "")
+    threading.Thread(target=lambda: _quietly(run.start), daemon=True).start()
+    assert until(lambda: hmz.epics.attempt(attempt) == ("pending", ""))
+
+    # The daemon goes once the host is starting it: the host says it to the next daemon.
+    assert until(lambda: attempt in _starting(workspace))
+    pid = where.held(where.at())["pid"]
+    os.kill(pid, signal.SIGKILL)
+    assert until(lambda: not where.alive(pid))
+    assert until(lambda: hmz.epics.attempt(attempt) == ("pending", ""))
+
+    (workspace / "go").write_text("")
+    assert until(lambda: hmz.epics.attempt(attempt)[0] == "present")
+    epic = hmz.epics.attempt(attempt)[1]
+    began = json.loads((under(workspace) / epic / JOURNAL).read_text().splitlines()[0])
+    assert began["attempt"] == attempt
+    assert until((workspace / "attempt").is_file)
+    assert (workspace / "attempt").read_text() == attempt
+
+    # What cannot be read among the epics of the workspace may be the one: not known.
+    torn = under(workspace) / "20260101T000000.000Z-ffffff"
+    torn.mkdir()
+    (torn / JOURNAL).write_text('{"event": "x"}\n')
+    assert hmz.epics.attempt("never-started-anywhere")[0] == "unknown"
+
+
+def _quietly(starts: Callable[[], None]) -> None:
+    """Starts a run whose daemon may go before it answers."""
+    with contextlib.suppress(Exception):
+        starts()
+
+
+def _starting(workspace: Path) -> list[str]:
+    """What each start a host of the workspace took and has not settled is called, as it says."""
+    from hmz.sdk.client import Client
+
+    said: list[str] = []
+    with Client.local(kind="sdk") as client:
+        for held in client.call("hosts.list", {})["held"]:
+            if held["workspace"] == where.workspace(workspace):
+                status = client.call(
+                    "hosts.status",
+                    {"workspace": held["workspace"], "slot": held["slot"]},
+                )
+                said += status.get("starting") or []
+    return said

@@ -815,6 +815,9 @@ class Run:
         self._raised: BaseException | None = None
         self._result: Any = None
         self._letting_go = threading.Event()
+        # Named before anything is sent, so that whoever starts it knows what to find it by
+        # however its start goes.
+        self._attempt = secrets.token_urlsafe(16)
 
     # ----------------------------------------------------------------------- what it is
 
@@ -887,6 +890,11 @@ class Run:
         """The name of the agent filling each agent role, by role."""
         with self._lock:
             return dict(self._names)
+
+    @property
+    def attempt(self) -> str:
+        """What this start is called: what `Epics.attempt` finds it by, before and after."""
+        return self._attempt
 
     @property
     def epic(self) -> str | None:
@@ -980,7 +988,7 @@ class Run:
             self._started = True
         fakes = self._runner.fakes
         try:
-            client = self._attaches(self._runner.client())
+            client = self._attaches(self._runner.client(), attempt=self._attempt)
             outworlder = self._outworlder
             if outworlder is None:
                 self._asks(client).afk(on=True, **_once())
@@ -1053,8 +1061,14 @@ class Run:
         declared: list[dict[str, Any]] = self.declaration.get("agents") or []
         return [str(one["name"]) for one in declared if one.get("auto")]
 
-    def _attaches(self, client: Client) -> Client:
-        """Attaches a session to the epic's slot, following it from where it was left."""
+    def _attaches(self, client: Client, *, attempt: str | None = None) -> Client:
+        """Attaches a session to the epic's slot, following it from where it was left.
+
+        Args:
+          client: The session.
+          attempt: What the start this session is to ask is called, reserved as it attaches;
+            None for a session following a start already asked.
+        """
         client.heard(self._heard)
         with self._lock:
             self._client = client
@@ -1062,7 +1076,12 @@ class Run:
         try:
             said = client.call(
                 "epic.attach",
-                {"workspace": self._runner.workspace, "slot": slot, "since": since},
+                {
+                    "workspace": self._runner.workspace,
+                    "slot": slot,
+                    "since": since,
+                    **({"attempt": attempt} if attempt is not None else {}),
+                },
             )
         except BaseException:
             client.close()

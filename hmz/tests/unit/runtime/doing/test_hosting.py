@@ -210,6 +210,8 @@ class FakeRun:
     flow: str = "ralph"
     ref: str = "official/ralph"
     kind: str = "flow"
+    #: What its start is called: as asked, or one of its own, as a runner's is.
+    attempt: str = "its-own-attempt"
     declaration: Declaration = field(default_factory=Declaration)
     budget: Budget = field(default_factory=lambda: Budget(cost=2.0))
     usage: Usage = field(default_factory=lambda: Usage(cost=0.5))
@@ -488,6 +490,7 @@ class Workspace:
             raise self.refuses
         self.asked.append({"flow": flow, "task": task, **said})
         made = self.next_run or FakeRun(flow=flow)
+        made.attempt = said.get("attempt") or made.attempt
         self.next_run = None
         self.runs.append(made)
         return made
@@ -587,11 +590,9 @@ def host(where: Workspace, outworlders: Outworlders) -> Iterator[Host]:
 
 
 def _started(alice: Told, where: Workspace, **said: Any) -> FakeRun:
-    assert alice.asks("start", flow="ralph", task="fix it", **said) == {
-        "ok": True,
-        "run": len(where.runs),
-    }
+    answer = alice.asks("start", flow="ralph", task="fix it", **said)
     run = where.runs[-1]
+    assert answer == {"ok": True, "run": len(where.runs), "attempt": run.attempt}
     assert run.going.wait(PATIENCE)
     return run
 
@@ -615,7 +616,7 @@ def test_a_frontend_is_told_who_it_is_then_the_run_then_how_things_stand(
     assert welcome["client"] == alice.client
     assert welcome["kind"] == "sdk"
     assert welcome["workspace"] == str(where.workspace)
-    assert welcome["protocol"] == "4.4.0"
+    assert welcome["protocol"] == "4.5.0"
     assert welcome["epoch"] == host.epoch
     assert kinds[1] == "printed"
     assert seen[1]["text"] == "before anybody"

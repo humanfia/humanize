@@ -155,6 +155,7 @@ def test_a_runner_is_made_in_this_workspace(making: Making, tmp_path: Path) -> N
         "resume": True,
         "workspace": tmp_path,
         "backup": None,
+        "attempt": "",
     }
 
 
@@ -173,6 +174,7 @@ def test_a_runner_of_no_workspace_named_runs_wherever_humanize_is(
         "resume": False,
         "workspace": None,
         "backup": None,
+        "attempt": "",
     }
 
 

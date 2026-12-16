@@ -386,6 +386,14 @@ class FlowContext(Protocol):
     """The context of one flow call; each call has its own."""
 
     @property
+    def attempt(self) -> str:
+        """What the start of the epic this call is part of is called, the same in every call.
+
+        As whoever started the epic named it (`Run.attempt`), or one Humanize made where
+        none was named. A resumed epic is a start of its own, with an attempt of its own.
+        """
+
+    @property
     def budget(self) -> Budget:
         """The call's effective budget now: see `Budget`.
 

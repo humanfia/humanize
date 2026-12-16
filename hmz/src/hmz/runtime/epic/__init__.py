@@ -460,6 +460,7 @@ class Epic:
         params: Mapping[str, Any] | None = None,
         budget: Mapping[str, Any] | None = None,
         resumable: bool = False,
+        attempt: str = "",
         taken: Taking | None = None,
         profile_flow: bool = False,
         profile_environment: bool = False,
@@ -493,6 +494,7 @@ class Epic:
           budget: What the run may spend, as JSON, or None.
           resumable: Whether the flow says it can be picked up again, which is what makes
             the journal it keeps something to run it on rather than something to read.
+          attempt: What the start this epic is made by is called, or "" for none named.
           taken: The epic this run picks up, as :func:`taking` found it -- its journal,
             copied into this one for the run to go on from, and what its line spent -- made
             while :func:`taking` holds it, or None for a run starting from nothing.
@@ -586,6 +588,7 @@ class Epic:
                 "workspace": str(here),
                 "pid": os.getpid(),
                 "resumable": resumable,
+                **({"attempt": attempt} if attempt else {}),
                 **({"ref": ref} if ref else {}),
                 **(
                     {"picked_up": taken.source.name, "spent_before": taken.spent}

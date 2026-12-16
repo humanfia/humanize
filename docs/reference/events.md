@@ -87,7 +87,7 @@ Every history record has `seq`, an integer that increases by one with each recor
 
 | `type` | Keys |
 | --- | --- |
-| `started` | `kind` (`flow` or `chat`), `flow`, `ref`, `task`, `by`, `client`, `roles`, `names`, `outworlders`, `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`, `resume`, `began`, `at`. |
+| `started` | `kind` (`flow` or `chat`), `flow`, `ref`, `attempt` (what a flow's start is called), `task`, `by`, `client`, `roles`, `names`, `outworlders`, `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`, `resume`, `began`, `at`. |
 | `opened` | `role`, `key` (`<agent>/<n>`), `agent`, `cli`, `model`, `counts`, `forks`, `person`, `kept`, `env`, `harness`, `mono`, `wall`. |
 | `event` | `key`, `mono`, and the keys of [the event stream](#the-event-stream), except that the harness's id for the session is `ident`, and `session` is `key`, or `""` for an event not about one session. |
 | `asked` | `question` (`q<n>`), `role`, `text`, `options`, `mode` (`ask` or `listen`), `key`, `schema` (a JSON Schema, or `null` for text), `context`, `face`, `session`. |
@@ -170,6 +170,7 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `ai` | `true` only for an Ai-chan conversation. Omitted otherwise. |
 | `pid` | The process that writes the epic. The daemon ends as `failed` only an epic whose process it saw go. |
 | `resumable` | Whether the flow can be picked up. |
+| `attempt` | What the start that made the epic is called: as its starter reserved it with `epic.attach`, or one the runner made. A resume is a start of its own. |
 | `ref` | The flow's canonical reference. Only where known. |
 | `picked_up` | The name of the epic this one resumes, an epic beside it of the same workspace. Only for an epic that resumes another. |
 | `spent_before` | What the epics this one goes on from spent, in US dollars, as their records counted it when this one began; `null` where that could not be counted. Only for an epic that resumes another. |

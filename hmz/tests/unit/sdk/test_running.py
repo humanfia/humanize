@@ -153,9 +153,10 @@ def test_starting_attaches_a_new_exec_slot_sets_everyone_away_and_starts(
     run = Run(_Runner(daemon), "do it")
     run.start()
 
+    # The start it is to ask reserved by what it is called, as it attaches.
     assert daemon.asked[0] == (
         "epic.attach",
-        {"workspace": "/w", "slot": "exec:", "since": None},
+        {"workspace": "/w", "slot": "exec:", "since": None, "attempt": run.attempt},
     )
     assert daemon.asked[1] == ("epic.afk", {"sub": "s1", "on": True})
     method, params = daemon.asked[2]

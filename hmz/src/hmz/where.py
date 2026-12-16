@@ -20,6 +20,7 @@ import re
 import socket
 import stat
 import struct
+import time
 import traceback
 import uuid
 from pathlib import Path
@@ -571,6 +572,49 @@ def running(record: Path) -> bool:
     finally:
         os.close(held)
     return False
+
+
+#: How long, in seconds, a flow runner coming up tries for its record's lock: a look at whether
+#: a runner runs (`running`) holds it shared for a moment, which is no runner holding it.
+LOOKED_AT = 0.5
+
+#: How long, in seconds, a runner coming up waits between two tries for its record's lock.
+_TRYING = 0.005
+
+
+def holding(record: Path) -> int | None:
+    """Takes the lock of a flow runner's record, for as long as that runner runs.
+
+    One coming up while its lock is looked at (:func:`running`) tries again for a while
+    (`LOOKED_AT`) rather than take the look for another runner holding it.
+
+    Args:
+      record: The runner's record.
+
+    Returns:
+      The descriptor holding it, which no program the runner starts is handed; None where
+      another runner holds it.
+
+    Raises:
+      OSError: Where the lock cannot be opened, made or taken.
+    """
+    import fcntl
+
+    lock = os.open(f"{record}.lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    deadline = time.monotonic() + LOOKED_AT
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() < deadline:
+                time.sleep(_TRYING)
+                continue
+            os.close(lock)
+            return None
+        except OSError:
+            os.close(lock)
+            raise
+        return lock
 
 
 def recorded(record: Path) -> dict[str, Any]:

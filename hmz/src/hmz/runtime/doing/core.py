@@ -254,6 +254,7 @@ class Holding(Hmz):
         profile_environment: bool = False,
         resume: bool | str | os.PathLike[str] = False,
         backup: Iterable[str] | None = None,
+        attempt: str = "",
     ) -> Runner:
         """Loads a flow and opens a driver for every role it is given, checking all of it.
 
@@ -269,6 +270,8 @@ class Holding(Hmz):
             trace them.
           resume: Whether to pick up the newest run of it here, or the epic to pick up.
           backup: The backup targets the epic goes to, by name, or None for the defaults.
+          attempt: What this start of the run is called by whoever started it, or "" for a
+            name of its own.
 
         Returns:
           The flow, loaded, with its drivers in hand and nothing started.
@@ -290,6 +293,7 @@ class Holding(Hmz):
             resume=resume,
             workspace=self._workspace,
             backup=backup,
+            attempt=attempt,
         )
 
     def run(
@@ -307,6 +311,7 @@ class Holding(Hmz):
         outworlder: OutworlderDriver | None = None,
         backup: Iterable[str] | None = None,
         ai: bool = False,
+        attempt: str = "",
     ) -> Run:
         """A run of one flow in this process, loaded and ready to be started.
 
@@ -324,6 +329,7 @@ class Holding(Hmz):
           outworlder: Whoever is outside the run, or None for nobody.
           backup: The backup targets the epic goes to, by name, or None for the defaults.
           ai: Whether this run is an Ai-chan conversation.
+          attempt: What this start of the run is called; see :meth:`runner`.
 
         Returns:
           The run. Nothing has started: `run()` runs it here, `start()` on a thread.
@@ -345,6 +351,7 @@ class Holding(Hmz):
                 profile_environment=profile_environment,
                 resume=resume,
                 backup=backup,
+                attempt=attempt,
             ),
             task,
             outworlder=outworlder,

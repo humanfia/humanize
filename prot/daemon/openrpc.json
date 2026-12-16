@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize daemon",
-    "version": "4.4.0",
+    "version": "4.5.0",
     "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method. For this check, flows.get, flows.check and flows.params count as writes for `@local/` flows, paths and repository refs. flows.parse takes no flow and loads none. List answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. A method naming an epic or a chat whose record is there but cannot be read now is refused 503 `The record of <epic|chat> <name> cannot be read: <why>.` with data {unreadable: true}, never 404. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
@@ -894,7 +894,7 @@
     {
       "name": "epic.attach",
       "summary": "Attach to a host as one frontend; opens an epic subscription.",
-      "description": "Attaches this session as one client of the host (starting the workspace's own host, or a new `chat:`/`exec:` one, where needed; `scratch` true makes a new folderless workspace). The subscription then receives, in order and uninterrupted: welcome; the history records kept (none if replay is false; only those after since.seq where since.epoch is the host's epoch and they are all kept); every snapshot (clients, claims, away, run, sessions, calls, waiting, pending, usage, board, envs); live; then each record and changed snapshot as it happens, and `figures` (at most 1/s) when figures is true. A folded chat slot is 409 `This chat has folded away.`, an ended exec slot 409 `This epic has ended.`. One session MAY hold any number of subscriptions. A reconnecting client attaches again with since.",
+      "description": "Attaches this session as one client of the host (starting the workspace's own host, or a new `chat:`/`exec:` one, where needed; `scratch` true makes a new folderless workspace). The subscription then receives, in order and uninterrupted: welcome; the history records kept (none if replay is false; only those after since.seq where since.epoch is the host's epoch and they are all kept); every snapshot (clients, claims, away, run, sessions, calls, waiting, pending, usage, board, envs); live; then each record and changed snapshot as it happens, and `figures` (at most 1/s) when figures is true. A folded chat slot is 409 `This chat has folded away.`, an ended exec slot 409 `This epic has ended.`. One session MAY hold any number of subscriptions. A reconnecting client attaches again with since. attempt reserves a start of that name, of the workspace, for this subscription's next epic.start, so that runs.attempt finds it pending from now on: until that start's host answers, or the subscription ends before it asked one. A starter names each start afresh. Refused: 409 `<attempt> is starting already.` for a name reserved already, 409 `<attempt> was started already.` for one a host of the workspace that answers took or an epic of the workspace says (a host that does not answer is not waited for), 409 `a start is reserved on a host of flows` on a chat or Ai-chan slot, 409 `This frontend has gone.` where the subscription ended as it attached, 400 `attempt is 8 to 128 letters, digits, '-' or '_'.` for one not matching its pattern; an attach that reserves changes things, as epic.start does, for a session's reach.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -932,6 +932,13 @@
           "name": "scratch",
           "schema": {
             "type": "boolean"
+          }
+        },
+        {
+          "name": "attempt",
+          "schema": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,128}$"
           }
         }
       ],
@@ -1000,7 +1007,7 @@
     {
       "name": "epic.start",
       "summary": "Start an epic on the host.",
-      "description": "Checks as flows.check does, then starts the epic; answers run (epic number), slot, workspace. Refused 409 while an epic is going or starting (a stopping one does not prevent it), on a chat, exec (after its one epic) or Ai-chan host, on a host whose runner reported an earlier release or omitted `version` in `runners.hello`, and with flows.check's refusal. remember true writes the set-up only once the host took the start. A resume is checked again as the epic begins, and claimed: an epic is picked up once. It is checked, and the new epic put in place, under an exclusive lock of `.picking` in the directory the epics of its workspace are kept in, so that a second pick-up checks only once the first epic is in place; then the new epic claims it: the picked-up epic's `.taken`, the new epic's name and a newline, made once and whole. A claim that cannot be made takes the new epic out of place again and refuses it; a process that goes before the claim leaves the new epic in place, its began naming the epic it picks up, or no epic at all. A claim stays when the epic that made it is deleted; the epic it names is refused as picked up by an epic that is not there until the claim is taken away. An epic imported beside one of its workspace it goes on from is put in place under the same lock and claims it too, where none has; else the line forks there, and that epic is refused as picked up twice. A check failing then -- another took it up meanwhile, its run went on, its line spent the cost -- ends the epic refused (ended how refused, after the answer), the epic it names left as it was. An epic whose record cannot be read now is refused 503 with data {unreadable: true}. resume is refused 409 on a host whose runner speaks a protocol before 4.4: as above where it reported an earlier release or omitted `version`, else `This host's runner speaks protocol <version>, which picks an epic up without making sure nothing else did: stop the host, and start the epic again.`",
+      "description": "Checks as flows.check does, then starts the epic; answers run (epic number), slot, workspace and attempt. attempt is what this start is called: the attempt its subscription reserved as it attached, used by its first start alone, or one of the runner's own where none was; a resume is a start of its own. A reserved attempt stays reserved until the host answers (a subscription ended before its start was asked starts nothing: refused 409 `<attempt> is no start this frontend reserved.`); the host, from taking the start, says it among its status's starting until its run has put its epic in place or ended, and takes no start from a frontend let go of meanwhile; the epic says it in its began, and its flow reads it as ctx.attempt. runs.attempt finds it. Refused 409 while an epic is going or starting (a stopping one does not prevent it), on a chat, exec (after its one epic) or Ai-chan host, on a host whose runner reported an earlier release or omitted `version` in `runners.hello`, and with flows.check's refusal. remember true writes the set-up only once the host took the start. A resume is checked again as the epic begins, and claimed: an epic is picked up once. It is checked, and the new epic put in place, under an exclusive lock of `.picking` in the directory the epics of its workspace are kept in, so that a second pick-up checks only once the first epic is in place; then the new epic claims it: the picked-up epic's `.taken`, the new epic's name and a newline, made once and whole. A claim that cannot be made takes the new epic out of place again and refuses it; a process that goes before the claim leaves the new epic in place, its began naming the epic it picks up, or no epic at all. A claim stays when the epic that made it is deleted; the epic it names is refused as picked up by an epic that is not there until the claim is taken away. An epic imported beside one of its workspace it goes on from is put in place under the same lock and claims it too, where none has; else the line forks there, and that epic is refused as picked up twice. A check failing then -- another took it up meanwhile, its run went on, its line spent the cost -- ends the epic refused (ended how refused, after the answer), the epic it names left as it was. An epic whose record cannot be read now is refused 503 with data {unreadable: true}. Every start is refused 409 on a host whose runner speaks a protocol before 4.5: as above where it reported an earlier release or omitted `version`, else `This host's runner speaks protocol <version>, which cannot say what a start is called: stop the host, and start the epic again.`",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1111,7 +1118,8 @@
           "required": [
             "run",
             "slot",
-            "workspace"
+            "workspace",
+            "attempt"
           ],
           "properties": {
             "run": {
@@ -1121,6 +1129,9 @@
               "$ref": "#/components/schemas/Slot"
             },
             "workspace": {
+              "type": "string"
+            },
+            "attempt": {
               "type": "string"
             }
           }
@@ -5311,6 +5322,84 @@
             "flows": {},
             "ended": {},
             "whole": {}
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "workspace",
+        "workspace": "workspace"
+      },
+      "x-hmz-writes": false
+    },
+    {
+      "name": "runs.attempt",
+      "summary": "Where one start of an epic of a workspace is.",
+      "description": "Looks, in this order: a start of that attempt reserved at this daemon (epic.attach) whose subscription is open or whose start is being handed to its host; every host of the workspace -- each this daemon holds, and each whose runner holds its record's lock, or whose lock cannot be asked, and whose record says the workspace or cannot be read -- asked its status down its link: the attempt among its starting: pending; then every epic kept for the workspace, by its began's attempt: one, in place for good: present -- one that picked another up is read again under the lock `.picking` of that directory, since it is put in place before it claims the one it picks up and taken out of place where it cannot. Answers state: present (epic is the epic it made), pending (under way, its epic not yet in place), absent (found nowhere, every such host having answered and every epic kept for the workspace having been read), or unknown (found nowhere and something could not be looked at, or more than one epic says it; why says what, but to a session of Ai-chan's reach only `something kept for the workspace could not be looked at`); epic `` but where present, why `` but where unknown. A host this daemon holds no link of, as a runner left running by a daemon before this one that has not dialled it yet, does not answer. Of the epics of this machine's daemon only: a private daemon's are not. An attempt not matching its pattern is 400 `attempt is 8 to 128 letters, digits, '-' or '_'.`.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "workspace",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "attempt",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,128}$"
+          }
+        }
+      ],
+      "result": {
+        "name": "attempt",
+        "schema": {
+          "type": "object",
+          "required": [
+            "state",
+            "epic",
+            "why"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "present",
+                "pending",
+                "absent",
+                "unknown"
+              ]
+            },
+            "epic": {
+              "type": "string"
+            },
+            "why": {
+              "type": "string"
+            }
           }
         }
       },
@@ -12103,6 +12192,12 @@
           "flow": {},
           "epic": {},
           "chat": {},
+          "starting": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "task": {},
           "pending": {},
           "ended": {
@@ -12120,7 +12215,7 @@
           "flows": {},
           "calls": {}
         },
-        "description": "A host's status. state running|stopping|idle; run the epic number (0 for none); epic_kind flow|chat|``; pending [{question, role, text, mode}]; ended {how, why, error and fields, as Ending states them; epic, chat, at, run, flow, task} or null; budget and usage JSON (infinite limit as `Infinity`) or null; calls [{ref, name, depth, seconds, id, parent}]; turn and env only of a chat or Ai-chan host."
+        "description": "A host's status. state running|stopping|idle; run the epic number (0 for none); starting what each start of a flow this host took is called, while its run has neither put its epic in place nor ended (absent from a host of a protocol before 4.5, which epic.start gives no start); epic_kind flow|chat|``; pending [{question, role, text, mode}]; ended {how, why, error and fields, as Ending states them; epic, chat, at, run, flow, task} or null; budget and usage JSON (infinite limit as `Infinity`) or null; calls [{ref, name, depth, seconds, id, parent}]; turn and env only of a chat or Ai-chan host."
       },
       "EpicRow": {
         "type": "object",

@@ -85,6 +85,11 @@ class Run:
         return self._runner.impl.ref
 
     @property
+    def attempt(self) -> str:
+        """What this start of the run is called, as its epic says it and its flow reads it."""
+        return self._runner.attempt
+
+    @property
     def kind(self) -> Literal["flow"]:
         """What it is an epic of: a flow, whatever it is named."""
         return "flow"

@@ -98,6 +98,11 @@ class FlowContext(Protocol):
     """What a flow knows about its own call."""
 
     @property
+    def attempt(self) -> str:
+        """What the start of the epic this call is part of is called: one start, or one resume."""
+        ...
+
+    @property
     def budget(self) -> Budget:
         """The budget this call runs under: the tighter of its own and its caller's."""
         ...

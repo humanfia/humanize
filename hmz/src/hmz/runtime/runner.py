@@ -28,6 +28,7 @@ import dataclasses
 import json
 import logging
 import math
+import secrets
 import threading
 import time
 import weakref
@@ -97,6 +98,7 @@ class Runner:
         backup: Iterable[str] | None = None,
         local: EnvDriver | None = None,
         journal: tuple[Path, bool] | None = None,
+        attempt: str = "",
     ) -> None:
         """Loads the flow and checks what it is given against what it declares.
 
@@ -124,6 +126,8 @@ class Runner:
           local: What fills every `LocalEnv` role, or None for the workspace: a test's fake.
           journal: Where a resumable flow's journal is kept and whether to pick it up, or
             None for its epic's: a test's own.
+          attempt: What this start of the run is called by whoever started it, or "" for a
+            name of its own: what its epic says it began as, and its flow reads.
 
         Raises:
           Refused: For a flow that cannot be loaded; a role given that it does not declare,
@@ -140,6 +144,7 @@ class Runner:
 
         self._named = flow.ref if isinstance(flow, FlowImpl) else spelled(flow)
         self._workspace = Path(workspace) if workspace is not None else Path.cwd()
+        self._attempt = attempt or secrets.token_urlsafe(16)
         self._local = local
         self._journal = journal
         try:
@@ -517,6 +522,11 @@ class Runner:
         return self._profile_environment
 
     @property
+    def attempt(self) -> str:
+        """What this start of the run is called, as its epic says it and its flow reads it."""
+        return self._attempt
+
+    @property
     def picked_up(self) -> Path | None:
         """The epic this run picks up, or None for a run from the top."""
         return self._picked_up
@@ -745,6 +755,7 @@ class Runner:
                         local=local,
                         recorder=recorder,
                         pools=self._pool_sources(noticed),
+                        attempt=self._attempt,
                     )
                 except BaseException as why:
                     # Written down as its end is said: stopped for one stopped or spent,
@@ -809,6 +820,7 @@ class Runner:
                 else self._budget.duration.total_seconds()
             },
             "resumable": impl.resumable,
+            "attempt": self._attempt,
             "profile_flow": self._profile_flow,
             "profile_environment": self._profile_environment,
             "backup": self._backup,
