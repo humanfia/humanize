@@ -220,6 +220,35 @@ hmz help completions fish > ~/.config/fish/completions/hmz.fish
 
 To try it in the current shell only, run `eval "$(hmz help completions bash)"` in bash or `source <(hmz help completions zsh)` in zsh. Write the script again after `hmz update`, since new commands change it.
 
+## Commands renamed in this release
+
+Several commands have new names. This release still takes each old spelling, with the same
+arguments, and first prints one line on stderr naming the new spelling; a line with `--json`
+or `--events` given as an option prints no such line. The next release takes none of them.
+
+| Was | Is |
+| --- | --- |
+| `hmz exec` | `hmz run` |
+| `hmz runs list` (and `show`, `trace`, `timeline`, `span`, `export`, `import`, `usage`) | `hmz epic list` (and the same) |
+| `hmz hosts`, `btw`, `notices`, `workspaces`, `accounts`, `runtimes`, `skills` | `hmz host`, `aside`, `notice`, `workspace`, `account`, `runtime`, `skill` |
+| `hmz daemons` | `hmz remote` |
+| `hmz flows` | `hmz flow` |
+| `hmz flowverses install`, `uninstall` | `hmz flow install`, `rm` |
+| `hmz flowverses` (the rest), `remove` | `hmz flowverse`, `rm` |
+| `hmz env-drivers`, `harness-drivers` | `hmz driver env`, `driver harness` |
+| `hmz daemon secrets`, `generate` | `hmz secret`, `create` |
+| `remove` under `accounts`, `runtimes`, `skills`, `daemons`, `env-drivers`, `harness-drivers` | `rm` |
+| `hmz chat delete`, `hmz ai new`, `hmz ai forget`, `hmz env cat`, `hmz nous clear` | `hmz chat rm`, `hmz ai start`, `hmz ai rm`, `hmz env read`, `hmz nous rm` |
+
+An old group named alone is its new group: `hmz runs` is `hmz epic`. Under an old group, only
+the commands it had are taken, so `hmz runs start` is refused; type `hmz epic start`.
+`hmz help` followed by an old spelling prints the help of the new one.
+
+Scripts keep working until the next release; change them to the new spellings before then.
+Run `hmz skill add` again, with the same `--for` and `--dir` you gave it before, so that your
+agents learn the new names, and write your shell's completion script again (see
+[Complete commands with Tab](#complete-commands-with-tab)).
+
 ## Good to know
 
 No option of `hmz run` or `hmz chat` reads from an environment variable; pass everything on the command line. The coding agent's CLI must be installed and signed in on the machine; see [Coding agents](/user/agents).

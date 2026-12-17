@@ -229,7 +229,7 @@ class Command:
 
 #: What every command of the tree takes, after its own.
 COMMON: Final = (
-    Arg(("--json",), "print one JSON document instead of text"),
+    Arg(("--json",), "print JSON instead of text"),
     Arg(
         ("--daemon",),
         "ask the daemon named in the daemon list, or this machine's daemon",
@@ -711,9 +711,7 @@ def helps(
     output = page.wrapped(t(command.prints), 2) if command.prints else []
     fields = _fields(command)
     if fields:
-        output.extend(
-            page.wrapped(t("With `--json`, prints one object with these fields:"), 2)
-        )
+        output.extend(page.wrapped(t("The fields of what it prints with `--json`:"), 2))
         names = max(len(one.name) for one in fields)
         kinds = max(len(one.kind) for one in fields)
         output.extend(

@@ -306,14 +306,14 @@
    "text": "Conventions"
   },
   {
-   "wants": "convention: pass `--json` to any command to get exactly one JSON document on standard output and nothing else there; prefer it when a program reads the answer; keep the backticks",
+   "wants": "convention: pass `--json` to any command to get one JSON document on standard output and nothing else there, or one object a line where its `--help` says so; prefer it when a program reads the answer; keep the backticks",
    "where": "prose of a SKILL.md file read by an AI coding agent that is learning to use the hmz command line; one or two sentences",
-   "text": "Pass `--json` to any command to get one JSON document on standard output and nothing else there. Prefer it when a program reads the answer."
+   "text": "Pass `--json` to any command to get one JSON document on standard output and nothing else there, or one object a line where its `--help` says so. Prefer it when a program reads the answer."
   },
   {
-   "wants": "convention: under `--json` a command that fails prints this document instead, and exits with a status other than 0 (the document is shown after the sentence, so end with a colon)",
+   "wants": "convention: under `--json`, a refusal, a daemon not reached or a command line found wrong once read prints this document (shown after the sentence) instead, and exits with a status other than 0, unless the command's `--help` says otherwise; ends with a colon; keep the backticks",
    "where": "prose of a SKILL.md file read by an AI coding agent that is learning to use the hmz command line; one sentence ending with a colon",
-   "text": "Under `--json`, a command that fails prints this document instead and exits with a status other than 0:"
+   "text": "Under `--json`, a refusal, a daemon not reached or a line found wrong once read prints this document instead, and exits with a status other than 0, unless the command's `--help` says otherwise:"
   },
   {
    "wants": "convention: `--daemon NAME` asks another daemon than this machine's, by the name it is kept under in the daemon list; keep the backticks",
@@ -321,9 +321,9 @@
    "text": "`--daemon NAME` asks another daemon than this machine's, by the name it is kept under in the daemon list."
   },
   {
-   "wants": "sentence introducing the list of exit statuses every command ends with; ends with a colon",
+   "wants": "sentence introducing the list of exit statuses every command ends with, besides those a command's `--help` lists as its own; ends with a colon; keep the backticks",
    "where": "prose of a SKILL.md file read by an AI coding agent that is learning to use the hmz command line; one sentence ending with a colon",
-   "text": "Every command ends with one of these exit statuses:"
+   "text": "Every command ends with one of these exit statuses, or with one its `--help` lists as its own:"
   },
   {
    "wants": "sentence under the heading 'Commands' of the skill: each line below is one command's usage and what it does; run the command with `--help` for its options, examples and JSON fields; keep the backticks",
@@ -369,6 +369,16 @@
    "wants": "convention, an exception to the ones before it: these commands only read and write this user's files on this machine, so they take no `--daemon`, never exit with status 3, and exit with 1 when they refuse; the commands follow the sentence, so end with a colon; keep the backticks",
    "where": "prose of a SKILL.md file read by an AI coding agent that is learning to use the hmz command line; one sentence ending with a colon",
    "text": "These commands only read and write this user's files on this machine, so they take no `--daemon`, never exit with status 3, and exit with 1 when they refuse:"
+  },
+  {
+   "wants": "sentence before the conventions of the hmz skill: they hold for every command it lists but a group named alone, which prints its commands; the commands named in {commands} read their own line, and their `--help` says what each takes; keep {commands} and the backticks",
+   "where": "a sentence of the generated SKILL.md, before its list of conventions",
+   "text": "These hold for every command listed here but a group named alone, which prints its commands; {commands} read their own line, and their `--help` says what each takes."
+  },
+  {
+   "wants": "convention: a command line the parser refuses is a usage error on standard error, with status 2, under `--json` too; keep the backticks",
+   "where": "a line of the conventions of the generated SKILL.md",
+   "text": "A line the parser refuses is a usage error on standard error, with status 2, under `--json` too."
   }
  ]
 }

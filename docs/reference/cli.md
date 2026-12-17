@@ -77,6 +77,9 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | `130` | `run` or `chat` ended on SIGINT, or a [declared command](#declared-commands), or `daemon connect --stdio` was interrupted with Ctrl+C. |
 | `143` | `run` or `chat` ended on SIGTERM. |
 
+A declared command's help lists any status of its own, such as the `4` of `hmz runtime
+check` and the `5` of `hmz env exec`.
+
 ## Output streams
 
 | Stream | What goes there |
@@ -307,7 +310,7 @@ Every command but `run`, `web`, `daemon`, `migrate`, `update` and `internal` is 
 
 | Option | What it does |
 | --- | --- |
-| `--json` | Prints one JSON document on standard output instead of text, and nothing on standard error. |
+| `--json` | Prints one JSON document on standard output instead of text, or one object a line where the command's help says so, and nothing on standard error but where its help says otherwise. |
 | `--daemon NAME` | Asks the daemon kept under `NAME` instead of this machine's. |
 | `--no-color` | Prints without terminal colours. |
 | `-h`, `--help` | Prints everything about the command: usage, arguments, options, examples, the text and JSON it prints, exit statuses, and the daemon methods it calls. |
@@ -324,11 +327,22 @@ Help wraps to the terminal's width, up to 100 columns, and to 80 columns when st
 | `3` | The daemon could not be reached, did not answer in time, or went away while the command ran. |
 | `130` | The command was interrupted with Ctrl+C. Nothing more is printed, and whatever the daemon holds goes on. |
 
+A declared command's help lists any status of its own, such as the `4` of `hmz runtime
+check` and the `5` of `hmz env exec`.
+
 A command that removes something asks first and takes `-y`/`--yes` to skip the question. It asks on standard error and only at a terminal: with `--json`, or when standard input is not a terminal, it exits 1 without `--yes`, as it does for any answer but `y` or `yes`. Nothing is changed in either case.
 
 A relative `-w`/`--workspace` path is read from the directory the command is typed in. A path beginning `~` is expanded by the daemon, on its own machine.
 
-On failure, the command writes `hmz <command>: <message>` to standard error. With `--json` it prints `{"error": {"code": <code>, "message": <message>}}` on standard output instead; `code` is the daemon's error code, `503` if the daemon is unreachable, or `504` if it did not answer in time.
+When it is refused, cannot reach the daemon or finds its line wrong once read, a declared
+command writes `hmz <command>: <message>` to standard error. With `--json` it prints `{"error":
+{"code": <code>, "message": <message>}}` on standard output instead, unless its help says
+otherwise, and so does `hmz chat` under `--events` for a refusal or a daemon not reached:
+`code` is the daemon's error code, `503` if the daemon is unreachable, `504` if it did not
+answer in time, `400` for a line found wrong once read, and `0` where the command refused with
+no code of its own. A command that writes to several daemons, given more than one `--daemon`,
+answers for each in `daemons` instead. A line the parser refuses is a usage error on standard
+error, under `--json` too.
 
 The sections from here to `coganchor` are written from the declarations by `tools/cli_reference.py`.
 
