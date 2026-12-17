@@ -40,21 +40,21 @@ GROUPS: Final = (
     ("Chats and epics", ("chat", "exec", "epic", "host")),
     ("Past work and backups", ("runs", "backup")),
     ("Environments", ("env",)),
+    ("Questions and notices", ("aside", "ai", "notice")),
     (
         "Setting things up",
         (
             "flows",
             "flowverses",
-            "workspaces",
+            "workspace",
             "settings",
-            "accounts",
+            "account",
             "nous",
-            "runtimes",
+            "runtime",
         ),
     ),
-    ("Daemons", ("daemon", "daemons", "web")),
-    ("Notices and questions", ("notices", "ai", "btw")),
-    ("This program", ("skills", "help", "update", "migrate")),
+    ("Daemons", ("daemon", "remote", "web")),
+    ("This program", ("skill", "help", "update", "migrate")),
 )
 
 #: The heading over every command no group of `GROUPS` names.
@@ -362,15 +362,15 @@ COMMANDS = (
             Example(
                 "hmz help", "show the commands of hmz, grouped by what they are about"
             ),
-            Example("hmz help daemons add", "show everything about `hmz daemons add`"),
+            Example("hmz help remote add", "show everything about `hmz remote add`"),
             Example("hmz help --all", "print the full help of every command"),
             Example(
                 "hmz help --json",
                 "print every command as one JSON document, for an agent to load",
             ),
             Example(
-                "hmz help --json daemons",
-                "print `hmz daemons` and the commands under it as one JSON document",
+                "hmz help --json remote",
+                "print `hmz remote` and the commands under it as one JSON document",
             ),
             Example(
                 "hmz help completions bash > ~/.local/share/bash-completion/completions/hmz",

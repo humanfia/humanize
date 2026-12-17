@@ -1,4 +1,4 @@
-"""`hmz notices`: what a daemon tells its person, listed and followed as it is said."""
+"""`hmz notice`: what a daemon tells its person, listed and followed as it is said."""
 
 from __future__ import annotations
 
@@ -131,7 +131,7 @@ def _follow(call: Call) -> None:
 
 COMMANDS = (
     Command(
-        "notices",
+        "notice",
         "list and follow what this daemon tells you about your epics and chats",
         says="The daemon makes a notice when an epic or a chat is done, fails, is "
         "stopped, asks you a question, or waits for what to say next. Each notice has a "
@@ -152,10 +152,10 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz notices list", "lists the latest notices, oldest first"
+                        "hmz notice list", "lists the latest notices, oldest first"
                     ),
                     Example(
-                        "hmz notices list --after 41 --kind failed --kind asked --json",
+                        "hmz notice list --after 41 --kind failed --kind asked --json",
                         "lists, as JSON, what failed or asked a question since notice 41",
                     ),
                 ),
@@ -172,11 +172,11 @@ COMMANDS = (
                         "last",
                         "integer",
                         "the number of the newest notice the daemon has made, 0 when "
-                        "there is none; `hmz notices follow --after` takes it",
+                        "there is none; `hmz notice follow --after` takes it",
                     ),
                 ),
                 methods=("notices.list",),
-                see=("notices follow",),
+                see=("notice follow",),
                 run=_list,
             ),
             Command(
@@ -197,13 +197,13 @@ COMMANDS = (
                     _KIND,
                 ),
                 examples=(
-                    Example("hmz notices follow", "prints each notice as it arrives"),
+                    Example("hmz notice follow", "prints each notice as it arrives"),
                     Example(
-                        "hmz notices follow --kind asked --json | jq -r .text",
+                        "hmz notice follow --kind asked --json | jq -r .text",
                         "prints each question an epic asks you, as it is asked",
                     ),
                     Example(
-                        'hmz notices follow --after "$(hmz notices list --json '
+                        'hmz notice follow --after "$(hmz notice list --json '
                         '| jq .last)"',
                         "follows on from the newest notice, missing none made in between",
                     ),
@@ -213,7 +213,7 @@ COMMANDS = (
                 "`--json`, prints one object per line instead.",
                 output=_fields(""),
                 methods=("notices.subscribe", "notices.unsubscribe"),
-                see=("notices list",),
+                see=("notice list",),
                 run=_follow,
             ),
         ),

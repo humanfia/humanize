@@ -1,4 +1,4 @@
-"""`hmz runtimes`: the machines environments are made on, listed, written, asked and removed.
+"""`hmz runtime`: the machines environments are made on, listed, written, asked and removed.
 
 Generic over env drivers: which there are, and what a runtime of each takes, is what the
 daemon's `runtimes.drivers` says -- each driver's `Config` as a JSON Schema -- and a value
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 __all__ = ["COMMANDS"]
 
-#: The status `hmz runtimes check` ends with where the runtime did not answer.
+#: The status `hmz runtime check` ends with where the runtime did not answer.
 UNANSWERED = 4
 
 #: What a runtime is written with beside its config: Humanize's own, never its driver's.
@@ -370,11 +370,11 @@ def _import(call: Call) -> None:
 
 _DRIVER = Arg(
     ("driver",),
-    "the env driver the runtime is of, by id, as `hmz runtimes drivers` lists them",
+    "the env driver the runtime is of, by id, as `hmz runtime drivers` lists them",
 )
 _NAME = Arg(
     ("name",),
-    "the name the runtime is written down under, as `hmz runtimes list` prints it",
+    "the name the runtime is written down under, as `hmz runtime list` prints it",
 )
 _SOURCE = Arg(
     ("--source",),
@@ -412,7 +412,7 @@ _RUNTIMES = (
 
 COMMANDS = (
     Command(
-        "runtimes",
+        "runtime",
         "list, write, check and remove the runtimes environments are put on",
         says="A runtime is a machine an environment runs on, other "
         "than the daemon's own, of any env driver. `-e` of `hmz exec` and "
@@ -422,9 +422,9 @@ COMMANDS = (
                 "list",
                 "list the runtimes, and this machine",
                 examples=(
-                    Example("hmz runtimes list", "list the runtimes"),
+                    Example("hmz runtime list", "list the runtimes"),
                     Example(
-                        "hmz runtimes list --json | jq '.runtimes[].config'",
+                        "hmz runtime list --json | jq '.runtimes[].config'",
                         "print the config of every runtime",
                     ),
                 ),
@@ -442,7 +442,7 @@ COMMANDS = (
                     *_RUNTIMES,
                 ),
                 methods=("runtimes.list",),
-                see=("runtimes drivers", "runtimes show", "runtimes add"),
+                see=("runtime drivers", "runtime show", "runtime add"),
                 run=_list,
             ),
             Command(
@@ -451,9 +451,9 @@ COMMANDS = (
                 says="Every env driver the daemon finds but `local`, built in or "
                 "installed, with the JSON Schema of the config a runtime of it takes.",
                 examples=(
-                    Example("hmz runtimes drivers", "list the drivers"),
+                    Example("hmz runtime drivers", "list the drivers"),
                     Example(
-                        "hmz runtimes drivers --json | "
+                        "hmz runtime drivers --json | "
                         "jq '.env_drivers[] | select(.id == \"docker\") | .schema'",
                         "print the schema of a docker runtime's config",
                     ),
@@ -477,11 +477,11 @@ COMMANDS = (
                     Field(
                         "env_drivers[].discovers",
                         "boolean",
-                        "whether `hmz runtimes discover` finds runtimes of it",
+                        "whether `hmz runtime discover` finds runtimes of it",
                     ),
                 ),
                 methods=("runtimes.drivers",),
-                see=("runtimes show", "runtimes add", "runtimes discover"),
+                see=("runtime show", "runtime add", "runtime discover"),
                 run=_drivers,
             ),
             Command(
@@ -501,11 +501,11 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz runtimes show ssh gpu-box",
+                        "hmz runtime show ssh gpu-box",
                         "print the fields of the ssh runtime `gpu-box`",
                     ),
                     Example(
-                        "hmz runtimes show docker",
+                        "hmz runtime show docker",
                         "print every field a docker runtime takes, with its default",
                     ),
                 ),
@@ -527,7 +527,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("runtimes.drivers", "runtimes.list"),
-                see=("runtimes add", "runtimes drivers"),
+                see=("runtime add", "runtime drivers"),
                 run=_show,
             ),
             Command(
@@ -541,7 +541,7 @@ COMMANDS = (
                     _NAME,
                     Arg(
                         ("field",),
-                        "one field of the runtime, as `hmz runtimes show DRIVER`"
+                        "one field of the runtime, as `hmz runtime show DRIVER`"
                         " lists them; repeat for each list item, and write "
                         "`FIELD=KEY=VALUE` for each pair of a mapping",
                         metavar="FIELD=VALUE",
@@ -556,25 +556,25 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz runtimes add ssh gpu-box host=10.0.0.7 user=me port=2222",
+                        "hmz runtime add ssh gpu-box host=10.0.0.7 user=me port=2222",
                         "add the ssh host 10.0.0.7 as the runtime `gpu-box`, "
                         "logging in as `me` on port 2222",
                     ),
                     Example(
-                        "hmz runtimes add docker lab endpoint=ssh:gpu-box "
+                        "hmz runtime add docker lab endpoint=ssh:gpu-box "
                         "image=ubuntu:24.04 gpus=0 gpus=1",
                         "add a docker runtime `lab` on the daemon reached through"
                         " the ssh runtime `gpu-box`, with a default image and "
                         "GPUs 0 and 1",
                     ),
                     Example(
-                        "hmz runtimes add ssh gpu-box --replace "
+                        "hmz runtime add ssh gpu-box --replace "
                         "options=Compression=yes workdir=/srv/repo",
                         "change `gpu-box` to pass ssh `Compression=yes` and work in "
                         "/srv/repo, keeping its other fields",
                     ),
                     Example(
-                        "hmz runtimes add slurm cluster partition=gpu "
+                        "hmz runtime add slurm cluster partition=gpu "
                         "account=lab time=04:00:00 fallback=docker:lab",
                         "add a Slurm runtime `cluster` on partition `gpu` that "
                         "falls back to the docker runtime `lab`",
@@ -583,24 +583,24 @@ COMMANDS = (
                 prints="The one word `Saved`.",
                 output=_RUNTIMES,
                 methods=("runtimes.drivers", "runtimes.list", "runtimes.set"),
-                see=("runtimes show", "runtimes check", "runtimes remove"),
+                see=("runtime show", "runtime check", "runtime rm"),
                 run=_add,
                 several=True,
             ),
             Command(
-                "remove",
+                "rm",
                 "remove one runtime",
                 args=(_DRIVER, _NAME),
                 examples=(
                     Example(
-                        "hmz runtimes remove ssh gpu-box",
+                        "hmz runtime rm ssh gpu-box",
                         "remove the ssh runtime `gpu-box`",
                     ),
                 ),
                 prints="The one word `Removed`.",
                 output=_RUNTIMES,
                 methods=("runtimes.remove",),
-                see=("runtimes list",),
+                see=("runtime list",),
                 run=_remove,
             ),
             Command(
@@ -612,12 +612,12 @@ COMMANDS = (
                 args=(_DRIVER, _NAME),
                 examples=(
                     Example(
-                        "hmz runtimes check ssh gpu-box",
+                        "hmz runtime check ssh gpu-box",
                         "check that the ssh runtime `gpu-box` answers, and print "
                         "what it has",
                     ),
                     Example(
-                        "hmz runtimes check docker lab --json | jq .gpus",
+                        "hmz runtime check docker lab --json | jq .gpus",
                         "print the GPUs the docker runtime `lab` reports",
                     ),
                 ),
@@ -686,7 +686,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("runtimes.check",),
-                see=("runtimes list", "runtimes add"),
+                see=("runtime list", "runtime add"),
                 run=_check,
             ),
             Command(
@@ -698,10 +698,10 @@ COMMANDS = (
                 args=(_DRIVER, _SOURCE),
                 examples=(
                     Example(
-                        "hmz runtimes discover ssh", "list the hosts of the SSH config"
+                        "hmz runtime discover ssh", "list the hosts of the SSH config"
                     ),
                     Example(
-                        "hmz runtimes discover ssh --source ~/lab/ssh_config --json"
+                        "hmz runtime discover ssh --source ~/lab/ssh_config --json"
                         " | jq -r '.found[] | select(.saved | not) | .name'",
                         "print the hosts of another SSH config not yet saved",
                     ),
@@ -723,7 +723,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("runtimes.discover",),
-                see=("runtimes import", "runtimes drivers"),
+                see=("runtime import", "runtime drivers"),
                 run=_discover,
             ),
             Command(
@@ -734,7 +734,7 @@ COMMANDS = (
                     Arg(
                         ("names",),
                         "the runtimes to import, each by its name or, for ssh, its "
-                        "Host, as `hmz runtimes discover` prints them; none for all",
+                        "Host, as `hmz runtime discover` prints them; none for all",
                         metavar="NAME",
                         many=True,
                     ),
@@ -747,12 +747,12 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz runtimes import ssh gpu-box build-box",
+                        "hmz runtime import ssh gpu-box build-box",
                         "import the hosts `gpu-box` and `build-box` of the SSH "
                         "config as ssh runtimes",
                     ),
                     Example(
-                        "hmz runtimes import ssh gpu-box --update",
+                        "hmz runtime import ssh gpu-box --update",
                         "bring the runtime imported from `gpu-box` up to date "
                         "with the SSH config",
                     ),
@@ -760,7 +760,7 @@ COMMANDS = (
                 prints="The one word `Imported`.",
                 output=_RUNTIMES,
                 methods=("runtimes.discover", "runtimes.list", "runtimes.set"),
-                see=("runtimes discover", "runtimes list"),
+                see=("runtime discover", "runtime list"),
                 run=_import,
                 several=True,
             ),

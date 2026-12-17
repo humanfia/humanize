@@ -2,7 +2,7 @@
 
 A command is a :class:`Command` in a module of `hmz.cli.commands`, found there by name. What
 is written in it is everything anybody is told about it: the line it parses, its `--help`, the
-fields of its `--json`, the entry `hmz help --json` gives an agent, and the skill `hmz skills
+fields of its `--json`, the entry `hmz help --json` gives an agent, and the skill `hmz skill
 add` installs are all read off the one declaration, so that none of them can say something the
 others do not.
 
@@ -404,7 +404,7 @@ class Call:
 def reach(daemon: str) -> Client:
     """A session with a daemon: this machine's for `""` or `local`, else the one of that name.
 
-    A name is one of the registry of other machines' daemons (`hmz daemons list`), and its
+    A name is one of the registry of other machines' daemons (`hmz remote list`), and its
     daemon is reached over the routes written there.
 
     Raises:

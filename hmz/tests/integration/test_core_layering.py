@@ -301,10 +301,10 @@ EDGES: dict[str, set[str]] = {
         # `hmz daemon serve` and the `--listen` it reads: the daemon process, assembled by the
         # daemon itself.
         "hmz.daemon.serving",
-        # `hmz`, `hmz daemon connect --stdio` and `hmz daemons`: `dial`, `Route`, `SYNC`,
+        # `hmz`, `hmz daemon connect --stdio` and `hmz remote`: `dial`, `Route`, `SYNC`,
         # `splice`, `stdio`, the carriers to a daemon.
         "hmz.reach",
-        # `hmz daemon connect --stdio --route` and `hmz daemons`: `secured`, `Daemons`, `secret`.
+        # `hmz daemon connect --stdio --route` and `hmz remote`: `secured`, `Daemons`, `secret`.
         "hmz.reach.daemons",
         # `hmz` opening the interface and `hmz web` serving the page: `attach`, `Older`; and
         # `hmz daemon connect --stdio` starting this machine's daemon: `start`.

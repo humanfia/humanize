@@ -128,37 +128,37 @@ You can omit the directory only when the runtime has a saved **Workdir**. In the
 
 ### Manage runtimes
 
-`hmz runtimes` does what the Runtimes page does. Every command takes `--json` and `--daemon NAME`; run any of them with `--help` for its fields and examples.
+`hmz runtime` does what the Runtimes page does. Every command takes `--json` and `--daemon NAME`; run any of them with `--help` for its fields and examples.
 
 ```sh
-hmz runtimes drivers
-hmz runtimes discover ssh
-hmz runtimes import ssh gpu-box
-hmz runtimes add docker sandbox endpoint=ssh:gpu-box image=ubuntu:24.04
-hmz runtimes show docker sandbox
-hmz runtimes check ssh gpu-box
-hmz runtimes add ssh gpu-box --replace workdir=~/shop
-hmz runtimes remove docker sandbox
+hmz runtime drivers
+hmz runtime discover ssh
+hmz runtime import ssh gpu-box
+hmz runtime add docker sandbox endpoint=ssh:gpu-box image=ubuntu:24.04
+hmz runtime show docker sandbox
+hmz runtime check ssh gpu-box
+hmz runtime add ssh gpu-box --replace workdir=~/shop
+hmz runtime rm docker sandbox
 ```
 
 | Command | What it does |
 | --- | --- |
-| `hmz runtimes list` | Lists this machine and every saved runtime. |
-| `hmz runtimes drivers` | Lists the env drivers a runtime can be saved for, built in or installed, with the schema of each one's fields. |
-| `hmz runtimes show DRIVER [NAME]` | Prints a runtime's fields as `field=value`, or, without `NAME`, every field the driver takes with its default. |
-| `hmz runtimes add DRIVER NAME [FIELD=VALUE...]` | Adds a runtime of any driver. The driver checks its fields and refuses one it does not take, saying why. With `--replace`, changes a saved one and keeps the fields you do not set. |
-| `hmz runtimes check DRIVER NAME` | Has the runtime's driver check it and prints what it has. Exits with status 4 if it did not answer. |
-| `hmz runtimes discover DRIVER [--source PATH]` | Lists the runtimes a driver finds set up already, such as the hosts of your SSH config. |
-| `hmz runtimes import DRIVER [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
-| `hmz runtimes remove DRIVER NAME` | Removes a runtime. |
+| `hmz runtime list` | Lists this machine and every saved runtime. |
+| `hmz runtime drivers` | Lists the env drivers a runtime can be saved for, built in or installed, with the schema of each one's fields. |
+| `hmz runtime show DRIVER [NAME]` | Prints a runtime's fields as `field=value`, or, without `NAME`, every field the driver takes with its default. |
+| `hmz runtime add DRIVER NAME [FIELD=VALUE...]` | Adds a runtime of any driver. The driver checks its fields and refuses one it does not take, saying why. With `--replace`, changes a saved one and keeps the fields you do not set. |
+| `hmz runtime check DRIVER NAME` | Has the runtime's driver check it and prints what it has. Exits with status 4 if it did not answer. |
+| `hmz runtime discover DRIVER [--source PATH]` | Lists the runtimes a driver finds set up already, such as the hosts of your SSH config. |
+| `hmz runtime import DRIVER [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
+| `hmz runtime rm DRIVER NAME` | Removes a runtime. |
 
-Each value is read by the type the driver's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](/reference/cli#hmz-runtimes).
+Each value is read by the type the driver's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](/reference/cli#hmz-runtime).
 
 ### Env drivers
 
 Each driver, such as `docker` or `ssh`, is an env driver package: a folder whose `hmz.toml`
 says `type = "env-driver"`. Humanize ships its own (`hmz env-drivers list` shows `ssh` as
-`builtin`; it also reads the hosts `hmz runtimes discover ssh` lists from your SSH config, and checks
+`builtin`; it also reads the hosts `hmz runtime discover ssh` lists from your SSH config, and checks
 an SSH host), and you can add others, such as one for a cloud sandbox service:
 
 ```sh

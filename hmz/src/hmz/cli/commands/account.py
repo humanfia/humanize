@@ -1,4 +1,4 @@
-"""`hmz accounts`: the accounts an agent is run as, made and corrected without showing one.
+"""`hmz account`: the accounts an agent is run as, made and corrected without showing one.
 
 What an account holds is a credential, so nothing here prints one and nothing here takes one
 where it would be kept: an answer that is a credential is read from this process's
@@ -222,7 +222,7 @@ def _copy(call: Call) -> None:
 
 
 _CLI = Arg(("cli",), "the harness the account is for, such as `claude` or `codex`")
-_NAME = Arg(("name",), "name of the account, as `hmz accounts list` prints it")
+_NAME = Arg(("name",), "name of the account, as `hmz account list` prints it")
 
 _SET = Arg(
     ("--set",),
@@ -290,7 +290,7 @@ ACCOUNTS = (
 
 COMMANDS = (
     Command(
-        "accounts",
+        "account",
         "list, add and remove the accounts agents run as",
         says="An account is a named set of credentials for one harness, kept "
         "apart from the harness's own sign-in. An agent is given one as "
@@ -302,9 +302,9 @@ COMMANDS = (
                 "list",
                 "list the accounts",
                 examples=(
-                    Example("hmz accounts list", "list the accounts"),
+                    Example("hmz account list", "list the accounts"),
                     Example(
-                        "hmz accounts list --json | jq -r '.accounts[] | "
+                        "hmz account list --json | jq -r '.accounts[] | "
                         '"\\(.cli)@\\(.name)"\'',
                         "print each account as `HARNESS@ACCOUNT` with jq",
                     ),
@@ -314,7 +314,7 @@ COMMANDS = (
                 "sets, how many models it runs.",
                 output=ACCOUNTS,
                 methods=("accounts.list",),
-                see=("accounts ways", "accounts add", "accounts models"),
+                see=("account ways", "account add", "account models"),
                 run=_list,
             ),
             Command(
@@ -323,7 +323,7 @@ COMMANDS = (
                 says="Lists how an account can be made for each harness. A "
                 "method marked `(at a terminal)` runs the harness's own "
                 "sign-in and can only be used from `/settings` in `hmz`; "
-                "any other is made by `hmz accounts add` from the answers "
+                "any other is made by `hmz account add` from the answers "
                 "it asks for.",
                 args=(
                     Arg(
@@ -334,14 +334,14 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz accounts ways claude",
+                        "hmz account ways claude",
                         "list the sign-in methods of `claude` and the "
                         "variables each asks for",
                     ),
                     Example(
-                        "hmz accounts ways --json | jq '.backends[].ways[] | "
+                        "hmz account ways --json | jq '.backends[].ways[] | "
                         "select(.terminal | not) | .name'",
-                        "print the sign-in methods `hmz accounts add` can use with jq",
+                        "print the sign-in methods `hmz account add` can use with jq",
                     ),
                 ),
                 prints="One line per sign-in method: harness, method, what it "
@@ -365,7 +365,7 @@ COMMANDS = (
                         "backends[].ways[].terminal",
                         "boolean",
                         "whether it needs a terminal and so cannot be used by "
-                        "`hmz accounts add`",
+                        "`hmz account add`",
                     ),
                     Field("backends[].ways[].asks", "list", "the answers it asks for"),
                     Field(
@@ -402,13 +402,13 @@ COMMANDS = (
                     ),
                 ),
                 methods=("accounts.list",),
-                see=("accounts add",),
+                see=("account add",),
                 run=_ways,
             ),
             Command(
                 "add",
                 "make an account from the answers to a sign-in method",
-                says="Makes an account for a harness. `hmz accounts ways CLI` "
+                says="Makes an account for a harness. `hmz account ways CLI` "
                 "lists the sign-in methods and the answers each asks for. "
                 "Give an answer that is a credential with `--env` or "
                 "`--stdin`; `--set` refuses one, and no answer is ever "
@@ -418,7 +418,7 @@ COMMANDS = (
                     Arg(("name",), "name for the new account, such as `work`"),
                     Arg(
                         ("--way",),
-                        "the sign-in method, as `hmz accounts ways` names it",
+                        "the sign-in method, as `hmz account ways` names it",
                         metavar="WAY",
                         required=True,
                     ),
@@ -428,18 +428,17 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz accounts add claude work --way key --env "
-                        "ANTHROPIC_API_KEY",
+                        "hmz account add claude work --way key --env ANTHROPIC_API_KEY",
                         "make `claude@work` from the API key in the "
                         "environment variable `ANTHROPIC_API_KEY`",
                     ),
                     Example(
-                        "pass show anthropic | hmz accounts add claude work "
+                        "pass show anthropic | hmz account add claude work "
                         "--way key --stdin ANTHROPIC_API_KEY",
                         "read the API key from standard input instead",
                     ),
                     Example(
-                        "hmz accounts add claude proxy --way "
+                        "hmz account add claude proxy --way "
                         "anthropic-gateway --set "
                         "ANTHROPIC_BASE_URL=https://llm.example.org --env "
                         "ANTHROPIC_AUTH_TOKEN=PROXY_TOKEN",
@@ -450,7 +449,7 @@ COMMANDS = (
                 prints="The line `Made HARNESS@ACCOUNT.`.",
                 output=ACCOUNTS,
                 methods=("accounts.list", "accounts.create"),
-                see=("accounts ways", "accounts list", "accounts correct"),
+                see=("account ways", "account list", "account correct"),
                 run=_add,
             ),
             Command(
@@ -462,12 +461,12 @@ COMMANDS = (
                 args=(_CLI, _NAME, _SET, _ENV, _STDIN),
                 examples=(
                     Example(
-                        "hmz accounts correct claude work --env ANTHROPIC_API_KEY",
+                        "hmz account correct claude work --env ANTHROPIC_API_KEY",
                         "replace the API key of `claude@work` with the one in "
                         "the environment",
                     ),
                     Example(
-                        "hmz accounts correct claude proxy --set "
+                        "hmz account correct claude proxy --set "
                         "ANTHROPIC_BASE_URL=https://llm2.example.org",
                         "change the URL of `claude@proxy` and keep its credential",
                     ),
@@ -475,30 +474,30 @@ COMMANDS = (
                 prints="The line `Saved.`.",
                 output=ACCOUNTS,
                 methods=("accounts.list", "accounts.correct"),
-                see=("accounts ways", "accounts list"),
+                see=("account ways", "account list"),
                 run=_correct,
             ),
             Command(
-                "remove",
+                "rm",
                 "remove an account, credentials and all",
                 args=(_CLI, _NAME),
                 examples=(
                     Example(
-                        "hmz accounts remove claude work",
+                        "hmz account rm claude work",
                         "remove the account `claude@work`",
                     ),
                 ),
                 prints="The line `Removed`.",
                 output=ACCOUNTS,
                 methods=("accounts.remove",),
-                see=("accounts list",),
+                see=("account list",),
                 run=_remove,
             ),
             Command(
                 "models",
                 "ask a harness which models it runs as an account",
                 says="Asks the harness which models it runs as the account, "
-                "and keeps the answer: it is what `hmz accounts list` and "
+                "and keeps the answer: it is what `hmz account list` and "
                 "`hmz nous list` show from then on.",
                 args=(
                     _CLI,
@@ -511,11 +510,11 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz accounts models claude work",
+                        "hmz account models claude work",
                         "ask `claude` which models it runs as the account `work`",
                     ),
                     Example(
-                        "hmz accounts models codex",
+                        "hmz account models codex",
                         "ask `codex` which models it runs as the machine's own sign-in",
                     ),
                 ),
@@ -538,14 +537,14 @@ COMMANDS = (
                     ),
                 ),
                 methods=("accounts.models", "nous.list"),
-                see=("accounts list", "nous scan"),
+                see=("account list", "nous scan"),
                 run=_models,
             ),
             Command(
                 "copy",
                 "copy an account to another harness",
                 says="Writes an account down again for another harness its "
-                "credentials can run. The `serves` field of `hmz accounts "
+                "credentials can run. The `serves` field of `hmz account "
                 "list --json` names the harnesses an account can be "
                 "copied to.",
                 args=(
@@ -555,14 +554,14 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz accounts copy claude work pi",
+                        "hmz account copy claude work pi",
                         "copy the account `claude@work` to the harness `pi`",
                     ),
                 ),
                 prints="The line `Copied to HARNESS`.",
                 output=ACCOUNTS,
                 methods=("accounts.copy",),
-                see=("accounts list",),
+                see=("account list",),
                 run=_copy,
             ),
         ),

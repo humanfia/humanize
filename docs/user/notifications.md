@@ -84,10 +84,10 @@ To configure notifications, run `/settings notifications`. Press <kbd>enter</kbd
 
 ## From the command line
 
-`hmz notices` reads the daemon's notices in a shell or a script. It shows every kind unless you filter, and does not use the settings above.
+`hmz notice` reads the daemon's notices in a shell or a script. It shows every kind unless you filter, and does not use the settings above.
 
 ```sh
-hmz notices list
+hmz notice list
 ```
 
 Each line has the notice's number, the time, its kind, the chat or epic, and what it says. The daemon keeps the latest 200.
@@ -95,7 +95,7 @@ Each line has the notice's number, the time, its kind, the chat or epic, and wha
 To print notices as they arrive, follow them. Press <kbd>ctrl+c</kbd> to stop:
 
 ```sh
-hmz notices follow --kind asked --kind failed
+hmz notice follow --kind asked --kind failed
 ```
 
 `--kind` takes `done`, `failed`, `stopped`, `asked` (a question) or `listening` (waiting), and can be repeated. A finished chat turn is `done` here.
@@ -103,10 +103,10 @@ hmz notices follow --kind asked --kind failed
 `follow` starts from now. To continue from a notice you have already seen, pass its number as `--after`. With `--json`, `follow` prints one JSON object per line, which suits a script that reacts to each notice:
 
 ```sh
-hmz notices follow --after "$(hmz notices list --json | jq .last)" --json
+hmz notice follow --after "$(hmz notice list --json | jq .last)" --json
 ```
 
-See [hmz notices](/reference/cli#hmz-notices).
+See [hmz notice](/reference/cli#hmz-notice).
 
 ## Good to know
 

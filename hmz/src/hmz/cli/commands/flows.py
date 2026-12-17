@@ -911,7 +911,7 @@ COMMANDS = (
                 prints="One line saying the set-up was saved.",
                 output=_DECLARED,
                 methods=("flows.get", "flows.setup"),
-                see=("flows show", "flows check", "workspaces forget"),
+                see=("flows show", "flows check", "workspace forget"),
                 run=_setup,
             ),
             Command(

@@ -1,4 +1,4 @@
-"""`hmz accounts`: accounts listed, made, corrected, copied and removed, and never shown."""
+"""`hmz account`: accounts listed, made, corrected, copied and removed, and never shown."""
 
 from __future__ import annotations
 
@@ -121,13 +121,13 @@ DOCUMENT = {
 def test_the_accounts_are_listed_by_their_names(
     accounts: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["accounts", "list"]) == 0
+    assert main(["account", "list"]) == 0
     assert capsys.readouterr().out == (
         "claude  work   key  ANTHROPIC_API_KEY  2 models\n"
         "claude  Local                          1 model\n"
     )
 
-    assert main(["accounts", "list", "--json"]) == 0
+    assert main(["account", "list", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == DOCUMENT
     assert accounts.list.call_count == 2
 
@@ -135,7 +135,7 @@ def test_the_accounts_are_listed_by_their_names(
 def test_the_ways_in_are_listed_with_what_each_asks(
     accounts: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["accounts", "ways", "claude"]) == 0
+    assert main(["account", "ways", "claude"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "claude  login (at a terminal)  sign in to a Claude subscription",
         "claude  key  an Anthropic API key, from the console",
@@ -146,7 +146,7 @@ def test_the_ways_in_are_listed_with_what_each_asks(
         "    CLOUD_ML_REGION  the region Left empty, it is us-east5.",
     ]
 
-    assert main(["accounts", "ways", "--json"]) == 0
+    assert main(["account", "ways", "--json"]) == 0
     said = json.loads(capsys.readouterr().out)
     assert [one["cli"] for one in said["backends"]] == ["claude", "codex"]
     assert [one["accounting"] for one in said["backends"]] == [
@@ -175,7 +175,7 @@ def test_an_account_is_made_from_the_environment_and_never_printed(
 ) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET)
 
-    line = ["accounts", "add", "claude", "home", "--way", "key"]
+    line = ["account", "add", "claude", "home", "--way", "key"]
     assert main([*line, "--env", "ANTHROPIC_API_KEY"]) == 0
 
     said = capsys.readouterr()
@@ -197,7 +197,7 @@ def test_answers_come_from_the_line_another_variable_and_standard_input(
     monkeypatch.setattr("sys.stdin", io.StringIO(f"{SECRET}\r\n"))
     monkeypatch.setenv("REGION", "eu")
 
-    line = ["accounts", "add", "claude", "proxy", "--way", "gateway"]
+    line = ["account", "add", "claude", "proxy", "--way", "gateway"]
     url = "ANTHROPIC_BASE_URL=https://llm.example.org/?a=b"
     more = ["--set", url, "--env", "CLOUD_ML_REGION=REGION"]
     assert main([*line, *more, "--stdin", "ANTHROPIC_AUTH_TOKEN"]) == 0
@@ -243,12 +243,12 @@ def test_an_answer_that_cannot_be_taken_is_a_usage_error_and_nothing_is_made(
 ) -> None:
     monkeypatch.delenv("HMZ_UNSET_KEY", raising=False)
 
-    assert main(["accounts", "add", "claude", "home", "--way", "key", *answers]) == 2
+    assert main(["account", "add", "claude", "home", "--way", "key", *answers]) == 2
 
     said = capsys.readouterr()
     assert said.out == ""
     assert said.err == (
-        f"hmz accounts add: {wrong}\nRun `hmz accounts add --help` for help.\n"
+        f"hmz account add: {wrong}\nRun `hmz account add --help` for help.\n"
     )
     assert SECRET not in said.err
     accounts.create.assert_not_called()
@@ -264,11 +264,11 @@ def test_an_answer_brought_empty_is_refused_rather_than_said_saved(
     monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
 
-    line = ["accounts", "correct", "claude", "work", how, "ANTHROPIC_API_KEY"]
+    line = ["account", "correct", "claude", "work", how, "ANTHROPIC_API_KEY"]
     assert main(line) == 2
 
     assert capsys.readouterr().err.splitlines()[0] == (
-        "hmz accounts correct: the answer given for ANTHROPIC_API_KEY is empty"
+        "hmz account correct: the answer given for ANTHROPIC_API_KEY is empty"
     )
     accounts.correct.assert_not_called()
 
@@ -276,7 +276,7 @@ def test_an_answer_brought_empty_is_refused_rather_than_said_saved(
 def test_a_set_with_no_name_is_not_said_back(
     accounts: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    line = ["accounts", "add", "claude", "home", "--way", "key", "--set", SECRET]
+    line = ["account", "add", "claude", "home", "--way", "key", "--set", SECRET]
 
     assert main(line) == 2
 
@@ -291,7 +291,7 @@ def test_an_account_is_corrected_with_what_changes_alone(
 ) -> None:
     monkeypatch.setenv("NEW_KEY", SECRET)
 
-    line = ["accounts", "correct", "claude", "work"]
+    line = ["account", "correct", "claude", "work"]
     assert main([*line, "--env", "ANTHROPIC_API_KEY=NEW_KEY"]) == 0
 
     said = capsys.readouterr()
@@ -314,7 +314,7 @@ def test_an_account_whose_way_is_not_known_keeps_every_variable_off_the_line(
         "claude", "old", way="gone", sets=("OLD_TOKEN",)
     )
 
-    line = ["accounts", "correct", "claude", "old"]
+    line = ["account", "correct", "claude", "old"]
     assert main([*line, "--set", f"OLD_TOKEN={SECRET}"]) == 2
 
     assert "OLD_TOKEN is a credential" in capsys.readouterr().err
@@ -324,26 +324,26 @@ def test_an_account_whose_way_is_not_known_keeps_every_variable_off_the_line(
 def test_an_account_is_removed_and_copied(
     accounts: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["accounts", "remove", "claude", "work"]) == 0
+    assert main(["account", "rm", "claude", "work"]) == 0
     assert capsys.readouterr().out == "Removed\n"
     accounts.remove.assert_called_once_with("claude", "work")
 
-    assert main(["accounts", "copy", "claude", "work", "pi"]) == 0
+    assert main(["account", "copy", "claude", "work", "pi"]) == 0
     assert capsys.readouterr().out == "Copied to pi\n"
     accounts.copy.assert_called_once_with("claude", "work", "pi")
 
-    assert main(["accounts", "copy", "claude", "work", "pi", "--json"]) == 0
+    assert main(["account", "copy", "claude", "work", "pi", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == DOCUMENT
 
 
 def test_the_models_of_an_account_are_asked_and_printed_a_line_each(
     accounts: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["accounts", "models", "claude", "work"]) == 0
+    assert main(["account", "models", "claude", "work"]) == 0
     assert capsys.readouterr().out == "opus\nhaiku\n"
     accounts.models.assert_called_once_with("claude", "work")
 
-    assert main(["accounts", "models", "claude", "--json"]) == 0
+    assert main(["account", "models", "claude", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "cli": "claude",
         "name": "",
@@ -356,15 +356,15 @@ def test_the_models_of_an_account_are_asked_and_printed_a_line_each(
 def test_the_machines_own_models_are_read_off_the_nous_where_it_is_not_listed(
     accounts: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["accounts", "models", "codex"]) == 0
+    assert main(["account", "models", "codex"]) == 0
     assert capsys.readouterr().out == "sol\nluna\n"
 
-    assert main(["accounts", "models", "pi", "--json"]) == 0
+    assert main(["account", "models", "pi", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "cli": "pi",
         "name": "",
         "models": [],
         "asked": "",
     }
-    assert main(["accounts", "models", "pi"]) == 0
+    assert main(["account", "models", "pi"]) == 0
     assert capsys.readouterr().out == "No models listed\n"
