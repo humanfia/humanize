@@ -149,7 +149,15 @@ Where the agent's CLI runs decides where the fences run. The flow chooses it for
 
 ### Project settings on a different machine
 
-When the CLI runs on a different machine from the work, Humanize refuses sessions with project settings that could act on the CLI's machine, such as hooks, MCP servers the CLI starts, plugins and key helpers. Permission to act on the project's machine does not extend to the CLI's machine. For Claude Code, Humanize also refuses a project's `env`, which changes the CLI's own environment.
+When the CLI runs on a different machine from the work, Humanize refuses sessions with project
+settings that could act on the CLI's machine. Which settings count depends on the CLI: hooks,
+plugins, key helpers and an MCP server's command or headers helper, for example, but not a
+network MCP server's address alone. Programs the CLI starts normally run on the work's machine,
+but some stay with the CLI (see [Runtimes](/user/runtimes#what-the-cli-has-in-each-place)).
+Code that a plugin loads into the CLI also runs on the CLI's machine, and by default the CLI
+sends requests to HTTP hooks and network MCP servers from there. Permission to act on the
+project's machine does not extend to the CLI's machine. For Claude Code, Humanize also refuses
+a project's `env` when it sets anything, since it can change the CLI's own environment.
 
 In `.claude/settings.json` and `.claude/settings.local.json`, any hook handler counts, including command, HTTP, MCP tool, prompt and agent handlers. An HTTP hook, for example, sends a request from the CLI's machine. For Grok and Devin, which also read hooks from these files, any hook handler counts too. Events with no handlers are allowed.
 
