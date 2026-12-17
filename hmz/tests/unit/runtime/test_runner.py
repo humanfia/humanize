@@ -601,7 +601,7 @@ def test_a_run_is_picked_up_from_the_epic_named_or_the_newest(
 
     assert _runner(resume=named, workspace=tmp_path).picked_up == named
     assert _runner(resume=str(named), workspace=tmp_path).picked_up == named
-    # By its name alone, as `hmz runs list` prints one: of the workspace's epics.
+    # By its name alone, as `hmz epic list` prints one: of the workspace's epics.
     assert _runner(resume=named.name, workspace=tmp_path).picked_up == named
 
     newest = _picked_up(tmp_path)

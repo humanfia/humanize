@@ -70,7 +70,6 @@ UNPAGED = frozenset({"internal"})
 AHEAD: dict[str, dict[str, tuple[str, ...]]] = {
     "daemon": {"": ("daemon",)},
     "driver": {"env": ("env-drivers",), "harness": ("harness-drivers",)},
-    "epic": {"On a host": ("epic",), "Kept by the daemon": ("runs",)},
     "flow": {
         "list, show, backends, check, setup, fork": ("flows",),
         "install": ("flowverses install",),
@@ -93,7 +92,6 @@ AHEAD: dict[str, dict[str, tuple[str, ...]]] = {
 AHEAD_NAMES = {
     "daemon": "run, reach and install this machine's daemon",
     "driver": "list, install and remove env drivers and harness drivers",
-    "epic": "start, follow and steer epics, and list, read back, export and import them",
     "flow": "list flows, show what one declares, check and set up an epic, and install flows",
     "flowverse": "list, add, fetch and remove the flowverses flows are installed from",
     "secret": "list, create, rotate and revoke the secrets that admit clients",
@@ -104,11 +102,9 @@ TAKEN_NAMES = {
     "daemon": "run, reach and install this machine's daemon, and keep its secrets",
     "daemon secrets": "list, generate, rotate and revoke the secrets that admit clients",
     "env-drivers": "list, install and remove env drivers",
-    "epic": "start, follow and steer an epic held by this daemon",
     "flows": "list flows, show what one declares, check and set up an epic",
     "flowverses": "add flowverses and install, update and uninstall their flows",
     "harness-drivers": "list, install and remove harness drivers",
-    "runs": "list, read back, export and import epics, and total their spend",
 }
 
 #: The commands that read their own line and have declared commands under them, as the tree

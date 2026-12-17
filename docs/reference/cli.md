@@ -31,9 +31,8 @@ python -m hmz ...
 | --- | --- | --- |
 | Chats and epics | `chat` | Start chats with an agent, send messages, and manage them. |
 |  | `run` | Run an agent flow in this directory. |
-|  | `epic` | Start, follow and steer an epic held by this daemon. |
+|  | `epic` | Start, follow and steer epics, and list, read back, export and import them. |
 |  | `host` | List and close the hosts this daemon holds epics and chats in. |
-| Past work and backups | `runs` | List, read back, export and import epics, and total their spend. |
 |  | `backup` | Back epics up to git repositories, and download them again. |
 | Environments | `env` | Work in the environments of a chat or an epic: their files, git and terminals. |
 | Questions and notices | `aside` | Ask side questions of a session of an epic or chat. |
@@ -964,7 +963,7 @@ hmz backup run EPIC [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `EPIC` | The epic's name, as `hmz runs list` prints it. |
+| `EPIC` | The epic's name, as `hmz epic list` prints it. |
 | `--to NAME` | A backup target to upload to, as `hmz backup list` prints it; when not given, the targets the epic was started with, else the default targets. May be given more than once. |
 | `--no-wait` | Return once the daemon has queued the uploads, without waiting to hear how they went. |
 | `--timeout SECONDS` | How many seconds to wait for the uploads to finish. Default `600`. |
@@ -2616,7 +2615,7 @@ Prints what was done, in one line.
 
 ## hmz epic
 
-An epic is one run of a flow, held by the daemon on a host of its workspace. These commands start one, follow it, say lines to its agents, answer its questions and stop it. Each names the epic by `--workspace` and `--slot`; without them, the epic of the current directory's own host.
+An epic is one run of a flow, held by the daemon on a host of its workspace. `start` to `status` act on one host, which `-w` and `--slot` name, the current directory's own without them; `list` to `usage` act on the epics the daemon wrote down.
 
 ```text
 hmz epic start FLOW [TASK] [options]
@@ -2631,6 +2630,14 @@ hmz epic claim [ROLE...] [options]
 hmz epic release ROLE [options]
 hmz epic afk [ROLE] [options]
 hmz epic status [options]
+hmz epic list [options]
+hmz epic show NAME
+hmz epic trace NAME
+hmz epic timeline NAME [options]
+hmz epic span NAME ID [options]
+hmz epic export NAME [options]
+hmz epic import FILE [options]
+hmz epic usage [options]
 ```
 
 ### hmz epic start
@@ -2649,7 +2656,7 @@ hmz epic start FLOW [TASK] [options]
 | `-e, --envs ROLE=SPEC` | Where an environment role is, as `&lt;driver>[@&lt;runtime>][/&lt;directory>]`. May be given more than once. |
 | `-p, --params KEY=VALUE` | A param of the flow, or a limit of the budget as `budget.cost=5`, `budget.duration=30m` or `budget.output_tokens=200k`. May be given more than once. |
 | `--resume` | Pick up the epic `hmz run --resume` would: the newest of its line in the workspace. |
-| `--resume-from EPIC` | Pick up this epic, named as `hmz runs list` prints it. |
+| `--resume-from EPIC` | Pick up this epic, named as `hmz epic list` prints it. |
 | `--backup NAME` | A backup target the epic goes to, in place of the defaults. May be given more than once. |
 | `--no-backup` | Back the epic up to no target. |
 | `--profile-flow` | Sample the flow's own Python as it runs. |
@@ -3007,6 +3014,306 @@ One line with the state, flow, epic and task, then one line per waiting question
 | `usage` | `object\|null` | What the epic going has spent, or null. |
 | `flows` | `list` | The refs of the flow calls in progress. |
 | `calls` | `list` | The flow calls in progress, oldest first. |
+
+### hmz epic list
+
+List the epics written down, newest first.
+
+```text
+hmz epic list [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `--workspace PATH` | List only the epics of the workspace at this folder path; every workspace when not given. |
+| `--status STATUS` | List only the epics with this status. One of `running`, `done`, `failed`, `stopped`, `unfinished`. |
+| `--flow NAME` | List only the epics of this flow. |
+| `-q, --query TEXT` | List only the epics whose task, flow or name contains this text. |
+| `--offset N` | How many of the newest matching epics to skip. |
+| `--limit N` | The most epics to list, from 1 to 200. Default `50`. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz epic list` | Lists the newest 50 epics of every workspace. |
+| `hmz epic list --status failed --flow ralph_loop -q parser` | Lists the failed epics of the flow ralph_loop whose task mentions parser. |
+| `hmz epic list --json \| jq -r '.runs[].name'` | Lists the epics as JSON and prints their names with jq. |
+
+One line per epic, newest first: name, status, flow, when it began, first line of its task. Where more match than were listed, standard error says so.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `runs` | `list` | The epics listed, newest first. |
+| `runs[].name` | `string` | The epic's name. |
+| `runs[].workspace` | `string` | Path of the workspace folder the epic ran in. |
+| `runs[].folderless` | `boolean` | Whether that workspace has no folder of its own. |
+| `runs[].kind` | `string` | Always `flow`. |
+| `runs[].flow` | `string` | The flow the epic ran. |
+| `runs[].task` | `string` | The first line of the epic's task, cut at 240 characters. |
+| `runs[].began` | `string` | When the epic began, ISO 8601. |
+| `runs[].ended` | `string` | When the epic ended, ISO 8601, or an empty string while it has not. |
+| `runs[].how` | `string` | Its status: `running`, `done`, `failed`, `stopped` or `unfinished`. |
+| `runs[].agents` | `list` | The epic's agents, each with `name`, `role` and `runs` (what it was started as). |
+| `runs[].sessions` | `integer` | How many sessions the epic opened. |
+| `runs[].resumable` | `boolean` | Whether the epic's flow can be resumed. |
+| `runs[].spent` | `object\|null` | What the epic spent (cost, tokens, seconds, and each as text), or null where nothing was counted. |
+| `runs[].held` | `boolean` | Whether a host of this daemon is running the epic now. |
+| `runs[].slot` | `string` | The slot of the host running the epic, or an empty string. |
+| `runs[].asking` | `list` | The questions the running epic waits on, each as `&lt;run>:&lt;question>`. |
+| `runs[].backup` | `list` | Names of the backup targets the epic was started with. |
+| `runs[].backed` | `object` | The last backup to each target, by target name, each with `at`, `ok`, `error` and `why`. |
+| `runs[].error` | `string` | The exception class of `hmz.flows` the epic ended with, or an empty string. |
+| `total` | `integer` | How many epics match the filters. |
+| `offset` | `integer` | How many matching epics were skipped. |
+| `limit` | `integer` | The most epics this answer lists. |
+| `counts` | `object` | How many epics there are of each status, over every epic, by status. |
+| `flows` | `list` | The name of every flow an epic ran, sorted. |
+
+### hmz epic show
+
+Read back an epic's task, agents, sessions, spend and backups.
+
+```text
+hmz epic show NAME
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `NAME` | The epic's name, as `hmz epic list` prints it. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz epic show 20261012T091500.123Z-1a2b3c` | Prints what was written down of that epic. |
+| `hmz epic show NAME --json \| jq .backed` | Prints how the last backup of the epic to each target went. |
+
+Prints one line per field, the field's name and then its value, with the whole task last.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `name` | `string` | The epic's name. |
+| `workspace` | `string` | Path of the workspace folder the epic ran in. |
+| `folderless` | `boolean` | Whether that workspace has no folder of its own. |
+| `kind` | `string` | Always `flow`. |
+| `flow` | `string` | The flow the epic ran. |
+| `task` | `string` | The epic's whole task. |
+| `began` | `string` | When the epic began, ISO 8601. |
+| `ended` | `string` | When the epic ended, ISO 8601, or an empty string while it has not. |
+| `how` | `string` | Its status: `running`, `done`, `failed`, `stopped` or `unfinished`. |
+| `agents` | `list` | The epic's agents, each with `name`, `role`, `runs`, `backend`, `model`, `effort` and `provider`. |
+| `sessions` | `list` | The sessions the epic opened, each with `agent`, `backend`, `provider`, `ident`, `name`, `at`, `flow`, `parent` and `harness`. |
+| `resumable` | `boolean` | Whether the epic's flow can be resumed. |
+| `spent` | `object\|null` | What the epic spent (cost, tokens, seconds, and each as text), or null where nothing was counted. |
+| `held` | `boolean` | Whether a host of this daemon is running the epic now. |
+| `slot` | `string` | The slot of the host running the epic, or an empty string. |
+| `asking` | `list` | The questions the running epic waits on, each as `&lt;run>:&lt;question>`. |
+| `backup` | `list` | Names of the backup targets the epic was started with. |
+| `backed` | `object` | The last backup to each target, by target name, each with `at`, `ok`, `error` and `why`. |
+| `error` | `string` | The exception class of `hmz.flows` the epic ended with, or an empty string. |
+| `at` | `string` | Path of the directory the epic is written down in, on the daemon's machine. |
+| `ref` | `string` | The ref the epic's flow was started by. |
+| `envs` | `list` | The environments the epic was started with. |
+| `used` | `list` | The environments the epic used. |
+| `params` | `object` | The params the epic was started with. |
+| `budget` | `object\|null` | The budget the epic was started with, or null for none. |
+| `picked_up` | `string` | Name of the epic this one resumed from, or an empty string. |
+| `spent_before` | `number\|null` | US dollars its line spent before it, or null where that was not counted. |
+| `profile_flow` | `boolean` | Whether the flow's own Python was profiled. |
+| `profile_environment` | `boolean` | Whether the programs its agents ran were profiled. |
+| `liveness` | `string` | Whether its run is going: `running`, `stopped`, or `unknown` where nothing can tell. |
+| `line` | `list` | The epics of its line by name, oldest first; the newest is the one to resume. |
+| `picks_up` | `boolean` | Whether a new epic can resume from this one. |
+| `barred` | `string` | What stands in the way of resuming from it now, or an empty string. |
+| `foreign` | `string` | Why an imported epic cannot be resumed on this machine, or an empty string. |
+| `calls` | `list` | The tree of flows the epic called, each with `flow`, `task`, `began`, `ended`, `how` and `calls`. |
+| `state` | `object\|null` | What the epic's own flow kept, or null where that cannot be read. |
+| `unread` | `string` | Why not every session of the epic can be read, or an empty string. |
+
+### hmz epic trace
+
+Reads the logs the epic's agents kept and prints every action of every harness session: turns, model calls, tool calls, what was said. Slow for a long epic.
+
+```text
+hmz epic trace NAME
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `NAME` | The epic's name, as `hmz epic list` prints it. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz epic trace NAME` | Prints every session of the epic and its actions in order. |
+| `hmz epic trace NAME --json \| jq -r '.sessions[].actions[] \| select(.category == "tool") \| .name'` | Prints the name of every tool call of the epic. |
+
+One line per harness session with its key and agent, then an indented line per action: when it started, seconds taken, category, name.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `sessions` | `list` | The sessions that did anything, in the order they started. |
+| `sessions[].key` | `string` | The session, as `&lt;harness>:&lt;session id>`. |
+| `sessions[].agent` | `string` | The agent the session belongs to. |
+| `sessions[].actions` | `list` | What the session did, in order. |
+| `sessions[].actions[].category` | `string` | The kind of action, such as `turn`, `llm` or `tool`. |
+| `sessions[].actions[].name` | `string` | What the action was: the tool called, the model asked. |
+| `sessions[].actions[].at` | `string` | When the action started, ISO 8601. |
+| `sessions[].actions[].start` | `number` | When the action started, in seconds on the trace's clock. |
+| `sessions[].actions[].seconds` | `number` | How long the action took, in seconds. |
+| `sessions[].actions[].args` | `object` | Everything else the action carried, such as its input, its output and its tokens. |
+
+### hmz epic timeline
+
+Lays the epic out as the Exomyth view draws it: a process for the flow, each harness session and each profiled program, each with tracks of spans.
+
+```text
+hmz epic timeline NAME [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `NAME` | The epic's name, as `hmz epic list` prints it. |
+| `--spans` | Also print every span under its track, with its id. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz epic timeline NAME` | Prints the processes and tracks of the epic's timeline. |
+| `hmz epic timeline NAME --spans` | Also prints every span with the id `hmz epic span` takes. |
+| `hmz epic timeline NAME --json \| jq .summary` | Prints the counts and time of the timeline by category. |
+
+`hmz epic timeline` prints a line per process, and under it a line per track; with `--spans`, it prints each span too.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `version` | `integer` | The version of the timeline document, 1. |
+| `layout` | `string` | What identifies this laying out; span ids are good only with it. |
+| `epic` | `string` | The epic's name. |
+| `origin` | `number` | The earliest moment in the timeline, in seconds since the Unix epoch. |
+| `live` | `boolean` | Whether the epic has not ended yet. |
+| `strings` | `list` | Every text of the document once; other text fields are indexes into this list. |
+| `processes` | `list` | The processes, each with `id`, `kind`, `name`, `label`, `start`, `end`, `parent` and `tracks`; times are microseconds from `origin`. |
+| `tracks` | `list` | The tracks, each with `process`, `name`, `first`, `count`, `depths` and `spans`, the columns of its spans; a span's id is `first` plus its index. |
+| `spawns` | `object` | Which span started which process, as two columns `span` and `process`. |
+| `summary` | `object` | Start and end, process, track and span counts, and count, time and tokens by category. |
+
+### hmz epic span
+
+Prints one span whole: a model call with its prompt and answer, a tool call with its input and output. Without `--layout`, the timeline is laid out first.
+
+```text
+hmz epic span NAME ID [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `NAME` | The epic's name, as `hmz epic list` prints it. |
+| `ID` | The span's id, as `hmz epic timeline --spans` prints it. |
+| `--layout LAYOUT` | The `layout` of the timeline the id was read from; refused if the epic has been laid out again since. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz epic span NAME 42` | Prints span 42 of the epic's timeline as it is laid out now. |
+| `hmz epic span NAME 42 --layout a1ed23f784909965 --json` | Prints span 42 as JSON, only if the timeline is still laid out as when the id was read. |
+
+One line per field of the span, the field's name and then its value, and what it carried as indented JSON.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `id` | `integer` | The span's id. |
+| `process` | `integer` | Id of the process the span belongs to. |
+| `track` | `integer` | Index of the track the span is on. |
+| `start` | `integer` | When the span started, in microseconds from the timeline's origin. |
+| `dur` | `integer` | How long the span lasted, in microseconds. |
+| `depth` | `integer` | How deeply the span is nested on its track. |
+| `cat` | `string` | The span's category, such as `turn`, `llm` or `tool`. |
+| `name` | `string` | The span's name. |
+| `at` | `string` | When the span started, ISO 8601 UTC. |
+| `args` | `object` | Everything the span carried, such as its input, its output and its tokens. |
+
+### hmz epic export
+
+The daemon packs the epic into one `.hmzepic` archive, credentials struck out, written on the machine this command runs on. `hmz epic import` reads it back.
+
+```text
+hmz epic export NAME [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `NAME` | The epic's name, as `hmz epic list` prints it. |
+| `-o, --output FILE` | The file to write, or a directory to write it into; `&lt;name>.hmzepic` in the current directory when not given; an existing file is replaced. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz epic export NAME` | Writes NAME.hmzepic in the current directory. |
+| `hmz epic export NAME -o ~/epics/` | Writes the archive into the directory ~/epics. |
+
+Prints the path of the file written.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `path` | `string` | Absolute path of the file written. |
+| `filename` | `string` | The name the daemon gave the archive, `&lt;name>.hmzepic`. |
+| `size` | `integer` | The archive's size in bytes. |
+
+### hmz epic import
+
+Sends the file to the daemon, which writes the epic down under the workspace it ran in. An epic already there is refused.
+
+```text
+hmz epic import FILE [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `FILE` | The `.hmzepic` file to import; with `--there`, its absolute path on the daemon's machine. |
+| `--there` | Have the daemon read the file from that path on its own machine rather than sending it. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz epic import NAME.hmzepic` | Sends the file to the daemon and imports the epic. |
+| `hmz epic import /srv/epics/NAME.hmzepic --there --daemon lab` | Has the daemon `lab` import a file already on its own machine. |
+
+Prints the imported epic's name, and why it cannot be resumed here when it cannot.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `name` | `string` | Name of the imported epic. |
+| `workspace` | `string` | Path of the workspace folder the epic is kept under. |
+| `resumable` | `boolean` | Whether the imported epic can be resumed on this daemon. |
+| `why` | `string` | Why it cannot be resumed here, or an empty string. |
+
+### hmz epic usage
+
+Total what chats and epics spent, by flow and by day.
+
+```text
+hmz epic usage [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `--days N` | How many days back to count, today included, from 1 to 365. Default `30`. |
+| `--workspace PATH` | Count only the chats and epics of the workspace at this folder. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz epic usage` | Totals what the last 30 days of chats and epics spent. |
+| `hmz epic usage --days 7 --workspace . --json \| jq .whole.cost` | Prints the dollars this workspace spent in the last seven days. |
+
+A table of flows, costliest first, a table of the days something ran, then the total: epics, cost, output tokens, time working. Chats count as the flow `chat`.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `days_back` | `integer` | How many days were counted. |
+| `days` | `list` | One entry per UTC day, oldest first, each with `day` and the figures of `whole`. |
+| `flows` | `list` | One entry per flow, costliest first, each with `flow` and the figures of `whole`. |
+| `ended` | `object` | How many chats and epics ended each way, by status. |
+| `whole` | `object` | The totals over everything counted. |
+| `whole.runs` | `integer` | How many chats and epics were counted. |
+| `whole.cost` | `number` | What they cost, in US dollars. |
+| `whole.output_tokens` | `integer` | How many output tokens they wrote. |
+| `whole.seconds` | `number` | How many seconds their agents worked. |
+| `whole.money` | `string` | The cost as text, such as `$1.25`. |
+| `whole.tokens` | `string` | The output tokens as text, such as `12.5k`. |
+| `whole.worked` | `string` | The time working as text, such as `3m 20s`. |
 
 ## hmz flows
 
@@ -4399,321 +4706,6 @@ One line per field: the field's name, then its value.
 | `secret` | `boolean` | Whether a secret is kept for it. |
 | `state` | `string\|null` | `up` once reached with `--connect`; null where it was not asked. |
 | `version` | `string\|null` | The hmz version the daemon runs, where it was reached with `--connect`; null otherwise. |
-
-## hmz runs
-
-A daemon writes down every epic it runs. `hmz runs` lists them, reads one back, exports or imports `.hmzepic` files, and totals what epics spent.
-
-```text
-hmz runs list [options]
-hmz runs show NAME
-hmz runs trace NAME
-hmz runs timeline NAME [options]
-hmz runs span NAME ID [options]
-hmz runs export NAME [options]
-hmz runs import FILE [options]
-hmz runs usage [options]
-```
-
-### hmz runs list
-
-List the epics written down, newest first.
-
-```text
-hmz runs list [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `--workspace PATH` | List only the epics of the workspace at this folder path; every workspace when not given. |
-| `--status STATUS` | List only the epics with this status. One of `running`, `done`, `failed`, `stopped`, `unfinished`. |
-| `--flow NAME` | List only the epics of this flow. |
-| `-q, --query TEXT` | List only the epics whose task, flow or name contains this text. |
-| `--offset N` | How many of the newest matching epics to skip. |
-| `--limit N` | The most epics to list, from 1 to 200. Default `50`. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runs list` | Lists the newest 50 epics of every workspace. |
-| `hmz runs list --status failed --flow ralph_loop -q parser` | Lists the failed epics of the flow ralph_loop whose task mentions parser. |
-| `hmz runs list --json \| jq -r '.runs[].name'` | Lists the epics as JSON and prints their names with jq. |
-
-One line per epic, newest first: name, status, flow, when it began, first line of its task. Where more match than were listed, standard error says so.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `runs` | `list` | The epics listed, newest first. |
-| `runs[].name` | `string` | The epic's name. |
-| `runs[].workspace` | `string` | Path of the workspace folder the epic ran in. |
-| `runs[].folderless` | `boolean` | Whether that workspace has no folder of its own. |
-| `runs[].kind` | `string` | Always `flow`. |
-| `runs[].flow` | `string` | The flow the epic ran. |
-| `runs[].task` | `string` | The first line of the epic's task, cut at 240 characters. |
-| `runs[].began` | `string` | When the epic began, ISO 8601. |
-| `runs[].ended` | `string` | When the epic ended, ISO 8601, or an empty string while it has not. |
-| `runs[].how` | `string` | Its status: `running`, `done`, `failed`, `stopped` or `unfinished`. |
-| `runs[].agents` | `list` | The epic's agents, each with `name`, `role` and `runs` (what it was started as). |
-| `runs[].sessions` | `integer` | How many sessions the epic opened. |
-| `runs[].resumable` | `boolean` | Whether the epic's flow can be resumed. |
-| `runs[].spent` | `object\|null` | What the epic spent (cost, tokens, seconds, and each as text), or null where nothing was counted. |
-| `runs[].held` | `boolean` | Whether a host of this daemon is running the epic now. |
-| `runs[].slot` | `string` | The slot of the host running the epic, or an empty string. |
-| `runs[].asking` | `list` | The questions the running epic waits on, each as `&lt;run>:&lt;question>`. |
-| `runs[].backup` | `list` | Names of the backup targets the epic was started with. |
-| `runs[].backed` | `object` | The last backup to each target, by target name, each with `at`, `ok`, `error` and `why`. |
-| `runs[].error` | `string` | The exception class of `hmz.flows` the epic ended with, or an empty string. |
-| `total` | `integer` | How many epics match the filters. |
-| `offset` | `integer` | How many matching epics were skipped. |
-| `limit` | `integer` | The most epics this answer lists. |
-| `counts` | `object` | How many epics there are of each status, over every epic, by status. |
-| `flows` | `list` | The name of every flow an epic ran, sorted. |
-
-### hmz runs show
-
-Read back an epic's task, agents, sessions, spend and backups.
-
-```text
-hmz runs show NAME
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The epic's name, as `hmz runs list` prints it. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runs show 20261012T091500.123Z-1a2b3c` | Prints what was written down of that epic. |
-| `hmz runs show NAME --json \| jq .backed` | Prints how the last backup of the epic to each target went. |
-
-Prints one line per field, the field's name and then its value, with the whole task last.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `name` | `string` | The epic's name. |
-| `workspace` | `string` | Path of the workspace folder the epic ran in. |
-| `folderless` | `boolean` | Whether that workspace has no folder of its own. |
-| `kind` | `string` | Always `flow`. |
-| `flow` | `string` | The flow the epic ran. |
-| `task` | `string` | The epic's whole task. |
-| `began` | `string` | When the epic began, ISO 8601. |
-| `ended` | `string` | When the epic ended, ISO 8601, or an empty string while it has not. |
-| `how` | `string` | Its status: `running`, `done`, `failed`, `stopped` or `unfinished`. |
-| `agents` | `list` | The epic's agents, each with `name`, `role`, `runs`, `backend`, `model`, `effort` and `provider`. |
-| `sessions` | `list` | The sessions the epic opened, each with `agent`, `backend`, `provider`, `ident`, `name`, `at`, `flow`, `parent` and `harness`. |
-| `resumable` | `boolean` | Whether the epic's flow can be resumed. |
-| `spent` | `object\|null` | What the epic spent (cost, tokens, seconds, and each as text), or null where nothing was counted. |
-| `held` | `boolean` | Whether a host of this daemon is running the epic now. |
-| `slot` | `string` | The slot of the host running the epic, or an empty string. |
-| `asking` | `list` | The questions the running epic waits on, each as `&lt;run>:&lt;question>`. |
-| `backup` | `list` | Names of the backup targets the epic was started with. |
-| `backed` | `object` | The last backup to each target, by target name, each with `at`, `ok`, `error` and `why`. |
-| `error` | `string` | The exception class of `hmz.flows` the epic ended with, or an empty string. |
-| `at` | `string` | Path of the directory the epic is written down in, on the daemon's machine. |
-| `ref` | `string` | The ref the epic's flow was started by. |
-| `envs` | `list` | The environments the epic was started with. |
-| `used` | `list` | The environments the epic used. |
-| `params` | `object` | The params the epic was started with. |
-| `budget` | `object\|null` | The budget the epic was started with, or null for none. |
-| `picked_up` | `string` | Name of the epic this one resumed from, or an empty string. |
-| `spent_before` | `number\|null` | US dollars its line spent before it, or null where that was not counted. |
-| `profile_flow` | `boolean` | Whether the flow's own Python was profiled. |
-| `profile_environment` | `boolean` | Whether the programs its agents ran were profiled. |
-| `liveness` | `string` | Whether its run is going: `running`, `stopped`, or `unknown` where nothing can tell. |
-| `line` | `list` | The epics of its line by name, oldest first; the newest is the one to resume. |
-| `picks_up` | `boolean` | Whether a new epic can resume from this one. |
-| `barred` | `string` | What stands in the way of resuming from it now, or an empty string. |
-| `foreign` | `string` | Why an imported epic cannot be resumed on this machine, or an empty string. |
-| `calls` | `list` | The tree of flows the epic called, each with `flow`, `task`, `began`, `ended`, `how` and `calls`. |
-| `state` | `object\|null` | What the epic's own flow kept, or null where that cannot be read. |
-| `unread` | `string` | Why not every session of the epic can be read, or an empty string. |
-
-### hmz runs trace
-
-Reads the logs the epic's agents kept and prints every action of every harness session: turns, model calls, tool calls, what was said. Slow for a long epic.
-
-```text
-hmz runs trace NAME
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The epic's name, as `hmz runs list` prints it. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runs trace NAME` | Prints every session of the epic and its actions in order. |
-| `hmz runs trace NAME --json \| jq -r '.sessions[].actions[] \| select(.category == "tool") \| .name'` | Prints the name of every tool call of the epic. |
-
-One line per harness session with its key and agent, then an indented line per action: when it started, seconds taken, category, name.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `sessions` | `list` | The sessions that did anything, in the order they started. |
-| `sessions[].key` | `string` | The session, as `&lt;harness>:&lt;session id>`. |
-| `sessions[].agent` | `string` | The agent the session belongs to. |
-| `sessions[].actions` | `list` | What the session did, in order. |
-| `sessions[].actions[].category` | `string` | The kind of action, such as `turn`, `llm` or `tool`. |
-| `sessions[].actions[].name` | `string` | What the action was: the tool called, the model asked. |
-| `sessions[].actions[].at` | `string` | When the action started, ISO 8601. |
-| `sessions[].actions[].start` | `number` | When the action started, in seconds on the trace's clock. |
-| `sessions[].actions[].seconds` | `number` | How long the action took, in seconds. |
-| `sessions[].actions[].args` | `object` | Everything else the action carried, such as its input, its output and its tokens. |
-
-### hmz runs timeline
-
-Lays the epic out as the Exomyth view draws it: a process for the flow, each harness session and each profiled program, each with tracks of spans.
-
-```text
-hmz runs timeline NAME [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The epic's name, as `hmz runs list` prints it. |
-| `--spans` | Also print every span under its track, with its id. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runs timeline NAME` | Prints the processes and tracks of the epic's timeline. |
-| `hmz runs timeline NAME --spans` | Also prints every span with the id `hmz runs span` takes. |
-| `hmz runs timeline NAME --json \| jq .summary` | Prints the counts and time of the timeline by category. |
-
-`hmz runs timeline` prints a line per process, and under it a line per track; with `--spans`, it prints each span too.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `version` | `integer` | The version of the timeline document, 1. |
-| `layout` | `string` | What identifies this laying out; span ids are good only with it. |
-| `epic` | `string` | The epic's name. |
-| `origin` | `number` | The earliest moment in the timeline, in seconds since the Unix epoch. |
-| `live` | `boolean` | Whether the epic has not ended yet. |
-| `strings` | `list` | Every text of the document once; other text fields are indexes into this list. |
-| `processes` | `list` | The processes, each with `id`, `kind`, `name`, `label`, `start`, `end`, `parent` and `tracks`; times are microseconds from `origin`. |
-| `tracks` | `list` | The tracks, each with `process`, `name`, `first`, `count`, `depths` and `spans`, the columns of its spans; a span's id is `first` plus its index. |
-| `spawns` | `object` | Which span started which process, as two columns `span` and `process`. |
-| `summary` | `object` | Start and end, process, track and span counts, and count, time and tokens by category. |
-
-### hmz runs span
-
-Prints one span whole: a model call with its prompt and answer, a tool call with its input and output. Without `--layout`, the timeline is laid out first.
-
-```text
-hmz runs span NAME ID [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The epic's name, as `hmz runs list` prints it. |
-| `ID` | The span's id, as `hmz runs timeline --spans` prints it. |
-| `--layout LAYOUT` | The `layout` of the timeline the id was read from; refused if the epic has been laid out again since. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runs span NAME 42` | Prints span 42 of the epic's timeline as it is laid out now. |
-| `hmz runs span NAME 42 --layout a1ed23f784909965 --json` | Prints span 42 as JSON, only if the timeline is still laid out as when the id was read. |
-
-One line per field of the span, the field's name and then its value, and what it carried as indented JSON.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `id` | `integer` | The span's id. |
-| `process` | `integer` | Id of the process the span belongs to. |
-| `track` | `integer` | Index of the track the span is on. |
-| `start` | `integer` | When the span started, in microseconds from the timeline's origin. |
-| `dur` | `integer` | How long the span lasted, in microseconds. |
-| `depth` | `integer` | How deeply the span is nested on its track. |
-| `cat` | `string` | The span's category, such as `turn`, `llm` or `tool`. |
-| `name` | `string` | The span's name. |
-| `at` | `string` | When the span started, ISO 8601 UTC. |
-| `args` | `object` | Everything the span carried, such as its input, its output and its tokens. |
-
-### hmz runs export
-
-The daemon packs the epic into one `.hmzepic` archive, credentials struck out, written on the machine this command runs on. `hmz runs import` reads it back.
-
-```text
-hmz runs export NAME [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The epic's name, as `hmz runs list` prints it. |
-| `-o, --output FILE` | The file to write, or a directory to write it into; `&lt;name>.hmzepic` in the current directory when not given; an existing file is replaced. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runs export NAME` | Writes NAME.hmzepic in the current directory. |
-| `hmz runs export NAME -o ~/epics/` | Writes the archive into the directory ~/epics. |
-
-Prints the path of the file written.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `path` | `string` | Absolute path of the file written. |
-| `filename` | `string` | The name the daemon gave the archive, `&lt;name>.hmzepic`. |
-| `size` | `integer` | The archive's size in bytes. |
-
-### hmz runs import
-
-Sends the file to the daemon, which writes the epic down under the workspace it ran in. An epic already there is refused.
-
-```text
-hmz runs import FILE [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `FILE` | The `.hmzepic` file to import; with `--there`, its absolute path on the daemon's machine. |
-| `--there` | Have the daemon read the file from that path on its own machine rather than sending it. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runs import NAME.hmzepic` | Sends the file to the daemon and imports the epic. |
-| `hmz runs import /srv/epics/NAME.hmzepic --there --daemon lab` | Has the daemon `lab` import a file already on its own machine. |
-
-Prints the imported epic's name, and why it cannot be resumed here when it cannot.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `name` | `string` | Name of the imported epic. |
-| `workspace` | `string` | Path of the workspace folder the epic is kept under. |
-| `resumable` | `boolean` | Whether the imported epic can be resumed on this daemon. |
-| `why` | `string` | Why it cannot be resumed here, or an empty string. |
-
-### hmz runs usage
-
-Total what chats and epics spent, by flow and by day.
-
-```text
-hmz runs usage [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `--days N` | How many days back to count, today included, from 1 to 365. Default `30`. |
-| `--workspace PATH` | Count only the chats and epics of the workspace at this folder. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runs usage` | Totals what the last 30 days of chats and epics spent. |
-| `hmz runs usage --days 7 --workspace . --json \| jq .whole.cost` | Prints the dollars this workspace spent in the last seven days. |
-
-A table of flows, costliest first, a table of the days something ran, then the total: epics, cost, output tokens, time working. Chats count as the flow `chat`.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `days_back` | `integer` | How many days were counted. |
-| `days` | `list` | One entry per UTC day, oldest first, each with `day` and the figures of `whole`. |
-| `flows` | `list` | One entry per flow, costliest first, each with `flow` and the figures of `whole`. |
-| `ended` | `object` | How many chats and epics ended each way, by status. |
-| `whole` | `object` | The totals over everything counted. |
-| `whole.runs` | `integer` | How many chats and epics were counted. |
-| `whole.cost` | `number` | What they cost, in US dollars. |
-| `whole.output_tokens` | `integer` | How many output tokens they wrote. |
-| `whole.seconds` | `number` | How many seconds their agents worked. |
-| `whole.money` | `string` | The cost as text, such as `$1.25`. |
-| `whole.tokens` | `string` | The output tokens as text, such as `12.5k`. |
-| `whole.worked` | `string` | The time working as text, such as `3m 20s`. |
 
 ## hmz runtime
 

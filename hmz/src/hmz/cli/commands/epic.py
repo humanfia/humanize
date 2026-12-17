@@ -2,7 +2,9 @@
 
 Each command attaches to the host of a workspace and slot (`epic.attach`), asks its one thing
 of the subscription that opens, and lets go again; `attach`, `claim` and `start --follow` stay
-attached and write what the host tells them. `status` alone attaches to nothing.
+attached and write what the host tells them. `status` alone attaches to nothing. The commands
+on the epics the daemon keeps, from `list` to `usage`, are declared in `epic_kept` and listed
+here after these.
 """
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ from hmz.cli.tree import (
     workspace,
 )
 from hmz.words import t
+
+from .epic_kept import KEPT
 
 if TYPE_CHECKING:
     import queue
@@ -548,11 +552,11 @@ _FOLLOWED: Final = (Exit(INTERRUPTED, "interrupted while following; the epic goe
 COMMANDS = (
     Command(
         "epic",
-        "start, follow and steer an epic held by this daemon",
+        "start, follow and steer epics, and list, read back, export and import them",
         says="An epic is one run of a flow, held by the daemon on a host of its "
-        "workspace. These commands start one, follow it, say lines to its agents, "
-        "answer its questions and stop it. Each names the epic by `--workspace` and "
-        "`--slot`; without them, the epic of the current directory's own host.",
+        "workspace. `start` to `status` act on one host, which `-w` and `--slot` name, "
+        "the current directory's own without them; `list` to `usage` act on the epics "
+        "the daemon wrote down.",
         commands=(
             Command(
                 "start",
@@ -600,7 +604,7 @@ COMMANDS = (
                     ),
                     Arg(
                         ("--resume-from",),
-                        "pick up this epic, named as `hmz runs list` prints it",
+                        "pick up this epic, named as `hmz epic list` prints it",
                         metavar="EPIC",
                     ),
                     Arg(
@@ -1136,6 +1140,7 @@ COMMANDS = (
                 see=("epic attach", "host list"),
                 run=_status,
             ),
+            *KEPT,
         ),
     ),
 )

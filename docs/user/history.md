@@ -142,20 +142,20 @@ A chat row has only `Follow` and `Copy ID`. Press <kbd>n</kbd> or choose **New e
 
 ## From the command line
 
-Run `hmz runs list` to list the epics the daemon wrote down, newest first: name, status, flow, when it began, and the first line of its task.
+Run `hmz epic list` to list the epics the daemon wrote down, newest first: name, status, flow, when it began, and the first line of its task.
 
 ```console
-$ hmz runs list --status failed --flow goal -q checkout
-$ hmz runs show 20261012T091500.123Z-1a2b3c
+$ hmz epic list --status failed --flow goal -q checkout
+$ hmz epic show 20261012T091500.123Z-1a2b3c
 ```
 
 | Command | What it does |
 | --- | --- |
-| `hmz runs list` | Lists epics. Filter with `--workspace PATH`, `--status STATUS`, `--flow NAME` and `-q TEXT`; page with `--offset N` and `--limit N`. |
-| `hmz runs show NAME` | Prints one epic: its fields one per line, then its whole task. |
-| `hmz runs trace NAME` | Prints what each session said and did, in order. |
+| `hmz epic list` | Lists epics. Filter with `--workspace PATH`, `--status STATUS`, `--flow NAME` and `-q TEXT`; page with `--offset N` and `--limit N`. |
+| `hmz epic show NAME` | Prints one epic: its fields one per line, then its whole task. |
+| `hmz epic trace NAME` | Prints what each session said and did, in order. |
 
-`--status` is `running`, `done`, `failed`, `stopped` or `unfinished`. Add `--json` for one JSON document. These commands list epics only; chats are not among them. See [The hmz command](/reference/cli#hmz-runs).
+`--status` is `running`, `done`, `failed`, `stopped` or `unfinished`. Add `--json` for one JSON document. These commands list epics only; chats are not among them. See [The hmz command](/reference/cli#hmz-epic).
 
 ## Good to know
 

@@ -373,8 +373,8 @@ def test_the_skill_says_what_the_commands_declare(
             _fake("show", ("chat.get",)),
         ),
     )
-    runs = Command("runs", "Close", commands=(_fake("list", ("runs.list",)),))
-    held = {"chat": chat, "runs": runs, "help": _fake("help", ()), "skill": SKILLS}
+    epic = Command("epic", "Close", commands=(_fake("list", ("runs.list",)),))
+    held = {"chat": chat, "epic": epic, "help": _fake("help", ()), "skill": SKILLS}
     monkeypatch.setattr(tree, "commands", lambda: held)
 
     assert main(["skill", "show"]) == 0
@@ -387,8 +387,8 @@ def test_the_skill_says_what_the_commands_declare(
         "  - `hmz chat peek`: Open\n"
         "  - `hmz chat new`: Open\n"
         "  - `hmz chat show`: Open\n"
-        "- `hmz runs COMMAND ...`: Close\n"
-        "  - `hmz runs list`: Open\n"
+        "- `hmz epic COMMAND ...`: Close\n"
+        "  - `hmz epic list`: Open\n"
         "- `hmz help`: Open\n"
         "- `hmz skill COMMAND ...`: "
     ) in text

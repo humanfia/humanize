@@ -458,7 +458,7 @@ class Runner:
                 )
         else:
             said = os.fspath(resume)
-            # An epic by its name, as `hmz runs list` prints one: of this workspace's.
+            # An epic by its name, as `hmz epic list` prints one: of this workspace's.
             plain = said and not {"/", os.sep} & set(said) and not said.startswith(".")
             found = under(self._workspace) / said if plain else Path(said)
         try:
