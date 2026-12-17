@@ -954,7 +954,7 @@ fn a_fence_the_target_cannot_hold_refuses_the_turn() {
     let said = fenced(&fake, Some(&fence(true, &[])), "/home/me").unwrap_err();
     assert!(
         said.to_string()
-            .ends_with("it needs Landlock ABI 3, or a bwrap that starts there")
+            .ends_with("it needs Landlock ABI 3 and seccomp, or a bwrap that starts there")
     );
     // Fencing nothing at all is no fence; carving something out of everything is one.
     assert!(

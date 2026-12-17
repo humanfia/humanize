@@ -213,4 +213,7 @@ def _main(argv: list[str]) -> None:
 
 
 if __name__ == "__main__":
+    from hmz import memory
+
+    memory.withheld()
     _main(sys.argv[1:])

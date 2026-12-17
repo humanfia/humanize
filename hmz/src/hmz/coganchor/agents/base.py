@@ -999,7 +999,7 @@ class AgentBase(ABC):
                 f"{name} cannot be held to its permission: it is supervised on this "
                 "machine, which has no Landlock"
                 + (
-                    " ABI 3"
+                    " ABI 3 and seccomp"
                     if fence.online
                     else " ABI 4 and seccomp to cut the network"
                 )
@@ -1050,8 +1050,8 @@ class AgentBase(ABC):
         if not hello_fences(answer, net=net):
             raise Unfenced(
                 f"{self._id}: {anchor.target} cannot fence the commands the agent runs "
-                "there: it needs Seatbelt on a Mac, or Landlock (Linux 6.2 or later, not "
-                "refused by a container's seccomp profile)"
+                "there: it needs Seatbelt on a Mac, or Landlock with seccomp (Linux 6.2 or "
+                "later, neither refused by a container's seccomp profile)"
                 + (
                     ", at ABI 4 (Linux 6.7) with seccomp, to cut the network"
                     if net

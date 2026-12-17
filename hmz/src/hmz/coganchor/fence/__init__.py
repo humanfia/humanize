@@ -1260,7 +1260,10 @@ def needs(*, net: bool) -> str:
     landlock = (
         "Landlock ABI 4 (Linux 6.7 or later) and seccomp to cut the network"
         if net
-        else "Landlock ABI 3 (Linux 6.2 or later, with landlock in its lsm= list)"
+        else (
+            "Landlock ABI 3 (Linux 6.2 or later, with landlock in its lsm= list) "
+            "and seccomp"
+        )
     )
     bwrap = bubblewrap_needs(net=net)
     return {LANDLOCK: landlock, BWRAP: bwrap}.get(chosen(), f"{landlock}, or {bwrap}")

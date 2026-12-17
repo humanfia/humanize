@@ -699,7 +699,10 @@ async def test_a_flows_tools_are_offered_to_a_cli_run_here_for_another_machine(
 @pytest.mark.parametrize(
     ("online", "needs"),
     [
-        (True, "it needs Landlock ABI 3, or a bubblewrap that starts there;"),
+        (
+            True,
+            "it needs Landlock ABI 3 and seccomp, or a bubblewrap that starts there;",
+        ),
         (
             False,
             (
