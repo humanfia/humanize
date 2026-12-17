@@ -372,7 +372,7 @@ def _exec(name: str) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/sign_off",
             "-a",

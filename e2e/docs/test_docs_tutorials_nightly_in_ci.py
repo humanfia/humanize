@@ -36,8 +36,8 @@ _TASK = "Do the first open item in TODO.md.\n"
 #: The line the job runs, as the page has it kept in the repository.
 _NIGHTLY = """\
 #!/bin/sh
-# What the nightly job runs. More options of `hmz exec` go after it: a budget is required.
-hmz exec \\
+# What the nightly job runs. More options of `hmz run` go after it: a budget is required.
+hmz run \\
   -f 'git+https://github.com/humanfia/flows@ralph_loop-v0.2.0#ralph_loop' \\
   -a agent=claude/claude-opus-4-1:high \\
   "$@" "$(cat TASK.md)"

@@ -1,7 +1,7 @@
 """The pictures of `docs/builder/agents.md`: what a flow's agent roles come to where it is run.
 
 The flow is the page's own, as the page prints it: a coder role declared with a mixin, and a
-reviewer nobody has to give. It is run with `hmz exec`, refused on a harness that cannot fill
+reviewer nobody has to give. It is run with `hmz run`, refused on a harness that cannot fill
 the coder's role, and set up in the app and in the terminal. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_builder_agents.py`.
 """
@@ -124,7 +124,7 @@ def _exec(*agents: str) -> list[str]:
     given = [word for agent in agents for word in ("-a", agent)]
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         "@local/careful",
         *given,

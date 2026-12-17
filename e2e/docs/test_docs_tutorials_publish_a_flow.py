@@ -170,7 +170,7 @@ def test_a_release_is_run_by_its_url(world: World, tmp_path: Path) -> None:
     reel.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             f"git+https://github.com/{_REPO}@v0.1.0#review",
             "-a",
@@ -189,7 +189,7 @@ def test_a_release_is_run_by_its_url(world: World, tmp_path: Path) -> None:
     subprocess.run(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             f"@{_VERSE}/review",
             "-a",

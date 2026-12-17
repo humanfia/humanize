@@ -194,7 +194,7 @@ hmz run -f @local/tidy:main -a coder=claude/claude-haiku-4-5 -p budget.duration=
 
 Pass `-a` for each agent role, `-e` for each environment role, and `-p` for parameters and budget limits. Every run requires a budget. You can omit `-e` for `workspace` because `LocalEnv` defaults to the current directory. See [Start an epic](/user/epics) for all CLI flags.
 
-![hmz exec -f @local/tidy:main in a terminal: the agent edits a file and answers, then is told to read it again, runs the tests and answers again](/shots/builder-flow-exec.svg)
+![hmz run -f @local/tidy:main in a terminal: the agent edits a file and answers, then is told to read it again, runs the tests and answers again](/shots/builder-flow-exec.svg)
 
 ### From Python
 
@@ -219,7 +219,7 @@ See [Test a flow](/builder/testing) for testing details, or [The Python SDK](/bu
 
 Humanize validates the flow definition before starting a run and raises `FlowDefinitionError` if any rule is broken.
 
-![hmz exec refuses @local/tidy:main because the function cannot take a positional task](/shots/builder-flow-wrong.svg)
+![hmz run refuses @local/tidy:main because the function cannot take a positional task](/shots/builder-flow-wrong.svg)
 
 A valid flow meets these requirements:
 

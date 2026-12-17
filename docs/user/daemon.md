@@ -63,9 +63,9 @@ hmz daemon serve
 
 Run `hmz daemon serve` to keep the daemon in your terminal until you press <kbd>ctrl+c</kbd>. It never exits when idle. Pressing <kbd>ctrl+c</kbd> leaves the hosts running. If you use the Linux login service instead, let runs finish before stopping it.
 
-Pass `--listen` as many times as you need to open listeners for other machines. Each listener prints one line when it opens.
+Pass `--listen` as many times as you need to open listeners for other machines. Each listener prints one line when it opens. A TCP or p2p listener opens only once the daemon holds a secret; until then, `serve` says how to make one:
 
-![hmz daemon serve with a TCP listener prints: hmz daemon: listening on tcp://127.0.0.1:41817](/shots/user-daemon-serve.svg)
+![hmz daemon serve with a TCP listener and no secret yet: it says to make one with hmz secret create <name>](/shots/user-daemon-serve.svg)
 
 See [Connect to other machines](/user/daemons) for how listeners work, and the [daemon reference](/reference/daemon) for listener specs.
 

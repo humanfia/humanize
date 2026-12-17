@@ -106,7 +106,7 @@ hmz run -f @local/review_loop \
   'Add a discount code to checkout'
 ```
 
-![hmz exec running the flow: each agent's turn and what it answered](/shots/user-epics-exec.svg)
+![hmz run running the flow: each agent's turn and what it answered](/shots/user-epics-exec.svg)
 
 | Option | What it sets | Written as |
 | --- | --- | --- |
@@ -121,7 +121,7 @@ You can repeat `-a`, `-e` and `-p`, or pass comma-separated values to a single f
 
 `hmz run` refuses to start without a budget:
 
-![hmz exec refusing a line that sets no budget](/shots/user-epics-refused.svg)
+![hmz run refusing a line that sets no budget](/shots/user-epics-refused.svg)
 
 See the [CLI reference](/reference/cli) for full option syntax, and [The command line](/user/command-line) for output format, `--json`, and exit statuses.
 

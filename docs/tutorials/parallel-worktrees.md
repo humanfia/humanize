@@ -208,7 +208,7 @@ hmz run -f @local/best_of -a coder=claude/claude-haiku-4-5 -p budget.duration=30
 
 Three turns start at once. When they finish, the flow prints the result of each attempt and which one it kept.
 
-![hmz exec starts three turns at once, then prints each attempt's check and the attempt it kept](/shots/tutorials-parallel-worktrees-exec.svg)
+![hmz run starts three turns at once, then prints each attempt's check and the attempt it kept](/shots/tutorials-parallel-worktrees-exec.svg)
 
 Inspect the kept change in your uncommitted working tree:
 

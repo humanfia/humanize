@@ -7,7 +7,7 @@ description: Write a flow in one Python file and its hmz.toml, run it from the c
 
 Write a flow in one Python file, describe it in an `hmz.toml`, and run it from the command line and the app. A flow is a Python function that tells agents what to do and in what order. Your flow runs an agent on a task, then sends it back to review and fix its work for as many rounds as you ask.
 
-![A terminal runs hmz exec with the new flow: the agent works, edits a file, runs the tests and answers](/shots/tutorials-first-flow-exec.svg)
+![A terminal runs hmz run with the new flow: the agent works, edits a file, runs the tests and answers](/shots/tutorials-first-flow-exec.svg)
 
 ## What you need
 
@@ -153,7 +153,7 @@ hmz run -f @local/polish -a coder=claude/claude-haiku-4-5 -p rounds=3 \
 
 `hmz run` rejects unknown params before the flow starts. Here `round` is typed instead of `rounds`:
 
-![hmz exec refuses the param round: extra inputs are not permitted](/shots/tutorials-first-flow-refused.svg)
+![hmz run refuses the param round: extra inputs are not permitted](/shots/tutorials-first-flow-refused.svg)
 
 Each name in the file maps to a flag on the command line:
 

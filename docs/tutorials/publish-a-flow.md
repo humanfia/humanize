@@ -98,7 +98,7 @@ Run the version directly by URL from any project without installing it:
 hmz run -f 'git+https://github.com/alex/review-flow@v0.1.0#review' -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
 ```
 
-![hmz exec runs the release by its URL: the reviewer runs git diff and writes REVIEW.md](/shots/tutorials-publish-a-flow-exec.svg)
+![hmz run running the release by its URL: the reviewer runs git diff and writes REVIEW.md](/shots/tutorials-publish-a-flow-exec.svg)
 
 ## 3. Point a flowverse at the flow
 

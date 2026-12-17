@@ -63,7 +63,7 @@ To switch accounts or models automatically on failure, set up a fallback: see [N
 
 ![The terminal interface answering a message that no coding agent is installed](/shots/user-troubleshooting-no-agent.svg)
 
-![hmz exec refused: HarnessNotInstalled, codex is not installed here, followed by its install command](/shots/user-troubleshooting-refused.svg)
+![hmz run stops at HarnessNotInstalled: codex is not installed here, followed by its install command](/shots/user-troubleshooting-refused.svg)
 
 `hmz run` checks the whole command before starting any agent. A refused command runs nothing, so fix it and run it again. See [The command line](/user/command-line).
 

@@ -103,7 +103,7 @@ See [Runtimes](/user/runtimes) for saved runtimes and fallbacks, and [Environmen
 
 Humanize refuses an undersized environment with `ResourceUnmet` before starting any agent. On the command line, you see a one-line error:
 
-![The command hmz exec with -e box=local/~/shop is refused in one line: 'box' needs 1 GPUs, and the environment given has 0](/shots/builder-machines-refused.svg)
+![The command hmz run with -e box=local/~/shop is refused in one line: 'box' needs 1 GPUs, and the environment given has 0](/shots/builder-machines-refused.svg)
 
 If your flow calls another flow with an undersized environment, the call raises `ResourceUnmet`, which you can catch.
 

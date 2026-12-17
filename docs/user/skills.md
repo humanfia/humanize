@@ -76,7 +76,7 @@ A flow can bring its own skills and assign them to specific roles. For example, 
 
 Humanize starts each role's session in a temporary home built for that process. That home's skills folder links to your skills and to the flow's skills. When the process stops, Humanize removes the temporary home without writing to your project or your skills folders.
 
-![hmz exec of rlar: the actor lists its skills folder and finds release-notes; the reviewer finds release-notes and review-notes](/shots/user-skills-exec.svg)
+![hmz run of rlar: the actor lists its skills folder and finds release-notes; the reviewer finds release-notes and review-notes](/shots/user-skills-exec.svg)
 
 *Both agents list their skills folder. Only the reviewer has the flow's `review-notes`.*
 

@@ -105,7 +105,7 @@ def test_the_task_is_one_goal_on_the_command_line(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/aim",
             "-a",
@@ -125,7 +125,7 @@ def test_a_harness_with_no_goal_command_is_refused_before_it_starts(
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/aim",
             "-a",

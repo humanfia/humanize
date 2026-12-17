@@ -125,13 +125,13 @@ hmz run -f rlar -a actor=claude/claude-opus-4-1:high,reviewer=codex@work/gpt-5 -
 hmz chat start -a claude/claude-haiku-4-5 "Where is checkout handled?"
 ```
 
-![hmz exec runs the goal flow with its worker role on claude/claude-haiku-4-5:low](/shots/user-agents-exec.svg)
+![hmz run running the goal flow with its worker role on claude/claude-haiku-4-5:low](/shots/user-agents-exec.svg)
 
 If you omit `-a`, `hmz chat start` uses the agent saved for the current directory.
 
 An invalid spec stops the command before anything runs and prints the part to fix: an unknown CLI, a missing model, an `@` with no account name, a duplicate role, a role the flow does not declare or fills by itself, a required role left out, or an agent that lacks a capability the role requires.
 
-![hmz exec refuses a spec whose CLI is misspelled, and names the unknown CLI](/shots/user-agents-refused.svg)
+![hmz run refuses a spec whose CLI is misspelled, and names the unknown CLI](/shots/user-agents-refused.svg)
 
 ## How Humanize caches model lists
 

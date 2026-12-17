@@ -38,7 +38,7 @@ Open the agent's session and click a command to see its output. Here, a role wit
 
 Run `hmz run` to see the same turn printed in the terminal. This project flow has one role with no network.
 
-![hmz exec runs the flow; the agent runs the command and answers that NOTES.md is written and example.com was refused](/shots/user-sandbox-exec.svg)
+![hmz run running the flow; the agent runs the command and answers that NOTES.md is written and example.com was refused](/shots/user-sandbox-exec.svg)
 
 ## What enforces it
 

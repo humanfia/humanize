@@ -183,7 +183,7 @@ def test_an_agent_is_named_on_a_command_line(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "goal",
             "-a",
@@ -201,7 +201,7 @@ def test_a_misspelled_agent_is_refused(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "goal",
             "-a",

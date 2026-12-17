@@ -152,15 +152,15 @@ hmz run -f @local/polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m
     -p rounds=1,focus=tests -p commit=true "Add a discount code to checkout"
 ```
 
-![hmz exec running polish with rounds=1, focus=tests and commit=true: three turns, the task, one review that runs the tests, and a commit](/shots/builder-params-exec.svg)
+![hmz run running polish with rounds=1, focus=tests and commit=true: three turns, the task, one review that runs the tests, and a commit](/shots/builder-params-exec.svg)
 
 You can repeat `-p` or separate multiple pairs with commas. A comma starts a new param only when followed by `key=`, so `-p message=fix a, b and c` stays a single param. Humanize parses each value as the field's type (such as `1` as `int` for `rounds` and `true` as `bool` for `commit`), falling back to JSON for values like `-p 'tags=["cart","checkout"]'`. Duplicate keys are rejected. `-p budget.<limit>=` sets the run's budget, not a flow param; see [Budgets in a flow](/builder/budgets).
 
 If validation fails, `hmz run` prints the pydantic error and exits before starting any agent.
 
-![hmz exec with -p rounds=9 refused: 1 validation error for Params, rounds, Input should be less than or equal to 5](/shots/builder-params-refused.svg)
+![hmz run with -p rounds=9 refused: 1 validation error for Params, rounds, Input should be less than or equal to 5](/shots/builder-params-refused.svg)
 
-![hmz exec with a message and no commit refused in the validator's own words: Value error, a message needs commit=true](/shots/builder-params-validator.svg)
+![hmz run with a message and no commit refused in the validator's own words: Value error, a message needs commit=true](/shots/builder-params-validator.svg)
 
 ## From Python
 

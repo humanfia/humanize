@@ -414,7 +414,7 @@ def test_a_flow_with_a_role_for_another_machine_is_started_there(
     reel.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/on_box",
             "-a",

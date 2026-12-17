@@ -54,7 +54,7 @@ hmz run -f rlar \
   "Add a discount code to checkout"
 ```
 
-![The output of hmz exec for a run started with both profiling flags](/shots/user-tracing-exec.svg)
+![The output of hmz run for a run started with both profiling flags](/shots/user-tracing-exec.svg)
 
 The terminal output does not change. The profiles are saved in the epic for you to read in Exomyth.
 

@@ -81,13 +81,13 @@ hmz run -f ralph_loop -a agent=claude/claude-haiku-4-5 \
 
 When the budget ends the epic, `hmz run` writes a line starting with `hmz run: stopped --` and the limit name to standard error, then exits with status `0`.
 
-![hmz exec run with an output-token limit: four rounds, then "stopped" naming the limit, and exit status 0](/shots/user-budgets-exec.svg)
+![hmz run with an output-token limit: four rounds, then "stopped" naming the limit, and exit status 0](/shots/user-budgets-exec.svg)
 
 ## Models with no listed price
 
 Add a time or output-token limit when running a model with no listed price. A cost limit only counts what the price list prices. A turn by an unpriced model is never counted as $0: its cost is not known, so a cost limit cannot stop it. Humanize warns you before the first turn and runs the epic anyway, and the epic's cost is recorded as not known. See [Costs that are not known](/user/usage#unknown).
 
-![hmz exec warns that nobody lists a price for the model, so the cost limit cannot stop what it spends, then runs](/shots/user-budgets-unpriced.svg)
+![hmz run warns that nobody lists a price for the model, so the cost limit cannot stop what it spends, then runs](/shots/user-budgets-unpriced.svg)
 
 *This picture was taken with no price list on the machine, so even a known model has no price.*
 

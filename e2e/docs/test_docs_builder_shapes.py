@@ -160,7 +160,7 @@ def test_an_agent_answers_in_a_shape(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/checked",
             "-a",

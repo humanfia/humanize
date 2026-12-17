@@ -67,7 +67,7 @@ If the epic ended while you were away, `hmz` shows the final state. Run `/resume
 
 `hmz run` holds the terminal until its epic ends, then exits.
 
-![hmz exec printing an epic until it ends](/shots/user-leaving-exec.svg)
+![hmz run printing an epic until it ends](/shots/user-leaving-exec.svg)
 
 Closing the terminal, pressing <kbd>ctrl+c</kbd>, or running `kill` stops the epic. Ignore the hangup signal to keep a command-line run going after you log out:
 
